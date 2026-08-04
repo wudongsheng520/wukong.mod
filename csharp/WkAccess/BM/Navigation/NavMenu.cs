@@ -190,15 +190,31 @@ public static class NavMenu
             else
             {
                 var idata = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
+                bool interacted = false;
                 if (idata == null)
                 {
                     // 交互物：被交互后数据组件消失（拾取类可能直接销毁，已在上方 IsDestroyed 覆盖）
-                    UnlockSlot(t);
-                    Speak("该物品已交互，解锁");
+                    interacted = true;
                 }
                 else if (t.InteractCounterAtLock >= 0 && idata.InteractCounter != t.InteractCounterAtLock)
                 {
-                    // 宝箱/常驻类：打开后组件还在，靠交互计数变化识别 → 自动解锁
+                    // 宝箱/常驻类：打开后组件还在，靠交互计数变化识别
+                    interacted = true;
+                }
+                else
+                {
+                    // 采集物/宝箱：被采集/打开后 Actor 被隐藏到远处（位置偏离锁定点），其余信号不变
+                    var type = idata.InteractiveUnitCommDesc?.InteractType;
+                    if (type is EInteractType.Collection or EInteractType.StandardObj or EInteractType.StrangeBox)
+                    {
+                        var p = actor.GetActorLocation();
+                        double dx = p.X - t.X, dy = p.Y - t.Y;
+                        if (System.Math.Sqrt(dx * dx + dy * dy) / 100.0 > 50.0) interacted = true;
+                    }
+                }
+                if (interacted)
+                {
+                    A11yLog.Info($"[NavMenu] 交互物自动解锁: {t.Name} (类型={(idata?.InteractiveUnitCommDesc?.InteractType).ToString()})");
                     UnlockSlot(t);
                     Speak("该物品已交互，解锁");
                 }
