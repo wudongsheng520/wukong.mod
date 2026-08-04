@@ -22,6 +22,7 @@ public static class NavMenu
         public string Name = "";
         public float X, Y, Z;
         public AActor? Actor;   // 动态目标（怪物/Boss）实时跟踪用
+        public int InteractCounterAtLock = -1;   // 交互物锁定时的交互计数（-1=非交互物锁定）
     }
 
     static readonly List<NavPoint> _candidates = new();
@@ -138,7 +139,14 @@ public static class NavMenu
             X = t.Position.X, Y = t.Position.Y, Z = t.Position.Z,
             Actor = actor,
         };
-        A11yLog.Debug($"[NavMenu] 锁定交互物: {_interactLock.Name}");
+        // 记录锁定时的交互计数：打开/拾取后计数变化 → 自动解锁
+        try
+        {
+            var idata = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
+            if (idata != null) _interactLock.InteractCounterAtLock = idata.InteractCounter;
+        }
+        catch { }
+        A11yLog.Debug($"[NavMenu] 锁定交互物: {_interactLock.Name} (InteractCounter={_interactLock.InteractCounterAtLock})");
         Speak("已锁定");
     }
 
@@ -179,11 +187,21 @@ public static class NavMenu
                     return;
                 }
             }
-            else if (BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor) == null)
+            else
             {
-                // 交互物：被交互后数据组件消失（拾取类可能直接销毁，已在上方 IsDestroyed 覆盖）
-                UnlockSlot(t);
-                Speak("该物品已交互，解锁");
+                var idata = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
+                if (idata == null)
+                {
+                    // 交互物：被交互后数据组件消失（拾取类可能直接销毁，已在上方 IsDestroyed 覆盖）
+                    UnlockSlot(t);
+                    Speak("该物品已交互，解锁");
+                }
+                else if (t.InteractCounterAtLock >= 0 && idata.InteractCounter != t.InteractCounterAtLock)
+                {
+                    // 宝箱/常驻类：打开后组件还在，靠交互计数变化识别 → 自动解锁
+                    UnlockSlot(t);
+                    Speak("该物品已交互，解锁");
+                }
             }
         }
         catch { }
