@@ -114,7 +114,10 @@ public static partial class SceneMonitor
             if (_lifeTime.IsInFSMState(SGI_Global.MainMenu))
                 UpdateScene(GameState.GameScene.MainMenu);
             else if (_lifeTime.IsInFSMState(SGI_Global.InBattleStandAlone))
+            {
                 UpdateScene(GameState.GameScene.InGame);
+                TryBackfillMapName();
+            }
             else if (_lifeTime.IsInFSMState(SGI_Global.WaitGameStart))
                 UpdateScene(GameState.GameScene.Startup);
             else if (_lifeTime.IsInFSMState(SGI_Global.WXLogin))
@@ -125,6 +128,33 @@ public static partial class SceneMonitor
         catch (Exception ex)
         {
             A11yLog.Warning($"[SceneMonitor] PollFsmState 异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 后备补地图名：教学关卡（新游戏流程）不触发 PreLoadMap 事件，
+    /// 从世界对象直接读关卡包名（如 MGD_PersistentLevel），保证教学守卫（IsTutorialMap）生效。
+    /// </summary>
+    static void TryBackfillMapName()
+    {
+        try
+        {
+            if (!string.IsNullOrEmpty(GameState.CurrentMapName)) return;
+            var world = WkUtils.GetWorld();
+            if (world == null) return;
+            string? name = null;
+            try { name = world.GetOutermost()?.GetName(); } catch { }
+            if (string.IsNullOrEmpty(name) || name.IndexOf("Transient", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                name = world.GetName();
+            }
+            if (string.IsNullOrEmpty(name)) return;
+            GameState.SetMapName(name);
+            A11yLog.Info($"[SceneMonitor] 后备读取地图名: {name}");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SceneMonitor] 后备地图名读取异常: {ex.Message}");
         }
     }
 
