@@ -1,0 +1,136 @@
+using System.Threading.Tasks;
+using WkAccess.A11y;
+using WkAccess.A11y.UI;
+using WkAccess.A11yMod;
+using WkAccess.A11yMod.Patches;
+using WkAccess.BM;
+using WkAccess.BM.Battle;
+using WkAccess.BM.Navigation;
+using WkAccess.BM.UI;
+
+namespace WkAccess;
+
+public sealed class WkAccess : ICSharpMod
+{
+    static readonly Harmony _harmony = new($"{BuildInfo.ModName}.{BuildInfo.ModVersion}");
+
+    public string Name => ModName;
+    public string ModNameFull => $"{ModName} MOD";
+    public string Version => ModVersion;
+
+    public WkAccess()
+    {
+        A11yLog.Init(fileLogDir: Path.Combine(
+            AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName),
+            fileMinLevel: A11yLog.LogType.Info);
+
+        // 输出游戏版本信息
+        DebugCommands.PrintGameBuildInfo();
+        A11yLog.Info($"{ModNameFull} Constructor called @ {DateTime.Now}");
+    }
+
+    /// <summary>
+    /// 初始化 MOD 模块
+    /// </summary>
+    /// <remarks>注意：热加载模组，会再次调用此函数！</remarks>
+    public void Init()
+    {
+        A11yLog.Info($"{ModNameFull} Init() Start:");
+        DebugCommands.PrintModBuildInfo();
+
+        KeyBindings.RegisterAll();
+        B1WidgetExtractors.RegisterAll(UIScreenTextProvider.Register);
+
+        // 空间音效引擎（HRTF 数据在 mod 目录 hrtf/ 下）
+        var modDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName);
+        SpatialBeep.TryInit(modDir);
+        EnvironmentScanSpeaker.Init();
+        XInputPoller.Start();
+
+        SceneMonitor.Start();
+        PageHintDetector.OnPageEnter += OnPageHintEnter;
+        BagTabAnnouncer.OnTabEnter += OnBagTabEnter;
+        LearnTalentAnnouncer.OnDetailReady += OnLearnTalentDetail;
+        B1InputTipsScanner.Init();
+        B1InputTipsScanner.OnInputTipsScanned += (text) => A11yTolk.Speak(text, false);
+        SliderPageDetector.OnSliderEnter += () => A11yTolk.Speak("场景亮度调整，左右键调整亮度，按确定继续", true);
+        InteractMonitor.Start();
+        InteractSpeaker.Init();
+        UIFocusBuffer.Init();
+        UIFocusSpeaker.Init();
+        _harmony.PatchAll();
+
+        A11yLog.Info($"{ModNameFull} Init END.");
+    }
+
+    /// <summary>学习天赋页详情就绪时播报（技能名/类型/冷却/消耗/描述）</summary>
+    static void OnLearnTalentDetail(string detail)
+    {
+        try
+        {
+            // 延迟 500ms 播报：避开学习页打开瞬间的聚焦朗读（否则会被页面标题"气力"等立即打断）
+            Task.Run(async () =>
+            {
+                await Task.Delay(500);
+                FThreading.RunOnGameThread(() =>
+                {
+                    try
+                    {
+                        A11yTolk.Speak(detail, interrupt: true);
+                    }
+                    catch (Exception ex)
+                    {
+                        A11yLog.Error($"[OnLearnTalentDetail] 播报异常: {ex.Message}");
+                    }
+                });
+            });
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[OnLearnTalentDetail] 异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>背包分类页切换时播报（行囊/披挂等）</summary>
+    static void OnBagTabEnter(string tabName)
+    {
+        try
+        {
+            A11yTolk.Speak(tabName, interrupt: true);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[OnBagTabEnter] 异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>特定页面进入时播报无障碍提示</summary>
+    static void OnPageHintEnter(EnPageID page)
+    {
+        try
+        {
+            if (page == EnPageID.AgreementPolicy)
+            {
+                A11yTolk.Speak("用户协议界面。这是上下滚动的列表，请向下滚动到底部，然后按确定键同意。", interrupt: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[OnPageHintEnter] 异常: {ex.Message}");
+        }
+    }
+
+    public void DeInit()
+    {
+        A11yLog.Info($"{ModNameFull} DeInit() Start:");
+
+        _harmony.UnpatchAll();
+        InteractMonitor.Stop();
+        SceneMonitor.Stop();
+        BattleDamageMonitor.Stop();
+        XInputPoller.Stop();
+
+
+        A11yLog.Deinit();
+    }
+}
