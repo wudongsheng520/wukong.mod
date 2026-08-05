@@ -397,7 +397,7 @@ public static class B1WidgetExtractors
     {
         try
         {
-            // 记录当前聚焦物品（供 RT 键查看描述使用）
+            // 记录当前聚焦物品（供 Y 键查看描述使用）
             BagItemTracker.UpdateFromSlot(w);
 
             var num = B1WidgetResolvers.FindTextByName(w, "TxtNum");

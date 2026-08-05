@@ -44,7 +44,6 @@ public sealed class WkAccess : ICSharpMod
         // 空间音效引擎（HRTF 数据在 mod 目录 hrtf/ 下）
         var modDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName);
         SpatialBeep.TryInit(modDir);
-        EnvironmentScanSpeaker.Init();
         XInputPoller.Start();
 
         SceneMonitor.Start();
@@ -126,9 +125,11 @@ public sealed class WkAccess : ICSharpMod
 
         _harmony.UnpatchAll();
         InteractMonitor.Stop();
-        SceneMonitor.Stop();
+        EnemyTracker.Stop();
         BattleDamageMonitor.Stop();
+        SceneMonitor.Stop();
         XInputPoller.Stop();
+        SpatialBeep.Stop();
 
 
         A11yLog.Deinit();

@@ -325,7 +325,7 @@ public static class BagItemTracker
                                 if (p.Name.Contains("Desc") || p.Name.Contains("Effect") || p.Name.Contains("Brief"))
                                 {
                                     var resolved = B1WidgetResolvers.ResolveFText(s);
-                                    A11yLog.Info($"[TalentDesc] {talentId} Lv{level} {p.Name} key={s} => {resolved}");
+                                    A11yLog.Debug($"[TalentDesc] {talentId} Lv{level} {p.Name} key={s} => {resolved}");
                                     if (!string.IsNullOrEmpty(resolved) && resolved != s)
                                         return resolved;
                                     if (!string.IsNullOrEmpty(s) && !s.StartsWith("FUSt"))
@@ -346,7 +346,7 @@ public static class BagItemTracker
                                 if (string.IsNullOrEmpty(s) || s.Contains("System.") || s == p.Name) continue;
                                 if (s.Length > 4)
                                 {
-                                    A11yLog.Info($"[TalentDesc] {talentId} Lv{level} {p.Name} = {s}");
+                                    A11yLog.Debug($"[TalentDesc] {talentId} Lv{level} {p.Name} = {s}");
                                     return s;
                                 }
                             }

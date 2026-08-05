@@ -9,7 +9,7 @@ namespace WkAccess.BM.Navigation;
 
 /// <summary>
 /// 世界实体全量枚举：遍历游戏 ECS（BGW_ECSWorld → EntityManager → Archetype → Chunk），
-/// 按组件类型（BUC_InteractData）过滤，获得 20 米扫描所需的全部交互物 actor。
+/// 按组件类型（BUC_InteractData）过滤，获得扫描所需的全部交互物 actor。
 /// 游戏类型多为 internal，全程反射读取。仅在扫描按键时调用一次。
 /// </summary>
 public static class WorldEntityScanner
