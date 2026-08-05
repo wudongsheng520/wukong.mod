@@ -47,7 +47,6 @@ internal static class GridScanner
     // 查询投递（GSPathFind 必须在游戏线程执行）
     static readonly object QueryLock = new();
     static readonly ManualResetEventSlim QueryDone = new(false);
-    static float _seedX, _seedY;   // 当前扫描落点（备用）
 
     /// <summary>开始/停止扫描（Ctrl+D8）。</summary>
     public static void ToggleScan()
@@ -704,7 +703,6 @@ internal static class GridScanner
                 {
                     var loc = player.GetActorLocation();
                     px = loc.X; py = loc.Y; pz = loc.Z;
-                    _seedX = px; _seedY = py;
                     seeds.Add(loc);
                 }
                 _mapName = GameState.CurrentMapName;

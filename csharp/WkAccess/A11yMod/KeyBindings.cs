@@ -26,29 +26,11 @@ internal static class KeyBindings
         // Ctrl + D2 → 打印当前顶层页面控件树
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D2, DebugCommands.DumpTopPageWidgetTree);
 
-        // Ctrl + D3 → 探针：属性变化连续记录（定位棍势）
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D3, DebugCommands.ToggleAttrProbe);
-
-        // Ctrl + D4 → 探针：直线推进对比（sweep 落点 vs 射线 vs 寻路图）
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D4, NavigationProbe.RunWalkProbe);
-
-        // Ctrl + D5 → 探针：锁血开关
+        // Ctrl + D5 → 锁血开关
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D5, NavigationProbe.ToggleHealthLock);
 
-        // Ctrl + D6 → 探针：九点采样循环 100 次稳定性
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D6, NavigationProbe.RunStabilityProbe);
-
-        // Ctrl + D7 → 探针：寻路图距离/坐标口径验证
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D7, NavigationProbe.RunPathMapProbe);
-
-        // Ctrl + D8 → 阶段1：网格扫图（BFS + 寻路图判据，再按停止保存）
+        // Ctrl + D8 → 阶段1：手动扫描当前区域
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D8, GridScanner.ToggleScan);
-
-        // Ctrl + D9 → 探针：14 通道碰撞全测（空气墙通道定位）
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D9, NavigationProbe.RunChannelProbe);
-
-        // Alt + D9 → 探针：自动传送到空气墙测试点并测 8 方向通道矩阵
-        Utils.RegisterKeyBind(ModifierKeys.Alt, Key.D9, NavigationProbe.RunAirWallAutoTest);
 
         // F1 → 语音播报当前场景
         Utils.RegisterKeyBind(Key.F1, PageSpeaker.DescribeCurrentUI);
