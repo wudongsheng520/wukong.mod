@@ -16,8 +16,6 @@ internal static class EnumLocale
         GameState.GameScene.MainMenu        => "主菜单",
         GameState.GameScene.Loading         => "加载中",
         GameState.GameScene.InGame          => "游戏中",
-        GameState.GameScene.PauseMenu       => "暂停菜单",
-        GameState.GameScene.ShaderCompiling => "着色器编译中",
         _                                   => $"UnknownScene({(int)scene}):{scene}",
     };
 

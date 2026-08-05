@@ -32,9 +32,9 @@ public class ScanTarget
 
 /// <summary>
 /// 环境扫描器：按信号源枚举周围目标，计算方位角/距离，排序 + 指针循环。
-/// 信号源（探针已确认）：
-///   交互物 = UIInteract.InteractIconDic（Dictionary&lt;AActor, BUI_MInteractIcon&gt;）
-///   怪物/Boss = 血条池事件（BGW_UIEventCollection）+ B2D 图鉴名（待游戏内验证）
+/// 信号源（探针已确认，定稿）：
+///   交互物 = ECS 全量枚举（BUC_InteractData 组件）+ 游戏交互清单 + InteractIconDic 兜底
+///   怪物/Boss = ECS 全量枚举（BUC_UnitBarInfoData.BarType ∈ Boss/Enemy/Elite，站桩可扫）
 /// </summary>
 public static class EnvironmentScanner
 {
@@ -265,13 +265,6 @@ public static class EnvironmentScanner
             >= 247.5 and < 292.5 => "左方",
             _ => "左前方",
         };
-    }
-
-    /// <summary>点与位置的水平/3D 距离（米）。</summary>
-    static double SqrDistM(AreasData.Point p, FVector pos)
-    {
-        double dx = p.X - pos.X, dy = p.Y - pos.Y, dz = p.Z - pos.Z;
-        return System.Math.Sqrt(dx * dx + dy * dy + dz * dz) / 100.0;
     }
 
     // ── 怪物/Boss 扫描（下十字键）────────────────────────────────

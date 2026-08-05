@@ -20,8 +20,6 @@ public static class AreasData
 
     public class Area
     {
-        public int Id, Map;
-        public string Name = "";
         public float[] RangeX = new float[2];
         public float[] RangeY = new float[2];
         public float[] RangeZ = new float[2];
@@ -30,15 +28,6 @@ public static class AreasData
 
     static List<Area> _areas = new();
     static bool _loaded;
-    static readonly Dictionary<string, string> CategoryNames = new()
-    {
-        { "teleport",  "土地庙" },
-        { "dazuo",     "打坐点" },
-        { "boss",      "Boss" },
-        { "toumu",     "头目" },
-        { "baoxiang",  "宝箱" },
-        { "yaocai",    "药材" },
-    };
 
     /// <summary>加载 areas.json（从 mod 目录，与 DLL 同级）。失败不阻塞。</summary>
     public static void TryLoad()
@@ -134,12 +123,6 @@ public static class AreasData
         return dx * dx + dy * dy + dz * dz;
     }
 
-    /// <summary>类别中文名（地图图标名 → 播报名）。</summary>
-    public static string CategoryDisplayName(string category)
-    {
-        return CategoryNames.TryGetValue(category, out var n) ? n : category;
-    }
-
     // ── 简易 JSON 解析（仅支持本文件结构）────────────────────
 
     static List<Area> ParseAreas(string text)
@@ -155,9 +138,6 @@ public static class AreasData
             {
                 switch (kv.Key)
                 {
-                    case "id": area.Id = (int)ToFloat(kv.Value); break;
-                    case "map": area.Map = (int)ToFloat(kv.Value); break;
-                    case "name": area.Name = kv.Value as string ?? ""; break;
                     case "range_x": SetRange(area.RangeX, kv.Value); break;
                     case "range_y": SetRange(area.RangeY, kv.Value); break;
                     case "range_z": SetRange(area.RangeZ, kv.Value); break;

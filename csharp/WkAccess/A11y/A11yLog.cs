@@ -88,9 +88,6 @@ public class A11yLog
 
     public static void Error(string message) => Write(LogType.Error, message);
 
-    public static void Exception(string message, Exception exception)
-        => WriteException(message, exception);
-
     #endregion
 
     #region Write 核心写入
@@ -102,26 +99,6 @@ public class A11yLog
         var line = FormatLine(type, message, out var color);
         WriteToConsole(line, color);
         WriteToFile(type, line);
-    }
-
-    static void WriteException(string message, Exception exception)
-    {
-        var line = FormatLine(LogType.Exception, message, out var color);
-        WriteToConsole(line, color);
-        WriteToFile(LogType.Exception, line);
-
-        if (!string.IsNullOrEmpty(exception.Message))
-        {
-            var exLine = FormatLine(LogType.Exception, exception.Message, out _);
-            WriteToConsole(exLine, color);
-            WriteToFile(LogType.Exception, exLine);
-        }
-        if (!string.IsNullOrEmpty(exception.StackTrace))
-        {
-            WriteToConsole(exception.StackTrace, ConsoleColor.Gray);
-            WriteToFile(LogType.Exception, exception.StackTrace);
-        }
-        WriteToConsole("", color);
     }
 
     #endregion

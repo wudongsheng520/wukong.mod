@@ -29,8 +29,4 @@ public static class B1PageCache
         }
         A11yLog.Info($"[PageCache] 缓存页面: {className}");
     }
-
-    /// <summary>获取缓存的全局唯一页面引用</summary>
-    public static UUserWidget? GetCachedPage(string className) =>
-        _pageCache.TryGetValue(className, out var page) ? page : null;
 }

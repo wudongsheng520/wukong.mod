@@ -14,10 +14,6 @@ namespace WkAccess.A11yMod;
 /// </summary>
 public static class EnvironmentScanSpeaker
 {
-    public static void Init()
-    {
-    }
-
     /// <summary>地标导航（迷路救星）：播报附近地标的方向和距离。</summary>
     public static void OnLandmarkScanKey()
     {

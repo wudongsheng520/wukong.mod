@@ -16,17 +16,12 @@ public static class GameState
         MainMenu,
         Loading,
         InGame,
-        PauseMenu,
-        ShaderCompiling,
     }
 
     static GameScene _currentScene = GameScene.Unknown;
     static string _currentMapName = "";
     static int _currentLevelId = -1;
     static readonly HashSet<int> _visiblePages = new();
-
-    /// <summary>UI 页面打开/关闭时触发。(pageId, isActive)</summary>
-    public static event Action<int, bool>? OnUIPageChanged;
 
     // ── 公开只读属性 ──
 
@@ -63,11 +58,9 @@ public static class GameState
             _visiblePages.Add(pageId);
         else
             _visiblePages.Remove(pageId);
-
-        OnUIPageChanged?.Invoke(pageId, active);
     }
 
-    /// <summary>轮询一致性清理用：移除页面但不触发 OnUIPageChanged 事件。</summary>
+    /// <summary>轮询一致性清理用：移除页面但不触发任何事件。</summary>
     internal static void RemovePageSilent(int pageId) => _visiblePages.Remove(pageId);
 
     internal static void Clear()
