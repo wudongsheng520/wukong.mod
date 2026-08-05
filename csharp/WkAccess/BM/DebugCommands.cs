@@ -1,6 +1,7 @@
 ﻿using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using WkAccess.BM.Locale;
+using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
 using UnrealEngine.Engine;
 namespace WkAccess.BM;
@@ -134,6 +135,69 @@ internal static class DebugCommands
             }
         }
         catch { }
+    }
+
+    /// <summary>
+    /// 探针（Ctrl+D0）：路网寻路测试。
+    /// 从玩家位置到最近的 boss/end 点跑 A*，打印路径摘要（长度/节点数/途经点）。
+    /// 用途：验证 GridScanner 扫出的路网 + RouteSolver 寻路是否可用。
+    /// </summary>
+    public static void TestRoute()
+    {
+        A11yLog.Warning("[TestRoute] 路网寻路测试开始");
+        System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                FThreading.RunOnGameThread(() =>
+                {
+                    try
+                    {
+                        var player = WkUtils.GetControlledPawn();
+                        if (player == null || player.IsDestroyed)
+                        {
+                            A11yLog.Error("[TestRoute] 玩家无效");
+                            return;
+                        }
+                        var pos = player.GetActorLocation();
+                        var map = GameState.CurrentMapName;
+                        var loaded = RouteSolver.Load(map);
+                        if (!loaded)
+                        {
+                            A11yLog.Warning($"[TestRoute] 路网未加载（{map}），请先 Ctrl+D8 扫图");
+                            A11yTolk.Speak("路网未加载，请先扫描地图", true);
+                            return;
+                        }
+                        AreasData.TryLoad();
+                        var targets = AreasData.GetNearby(pos.X, pos.Y, pos.Z, new[] { "boss", "end" }, 3000);
+                        if (targets.Count == 0)
+                        {
+                            A11yLog.Warning("[TestRoute] 3km 内无 boss/end 目标");
+                            return;
+                        }
+                        var goal = targets[0];
+                        var r = RouteSolver.FindRoute(pos.X, pos.Y, pos.Z, goal.X, goal.Y, goal.Z);
+                        if (!r.Found)
+                        {
+                            A11yLog.Warning($"[TestRoute] 未找到路径: {r.Error}");
+                            A11yTolk.Speak($"未找到到{goal.Name}的路径", true);
+                            return;
+                        }
+                        A11yLog.Warning($"[TestRoute] 目标={goal.Name} ({goal.Category}) 直距={System.Math.Sqrt(System.Math.Pow(goal.X - pos.X, 2) + System.Math.Pow(goal.Y - pos.Y, 2)) / 100f:F0}m 路径长={r.TotalCm / 100f:F0}m 节点={r.NodeIds.Count}");
+                        var sb = new System.Text.StringBuilder("[TestRoute] 途经: ");
+                        for (int i = 0; i < System.Math.Min(r.NodeIds.Count, 10); i++)
+                            sb.Append($"({RouteSolver.NodeX(r.NodeIds[i]):F0},{RouteSolver.NodeY(r.NodeIds[i]):F0}) ");
+                        A11yLog.Warning(sb.ToString());
+                        A11yTolk.Speak($"到{goal.Name}的路径找到，全长{r.TotalCm / 100f:F0}米", true);
+                    }
+                    catch (Exception ex)
+                    {
+                        A11yLog.Error($"[TestRoute] 异常: {ex}");
+                    }
+                });
+            }
+            catch { }
+        });
     }
 
     /// <summary>打印当前顶层页面的控件树（Ctrl+D2）</summary>

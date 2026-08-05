@@ -1,6 +1,7 @@
 using CSharpModBase.Input;
 using WkAccess.A11y;
 using WkAccess.BM;
+using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
 
 namespace WkAccess.A11yMod;
@@ -13,6 +14,9 @@ internal static class KeyBindings
 {
     public static void RegisterAll()
     {
+        // Ctrl + D0 → 路网寻路测试（玩家位置 → 最近 boss/end）
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D0, DebugCommands.TestRoute);
+
         // Ctrl + Enter → 打印玩家信息
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.ENTER, DebugCommands.PrintPlayerInfo);
 
@@ -25,8 +29,47 @@ internal static class KeyBindings
         // Ctrl + D3 → 探针：属性变化连续记录（定位棍势）
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D3, DebugCommands.ToggleAttrProbe);
 
+        // Ctrl + D4 → 探针：直线推进对比（sweep 落点 vs 射线 vs 寻路图）
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D4, NavigationProbe.RunWalkProbe);
+
+        // Ctrl + D5 → 探针：锁血开关
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D5, NavigationProbe.ToggleHealthLock);
+
+        // Ctrl + D6 → 探针：九点采样循环 100 次稳定性
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D6, NavigationProbe.RunStabilityProbe);
+
+        // Ctrl + D7 → 探针：寻路图距离/坐标口径验证
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D7, NavigationProbe.RunPathMapProbe);
+
+        // Ctrl + D8 → 阶段1：网格扫图（BFS + 寻路图判据，再按停止保存）
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D8, GridScanner.ToggleScan);
+
+        // Ctrl + D9 → 探针：14 通道碰撞全测（空气墙通道定位）
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D9, NavigationProbe.RunChannelProbe);
+
+        // Alt + D9 → 探针：自动传送到空气墙测试点并测 8 方向通道矩阵
+        Utils.RegisterKeyBind(ModifierKeys.Alt, Key.D9, NavigationProbe.RunAirWallAutoTest);
+
         // F1 → 语音播报当前场景
         Utils.RegisterKeyBind(Key.F1, PageSpeaker.DescribeCurrentUI);
+
+        // F2 → 探针：空气墙 Actor 枚举（位置+尺寸）
+        Utils.RegisterKeyBind(Key.F2, NavigationProbe.RunAirWallEnum);
+
+        // F3 → 全自动扫图：传送各土地庙 → 落地验证 → 扫描 → 下一个（挂机）
+        Utils.RegisterKeyBind(Key.F3, GridScanner.ToggleAutoScan);
+
+        // F4 → 盲区诊断 + 水填补扫（检查土地庙连通性，对盲区补扫）
+        Utils.RegisterKeyBind(Key.F4, GridScanner.ToggleBlindSpotRepair);
+
+        // F5 → 断口弥合：跨分量近距断口（<60m）射线直连补边
+        Utils.RegisterKeyBind(Key.F5, GridScanner.ToggleGapMerge);
+
+        // F6 → 传送补扫：传送到最近不可达土地庙 → 补扫 → 传回
+        Utils.RegisterKeyBind(Key.F6, GridScanner.ToggleTeleportRepair);
+
+        // F7 → 路线跟随：玩家 → 最近 Boss/头目/任务点，实时播报转向/距离
+        Utils.RegisterKeyBind(Key.F7, RouteFollower.ToggleFollow);
 
         // Y（手柄）→ 朗读当前聚焦背包物品的描述
         Utils.RegisterGamePadBind(GamePadButton.Y, SpeakCurrentItemDescription);
