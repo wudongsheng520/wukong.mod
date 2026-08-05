@@ -7,11 +7,7 @@ namespace WkAccess.A11yMod;
 public static class UIFocusTracker
 {
     public static event Action<int, string, string?>? OnFocusEnter;
-    public static event Action<int, string>? OnFocusLeave;
 
     public static void NotifyEnter(int gsid, string className, string? text) =>
         OnFocusEnter?.Invoke(gsid, className, text);
-
-    public static void NotifyLeave(int gsid, string className) =>
-        OnFocusLeave?.Invoke(gsid, className);
 }
