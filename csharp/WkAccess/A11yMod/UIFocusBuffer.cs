@@ -42,7 +42,8 @@ public static class UIFocusBuffer
     static void Enqueue(int gsid, string className, string? text)
     {
         // 0) 背包分类切换检测：切换时播报分类名并吃掉本次默认聚焦朗读
-        if (BagTabAnnouncer.NotifyFocusEnter(className)) return;
+        bool bagEat = BagTabAnnouncer.NotifyFocusEnter(className);
+        if (bagEat) return;
 
         // 1) 无意义控件过滤
         if (_ignoredClasses.Contains(className)) return;
