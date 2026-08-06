@@ -302,6 +302,8 @@ public static class NavMenu
             RouteFollower.SpeakHeadingGuide();
             return;
         }
+        // 取消挂起的循环播报（双击第一下的延迟 TTS 会顶掉本播报）
+        EnvironmentScanSpeaker.CancelPendingAnnounce();
         var list = EnvironmentScanner.ScanBuildings();
         if (list.Count == 0)
         {
