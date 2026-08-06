@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Threading;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
@@ -5,11 +6,13 @@ using WkAccess.A11y.UE;
 namespace WkAccess.BM.Navigation;
 
 /// <summary>
-/// 阶段 3：路线跟随播报（F7）。
-/// 流程：玩家位置 → 最近目标（Boss/头目/终点/任务点）A* 寻路 → 实时跟随：
+/// 阶段 3：路线跟随播报（F7）——2026-08-06 改为 NavMesh 实时寻路。
+/// 主寻路：AIFuncLibForCS.FindPathToLocation（怪物实际使用的 UE 导航系统，游戏 AI 真实路径：
+///   含空气墙/悬崖/坡度，路径点即真实走法）。实测：同区域 17-20 点路径有效。
+/// 回退：RouteSolver 网格 A*（NavMesh 断/跨区域时）。
+/// 流程：玩家位置 → 最近目标（Boss/头目/终点/任务点）→ 实时路径 → 跟随播报：
 ///   起步播报目标名+全长+方向；弯道提前 15m 播报左转/右转；每 50m 播报剩余距离；
-///   偏离路线 >40m 自动重规划；到达 <8m 播报完成。
-/// 轮询 600ms，投影 = 路线最近节点。
+///   偏离路线 >40m 自动重规划；到达 <8m 播报完成。轮询 600ms。
 /// </summary>
 internal static class RouteFollower
 {
@@ -18,9 +21,11 @@ internal static class RouteFollower
     static Thread? _thread;
     static bool _stop;
 
-    static RouteSolver.RouteResult _route = new();
-    static string _targetName = "";
+    // 当前路线（世界坐标路径点）
+    static List<FVector> _path = new();
+    static List<float> _cumCm = new();      // 每点累计距离 cm
     static float _totalCm;
+    static string _targetName = "";
     static int _lastAnnouncedTurn = -1;
     static float _lastProgressM = 9999;
     static bool _started;
@@ -65,7 +70,7 @@ internal static class RouteFollower
     {
         try
         {
-            // 1) 计算路线：玩家 → 最近 Boss/头目/终点/任务点
+            // 1) 目标选择：玩家 → 最近 Boss/头目/终点/任务点
             FVector origin = default;
             bool hasOrigin = false;
             FThreading.RunOnGameThread(() =>
@@ -74,8 +79,7 @@ internal static class RouteFollower
                 if (player == null || player.IsDestroyed) return;
                 origin = player.GetActorLocation();
                 hasOrigin = true;
-                var map = GameState.CurrentMapName;
-                RouteSolver.Load(map);
+                RouteSolver.Load(GameState.CurrentMapName);
                 AreasData.TryLoad();
                 var targets = AreasData.GetNearby(origin.X, origin.Y, origin.Z,
                     new[] { "boss", "toumu", "end", "renwu" }, 5000);
@@ -95,21 +99,15 @@ internal static class RouteFollower
                 return;
             }
 
-            var r = RouteSolver.FindRoute(origin.X, origin.Y, origin.Z, _goalX, _goalY, _goalZ);
-            if (!r.Found)
+            // 2) 首次寻路（NavMesh 优先，网格回退）
+            if (!ComputeRoute(origin))
             {
-                A11yTolk.Speak($"到{_targetName}没有可走路径", true);
                 lock (Lock) _running = false;
                 return;
             }
-            _route = r;
-            _totalCm = r.TotalCm;
-            _lastAnnouncedTurn = -1;
-            _lastProgressM = 9999;
-            _started = false;
-            A11yLog.Warning($"[路线跟随] 目标={_targetName} 全长={_totalCm / 100f:F0}m 节点={r.NodeIds.Count}");
+            A11yLog.Warning($"[路线跟随] 目标={_targetName} 全长={_totalCm / 100f:F0}m 路径点={_path.Count}");
 
-            // 2) 跟随循环
+            // 3) 跟随循环
             while (!_stop)
             {
                 FVector pos = default;
@@ -123,41 +121,35 @@ internal static class RouteFollower
                         yaw = PathGuidance.GetPlayerYaw();
                     }
                 });
+                if (_path.Count == 0) break;
 
-                int near = NearestNode(pos);
-                float walked = _route.CumulativeCm[near];
+                int near = NearestIndex(pos);
+                float walked = _cumCm[near];
                 float remaining = _totalCm - walked;
 
-                // 到达判断
-                if (remaining < ArriveCm || DistanceCm(pos, NodePos(_route.NodeIds[_route.NodeIds.Count - 1])) < ArriveCm)
+                // 到达判断（剩余 <8m 或离终点 <8m）
+                if (remaining < ArriveCm || DistanceCm(pos, _path[_path.Count - 1]) < ArriveCm)
                 {
                     A11yTolk.Speak($"已到达{_targetName}", true);
                     A11yLog.Warning("[路线跟随] 已到达");
                     break;
                 }
 
-                // 偏离判断
-                if (DistanceCm(pos, NodePos(near)) > OffRouteCm)
+                // 偏离判断：离路径最近点 >40m → 重规划（防死循环：连续 3 次停止）
+                if (DistanceCm(pos, _path[near]) > OffRouteCm)
                 {
-                    // 防死循环：连续多次重规划后玩家仍离路网最近节点 >40m（路网空洞区/未覆盖区），
-                    // 重规划无意义，停止跟随并播报原因（否则每 2 秒一次"已偏离"无限刷屏）。
                     _offRouteCount++;
                     if (_offRouteCount >= 3)
                     {
                         A11yTolk.Speak("当前位置离路线太远，无法导航，请返回道路上再试", true);
-                        A11yLog.Warning("[路线跟随] 连续偏离 3 次，停止跟随（玩家在路网空洞区）");
+                        A11yLog.Warning("[路线跟随] 连续偏离 3 次，停止跟随");
                         break;
                     }
                     A11yTolk.Speak("已偏离路线，正在重新规划", true);
-                    var r2 = RouteSolver.FindRoute(pos.X, pos.Y, pos.Z, _goalX, _goalY, _goalZ);
-                    if (r2.Found)
+                    if (!ComputeRoute(pos))
                     {
-                        _route = r2;
-                        _totalCm = r2.TotalCm;
-                        _lastAnnouncedTurn = -1;
-                        _lastProgressM = 9999;
-                        _started = false;
-                        A11yLog.Warning("[路线跟随] 已重算路线");
+                        A11yLog.Warning("[路线跟随] 重规划失败，停止");
+                        break;
                     }
                     Thread.Sleep(2000);
                     continue;
@@ -168,7 +160,7 @@ internal static class RouteFollower
                 if (!_started)
                 {
                     _started = true;
-                    int seg = near < _route.NodeIds.Count - 1 ? near : Math.Max(near - 1, 0);
+                    int seg = near < _path.Count - 1 ? near : Math.Max(near - 1, 0);
                     string word = SegWord(seg, yaw);
                     A11yTolk.Speak($"前往{_targetName}，全长{_totalCm / 100f:F0}米，{word}直行", true);
                 }
@@ -189,24 +181,90 @@ internal static class RouteFollower
         }
     }
 
+    /// <summary>
+    /// 计算路线：优先 NavMesh 实时寻路（FindPathToLocation），返回 false = 无路径。
+    /// NavMesh 不可用/断时回退网格 A*。
+    /// </summary>
+    static bool ComputeRoute(FVector origin)
+    {
+        var newPath = new List<FVector>();
+        bool ok = false;
+        string mode = "";
+        FThreading.RunOnGameThread(() =>
+        {
+            var player = WkUtils.GetControlledPawn();
+            if (player == null || player.IsDestroyed) return;
+            // 主：NavMesh 实时寻路（怪物实际使用）
+            try
+            {
+                var pts = b1.AIFuncLibForCS.FindPathToLocation(player,
+                    new FVector(origin.X, origin.Y, origin.Z),
+                    new FVector(_goalX, _goalY, _goalZ));
+                if (pts != null && pts.Count >= 2)
+                {
+                    newPath.AddRange(pts);
+                    mode = "NavMesh";
+                    ok = true;
+                    return;
+                }
+                A11yLog.Info("[路线跟随] NavMesh 未返回路径，回退网格 A*");
+            }
+            catch (Exception ex)
+            {
+                A11yLog.Info($"[路线跟随] NavMesh 异常，回退网格 A*: {ex.Message}");
+            }
+            // 回退：网格 A*
+            var r = RouteSolver.FindRoute(origin.X, origin.Y, origin.Z, _goalX, _goalY, _goalZ);
+            if (r.Found && r.NodeIds.Count >= 2)
+            {
+                for (int i = 0; i < r.NodeIds.Count; i++)
+                    newPath.Add(new FVector(RouteSolver.NodeX(r.NodeIds[i]), RouteSolver.NodeY(r.NodeIds[i]), origin.Z));
+                mode = "网格A*";
+                ok = true;
+            }
+        });
+        if (!ok || newPath.Count < 2)
+        {
+            A11yTolk.Speak($"到{_targetName}没有可走路径", true);
+            A11yLog.Warning($"[路线跟随] 无路径（NavMesh+网格均失败）");
+            return false;
+        }
+
+        // 建累计距离
+        _path = newPath;
+        _cumCm = new List<float> { 0f };
+        float total = 0;
+        for (int i = 1; i < _path.Count; i++)
+        {
+            float dx = _path[i].X - _path[i - 1].X, dy = _path[i].Y - _path[i - 1].Y;
+            total += (float)Math.Sqrt(dx * dx + dy * dy);
+            _cumCm.Add(total);
+        }
+        _totalCm = total;
+        _lastAnnouncedTurn = -1;
+        _lastProgressM = 9999;
+        _started = false;
+        A11yLog.Warning($"[路线跟随] 寻路模式={mode} 全长={total / 100f:F0}m 路径点={_path.Count}");
+        return true;
+    }
+
     /// <summary>弯道播报：从当前位置向后找第一个方向变化 &gt;30° 的弯道，接近 15m 时播报一次。</summary>
     static void AnnounceTurn(int near, float walked, float remaining)
     {
-        var ids = _route.NodeIds;
-        for (int i = Math.Max(near, 1); i < ids.Count - 1; i++)
+        for (int i = Math.Max(near, 1); i < _path.Count - 1; i++)
         {
             double d0 = SegAngle(i - 1);
             double d1 = SegAngle(i);
             double delta = NormalizeDeg(d1 - d0);
             if (Math.Abs(delta) > 30.0)
             {
-                float turnDist = _route.CumulativeCm[i] - walked;
+                float turnDist = _cumCm[i] - walked;
                 if (turnDist > 0 && turnDist < TurnAheadCm && _lastAnnouncedTurn != i)
                 {
                     _lastAnnouncedTurn = i;
                     string dir = delta > 0 ? "左转" : "右转";
                     A11yTolk.Speak($"前方{turnDist / 100f:F0}米{dir}", true);
-                    A11yLog.Info($"[路线跟随] 弯道: 节点{i} {dir} 距离={turnDist / 100f:F0}m");
+                    A11yLog.Info($"[路线跟随] 弯道: 点{i} {dir} 距离={turnDist / 100f:F0}m");
                 }
                 return;   // 只关注第一个弯道
             }
@@ -236,12 +294,11 @@ internal static class RouteFollower
 
     static double SegAngle(int seg)
     {
-        var ids = _route.NodeIds;
         if (seg < 0) seg = 0;
-        if (seg >= ids.Count - 1) seg = ids.Count - 2;
-        if (seg < 0) return 0;
-        var a = NodePos(ids[seg]);
-        var b = NodePos(ids[seg + 1]);
+        if (seg >= _path.Count - 1) seg = _path.Count - 2;
+        if (seg < 0 || seg + 1 >= _path.Count) return 0;
+        var a = _path[seg];
+        var b = _path[seg + 1];
         return Math.Atan2(b.Y - a.Y, b.X - a.X) * 180.0 / Math.PI;
     }
 
@@ -252,22 +309,19 @@ internal static class RouteFollower
         return d;
     }
 
-    static int NearestNode(FVector pos)
+    /// <summary>路径上离玩家最近的点索引（按 2D 距离）。</summary>
+    static int NearestIndex(FVector pos)
     {
-        var ids = _route.NodeIds;
         int best = 0;
         double bestD = double.MaxValue;
-        for (int i = 0; i < ids.Count; i++)
+        for (int i = 0; i < _path.Count; i++)
         {
-            var n = NodePos(ids[i]);
-            double dx = n.X - pos.X, dy = n.Y - pos.Y;
+            double dx = _path[i].X - pos.X, dy = _path[i].Y - pos.Y;
             double d = dx * dx + dy * dy;
             if (d < bestD) { bestD = d; best = i; }
         }
         return best;
     }
-
-    static FVector NodePos(int id) => new(RouteSolver.NodeX(id), RouteSolver.NodeY(id), 0);
 
     static float DistanceCm(FVector a, FVector b)
     {
