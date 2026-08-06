@@ -123,12 +123,15 @@ internal static class RouteFollower
             // 前方障碍：方向正确但被挡 → 提示绕行；其他情况也带上
             if (probe != null && !probe.AllClear)
             {
-                if (probe.Left && probe.Right) msg = $"{word}，但前方有障碍，左右均可绕行";
-                else if (probe.Left) msg = $"{word}，但前方有障碍，向左绕行";
-                else if (probe.Right) msg = $"{word}，但前方有障碍，向右绕行";
-                else msg = $"{word}，但前方不通";
+                string distTxt = probe.CenterWallDistCm > 0f
+                    ? $"前方{Math.Max(1, (int)Math.Round(probe.CenterWallDistCm / 100f))}米有障碍"
+                    : "前方有障碍";
+                if (probe.Left && probe.Right) msg = $"{word}，但{distTxt}，左右均可绕行";
+                else if (probe.Left) msg = $"{word}，但{distTxt}，向左绕行";
+                else if (probe.Right) msg = $"{word}，但{distTxt}，向右绕行";
+                else msg = $"{word}，但{distTxt}，前方不通";
             }
-            A11yLog.Info($"[路线跟随] 朝向引导: 路线角={segAng:F0}° 相机={yaw:F0}° 相对={rel:F0}° -> {word} 前方探测: 中={probe?.Center} 左={probe?.Left} 右={probe?.Right} 图={probe?.LineBlocked?.ToString() ?? "不可用"}");
+            A11yLog.Info($"[路线跟随] 朝向引导: 路线角={segAng:F0}° 相机={yaw:F0}° 相对={rel:F0}° -> {word} 前方探测: 中={probe?.Center} 左={probe?.Left} 右={probe?.Right} 图={probe?.LineBlocked?.ToString() ?? "不可用"} 墙距={probe?.CenterWallDistCm ?? -1f:F0}cm");
             A11yTolk.Speak(msg, true);
         }
         catch (Exception ex)

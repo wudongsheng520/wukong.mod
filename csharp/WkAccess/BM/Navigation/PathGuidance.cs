@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Runtime.InteropServices;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
@@ -118,6 +118,90 @@ public static class PathGuidance
             finally { Marshal.FreeHGlobal(buf); }
         }
         catch { return true; }   // 检测失败保守判定"有墙"
+    }
+
+    /// <summary>
+    /// 前方最近障碍距离（cm）：胸口高度水平射线三通道轮询，返回最近命中距离（FHitResult.Distance@4）；
+    /// 无命中返回 -1（前方通畅）。用于播报"前方X米有障碍"。
+    /// </summary>
+    public static float GetWallDistCm(FVector start, double worldAngleRad, float maxDistCm)
+    {
+        try
+        {
+            float cos = (float)Math.Cos(worldAngleRad);
+            float sin = (float)Math.Sin(worldAngleRad);
+            var hStart = new FVector(start.X, start.Y, start.Z + RayStartHeightCm);
+            var hEnd = new FVector(start.X + cos * maxDistCm, start.Y + sin * maxDistCm, start.Z + RayStartHeightCm);
+            var world = WkUtils.GetWorld();
+            if (world == null) return -1f;
+            var buf = Marshal.AllocHGlobal(2048);
+            try
+            {
+                float best = -1f;
+                var line = b1.BGW_NativeFuncs.LineTraceSimpleNoIgnores;
+                if (line != null)
+                {
+                    var s = start; var e = hEnd;
+                    // 通道1：可见性
+                    if (line(world.Address, ref s, ref e,
+                        UnrealEngine.Engine.ETraceTypeQuery.TraceTypeQuery1, false, buf, false))
+                        best = TrackMin(best, ReadFloat(buf, 4));
+                    // 通道4：世界动态
+                    if (line(world.Address, ref s, ref e,
+                        UnrealEngine.Engine.ETraceTypeQuery.TraceTypeQuery4, false, buf, false))
+                        best = TrackMin(best, ReadFloat(buf, 4));
+                }
+                var ws = b1.BGW_NativeFuncs.LineTraceForWorldStaticObjects;
+                if (ws != null)
+                {
+                    var s2 = start; var e2 = hEnd;
+                    if (ws(world.Address, ref s2, ref e2, false, buf))
+                        best = TrackMin(best, ReadFloat(buf, 4));
+                }
+                return best;
+            }
+            finally { Marshal.FreeHGlobal(buf); }
+        }
+        catch { return -1f; }
+    }
+
+    static float TrackMin(float cur, float v) => (cur < 0f || (v >= 0f && v < cur)) ? v : cur;
+
+    /// <summary>从非托管缓冲偏移处读 float（位转换，兼容无 ReadSingle 的编译环境）。</summary>
+    static float ReadFloat(IntPtr buf, int offset)
+        => BitConverter.ToSingle(BitConverter.GetBytes(System.Runtime.InteropServices.Marshal.ReadInt32(buf, offset)), 0);
+
+    /// <summary>
+    /// 垂直投射获取某 XY 的地面高度 Z（世界静态通道）。从 hintZ+900 打到 hintZ-1800，
+    /// 解析 FHitResult buffer 的 ImpactPoint.Z（偏移 20：Time@0 + Distance@4 + Location@8 + ImpactPoint@20）。
+    /// 未命中/异常返回 hintZ（保持原高度）。
+    /// </summary>
+    public static float GetGroundZ(float x, float y, float hintZ)
+    {
+        try
+        {
+            var world = WkUtils.GetWorld();
+            if (world == null) return hintZ;
+            var ws = b1.BGW_NativeFuncs.LineTraceForWorldStaticObjects;
+            if (ws == null) return hintZ;
+            var top = new FVector(x, y, hintZ + 900f);
+            var bottom = new FVector(x, y, hintZ - 1800f);
+            var s = top; var e = bottom;
+            var buf = Marshal.AllocHGlobal(2048);
+            try
+            {
+                if (ws(world.Address, ref s, ref e, false, buf))
+                {
+                    // FHitResult.ImpactPoint @ offset 20 (Z 在 +8)
+                    float z = Marshal.ReadInt32(buf, 20 + 8);
+                    if (z > -100000f && z < 100000f && System.Math.Abs(z - hintZ) < 1500f)
+                        return z;
+                }
+                return hintZ;
+            }
+            finally { Marshal.FreeHGlobal(buf); }
+        }
+        catch { return hintZ; }
     }
 
     /// <summary>玩家相机朝向（度，0=世界正北，顺时针）。方向判定统一基准。</summary>

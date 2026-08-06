@@ -34,6 +34,7 @@ public static class ObstacleRadar
     {
         public bool Center, Left, Right;
         public bool? LineBlocked;
+        public float CenterWallDistCm = -1f;   // 正中线最近墙距 cm（-1 = 无墙）
         public bool LineOk => !(LineBlocked ?? false);
         public bool AllClear => Center && Left && Right && LineOk;
     }
@@ -52,6 +53,7 @@ public static class ObstacleRadar
 
         var r = new ProbeResult();
         r.Center = PathGuidance.CanWalkDirection(start.Value, rad, ForwardWallCm, ForwardGroundCm);
+        r.CenterWallDistCm = PathGuidance.GetWallDistCm(start.Value, rad, ForwardWallCm);
         var left = new FVector(start.Value.X - sin * BodyHalfWidthCm,
             start.Value.Y + cos * BodyHalfWidthCm, start.Value.Z);
         var right = new FVector(start.Value.X + sin * BodyHalfWidthCm,
