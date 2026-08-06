@@ -790,4 +790,253 @@ internal static class NavigationProbe
             A11yLog.Warning($"[Pnt] {tag} 异常: {ex.Message}");
         }
     }
+
+    // ── NavMesh 实时寻路探针（Ctrl+D7）：怪物实际用的 FindPathToLocation（UE 导航系统） ──
+
+    /// <summary>
+    /// NavMesh 实时寻路探针（Ctrl+D7）：调用 AIFuncLibForCS.FindPathToLocation（怪物移动实际使用，
+    /// 内部走 UNavigationSystemV1.FindPathToLocationSynchronously = UE 导航系统）。
+    /// 08-04 曾测"9 米断"但可能是早期测试 bug；若此 API 全图有效 → 实时寻路方案成立，
+    /// 无需建图：按一下键直接让游戏算路径并播报。
+    /// 测试：玩家位置 → 附近土地庙/Boss（用 areas.json 坐标）。
+    /// </summary>
+    public static void ProbeNavMeshPath()
+    {
+        A11yLog.Warning("[Nav] === NavMesh 实时寻路探针开始 ===");
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                FThreading.RunOnGameThread(() =>
+                {
+                    try
+                    {
+                        var player = WkUtils.GetControlledPawn();
+                        if (player == null || player.IsDestroyed)
+                        {
+                            A11yLog.Error("[Nav] 玩家无效");
+                            return;
+                        }
+                        var pos = player.GetActorLocation();
+                        A11yLog.Warning($"[Nav] 玩家=({pos.X:F0},{pos.Y:F0},{pos.Z:F0})");
+
+                        // 目标：最近土地庙/Boss（areas.json）
+                        AreasData.TryLoad();
+                        var targets = AreasData.GetNearby(pos.X, pos.Y, pos.Z, new[] { "start", "teleport", "boss", "renwu" }, 3000);
+                        A11yLog.Warning($"[Nav] 附近目标: {targets.Count} 个");
+                        if (targets.Count == 0)
+                        {
+                            A11yLog.Warning("[Nav] 3km 内无目标点");
+                            return;
+                        }
+
+                        for (int i = 0; i < Math.Min(targets.Count, 5); i++)
+                        {
+                            var t = targets[i];
+                            try
+                            {
+                                var points = b1.AIFuncLibForCS.FindPathToLocation(player,
+                                    new FVector(pos.X, pos.Y, pos.Z),
+                                    new FVector(t.X, t.Y, t.Z));
+                                int n = points?.Count ?? 0;
+                                A11yLog.Warning($"[Nav] 目标[{i}] {t.Name} ({t.X:F0},{t.Y:F0},{t.Z:F0}): 路径点 {n} 个");
+                                if (n > 0 && points != null)
+                                {
+                                    // 打印首尾 + 路径长估算
+                                    var first = points[0];
+                                    var last = points[n - 1];
+                                    double len = 0;
+                                    for (int p = 1; p < n; p++)
+                                    {
+                                        double dx = points[p].X - points[p - 1].X, dy = points[p].Y - points[p - 1].Y;
+                                        len += Math.Sqrt(dx * dx + dy * dy);
+                                    }
+                                    A11yLog.Warning($"[Nav]   首=({first.X:F0},{first.Y:F0},{first.Z:F0}) 尾=({last.X:F0},{last.Y:F0},{last.Z:F0}) 估算长度={len / 100f:F0}m");
+                                    if (n <= 12)
+                                    {
+                                        var sb = new System.Text.StringBuilder("[Nav]   路径: ");
+                                        foreach (var p in points) sb.Append($"({p.X:F0},{p.Y:F0},{p.Z:F0}) ");
+                                        A11yLog.Warning(sb.ToString());
+                                    }
+                                }
+                                else if (n == 0)
+                                {
+                                    A11yLog.Warning($"[Nav]   目标 {t.Name} 无路径（NavMesh 该区域无数据？）");
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                A11yLog.Warning($"[Nav]   目标[{i}] {t.Name} 异常: {ex.Message}");
+                            }
+                        }
+                        A11yLog.Warning("[Nav] === 探针结束 ===");
+                    }
+                    catch (Exception ex)
+                    {
+                        A11yLog.Error($"[Nav] 探针异常: {ex}");
+                    }
+                });
+            }
+            catch { }
+        });
+    }
+
+    // ── 传送+寻路组合探针（Ctrl+D4）：传送到黑风洞-沙中客 → 等 NavMesh 流送加载 → 自动跑寻路测试 → 传回 ──
+
+    /// <summary>
+    /// 组合探针（Ctrl+D4）：验证"传送到新区域后 NavMesh 是否加载生效"。
+    /// 流程：记录原位 → 传送到黑风洞-沙中客 (-64231,28626,8183) → 等 5s 流送 → 跑 FindPathToLocation 寻路
+    ///       → 打印结果 → 传回原位。若新区域寻路点 &gt;5 = NavMesh 流送生效 → 实时导航方案完全成立。
+    /// </summary>
+    public static void ProbeTeleportAndNav()
+    {
+        A11yLog.Warning("[TNav] === 传送+寻路组合探针开始 ===");
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                FThreading.RunOnGameThread(() =>
+                {
+                    try
+                    {
+                        var player = WkUtils.GetControlledPawn();
+                        if (player == null || player.IsDestroyed)
+                        {
+                            A11yLog.Error("[TNav] 玩家无效");
+                            return;
+                        }
+                        var origin = player.GetActorLocation();
+                        A11yLog.Warning($"[TNav] 原位=({origin.X:F0},{origin.Y:F0},{origin.Z:F0})");
+
+                        // 1) 传送（sweep=true 防穿墙）
+                        var target = new FVector(-64231f, 28626f, 8183f);
+                        player.SetActorLocation(target, false, out var hit, true);
+                        A11yLog.Warning($"[TNav] 已传送到黑风洞-沙中客 ({target.X:F0},{target.Y:F0},{target.Z:F0})");
+
+                        // 2) 等流送加载（游戏线程外等）
+                        Thread.Sleep(5000);
+
+                        // 3) 落地后重新取玩家位置（传送可能被碰撞修正）
+                        FVector newPos = default;
+                        FThreading.RunOnGameThread(() =>
+                        {
+                            var p = WkUtils.GetControlledPawn();
+                            if (p != null && !p.IsDestroyed) newPos = p.GetActorLocation();
+                        });
+                        A11yLog.Warning($"[TNav] 落地位置=({newPos.X:F0},{newPos.Y:F0},{newPos.Z:F0})");
+
+                        // 4) 从新位置跑寻路测试
+                        FThreading.RunOnGameThread(() =>
+                        {
+                            try
+                            {
+                                AreasData.TryLoad();
+                                var targets = AreasData.GetNearby(newPos.X, newPos.Y, newPos.Z, new[] { "start", "teleport", "boss", "renwu" }, 3000);
+                                A11yLog.Warning($"[TNav] 新区域附近目标: {targets.Count} 个");
+                                var player2 = WkUtils.GetControlledPawn();
+                                for (int i = 0; i < Math.Min(targets.Count, 5); i++)
+                                {
+                                    var t = targets[i];
+                                    try
+                                    {
+                                        var points = b1.AIFuncLibForCS.FindPathToLocation(player2,
+                                            new FVector(newPos.X, newPos.Y, newPos.Z),
+                                            new FVector(t.X, t.Y, t.Z));
+                                        int n = points?.Count ?? 0;
+                                        double len = 0;
+                                        if (n > 1)
+                                            for (int p = 1; p < n; p++)
+                                            {
+                                                double dx = points[p].X - points[p - 1].X, dy = points[p].Y - points[p - 1].Y;
+                                                len += Math.Sqrt(dx * dx + dy * dy);
+                                            }
+                                        A11yLog.Warning($"[TNav]   目标[{i}] {t.Name}: 路径点 {n} 个 全长 {len / 100f:F0}m");
+                                        if (n > 0 && n <= 12)
+                                        {
+                                            var sb = new System.Text.StringBuilder("[TNav]   路径: ");
+                                            foreach (var p in points) sb.Append($"({p.X:F0},{p.Y:F0},{p.Z:F0}) ");
+                                            A11yLog.Warning(sb.ToString());
+                                        }
+                                    }
+                                    catch (Exception ex)
+                                    {
+                                        A11yLog.Warning($"[TNav]   目标[{i}] {t.Name} 异常: {ex.Message}");
+                                    }
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                A11yLog.Error($"[TNav] 寻路测试异常: {ex}");
+                            }
+                        });
+
+                        // 5) 传回原位
+                        Thread.Sleep(1500);
+                        FThreading.RunOnGameThread(() =>
+                        {
+                            var p = WkUtils.GetControlledPawn();
+                            if (p != null && !p.IsDestroyed) p.SetActorLocation(origin, false, out var h2, true);
+                        });
+                        A11yLog.Warning("[TNav] 已传回原位");
+                        A11yLog.Warning("[TNav] === 探针结束 ===");
+                    }
+                    catch (Exception ex)
+                    {
+                        A11yLog.Error($"[TNav] 探针异常: {ex}");
+                    }
+                });
+            }
+            catch { }
+        });
+    }
+
+    // ── 传送辅助（F8）：传送到指定土地庙（F7 路线跟随测试用） ──
+
+    static readonly (string name, float x, float y, float z)[] _teleportPoints =
+    {
+        ("关卡起点", -59315, 21804, -2114),
+        ("黑风洞-沙中客", -64231, 28626, 8183),
+        ("苍狼林-前山", -35128, 18013, -809),
+        ("黑风洞-黑风山", -84970, 59926, -71),
+        ("黑风洞", -27493, 70685, -2430),
+        ("黑风洞-金池长老", -13272, 92032, -1732),
+        ("黑风山-苍狼林", -15707, 23245, 1743),
+        ("苍狼林-观音禅院", 1319, 64694, 1093),
+        ("苍狼林-高岗", -471, 54654, 1329),
+        ("黑风洞-翠竹林", -61964, 64543, -1650),
+    };
+    static int _teleportIdx;
+
+    /// <summary>F8：传送到下一个土地庙（循环）。附带锁血防掉血。</summary>
+    public static void TeleportNextShrine()
+    {
+        var p = _teleportPoints[_teleportIdx % _teleportPoints.Length];
+        _teleportIdx++;
+        A11yLog.Warning($"[Teleport] 传送到 {p.name} ({p.x},{p.y},{p.z})");
+        A11yTolk.Speak($"正在传送到{p.name}", true);
+        NavigationProbe.StartHealthLock();
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                FThreading.RunOnGameThread(() =>
+                {
+                    try
+                    {
+                        var player = WkUtils.GetControlledPawn();
+                        if (player == null || player.IsDestroyed) return;
+                        player.SetActorLocation(new FVector(p.x, p.y, p.z), false, out var h, true);
+                        A11yLog.Warning($"[Teleport] 落地完成");
+                    }
+                    catch (Exception ex)
+                    {
+                        A11yLog.Error($"[Teleport] 异常: {ex.Message}");
+                    }
+                });
+                Thread.Sleep(3000);
+                NavigationProbe.StopHealthLock();
+            }
+            catch { }
+        });
+    }
 }

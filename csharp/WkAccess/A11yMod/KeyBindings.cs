@@ -26,8 +26,14 @@ internal static class KeyBindings
         // Ctrl + D3 → 地图数据探针（读游戏内置行旅图像素数据：颜色→区域/像素分布）
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D3, NavigationProbe.ProbeMapAreaData);
 
+        // Ctrl + D4 → 传送+寻路组合探针（传送到黑风洞-沙中客 → 等 NavMesh 加载 → 自动寻路测试 → 传回）
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D4, NavigationProbe.ProbeTeleportAndNav);
+
         // Ctrl + D6 → 点判定探针（GSPathFind IsPointFree/IsPointInStaticBlock 可走性对照——能否当网格判据）
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D6, NavigationProbe.ProbePointWalkability);
+
+        // Ctrl + D7 → NavMesh 实时寻路探针（怪物实际用的 FindPathToLocation——能否实时导航不建图）
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D7, NavigationProbe.ProbeNavMeshPath);
 
         // Ctrl + D5 → 锁血开关
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D5, NavigationProbe.ToggleHealthLock);
@@ -58,6 +64,9 @@ internal static class KeyBindings
 
         // F7 → 路线跟随：玩家 → 最近 Boss/头目/任务点，实时播报转向/距离
         Utils.RegisterKeyBind(Key.F7, RouteFollower.ToggleFollow);
+
+        // F8 → 传送辅助：循环传送到各土地庙（路线跟随测试用）
+        Utils.RegisterKeyBind(Key.F8, NavigationProbe.TeleportNextShrine);
 
         // Y（手柄）→ 朗读当前聚焦背包物品的描述
         Utils.RegisterGamePadBind(GamePadButton.Y, SpeakCurrentItemDescription);
