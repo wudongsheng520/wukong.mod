@@ -116,7 +116,10 @@ internal static class DebugCommands
                             }
                             return;
                         }
-                        var goal = targets[0];
+                        // 目标选择：主线(zhixian)优先，renwu 仅当极近(<150m)时插队（眼前的先做）。
+                        // 背景：土地公完成后若纯按距离会导去中期 NPC（马面人 307m/申猴 522m，剧情未触发=空地），
+                        // 而实际剧情线是"黑风山大钟"等 zhixian 点。
+                        var goal = SelectGoal(pos, targets);
                         A11yLog.Warning($"[GuideToTask] 目标={goal.Name} ({goal.Category}) ({goal.X:F0},{goal.Y:F0},{goal.Z:F0})");
                         // 启动实时路线跟随（NavMesh 寻路 + 持续播报）
                         RouteFollower.StartFollowTo(goal.Name, goal.Category, goal.X, goal.Y, goal.Z);
@@ -129,6 +132,33 @@ internal static class DebugCommands
             }
             catch { }
         });
+    }
+
+    /// <summary>
+    /// 任务目标选择：主线（zhixian）优先；renwu 仅当距玩家 &lt;150m 时插队（眼前的先做）。
+    /// targets 已按距离升序。返回 null=不应发生（调用前已判空）。
+    /// </summary>
+    static AreasData.Point? SelectGoal(UnrealEngine.Runtime.FVector pos, List<AreasData.Point> targets)
+    {
+        AreasData.Point? nearRenwu = null;
+        AreasData.Point? zhi = null;
+        double nearD = double.MaxValue;
+        foreach (var p in targets)
+        {
+            if (p.Category == "zhixian")
+            {
+                if (zhi == null) zhi = p;
+                continue;
+            }
+            double dx = p.X - pos.X, dy = p.Y - pos.Y;
+            double d = Math.Sqrt(dx * dx + dy * dy);
+            if (d < 15000.0 && d < nearD)
+            {
+                nearD = d;
+                nearRenwu = p;
+            }
+        }
+        return nearRenwu ?? zhi ?? targets[0];
     }
 
     /// <summary>打印当前顶层页面的控件树（Ctrl+D2）</summary>

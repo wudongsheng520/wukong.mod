@@ -257,6 +257,32 @@ internal static class RouteFollower
                 // 到达判断（剩余 <8m 或离终点 <8m）
                 if (remaining < ArriveCm || DistanceCm(pos, _path[_path.Count - 1]) < ArriveCm)
                 {
+                    // 验证：renwu（NPC/交互类）点到达后检查附近是否有任务 NPC——
+                    // 剧情未推进时 NPC 不存在（如中期点马面人/申猴），引导过去就是空地。
+                    if (_targetCat == "renwu")
+                    {
+                        bool hasNpc = false;
+                        FThreading.RunOnGameThread(() =>
+                        {
+                            var player = WkUtils.GetControlledPawn();
+                            if (player == null || player.IsDestroyed) return;
+                            var pp = player.GetActorLocation();
+                            foreach (var (actor, type) in InteractTracker.GetInteractables())
+                            {
+                                if (type == EInteractType.TaskNpc || type == EInteractType.None) continue;
+                                var ap = actor.GetActorLocation();
+                                double dx = ap.X - pp.X, dy = ap.Y - pp.Y, dz = ap.Z - pp.Z;
+                                if (dx * dx + dy * dy + dz * dz < 25.0 * 25.0 * 100.0 * 100.0) { hasNpc = true; break; }
+                            }
+                        });
+                        if (!hasNpc)
+                        {
+                            A11yTolk.Speak($"已到{_targetName}位置，但附近没有任务人物，可能剧情还未到这里", true);
+                            A11yLog.Warning($"[路线跟随] {_targetName} 到达但无 NPC，剧情未触发，标记跳过");
+                            TaskProgress.MarkDone(TaskProgress.KeyOf(_targetName, _goalX, _goalY, _goalZ));
+                            break;
+                        }
+                    }
                     A11yTolk.Speak($"已到达{_targetName}", true);
                     A11yLog.Warning("[路线跟随] 已到达");
                     // 任务点（renwu/zhixian）到达 → 标记完成，后续任务引导跳过

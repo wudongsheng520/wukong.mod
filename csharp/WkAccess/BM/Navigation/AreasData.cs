@@ -61,17 +61,31 @@ public static class AreasData
         return n;
     }
 
-    /// <summary>玩家所在区域（range 匹配），null=未找到。</summary>
+    /// <summary>
+    /// 玩家所在区域：范围匹配的全部区域中取"范围中心距玩家最近"的。
+    /// （areas.json 各区域 range 大面积重叠，按 JSON 顺序取第一个会选错片区——
+    /// 玩家在黑风岭却被当黄风岭/反之。中心最近 = 最聚焦的片区。）
+    /// 只用 XY 平面距离（Z 多为全范围 ±999999，无区分度）。
+    /// </summary>
     public static Area? FindArea(float x, float y, float z)
     {
+        Area? best = null;
+        double bestD = double.MaxValue;
         foreach (var a in _areas)
         {
-            if (x >= a.RangeX[0] && x <= a.RangeX[1] &&
-                y >= a.RangeY[0] && y <= a.RangeY[1] &&
-                z >= a.RangeZ[0] && z <= a.RangeZ[1])
-                return a;
+            if (x < a.RangeX[0] || x > a.RangeX[1] ||
+                y < a.RangeY[0] || y > a.RangeY[1] ||
+                z < a.RangeZ[0] || z > a.RangeZ[1]) continue;
+            double cx = (a.RangeX[0] + a.RangeX[1]) / 2.0 - x;
+            double cy = (a.RangeY[0] + a.RangeY[1]) / 2.0 - y;
+            double d = cx * cx + cy * cy;
+            if (d < bestD)
+            {
+                bestD = d;
+                best = a;
+            }
         }
-        return null;
+        return best;
     }
 
     /// <summary>在指定类别点中找距离最近的点（含名字/坐标），maxDist 米内。只扫玩家所在区域。</summary>
