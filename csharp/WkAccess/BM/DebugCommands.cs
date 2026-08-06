@@ -100,10 +100,10 @@ internal static class DebugCommands
                         var pos = player.GetActorLocation();
                         AreasData.TryLoad();
 
-                        // ① 真实任务 NPC 优先：游戏交互列表（权威信号，坐标实时）。
-                        // areas.json 的静态坐标是社区老数据（部分已失效/偏移，马面人申猴等中期 NPC
-                        // 剧情未触发时不存在于游戏——静态点却还在，会带人去空地）。
-                        // 游戏内枚举到的 TaskNpc = 当前剧情已触发的真实 NPC，位置直接用 actor 实时坐标。
+                        // 任务引导：只用游戏实时任务 NPC（交互列表权威信号，坐标实时准确）。
+                        // areas.json 静态坐标已全部弃用——社区老数据错位（马面人/申猴等中期 NPC
+                        // 剧情未触发时不存在于游戏，静态点却还在，会带人去空地）。
+                        // 游戏内枚举到的 TaskNpc = 当前剧情已触发的真实 NPC。
                         AActor? npc = null;
                         double npcD = double.MaxValue;
                         foreach (var (actor, type) in InteractTracker.GetInteractables())
@@ -119,27 +119,16 @@ internal static class DebugCommands
                                 npc = actor;
                             }
                         }
-                        if (npc != null)
+                        if (npc == null)
                         {
-                            var ap = npc.GetActorLocation();
-                            string name = MatchNpcName(ap, pos);
-                            A11yLog.Warning($"[GuideToTask] 目标=真实NPC {name} ({ap.X:F0},{ap.Y:F0},{ap.Z:F0})");
-                            RouteFollower.StartFollowTo(name, "renwu", ap.X, ap.Y, ap.Z);
-                            return;
-                        }
-
-                        // ② 无真实 NPC → 剧情点（zhixian）兜底（场景/剧情点无 actor 可枚举，如大钟）
-                        var all = AreasData.GetNearby(pos.X, pos.Y, pos.Z, new[] { "zhixian" }, 5000);
-                        var targets = all.Where(p => !TaskProgress.IsDone(TaskProgress.KeyOf(p.Name, p.X, p.Y, p.Z))).ToList();
-                        if (targets.Count == 0)
-                        {
-                            A11yLog.Warning("[GuideToTask] 附近无真实任务NPC且无未完成剧情点");
+                            A11yLog.Warning("[GuideToTask] 附近无任务NPC");
                             A11yTolk.Speak("附近没有任务", true);
                             return;
                         }
-                        var goal = targets[0];
-                        A11yLog.Warning($"[GuideToTask] 目标=剧情点 {goal.Name} ({goal.X:F0},{goal.Y:F0},{goal.Z:F0})");
-                        RouteFollower.StartFollowTo(goal.Name, goal.Category, goal.X, goal.Y, goal.Z);
+                        var ap2 = npc.GetActorLocation();
+                        string name = MatchNpcName(ap2, pos);
+                        A11yLog.Warning($"[GuideToTask] 目标=任务NPC {name} ({ap2.X:F0},{ap2.Y:F0},{ap2.Z:F0})");
+                        RouteFollower.StartFollowTo(name, "renwu", ap2.X, ap2.Y, ap2.Z);
                     }
                     catch (Exception ex)
                     {

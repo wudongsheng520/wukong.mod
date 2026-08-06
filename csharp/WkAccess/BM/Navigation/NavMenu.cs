@@ -299,15 +299,7 @@ public static class NavMenu
             _candidates.Clear();
             var seen = new HashSet<(int, int)>();
 
-            // 坐标菜单：静态导航点（土地庙/打坐/Boss/头目）+ ECS 土地庙
-            foreach (var p in AreasData.GetNearby(playerPos.Value.X, playerPos.Value.Y, playerPos.Value.Z, NavCategories, NavRadius))
-            {
-                // 位置去重（同点不同类别只留一个）
-                var key = ((int)(p.X / 500), (int)(p.Y / 500));
-                if (!seen.Add(key)) continue;
-                _candidates.Add(new NavPoint { Name = p.Name, X = p.X, Y = p.Y, Z = p.Z });
-            }
-
+            // 坐标菜单：只用游戏实时 actor（areas.json 静态坐标已全部弃用——社区老数据错位）
             foreach (var actor in WorldEntityScanner.GetLandmarkActors())
             {
                 try

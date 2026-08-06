@@ -50,30 +50,78 @@ internal static class RouteFollower
                 A11yTolk.Speak("停止路线跟随", true);
                 return;
             }
-            // 选择最近目标（Boss/头目/终点/任务点）
+            // 选择最近实时目标：Boss 怪物 → 普通怪物 → 任务 NPC（areas.json 静态坐标已全部弃用）
             _targetName = "";
+            _targetCat = "";
             FThreading.RunOnGameThread(() =>
             {
                 var player = WkUtils.GetControlledPawn();
                 if (player == null || player.IsDestroyed) return;
                 var pos = player.GetActorLocation();
-                RouteSolver.Load(GameState.CurrentMapName);
-                AreasData.TryLoad();
-                var targets = AreasData.GetNearby(pos.X, pos.Y, pos.Z,
-                    new[] { "boss", "toumu", "end", "renwu" }, 5000);
-                if (targets.Count == 0)
+                float bestD = float.MaxValue;
+                string bestName = "";
+                string bestCat = "";
+                float bestX = 0, bestY = 0, bestZ = 0;
+
+                // ① Boss（EnemyTracker 血条池）
+                foreach (var (unit, isBoss) in EnemyTracker.GetEnemies())
                 {
-                    A11yLog.Warning("[路线跟随] 5km 内无目标");
-                    return;
+                    if (!isBoss) continue;
+                    try
+                    {
+                        var p = unit.GetActorLocation();
+                        float d = DistanceCm(pos, p);
+                        if (d < bestD)
+                        {
+                            bestD = d; bestName = EnemyTracker.ResolveEnemyName(unit) ?? "Boss";
+                            bestCat = "boss"; bestX = p.X; bestY = p.Y; bestZ = p.Z;
+                        }
+                    }
+                    catch { }
                 }
-                var t0 = targets[0];
-                _goalX = t0.X; _goalY = t0.Y; _goalZ = t0.Z;
-                _targetName = t0.Name;
-                _targetCat = t0.Category;
+                // ② 普通怪物
+                foreach (var (unit, isBoss) in EnemyTracker.GetEnemies())
+                {
+                    if (isBoss) continue;
+                    try
+                    {
+                        var p = unit.GetActorLocation();
+                        float d = DistanceCm(pos, p);
+                        if (d < bestD)
+                        {
+                            bestD = d; bestName = EnemyTracker.ResolveEnemyName(unit) ?? "敌人";
+                            bestCat = "boss"; bestX = p.X; bestY = p.Y; bestZ = p.Z;
+                        }
+                    }
+                    catch { }
+                }
+                // ③ 任务 NPC（游戏交互列表）
+                foreach (var (actor, type) in InteractTracker.GetInteractables())
+                {
+                    if (type != EInteractType.TaskNpc) continue;
+                    try
+                    {
+                        var p = actor.GetActorLocation();
+                        float d = DistanceCm(pos, p);
+                        if (d < bestD)
+                        {
+                            bestD = d; bestName = "任务NPC";
+                            bestCat = "renwu"; bestX = p.X; bestY = p.Y; bestZ = p.Z;
+                        }
+                    }
+                    catch { }
+                }
+
+                if (bestD < float.MaxValue)
+                {
+                    _goalX = bestX; _goalY = bestY; _goalZ = bestZ;
+                    _targetName = bestName;
+                    _targetCat = bestCat;
+                }
             });
             if (string.IsNullOrEmpty(_targetName))
             {
-                A11yTolk.Speak("未找到目标", true);
+                A11yTolk.Speak("附近没有可导航目标", true);
                 return;
             }
             _running = true;

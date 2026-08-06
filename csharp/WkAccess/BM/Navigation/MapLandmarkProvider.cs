@@ -31,31 +31,7 @@ public static class MapLandmarkProvider
             var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
             if (playerPos == null) return result;
 
-            AreasData.TryLoad();
-
-            // 首选：地图静态表（teleport 土地庙 + dazuo 打坐点，带名字）
-            var area = AreasData.FindArea(playerPos.Value.X, playerPos.Value.Y, playerPos.Value.Z);
-            if (area != null)
-            {
-                foreach (var p in area.Points)
-                {
-                    if (p.Category != "teleport" && p.Category != "dazuo") continue;
-                    double dx = p.X - playerPos.Value.X;
-                    double dy = p.Y - playerPos.Value.Y;
-                    double dist = Math.Sqrt(dx * dx + dy * dy) / 100.0;
-                    if (dist > LandmarkScanRadius) continue;
-                    result.Add(new ScanTarget
-                    {
-                        Category = ScanCategory.Interactable,
-                        Distance = dist,
-                        Azimuth = CalcAzimuth(playerPos.Value, p.X, p.Y),
-                        Position = new FVector(p.X, p.Y, p.Z),
-                        Name = p.Name,
-                    });
-                }
-            }
-
-            // 补充：ECS 枚举的土地庙 actor（运行时准确，名字回退"土地庙"）
+            // 只用游戏实时 actor（areas.json 静态坐标已全部弃用——社区老数据错位）
             foreach (var actor in WorldEntityScanner.GetLandmarkActors())
             {
                 try
@@ -66,15 +42,6 @@ public static class MapLandmarkProvider
                     double dy = pos.Y - playerPos.Value.Y;
                     double dist = Math.Sqrt(dx * dx + dy * dy) / 100.0;
                     if (dist > LandmarkScanRadius) continue;
-
-                    // 静态表匹配名字（可能已在静态表结果里，按位置去重）
-                    bool dup = false;
-                    foreach (var t in result)
-                    {
-                        if (Math.Abs(t.Position.X - pos.X) < 500 && Math.Abs(t.Position.Y - pos.Y) < 500)
-                        { dup = true; break; }
-                    }
-                    if (dup) continue;
 
                     result.Add(new ScanTarget
                     {
