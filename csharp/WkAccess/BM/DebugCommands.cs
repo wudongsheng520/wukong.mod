@@ -57,13 +57,12 @@ internal static class DebugCommands
     }
 
     /// <summary>
-    /// 探针（Ctrl+D0）：路网寻路测试。
-    /// 从玩家位置到最近的 boss/end 点跑 A*，打印路径摘要（长度/节点数/途经点）。
-    /// 用途：验证 GridScanner 扫出的路网 + RouteSolver 寻路是否可用。
+    /// 任务引导（上键长按 / Ctrl+D0）：玩家 → 最近任务点（renwu/zhixian）A* 寻路，播报名字+全长。
+    /// 黑风山开局最近任务点 = 土地公（~220m），不再引导到章节末尾的 Boss（黑熊精）。
     /// </summary>
-    public static void TestRoute()
+    public static void GuideToTask()
     {
-        A11yLog.Warning("[TestRoute] 路网寻路测试开始");
+        A11yLog.Warning("[GuideToTask] 任务引导开始");
         System.Threading.ThreadPool.QueueUserWorkItem(_ =>
         {
             try
@@ -75,7 +74,7 @@ internal static class DebugCommands
                         var player = WkUtils.GetControlledPawn();
                         if (player == null || player.IsDestroyed)
                         {
-                            A11yLog.Error("[TestRoute] 玩家无效");
+                            A11yLog.Error("[GuideToTask] 玩家无效");
                             return;
                         }
                         var pos = player.GetActorLocation();
@@ -83,35 +82,36 @@ internal static class DebugCommands
                         var loaded = RouteSolver.Load(map);
                         if (!loaded)
                         {
-                            A11yLog.Warning($"[TestRoute] 路网未加载（{map}），请先 Ctrl+D8 扫图");
+                            A11yLog.Warning($"[GuideToTask] 路网未加载（{map}），请先 Ctrl+D8 扫图");
                             A11yTolk.Speak("路网未加载，请先扫描地图", true);
                             return;
                         }
                         AreasData.TryLoad();
-                        var targets = AreasData.GetNearby(pos.X, pos.Y, pos.Z, new[] { "boss", "end" }, 3000);
+                        var targets = AreasData.GetNearby(pos.X, pos.Y, pos.Z, new[] { "renwu", "zhixian" }, 5000);
                         if (targets.Count == 0)
                         {
-                            A11yLog.Warning("[TestRoute] 3km 内无 boss/end 目标");
+                            A11yLog.Warning("[GuideToTask] 5km 内无任务点");
+                            A11yTolk.Speak("附近没有任务点", true);
                             return;
                         }
                         var goal = targets[0];
                         var r = RouteSolver.FindRoute(pos.X, pos.Y, pos.Z, goal.X, goal.Y, goal.Z);
                         if (!r.Found)
                         {
-                            A11yLog.Warning($"[TestRoute] 未找到路径: {r.Error}");
-                            A11yTolk.Speak($"未找到到{goal.Name}的路径", true);
+                            A11yLog.Warning($"[GuideToTask] 未找到到{goal.Name}的路径: {r.Error}");
+                            A11yTolk.Speak($"到{goal.Name}没有可走路径", true);
                             return;
                         }
-                        A11yLog.Warning($"[TestRoute] 目标={goal.Name} ({goal.Category}) 直距={System.Math.Sqrt(System.Math.Pow(goal.X - pos.X, 2) + System.Math.Pow(goal.Y - pos.Y, 2)) / 100f:F0}m 路径长={r.TotalCm / 100f:F0}m 节点={r.NodeIds.Count}");
-                        var sb = new System.Text.StringBuilder("[TestRoute] 途经: ");
+                        A11yLog.Warning($"[GuideToTask] 目标={goal.Name} ({goal.Category}) 直距={System.Math.Sqrt(System.Math.Pow(goal.X - pos.X, 2) + System.Math.Pow(goal.Y - pos.Y, 2)) / 100f:F0}m 路径长={r.TotalCm / 100f:F0}m 节点={r.NodeIds.Count}");
+                        var sb = new System.Text.StringBuilder("[GuideToTask] 途经: ");
                         for (int i = 0; i < System.Math.Min(r.NodeIds.Count, 10); i++)
                             sb.Append($"({RouteSolver.NodeX(r.NodeIds[i]):F0},{RouteSolver.NodeY(r.NodeIds[i]):F0}) ");
                         A11yLog.Warning(sb.ToString());
-                        A11yTolk.Speak($"到{goal.Name}的路径找到，全长{r.TotalCm / 100f:F0}米", true);
+                        A11yTolk.Speak($"前往任务点，{goal.Name}，全长{r.TotalCm / 100f:F0}米", true);
                     }
                     catch (Exception ex)
                     {
-                        A11yLog.Error($"[TestRoute] 异常: {ex}");
+                        A11yLog.Error($"[GuideToTask] 异常: {ex}");
                     }
                 });
             }

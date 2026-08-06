@@ -3,6 +3,7 @@ using System.Threading;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
+using WkAccess.BM;
 
 namespace WkAccess.BM.Navigation;
 
@@ -199,7 +200,7 @@ public static class XInputPoller
                         _leftLongFired = false;
                     }
 
-                    // 上键：Selecting（坐标菜单）→ 上移选择；其他状态 → 通路雷达（短按=前方判定，长按=360° 通路扫描）。
+                    // 上键：Selecting（坐标菜单）→ 上移选择；短按 = 前方通路判定；长按 = 任务引导（最近任务点）。
                     // 守卫：输入型页面（背包/菜单等）打开时不响应，按键透传给游戏。
                     bool dpUpWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_UP) != 0;
                     if (dpUp && !dpUpWas && !_ltCombo && !inputBlocked)
@@ -210,8 +211,8 @@ public static class XInputPoller
                     if (dpUp && !_upLongFired && !_ltCombo && !inputBlocked && Environment.TickCount - _upDownAt >= LONG_PRESS_MS)
                     {
                         _upLongFired = true;
-                        A11yLog.Debug("[XInputPoller] 上键长按（360° 通路扫描）");
-                        FThreading.RunOnGameThread(ObstacleRadar.Scan360AndSpeak);
+                        A11yLog.Debug("[XInputPoller] 上键长按（任务引导）");
+                        FThreading.RunOnGameThread(DebugCommands.GuideToTask);
                     }
                     if (!dpUp && dpUpWas)
                     {
