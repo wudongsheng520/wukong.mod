@@ -165,15 +165,19 @@ internal static class NavigationProbe
     static int _probeStage;
 
     /// <summary>
-    /// 精确导航探针 P-A/P-B（Ctrl+D0）：渐进式探测 GSPathFind_FindPathAllForCS。
-    /// 第一次实测：全 0 参数组合直接崩溃（native 越界）——原因推断 = 布局猜错，首位应为 mapId（NewOneMap 返回 0 即当前图句柄）。
-    /// 本版改为：一次按键只测一个候选布局（状态机），日志先行，崩溃可从日志定位到阶段。
-    /// 安全：只在图内安全坐标调用（X&lt;-2000），buffer 65536 清零后传入。
+    /// 精确导航探针 P-A（Ctrl+D0）：渐进式探测 GSPathFind 图数据可导出性。
+    /// 进度：① 阶段0 已验证 IsPointFree(0,...) 可用 → mapId=0 有效 ② FindPathAll 布局连崩两次（参数语义未知，native 越界）
+    /// 新方向：GetMapBlockVal(mapId, UInt16, UInt16) 纯读、UInt16 参数无越界风险——若能导出整图，离线重建+自跑 A*，绕开 FindPathAll。
+    /// 阶段规划：
+    ///   0: IsPointFree(0,...) 验证（已过）
+    ///   1: GetMapBlockVal 抽样（几个关键格）
+    ///   2: GetMapBlockVal 网格扫描（512×512 步长 8，统计值分布）
+    ///   3: 全量导出落盘 maps/&lt;map&gt;-gspath.json（阶段2有数据才执行）
     /// </summary>
     public static void FindPathAllProbe()
     {
         int stage = _probeStage;
-        _probeStage = (stage + 1) % 6;
+        _probeStage = (stage + 1) % 4;
         A11yLog.Warning($"[P-A] === 阶段 {stage} 开始 ===");
         ThreadPool.QueueUserWorkItem(_ =>
         {
@@ -195,25 +199,14 @@ internal static class NavigationProbe
                             A11yLog.Error($"[P-A] 玩家 X={pos.X:F0} 在图外区（X>-2000），拒绝调用 GSPathFind（防崩）");
                             return;
                         }
-                        double yaw = PathGuidance.GetPlayerYaw() * System.Math.PI / 180.0;
-                        int sx = (int)pos.X, sy = (int)pos.Y;
-                        int exPos = sx + (int)(System.Math.Cos(yaw) * 10000f);
-                        int eyPos = sy + (int)(System.Math.Sin(yaw) * 10000f);
-                        if (exPos > -2000)
-                        {
-                            A11yLog.Error("[P-A] 终点 X 落在图外区，已改用正北方向");
-                            exPos = sx; eyPos = sy + 10000;
-                        }
-                        A11yLog.Warning($"[P-A] 阶段{stage} 起点=({sx},{sy}) 终点=({exPos},{eyPos}) 玩家Z={pos.Z:F0}");
+                        A11yLog.Warning($"[P-A] 阶段{stage} 玩家=({pos.X:F0},{pos.Y:F0},{pos.Z:F0})");
 
                         switch (stage)
                         {
-                            case 0: ProbeIsPointFree(sx, sy); break;
-                            case 1: ProbeFindPathLayoutA(sx, sy, exPos, eyPos); break;
-                            case 2: ProbeFindPathLayoutB(sx, sy, exPos, eyPos); break;
-                            case 3: ProbeFindPathLayoutC(sx, sy, exPos, eyPos); break;
-                            case 4: ProbeFindPathLayoutD(sx, sy, exPos, eyPos); break;
-                            case 5: ProbeFindPathLayoutE(sx, sy, exPos, eyPos); break;
+                            case 0: ProbeIsPointFree((int)pos.X, (int)pos.Y); break;
+                            case 1: ProbeGetMapBlockVal(); break;
+                            case 2: ProbeGridScan(); break;
+                            case 3: ProbeExportFullMap(); break;
                         }
                         A11yLog.Warning($"[P-A] === 阶段 {stage} 结束 ===");
                     }
@@ -240,117 +233,100 @@ internal static class NavigationProbe
         A11yLog.Warning($"[P-A] 阶段0: 远点(+50m,+50m) 返回={r2}");
     }
 
-    /// <summary>阶段1：FindPathAll(mapId=0, sx, sy, ex, ey, maxPoints=100, unitSize=2, unitType=0, buf)</summary>
-    static void ProbeFindPathLayoutA(int sx, int sy, int exPos, int eyPos)
+    /// <summary>阶段1：GetMapBlockVal 抽样——探测格子索引语义（0/边界/越界），确定图尺寸。</summary>
+    static void ProbeGetMapBlockVal()
     {
-        var f = b1.BGW_NativeFuncs.GSPathFind_FindPathAllForCS;
-        if (f == null) { A11yLog.Error("[P-A] FindPathAllForCS 委托未绑定"); return; }
-        A11yLog.Warning($"[P-A] 阶段1: FindPathAll(0,{sx},{sy},{exPos},{eyPos}, 100, 2, (char)0, buf)");
-        int ret = CallFindPathAll(f, 0, sx, sy, exPos, eyPos, 100, 2, (char)0);
-        A11yLog.Warning($"[P-A] 阶段1: 返回={ret}");
-        if (ret > 0) AnalyzeBuffer("阶段1", _lastDump);
+        var f = b1.BGW_NativeFuncs.GSPathFind_GetMapBlockVal;
+        if (f == null) { A11yLog.Error("[P-A] GetMapBlockVal 委托未绑定"); return; }
+        A11yLog.Warning("[P-A] 阶段1: GetMapBlockVal(0, 格子x, 格子y) 抽样");
+        int[] probes = { 0, 1, 10, 100, 255, 256, 300, 511, 512, 1000, 65535 };
+        foreach (int v in probes)
+        {
+            try
+            {
+                int r = f(0, (ushort)v, (ushort)v);
+                A11yLog.Warning($"[P-A]   格({v},{v}) -> {r}");
+            }
+            catch (Exception ex)
+            {
+                A11yLog.Error($"[P-A]   格({v},{v}) 异常: {ex.Message}");
+            }
+        }
+        // 零附近十字扫描：判断原点语义
+        var sb = new System.Text.StringBuilder("[P-A] 阶段1 原点带: ");
+        for (int i = 0; i < 8; i++)
+        {
+            sb.Append($"({i},0)={f(0, (ushort)i, 0)} ");
+        }
+        A11yLog.Warning(sb.ToString());
     }
 
-    /// <summary>阶段2：FindPathAll(sx, sy, ex, ey, mapId=0, maxPoints=100, unitSize=2, unitType=0, buf)——mapId 在第5位</summary>
-    static void ProbeFindPathLayoutB(int sx, int sy, int exPos, int eyPos)
+    /// <summary>阶段2：GetMapBlockVal 网格扫描——512×512 步长 8，统计值分布（判断图是否有阻挡数据）。</summary>
+    static void ProbeGridScan()
     {
-        var f = b1.BGW_NativeFuncs.GSPathFind_FindPathAllForCS;
-        if (f == null) { A11yLog.Error("[P-A] FindPathAllForCS 委托未绑定"); return; }
-        A11yLog.Warning($"[P-A] 阶段2: FindPathAll({sx},{sy},{exPos},{eyPos}, 0, 100, 2, (char)0, buf)");
-        int ret = CallFindPathAll(f, sx, sy, exPos, eyPos, 0, 100, 2, (char)0);
-        A11yLog.Warning($"[P-A] 阶段2: 返回={ret}");
-        if (ret > 0) AnalyzeBuffer("阶段2", _lastDump);
+        var f = b1.BGW_NativeFuncs.GSPathFind_GetMapBlockVal;
+        if (f == null) { A11yLog.Error("[P-A] GetMapBlockVal 委托未绑定"); return; }
+        A11yLog.Warning("[P-A] 阶段2: 512×512 网格扫描（步长 8）开始");
+        var dist = new Dictionary<int, int>();
+        int nonzero = 0, total = 0;
+        for (int y = 0; y < 512; y += 8)
+        {
+            for (int x = 0; x < 512; x += 8)
+            {
+                int r = f(0, (ushort)x, (ushort)y);
+                dist[r] = dist.TryGetValue(r, out var c) ? c + 1 : 1;
+                if (r != 0) nonzero++;
+                total++;
+            }
+        }
+        A11yLog.Warning($"[P-A] 阶段2: 采样 {total} 格，非零 {nonzero}，值分布: {string.Join(" ", dist.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key}x{kv.Value}"))}");
+        // 再扫大范围 4096×4096 步长 64（探测图尺寸上限）
+        int big = 0;
+        for (int y = 0; y < 4096; y += 64)
+        {
+            for (int x = 0; x < 4096; x += 64)
+            {
+                try { if (f(0, (ushort)x, (ushort)y) != 0) big++; }
+                catch { }
+            }
+        }
+        A11yLog.Warning($"[P-A] 阶段2: 4096×4096 步长64 非零={big}");
     }
 
-    /// <summary>阶段3：FindPathAll(sx, sy, ex, ey, maxPoints=100, unitSize=2, unitType=0, (char)0, buf)——6+1 布局，末位 char=0</summary>
-    static void ProbeFindPathLayoutC(int sx, int sy, int exPos, int eyPos)
+    /// <summary>阶段3：全量导出寻路图（512×512 每格 1 值，紧凑位图）落盘 maps/&lt;map&gt;-gspath.json。</summary>
+    static void ProbeExportFullMap()
     {
-        var f = b1.BGW_NativeFuncs.GSPathFind_FindPathAllForCS;
-        if (f == null) { A11yLog.Error("[P-A] FindPathAllForCS 委托未绑定"); return; }
-        A11yLog.Warning($"[P-A] 阶段3: FindPathAll({sx},{sy},{exPos},{eyPos}, 100, 2, 0, (char)0, buf)");
-        int ret = CallFindPathAll(f, sx, sy, exPos, eyPos, 100, 2, 0, (char)0);
-        A11yLog.Warning($"[P-A] 阶段3: 返回={ret}");
-        if (ret > 0) AnalyzeBuffer("阶段3", _lastDump);
-    }
-
-    /// <summary>阶段4：FindPathAll(sx, sy, ex, ey, maxPoints=100, unitSize=2, 0, (char)2, buf)——p8=unitSize=2</summary>
-    static void ProbeFindPathLayoutD(int sx, int sy, int exPos, int eyPos)
-    {
-        var f = b1.BGW_NativeFuncs.GSPathFind_FindPathAllForCS;
-        if (f == null) { A11yLog.Error("[P-A] FindPathAllForCS 委托未绑定"); return; }
-        A11yLog.Warning($"[P-A] 阶段4: FindPathAll({sx},{sy},{exPos},{eyPos}, 100, 2, 0, (char)2, buf)");
-        int ret = CallFindPathAll(f, sx, sy, exPos, eyPos, 100, 2, 0, (char)2);
-        A11yLog.Warning($"[P-A] 阶段4: 返回={ret}");
-        if (ret > 0) AnalyzeBuffer("阶段4", _lastDump);
-    }
-
-    /// <summary>阶段5：FindPathAll(sx, sy, ex, ey, maxPoints=100, 0, 0, (char)2, buf)——unitSize 在 p8，p6/p7=0</summary>
-    static void ProbeFindPathLayoutE(int sx, int sy, int exPos, int eyPos)
-    {
-        var f = b1.BGW_NativeFuncs.GSPathFind_FindPathAllForCS;
-        if (f == null) { A11yLog.Error("[P-A] FindPathAllForCS 委托未绑定"); return; }
-        A11yLog.Warning($"[P-A] 阶段5: FindPathAll({sx},{sy},{exPos},{eyPos}, 100, 0, 0, (char)2, buf)");
-        int ret = CallFindPathAll(f, sx, sy, exPos, eyPos, 100, 0, 0, (char)2);
-        A11yLog.Warning($"[P-A] 阶段5: 返回={ret}");
-        if (ret > 0) AnalyzeBuffer("阶段5", _lastDump);
-    }
-
-    static byte[] _lastDump = new byte[0];
-
-    /// <summary>调用 FindPathAllForCS（buffer 清零 65536），调用后立刻 dump 前 256 字节。</summary>
-    static int CallFindPathAll(object f,
-        int p1, int p2, int p3, int p4, int p5, int p6, int p7, char p8)
-    {
-        var buf = System.Runtime.InteropServices.Marshal.AllocHGlobal(65536);
+        var f = b1.BGW_NativeFuncs.GSPathFind_GetMapBlockVal;
+        if (f == null) { A11yLog.Error("[P-A] GetMapBlockVal 委托未绑定"); return; }
+        A11yLog.Warning("[P-A] 阶段3: 全量导出 512×512 开始（262144 次读取）");
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sb = new System.Text.StringBuilder(512 * 512 / 8 * 4 + 512);
+        sb.Append("{\"map\":\"").Append(GameState.CurrentMapName).Append("\",\"size\":512,\"bits\":\"");
+        int run0 = 0;
+        for (int y = 0; y < 512; y++)
+        {
+            for (int x = 0; x < 512; x++)
+            {
+                int r = f(0, (ushort)x, (ushort)y);
+                // 值 0=空(可走)，非 0=阻挡 → 位图（每格 1 bit，行主序）
+                sb.Append(r == 0 ? '0' : '1');
+                if (r == 0) run0++;
+            }
+        }
+        sb.Append("\",\"zero\":" + run0 + ",\"ms\":" + sw.ElapsedMilliseconds + "}");
         try
         {
-            System.Runtime.InteropServices.Marshal.Copy(new byte[65536], 0, buf, 65536);
-            int ret = (int)f.GetType().GetMethod("Invoke").Invoke(f, new object[] { p1, p2, p3, p4, p5, p6, p7, p8, buf });
-            _lastDump = new byte[256];
-            System.Runtime.InteropServices.Marshal.Copy(buf, _lastDump, 0, 256);
-            return ret;
-        }
-        finally
-        {
-            System.Runtime.InteropServices.Marshal.FreeHGlobal(buf);
-        }
-    }
-
-    /// <summary>分析 buffer：按 12B(3×float)/16B(4×float)/8B(2×int)/4B(int) 尝试解析，找出像路径点的布局。</summary>
-    static void AnalyzeBuffer(string tag, byte[] b)
-    {
-        try
-        {
-            int firstNonZero = -1;
-            for (int i = 0; i < b.Length; i++)
-            {
-                if (b[i] != 0) { firstNonZero = i; break; }
-            }
-            A11yLog.Warning($"[P-A] {tag} 首非零偏移={firstNonZero} 前32字节={BitConverter.ToString(b, 0, 32)}");
-
-            var s12 = new System.Text.StringBuilder($"[{tag} 12B-float] ");
-            for (int i = 0; i < 8 * 12; i += 12)
-            {
-                if (i + 12 > b.Length) break;
-                float x = BitConverter.ToSingle(b, i), y = BitConverter.ToSingle(b, i + 4), z = BitConverter.ToSingle(b, i + 8);
-                if (x != 0 || y != 0 || z != 0)
-                    s12.Append($"({x:F0},{y:F0},{z:F0}) ");
-            }
-            A11yLog.Warning(s12.ToString());
-
-            var s8 = new System.Text.StringBuilder($"[{tag} 8B-int] ");
-            for (int i = 0; i < 12 * 8; i += 8)
-            {
-                if (i + 8 > b.Length) break;
-                int x = BitConverter.ToInt32(b, i), y = BitConverter.ToInt32(b, i + 4);
-                if (x != 0 || y != 0)
-                    s8.Append($"({x},{y}) ");
-            }
-            A11yLog.Warning(s8.ToString());
+            var modDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName);
+            var dir = Path.Combine(modDir, "maps");
+            Directory.CreateDirectory(dir);
+            var safeName = GameState.CurrentMapName.Replace("/", "_").Replace("\\", "_").Replace(":", "_");
+            var path = Path.Combine(dir, $"{safeName}-gspath.json");
+            File.WriteAllText(path, sb.ToString(), System.Text.Encoding.UTF8);
+            A11yLog.Warning($"[P-A] 阶段3: 已导出 {path} ({sw.ElapsedMilliseconds}ms, 空 {run0}/262144)");
         }
         catch (Exception ex)
         {
-            A11yLog.Warning($"[P-A] 分析异常: {ex.Message}");
+            A11yLog.Error($"[P-A] 阶段3 落盘失败: {ex.Message}");
         }
     }
 }
