@@ -21,11 +21,12 @@ internal static class GridScanner
     const int MaxNodes = 150000;             // 节点上限保护（5m 网格节点量约 20m 的 16 倍，多轮合并）
     const int ProgressSpeakEvery = 2000;     // 每 2000 节点播报一次进度（5m 网格节点多，减少播报频率）
     const string ScanDataDir = "maps";       // mod 目录下 maps/ 子目录
-    // 判据定案（2026-08-06 v2）：AI 优先（图内 X<-2000 用 GSPathFind IsLineThrough，权威含空气墙/地形/山洞）；
-    // 图外（X>-2000）回退纯射线（三通道 + 垂直投射 + 空气墙盒）防 GSPathFind 图外崩溃。
+    // 判据定案（2026-08-06 v3）：纯射线（三通道 + 垂直投射 + 空气墙盒）为主判据，5m 步长。
+    // GSPathFind AI 判据弃用作主判据（实测仅覆盖怪物主路，5m 短段几乎全堵致网格断裂 13 分量）；
+    // AI 仅保留在 F5 断口弥合（DoLineCheck，长距离段已验证）。
     const double MaxSpreadDistM = 400;       // 扩散半径上限（射线无图边界限制，受场景流送范围约束）
-    const float RayDistCm = 1200f;           // 射线判定距离 12m（图外兜底用）
-    const float RayGroundCm = 1300f;
+    const float RayDistCm = 600f;            // 射线判定距离 6m（>5m 步长，覆盖整段；<12m 防穿透误判）
+    const float RayGroundCm = 700f;          // 地面投射距离 7m
     const int MaxQueryLenCm = 6000;          // 查询线段长度上限（护栏，防异常坐标）
 
     static readonly object Lock = new();
@@ -857,12 +858,12 @@ internal static class GridScanner
 
     /// <summary>
     /// 节点 8 方向判定：一次投递游戏线程执行全部方向。
-    /// 判据（2026-08-06 v2 升级）：
-    ///   ① 空气墙盒（终点在盒内→堵，双保险，图内外都用）
-    ///   ② AI 优先（图内 X&lt;-2000）：GSPathFind_IsLineThroughForCS——游戏 AI 寻路图权威判定，
-    ///      含空气墙/地形/山洞可走性（08-05 实测空气墙判堵 1/1、能走判通 4/4、5m~500m 全距离有效）。
-    ///      效果：穿山/穿空气墙的 20m 直线边被 AI 判堵 → 网格自动绕行 → 路线贴合真实道路。
-    ///   ③ 图外（X&gt;-2000 或 GSPathFind 不可用）：回退纯射线（三通道 + 垂直投射）防崩溃。
+    /// 判据（2026-08-06 v3 定稿）：
+    ///   ① 空气墙盒（终点在盒内→堵，图内外都用）
+    ///   ② 纯射线判据（三通道 + 垂直投射）——全地形可走性，任意步长稳定。
+    /// 注：GSPathFind AI 判据（IsLineThrough）实测仅覆盖"怪物主路"，玩家可走的小路/空地判堵，
+    ///     5m 短段几乎全堵导致网格断裂（2026-08-06 实测 13 分量）——故 v3 弃用作主判据，
+    ///     仅保留在 F5 断口弥合（DoLineCheck，长距离段）。
     /// </summary>
     static bool[] QueryNodeDirs(FVector pos)
     {
@@ -893,18 +894,7 @@ internal static class GridScanner
                             result[d] = false;
                             continue;
                         }
-                        // 2) AI 优先（图内：起终点均 X<-2000，GSPathFind 实测安全区）
-                        bool inMap = pos.X < -2000f && tx < -2000f;
-                        if (inMap)
-                        {
-                            bool? ai = AiLineFree((int)pos.X, (int)pos.Y, (int)tx, (int)ty);
-                            if (ai.HasValue)
-                            {
-                                result[d] = ai.Value;
-                                continue;
-                            }
-                        }
-                        // 3) 图外 / AI 不可用：纯射线判据（三通道 + 垂直投射）
+                        // 2) 纯射线判据（三通道 + 垂直投射）：全地形可走，任意坐标安全
                         double rad = System.Math.Atan2(off.Y, off.X);
                         result[d] = PathGuidance.CanWalkDirection(pos, rad, RayDistCm, RayGroundCm);
                     }
@@ -918,28 +908,6 @@ internal static class GridScanner
             QueryDone.Wait(5000);
         }
         return result;
-    }
-
-    /// <summary>
-    /// GSPathFind AI 线段判定（图内专用）：true=通畅，false=被挡，null=API 不可用。
-    /// 含空气墙/地形/山洞可走性（游戏 AI 权威判据）；200m 护栏防异常坐标（图外会崩，调用方保证坐标在图内）。
-    /// </summary>
-    static bool? AiLineFree(int sx, int sy, int ex, int ey)
-    {
-        int dx = ex - sx, dy = ey - sy;
-        if (dx * dx + dy * dy > 20000 * 20000) return false;
-        var f = b1.BGW_NativeFuncs.GSPathFind_IsLineThroughForCS;
-        if (f == null) return null;
-        try
-        {
-            var buf = System.Runtime.InteropServices.Marshal.AllocHGlobal(4096);
-            try
-            {
-                return f(sx, sy, ex, ey, (char)2, (char)0, buf) == 0;
-            }
-            finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(buf); }
-        }
-        catch { return null; }
     }
 
     /// <summary>GSPathFind 线段判定（断口探测专用；AI 权威含山洞可走性；200m 护栏防异常坐标）。</summary>
