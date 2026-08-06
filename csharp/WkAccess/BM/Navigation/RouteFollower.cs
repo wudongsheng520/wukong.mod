@@ -204,6 +204,8 @@ internal static class RouteFollower
 
             // 2.5) 起步播报（立即执行，不等循环——避免被进度播报抢占/吞掉）
             {
+                // 进度基准初始化为全长 bucket：首次循环 remaining≈全长 时不再报进度（防打断起步播报）
+                _lastProgressM = (int)(_totalCm / (ProgressStepM * 100f)) * ProgressStepM;
                 double yaw0 = 0;
                 FThreading.RunOnGameThread(() => yaw0 = PathGuidance.GetPlayerYaw());
                 int seg0 = 0;
