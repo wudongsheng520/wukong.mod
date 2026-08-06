@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
@@ -33,6 +34,7 @@ public static class XInputPoller
     static long _leftDownAt;
     static bool _leftLongFired;
     static long _lastLeftPressAt = -1;   // 上次左键短按时间（双击检测）
+    static long _pendingLeftPressTick = -1;   // 挂起的左键单按时间戳（双击窗口内到达则取消，防叠音）
     static long _downDownAt;
     static bool _downLongFired;
     static long _ltDownAt;
@@ -200,14 +202,30 @@ public static class XInputPoller
                             if (isDouble)
                             {
                                 _lastLeftPressAt = -1;
+                                _pendingLeftPressTick = -1;   // 取消挂起的单按播报（防旧叮/旧TTS叠音）
                                 A11yLog.Info("[XInputPoller] 左十字双击（最近建筑直线方位）");
                                 FThreading.RunOnGameThread(NavMenu.OnLeftDoublePress);
                             }
                             else
                             {
                                 _lastLeftPressAt = Environment.TickCount;
-                                A11yLog.Info("[XInputPoller] 左十字短按");
-                                FThreading.RunOnGameThread(NavMenu.OnShortPress);
+                                // 单按延迟到双击窗口结束再播：双击窗口内第二下到达会取消本次挂起
+                                long tick = Environment.TickCount;
+                                _pendingLeftPressTick = tick;
+                                A11yLog.Info("[XInputPoller] 左十字短按（挂起）");
+                                Task.Run(async () =>
+                                {
+                                    try
+                                    {
+                                        await Task.Delay((int)DoubleClickMs + 60);
+                                        if (Interlocked.Read(ref _pendingLeftPressTick) == tick)
+                                        {
+                                            Interlocked.Exchange(ref _pendingLeftPressTick, -1);
+                                            FThreading.RunOnGameThread(NavMenu.OnShortPress);
+                                        }
+                                    }
+                                    catch { }
+                                });
                             }
                         }
                         _leftLongFired = false;
