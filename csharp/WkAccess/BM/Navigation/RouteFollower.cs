@@ -80,6 +80,9 @@ internal static class RouteFollower
         }
     }
 
+    /// <summary>是否正在跟随中（任务引导等入口防重复触发用）。</summary>
+    public static bool IsFollowing => _running;
+
     /// <summary>以指定目标启动路线跟随（任务引导等调用）：设置目标后启动跟随循环。</summary>
     public static void StartFollowTo(string name, float goalX, float goalY, float goalZ)
     {
@@ -140,6 +143,16 @@ internal static class RouteFollower
             }
             A11yLog.Warning($"[路线跟随] 目标={_targetName} 全长={_totalCm / 100f:F0}m 路径点={_path.Count}");
 
+            // 2.5) 起步播报（立即执行，不等循环——避免被进度播报抢占/吞掉）
+            {
+                double yaw0 = 0;
+                FThreading.RunOnGameThread(() => yaw0 = PathGuidance.GetPlayerYaw());
+                int seg0 = 0;
+                string word0 = SegWord(seg0, yaw0);
+                A11yTolk.Speak($"前往{_targetName}，全长{_totalCm / 100f:F0}米，{word0}直行", true);
+                _started = true;
+            }
+
             // 3) 跟随循环
             while (!_stop)
             {
@@ -189,15 +202,7 @@ internal static class RouteFollower
                 }
                 _offRouteCount = 0;
 
-                // 起步播报
-                if (!_started)
-                {
-                    _started = true;
-                    int seg = near < _path.Count - 1 ? near : Math.Max(near - 1, 0);
-                    string word = SegWord(seg, yaw);
-                    A11yTolk.Speak($"前往{_targetName}，全长{_totalCm / 100f:F0}米，{word}直行", true);
-                }
-
+                // 弯道/进度播报（起步播报已在寻路后立即执行）
                 AnnounceTurn(near, walked, remaining);
                 AnnounceProgress(remaining, yaw, near);
 
