@@ -44,6 +44,9 @@ internal static class KeyBindings
         // Ctrl + D8 → 阶段1：手动扫描当前区域
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D8, GridScanner.ToggleScan);
 
+        // Ctrl + D9 → 重置任务进度记录（新存档/换档时按一次）
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D9, DebugCommands.ResetTaskProgress);
+
         // F1 → 语音播报当前场景
         Utils.RegisterKeyBind(Key.F1, PageSpeaker.DescribeCurrentUI);
 

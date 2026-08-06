@@ -62,4 +62,20 @@ public static class TaskProgress
             A11yLog.Warning($"[TaskProgress] 保存失败: {ex.Message}");
         }
     }
+
+    /// <summary>清空全部记录（新存档/换档时手动调用）。</summary>
+    public static void Reset()
+    {
+        Done.Clear();
+        EnsureLoaded();
+        Done.Clear();
+        try
+        {
+            if (File.Exists(_path)) File.Delete(_path);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[TaskProgress] 重置保存失败: {ex.Message}");
+        }
+    }
 }

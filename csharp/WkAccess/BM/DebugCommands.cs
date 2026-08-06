@@ -57,6 +57,17 @@ internal static class DebugCommands
     }
 
     /// <summary>
+    /// 重置任务进度记录（Ctrl+D9）：清空 task_progress.txt，全部任务点恢复可导航。
+    /// 用于开始新存档/换档时（完成标记是全局的，不区分存档）。
+    /// </summary>
+    public static void ResetTaskProgress()
+    {
+        TaskProgress.Reset();
+        A11yTolk.Speak("任务进度已重置", true);
+        A11yLog.Warning("[TaskProgress] 手动重置");
+    }
+
+    /// <summary>
     /// 任务引导（上键长按 / Ctrl+D0）：玩家 → 最近任务点（renwu/zhixian），启动实时路线跟随
     /// （NavMesh 寻路 + 弯道/进度/偏离播报，直到到达）。黑风山开局最近任务点 = 土地公（~220m）。
     /// 开关语义：跟随中再次触发 = 解锁停止。
@@ -96,7 +107,7 @@ internal static class DebugCommands
                             if (all.Count > 0)
                             {
                                 A11yLog.Warning("[GuideToTask] 附近任务点均已完成");
-                                A11yTolk.Speak("附近任务点已完成，暂无可导航任务", true);
+                                A11yTolk.Speak("附近任务点已完成。如开始新存档，按 Ctrl 加数字九重置任务进度", true);
                             }
                             else
                             {
