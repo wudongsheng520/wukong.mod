@@ -302,7 +302,7 @@ public static class NavMenu
             RouteFollower.SpeakHeadingGuide();
             return;
         }
-        // 取消挂起的循环播报（双击第一下的延迟 TTS 会顶掉本播报）
+        // 取消挂起的循环播报（旧叮/延迟 TTS 会顶掉本播报）
         EnvironmentScanSpeaker.CancelPendingAnnounce();
         var list = EnvironmentScanner.ScanBuildings();
         if (list.Count == 0)
@@ -314,7 +314,8 @@ public static class NavMenu
         var dir = EnvironmentScanner.AzimuthToWord(t.Azimuth);
         var text = EnvironmentScanner.FormatAliveTarget(t.Name, -1f, dir, t.Distance);
         A11yLog.Info($"[NavMenu] 双击最近建筑: {text}");
-        Speak(text);
+        // 完整播报流程：叮（最近建筑方位）+ 延迟 TTS，方位与语音一致
+        EnvironmentScanSpeaker.SpeakTarget(t);
     }
 
     /// <summary>短按左光标：Selecting→重播当前项；坐标已锁定→路线偏移引导；Idle→建筑循环播报。</summary>

@@ -138,8 +138,8 @@ public static class EnvironmentScanSpeaker
     /// <summary>取消所有挂起的延迟播报（双击快捷播报前调用，防旧的循环播报顶掉新播报）。</summary>
     public static void CancelPendingAnnounce() => Interlocked.Increment(ref _announceSeq);
 
-    /// <summary>播报一个目标：HRTF"叮"（动态方位）→ 0.3s → TTS 名字。</summary>
-    static void SpeakTarget(ScanTarget t)
+    /// <summary>播报一个目标（完整流程）：HRTF"叮"（动态方位）→ 0.3s → TTS 名字。</summary>
+    public static void SpeakTarget(ScanTarget t)
     {
         long seq = Interlocked.Increment(ref _announceSeq);
         if (SpatialBeep.IsReady)
