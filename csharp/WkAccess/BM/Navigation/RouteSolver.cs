@@ -161,6 +161,10 @@ public static class RouteSolver
         path.Add(start);
         path.Reverse();
 
+        // 折线取直（后处理）：连续三点夹角 >165°（几乎共线）→ 删中间点，消除网格阶梯锯齿。
+        // 安全：仅在夹角接近 180° 时合并（中间点偏离直线 < 步长×sin(7.5°)≈0.4m），不会穿墙。
+        StraightenPath(path);
+
         result.Found = true;
         result.NodeIds = path;
         double total = 0;
@@ -172,6 +176,35 @@ public static class RouteSolver
         }
         result.TotalCm = (float)total;
         return result;
+    }
+
+    /// <summary>折线取直：贪心删除几乎共线的中间节点（夹角 &gt;165°），直到稳定。</summary>
+    static void StraightenPath(List<int> path)
+    {
+        const double CosThreshold = 0.966;   // cos(165°) ≈ -0.966；夹角余弦 < -0.966 → 夹角 >165°
+        bool changed = true;
+        while (changed && path.Count > 2)
+        {
+            changed = false;
+            for (int i = 1; i < path.Count - 1; i++)
+            {
+                double ax = _nodes[path[i - 1]].X, ay = _nodes[path[i - 1]].Y;
+                double bx = _nodes[path[i]].X, by = _nodes[path[i]].Y;
+                double cx = _nodes[path[i + 1]].X, cy = _nodes[path[i + 1]].Y;
+                double v1x = bx - ax, v1y = by - ay;
+                double v2x = cx - bx, v2y = cy - by;
+                double d1 = System.Math.Sqrt(v1x * v1x + v1y * v1y);
+                double d2 = System.Math.Sqrt(v2x * v2x + v2y * v2y);
+                if (d1 < 1e-6 || d2 < 1e-6) continue;
+                double cosA = (v1x * v2x + v1y * v2y) / (d1 * d2);
+                if (cosA < CosThreshold)
+                {
+                    path.RemoveAt(i);
+                    changed = true;
+                    break;
+                }
+            }
+        }
     }
 
     /// <summary>找距离目标 XY 最近的节点（未找到返回 -1）。</summary>

@@ -16,17 +16,17 @@ namespace WkAccess.BM.Navigation;
 /// </summary>
 internal static class GridScanner
 {
-    const float StepCm = 500f;               // 步长 5 米（2026-08-06 加密：20m→5m，折线贴合真实道路）
-    const int GridCellCm = 500;              // 节点去重网格尺寸（与步长一致）
-    const int MaxNodes = 150000;             // 节点上限保护（5m 网格节点量约 20m 的 16 倍，多轮合并）
-    const int ProgressSpeakEvery = 2000;     // 每 2000 节点播报一次进度（5m 网格节点多，减少播报频率）
+    const float StepCm = 300f;               // 步长 3 米（2026-08-06 v4：3m 步长 + 16 方向 3 线宽扫，精确贴合弯道/山洞）
+    const int GridCellCm = 300;              // 节点去重网格尺寸（与步长一致）
+    const int MaxNodes = 250000;             // 节点上限保护（3m 网格节点量约 5m 的 2.8 倍，多轮合并）
+    const int ProgressSpeakEvery = 3000;     // 每 3000 节点播报一次进度（3m 网格节点多，减少播报频率）
     const string ScanDataDir = "maps";       // mod 目录下 maps/ 子目录
-    // 判据定案（2026-08-06 v3）：纯射线（三通道 + 垂直投射 + 空气墙盒）为主判据，5m 步长。
-    // GSPathFind AI 判据弃用作主判据（实测仅覆盖怪物主路，5m 短段几乎全堵致网格断裂 13 分量）；
-    // AI 仅保留在 F5 断口弥合（DoLineCheck，长距离段已验证）。
+    // 判据定案（2026-08-06 v4）：纯射线（三通道 + 垂直投射 + 空气墙盒），3m 步长 + 16 方向每方向 3 线并行（宽扫 ±0.5m）。
+    // GSPathFind AI 判据弃用作主判据（实测仅覆盖怪物主路，5m 短段几乎全堵致网格断裂）；AI 仅保留在 F5 断口弥合。
     const double MaxSpreadDistM = 400;       // 扩散半径上限（射线无图边界限制，受场景流送范围约束）
-    const float RayDistCm = 600f;            // 射线判定距离 6m（>5m 步长，覆盖整段；<12m 防穿透误判）
-    const float RayGroundCm = 700f;          // 地面投射距离 7m
+    const float RayDistCm = 400f;            // 射线判定距离 4m（>3m 步长，覆盖整段；短距离防穿透误判）
+    const float RayGroundCm = 500f;          // 地面投射距离 5m
+    const float BodyHalfCm = 50f;            // 宽扫：每方向 3 线并行的左右偏移（±0.5m，人身体宽度）
     const int MaxQueryLenCm = 6000;          // 查询线段长度上限（护栏，防异常坐标）
 
     static readonly object Lock = new();
@@ -380,8 +380,9 @@ internal static class GridScanner
             A11yLog.Warning($"[传送补扫] 目标={t.name} ({t.x:F0},{t.y:F0},{t.z:F0})");
             A11yTolk.Speak($"正在传送到{t.name}补扫", true);
 
-            // 3) 锁血 + 传送
+            // 3) 锁血 + 免疫 + 传送
             NavigationProbe.StartHealthLock();
+            NavigationProbe.StartScanImmunity();
             FThreading.RunOnGameThread(() =>
             {
                 var player = WkUtils.GetControlledPawn();
@@ -435,6 +436,7 @@ internal static class GridScanner
                     player.SetActorLocation(origin, false, out var h, true);
             });
             NavigationProbe.StopHealthLock();
+            NavigationProbe.StopScanImmunity();
             lock (Lock) _running = false;
             A11yTolk.Speak("传送补扫完成，已返回原位", true);
         }
@@ -599,6 +601,7 @@ internal static class GridScanner
             A11yLog.Warning($"[AutoScan] 目标点 {targets.Count} 个，开始自动扫图");
 
             NavigationProbe.StartHealthLock();
+            NavigationProbe.StartScanImmunity();   // 无法选中 + 暂停AI：怪打不到玩家
             int ok = 0, fail = 0;
             for (int i = 0; i < targets.Count; i++)
             {
@@ -665,6 +668,7 @@ internal static class GridScanner
             }
 
             NavigationProbe.StopHealthLock();
+            NavigationProbe.StopScanImmunity();
             lock (Lock) _running = false;
             A11yLog.Warning($"[AutoScan] 全部结束: 成功={ok} 失败={fail} {( _stopped ? "(手动停止)" : "")}");
             A11yTolk.Speak($"自动扫描完成，成功{ok}个，失败{fail}个", true);
@@ -672,6 +676,7 @@ internal static class GridScanner
         catch (Exception ex)
         {
             A11yLog.Error($"[AutoScan] 异常: {ex}");
+            NavigationProbe.StopScanImmunity();
             lock (Lock) _running = false;
         }
     }
@@ -737,11 +742,11 @@ internal static class GridScanner
                 else
                 {
                     LoadExisting();             // 追加模式：加载旧图，从玩家位置继续扩散
-                    // 旧图边界节点（度<8=有未探索方向）重新入队，新判据从边缘继续扩展
+                    // 旧图边界节点（度<16=有未探索方向）重新入队，新判据从边缘继续扩展
                     int boundarySeeds = 0;
                     for (int i = 0; i < _edges.Count; i++)
                     {
-                        if (_edges[i].Count < 8)
+                        if (_edges[i].Count < 16)
                         {
                             _frontier.Enqueue(i);
                             boundarySeeds++;
@@ -771,10 +776,10 @@ internal static class GridScanner
                 if (ddx * ddx + ddy * ddy > MaxSpreadDistM * MaxSpreadDistM * 10000f)
                     continue;
 
-                bool[] okDirs = QueryNodeDirs(pos);   // 8 方向一次投递（游戏线程）
-                Thread.Sleep(5);                      // 节流：降低对游戏线程的冲击（5m 网格量大，5ms 平衡速度）
+                bool[] okDirs = QueryNodeDirs(pos);   // 16 方向一次投递（游戏线程，每方向 3 线宽扫）
+                Thread.Sleep(5);                      // 节流：降低对游戏线程的冲击（3m 网格量大，5ms 平衡速度）
 
-                for (int d = 0; d < 8; d++)
+                for (int d = 0; d < 16; d++)
                 {
                     if (_stopped) break;
                     if (!okDirs[d]) continue;
@@ -849,25 +854,26 @@ internal static class GridScanner
         ((long)((long)System.Math.Floor(x / GridCellCm) + 0x100000) << 24) ^
         ((long)System.Math.Floor(y / GridCellCm) + 0x100000) & 0xFFFFFF;
 
-    /// <summary>8 方向偏移（对角方向保持 20m 长度）。</summary>
+    /// <summary>16 方向偏移（22.5° 间隔，长度保持 3m）。</summary>
     static FVector DirOffset(int d)
     {
-        double a = d * System.Math.PI / 4.0;
+        double a = d * System.Math.PI / 8.0;
         return new FVector((float)(System.Math.Cos(a) * StepCm), (float)(System.Math.Sin(a) * StepCm), 0);
     }
 
     /// <summary>
-    /// 节点 8 方向判定：一次投递游戏线程执行全部方向。
-    /// 判据（2026-08-06 v3 定稿）：
+    /// 节点 16 方向判定（每方向 3 线并行宽扫）：一次投递游戏线程执行全部方向。
+    /// 判据（2026-08-06 v4 定稿）：
     ///   ① 空气墙盒（终点在盒内→堵，图内外都用）
     ///   ② 纯射线判据（三通道 + 垂直投射）——全地形可走性，任意步长稳定。
+    ///   ③ 3 线并行：每个方向测正中 + 左右偏 ±0.5m 共 3 条线，全部可走才算通——
+    ///      等效覆盖 24~32 方向单线的探测面，窄缝/洞口不漏检（16 方向 × 3 线 ≈ 48 次/节点）。
     /// 注：GSPathFind AI 判据（IsLineThrough）实测仅覆盖"怪物主路"，玩家可走的小路/空地判堵，
-    ///     5m 短段几乎全堵导致网格断裂（2026-08-06 实测 13 分量）——故 v3 弃用作主判据，
-    ///     仅保留在 F5 断口弥合（DoLineCheck，长距离段）。
+    ///     短段几乎全堵导致网格断裂（2026-08-06 实测 13 分量）——弃用作主判据，仅保留 F5 断口弥合。
     /// </summary>
     static bool[] QueryNodeDirs(FVector pos)
     {
-        var result = new bool[8];
+        var result = new bool[16];
         lock (QueryLock)
         {
             QueryDone.Reset();
@@ -875,7 +881,7 @@ internal static class GridScanner
             {
                 FThreading.RunOnGameThread(() =>
                 {
-                    for (int d = 0; d < 8; d++)
+                    for (int d = 0; d < 16; d++)
                     {
                         var off = DirOffset(d);
                         float tx = pos.X + off.X, ty = pos.Y + off.Y;
@@ -894,9 +900,18 @@ internal static class GridScanner
                             result[d] = false;
                             continue;
                         }
-                        // 2) 纯射线判据（三通道 + 垂直投射）：全地形可走，任意坐标安全
+                        // 2) 纯射线判据 + 3 线宽扫：正中 + 左右偏 ±0.5m，三线全部可走才算通
                         double rad = System.Math.Atan2(off.Y, off.X);
-                        result[d] = PathGuidance.CanWalkDirection(pos, rad, RayDistCm, RayGroundCm);
+                        // 垂直方向偏移向量（用于左右偏线）
+                        float px = -(float)System.Math.Sin(rad) * BodyHalfCm;
+                        float py = (float)System.Math.Cos(rad) * BodyHalfCm;
+                        var center = new FVector(pos.X, pos.Y, pos.Z);
+                        var left = new FVector(pos.X + px, pos.Y + py, pos.Z);
+                        var right = new FVector(pos.X - px, pos.Y - py, pos.Z);
+                        bool ok = PathGuidance.CanWalkDirection(center, rad, RayDistCm, RayGroundCm)
+                               && PathGuidance.CanWalkDirection(left, rad, RayDistCm, RayGroundCm)
+                               && PathGuidance.CanWalkDirection(right, rad, RayDistCm, RayGroundCm);
+                        result[d] = ok;
                     }
                     QueryDone.Set();
                 });

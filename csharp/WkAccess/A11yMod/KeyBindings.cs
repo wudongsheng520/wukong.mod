@@ -26,8 +26,8 @@ internal static class KeyBindings
         // Ctrl + D5 → 锁血开关
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D5, NavigationProbe.ToggleHealthLock);
 
-        // Ctrl + D0 → 精确导航探针 P-A/P-B（GSPathFind_FindPathAllForCS 参数/格式探测）
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D0, NavigationProbe.FindPathAllProbe);
+        // Ctrl + D0 → BuffID 探针（读玩家表演状态 BuffID：无法选中/无敌/隐身/暂停AI）
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D0, NavigationProbe.ProbePlayerBuffIds);
 
         // Ctrl + D8 → 阶段1：手动扫描当前区域
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D8, GridScanner.ToggleScan);

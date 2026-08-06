@@ -8,10 +8,10 @@ using UnrealEngine.Engine;
 namespace WkAccess.BM.Navigation;
 
 /// <summary>
-/// 探针/工具集（2026-08-06 清理：历史探针 P1-P10 使命完成已删）：
+/// 探针/工具集（2026-08-06 清理：历史探针 P1-P10/FindPathAll/GetMapBlockVal 使命完成已删）：
 ///   Ctrl+D5 锁血开关（Hp 持续写为 HpMax，防传送/扫描途中被怪打死；F3/F6 自动扫描内部依赖）
 ///   F2 空气墙枚举（BGWBlockingVolume 位置+尺寸落盘 maps/&lt;map&gt;-airwalls.json）
-///   Ctrl+D0 精确导航探针 P-A/P-B：GSPathFind_FindPathAllForCS 参数语义 + buffer 布局（阶段1）
+///   Ctrl+D0 BuffID 探针（读玩家表演状态 BuffID：无法选中/无敌/隐身/暂停AI——F3 扫描免疫用）
 /// </summary>
 internal static class NavigationProbe
 {
@@ -159,24 +159,16 @@ internal static class NavigationProbe
         });
     }
 
-    // ── P-A/P-B 探针：GSPathFind_FindPathAllForCS 参数语义 + buffer 布局（精确导航大方向二 阶段1） ──
-
-    /// <summary>渐进探针阶段：每按一次 Ctrl+D0 执行一个阶段（崩溃后重启从阶段 0 重来，日志定位）</summary>
-    static int _probeStage;
+    // ── BuffID 探针（Ctrl+D0）：读玩家身上的表演状态 BuffID（无法选中/无敌/隐身/暂停AI/关碰撞）──
 
     /// <summary>
-    /// 精确导航探针（Ctrl+D0）v3：放弃 FindPathAll/GetMapBlockVal（连崩 3 次，native 无校验，游戏封死完整寻路 API）。
-    /// 改用已验证安全且权威的 IsLineThrough（线段判定）验证"AI 加密网格"方案可行性：
-    ///   阶段0: IsPointFree 点判定对照（已过：返回 0=可走，mapId=0 有效）
-    ///   阶段1: IsLineThrough 已知墙内/墙外对照（用玩家附近空气墙坐标验证判据权威）
-    ///   阶段2: IsLineThrough 性能（1000 次 5m 段计时）+ 5m 网格局部采样正确性
-    ///   阶段3: AI 网格原型：从玩家位置 5m 步长 BFS 300m，统计节点/耗时，落盘 fine 图
+    /// BuffID 探针（Ctrl+D0，2026-08-06）：读玩家身上的 BUC_PerformerData（表演者数据，含 7 个 BuffID 字段）。
+    /// 用途：F3 自动扫描期间给玩家施加"无法选中"Buff（怪打不到），需先确认玩家身上有这些 ID。
+    /// 读取方式：BGU_DataUtil.GetReadOnlyData&lt;BUC_PerformerData&gt;(player)（与 ECS 扫描同模式）。
     /// </summary>
-    public static void FindPathAllProbe()
+    public static void ProbePlayerBuffIds()
     {
-        int stage = _probeStage;
-        _probeStage = (stage + 1) % 4;
-        A11yLog.Warning($"[P-A] === 阶段 {stage} 开始 ===");
+        A11yLog.Warning("[BuffID] === 玩家表演状态 BuffID 探针开始 ===");
         ThreadPool.QueueUserWorkItem(_ =>
         {
             try
@@ -188,29 +180,60 @@ internal static class NavigationProbe
                         var player = WkUtils.GetControlledPawn();
                         if (player == null || player.IsDestroyed)
                         {
-                            A11yLog.Error("[P-A] 玩家无效");
+                            A11yLog.Error("[BuffID] 玩家无效");
                             return;
                         }
-                        var pos = player.GetActorLocation();
-                        if (pos.X > -2000f)
-                        {
-                            A11yLog.Error($"[P-A] 玩家 X={pos.X:F0} 在图外区（X>-2000），拒绝调用 GSPathFind（防崩）");
-                            return;
-                        }
-                        A11yLog.Warning($"[P-A] 阶段{stage} 玩家=({pos.X:F0},{pos.Y:F0},{pos.Z:F0})");
+                        A11yLog.Info($"[BuffID] 玩家类型: {WkUtils.GetClassName(player)}");
 
-                        switch (stage)
+                        // 1) 反射遍历玩家类型上的 BUC_*ShowData/PerformerData/NPCShowData 字段
+                        var t = player.GetType();
+                        int foundFields = 0;
+                        foreach (var f in t.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance))
                         {
-                            case 0: ProbeIsPointFree((int)pos.X, (int)pos.Y); break;
-                            case 1: ProbeLineThroughControl((int)pos.X, (int)pos.Y); break;
-                            case 2: ProbeLineThroughPerf((int)pos.X, (int)pos.Y); break;
-                            case 3: ProbeAiGrid((int)pos.X, (int)pos.Y, pos.Z); break;
+                            if (f.Name.Contains("NPCShowData") || f.Name.Contains("PerformerData") || f.Name.Contains("ShowData"))
+                            {
+                                try
+                                {
+                                    var v = f.GetValue(player);
+                                    DumpBuffIds(f.Name, v);
+                                    foundFields++;
+                                }
+                                catch (Exception ex) { A11yLog.Info($"[BuffID] 字段 {f.Name} 读取异常: {ex.Message}"); }
+                            }
                         }
-                        A11yLog.Warning($"[P-A] === 阶段 {stage} 结束 ===");
+                        if (foundFields == 0)
+                            A11yLog.Warning("[BuffID] 玩家类型上未找到 ShowData 字段（走 GetReadOnlyData 反射兜底）");
+
+                        // 2) 兜底：GetReadOnlyData(AActor, TypeIndex) 遍历索引 0-30，反射找含 BuffID 字段的对象
+                        //    （BUC_*Data 组件通过 ECS 数据容器访问，TypeIndex = 组件注册索引）
+                        var getM = typeof(b1.BGU_DataUtil).GetMethod("GetReadOnlyData",
+                            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static,
+                            null, new[] { typeof(AActor), typeof(int) }, null);
+                        if (getM != null)
+                        {
+                            for (int idx = 0; idx <= 30; idx++)
+                            {
+                                try
+                                {
+                                    var obj = getM.Invoke(null, new object[] { player, idx });
+                                    if (obj == null) continue;
+                                    var ot = obj.GetType();
+                                    bool hasBuffId = ot.GetField("CannotSelectedBuffID",
+                                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance) != null;
+                                    if (hasBuffId)
+                                    {
+                                        A11yLog.Warning($"[BuffID] TypeIndex={idx} 类型={ot.FullName} 含 BuffID 字段");
+                                        DumpBuffIds($"TypeIndex{idx}", obj);
+                                    }
+                                }
+                                catch { }
+                            }
+                        }
+                        A11yLog.Warning("[BuffID] === 探针结束 ===");
                     }
                     catch (Exception ex)
                     {
-                        A11yLog.Error($"[P-A] 阶段{stage} 异常: {ex}");
+                        A11yLog.Error($"[BuffID] 探针异常: {ex}");
                     }
                 });
             }
@@ -218,139 +241,166 @@ internal static class NavigationProbe
         });
     }
 
-    /// <summary>阶段0：IsPointFree(mapId=0, x, y, unitSize, unitType)——最轻量，验证 mapId=0 是否有效图句柄。</summary>
-    static void ProbeIsPointFree(int sx, int sy)
+    /// <summary>反射 dump 对象上的 7 个 BuffID 字段（PauseAI/Invisible/Invincible/CannotSelected/DisableCapsule/DisableMesh/DisableGravity）。</summary>
+    static void DumpBuffIds(string tag, object data)
     {
-        var f = b1.BGW_NativeFuncs.GSPathFind_IsPointFree;
-        if (f == null) { A11yLog.Error("[P-A] IsPointFree 委托未绑定"); return; }
-        A11yLog.Warning($"[P-A] 阶段0: IsPointFree(0, {sx}, {sy}, (char)2, (char)0) 调用...");
-        int r = f(0, sx, sy, (char)2, (char)0);
-        A11yLog.Warning($"[P-A] 阶段0: 返回={r} (0=空闲/可走, 1=阻挡)");
-        // 再验证一个远点，确认图有数据（非全 0 空图）
-        int r2 = f(0, sx + 5000, sy + 5000, (char)2, (char)0);
-        A11yLog.Warning($"[P-A] 阶段0: 远点(+50m,+50m) 返回={r2}");
-    }
-
-    /// <summary>阶段1：IsLineThrough 对照——玩家附近已知空气墙处判堵，开阔处判通。</summary>
-    static void ProbeLineThroughControl(int sx, int sy)
-    {
-        var f = b1.BGW_NativeFuncs.GSPathFind_IsLineThroughForCS;
-        if (f == null) { A11yLog.Error("[P-A] IsLineThroughForCS 委托未绑定"); return; }
-        A11yLog.Warning("[P-A] 阶段1: IsLineThrough 对照（空气墙坐标来自 airwalls.json）");
-        // 已知黑风山空气墙样本（从 airwalls.json 摘取，均为 X<0 图内）
-        var walls = new (int x, int y, int sx, int sy)[]
+        if (data == null)
         {
-            (-68701, 40341, 477, 413),
-            (-12463, 31016, 3746, 1329),
-            (-59215, 20581, 1120, 553),
-            (-15517, 40438, 1569, 1677),
-        };
-        var buf = System.Runtime.InteropServices.Marshal.AllocHGlobal(4096);
-        try
-        {
-            foreach (var w in walls)
-            {
-                // 从墙中心向外 10m 的线段（跨墙边界）：应判"被挡"
-                char r1 = f(w.x - 500, w.y, w.x + 500, w.y, (char)2, (char)0, buf);
-                char r2 = f(w.x, w.y - 500, w.x, w.y + 500, (char)2, (char)0, buf);
-                A11yLog.Warning($"[P-A]   墙({w.x},{w.y}): 横穿={((int)r1 != 0 ? "被挡" : "通畅")} 纵穿={((int)r2 != 0 ? "被挡" : "通畅")}");
-            }
-            // 玩家前方 10m 直线（开阔地）：应判通畅
-            char r3 = f(sx, sy, sx + 1000, sy, (char)2, (char)0, buf);
-            A11yLog.Warning($"[P-A]   玩家正东 10m: {(r3 == 0 ? "通畅" : "被挡")}");
-            char r4 = f(sx, sy, sx, sy + 1000, (char)2, (char)0, buf);
-            A11yLog.Warning($"[P-A]   玩家正北 10m: {(r4 == 0 ? "通畅" : "被挡")}");
+            A11yLog.Warning($"[BuffID] {tag}: 无数据");
+            return;
         }
-        finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(buf); }
+        var dt = data.GetType();
+        var sb = new System.Text.StringBuilder($"[BuffID] {tag}: ");
+        string[] names = { "PauseAIBuffID", "InvisibleBuffID", "InvincibleBuffID", "CannotSelectedBuffID", "DisableCapsuleCollisionBuffID", "DisableMeshCollisionBuffID", "DisableGravityBuffID" };
+        foreach (var n in names)
+        {
+            var f = dt.GetField(n, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            if (f != null)
+            {
+                try
+                {
+                    var v = f.GetValue(data);
+                    sb.Append($"{n}={v} ");
+                }
+                catch { sb.Append($"{n}=? "); }
+            }
+        }
+        A11yLog.Warning(sb.ToString());
     }
 
-    /// <summary>阶段2：IsLineThrough 性能——1000 次 5m 段计时；并验证 5m 网格局部判定稳定。</summary>
-    static void ProbeLineThroughPerf(int sx, int sy)
+    // ── 扫描免疫（F3/F6 自动扫描期间：无法选中 + 暂停AI，怪打不到玩家） ──
+
+    /// <summary>已解析的 BuffID（从玩家 PerformerData 读取；0=未找到）。</summary>
+    static int _cannotSelectedBuffId;
+    static int _pauseAiBuffId;
+    static bool _immunityActive;
+
+    /// <summary>读取玩家身上的表演状态 BuffID（无法选中/暂停AI），成功后缓存。F3 扫描前调用。</summary>
+    public static void CacheScanImmunityIds()
     {
-        var f = b1.BGW_NativeFuncs.GSPathFind_IsLineThroughForCS;
-        if (f == null) { A11yLog.Error("[P-A] IsLineThroughForCS 委托未绑定"); return; }
-        A11yLog.Warning("[P-A] 阶段2: IsLineThrough 性能（1000 次 5m 段）");
-        var buf = System.Runtime.InteropServices.Marshal.AllocHGlobal(4096);
+        if (_cannotSelectedBuffId != 0 || _pauseAiBuffId != 0) return;
         try
         {
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            int blocked = 0;
-            // 沿玩家北向 500m 每 5m 一段，交替横纵方向
-            for (int i = 0; i < 1000; i++)
+            object data = null;
+            // 1) 反射找玩家类型上的 ShowData 字段
+            var player = WkUtils.GetControlledPawn();
+            if (player == null || player.IsDestroyed) return;
+            var t = player.GetType();
+            foreach (var f in t.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance))
             {
-                int x = sx + (i % 10) * 500;
-                int y = sy + (i / 10) * 500;
-                char r = (i % 2 == 0)
-                    ? f(x, y, x + 500, y, (char)2, (char)0, buf)
-                    : f(x, y, x, y + 500, (char)2, (char)0, buf);
-                if (r != 0) blocked++;
-            }
-            sw.Stop();
-            A11yLog.Warning($"[P-A] 阶段2: 1000 次耗时 {sw.ElapsedMilliseconds}ms（单次 {sw.ElapsedMilliseconds / 1000.0:F3}ms）被挡 {blocked}");
-
-            // 5m 网格局部采样：以玩家为中心 50m 网格（10×10=100 点），横向相邻判定，统计通畅率
-            int ok = 0, n = 0;
-            for (int gy = 0; gy < 10; gy++)
-            {
-                for (int gx = 0; gx < 10; gx++)
+                if (f.Name.Contains("PerformerData") || f.Name.Contains("NPCShowData"))
                 {
-                    int x = sx + gx * 500, y = sy + gy * 500;
-                    if (f(x, y, x + 500, y, (char)2, (char)0, buf) == 0) ok++;
-                    n++;
+                    try { data = f.GetValue(player); } catch { }
+                    if (data != null) break;
                 }
             }
-            A11yLog.Warning($"[P-A] 阶段2: 玩家周边 50×50m 横向 5m 段通畅 {ok}/{n}");
-        }
-        finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(buf); }
-    }
-
-    /// <summary>阶段3：AI 网格原型——从玩家位置 5m 步长 BFS 300m（IsLineThrough 判据），统计节点/耗时。</summary>
-    static void ProbeAiGrid(int sx, int sy, float sz)
-    {
-        var f = b1.BGW_NativeFuncs.GSPathFind_IsLineThroughForCS;
-        if (f == null) { A11yLog.Error("[P-A] IsLineThroughForCS 委托未绑定"); return; }
-        const int Step = 500;          // 5m
-        const int MaxDist = 30000;     // 300m
-        const int MaxNodes = 20000;
-        A11yLog.Warning("[P-A] 阶段3: AI 网格 BFS 原型（5m 步长 300m 半径）");
-        var buf = System.Runtime.InteropServices.Marshal.AllocHGlobal(4096);
-        try
-        {
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            var visited = new System.Collections.Generic.HashSet<(int, int)>();
-            var queue = new Queue<(int x, int y)>();
-            queue.Enqueue((sx, sy));
-            visited.Add((sx, sy));
-            int dirs = 8;
-            int[] dx = { 500, 354, 0, -354, -500, -354, 0, 354 };
-            int[] dy = { 0, 354, 500, 354, 0, -354, -500, -354 };
-            int nodes = 0;
-            while (queue.Count > 0 && nodes < MaxNodes)
+            // 2) 兜底：GetReadOnlyData(AActor, TypeIndex) 遍历
+            if (data == null)
             {
-                var (x, y) = queue.Dequeue();
-                nodes++;
-                for (int d = 0; d < dirs; d++)
+                var getM = typeof(b1.BGU_DataUtil).GetMethod("GetReadOnlyData",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static,
+                    null, new[] { typeof(AActor), typeof(int) }, null);
+                if (getM != null)
                 {
-                    int nx = x + dx[d], ny = y + dy[d];
-                    long distSq = (long)(nx - sx) * (nx - sx) + (long)(ny - sy) * (ny - sy);
-                    if (distSq > (long)MaxDist * MaxDist) continue;
-                    if (!visited.Add((nx, ny))) continue;
-                    // 只检查 X<-2000 的节点（图内），图外节点跳过不扩散
-                    if (nx > -2000 || ny < -20000 || ny > 120000)
+                    for (int idx = 0; idx <= 30; idx++)
                     {
-                        visited.Remove((nx, ny));
-                        continue;
+                        try
+                        {
+                            var obj = getM.Invoke(null, new object[] { player, idx });
+                            if (obj == null) continue;
+                            if (obj.GetType().GetField("CannotSelectedBuffID",
+                                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance) != null)
+                            { data = obj; break; }
+                        }
+                        catch { }
                     }
-                    char r = f(x, y, nx, ny, (char)2, (char)0, buf);
-                    if (r == 0) queue.Enqueue((nx, ny));
-                    else visited.Remove((nx, ny));
                 }
             }
-            sw.Stop();
-            double perNode = nodes > 0 ? sw.ElapsedMilliseconds / (double)nodes : 0;
-            A11yLog.Warning($"[P-A] 阶段3: 节点 {nodes}，队列清空，耗时 {sw.ElapsedMilliseconds}ms（单节点 {perNode:F3}ms）");
-            A11yLog.Warning($"[P-A] 阶段3: 结论——{(nodes > 2000 ? "AI 网格方案可行（节点量足）" : "节点过少，需检查判据/坐标过滤")}");
+            if (data == null)
+            {
+                A11yLog.Warning("[BuffID] 未能定位玩家表演状态数据，扫描免疫不可用（仅锁血）");
+                return;
+            }
+            var dt = data.GetType();
+            int Read(string name)
+            {
+                var f = dt.GetField(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                if (f == null) return 0;
+                try { return (int)(f.GetValue(data) ?? 0); } catch { return 0; }
+            }
+            _cannotSelectedBuffId = Read("CannotSelectedBuffID");
+            _pauseAiBuffId = Read("PauseAIBuffID");
+            A11yLog.Warning($"[BuffID] 扫描免疫 ID 缓存: CannotSelected={_cannotSelectedBuffId} PauseAI={_pauseAiBuffId}");
         }
-        finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(buf); }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[BuffID] 缓存异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>开启扫描免疫：施加"无法选中 + 暂停AI"Buff（玩家不可选中、怪不攻击）。失败静默（仅锁血兜底）。</summary>
+    public static void StartScanImmunity()
+    {
+        CacheScanImmunityIds();
+        if (_cannotSelectedBuffId == 0 && _pauseAiBuffId == 0)
+        {
+            A11yLog.Warning("[BuffID] 无可用 BuffID，扫描免疫跳过");
+            return;
+        }
+        try
+        {
+            FThreading.RunOnGameThread(() =>
+            {
+                try
+                {
+                    var player = WkUtils.GetControlledPawn();
+                    if (player == null || player.IsDestroyed) return;
+                    if (_cannotSelectedBuffId > 0)
+                    {
+                        BGUFunctionLibraryCS.BGUAddBuff(player, player, _cannotSelectedBuffId, EBuffSourceType.GM, -1f);
+                        A11yLog.Warning($"[BuffID] 已施加无法选中 Buff={_cannotSelectedBuffId}");
+                    }
+                    if (_pauseAiBuffId > 0)
+                    {
+                        BGUFunctionLibraryCS.BGUAddBuff(player, player, _pauseAiBuffId, EBuffSourceType.GM, -1f);
+                        A11yLog.Warning($"[BuffID] 已施加暂停AI Buff={_pauseAiBuffId}");
+                    }
+                    _immunityActive = true;
+                }
+                catch (Exception ex)
+                {
+                    A11yLog.Warning($"[BuffID] 施加异常: {ex.Message}");
+                }
+            });
+        }
+        catch { }
+    }
+
+    /// <summary>关闭扫描免疫：移除对应 Buff。</summary>
+    public static void StopScanImmunity()
+    {
+        if (!_immunityActive) return;
+        _immunityActive = false;
+        try
+        {
+            FThreading.RunOnGameThread(() =>
+            {
+                try
+                {
+                    var player = WkUtils.GetControlledPawn();
+                    if (player == null || player.IsDestroyed) return;
+                    if (_cannotSelectedBuffId > 0)
+                        BGUFunctionLibraryCS.BGURemoveBuffImmediately(player, _cannotSelectedBuffId, EBuffEffectTriggerType.Remove);
+                    if (_pauseAiBuffId > 0)
+                        BGUFunctionLibraryCS.BGURemoveBuffImmediately(player, _pauseAiBuffId, EBuffEffectTriggerType.Remove);
+                    A11yLog.Warning("[BuffID] 扫描免疫已关闭");
+                }
+                catch (Exception ex)
+                {
+                    A11yLog.Warning($"[BuffID] 移除异常: {ex.Message}");
+                }
+            });
+        }
+        catch { }
     }
 }
