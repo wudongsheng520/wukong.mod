@@ -205,6 +205,30 @@ internal static class RouteFollower
         }
     }
 
+    /// <summary>到达目标时触发（跟随线程，参数=目标名）。NavMenu 订阅后自动解锁锁定槽。</summary>
+    public static event Action<string>? Arrived;
+
+    /// <summary>以指定目标启动路线跟随（左键/LT/菜单锁定调用）：完整跟随循环（弯道/进度/偏离/到达）。</summary>
+    public static void StartFollowTo(string name, float goalX, float goalY, float goalZ)
+    {
+        lock (Lock)
+        {
+            if (_running)
+            {
+                _stop = true;
+                A11yTolk.Speak("停止路线跟随", true);
+                return;
+            }
+            _targetName = name;
+            _goalX = goalX; _goalY = goalY; _goalZ = goalZ;
+            _running = true;
+            _stop = false;
+            _offRouteCount = 0;
+            _thread = new Thread(FollowMain) { IsBackground = true, Name = "RouteFollow" };
+            _thread.Start();
+        }
+    }
+
     /// <summary>停止路线跟随（mod 卸载/重载时调用，防止线程残留继续播报）。</summary>
     public static void Stop()
     {
@@ -281,6 +305,7 @@ internal static class RouteFollower
                 {
                     A11yTolk.Speak($"已到达{_targetName}", true);
                     A11yLog.Warning("[路线跟随] 已到达");
+                    try { Arrived?.Invoke(_targetName); } catch { }
                     break;
                 }
 
@@ -319,40 +344,6 @@ internal static class RouteFollower
         finally
         {
             lock (Lock) _running = false;
-        }
-    }
-
-    /// <summary>
-    /// 单次 AI 路线播报（建筑/交互物锁定后短按触发）：现场 NavMesh 寻路（FindPathToLocation），
-    /// 播"前往XX，AI路线全长X米，前方直行/方向词"。不启动跟随循环。
-    /// </summary>
-    public static void SpeakAiRouteOnce(string name, float goalX, float goalY, float goalZ)
-    {
-        try
-        {
-            var origin = default(FVector);
-            FThreading.RunOnGameThread(() =>
-            {
-                var player = WkUtils.GetControlledPawn();
-                if (player != null && !player.IsDestroyed) origin = player.GetActorLocation();
-            });
-            var path = ComputePathOnly(origin, new FVector(goalX, goalY, goalZ), out string mode);
-            if (path == null || path.Count < 2)
-            {
-                A11yTolk.Speak($"到{name}没有可走路径", true);
-                return;
-            }
-            double yaw = 0;
-            FThreading.RunOnGameThread(() => yaw = PathGuidance.GetPlayerYaw());
-            float total = 0;
-            for (int i = 1; i < path.Count; i++) total += DistanceCm(path[i - 1], path[i]);
-            string word = SegWord(0, yaw);
-            A11yTolk.Speak($"前往{name}，AI路线全长{total / 100f:F0}米，{word}直行", true);
-            A11yLog.Info($"[路线跟随] AI单次播报: {name} 全长={total / 100f:F0}m 模式={mode} 路径点={path.Count}");
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[路线跟随] AI单次播报异常: {ex.Message}");
         }
     }
 

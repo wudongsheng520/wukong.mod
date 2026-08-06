@@ -17,6 +17,16 @@ public static class NavMenu
 
     public static Mode CurrentMode { get; private set; } = Mode.Idle;
 
+    static NavMenu()
+    {
+        // 到达目标 → 自动解锁对应锁定槽（跟随线程触发，纯内存赋值安全）
+        RouteFollower.Arrived += name =>
+        {
+            if (_landmarkLock != null && _landmarkLock.Name == name) _landmarkLock = null;
+            else if (_interactLock != null && _interactLock.Name == name) _interactLock = null;
+        };
+    }
+
     public class NavPoint
     {
         public string Name = "";
@@ -48,7 +58,7 @@ public static class NavMenu
         return true;
     }
 
-    /// <summary>长按左光标：建筑已锁定→解锁；否则锁定刚播报的建筑（土地庙/打坐点）。</summary>
+    /// <summary>长按左光标：建筑已锁定→解锁（并停跟随）；否则锁定刚播报的建筑（土地庙/打坐点）。</summary>
     public static void OnLeftLongPress()
     {
         if (TutorialBlocked()) return;
@@ -60,13 +70,14 @@ public static class NavMenu
         if (_landmarkLock != null)
         {
             _landmarkLock = null;
+            RouteFollower.Stop();
             Speak("已解锁");
             return;
         }
         LockBuilding();
     }
 
-    /// <summary>长按上光标：Selecting→退出菜单；建筑已锁定→解锁；Idle→打开建筑坐标菜单（罗列附近土地庙/打坐点）。</summary>
+    /// <summary>长按上光标：Selecting→退出菜单；建筑已锁定→解锁（并停跟随）；Idle→打开建筑坐标菜单（罗列附近土地庙/打坐点）。</summary>
     public static void OnUpLongPress()
     {
         if (TutorialBlocked()) return;
@@ -78,6 +89,7 @@ public static class NavMenu
         if (_landmarkLock != null)
         {
             _landmarkLock = null;
+            RouteFollower.Stop();
             Speak("已解锁");
             return;
         }
@@ -103,6 +115,8 @@ public static class NavMenu
         };
         A11yLog.Debug($"[NavMenu] 锁定建筑: {t.Name}");
         Speak($"已锁定，{t.Name}");
+        // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长）
+        RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z);
     }
 
     /// <summary>长按下光标：怪物已锁定→解锁；否则锁定刚播报的怪物/Boss。</summary>
@@ -118,13 +132,14 @@ public static class NavMenu
         LockEnemy();
     }
 
-    /// <summary>长按 LT：交互物已锁定→解锁；否则锁定刚播报的交互物。</summary>
+    /// <summary>长按 LT：交互物已锁定→解锁（并停跟随）；否则锁定刚播报的交互物。</summary>
     public static void OnInteractLongPress()
     {
         if (TutorialBlocked()) return;
         if (_interactLock != null)
         {
             _interactLock = null;
+            RouteFollower.Stop();
             Speak("已解锁");
             return;
         }
@@ -186,6 +201,8 @@ public static class NavMenu
         catch { }
         A11yLog.Debug($"[NavMenu] 锁定交互物: {_interactLock.Name} (InteractCounter={_interactLock.InteractCounterAtLock})");
         Speak("已锁定");
+        // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长）
+        RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z);
     }
 
     /// <summary>锁定目标主动巡检（XInputPoller 周期性调用，游戏线程）：三个锁定槽各自检查死亡/被交互 → 自动解锁。</summary>
@@ -270,7 +287,7 @@ public static class NavMenu
         if (_interactLock == t) _interactLock = null;
     }
 
-    /// <summary>短按左光标：Selecting→重播当前项；坐标已锁定→播报锁定坐标导航；Idle→播报最近地标。</summary>
+    /// <summary>短按左光标：Selecting→重播当前项；坐标已锁定→路线偏移引导；Idle→建筑循环播报。</summary>
     public static void OnShortPress()
     {
         if (CurrentMode == Mode.Selecting)
@@ -280,25 +297,17 @@ public static class NavMenu
         }
         if (_landmarkLock != null)
         {
-            // 已锁定建筑：AI 路线单次播报（NavMesh 寻路：全长 + 第一段方向）
-            SpeakBuildingLocked();
+            // 已锁定建筑（跟随中）：相机朝向相对路线的偏移引导（偏左/偏右/走反/直行）
+            RouteFollower.SpeakHeadingGuide();
             return;
         }
         EnvironmentScanSpeaker.OnBuildingScanKey();
     }
 
-    /// <summary>锁定中短按左键：AI 路线播报（建筑/坐标锁定）。</summary>
-    public static void SpeakBuildingLocked()
-    {
-        if (_landmarkLock == null) return;
-        RouteFollower.SpeakAiRouteOnce(_landmarkLock.Name, _landmarkLock.X, _landmarkLock.Y, _landmarkLock.Z);
-    }
-
-    /// <summary>锁定中短按 LT：AI 路线播报（交互物锁定，NavMesh 寻路）。</summary>
+    /// <summary>锁定中短按 LT：路线偏移引导（跟随中）。</summary>
     public static void SpeakInteractLocked()
     {
-        if (_interactLock == null) return;
-        RouteFollower.SpeakAiRouteOnce(_interactLock.Name, _interactLock.X, _interactLock.Y, _interactLock.Z);
+        RouteFollower.SpeakHeadingGuide();
     }
 
     /// <summary>锁定中短按下键：播报锁定怪物/Boss 导航。</summary>
@@ -320,7 +329,7 @@ public static class NavMenu
         SpeakCurrent();
     }
 
-    /// <summary>确认键（仅 Selecting）：锁定选中的坐标（左键槽）。</summary>
+    /// <summary>确认键（仅 Selecting）：锁定选中的坐标（左键槽）并启动 AI 跟随。</summary>
     public static void OnConfirm()
     {
         if (CurrentMode != Mode.Selecting || _candidates.Count == 0) return;
@@ -330,6 +339,7 @@ public static class NavMenu
         CurrentMode = Mode.Idle;
         A11yLog.Debug($"[NavMenu] 锁定坐标: {_landmarkLock.Name}");
         Speak($"已锁定，{_landmarkLock.Name}");
+        RouteFollower.StartFollowTo(_landmarkLock.Name, _landmarkLock.X, _landmarkLock.Y, _landmarkLock.Z);
     }
 
     // ── 内部实现 ──────────────────────────────────────────────
