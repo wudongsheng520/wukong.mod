@@ -66,13 +66,19 @@ public static class NavMenu
         LockBuilding();
     }
 
-    /// <summary>长按上光标：Selecting→退出菜单；Idle→打开建筑坐标菜单（罗列附近土地庙/打坐点）。</summary>
+    /// <summary>长按上光标：Selecting→退出菜单；建筑已锁定→解锁；Idle→打开建筑坐标菜单（罗列附近土地庙/打坐点）。</summary>
     public static void OnUpLongPress()
     {
         if (TutorialBlocked()) return;
         if (CurrentMode == Mode.Selecting)
         {
             Exit("退出导航");
+            return;
+        }
+        if (_landmarkLock != null)
+        {
+            _landmarkLock = null;
+            Speak("已解锁");
             return;
         }
         OpenMenu();
