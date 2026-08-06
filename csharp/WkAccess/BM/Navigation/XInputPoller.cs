@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Threading;
-using System.Threading.Tasks;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
@@ -27,14 +26,11 @@ public static class XInputPoller
     const ushort BTN_Y = 0x8000;
     const byte LT_THRESHOLD = 40;   // 0-255，轻按即触发
     const long LONG_PRESS_MS = 500;   // 长按阈值（打开/退出导航菜单、锁定）
-    const long DoubleClickMs = 400;   // 双击阈值（未锁定双击左键 = 最近建筑直线方位）
 
     static Thread? _thread;
     static volatile bool _running;
     static long _leftDownAt;
     static bool _leftLongFired;
-    static long _lastLeftPressAt = -1;   // 上次左键短按时间（双击检测）
-    static long _pendingLeftPressTick = -1;   // 挂起的左键单按时间戳（双击窗口内到达则取消，防叠音）
     static long _downDownAt;
     static bool _downLongFired;
     static long _ltDownAt;
@@ -181,7 +177,7 @@ public static class XInputPoller
                         _downLongFired = false;
                     }
 
-                    // 左十字：短按=建筑循环/偏移引导；双击=最近建筑直线方位；长按=锁定/解锁。
+                    // 左十字：长按打开/退出导航菜单，短按地标播报/导航播报
                     bool dpLeftWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_LEFT) != 0;
                     if (dpLeft && !dpLeftWas)
                     {
@@ -191,42 +187,15 @@ public static class XInputPoller
                     if (dpLeft && !_leftLongFired && !_ltCombo && Environment.TickCount - _leftDownAt >= LONG_PRESS_MS)
                     {
                         _leftLongFired = true;
-                        A11yLog.Debug("[XInputPoller] 左十字长按（锁定建筑）");
+                        A11yLog.Debug("[XInputPoller] 左十字长按（坐标菜单）");
                         FThreading.RunOnGameThread(NavMenu.OnLeftLongPress);
                     }
                     if (!dpLeft && dpLeftWas)
                     {
                         if (!_ltCombo && !_leftLongFired && !inputBlocked)
                         {
-                            bool isDouble = _lastLeftPressAt >= 0 && Environment.TickCount - _lastLeftPressAt <= DoubleClickMs;
-                            if (isDouble)
-                            {
-                                _lastLeftPressAt = -1;
-                                _pendingLeftPressTick = -1;   // 取消挂起的单按播报（防旧叮/旧TTS叠音）
-                                A11yLog.Info("[XInputPoller] 左十字双击（最近建筑直线方位）");
-                                FThreading.RunOnGameThread(NavMenu.OnLeftDoublePress);
-                            }
-                            else
-                            {
-                                _lastLeftPressAt = Environment.TickCount;
-                                // 单按延迟到双击窗口结束再播：双击窗口内第二下到达会取消本次挂起
-                                long tick = Environment.TickCount;
-                                _pendingLeftPressTick = tick;
-                                A11yLog.Info("[XInputPoller] 左十字短按（挂起）");
-                                Task.Run(async () =>
-                                {
-                                    try
-                                    {
-                                        await Task.Delay((int)DoubleClickMs + 60);
-                                        if (Interlocked.Read(ref _pendingLeftPressTick) == tick)
-                                        {
-                                            Interlocked.Exchange(ref _pendingLeftPressTick, -1);
-                                            FThreading.RunOnGameThread(NavMenu.OnShortPress);
-                                        }
-                                    }
-                                    catch { }
-                                });
-                            }
+                            A11yLog.Debug("[XInputPoller] 左十字短按");
+                            FThreading.RunOnGameThread(NavMenu.OnShortPress);
                         }
                         _leftLongFired = false;
                     }

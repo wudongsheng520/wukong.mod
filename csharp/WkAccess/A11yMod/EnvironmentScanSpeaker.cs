@@ -132,16 +132,9 @@ public static class EnvironmentScanSpeaker
         return false;
     }
 
-    /// <summary>播报序号：新播报会使旧播报的延迟 TTS/HRTF 失效（防吞播报/顶播报）。</summary>
-    static long _announceSeq;
-
-    /// <summary>取消所有挂起的延迟播报（双击快捷播报前调用，防旧的循环播报顶掉新播报）。</summary>
-    public static void CancelPendingAnnounce() => Interlocked.Increment(ref _announceSeq);
-
-    /// <summary>播报一个目标（完整流程）：HRTF"叮"（动态方位）→ 0.3s → TTS 名字。</summary>
-    public static void SpeakTarget(ScanTarget t)
+    /// <summary>播报一个目标：HRTF"叮"（动态方位）→ 0.3s → TTS 名字。</summary>
+    static void SpeakTarget(ScanTarget t)
     {
-        long seq = Interlocked.Increment(ref _announceSeq);
         if (SpatialBeep.IsReady)
         {
             // 叮：约 1 秒，期间每 50ms 重算方位（转视角声音跟着动）
@@ -154,7 +147,6 @@ public static class EnvironmentScanSpeaker
                     var sw = Stopwatch.StartNew();
                     while (sw.ElapsedMilliseconds < 900)
                     {
-                        if (Interlocked.Read(ref _announceSeq) != seq) return;   // 被新播报取代，提前结束
                         double az = EnvironmentScanner.RecalcAzimuth(targetPos);
                         SpatialBeep.UpdateAzimuth(az, t.Distance);
                         Thread.Sleep(50);
@@ -173,7 +165,6 @@ public static class EnvironmentScanSpeaker
             try
             {
                 await Task.Delay(300);
-                if (Interlocked.Read(ref _announceSeq) != seq) return;   // 被更新的播报取代，不再出声
                 FThreading.RunOnGameThread(() =>
                 {
                     try
