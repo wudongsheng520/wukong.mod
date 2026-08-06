@@ -192,8 +192,8 @@ public static class PathGuidance
             {
                 if (ws(world.Address, ref s, ref e, false, buf))
                 {
-                    // FHitResult.ImpactPoint @ offset 20 (Z 在 +8)
-                    float z = Marshal.ReadInt32(buf, 20 + 8);
+                    // FHitResult.ImpactPoint @ offset 20 (Z 在 +8)；位转换读 float
+                    float z = ReadFloat(buf, 20 + 8);
                     if (z > -100000f && z < 100000f && System.Math.Abs(z - hintZ) < 1500f)
                         return z;
                 }
