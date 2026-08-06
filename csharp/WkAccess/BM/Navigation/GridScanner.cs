@@ -862,14 +862,13 @@ internal static class GridScanner
     }
 
     /// <summary>
-    /// 节点 16 方向判定（每方向 3 线并行宽扫）：一次投递游戏线程执行全部方向。
-    /// 判据（2026-08-06 v4 定稿）：
+    /// 节点 16 方向判定：一次投递游戏线程执行全部方向。
+    /// 判据（2026-08-06 v5 定稿）：
     ///   ① 空气墙盒（终点在盒内→堵，图内外都用）
-    ///   ② 纯射线判据（三通道 + 垂直投射）——全地形可走性，任意步长稳定。
-    ///   ③ 3 线并行：每个方向测正中 + 左右偏 ±0.5m 共 3 条线，全部可走才算通——
-    ///      等效覆盖 24~32 方向单线的探测面，窄缝/洞口不漏检（16 方向 × 3 线 ≈ 48 次/节点）。
-    /// 注：GSPathFind AI 判据（IsLineThrough）实测仅覆盖"怪物主路"，玩家可走的小路/空地判堵，
-    ///     短段几乎全堵导致网格断裂（2026-08-06 实测 13 分量）——弃用作主判据，仅保留 F5 断口弥合。
+    ///   ② 纯射线判据（三通道 + 垂直投射）——全地形可走性。
+    /// 注 v5：去掉 3 线宽扫——黑风山山林窄径（贴崖小路）3 线并行要求 1m 走廊全通，左右线撞壁导致
+    ///     网格断裂（实测 13 分量、种子点全孤立）；单线 + 16 方向 + 3m 步长兼顾精度与连通。
+    /// GSPathFind AI 判据弃用作主判据（仅覆盖怪物主路，短段全堵致断裂），仅保留 F5 断口弥合。
     /// </summary>
     static bool[] QueryNodeDirs(FVector pos)
     {
@@ -900,18 +899,9 @@ internal static class GridScanner
                             result[d] = false;
                             continue;
                         }
-                        // 2) 纯射线判据 + 3 线宽扫：正中 + 左右偏 ±0.5m，三线全部可走才算通
+                        // 2) 单线射线判据（三通道 + 垂直投射）
                         double rad = System.Math.Atan2(off.Y, off.X);
-                        // 垂直方向偏移向量（用于左右偏线）
-                        float px = -(float)System.Math.Sin(rad) * BodyHalfCm;
-                        float py = (float)System.Math.Cos(rad) * BodyHalfCm;
-                        var center = new FVector(pos.X, pos.Y, pos.Z);
-                        var left = new FVector(pos.X + px, pos.Y + py, pos.Z);
-                        var right = new FVector(pos.X - px, pos.Y - py, pos.Z);
-                        bool ok = PathGuidance.CanWalkDirection(center, rad, RayDistCm, RayGroundCm)
-                               && PathGuidance.CanWalkDirection(left, rad, RayDistCm, RayGroundCm)
-                               && PathGuidance.CanWalkDirection(right, rad, RayDistCm, RayGroundCm);
-                        result[d] = ok;
+                        result[d] = PathGuidance.CanWalkDirection(pos, rad, RayDistCm, RayGroundCm);
                     }
                     QueryDone.Set();
                 });
