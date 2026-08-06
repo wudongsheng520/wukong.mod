@@ -99,29 +99,46 @@ internal static class DebugCommands
                         }
                         var pos = player.GetActorLocation();
                         AreasData.TryLoad();
-                        var all = AreasData.GetNearby(pos.X, pos.Y, pos.Z, new[] { "renwu", "zhixian" }, 5000);
-                        // 跳过已完成任务点（剧情推进后 NPC 消失，静态地图点仍在——到达过的点标记完成）
+
+                        // ① 真实任务 NPC 优先：游戏交互列表（权威信号，坐标实时）。
+                        // areas.json 的静态坐标是社区老数据（部分已失效/偏移，马面人申猴等中期 NPC
+                        // 剧情未触发时不存在于游戏——静态点却还在，会带人去空地）。
+                        // 游戏内枚举到的 TaskNpc = 当前剧情已触发的真实 NPC，位置直接用 actor 实时坐标。
+                        AActor? npc = null;
+                        double npcD = double.MaxValue;
+                        foreach (var (actor, type) in InteractTracker.GetInteractables())
+                        {
+                            if (type != EInteractType.TaskNpc) continue;
+                            if (actor == null || actor.IsDestroyed) continue;
+                            var ap = actor.GetActorLocation();
+                            double dx = ap.X - pos.X, dy = ap.Y - pos.Y, dz = ap.Z - pos.Z;
+                            double d = dx * dx + dy * dy + dz * dz;
+                            if (d < npcD)
+                            {
+                                npcD = d;
+                                npc = actor;
+                            }
+                        }
+                        if (npc != null)
+                        {
+                            var ap = npc.GetActorLocation();
+                            string name = MatchNpcName(ap, pos);
+                            A11yLog.Warning($"[GuideToTask] 目标=真实NPC {name} ({ap.X:F0},{ap.Y:F0},{ap.Z:F0})");
+                            RouteFollower.StartFollowTo(name, "renwu", ap.X, ap.Y, ap.Z);
+                            return;
+                        }
+
+                        // ② 无真实 NPC → 剧情点（zhixian）兜底（场景/剧情点无 actor 可枚举，如大钟）
+                        var all = AreasData.GetNearby(pos.X, pos.Y, pos.Z, new[] { "zhixian" }, 5000);
                         var targets = all.Where(p => !TaskProgress.IsDone(TaskProgress.KeyOf(p.Name, p.X, p.Y, p.Z))).ToList();
                         if (targets.Count == 0)
                         {
-                            if (all.Count > 0)
-                            {
-                                A11yLog.Warning("[GuideToTask] 附近任务点均已完成");
-                                A11yTolk.Speak("附近任务点已完成。如开始新存档，按 Ctrl 加数字九重置任务进度", true);
-                            }
-                            else
-                            {
-                                A11yLog.Warning("[GuideToTask] 5km 内无任务点");
-                                A11yTolk.Speak("附近没有任务点", true);
-                            }
+                            A11yLog.Warning("[GuideToTask] 附近无真实任务NPC且无未完成剧情点");
+                            A11yTolk.Speak("附近没有任务", true);
                             return;
                         }
-                        // 目标选择：主线(zhixian)优先，renwu 仅当极近(<150m)时插队（眼前的先做）。
-                        // 背景：土地公完成后若纯按距离会导去中期 NPC（马面人 307m/申猴 522m，剧情未触发=空地），
-                        // 而实际剧情线是"黑风山大钟"等 zhixian 点。
-                        var goal = SelectGoal(pos, targets);
-                        A11yLog.Warning($"[GuideToTask] 目标={goal.Name} ({goal.Category}) ({goal.X:F0},{goal.Y:F0},{goal.Z:F0})");
-                        // 启动实时路线跟随（NavMesh 寻路 + 持续播报）
+                        var goal = targets[0];
+                        A11yLog.Warning($"[GuideToTask] 目标=剧情点 {goal.Name} ({goal.X:F0},{goal.Y:F0},{goal.Z:F0})");
                         RouteFollower.StartFollowTo(goal.Name, goal.Category, goal.X, goal.Y, goal.Z);
                     }
                     catch (Exception ex)
@@ -135,30 +152,13 @@ internal static class DebugCommands
     }
 
     /// <summary>
-    /// 任务目标选择：主线（zhixian）优先；renwu 仅当距玩家 &lt;150m 时插队（眼前的先做）。
-    /// targets 已按距离升序。返回 null=不应发生（调用前已判空）。
+    /// 给真实 NPC 匹配名字：找距 NPC 最近的 areas.json renwu 点（100m 内）用其名，
+    /// 匹配不上播通用名"任务NPC"（静态坐标不可靠，仅用作取名）。
     /// </summary>
-    static AreasData.Point? SelectGoal(UnrealEngine.Runtime.FVector pos, List<AreasData.Point> targets)
+    static string MatchNpcName(UnrealEngine.Runtime.FVector npcPos, UnrealEngine.Runtime.FVector playerPos)
     {
-        AreasData.Point? nearRenwu = null;
-        AreasData.Point? zhi = null;
-        double nearD = double.MaxValue;
-        foreach (var p in targets)
-        {
-            if (p.Category == "zhixian")
-            {
-                if (zhi == null) zhi = p;
-                continue;
-            }
-            double dx = p.X - pos.X, dy = p.Y - pos.Y;
-            double d = Math.Sqrt(dx * dx + dy * dy);
-            if (d < 15000.0 && d < nearD)
-            {
-                nearD = d;
-                nearRenwu = p;
-            }
-        }
-        return nearRenwu ?? zhi ?? targets[0];
+        var pt = AreasData.GetNearest(npcPos.X, npcPos.Y, npcPos.Z, new[] { "renwu" }, 100);
+        return string.IsNullOrEmpty(pt?.Name) ? "任务NPC" : pt.Name;
     }
 
     /// <summary>打印当前顶层页面的控件树（Ctrl+D2）</summary>
