@@ -26,7 +26,6 @@ internal static class RouteFollower
     static List<float> _cumCm = new();      // 每点累计距离 cm
     static float _totalCm;
     static string _targetName = "";
-    static string _targetCat = "";              // 目标类别（renwu/zhixian = 任务点，到达标记完成）
     static int _lastAnnouncedTurn = -1;      // 已播"前方X米转弯"的弯道点
     static int _lastAnnouncedTurnNow = -1;   // 已播"到点转弯"的弯道点
     static float _lastProgressM = 9999;
@@ -52,7 +51,6 @@ internal static class RouteFollower
             }
             // 选择最近实时目标：Boss 怪物 → 普通怪物 → 任务 NPC（areas.json 静态坐标已全部弃用）
             _targetName = "";
-            _targetCat = "";
             FThreading.RunOnGameThread(() =>
             {
                 var player = WkUtils.GetControlledPawn();
@@ -60,7 +58,6 @@ internal static class RouteFollower
                 var pos = player.GetActorLocation();
                 float bestD = float.MaxValue;
                 string bestName = "";
-                string bestCat = "";
                 float bestX = 0, bestY = 0, bestZ = 0;
 
                 // ① Boss（EnemyTracker 血条池）
@@ -74,7 +71,7 @@ internal static class RouteFollower
                         if (d < bestD)
                         {
                             bestD = d; bestName = EnemyTracker.ResolveEnemyName(unit) ?? "Boss";
-                            bestCat = "boss"; bestX = p.X; bestY = p.Y; bestZ = p.Z;
+                            bestX = p.X; bestY = p.Y; bestZ = p.Z;
                         }
                     }
                     catch { }
@@ -90,7 +87,7 @@ internal static class RouteFollower
                         if (d < bestD)
                         {
                             bestD = d; bestName = EnemyTracker.ResolveEnemyName(unit) ?? "敌人";
-                            bestCat = "boss"; bestX = p.X; bestY = p.Y; bestZ = p.Z;
+                            bestX = p.X; bestY = p.Y; bestZ = p.Z;
                         }
                     }
                     catch { }
@@ -106,7 +103,7 @@ internal static class RouteFollower
                         if (d < bestD)
                         {
                             bestD = d; bestName = "任务NPC";
-                            bestCat = "renwu"; bestX = p.X; bestY = p.Y; bestZ = p.Z;
+                            bestX = p.X; bestY = p.Y; bestZ = p.Z;
                         }
                     }
                     catch { }
@@ -116,7 +113,6 @@ internal static class RouteFollower
                 {
                     _goalX = bestX; _goalY = bestY; _goalZ = bestZ;
                     _targetName = bestName;
-                    _targetCat = bestCat;
                 }
             });
             if (string.IsNullOrEmpty(_targetName))
@@ -209,28 +205,6 @@ internal static class RouteFollower
         }
     }
 
-    /// <summary>以指定目标启动路线跟随（任务引导等调用）：设置目标后启动跟随循环。</summary>
-    public static void StartFollowTo(string name, string category, float goalX, float goalY, float goalZ)
-    {
-        lock (Lock)
-        {
-            if (_running)
-            {
-                _stop = true;
-                A11yTolk.Speak("停止路线跟随", true);
-                return;
-            }
-            _targetName = name;
-            _targetCat = category;
-            _goalX = goalX; _goalY = goalY; _goalZ = goalZ;
-            _running = true;
-            _stop = false;
-            _offRouteCount = 0;
-            _thread = new Thread(FollowMain) { IsBackground = true, Name = "RouteFollow" };
-            _thread.Start();
-        }
-    }
-
     /// <summary>停止路线跟随（mod 卸载/重载时调用，防止线程残留继续播报）。</summary>
     public static void Stop()
     {
@@ -305,35 +279,8 @@ internal static class RouteFollower
                 // 到达判断（剩余 <8m 或离终点 <8m）
                 if (remaining < ArriveCm || DistanceCm(pos, _path[_path.Count - 1]) < ArriveCm)
                 {
-                    // 到达验证（所有目标）：附近 25m 有无任何交互物（NPC/宝箱/大钟等）。
-                    // areas.json 静态坐标部分失效（马面人/申猴等已确认错位），空地到达应明说并跳过，
-                    // 不能直接播"已到达"误导。真正有东西的点（土地公/大钟在）验证通过正常完成。
-                    bool hasAnything = false;
-                    FThreading.RunOnGameThread(() =>
-                    {
-                        var player = WkUtils.GetControlledPawn();
-                        if (player == null || player.IsDestroyed) return;
-                        var pp = player.GetActorLocation();
-                        foreach (var (actor, type) in InteractTracker.GetInteractables())
-                        {
-                            if (type == EInteractType.None) continue;
-                            var ap = actor.GetActorLocation();
-                            double dx = ap.X - pp.X, dy = ap.Y - pp.Y, dz = ap.Z - pp.Z;
-                            if (dx * dx + dy * dy + dz * dz < 25.0 * 25.0 * 100.0 * 100.0) { hasAnything = true; break; }
-                        }
-                    });
-                    if (!hasAnything)
-                    {
-                        A11yTolk.Speak($"已到{_targetName}位置，但附近没有可交互的东西，可能位置不对或剧情未到，已跳过", true);
-                        A11yLog.Warning($"[路线跟随] {_targetName} 到达但无交互物，标记跳过");
-                        TaskProgress.MarkDone(TaskProgress.KeyOf(_targetName, _goalX, _goalY, _goalZ));
-                        break;
-                    }
                     A11yTolk.Speak($"已到达{_targetName}", true);
                     A11yLog.Warning("[路线跟随] 已到达");
-                    // 任务点（renwu/zhixian）到达 → 标记完成，后续任务引导跳过
-                    if (_targetCat == "renwu" || _targetCat == "zhixian")
-                        TaskProgress.MarkDone(TaskProgress.KeyOf(_targetName, _goalX, _goalY, _goalZ));
                     break;
                 }
 

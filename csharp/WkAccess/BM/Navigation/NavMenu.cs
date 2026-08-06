@@ -27,7 +27,6 @@ public static class NavMenu
 
     static readonly List<NavPoint> _candidates = new();
     static int _sel;
-    static readonly string[] NavCategories = { "teleport", "dazuo", "boss", "toumu" };
     public const double NavRadius = 100.0;   // 坐标菜单列出范围（米，用户定稿：100 米，避免选项过多）
 
     // ── 三个独立锁定槽（互不冲突：长按哪里锁定，就长按哪里解锁）──
@@ -333,7 +332,6 @@ public static class NavMenu
     {
         try
         {
-            AreasData.TryLoad();
             var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
             if (playerPos == null)
             {
