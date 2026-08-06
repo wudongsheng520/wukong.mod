@@ -311,7 +311,7 @@ public static class NavMenu
         var t = list[0];   // 近→远排序，第一个 = 最近
         var dir = EnvironmentScanner.AzimuthToWord(t.Azimuth);
         var text = EnvironmentScanner.FormatAliveTarget(t.Name, -1f, dir, t.Distance);
-        A11yLog.Debug($"[NavMenu] 双击最近建筑: {text}");
+        A11yLog.Info($"[NavMenu] 双击最近建筑: {text}");
         Speak(text);
     }
 

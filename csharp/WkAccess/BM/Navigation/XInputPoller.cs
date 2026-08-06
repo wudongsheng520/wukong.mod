@@ -26,7 +26,7 @@ public static class XInputPoller
     const ushort BTN_Y = 0x8000;
     const byte LT_THRESHOLD = 40;   // 0-255，轻按即触发
     const long LONG_PRESS_MS = 500;   // 长按阈值（打开/退出导航菜单、锁定）
-    const long DoubleClickMs = 350;   // 双击阈值（未锁定双击左键 = 最近建筑直线方位）
+    const long DoubleClickMs = 400;   // 双击阈值（未锁定双击左键 = 最近建筑直线方位）
 
     static Thread? _thread;
     static volatile bool _running;
@@ -200,13 +200,13 @@ public static class XInputPoller
                             if (isDouble)
                             {
                                 _lastLeftPressAt = -1;
-                                A11yLog.Debug("[XInputPoller] 左十字双击（最近建筑直线方位）");
+                                A11yLog.Info("[XInputPoller] 左十字双击（最近建筑直线方位）");
                                 FThreading.RunOnGameThread(NavMenu.OnLeftDoublePress);
                             }
                             else
                             {
                                 _lastLeftPressAt = Environment.TickCount;
-                                A11yLog.Debug("[XInputPoller] 左十字短按");
+                                A11yLog.Info("[XInputPoller] 左十字短按");
                                 FThreading.RunOnGameThread(NavMenu.OnShortPress);
                             }
                         }
