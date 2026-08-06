@@ -16,15 +16,15 @@ namespace WkAccess.BM.Navigation;
 /// </summary>
 internal static class GridScanner
 {
-    const float StepCm = 2000f;              // 步长 20 米（对角也 20m）
-    const int GridCellCm = 2000;             // 节点去重网格尺寸
-    const int MaxNodes = 30000;              // 节点上限保护
-    const int ProgressSpeakEvery = 500;      // 每 500 节点播报一次进度
+    const float StepCm = 500f;               // 步长 5 米（2026-08-06 加密：20m→5m，折线贴合真实道路）
+    const int GridCellCm = 500;              // 节点去重网格尺寸（与步长一致）
+    const int MaxNodes = 150000;             // 节点上限保护（5m 网格节点量约 20m 的 16 倍，多轮合并）
+    const int ProgressSpeakEvery = 2000;     // 每 2000 节点播报一次进度（5m 网格节点多，减少播报频率）
     const string ScanDataDir = "maps";       // mod 目录下 maps/ 子目录
-    // 判据定案（2026-08-06）：统一射线模式（三通道 + 垂直投射 + 空气墙盒）。
-    // GSPathFind 图边界未知（副本/边缘坐标越界必崩，实测 5 次），射线任意坐标安全且实测扩展正常（2941 节点）。
+    // 判据定案（2026-08-06 v2）：AI 优先（图内 X<-2000 用 GSPathFind IsLineThrough，权威含空气墙/地形/山洞）；
+    // 图外（X>-2000）回退纯射线（三通道 + 垂直投射 + 空气墙盒）防 GSPathFind 图外崩溃。
     const double MaxSpreadDistM = 400;       // 扩散半径上限（射线无图边界限制，受场景流送范围约束）
-    const float RayDistCm = 1200f;           // 射线判定距离 12m
+    const float RayDistCm = 1200f;           // 射线判定距离 12m（图外兜底用）
     const float RayGroundCm = 1300f;
     const int MaxQueryLenCm = 6000;          // 查询线段长度上限（护栏，防异常坐标）
 
@@ -47,6 +47,9 @@ internal static class GridScanner
     // 查询投递（GSPathFind 必须在游戏线程执行）
     static readonly object QueryLock = new();
     static readonly ManualResetEventSlim QueryDone = new(false);
+
+    /// <summary>全新重扫开关：F3 自动扫图置 true（5m 加密重扫，不追加旧 20m 图）；Ctrl+D8 单点扫保持追加。</summary>
+    static bool _freshScan;
 
     /// <summary>开始/停止扫描（Ctrl+D8）。</summary>
     public static void ToggleScan()
@@ -80,6 +83,8 @@ internal static class GridScanner
             }
             _running = true;
             _stopped = false;
+            _freshScan = true;   // F3：全新重扫（5m 加密，不追加旧图）
+            BackupExistingGrid(); // 全新重扫前备份旧图（20m 版），防覆盖丢失
             _thread = new Thread(AutoScanMain) { IsBackground = true, Name = "AutoScan" };
             _thread.Start();
             A11yTolk.Speak("自动扫描启动，正在获取土地庙坐标", true);
@@ -722,19 +727,28 @@ internal static class GridScanner
                 _gridToNode.Clear();
                 _frontier.Clear();
                 _visited.Clear();
-                LoadExisting();             // 追加模式：加载旧图，从玩家位置继续扩散
-                // 旧图边界节点（度<8=有未探索方向）重新入队，新判据从边缘继续扩展
-                int boundarySeeds = 0;
-                for (int i = 0; i < _edges.Count; i++)
+                if (_freshScan)
                 {
-                    if (_edges[i].Count < 8)
-                    {
-                        _frontier.Enqueue(i);
-                        boundarySeeds++;
-                    }
+                    // 全新重扫：不加载旧图（5m 加密模式），从种子点全新扩散
+                    _freshScan = false;   // 只第一轮全新，后续轮次（多土地庙）继续在当前图上合并
+                    A11yLog.Warning("[GridScanner] 全新重扫模式（不追加旧图）");
                 }
-                if (boundarySeeds > 0)
-                    A11yLog.Info($"[GridScanner] 旧图边界节点 {boundarySeeds} 个重新入队");
+                else
+                {
+                    LoadExisting();             // 追加模式：加载旧图，从玩家位置继续扩散
+                    // 旧图边界节点（度<8=有未探索方向）重新入队，新判据从边缘继续扩展
+                    int boundarySeeds = 0;
+                    for (int i = 0; i < _edges.Count; i++)
+                    {
+                        if (_edges[i].Count < 8)
+                        {
+                            _frontier.Enqueue(i);
+                            boundarySeeds++;
+                        }
+                    }
+                    if (boundarySeeds > 0)
+                        A11yLog.Info($"[GridScanner] 旧图边界节点 {boundarySeeds} 个重新入队");
+                }
                 foreach (var s in seeds) AddSeed(s);
             }
             A11yLog.Warning($"[GridScanner] 开始：地图={_mapName} 种子={seeds.Count} 空气墙={_airWalls.Count} 已有节点={_nodes.Count}");
@@ -757,7 +771,7 @@ internal static class GridScanner
                     continue;
 
                 bool[] okDirs = QueryNodeDirs(pos);   // 8 方向一次投递（游戏线程）
-                Thread.Sleep(10);                     // 节流：降低对游戏线程的冲击
+                Thread.Sleep(5);                      // 节流：降低对游戏线程的冲击（5m 网格量大，5ms 平衡速度）
 
                 for (int d = 0; d < 8; d++)
                 {
@@ -998,6 +1012,31 @@ internal static class GridScanner
         var name = string.IsNullOrEmpty(_mapName) ? "unknown" : _mapName;
         var safe = name.Replace("/", "_").Replace("\\", "_").Replace(":", "_");
         return Path.Combine(dir, $"{safe}-grid.json");
+    }
+
+    /// <summary>全新重扫前备份旧图（-grid.json → -grid20-backup.json），防 5m 重扫覆盖丢失 20m 版。</summary>
+    static void BackupExistingGrid()
+    {
+        try
+        {
+            var modDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName);
+            var dir = Path.Combine(modDir, ScanDataDir);
+            if (!Directory.Exists(dir)) return;
+            foreach (var f in Directory.GetFiles(dir, "*-grid.json"))
+            {
+                if (f.EndsWith("-grid20-backup.json", StringComparison.OrdinalIgnoreCase)) continue;
+                var bak = f.Replace("-grid.json", "-grid20-backup.json");
+                if (!File.Exists(bak))
+                {
+                    File.Copy(f, bak);
+                    A11yLog.Warning($"[GridScanner] 旧图已备份: {Path.GetFileName(bak)}");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[GridScanner] 旧图备份失败: {ex.Message}");
+        }
     }
 
     /// <summary>追加模式：加载已有路网（节点+边），网格去重后从玩家位置继续扩散。</summary>
