@@ -47,6 +47,52 @@ internal static class RouteFollower
                 A11yTolk.Speak("停止路线跟随", true);
                 return;
             }
+            // 选择最近目标（Boss/头目/终点/任务点）
+            _targetName = "";
+            FThreading.RunOnGameThread(() =>
+            {
+                var player = WkUtils.GetControlledPawn();
+                if (player == null || player.IsDestroyed) return;
+                var pos = player.GetActorLocation();
+                RouteSolver.Load(GameState.CurrentMapName);
+                AreasData.TryLoad();
+                var targets = AreasData.GetNearby(pos.X, pos.Y, pos.Z,
+                    new[] { "boss", "toumu", "end", "renwu" }, 5000);
+                if (targets.Count == 0)
+                {
+                    A11yLog.Warning("[路线跟随] 5km 内无目标");
+                    return;
+                }
+                var t0 = targets[0];
+                _goalX = t0.X; _goalY = t0.Y; _goalZ = t0.Z;
+                _targetName = t0.Name;
+            });
+            if (string.IsNullOrEmpty(_targetName))
+            {
+                A11yTolk.Speak("未找到目标", true);
+                return;
+            }
+            _running = true;
+            _stop = false;
+            _offRouteCount = 0;
+            _thread = new Thread(FollowMain) { IsBackground = true, Name = "RouteFollow" };
+            _thread.Start();
+        }
+    }
+
+    /// <summary>以指定目标启动路线跟随（任务引导等调用）：设置目标后启动跟随循环。</summary>
+    public static void StartFollowTo(string name, float goalX, float goalY, float goalZ)
+    {
+        lock (Lock)
+        {
+            if (_running)
+            {
+                _stop = true;
+                A11yTolk.Speak("停止路线跟随", true);
+                return;
+            }
+            _targetName = name;
+            _goalX = goalX; _goalY = goalY; _goalZ = goalZ;
             _running = true;
             _stop = false;
             _offRouteCount = 0;
@@ -70,7 +116,6 @@ internal static class RouteFollower
     {
         try
         {
-            // 1) 目标选择：玩家 → 最近 Boss/头目/终点/任务点
             FVector origin = default;
             bool hasOrigin = false;
             FThreading.RunOnGameThread(() =>
@@ -79,20 +124,8 @@ internal static class RouteFollower
                 if (player == null || player.IsDestroyed) return;
                 origin = player.GetActorLocation();
                 hasOrigin = true;
-                RouteSolver.Load(GameState.CurrentMapName);
-                AreasData.TryLoad();
-                var targets = AreasData.GetNearby(origin.X, origin.Y, origin.Z,
-                    new[] { "boss", "toumu", "end", "renwu" }, 5000);
-                if (targets.Count == 0)
-                {
-                    A11yLog.Warning("[路线跟随] 5km 内无目标");
-                    return;
-                }
-                var t0 = targets[0];
-                _goalX = t0.X; _goalY = t0.Y; _goalZ = t0.Z;
-                _targetName = t0.Name;
             });
-            if (!hasOrigin || string.IsNullOrEmpty(_targetName))
+            if (!hasOrigin)
             {
                 A11yTolk.Speak("未找到目标", true);
                 lock (Lock) _running = false;
