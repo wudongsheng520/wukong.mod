@@ -41,6 +41,9 @@ internal static class KeyBindings
         // Ctrl + D0 → BuffID 探针（读玩家表演状态 BuffID：无法选中/无敌/隐身/暂停AI）
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D0, NavigationProbe.ProbePlayerBuffIds);
 
+        // Ctrl + D9 → 交互物名字探针（dump 采集物候选名字：本地化名/掉落物品名/图鉴名）
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D9, NavigationProbe.ProbeInteractNames);
+
         // Ctrl + D8 → 阶段1：手动扫描当前区域
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D8, GridScanner.ToggleScan);
 

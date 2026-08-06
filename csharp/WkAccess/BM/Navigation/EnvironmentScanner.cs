@@ -198,9 +198,130 @@ public static class EnvironmentScanner
         return field?.GetValue(page) as IDictionary;
     }
 
-    /// <summary>交互物名字：土地庙固定报"土地庙"；其他优先具体名（本地化），回退类型名。</summary>
+    /// <summary>
+    /// 采集物掉落物品名（2026-08-06 反编译确认，采集前解析）：
+    /// BUC_CollectionData.CollectionDropId → CollectionDropDesc → DropId → CommDropRuleDesc
+    /// → randDrop[].ItemId（直接物品）/ dropLib[].DropId 递归 → DropItemOne.ItemId → GetItemDesc(ItemId).Name
+    /// 比采集组名更精确（如"紫芝" vs"普通灵芝"）。返回 null = 非采集物/解析失败。
+    /// </summary>
+    public static string? ResolveCollectionDropItemName(AActor actor)
+    {
+        try
+        {
+            var cd = BGU_DataUtil.GetReadOnlyData<BUC_CollectionData>(actor);
+            if (cd == null || cd.CollectionDropId <= 0) return null;
+
+            // ① CollectionDropDesc（lv1 起，多级尝试）
+            ResB1.CollectionDropDesc? dd = null;
+            for (int lv = 1; lv <= 3; lv++)
+            {
+                try { dd = b1.GameDBRuntime.GetCollectionDropDesc(cd.CollectionDropId, lv); } catch { }
+                if (dd != null) break;
+            }
+            if (dd == null) return null;
+
+            // ② CommDropRuleDesc（DropId）
+            if (dd.DropId <= 0) return null;
+            var rule = b1.GameDBRuntime.GetCommDropRuleDesc(dd.DropId);
+            if (rule == null) return null;
+
+            // ③ 直接 randDrop 物品
+            foreach (var item in rule.RandDrop)
+            {
+                if (item.ItemId > 0)
+                {
+                    var name = ResolveItemName(item.ItemId);
+                    if (!string.IsNullOrEmpty(name)) return name;
+                }
+            }
+
+            // ④ dropLib 库递归（DropLibConfig.DropId → 子规则）
+            var visited = new HashSet<int>();
+            var queue = new Queue<int>();
+            foreach (var lib in rule.DropLib)
+            {
+                if (lib.DropId > 0 && visited.Add(lib.DropId)) queue.Enqueue(lib.DropId);
+            }
+            while (queue.Count > 0)
+            {
+                int libId = queue.Dequeue();
+                try
+                {
+                    var sub = b1.GameDBRuntime.GetCommDropRuleDesc(libId);
+                    if (sub == null) continue;
+                    foreach (var item in sub.RandDrop)
+                    {
+                        if (item.ItemId > 0)
+                        {
+                            var name = ResolveItemName(item.ItemId);
+                            if (!string.IsNullOrEmpty(name)) return name;
+                        }
+                    }
+                    foreach (var lib in sub.DropLib)
+                    {
+                        if (lib.DropId > 0 && visited.Add(lib.DropId)) queue.Enqueue(lib.DropId);
+                    }
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    static string? ResolveItemName(int itemId)
+    {
+        try
+        {
+            var desc = b1.GameDBRuntime.GetItemDesc(itemId);
+            return desc == null ? null : B1WidgetResolvers.ResolveFText(desc.Name);
+        }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// 交互物是否已失去价值（宝箱已开等）：BUC_InteractData.InteractUnitStatePersistent == AfterInactive(3)。
+    /// 反编译确认：游戏交互组件 UpdateInteractState 在交互完成后写入持久状态 AfterInactive（重开游戏仍保留）。
+    /// 用于播报"宝箱【已开】"。
+    /// </summary>
+    public static bool IsInteractDone(AActor actor)
+    {
+        try
+        {
+            var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
+            return data != null && data.InteractUnitStatePersistent == EBGUInteractUnitState.AfterInactive;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// 采集物真名兜底（2026-08-06 反编译确认）：本地化名是开发占位名（"采集物测试"）时，
+    /// 优先掉落物品名（"紫芝"），回退采集组名（"普通灵芝"）。
+    /// 返回 null = 非采集物或无法解析。
+    /// </summary>
+    public static string? ResolveCollectionGroupName(AActor actor)
+    {
+        try
+        {
+            var cd = BGU_DataUtil.GetReadOnlyData<BUC_CollectionData>(actor);
+            if (cd == null || cd.GroupId <= 0) return null;
+            var group = b1.BGW_GameDB.GetCollectionSpawnGroupDescByID(cd.GroupId);
+            if (group == null) return null;
+            var name = B1WidgetResolvers.ResolveFText(group.GroupName);
+            return string.IsNullOrEmpty(name) ? null : name;
+        }
+        catch { return null;
+        }
+    }
+
+    /// <summary>
+    /// 交互物名字：土地庙固定报"土地庙"；其他优先具体名（本地化），
+    /// 占位名（含"测试"）回退采集组名，再回退类型名。
+    /// 已失去价值的交互物（宝箱已开：持久状态 AfterInactive）追加【已开】。
+    /// </summary>
     static string ResolveInteractName(AActor actor, object? iconObj)
     {
+        string name;
         // 先拿类型（供土地庙直判 + 回退用）
         EInteractType? type = null;
         try
@@ -220,24 +341,48 @@ public static class EnvironmentScanner
         if (type == EInteractType.RebirthPoint) return "土地庙";
 
         // 具体名（InteractiveUnitCommDesc.name_ 是本地化 key，需 ToFText 解析）
+        string? resolved = null;
         try
         {
             var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
             if (data?.InteractiveUnitCommDesc != null)
             {
-                var resolved = B1WidgetResolvers.ResolveFText(data.InteractiveUnitCommDesc.Name);
-                if (!string.IsNullOrEmpty(resolved))
-                {
-                    if (resolved == "复活点") return "土地庙";
-                    return resolved;
-                }
+                resolved = B1WidgetResolvers.ResolveFText(data.InteractiveUnitCommDesc.Name);
+                if (resolved == "复活点") return "土地庙";
             }
         }
         catch { }
 
+        // 占位名（开发遗留"采集物测试"等）→ 采集物真名兜底：优先掉落物品名（"紫芝"），回退采集组名（"普通灵芝"）
+        if (string.IsNullOrEmpty(resolved) || resolved.Contains("测试"))
+        {
+            var itemName = ResolveCollectionDropItemName(actor);
+            if (!string.IsNullOrEmpty(itemName)) { name = itemName!; return AppendDone(name, actor); }
+            var collName = ResolveCollectionGroupName(actor);
+            if (!string.IsNullOrEmpty(collName)) { name = collName!; return AppendDone(name, actor); }
+        }
+
+        if (!string.IsNullOrEmpty(resolved))
+        {
+            name = resolved!;
+            return AppendDone(name, actor);
+        }
+
         // 类型名回退
-        if (type.HasValue && InteractTypeNames.TryGetValue(type.Value, out var name)) return name;
-        return "可交互物品";
+        if (type.HasValue && InteractTypeNames.TryGetValue(type.Value, out var typeName)) name = typeName;
+        else name = "可交互物品";
+        return AppendDone(name, actor);
+    }
+
+    /// <summary>已失去价值的交互物（宝箱已开）追加【已开】。</summary>
+    static string AppendDone(string name, AActor actor)
+    {
+        try
+        {
+            if (IsInteractDone(actor)) return $"{name}【已开】";
+        }
+        catch { }
+        return name;
     }
 
     /// <summary>方位角 → 中文方向词（8 方位）。</summary>
@@ -357,13 +502,74 @@ public static class EnvironmentScanner
     static int _buildingPtr;
     public static ScanTarget? LastSpokenBuilding { get; private set; }
 
-    public const double BuildingScanRadius = 300.0;   // 建筑搜索半径（米）
+    /// <summary>左键短按（建筑扫描）探测半径（米）：按当前地图尺寸动态计算（MapBoundsProvider），失败回退 150 米。</summary>
+    public static double BuildingScanRadius => MapBoundsProvider.BuildingScanRadius;
 
     /// <summary>扫描并排序附近建筑（近→远）。每次按键重扫。</summary>
     public static List<ScanTarget> ScanBuildings()
     {
         _lastBuildings = CollectBuildings();
         return _lastBuildings;
+    }
+
+    /// <summary>
+    /// 建筑真实名字（以游戏数据为准，2026-08-06 反编译确认）：
+    ///   土地庙 = actor 的 BUC_RebirthPointData.RebirthPointConfigID → BGW_GameDB.GetRebirthPointDesc(ID).Name
+    ///            （本地化 key，ToFText 解析——行旅图 UI 同源名字）
+    ///   打坐点 = BUC_InteractData.InteractiveUnitCommDesc.Name（本地化 key）
+    /// 失败回退类型名。
+    /// </summary>
+    public static string ResolveBuildingName(AActor actor, EInteractType type)
+    {
+        try
+        {
+            if (type == EInteractType.RebirthPoint)
+            {
+                var rp = BGU_DataUtil.GetReadOnlyData<BUC_RebirthPointData>(actor);
+                if (rp != null && rp.RebirthPointConfigID > 0)
+                {
+                    var desc = b1.BGW_GameDB.GetRebirthPointDesc(rp.RebirthPointConfigID);
+                    if (desc != null && !string.IsNullOrEmpty(desc.Name))
+                    {
+                        var resolved = B1WidgetResolvers.ResolveFText(desc.Name);
+                        if (!string.IsNullOrEmpty(resolved)) return resolved;
+                    }
+                }
+            }
+            else if (type == EInteractType.MeditationPoint)
+            {
+                var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
+                if (data?.InteractiveUnitCommDesc != null)
+                {
+                    var resolved = B1WidgetResolvers.ResolveFText(data.InteractiveUnitCommDesc.Name);
+                    if (!string.IsNullOrEmpty(resolved)) return resolved;
+                }
+            }
+        }
+        catch { }
+        return type == EInteractType.RebirthPoint ? "土地庙" : "打坐点";
+    }
+
+    /// <summary>
+    /// 建筑精确坐标（以游戏数据为准）：土地庙优先用 BUC_RebirthPointData.RebirthPointRebirthTrans
+    /// （actor 数据组件中的精确交互/重生位置，比 GetActorLocation 更准），失败回退 actor 位置。
+    /// </summary>
+    public static FVector ResolveBuildingPosition(AActor actor, EInteractType type, FVector fallback)
+    {
+        try
+        {
+            if (type == EInteractType.RebirthPoint)
+            {
+                var rp = BGU_DataUtil.GetReadOnlyData<BUC_RebirthPointData>(actor);
+                if (rp != null)
+                {
+                    var t = rp.RebirthPointRebirthTrans;
+                    if (t != null) return t.Translation;
+                }
+            }
+        }
+        catch { }
+        return fallback;
     }
 
     static List<ScanTarget> CollectBuildings()
@@ -383,6 +589,7 @@ public static class EnvironmentScanner
                     if (actor == null || actor.IsDestroyed || seen.Contains(actor)) continue;
                     if (type != EInteractType.RebirthPoint && type != EInteractType.MeditationPoint) continue;
                     var pos = actor.GetActorLocation();
+                    pos = ResolveBuildingPosition(actor, type, pos);
                     var dist = HorizontalDistance(playerPos.Value, pos);
                     if (dist > BuildingScanRadius) continue;
                     result.Add(new ScanTarget
@@ -390,7 +597,7 @@ public static class EnvironmentScanner
                         Distance = dist,
                         Azimuth = CalcAzimuth(playerPos.Value, pos),
                         Position = pos,
-                        Name = type == EInteractType.RebirthPoint ? "土地庙" : "打坐点",
+                        Name = ResolveBuildingName(actor, type),
                         Actor = actor,
                     });
                     seen.Add(actor);
@@ -405,6 +612,7 @@ public static class EnvironmentScanner
                 {
                     if (actor == null || actor.IsDestroyed || seen.Contains(actor)) continue;
                     var pos = actor.GetActorLocation();
+                    pos = ResolveBuildingPosition(actor, EInteractType.RebirthPoint, pos);
                     var dist = HorizontalDistance(playerPos.Value, pos);
                     if (dist > BuildingScanRadius) continue;
                     result.Add(new ScanTarget
@@ -412,7 +620,7 @@ public static class EnvironmentScanner
                         Distance = dist,
                         Azimuth = CalcAzimuth(playerPos.Value, pos),
                         Position = pos,
-                        Name = "土地庙",
+                        Name = ResolveBuildingName(actor, EInteractType.RebirthPoint),
                         Actor = actor,
                     });
                     seen.Add(actor);
@@ -421,6 +629,8 @@ public static class EnvironmentScanner
             }
 
             result.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+            A11yLog.Info($"[Scan] 建筑扫描({BuildingScanRadius:F0}m)共{result.Count}个: " +
+                string.Join(" | ", result.Select(t => $"{t.Name}@{t.Distance:F0}m")));
         }
         catch (Exception ex)
         {

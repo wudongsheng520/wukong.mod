@@ -37,7 +37,9 @@ public static class NavMenu
 
     static readonly List<NavPoint> _candidates = new();
     static int _sel;
-    public const double NavRadius = 250.0;   // 坐标菜单列出范围（米，用户定稿：250 米）
+
+    /// <summary>坐标菜单列出范围（米）：按当前地图尺寸动态计算（MapBoundsProvider），失败回退 250 米。</summary>
+    public static double NavRadius => MapBoundsProvider.NavRadius;
 
     // ── 三个独立锁定槽（互不冲突：长按哪里锁定，就长按哪里解锁）──
     static NavPoint? _landmarkLock;   // 左键：坐标（土地庙/打坐等）
@@ -354,6 +356,7 @@ public static class NavMenu
                 return;
             }
 
+            double navRadius = MapBoundsProvider.NavRadius;
             _candidates.Clear();
             var seen = new HashSet<(int, int)>();
 
@@ -364,22 +367,34 @@ public static class NavMenu
                 {
                     if (actor == null || actor.IsDestroyed) continue;
                     var pos = actor.GetActorLocation();
+                    pos = EnvironmentScanner.ResolveBuildingPosition(actor, EInteractType.RebirthPoint, pos);
                     double dx = pos.X - playerPos.Value.X;
                     double dy = pos.Y - playerPos.Value.Y;
                     double dist = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
-                    if (dist > NavRadius) continue;
+                    if (dist > navRadius) continue;
                     var key = ((int)(pos.X / 500), (int)(pos.Y / 500));
                     if (!seen.Add(key)) continue;
-                    _candidates.Add(new NavPoint { Name = "土地庙", X = pos.X, Y = pos.Y, Z = pos.Z });
+                    _candidates.Add(new NavPoint
+                    {
+                        Name = EnvironmentScanner.ResolveBuildingName(actor, EInteractType.RebirthPoint),
+                        X = pos.X, Y = pos.Y, Z = pos.Z,
+                        Actor = actor,
+                    });
                 }
                 catch { }
             }
 
             if (_candidates.Count == 0)
             {
-                Speak("两百五十米内没有可导航点");
+                Speak($"{(int)navRadius}米内没有可导航点");
                 return;
             }
+            A11yLog.Info($"[NavMenu] 坐标菜单({navRadius:F0}m)共{_candidates.Count}个: " +
+                string.Join(" | ", _candidates.Select(p =>
+                {
+                    double dx = p.X - playerPos.Value.X, dy = p.Y - playerPos.Value.Y;
+                    return $"{p.Name}@{System.Math.Sqrt(dx * dx + dy * dy) / 100.0:F0}m";
+                })));
             _sel = 0;
             CurrentMode = Mode.Selecting;
             A11yLog.Debug($"[NavMenu] 坐标菜单打开: {_candidates.Count} 项");

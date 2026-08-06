@@ -161,7 +161,7 @@ internal static class RouteFollower
             // 当前段 = 最近点所在段；若玩家已过大部分段，看下一段
             int seg = near < _path.Count - 1 ? near : Math.Max(near - 1, 0);
             double segAng = SegAngle(seg);
-            double rel = NormalizeDeg(segAng - yaw);   // 路线相对相机：正=路线在左侧
+            double rel = NormalizeDeg(segAng - yaw);   // 路线相对相机：正=路线在相机顺时针方向（右侧），应向右转
 
             string word = HeadingToWord(rel);
             string msg = word;
@@ -185,7 +185,14 @@ internal static class RouteFollower
         }
     }
 
-    /// <summary>相对角 → 方向词：&lt;25° 方向正确；25-65° 偏左/偏右；65-115° 左转/右转；&gt;115° 走反。</summary>
+    /// <summary>
+    /// 相对角 → 方向词（UE yaw 顺时针为正：rel&gt;0 = 路线在相机顺时针方向 = 右侧）。
+    /// 语义（用户实测定稿，2026-08-06）：
+    ///   "偏左/偏右" = 描述玩家偏离方向（你往左偏了 = 路线在右，需向右回正）——rel&gt;0 报"偏左"；
+    ///   "左转/右转" = 行动指令（路线在右就"右转"对准）——rel&gt;0 报"右转"。
+    /// 两个词的基准相反，不可统一对调。
+    /// &lt;25° 方向正确；25-65° 偏；65-115° 转；&gt;115° 走反。
+    /// </summary>
     static string HeadingToWord(double rel)
     {
         double a = Math.Abs(rel);
@@ -193,13 +200,13 @@ internal static class RouteFollower
         if (rel > 0)
         {
             if (a < 65) return "偏左";
-            if (a < 115) return "左转";
+            if (a < 115) return "右转";
             return "走反了，回头";
         }
         else
         {
             if (a < 65) return "偏右";
-            if (a < 115) return "右转";
+            if (a < 115) return "左转";
             return "走反了，回头";
         }
     }
@@ -437,7 +444,8 @@ internal static class RouteFollower
                 float turnDist = _cumCm[i] - walked;
                 if (turnDist > 0 && turnDist < TurnAheadCm)
                 {
-                    string dir = delta > 0 ? "左转" : "右转";
+                    // delta>0 = 路径顺时针偏转 = 向右转（与 yaw 顺时针坐标系一致）
+                    string dir = delta > 0 ? "右转" : "左转";
                     if (turnDist < TurnNowCm)
                     {
                         // ② 到点：3m 内播"左转/右转"（每弯道一次，防重复）
@@ -474,11 +482,12 @@ internal static class RouteFollower
         }
     }
 
-    /// <summary>当前段方向词（相对玩家朝向）。</summary>
+    /// <summary>当前段方向词（相对玩家朝向）。rel 归一化到 0..360（AzimuthToWord 期望顺时针 0..360）。</summary>
     static string SegWord(int seg, double yaw)
     {
         double ang = SegAngle(seg);
         double rel = NormalizeDeg(ang - yaw);
+        rel = ((rel % 360) + 360) % 360;
         return EnvironmentScanner.AzimuthToWord(rel);
     }
 

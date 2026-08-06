@@ -3,6 +3,7 @@ using System.Text;
 using System.Threading;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.BM.UI;
 using UnrealEngine.Engine;
 
 namespace WkAccess.BM.Navigation;
@@ -1035,6 +1036,249 @@ internal static class NavigationProbe
                 });
                 Thread.Sleep(3000);
                 NavigationProbe.StopHealthLock();
+            }
+            catch { }
+        });
+    }
+
+    // ── 交互物名字探针（Ctrl+D9）：dump 最近采集物/交互物的全部候选名字来源 ──
+
+    /// <summary>
+    /// 交互物名字探针（2026-08-06）：枚举附近交互物，逐项 dump：
+    ///   ① BUC_InteractData.InteractiveUnitCommDesc.Name（本地化 key 原文 + 解析结果）
+    ///   ② InteractiveUnitID / RewardDropID（掉落配置）
+    ///   ③ CollectionDropDesc 掉落表（RewardDropID 匹配 → ItemId → GetItemDesc 物品名）
+    ///   ④ HandbookCardID → CardDesc（影神图卡片名）
+    /// 用于确认"采集物测试"这类开发遗留名背后是否有真实名字可替代。
+    /// </summary>
+    public static void ProbeInteractNames()
+    {
+        A11yLog.Warning("[InteractName] === 交互物名字探针开始 ===");
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                FThreading.RunOnGameThread(() =>
+                {
+                    try
+                    {
+                        var player = WkUtils.GetControlledPawn();
+                        if (player == null || player.IsDestroyed) return;
+                        var ppos = player.GetActorLocation();
+                        var all = WorldEntityScanner.GetInteractableActors();
+                        // 就近排序
+                        all.Sort((a, b) =>
+                        {
+                            double da = System.Math.Sqrt(System.Math.Pow(a.GetActorLocation().X - ppos.X, 2) + System.Math.Pow(a.GetActorLocation().Y - ppos.Y, 2));
+                            double db = System.Math.Sqrt(System.Math.Pow(b.GetActorLocation().X - ppos.X, 2) + System.Math.Pow(b.GetActorLocation().Y - ppos.Y, 2));
+                            return da.CompareTo(db);
+                        });
+                        int shown = 0;
+                        foreach (var actor in all)
+                        {
+                            if (shown >= 8) break;
+                            try
+                            {
+                                var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
+                                if (data == null || data.InteractiveUnitCommDesc == null) continue;
+                                var cd = data.InteractiveUnitCommDesc;
+                                var pos = actor.GetActorLocation();
+                                double dist = System.Math.Sqrt(System.Math.Pow(pos.X - ppos.X, 2) + System.Math.Pow(pos.Y - ppos.Y, 2)) / 100.0;
+                                if (dist > 30) continue;
+                                shown++;
+                                A11yLog.Warning($"[InteractName] --- 距离{dist:F0}m 类型={cd.InteractType} UnitID={data.InteractiveUnitID} RewardDropID={data.RewardDropID} HandbookCardID={cd.HandbookCardID}");
+                                A11yLog.Warning($"[InteractName]    Name原文='{cd.Name}'");
+                                var resolved = B1WidgetResolvers.ResolveFText(cd.Name);
+                                A11yLog.Warning($"[InteractName]    Name解析='{resolved}'");
+
+                                // ⑨ 交互状态（宝箱已开判断）：InteractUnitStatePersistent == AfterInactive(3)
+                                try
+                                {
+                                    var istate = data.InteractUnitStatePersistent;
+                                    var istateNow = data.InteractUnitState;
+                                    A11yLog.Warning($"[InteractName]    交互状态: Persistent={istate}({(int)istate}) 当前={istateNow}({(int)istateNow}) AfterInactive={(int)EBGUInteractUnitState.AfterInactive} 已开判定={EnvironmentScanner.IsInteractDone(actor)}");
+                                }
+                                catch (Exception ex) { A11yLog.Warning($"[InteractName]    交互状态读取异常: {ex.Message}"); }
+
+                                // ⑤ actor 配置组件 BUS_InteractComp.RewardDropID（native 属性，可能比 ECS 数据更完整）
+                                int compDropId = -1;
+                                try
+                                {
+                                    var cls = UClass.GetClass(typeof(BUS_InteractComp));
+                                    var comps = actor.GetComponentsByClass(cls);
+                                    if (comps != null && comps.Count > 0)
+                                    {
+                                        var comp = comps[0];
+                                        compDropId = (int)(comp.GetType().GetProperty("RewardDropID")?.GetValue(comp) ?? -1);
+                                        A11yLog.Warning($"[InteractName]    配置组件BUS_InteractComp.RewardDropID={compDropId}");
+                                    }
+                                    else A11yLog.Warning($"[InteractName]    无 BUS_InteractComp 组件");
+                                }
+                                catch (Exception ex) { A11yLog.Warning($"[InteractName]    配置组件读取异常: {ex.Message}"); }
+
+                                // ⑥ 采集物专用组件 BUC_CollectionData.CollectionDropId（反编译确认：采集交互用它查掉落表）
+                                int collectDropId = -1;
+                                try
+                                {
+                                    var cd2 = BGU_DataUtil.GetReadOnlyData<BUC_CollectionData>(actor);
+                                    if (cd2 != null)
+                                    {
+                                        collectDropId = cd2.CollectionDropId;
+                                        A11yLog.Warning($"[InteractName]    采集组件BUC_CollectionData.CollectionDropId={collectDropId} 类型={cd2.CollectiontType} 质量={cd2.CollectionQuality} GroupId={cd2.GroupId}");
+                                        // 直接查掉落表 → ItemId → 物品名
+                                        if (collectDropId > 0)
+                                        {
+                                            try
+                                            {
+                                                var dd = b1.GameDBRuntime.GetCollectionDropDesc(collectDropId, 1);
+                                                if (dd != null)
+                                                {
+                                                    A11yLog.Warning($"[InteractName]    掉落表(CollectionDropId={collectDropId},lv1): Id={dd.Id} DropLevel={dd.DropLevel} ItemId={dd.ItemId} DropRule={dd.DropRule} DropId={dd.DropId} Efx={dd.DropEfx}");
+                                                    // ItemId 直接是物品
+                                                    if (dd.ItemId > 0)
+                                                    {
+                                                        var itemDesc = b1.GameDBRuntime.GetItemDesc(dd.ItemId);
+                                                        var itemName = B1WidgetResolvers.ResolveFText(itemDesc?.Name);
+                                                        A11yLog.Warning($"[InteractName]    ★物品名='{itemName}' (ItemId={dd.ItemId})");
+                                                    }
+                                                    // DropId 指向通用掉落组表（FUStUnitDropDesc）
+                                                    if (dd.DropId > 0)
+                                                    {
+                                                        var unitDrop = b1.GameDBRuntime.GetFUStUnitDropDesc(dd.DropId);
+                                                        A11yLog.Warning($"[InteractName]    通用掉落组(FUStUnitDropDesc.DropId={dd.DropId}): {(unitDrop != null ? $"ID={unitDrop.ID} DropNum={unitDrop.DropNum} RoomIdx={unitDrop.RoomIdx}" : "null")}");
+                                                    }
+                                                }
+                                                else A11yLog.Warning($"[InteractName]    掉落表(CollectionDropId={collectDropId}) 无记录");
+                                            }
+                                            catch (Exception ex) { A11yLog.Warning($"[InteractName]    掉落表查询异常: {ex.Message}"); }
+                                        }
+
+                                        // ⑧ 掉落物品名全链路验证（DropId → CommDropRuleDesc → randDrop[].ItemId / dropLib 递归）
+                                        try
+                                        {
+                                            if (collectDropId > 0)
+                                            {
+                                                var dd8 = b1.GameDBRuntime.GetCollectionDropDesc(collectDropId, 1);
+                                                if (dd8 != null && dd8.DropId > 0)
+                                                {
+                                                    var rule = b1.GameDBRuntime.GetCommDropRuleDesc(dd8.DropId);
+                                                    if (rule != null)
+                                                    {
+                                                        A11yLog.Warning($"[InteractName]    掉落规则(DropId={dd8.DropId}): Type={rule.Type} randDrop数={rule.RandDrop.Count} dropLib数={rule.DropLib.Count} unique数={rule.UniqueDropOnce.Count}");
+                                                        foreach (var it in rule.RandDrop)
+                                                        {
+                                                            var nm = b1.GameDBRuntime.GetItemDesc(it.ItemId);
+                                                            A11yLog.Warning($"[InteractName]      randDrop: ItemId={it.ItemId} 名='{B1WidgetResolvers.ResolveFText(nm?.Name)}' x{it.MinNum}-{it.MaxNum} rate={it.Rate}");
+                                                        }
+                                                        // dropLib 递归一层
+                                                        foreach (var lib in rule.DropLib)
+                                                        {
+                                                            try
+                                                            {
+                                                                var sub = b1.GameDBRuntime.GetCommDropRuleDesc(lib.DropId);
+                                                                if (sub == null) { A11yLog.Warning($"[InteractName]      dropLib {lib.DropId} 无规则"); continue; }
+                                                                foreach (var it in sub.RandDrop)
+                                                                {
+                                                                    var nm = b1.GameDBRuntime.GetItemDesc(it.ItemId);
+                                                                    A11yLog.Warning($"[InteractName]      dropLib[{lib.DropId}]->randDrop: ItemId={it.ItemId} 名='{B1WidgetResolvers.ResolveFText(nm?.Name)}'");
+                                                                }
+                                                            }
+                                                            catch { }
+                                                        }
+                                                    }
+                                                    else A11yLog.Warning($"[InteractName]    掉落规则(DropId={dd8.DropId}) null");
+                                                }
+                                            }
+                                        }
+                                        catch (Exception ex) { A11yLog.Warning($"[InteractName]    掉落规则查询异常: {ex.Message}"); }
+
+                                        // ⑦ 采集生成信息表（FUStCollectionSpawnInfoDesc.CollectionName——游戏表里的采集物名字！）
+                                        try
+                                        {
+                                            // 按 GroupId 查采集组名
+                                            try
+                                            {
+                                                var group = b1.BGW_GameDB.GetCollectionSpawnGroupDescByID(cd2.GroupId);
+                                                if (group != null)
+                                                {
+                                                    A11yLog.Warning($"[InteractName]    采集组(GroupId={cd2.GroupId}): ID={group.ID} MapName={group.MapName} GroupName='{group.GroupName}'");
+                                                }
+                                                else A11yLog.Warning($"[InteractName]    采集组(GroupId={cd2.GroupId}) 无记录");
+                                            }
+                                            catch (Exception ex) { A11yLog.Warning($"[InteractName]    采集组查询异常: {ex.Message}"); }
+                                            // 按 Guid 精确查采集信息（含 CollectionName 真名）
+                                            try
+                                            {
+                                                var guidData = BGU_DataUtil.GetReadOnlyData<BUC_GuidData>(actor);
+                                                if (guidData != null)
+                                                {
+                                                    var guid = string.IsNullOrEmpty(guidData.UnitRandomGuid)
+                                                        ? guidData.UnitFixedGuid.ToString()
+                                                        : guidData.UnitRandomGuid;
+                                                    A11yLog.Warning($"[InteractName]    Guid: Fixed='{guidData.UnitFixedGuid}' Random='{guidData.UnitRandomGuid}' Final='{guid}'");
+                                                    var info = b1.BGW_GameDB.GetCollectionSpawnInfoDesc(guid);
+                                                    A11yLog.Warning($"[InteractName]    采集信息(Guid='{guid}'): {(info != null ? $"CollectionName='{info.CollectionName}' MapName={info.MapName} GroupId={info.GroupId} TaskId={info.TaskId}" : "null")}");
+                                                }
+                                                else A11yLog.Warning($"[InteractName]    无 BUC_GuidData 组件");
+                                            }
+                                            catch (Exception ex) { A11yLog.Warning($"[InteractName]    Guid 查询异常: {ex.Message}"); }
+                                        }
+                                        catch (Exception ex) { A11yLog.Warning($"[InteractName]    采集信息查询异常: {ex.Message}"); }
+                                    }
+                                    else A11yLog.Warning($"[InteractName]    无 BUC_CollectionData 组件(非采集物)");
+                                }
+                                catch (Exception ex) { A11yLog.Warning($"[InteractName]    采集组件读取异常: {ex.Message}"); }
+
+                                // ③ 掉落表：RewardDropID（ECS 或配置组件）→ CollectionDropDesc.ItemId → GetItemDesc
+                                try
+                                {
+                                    int dropId = data.RewardDropID > 0 ? data.RewardDropID : compDropId;
+                                    var tb = b1.GameDBRuntime.GetTBCollectionDropDesc();
+                                    if (tb != null && dropId > 0)
+                                    {
+                                        bool hit = false;
+                                        foreach (var dd in tb.List)
+                                        {
+                                            if (dd.Id == dropId || dd.DropId == dropId)
+                                            {
+                                                hit = true;
+                                                A11yLog.Warning($"[InteractName]    掉落表命中: Id={dd.Id} DropId={dd.DropId} ItemId={dd.ItemId} DropLevel={dd.DropLevel}");
+                                                if (dd.ItemId > 0)
+                                                {
+                                                    var itemDesc = b1.GameDBRuntime.GetItemDesc(dd.ItemId);
+                                                    var itemName = B1WidgetResolvers.ResolveFText(itemDesc?.Name);
+                                                    A11yLog.Warning($"[InteractName]    物品名='{itemName}' (ItemId={dd.ItemId})");
+                                                }
+                                                break;
+                                            }
+                                        }
+                                        if (!hit) A11yLog.Warning($"[InteractName]    掉落表无匹配 (DropId={dropId})，全表共{tb.List.Count}条");
+                                    }
+                                    else A11yLog.Warning($"[InteractName]    无掉落表/无 DropId(ECS={data.RewardDropID} 组件={compDropId})");
+                                }
+                                catch (Exception ex) { A11yLog.Warning($"[InteractName]    掉落表查询异常: {ex.Message}"); }
+
+                                // ④ 图鉴卡：HandbookCardID → CardDesc.UnitName
+                                try
+                                {
+                                    if (cd.HandbookCardID > 0)
+                                    {
+                                        var card = b1.GameDBRuntime.GetCardDesc(cd.HandbookCardID);
+                                        var cardName = B1WidgetResolvers.ResolveFText(card?.UnitName);
+                                        A11yLog.Warning($"[InteractName]    图鉴名='{cardName}' (CardID={cd.HandbookCardID})");
+                                    }
+                                }
+                                catch (Exception ex) { A11yLog.Warning($"[InteractName]    图鉴查询异常: {ex.Message}"); }
+                            }
+                            catch (Exception ex) { A11yLog.Warning($"[InteractName]   条目异常: {ex.Message}"); }
+                        }
+                        A11yLog.Warning("[InteractName] === 探针结束 ===");
+                    }
+                    catch (Exception ex)
+                    {
+                        A11yLog.Error($"[InteractName] 探针异常: {ex}");
+                    }
+                });
             }
             catch { }
         });

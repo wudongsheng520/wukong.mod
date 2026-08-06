@@ -1,5 +1,6 @@
 using b1.ECS;
 using WkAccess.A11y;
+using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
 
 namespace WkAccess.BM;
@@ -66,7 +67,7 @@ public static class InteractMonitor
         if (data.InteractiveUnitID == _lastUnitId) return;
         _lastUnitId = data.InteractiveUnitID;
 
-        var text = BuildSpeakText(data);
+        var text = BuildSpeakText(data, actor);
         if (!string.IsNullOrEmpty(text))
         {
             A11yLog.Info($"[Interact] {text} (UnitID={data.InteractiveUnitID})");
@@ -74,9 +75,9 @@ public static class InteractMonitor
         }
     }
 
-    static string? BuildSpeakText(BUC_InteractData data)
+    static string? BuildSpeakText(BUC_InteractData data, AActor actor)
     {
-        var objectName = GetObjectName(data);
+        var objectName = GetObjectName(data, actor);
         var actionName = GetActionName(data);
 
         if (objectName != null && actionName != null) return $"{objectName}，{actionName}";
@@ -85,10 +86,43 @@ public static class InteractMonitor
         return "可交互物品";
     }
 
-    static string? GetObjectName(BUC_InteractData data)
+    static string? GetObjectName(BUC_InteractData data, AActor actor)
     {
         var commDesc = data.InteractiveUnitCommDesc;
         if (commDesc == null) return null;
+
+        // 土地庙固定报"土地庙"（游戏本地化叫"复活点"）
+        if (commDesc.InteractType == EInteractType.RebirthPoint) return "土地庙";
+
+        // 具体名（本地化 key 解析）优先——与扫描播报同源（如 StandardObj 类型的鬼火应报"采集鬼火"而非"宝箱"）
+        string? resolved = null;
+        try
+        {
+            resolved = B1WidgetResolvers.ResolveFText(commDesc.Name);
+            if (resolved == "复活点") return "土地庙";
+        }
+        catch { }
+
+        // 占位名（开发遗留"采集物测试"等）→ 采集物真名兜底：优先掉落物品名（"紫芝"），回退采集组名（"普通灵芝"）
+        if (string.IsNullOrEmpty(resolved) || resolved.Contains("测试"))
+        {
+            var itemName = EnvironmentScanner.ResolveCollectionDropItemName(actor);
+            if (!string.IsNullOrEmpty(itemName)) resolved = itemName;
+            else
+            {
+                var collName = EnvironmentScanner.ResolveCollectionGroupName(actor);
+                if (!string.IsNullOrEmpty(collName)) resolved = collName;
+            }
+        }
+
+        if (!string.IsNullOrEmpty(resolved))
+        {
+            // 宝箱已开等失去价值 → 追加【已开】
+            if (EnvironmentScanner.IsInteractDone(actor)) return $"{resolved}【已开】";
+            return resolved;
+        }
+
+        // 类型名回退（无具体名时：宝箱/打坐点/掉落物…）
         return _typeNames.TryGetValue(commDesc.InteractType, out var name) ? name : null;
     }
 
