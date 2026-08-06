@@ -241,6 +241,7 @@ public static partial class SceneMonitor
             A11yLog.Debug($"[SceneMonitor] 📄 UI打开: {(EnPageID)pageId} (ID={pageId})");
             PageHintDetector.NotifyPageActivated((EnPageID)pageId);
             LearnTalentAnnouncer.NotifyPageActivated((EnPageID)pageId);
+            EditionAwardSpeaker.NotifyPageActivated((EnPageID)pageId);
             if ((EnPageID)pageId == EnPageID.TravelNotesMain)
             {
                 EnemyTracker.CaptureB2DFromUI();

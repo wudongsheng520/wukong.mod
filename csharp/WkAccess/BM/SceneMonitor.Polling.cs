@@ -52,6 +52,9 @@ public static partial class SceneMonitor
         // 学习天赋页详情播报（进入时朗读面板内容）
         LearnTalentAnnouncer.Poll();
 
+        // 版本谢礼界面格子物品朗读（详情面板 diff 驱动）
+        EditionAwardSpeaker.Poll();
+
         // 敌人跟踪器（血条池事件）独立尝试初始化，内部防重
         try
         {

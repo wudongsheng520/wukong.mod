@@ -50,6 +50,7 @@ public sealed class WkAccess : ICSharpMod
         PageHintDetector.OnPageEnter += OnPageHintEnter;
         BagTabAnnouncer.OnTabEnter += OnBagTabEnter;
         LearnTalentAnnouncer.OnDetailReady += OnLearnTalentDetail;
+        EditionAwardSpeaker.OnItemChanged += (text) => A11yTolk.Speak(text, true);
         B1InputTipsScanner.Init();
         B1InputTipsScanner.OnInputTipsScanned += (text) => A11yTolk.Speak(text, false);
         SliderPageDetector.OnSliderEnter += () => A11yTolk.Speak("场景亮度调整，左右键调整亮度，按确定继续", true);
@@ -130,6 +131,7 @@ public sealed class WkAccess : ICSharpMod
         SceneMonitor.Stop();
         XInputPoller.Stop();
         SpatialBeep.Stop();
+        EditionAwardSpeaker.Stop();
         RouteFollower.Stop();   // 关键：mod 重载时必须停路线跟随线程，否则残留线程继续播报偏离循环
 
 
