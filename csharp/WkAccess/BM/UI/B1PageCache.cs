@@ -2,11 +2,9 @@ using WkAccess.A11y;
 using WkAccess.BM.Locale;
 namespace WkAccess.BM.UI;
 
-/// <summary>全局唯一页面的缓存引用</summary>
+/// <summary>全局唯一页面的构造恢复：页面构造即视为打开（ReloadMods 恢复时激活事件可能不触发，导致输入守卫失效）。</summary>
 public static class B1PageCache
 {
-    internal static readonly Dictionary<string, UUserWidget> _pageCache = new();
-
     /// <summary>缓存的全局唯一页面 → 页面 ID（构造恢复时同步注册打开状态，修复 ReloadMods 后输入型页面守卫失效）</summary>
     static readonly Dictionary<string, int> PageIds = new()
     {
@@ -18,11 +16,9 @@ public static class B1PageCache
         { "BUI_RoleMain_C",         (int)EnPageID.RoleMain },         // 12
     };
 
-    /// <summary>缓存全局唯一页面引用</summary>
+    /// <summary>页面构造时注册打开状态（修复 ReloadMods 后输入型页面守卫失效）</summary>
     public static void CachePage(string className, UUserWidget instance)
     {
-        _pageCache[className] = instance;
-        // 页面构造即视为打开（ReloadMods 恢复时激活事件可能不触发，导致输入守卫失效）
         if (PageIds.TryGetValue(className, out var pid))
         {
             GameState.SetPageActive(pid, true);

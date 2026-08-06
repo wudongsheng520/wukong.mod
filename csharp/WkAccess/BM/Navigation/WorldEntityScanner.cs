@@ -56,64 +56,6 @@ public static class WorldEntityScanner
         return _world;
     }
 
-    /// <summary>枚举全部 ECS 实体 actor（不做组件过滤，全量；调试/扫描蜘蛛导航用）。</summary>
-    public static List<AActor> EnumAllEntities()
-    {
-        var result = new List<AActor>();
-        try
-        {
-            var world = GetEcsWorld();
-            if (world == null) return result;
-            var worldType = world.GetType();
-            var entMgr = ReadField(world, worldType, "EntMgr");
-            if (entMgr == null) return result;
-            var entMgrType = entMgr.GetType();
-            var archList = ReadField(entMgr, entMgrType, "ArchList") as IEnumerable;
-            int managerIdx = ReadInt(entMgr, entMgrType, "ManagerIdx");
-            if (archList == null) return result;
-
-            foreach (var arch in archList)
-            {
-                if (arch == null) continue;
-                var archType = arch.GetType();
-                int archIdx = ReadInt(arch, archType, "ArchIndex");
-                var chunks = ReadField(arch, archType, "Chunks") as IEnumerable;
-                if (chunks == null) continue;
-                int ci = 0;
-                foreach (var chunk in chunks)
-                {
-                    if (chunk == null) { ci++; continue; }
-                    var chunkType = chunk.GetType();
-                    int count = ReadInt(chunk, chunkType, "Count");
-                    var isUsed = ReadField(chunk, chunkType, "IsUsed") as bool[];
-                    var versions = ReadField(chunk, chunkType, "Versions") as int[];
-                    if (isUsed == null) { ci++; continue; }
-                    for (int i = 0; i < count && i < isUsed.Length; i++)
-                    {
-                        if (!isUsed[i]) continue;
-                        try
-                        {
-                            var e = new Entity();
-                            int version = versions != null && i < versions.Length ? versions[i] : 0;
-                            e.SetChunkIndices(managerIdx, archIdx, ci, i, version);
-                            var ref_ = new EntitySharedRef();
-                            ref_.Set(e);
-                            var actor = EntitySharedRefFuncLib.Actor(ref_);
-                            if (actor != null && !actor.IsDestroyed) result.Add(actor);
-                        }
-                        catch { }
-                    }
-                    ci++;
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Error($"[WorldEntityScanner] 全量枚举异常: {ex.Message}");
-        }
-        return result;
-    }
-
     /// <summary>枚举所有带 BUC_InteractData 组件的交互物 actor（全量，含远处）。</summary>
     public static List<AActor> GetInteractableActors()
     {

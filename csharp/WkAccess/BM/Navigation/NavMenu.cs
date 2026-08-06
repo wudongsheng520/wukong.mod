@@ -44,7 +44,6 @@ public static class NavMenu
     static NavPoint? _enemyLock;      // 下键：怪物/Boss
     static NavPoint? _interactLock;   // LT：交互物
 
-    public static bool IsLandmarkLocked => _landmarkLock != null;
     public static bool IsEnemyLocked => _enemyLock != null;
     public static bool IsInteractLocked => _interactLock != null;
 

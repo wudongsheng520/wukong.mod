@@ -27,8 +27,6 @@ public static class EnemyTracker
     // 单位集合：key = 单位对象（引用相等），value = 是否Boss（血条池备用）
     static readonly Dictionary<BGUCharacterCS, bool> _enemies = new(new RefComparer());
 
-    public static int Count => _enemies.Count;
-
     /// <summary>尝试订阅血条池事件（与 SceneMonitor 同模式，备用）。</summary>
     public static void TryInit(UObject context)
     {

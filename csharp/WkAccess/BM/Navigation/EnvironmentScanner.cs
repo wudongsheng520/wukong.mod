@@ -6,18 +6,10 @@ using WkAccess.BM.UI;
 
 namespace WkAccess.BM.Navigation;
 
-public enum ScanCategory
-{
-    Interactable,  // 可交互物品
-    Monster,       // 怪物
-    Boss,          // Boss
-}
-
-/// <summary>单个扫描目标：名称 + 类别 + 相对方位角 + 距离。</summary>
+/// <summary>单个扫描目标：名称 + 相对方位角 + 距离。</summary>
 public class ScanTarget
 {
     public string Name = "";
-    public ScanCategory Category;
     /// <summary>相对玩家朝向的方位角（0=正前，顺时针 0..360）。</summary>
     public double Azimuth;
     /// <summary>水平距离（米）。</summary>
@@ -109,7 +101,6 @@ public static class EnvironmentScanner
 
                     result.Add(new ScanTarget
                     {
-                        Category = ScanCategory.Interactable,
                         Distance = dist,
                         Azimuth = CalcAzimuth(playerPos.Value, pos),
                         Position = pos,
@@ -137,7 +128,6 @@ public static class EnvironmentScanner
 
                     result.Add(new ScanTarget
                     {
-                        Category = ScanCategory.Interactable,
                         Distance = dist,
                         Azimuth = CalcAzimuth(playerPos.Value, pos),
                         Position = pos,
@@ -170,7 +160,6 @@ public static class EnvironmentScanner
 
                             result.Add(new ScanTarget
                             {
-                                Category = ScanCategory.Interactable,
                                 Distance = dist,
                                 Azimuth = CalcAzimuth(playerPos.Value, pos),
                                 Position = pos,
@@ -317,7 +306,6 @@ public static class EnvironmentScanner
 
                     result.Add(new ScanTarget
                     {
-                        Category = isBoss ? ScanCategory.Boss : ScanCategory.Monster,
                         Distance = dist,
                         Azimuth = CalcAzimuth(playerPos.Value, pos),
                         Position = pos,
@@ -399,7 +387,6 @@ public static class EnvironmentScanner
                     if (dist > BuildingScanRadius) continue;
                     result.Add(new ScanTarget
                     {
-                        Category = ScanCategory.Interactable,
                         Distance = dist,
                         Azimuth = CalcAzimuth(playerPos.Value, pos),
                         Position = pos,
@@ -422,7 +409,6 @@ public static class EnvironmentScanner
                     if (dist > BuildingScanRadius) continue;
                     result.Add(new ScanTarget
                     {
-                        Category = ScanCategory.Interactable,
                         Distance = dist,
                         Azimuth = CalcAzimuth(playerPos.Value, pos),
                         Position = pos,

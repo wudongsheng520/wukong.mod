@@ -13,8 +13,6 @@ public static class InteractTracker
     // 交互物集合：actor（引用相等）→ 交互类型
     static readonly Dictionary<AActor, EInteractType> _interactables = new(new ActorRefComparer());
 
-    public static int Count => _interactables.Count;
-
     /// <summary>由 Tick 补丁每帧更新全量交互列表。</summary>
     public static void UpdateFrom(EntitySharedRefList? list)
     {

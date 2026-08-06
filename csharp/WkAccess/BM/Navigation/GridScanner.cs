@@ -27,7 +27,6 @@ internal static class GridScanner
     const float RayDistCm = 400f;            // 射线判定距离 4m（>3m 步长，覆盖整段；短距离防穿透误判）
     const float RayGroundCm = 500f;          // 地面投射距离 5m
     const float BodyHalfCm = 50f;            // 宽扫：每方向 3 线并行的左右偏移（±0.5m，人身体宽度）
-    const int MaxQueryLenCm = 6000;          // 查询线段长度上限（护栏，防异常坐标）
 
     static readonly object Lock = new();
     static volatile bool _running;

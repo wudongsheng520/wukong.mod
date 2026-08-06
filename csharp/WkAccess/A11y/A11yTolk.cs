@@ -20,9 +20,6 @@ public static class A11yTolk
     private static extern bool Tolk_IsLoaded();
 
     [DllImport("Tolk.dll", CharSet = CharSet.Unicode, CallingConvention = CallingConvention.Cdecl)]
-    private static extern void Tolk_Unload();
-
-    [DllImport("Tolk.dll", CharSet = CharSet.Unicode, CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr Tolk_DetectScreenReader();
 
     [DllImport("Tolk.dll", CharSet = CharSet.Unicode, CallingConvention = CallingConvention.Cdecl)]
@@ -30,10 +27,6 @@ public static class A11yTolk
     private static extern bool Tolk_Speak(
         [MarshalAs(UnmanagedType.LPWStr)] string str,
         [MarshalAs(UnmanagedType.I1)] bool interrupt);
-
-    [DllImport("Tolk.dll", CharSet = CharSet.Unicode, CallingConvention = CallingConvention.Cdecl)]
-    [return: MarshalAs(UnmanagedType.I1)]
-    private static extern bool Tolk_Silence();
 
     static bool _loaded;
 
@@ -84,24 +77,5 @@ public static class A11yTolk
         {
             A11yLog.Warning($"{Prefix} Speak error: {e.GetType().Name}: {e.Message}");
         }
-    }
-
-    public static void Silence()
-    {
-        if (!_loaded) return;
-        try
-        {
-            Tolk_Silence();
-        }
-        catch (Exception e)
-        {
-            A11yLog.Warning($"{Prefix} Silence error: {e.GetType().Name}: {e.Message}");
-        }
-    }
-
-    public static bool IsAvailable()
-    {
-        EnsureLoaded();
-        return _loaded;
     }
 }

@@ -29,7 +29,6 @@ internal static class RouteFollower
     static int _lastAnnouncedTurn = -1;      // 已播"前方X米转弯"的弯道点
     static int _lastAnnouncedTurnNow = -1;   // 已播"到点转弯"的弯道点
     static float _lastProgressM = 9999;
-    static bool _started;
     static float _goalX, _goalY, _goalZ;
     static int _offRouteCount;              // 连续偏离次数（防重规划死循环）
 
@@ -277,7 +276,6 @@ internal static class RouteFollower
                 int seg0 = 0;
                 string word0 = SegWord(seg0, yaw0);
                 A11yTolk.Speak($"前往{_targetName}，全长{_totalCm / 100f:F0}米，{word0}直行", true);
-                _started = true;
             }
 
             // 3) 跟随循环
@@ -375,7 +373,6 @@ internal static class RouteFollower
         _lastAnnouncedTurn = -1;
         _lastAnnouncedTurnNow = -1;
         _lastProgressM = 9999;
-        _started = false;
         A11yLog.Warning($"[路线跟随] 寻路模式={mode} 全长={total / 100f:F0}m 路径点={_path.Count}");
         return true;
     }

@@ -54,8 +54,6 @@ public static class SpatialBeep
         PlayCore(_ping, azimuthDeg, distMeters, 0.15);
     }
 
-    const double GainMinNormal = 0.15;
-
     static void PlayCore(float[] ping, double azimuthDeg, double distMeters, double gainMin)
     {
         if (_player == null || _hrirs == null || ping == null) return;

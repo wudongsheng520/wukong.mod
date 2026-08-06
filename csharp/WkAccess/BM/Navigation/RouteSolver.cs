@@ -16,15 +16,11 @@ public static class RouteSolver
     {
         public bool Found;
         public List<int> NodeIds = new();       // 途经节点索引
-        public List<float> CumulativeCm = new(); // 每节点累计路径距离（cm）
         public float TotalCm;
-        public string Error = "";
     }
 
     static List<FVector> _nodes = new();
     static List<HashSet<int>> _edges = new();
-
-    public static bool IsLoaded => _nodes.Count > 0;
 
     /// <summary>节点 X 坐标（调试用）。</summary>
     public static float NodeX(int id) => id >= 0 && id < _nodes.Count ? _nodes[id].X : 0;
@@ -84,33 +80,24 @@ public static class RouteSolver
         }
     }
 
-    public static void Unload()
-    {
-        _nodes.Clear();
-        _edges.Clear();
-    }
-
     /// <summary>A* 寻路：起点/终点坐标 → 最近节点 → 最短路径（2D XY，边权=线段长度）。</summary>
     public static RouteResult FindRoute(float sx, float sy, float sz, float tx, float ty, float tz)
     {
         var result = new RouteResult();
         if (_nodes.Count == 0)
         {
-            result.Error = "路网未加载";
             return result;
         }
         int start = NearestNode(sx, sy);
         int goal = NearestNode(tx, ty);
         if (start < 0 || goal < 0)
         {
-            result.Error = "起点/终点不在已扫区域内（先扫图再寻路）";
             return result;
         }
         if (start == goal)
         {
             result.Found = true;
             result.NodeIds.Add(start);
-            result.CumulativeCm.Add(0);
             result.TotalCm = 0;
             return result;
         }
@@ -146,7 +133,6 @@ public static class RouteSolver
 
         if (!g.ContainsKey(goal))
         {
-            result.Error = $"无路径（起点到终点不可达，已扩 {closed.Count} 节点）";
             return result;
         }
 
@@ -168,11 +154,9 @@ public static class RouteSolver
         result.Found = true;
         result.NodeIds = path;
         double total = 0;
-        result.CumulativeCm.Add(0);
         for (int i = 1; i < path.Count; i++)
         {
             total += Dist2D(path[i - 1], path[i]);
-            result.CumulativeCm.Add((float)total);
         }
         result.TotalCm = (float)total;
         return result;

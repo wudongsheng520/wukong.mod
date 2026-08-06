@@ -21,7 +21,6 @@ public static class BattleStatusReader
         public float Mp;
         public float MpMax;
         public float Stance;
-        public float StanceMax;
 
         public bool IsValid => HpMax > 0;
     }
@@ -40,7 +39,6 @@ public static class BattleStatusReader
                 Mp = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.Mp),
                 MpMax = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.MpMax),
                 Stance = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.Pevalue),
-                StanceMax = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.PevalueMax),
             };
         }
         catch (Exception ex)
