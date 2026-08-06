@@ -259,6 +259,7 @@ internal static class RouteFollower
                 {
                     // 验证：renwu（NPC/交互类）点到达后检查附近是否有任务 NPC——
                     // 剧情未推进时 NPC 不存在（如中期点马面人/申猴），引导过去就是空地。
+                    // 只认 TaskNpc 类型（土地庙/宝箱/采集物等交互物不算，避免误判"有人"）。
                     if (_targetCat == "renwu")
                     {
                         bool hasNpc = false;
@@ -269,7 +270,7 @@ internal static class RouteFollower
                             var pp = player.GetActorLocation();
                             foreach (var (actor, type) in InteractTracker.GetInteractables())
                             {
-                                if (type == EInteractType.TaskNpc || type == EInteractType.None) continue;
+                                if (type != EInteractType.TaskNpc) continue;
                                 var ap = actor.GetActorLocation();
                                 double dx = ap.X - pp.X, dy = ap.Y - pp.Y, dz = ap.Z - pp.Z;
                                 if (dx * dx + dy * dy + dz * dz < 25.0 * 25.0 * 100.0 * 100.0) { hasNpc = true; break; }
