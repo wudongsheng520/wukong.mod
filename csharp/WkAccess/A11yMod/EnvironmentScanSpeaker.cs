@@ -129,6 +129,30 @@ public static class EnvironmentScanSpeaker
         }
     }
 
+    /// <summary>左十字：建筑（土地庙/打坐点）循环。</summary>
+    public static void OnBuildingScanKey()
+    {
+        A11yLog.Debug("[EnvScan] 左十字按键触发");
+        if (!CanScan()) return;
+        try
+        {
+            var targets = EnvironmentScanner.ScanBuildings();
+            A11yLog.Debug($"[EnvScan] 建筑扫描到 {targets.Count} 个");
+            if (targets.Count == 0)
+            {
+                A11yTolk.Speak("附近没有建筑", interrupt: true);
+                return;
+            }
+            var t = EnvironmentScanner.NextBuildingTarget();
+            if (t == null) return;
+            SpeakTarget(t);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[EnvScan] 建筑扫描异常: {ex.Message}");
+        }
+    }
+
     /// <summary>会阻挡扫描的输入型页面（菜单/背包/商店等）。HUD 常驻页（BattleMainCon/Interact/BloodBarList 等）不阻挡。</summary>
     static readonly HashSet<int> BlockingPages = new()
     {

@@ -49,7 +49,7 @@ public static class NavMenu
         return true;
     }
 
-    /// <summary>长按左光标：Idle→打开坐标菜单；Selecting→退出菜单；坐标已锁定→解锁。</summary>
+    /// <summary>长按左光标：建筑已锁定→解锁；否则锁定刚播报的建筑（土地庙/打坐点）。</summary>
     public static void OnLeftLongPress()
     {
         if (TutorialBlocked()) return;
@@ -64,7 +64,40 @@ public static class NavMenu
             Speak("已解锁");
             return;
         }
+        LockBuilding();
+    }
+
+    /// <summary>长按上光标：Selecting→退出菜单；Idle→打开建筑坐标菜单（罗列附近土地庙/打坐点）。</summary>
+    public static void OnUpLongPress()
+    {
+        if (TutorialBlocked()) return;
+        if (CurrentMode == Mode.Selecting)
+        {
+            Exit("退出导航");
+            return;
+        }
         OpenMenu();
+    }
+
+    /// <summary>锁定刚播报的建筑（长按左十字）。</summary>
+    static void LockBuilding()
+    {
+        var t = EnvironmentScanner.LastSpokenBuilding;
+        if (t == null)
+        {
+            Speak("没有可锁定的建筑");
+            return;
+        }
+        _landmarkLock = new NavPoint
+        {
+            Name = t.Name,
+            X = t.Position.X,
+            Y = t.Position.Y,
+            Z = t.Position.Z,
+            Actor = t.Actor,
+        };
+        A11yLog.Debug($"[NavMenu] 锁定建筑: {t.Name}");
+        Speak($"已锁定，{t.Name}");
     }
 
     /// <summary>长按下光标：怪物已锁定→解锁；否则锁定刚播报的怪物/Boss。</summary>
@@ -242,14 +275,26 @@ public static class NavMenu
         }
         if (_landmarkLock != null)
         {
-            SpeakTarget(_landmarkLock);
+            // 已锁定建筑：AI 路线单次播报（NavMesh 寻路：全长 + 第一段方向）
+            SpeakBuildingLocked();
             return;
         }
-        EnvironmentScanSpeaker.OnLandmarkScanKey();
+        EnvironmentScanSpeaker.OnBuildingScanKey();
     }
 
-    /// <summary>锁定中短按 LT：播报锁定交互物导航。</summary>
-    public static void SpeakInteractLocked() => SpeakTarget(_interactLock);
+    /// <summary>锁定中短按左键：AI 路线播报（建筑/坐标锁定）。</summary>
+    public static void SpeakBuildingLocked()
+    {
+        if (_landmarkLock == null) return;
+        RouteFollower.SpeakAiRouteOnce(_landmarkLock.Name, _landmarkLock.X, _landmarkLock.Y, _landmarkLock.Z);
+    }
+
+    /// <summary>锁定中短按 LT：AI 路线播报（交互物锁定，NavMesh 寻路）。</summary>
+    public static void SpeakInteractLocked()
+    {
+        if (_interactLock == null) return;
+        RouteFollower.SpeakAiRouteOnce(_interactLock.Name, _interactLock.X, _interactLock.Y, _interactLock.Z);
+    }
 
     /// <summary>锁定中短按下键：播报锁定怪物/Boss 导航。</summary>
     public static void SpeakEnemyLocked() => SpeakTarget(_enemyLock);

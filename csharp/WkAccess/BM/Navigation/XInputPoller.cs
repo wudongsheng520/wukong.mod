@@ -211,8 +211,8 @@ public static class XInputPoller
                     if (dpUp && !_upLongFired && !_ltCombo && !inputBlocked && Environment.TickCount - _upDownAt >= LONG_PRESS_MS)
                     {
                         _upLongFired = true;
-                        A11yLog.Debug("[XInputPoller] 上键长按（任务引导）");
-                        FThreading.RunOnGameThread(DebugCommands.GuideToTask);
+                        A11yLog.Debug("[XInputPoller] 上键长按（建筑坐标菜单）");
+                        FThreading.RunOnGameThread(NavMenu.OnUpLongPress);
                     }
                     if (!dpUp && dpUpWas)
                     {

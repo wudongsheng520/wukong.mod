@@ -363,6 +363,97 @@ public static class EnvironmentScanner
         return t;
     }
 
+    // ── 建筑扫描（左十字键）：土地庙 + 打坐点（游戏实时交互列表）──
+
+    static List<ScanTarget> _lastBuildings = new();
+    static int _buildingPtr;
+    public static ScanTarget? LastSpokenBuilding { get; private set; }
+
+    public const double BuildingScanRadius = 300.0;   // 建筑搜索半径（米）
+
+    /// <summary>扫描并排序附近建筑（近→远）。每次按键重扫。</summary>
+    public static List<ScanTarget> ScanBuildings()
+    {
+        _lastBuildings = CollectBuildings();
+        return _lastBuildings;
+    }
+
+    static List<ScanTarget> CollectBuildings()
+    {
+        var result = new List<ScanTarget>();
+        try
+        {
+            var playerPos = GetPlayerPosition();
+            if (playerPos == null) return result;
+            var seen = new HashSet<AActor>(new ActorRefComparer());
+
+            // 土地庙（RebirthPoint）+ 打坐点（MeditationPoint），游戏实时交互列表
+            foreach (var (actor, type) in InteractTracker.GetInteractables())
+            {
+                try
+                {
+                    if (actor == null || actor.IsDestroyed || seen.Contains(actor)) continue;
+                    if (type != EInteractType.RebirthPoint && type != EInteractType.MeditationPoint) continue;
+                    var pos = actor.GetActorLocation();
+                    var dist = HorizontalDistance(playerPos.Value, pos);
+                    if (dist > BuildingScanRadius) continue;
+                    result.Add(new ScanTarget
+                    {
+                        Category = ScanCategory.Interactable,
+                        Distance = dist,
+                        Azimuth = CalcAzimuth(playerPos.Value, pos),
+                        Position = pos,
+                        Name = type == EInteractType.RebirthPoint ? "土地庙" : "打坐点",
+                        Actor = actor,
+                    });
+                    seen.Add(actor);
+                }
+                catch { }
+            }
+
+            // 补充：ECS 全量土地庙 actor（交互列表可能漏）
+            foreach (var actor in WorldEntityScanner.GetLandmarkActors())
+            {
+                try
+                {
+                    if (actor == null || actor.IsDestroyed || seen.Contains(actor)) continue;
+                    var pos = actor.GetActorLocation();
+                    var dist = HorizontalDistance(playerPos.Value, pos);
+                    if (dist > BuildingScanRadius) continue;
+                    result.Add(new ScanTarget
+                    {
+                        Category = ScanCategory.Interactable,
+                        Distance = dist,
+                        Azimuth = CalcAzimuth(playerPos.Value, pos),
+                        Position = pos,
+                        Name = "土地庙",
+                        Actor = actor,
+                    });
+                    seen.Add(actor);
+                }
+                catch { }
+            }
+
+            result.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[Scan] 建筑扫描异常: {ex.Message}");
+        }
+        return result;
+    }
+
+    /// <summary>建筑指针步进，返回当前要播报的目标（null=无目标）。</summary>
+    public static ScanTarget? NextBuildingTarget()
+    {
+        if (_lastBuildings.Count == 0) return null;
+        _buildingPtr %= _lastBuildings.Count;
+        var t = _lastBuildings[_buildingPtr];
+        _buildingPtr = (_buildingPtr + 1) % _lastBuildings.Count;
+        LastSpokenBuilding = t;   // 记录本次播报目标（长按左十字锁定用）
+        return t;
+    }
+
     // ── 几何计算 ───────────────────────────────────────────────
 
     /// <summary>

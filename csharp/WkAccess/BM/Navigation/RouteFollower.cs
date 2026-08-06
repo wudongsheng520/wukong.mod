@@ -376,48 +376,47 @@ internal static class RouteFollower
     }
 
     /// <summary>
+    /// 单次 AI 路线播报（建筑/交互物锁定后短按触发）：现场 NavMesh 寻路（FindPathToLocation），
+    /// 播"前往XX，AI路线全长X米，前方直行/方向词"。不启动跟随循环。
+    /// </summary>
+    public static void SpeakAiRouteOnce(string name, float goalX, float goalY, float goalZ)
+    {
+        try
+        {
+            var origin = default(FVector);
+            FThreading.RunOnGameThread(() =>
+            {
+                var player = WkUtils.GetControlledPawn();
+                if (player != null && !player.IsDestroyed) origin = player.GetActorLocation();
+            });
+            var path = ComputePathOnly(origin, new FVector(goalX, goalY, goalZ), out string mode);
+            if (path == null || path.Count < 2)
+            {
+                A11yTolk.Speak($"到{name}没有可走路径", true);
+                return;
+            }
+            double yaw = 0;
+            FThreading.RunOnGameThread(() => yaw = PathGuidance.GetPlayerYaw());
+            float total = 0;
+            for (int i = 1; i < path.Count; i++) total += DistanceCm(path[i - 1], path[i]);
+            string word = SegWord(0, yaw);
+            A11yTolk.Speak($"前往{name}，AI路线全长{total / 100f:F0}米，{word}直行", true);
+            A11yLog.Info($"[路线跟随] AI单次播报: {name} 全长={total / 100f:F0}m 模式={mode} 路径点={path.Count}");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[路线跟随] AI单次播报异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>
     /// 计算路线：优先 NavMesh 实时寻路（FindPathToLocation），返回 false = 无路径。
     /// NavMesh 不可用/断时回退网格 A*。
     /// </summary>
     static bool ComputeRoute(FVector origin)
     {
-        var newPath = new List<FVector>();
-        bool ok = false;
-        string mode = "";
-        FThreading.RunOnGameThread(() =>
-        {
-            var player = WkUtils.GetControlledPawn();
-            if (player == null || player.IsDestroyed) return;
-            // 主：NavMesh 实时寻路（怪物实际使用）
-            try
-            {
-                var pts = b1.AIFuncLibForCS.FindPathToLocation(player,
-                    new FVector(origin.X, origin.Y, origin.Z),
-                    new FVector(_goalX, _goalY, _goalZ));
-                if (pts != null && pts.Count >= 2)
-                {
-                    newPath.AddRange(pts);
-                    mode = "NavMesh";
-                    ok = true;
-                    return;
-                }
-                A11yLog.Info("[路线跟随] NavMesh 未返回路径，回退网格 A*");
-            }
-            catch (Exception ex)
-            {
-                A11yLog.Info($"[路线跟随] NavMesh 异常，回退网格 A*: {ex.Message}");
-            }
-            // 回退：网格 A*
-            var r = RouteSolver.FindRoute(origin.X, origin.Y, origin.Z, _goalX, _goalY, _goalZ);
-            if (r.Found && r.NodeIds.Count >= 2)
-            {
-                for (int i = 0; i < r.NodeIds.Count; i++)
-                    newPath.Add(new FVector(RouteSolver.NodeX(r.NodeIds[i]), RouteSolver.NodeY(r.NodeIds[i]), origin.Z));
-                mode = "网格A*";
-                ok = true;
-            }
-        });
-        if (!ok || newPath.Count < 2)
+        var newPath = ComputePathOnly(origin, new FVector(_goalX, _goalY, _goalZ), out string mode);
+        if (newPath == null || newPath.Count < 2)
         {
             A11yTolk.Speak($"到{_targetName}没有可走路径", true);
             A11yLog.Warning($"[路线跟随] 无路径（NavMesh+网格均失败）");
@@ -441,6 +440,50 @@ internal static class RouteFollower
         _started = false;
         A11yLog.Warning($"[路线跟随] 寻路模式={mode} 全长={total / 100f:F0}m 路径点={_path.Count}");
         return true;
+    }
+
+    /// <summary>寻路核心（NavMesh 优先，网格 A* 回退）：返回路径点列表，null=无路径。</summary>
+    static List<FVector>? ComputePathOnly(FVector origin, FVector goal, out string mode)
+    {
+        var newPath = new List<FVector>();
+        bool ok = false;
+        var modeBox = "";
+        FThreading.RunOnGameThread(() =>
+        {
+            var player = WkUtils.GetControlledPawn();
+            if (player == null || player.IsDestroyed) return;
+            // 主：NavMesh 实时寻路（怪物实际使用）
+            try
+            {
+                var pts = b1.AIFuncLibForCS.FindPathToLocation(player,
+                    new FVector(origin.X, origin.Y, origin.Z),
+                    new FVector(goal.X, goal.Y, goal.Z));
+                if (pts != null && pts.Count >= 2)
+                {
+                    newPath.AddRange(pts);
+                    modeBox = "NavMesh";
+                    ok = true;
+                    return;
+                }
+                A11yLog.Info("[路线跟随] NavMesh 未返回路径，回退网格 A*");
+            }
+            catch (Exception ex)
+            {
+                A11yLog.Info($"[路线跟随] NavMesh 异常，回退网格 A*: {ex.Message}");
+            }
+            // 回退：网格 A*
+            var r = RouteSolver.FindRoute(origin.X, origin.Y, origin.Z, goal.X, goal.Y, goal.Z);
+            if (r.Found && r.NodeIds.Count >= 2)
+            {
+                for (int i = 0; i < r.NodeIds.Count; i++)
+                    newPath.Add(new FVector(RouteSolver.NodeX(r.NodeIds[i]), RouteSolver.NodeY(r.NodeIds[i]), origin.Z));
+                modeBox = "网格A*";
+                ok = true;
+            }
+        });
+        mode = modeBox;
+        if (!ok || newPath.Count < 2) return null;
+        return newPath;
     }
 
     /// <summary>
