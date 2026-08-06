@@ -287,6 +287,34 @@ public static class NavMenu
         if (_interactLock == t) _interactLock = null;
     }
 
+    /// <summary>未锁定双击左键：播报最近建筑的直线方位+距离（到达后精确定位，不用循环从头听）。</summary>
+    public static void OnLeftDoublePress()
+    {
+        if (TutorialBlocked()) return;
+        if (CurrentMode == Mode.Selecting)
+        {
+            SpeakCurrent();
+            return;
+        }
+        if (_landmarkLock != null)
+        {
+            // 锁定中双击 = 路线偏移引导
+            RouteFollower.SpeakHeadingGuide();
+            return;
+        }
+        var list = EnvironmentScanner.ScanBuildings();
+        if (list.Count == 0)
+        {
+            Speak("附近没有建筑");
+            return;
+        }
+        var t = list[0];   // 近→远排序，第一个 = 最近
+        var dir = EnvironmentScanner.AzimuthToWord(t.Azimuth);
+        var text = EnvironmentScanner.FormatAliveTarget(t.Name, -1f, dir, t.Distance);
+        A11yLog.Debug($"[NavMenu] 双击最近建筑: {text}");
+        Speak(text);
+    }
+
     /// <summary>短按左光标：Selecting→重播当前项；坐标已锁定→路线偏移引导；Idle→建筑循环播报。</summary>
     public static void OnShortPress()
     {
