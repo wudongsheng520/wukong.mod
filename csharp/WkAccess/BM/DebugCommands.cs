@@ -88,17 +88,27 @@ internal static class DebugCommands
                         }
                         var pos = player.GetActorLocation();
                         AreasData.TryLoad();
-                        var targets = AreasData.GetNearby(pos.X, pos.Y, pos.Z, new[] { "renwu", "zhixian" }, 5000);
+                        var all = AreasData.GetNearby(pos.X, pos.Y, pos.Z, new[] { "renwu", "zhixian" }, 5000);
+                        // 跳过已完成任务点（剧情推进后 NPC 消失，静态地图点仍在——到达过的点标记完成）
+                        var targets = all.Where(p => !TaskProgress.IsDone(TaskProgress.KeyOf(p.Name, p.X, p.Y, p.Z))).ToList();
                         if (targets.Count == 0)
                         {
-                            A11yLog.Warning("[GuideToTask] 5km 内无任务点");
-                            A11yTolk.Speak("附近没有任务点", true);
+                            if (all.Count > 0)
+                            {
+                                A11yLog.Warning("[GuideToTask] 附近任务点均已完成");
+                                A11yTolk.Speak("附近任务点已完成，暂无可导航任务", true);
+                            }
+                            else
+                            {
+                                A11yLog.Warning("[GuideToTask] 5km 内无任务点");
+                                A11yTolk.Speak("附近没有任务点", true);
+                            }
                             return;
                         }
                         var goal = targets[0];
                         A11yLog.Warning($"[GuideToTask] 目标={goal.Name} ({goal.Category}) ({goal.X:F0},{goal.Y:F0},{goal.Z:F0})");
                         // 启动实时路线跟随（NavMesh 寻路 + 持续播报）
-                        RouteFollower.StartFollowTo(goal.Name, goal.X, goal.Y, goal.Z);
+                        RouteFollower.StartFollowTo(goal.Name, goal.Category, goal.X, goal.Y, goal.Z);
                     }
                     catch (Exception ex)
                     {

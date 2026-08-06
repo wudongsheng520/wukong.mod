@@ -26,6 +26,7 @@ internal static class RouteFollower
     static List<float> _cumCm = new();      // 每点累计距离 cm
     static float _totalCm;
     static string _targetName = "";
+    static string _targetCat = "";              // 目标类别（renwu/zhixian = 任务点，到达标记完成）
     static int _lastAnnouncedTurn = -1;      // 已播"前方X米转弯"的弯道点
     static int _lastAnnouncedTurnNow = -1;   // 已播"到点转弯"的弯道点
     static float _lastProgressM = 9999;
@@ -68,6 +69,7 @@ internal static class RouteFollower
                 var t0 = targets[0];
                 _goalX = t0.X; _goalY = t0.Y; _goalZ = t0.Z;
                 _targetName = t0.Name;
+                _targetCat = t0.Category;
             });
             if (string.IsNullOrEmpty(_targetName))
             {
@@ -160,7 +162,7 @@ internal static class RouteFollower
     }
 
     /// <summary>以指定目标启动路线跟随（任务引导等调用）：设置目标后启动跟随循环。</summary>
-    public static void StartFollowTo(string name, float goalX, float goalY, float goalZ)
+    public static void StartFollowTo(string name, string category, float goalX, float goalY, float goalZ)
     {
         lock (Lock)
         {
@@ -171,6 +173,7 @@ internal static class RouteFollower
                 return;
             }
             _targetName = name;
+            _targetCat = category;
             _goalX = goalX; _goalY = goalY; _goalZ = goalZ;
             _running = true;
             _stop = false;
@@ -256,6 +259,9 @@ internal static class RouteFollower
                 {
                     A11yTolk.Speak($"已到达{_targetName}", true);
                     A11yLog.Warning("[路线跟随] 已到达");
+                    // 任务点（renwu/zhixian）到达 → 标记完成，后续任务引导跳过
+                    if (_targetCat == "renwu" || _targetCat == "zhixian")
+                        TaskProgress.MarkDone(TaskProgress.KeyOf(_targetName, _goalX, _goalY, _goalZ));
                     break;
                 }
 
