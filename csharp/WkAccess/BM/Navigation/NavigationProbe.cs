@@ -403,4 +403,124 @@ internal static class NavigationProbe
         }
         catch { }
     }
+
+    // ── 地图数据探针（Ctrl+D3）：读游戏内置行旅图数据（GSMapArea*Data 资产）──
+
+    /// <summary>
+    /// 地图数据探针（Ctrl+D3，2026-08-06）：读取游戏内置地图（行旅图）的原始像素数据。
+    /// 资产：/Game/00Main/Design/MapArea/DA_MapArea_Base_{levelId} / DA_MapArea_Detail_{levelId} / DA_MapArea_Sprite_{levelId}
+    /// 结构：GSMapAreaBaseData.AreaColorData（颜色→区域ID）+ OriginPos/MapSize/MapScale（世界坐标换算）
+    ///       GSMapAreaDetailData.MapAreaData（int→byte 像素数据）
+    ///       GSMapAreaSpriteData.Widght/Height/MapSpriteData（精灵图宽高+像素）
+    /// 用途：若 byte 值可区分地形类型（道路/可走/阻挡），可直接导出整图路网，替代射线扫描。
+    /// </summary>
+    public static void ProbeMapAreaData()
+    {
+        A11yLog.Warning("[MapData] === 地图数据探针开始 ===");
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                FThreading.RunOnGameThread(() =>
+                {
+                    try
+                    {
+                        // 尝试各 levelId 加载资产（黑风山可能 10/1/1000）
+                        int[] candidates = { 10, 1, 1000, 1010, 20 };
+                        foreach (var levelId in candidates)
+                        {
+                            try
+                            {
+                                string basePath = $"/Game/00Main/Design/MapArea/DA_MapArea_Base_{levelId}.DA_MapArea_Base_{levelId}";
+                                string detailPath = $"/Game/00Main/Design/MapArea/DA_MapArea_Detail_{levelId}.DA_MapArea_Detail_{levelId}";
+                                string spritePath = $"/Game/00Main/Design/MapArea/DA_MapArea_Sprite_{levelId}.DA_MapArea_Sprite_{levelId}";
+                                var baseData = UnrealEngine.Runtime.UObject.LoadObject<b1.GSMapAreaBaseData>(null, basePath, null, UnrealEngine.Runtime.ELoadFlags.None);
+                                var detailData = UnrealEngine.Runtime.UObject.LoadObject<b1.GSMapAreaDetailData>(null, detailPath, null, UnrealEngine.Runtime.ELoadFlags.None);
+                                var spriteData = UnrealEngine.Runtime.UObject.LoadObject<b1.GSMapAreaSpriteData>(null, spritePath, null, UnrealEngine.Runtime.ELoadFlags.None);
+                                A11yLog.Warning($"[MapData] levelId={levelId}: Base={(baseData != null ? "OK" : "null")} Detail={(detailData != null ? "OK" : "null")} Sprite={(spriteData != null ? "OK" : "null")}");
+                                if (baseData != null || detailData != null)
+                                {
+                                    DumpMapData(levelId, baseData, detailData, spriteData);
+                                    break;
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                A11yLog.Info($"[MapData] levelId={levelId} 加载异常: {ex.Message}");
+                            }
+                        }
+                        A11yLog.Warning("[MapData] === 探针结束 ===");
+                    }
+                    catch (Exception ex)
+                    {
+                        A11yLog.Error($"[MapData] 探针异常: {ex}");
+                    }
+                });
+            }
+            catch { }
+        });
+    }
+
+    /// <summary>dump 地图数据资产内容。</summary>
+    static void DumpMapData(int levelId, b1.GSMapAreaBaseData baseData, b1.GSMapAreaDetailData detailData, b1.GSMapAreaSpriteData spriteData)
+    {
+        try
+        {
+            if (baseData != null)
+            {
+                A11yLog.Warning($"[MapData] Base: OriginPos=({baseData.OriginPos.X:F0},{baseData.OriginPos.Y:F0}) MapSize=({baseData.MapSize.X:F0},{baseData.MapSize.Y:F0}) MapScale={baseData.MapScale:F4}");
+                try
+                {
+                    var colors = baseData.AreaColorData;
+                    if (colors != null)
+                    {
+                        int n = 0;
+                        foreach (var kv in colors)
+                        {
+                            if (n < 20)
+                                A11yLog.Warning($"[MapData]   颜色[{kv.Key.R},{kv.Key.G},{kv.Key.B}] -> AreaId={kv.Value}");
+                            n++;
+                        }
+                        A11yLog.Warning($"[MapData]   颜色→区域映射共 {n} 条");
+                    }
+                    else A11yLog.Warning("[MapData]   AreaColorData 为空");
+                }
+                catch (Exception ex) { A11yLog.Warning($"[MapData]   AreaColorData 读取异常: {ex.Message}"); }
+            }
+            if (detailData != null)
+            {
+                try
+                {
+                    var map = detailData.MapAreaData;
+                    if (map != null)
+                    {
+                        int n = 0;
+                        var dist = new Dictionary<byte, int>();
+                        foreach (var kv in map)
+                        {
+                            dist[kv.Value] = dist.TryGetValue(kv.Value, out var c) ? c + 1 : 1;
+                            n++;
+                        }
+                        A11yLog.Warning($"[MapData] Detail: 像素总数={n}");
+                        foreach (var kv in dist.OrderBy(k => k.Key))
+                            A11yLog.Warning($"[MapData]   值 {kv.Key} = {kv.Value} 像素 ({kv.Value * 100.0 / n:F1}%)");
+                    }
+                    else A11yLog.Warning("[MapData]   MapAreaData 为空");
+                }
+                catch (Exception ex) { A11yLog.Warning($"[MapData]   MapAreaData 读取异常: {ex.Message}"); }
+            }
+            if (spriteData != null)
+            {
+                try
+                {
+                    A11yLog.Warning($"[MapData] Sprite: Widght={spriteData.Widght} Height={spriteData.Height} 像素数={spriteData.MapSpriteData?.Count ?? -1}");
+                }
+                catch (Exception ex) { A11yLog.Warning($"[MapData]   Sprite 读取异常: {ex.Message}"); }
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[MapData] dump 异常: {ex.Message}");
+        }
+    }
 }

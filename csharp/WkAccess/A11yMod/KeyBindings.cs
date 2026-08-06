@@ -23,6 +23,9 @@ internal static class KeyBindings
         // Ctrl + D2 → 打印当前顶层页面控件树
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D2, DebugCommands.DumpTopPageWidgetTree);
 
+        // Ctrl + D3 → 地图数据探针（读游戏内置行旅图像素数据：颜色→区域/像素分布）
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D3, NavigationProbe.ProbeMapAreaData);
+
         // Ctrl + D5 → 锁血开关
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D5, NavigationProbe.ToggleHealthLock);
 
