@@ -14,9 +14,6 @@ internal static class KeyBindings
 {
     public static void RegisterAll()
     {
-        // Ctrl + D0 → 任务引导（玩家 → 最近任务点 renwu/zhixian；手柄上键长按同功能）
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D0, DebugCommands.GuideToTask);
-
         // Ctrl + Enter → 打印玩家信息
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.ENTER, DebugCommands.PrintPlayerInfo);
 
