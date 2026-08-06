@@ -161,15 +161,20 @@ internal static class NavigationProbe
 
     // ── P-A/P-B 探针：GSPathFind_FindPathAllForCS 参数语义 + buffer 布局（精确导航大方向二 阶段1） ──
 
+    /// <summary>渐进探针阶段：每按一次 Ctrl+D0 执行一个阶段（崩溃后重启从阶段 0 重来，日志定位）</summary>
+    static int _probeStage;
+
     /// <summary>
-    /// 精确导航探针 P-A/P-B（Ctrl+D0）：对 GSPathFind_FindPathAllForCS 做参数扫描。
-    /// 签名：Int32 FindPathAllForCS(Int32 sx, Int32 sy, Int32 ex, Int32 ey, Int32 p5, Int32 p6, Int32 p7, Char p8, IntPtr buf)
-    /// 目标：确定 ① 返回值含义（点数/字节数）② buffer 里路径点的布局（每点字节数/坐标类型）③ p5-p8 语义。
-    /// 安全：只在图内安全坐标调用（当前玩家位置 + 前方 100m，X&lt;-2000 白名单），参数组合逐一探测并日志先行。
+    /// 精确导航探针 P-A/P-B（Ctrl+D0）：渐进式探测 GSPathFind_FindPathAllForCS。
+    /// 第一次实测：全 0 参数组合直接崩溃（native 越界）——原因推断 = 布局猜错，首位应为 mapId（NewOneMap 返回 0 即当前图句柄）。
+    /// 本版改为：一次按键只测一个候选布局（状态机），日志先行，崩溃可从日志定位到阶段。
+    /// 安全：只在图内安全坐标调用（X&lt;-2000），buffer 65536 清零后传入。
     /// </summary>
     public static void FindPathAllProbe()
     {
-        A11yLog.Warning("[P-A] === FindPathAll 参数/格式探针开始 ===");
+        int stage = _probeStage;
+        _probeStage = (stage + 1) % 6;
+        A11yLog.Warning($"[P-A] === 阶段 {stage} 开始 ===");
         ThreadPool.QueueUserWorkItem(_ =>
         {
             try
@@ -185,7 +190,6 @@ internal static class NavigationProbe
                             return;
                         }
                         var pos = player.GetActorLocation();
-                        // 安全坐标：仅 X<-2000（图内主区，GSPathFind 实测安全）
                         if (pos.X > -2000f)
                         {
                             A11yLog.Error($"[P-A] 玩家 X={pos.X:F0} 在图外区（X>-2000），拒绝调用 GSPathFind（防崩）");
@@ -200,76 +204,22 @@ internal static class NavigationProbe
                             A11yLog.Error("[P-A] 终点 X 落在图外区，已改用正北方向");
                             exPos = sx; eyPos = sy + 10000;
                         }
-                        A11yLog.Warning($"[P-A] 起点=({sx},{sy}) 终点=({exPos},{eyPos}) 距离=100m 玩家Z={pos.Z:F0}");
+                        A11yLog.Warning($"[P-A] 阶段{stage} 起点=({sx},{sy}) 终点=({exPos},{eyPos}) 玩家Z={pos.Z:F0}");
 
-                        var f = b1.BGW_NativeFuncs.GSPathFind_FindPathAllForCS;
-                        if (f == null)
+                        switch (stage)
                         {
-                            A11yLog.Error("[P-A] FindPathAllForCS 委托未绑定（null）");
-                            return;
+                            case 0: ProbeIsPointFree(sx, sy); break;
+                            case 1: ProbeFindPathLayoutA(sx, sy, exPos, eyPos); break;
+                            case 2: ProbeFindPathLayoutB(sx, sy, exPos, eyPos); break;
+                            case 3: ProbeFindPathLayoutC(sx, sy, exPos, eyPos); break;
+                            case 4: ProbeFindPathLayoutD(sx, sy, exPos, eyPos); break;
+                            case 5: ProbeFindPathLayoutE(sx, sy, exPos, eyPos); break;
                         }
-                        A11yLog.Info($"[P-A] 委托已绑定: {f.Method?.Name}");
-
-                        // 对照：先跑一次 IsLineThrough（已知可用），确认坐标在图内
-                        var line = b1.BGW_NativeFuncs.GSPathFind_IsLineThroughForCS;
-                        if (line != null)
-                        {
-                            var lbuf = System.Runtime.InteropServices.Marshal.AllocHGlobal(4096);
-                            try
-                            {
-                                char r = line(sx, sy, exPos, eyPos, (char)2, (char)0, lbuf);
-                                A11yLog.Warning($"[P-A] 对照 IsLineThrough(unitSize=2,unitType=0): r={(int)r} ({(r == 0 ? "通畅" : "被挡")})");
-                            }
-                            catch (Exception ex2) { A11yLog.Warning($"[P-A] IsLineThrough 对照异常: {ex2.Message}"); }
-                            finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(lbuf); }
-                        }
-
-                        // 参数组合矩阵（p5,p6,p7, p8）：先全 0，再逐个变化
-                        var combos = new (int p5, int p6, int p7, char p8)[]
-                        {
-                            (0, 0, 0, (char)0),       // 全默认
-                            (0, 0, 0, (char)2),       // p8=unitSize 猜测
-                            (0, 0, 0, (char)1),       // p8=unitSize 小
-                            (10, 0, 0, (char)0),      // p5=10（最大点数?）
-                            (100, 0, 0, (char)0),     // p5=100
-                            (0, 2, 0, (char)0),       // p6=2（unitSize?）
-                            (0, 0, 1, (char)0),       // p7=1（地图索引?）
-                        };
-                        for (int i = 0; i < combos.Length; i++)
-                        {
-                            var c = combos[i];
-                            // 日志先行（崩溃时能从文件日志定位到哪一组）
-                            A11yLog.Warning($"[P-A] >>> 组合[{i}] p5={c.p5} p6={c.p6} p7={c.p7} p8={(int)c.p8} 调用中...");
-                            int ret = -1;
-                            byte[] dump = null;
-                            try
-                            {
-                                var buf = System.Runtime.InteropServices.Marshal.AllocHGlobal(65536);
-                                try
-                                {
-                                    System.Runtime.InteropServices.Marshal.Copy(new byte[65536], 0, buf, 65536);
-                                    ret = f(sx, sy, exPos, eyPos, c.p5, c.p6, c.p7, c.p8, buf);
-                                    // 先 dump 前 256 字节（崩溃前已写日志；若此处崩，说明读 buffer 越界）
-                                    dump = new byte[256];
-                                    System.Runtime.InteropServices.Marshal.Copy(buf, dump, 0, 256);
-                                    // 尝试多种点布局解析（12B=3×float；8B=2×int；16B=4×float）
-                                    A11yLog.Warning($"[P-A] 组合[{i}] 返回={ret}");
-                                    AnalyzeBuffer("组合[" + i + "]", dump, ret);
-                                }
-                                finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(buf); }
-                            }
-                            catch (Exception ex)
-                            {
-                                A11yLog.Error($"[P-A] 组合[{i}] 异常: {ex.Message}");
-                            }
-                            // 第一个有合理返回的组合就停下（避免后续组合触发崩溃）
-                            if (ret > 0) break;
-                        }
-                        A11yLog.Warning("[P-A] === 探针结束 ===");
+                        A11yLog.Warning($"[P-A] === 阶段 {stage} 结束 ===");
                     }
                     catch (Exception ex)
                     {
-                        A11yLog.Error($"[P-A] 探针异常: {ex}");
+                        A11yLog.Error($"[P-A] 阶段{stage} 异常: {ex}");
                     }
                 });
             }
@@ -277,12 +227,100 @@ internal static class NavigationProbe
         });
     }
 
+    /// <summary>阶段0：IsPointFree(mapId=0, x, y, unitSize, unitType)——最轻量，验证 mapId=0 是否有效图句柄。</summary>
+    static void ProbeIsPointFree(int sx, int sy)
+    {
+        var f = b1.BGW_NativeFuncs.GSPathFind_IsPointFree;
+        if (f == null) { A11yLog.Error("[P-A] IsPointFree 委托未绑定"); return; }
+        A11yLog.Warning($"[P-A] 阶段0: IsPointFree(0, {sx}, {sy}, (char)2, (char)0) 调用...");
+        int r = f(0, sx, sy, (char)2, (char)0);
+        A11yLog.Warning($"[P-A] 阶段0: 返回={r} (0=空闲/可走, 1=阻挡)");
+        // 再验证一个远点，确认图有数据（非全 0 空图）
+        int r2 = f(0, sx + 5000, sy + 5000, (char)2, (char)0);
+        A11yLog.Warning($"[P-A] 阶段0: 远点(+50m,+50m) 返回={r2}");
+    }
+
+    /// <summary>阶段1：FindPathAll(mapId=0, sx, sy, ex, ey, maxPoints=100, unitSize=2, unitType=0, buf)</summary>
+    static void ProbeFindPathLayoutA(int sx, int sy, int exPos, int eyPos)
+    {
+        var f = b1.BGW_NativeFuncs.GSPathFind_FindPathAllForCS;
+        if (f == null) { A11yLog.Error("[P-A] FindPathAllForCS 委托未绑定"); return; }
+        A11yLog.Warning($"[P-A] 阶段1: FindPathAll(0,{sx},{sy},{exPos},{eyPos}, 100, 2, (char)0, buf)");
+        int ret = CallFindPathAll(f, 0, sx, sy, exPos, eyPos, 100, 2, (char)0);
+        A11yLog.Warning($"[P-A] 阶段1: 返回={ret}");
+        if (ret > 0) AnalyzeBuffer("阶段1", _lastDump);
+    }
+
+    /// <summary>阶段2：FindPathAll(sx, sy, ex, ey, mapId=0, maxPoints=100, unitSize=2, unitType=0, buf)——mapId 在第5位</summary>
+    static void ProbeFindPathLayoutB(int sx, int sy, int exPos, int eyPos)
+    {
+        var f = b1.BGW_NativeFuncs.GSPathFind_FindPathAllForCS;
+        if (f == null) { A11yLog.Error("[P-A] FindPathAllForCS 委托未绑定"); return; }
+        A11yLog.Warning($"[P-A] 阶段2: FindPathAll({sx},{sy},{exPos},{eyPos}, 0, 100, 2, (char)0, buf)");
+        int ret = CallFindPathAll(f, sx, sy, exPos, eyPos, 0, 100, 2, (char)0);
+        A11yLog.Warning($"[P-A] 阶段2: 返回={ret}");
+        if (ret > 0) AnalyzeBuffer("阶段2", _lastDump);
+    }
+
+    /// <summary>阶段3：FindPathAll(sx, sy, ex, ey, maxPoints=100, unitSize=2, unitType=0, (char)0, buf)——6+1 布局，末位 char=0</summary>
+    static void ProbeFindPathLayoutC(int sx, int sy, int exPos, int eyPos)
+    {
+        var f = b1.BGW_NativeFuncs.GSPathFind_FindPathAllForCS;
+        if (f == null) { A11yLog.Error("[P-A] FindPathAllForCS 委托未绑定"); return; }
+        A11yLog.Warning($"[P-A] 阶段3: FindPathAll({sx},{sy},{exPos},{eyPos}, 100, 2, 0, (char)0, buf)");
+        int ret = CallFindPathAll(f, sx, sy, exPos, eyPos, 100, 2, 0, (char)0);
+        A11yLog.Warning($"[P-A] 阶段3: 返回={ret}");
+        if (ret > 0) AnalyzeBuffer("阶段3", _lastDump);
+    }
+
+    /// <summary>阶段4：FindPathAll(sx, sy, ex, ey, maxPoints=100, unitSize=2, 0, (char)2, buf)——p8=unitSize=2</summary>
+    static void ProbeFindPathLayoutD(int sx, int sy, int exPos, int eyPos)
+    {
+        var f = b1.BGW_NativeFuncs.GSPathFind_FindPathAllForCS;
+        if (f == null) { A11yLog.Error("[P-A] FindPathAllForCS 委托未绑定"); return; }
+        A11yLog.Warning($"[P-A] 阶段4: FindPathAll({sx},{sy},{exPos},{eyPos}, 100, 2, 0, (char)2, buf)");
+        int ret = CallFindPathAll(f, sx, sy, exPos, eyPos, 100, 2, 0, (char)2);
+        A11yLog.Warning($"[P-A] 阶段4: 返回={ret}");
+        if (ret > 0) AnalyzeBuffer("阶段4", _lastDump);
+    }
+
+    /// <summary>阶段5：FindPathAll(sx, sy, ex, ey, maxPoints=100, 0, 0, (char)2, buf)——unitSize 在 p8，p6/p7=0</summary>
+    static void ProbeFindPathLayoutE(int sx, int sy, int exPos, int eyPos)
+    {
+        var f = b1.BGW_NativeFuncs.GSPathFind_FindPathAllForCS;
+        if (f == null) { A11yLog.Error("[P-A] FindPathAllForCS 委托未绑定"); return; }
+        A11yLog.Warning($"[P-A] 阶段5: FindPathAll({sx},{sy},{exPos},{eyPos}, 100, 0, 0, (char)2, buf)");
+        int ret = CallFindPathAll(f, sx, sy, exPos, eyPos, 100, 0, 0, (char)2);
+        A11yLog.Warning($"[P-A] 阶段5: 返回={ret}");
+        if (ret > 0) AnalyzeBuffer("阶段5", _lastDump);
+    }
+
+    static byte[] _lastDump = new byte[0];
+
+    /// <summary>调用 FindPathAllForCS（buffer 清零 65536），调用后立刻 dump 前 256 字节。</summary>
+    static int CallFindPathAll(object f,
+        int p1, int p2, int p3, int p4, int p5, int p6, int p7, char p8)
+    {
+        var buf = System.Runtime.InteropServices.Marshal.AllocHGlobal(65536);
+        try
+        {
+            System.Runtime.InteropServices.Marshal.Copy(new byte[65536], 0, buf, 65536);
+            int ret = (int)f.GetType().GetMethod("Invoke").Invoke(f, new object[] { p1, p2, p3, p4, p5, p6, p7, p8, buf });
+            _lastDump = new byte[256];
+            System.Runtime.InteropServices.Marshal.Copy(buf, _lastDump, 0, 256);
+            return ret;
+        }
+        finally
+        {
+            System.Runtime.InteropServices.Marshal.FreeHGlobal(buf);
+        }
+    }
+
     /// <summary>分析 buffer：按 12B(3×float)/16B(4×float)/8B(2×int)/4B(int) 尝试解析，找出像路径点的布局。</summary>
-    static void AnalyzeBuffer(string tag, byte[] b, int ret)
+    static void AnalyzeBuffer(string tag, byte[] b)
     {
         try
         {
-            // 找首个非全零偏移（路径点数据可能不在 buffer 开头）
             int firstNonZero = -1;
             for (int i = 0; i < b.Length; i++)
             {
@@ -290,9 +328,8 @@ internal static class NavigationProbe
             }
             A11yLog.Warning($"[P-A] {tag} 首非零偏移={firstNonZero} 前32字节={BitConverter.ToString(b, 0, 32)}");
 
-            // 尝试 12B 步长 float 三元组（FVector：x,y,z）
             var s12 = new System.Text.StringBuilder($"[{tag} 12B-float] ");
-            for (int i = 0; i < System.Math.Min(ret, 8) * 12; i += 12)
+            for (int i = 0; i < 8 * 12; i += 12)
             {
                 if (i + 12 > b.Length) break;
                 float x = BitConverter.ToSingle(b, i), y = BitConverter.ToSingle(b, i + 4), z = BitConverter.ToSingle(b, i + 8);
@@ -301,9 +338,8 @@ internal static class NavigationProbe
             }
             A11yLog.Warning(s12.ToString());
 
-            // 尝试 8B 步长 int 对（cm 整数坐标）
             var s8 = new System.Text.StringBuilder($"[{tag} 8B-int] ");
-            for (int i = 0; i < System.Math.Min(ret, 12) * 8; i += 8)
+            for (int i = 0; i < 12 * 8; i += 8)
             {
                 if (i + 8 > b.Length) break;
                 int x = BitConverter.ToInt32(b, i), y = BitConverter.ToInt32(b, i + 4);
