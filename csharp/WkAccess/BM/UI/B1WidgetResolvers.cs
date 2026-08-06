@@ -31,6 +31,15 @@ internal static class B1WidgetResolvers
                 var t = textProp.GetValue(w)?.ToString();
                 if (!string.IsNullOrEmpty(t)) return t;
             }
+            // GSScaleText/GSRichScaleText：文本在 Content 字段（FText，Content_TextCached）——GetText/Text 属性为空
+            var contentField = w.GetType().GetField("Content",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            if (contentField != null)
+            {
+                var cv = contentField.GetValue(w);
+                var t = cv?.ToString();
+                if (!string.IsNullOrEmpty(t) && t != "None") return t;
+            }
             if (w is UUserWidget uw)
             {
                 var p = uw.GetType().GetProperty("Content");
@@ -126,6 +135,17 @@ internal static class B1WidgetResolvers
         }
         catch { }
         return null;
+    }
+
+    /// <summary>按装备 ID 直接解析名字（二级替换页条目用：GetItemId → GetEquipDesc）。</summary>
+    public static string? ResolveEquipNameById(int equipId)
+    {
+        try
+        {
+            var desc = GameDBRuntime.GetEquipDesc(equipId);
+            return CleanEquipName(desc?.EquipName);
+        }
+        catch { return null; }
     }
 
     /// <summary>从 slot FName 解析索引（"BI_EquipSlotItem_5" → 5）</summary>

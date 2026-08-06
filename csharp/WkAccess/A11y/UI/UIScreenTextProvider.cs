@@ -1,5 +1,6 @@
 using CommB1;
 using WkAccess.A11y.UE;
+using WkAccess.BM.UI;
 
 namespace WkAccess.A11y.UI;
 
@@ -29,7 +30,58 @@ public static class UIScreenTextProvider
             if (cn.StartsWith(kv.Key, StringComparison.Ordinal))
                 return kv.Value(rootWidget);
 
+        // 通用兜底 1：TileView/列表条目（VIItemEntry 系，含披挂二级替换列表）——
+        // 行囊同款链路：条目控件 → CurEntryItemObj(UserObjectListEntryParams) → DataStore
+        // （DSRoleItem/DSShortcutItem/DSAccessoryProp/DSEquipSlot→DSRoleEquip）→ 物品/装备 ID → 表名字。
+        // 背包/谢礼/装备列表共用条目机制，ItemId 链路一致。
+        var ds = BagItemTracker.TryGetEntryDataStore(rootWidget);
+        var itemId = BagItemTracker.TryGetIdFromDataStore(ds);
+        if (itemId > 0)
+        {
+            try
+            {
+                var desc = GameDBRuntime.GetItemDesc(itemId);
+                var name = desc != null ? B1WidgetResolvers.CleanEquipName(desc.Name) : null;
+                if (string.IsNullOrEmpty(name))
+                {
+                    var edesc = GameDBRuntime.GetEquipDesc(itemId);
+                    name = edesc != null ? B1WidgetResolvers.CleanEquipName(edesc.EquipName) : null;
+                }
+                if (!string.IsNullOrEmpty(name)) return name;
+            }
+            catch { }
+        }
+
+        // 通用兜底 2：反射调用 GetItemId()（managed 条目类暴露到 UE 包装的方法，少数类存在）
+        itemId = TryGetItemId(rootWidget);
+        if (itemId > 0)
+        {
+            try
+            {
+                var desc = GameDBRuntime.GetItemDesc(itemId);
+                var name = desc != null ? B1WidgetResolvers.CleanEquipName(desc.Name) : null;
+                if (!string.IsNullOrEmpty(name)) return name;
+            }
+            catch { }
+        }
+
         return FindAnyText(rootWidget);
+    }
+
+    /// <summary>反射调用 VIItemEntry.GetItemId()（列表条目通用接口）。</summary>
+    public static int TryGetItemId(UUserWidget w)
+    {
+        try
+        {
+            var m = w.GetType().GetMethod("GetItemId", Type.EmptyTypes);
+            if (m != null)
+            {
+                var v = m.Invoke(w, null);
+                if (v is int id && id > 0) return id;
+            }
+        }
+        catch { }
+        return 0;
     }
 
     /// <summary>在 UUserWidget 中搜索常见文本控件，取第一个有内容的。</summary>

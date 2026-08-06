@@ -87,25 +87,110 @@ public static class BagItemTracker
     /// </summary>
     public static int TryGetItemId(UUserWidget w)
     {
+        return TryGetIdFromDataStore(TryGetEntryDataStore(w));
+    }
+
+    /// <summary>
+    /// 从列表条目控件解析"条目数据对象"。
+    /// 链路：条目控件 → CurEntryItemObj(UserObjectListEntryParams) → DataStore。
+    /// 行囊/披挂二级替换列表/随身之物等 TileView 列表条目通用（USharp 包装字段，反射读取）。
+    /// </summary>
+    public static object? TryGetEntryDataStore(UUserWidget w)
+    {
         try
         {
             var entryField = w.GetType().GetField("CurEntryItemObj",
                 System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
             var entry = entryField?.GetValue(w);
-            if (entry == null) return 0;
+            if (entry == null) return null;
 
             var dsField = entry.GetType().GetField("DataStore",
                 System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            var ds = dsField?.GetValue(entry) as DSRoleItem;
-            if (ds == null) return 0;
+            return dsField?.GetValue(entry);
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
-            var itemId = ds.ItemId;
-            return itemId > 0 ? itemId : 0;
+    /// <summary>
+    /// 从条目数据对象解析物品/装备 ID（按运行时类型名分派，兼容各列表数据源）：
+    /// DSRoleItem.ItemId / DSShortcutItem.ItemId / DSAccessoryProp.Id /
+    /// DSEquipSlot.EquipSlot(DSRoleEquip).EquipId / DSRoleEquip.EquipId / DSRoleSoulSkill.SoulSkillId。
+    /// </summary>
+    public static int TryGetIdFromDataStore(object? ds)
+    {
+        if (ds == null) return 0;
+        try
+        {
+            var typeName = ds.GetType().Name;
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+
+            switch (typeName)
+            {
+                case "DSRoleItem":
+                case "DSShortcutItem":
+                case "DSRoleEquip":
+                case "DSAccessoryProp":
+                    var id = ReadIntProperty(ds, typeName == "DSAccessoryProp" ? "Id" : "ItemId")
+                             ?? ReadIntProperty(ds, "EquipId")
+                             ?? ReadIntField(ds, "_ItemId")
+                             ?? ReadIntField(ds, "_EquipId")
+                             ?? ReadIntField(ds, "_Id");
+                    return id != null && id > 0 ? id.Value : 0;
+                case "DSRoleSoulSkill":
+                    var soulId = ReadIntProperty(ds, "SoulSkillId") ?? ReadIntField(ds, "_SoulSkillId");
+                    return soulId != null && soulId > 0 ? soulId.Value : 0;
+                case "DSEquipSlot":
+                    // 槽位数据：EquipSlot(DSRoleEquip) → EquipId
+                    var equipField = ds.GetType().GetField("EquipSlot", flags);
+                    if (equipField?.GetValue(ds) is object inner)
+                        return TryGetIdFromDataStore(inner);
+                    var soulField = ds.GetType().GetField("SoulSkillSlot", flags);
+                    if (soulField?.GetValue(ds) is object inner2)
+                        return TryGetIdFromDataStore(inner2);
+                    return 0;
+                default:
+                    return ReadIntProperty(ds, "ItemId") ?? ReadIntProperty(ds, "EquipId")
+                           ?? ReadIntField(ds, "_ItemId") ?? ReadIntField(ds, "_EquipId") ?? 0;
+            }
         }
         catch
         {
             return 0;
         }
+    }
+
+    static int? ReadIntProperty(object obj, string name)
+    {
+        try
+        {
+            var p = obj.GetType().GetProperty(name);
+            return p?.GetValue(obj) is int v && v > 0 ? v : null;
+        }
+        catch { return null; }
+    }
+
+    static int? ReadIntField(object obj, string name)
+    {
+        try
+        {
+            var f = obj.GetType().GetField(name,
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var v = f?.GetValue(obj);
+            if (v is int iv && iv > 0) return iv;
+            // GSUIBiProp`1<int> 包装：先取 .Value/.GetValue()
+            if (v != null)
+            {
+                var prop = v.GetType().GetProperty("Value");
+                if (prop?.GetValue(v) is int pv && pv > 0) return pv;
+                var m = v.GetType().GetMethod("GetValue", Type.EmptyTypes);
+                if (m?.Invoke(v, null) is int mv && mv > 0) return mv;
+            }
+            return null;
+        }
+        catch { return null; }
     }
 
     /// <summary>从随身之物快捷槽解析物品 ID（兄弟序号 → ShortcutsList.Position）</summary>

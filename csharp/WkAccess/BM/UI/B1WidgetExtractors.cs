@@ -487,7 +487,9 @@ public static class B1WidgetExtractors
             if (string.IsNullOrEmpty(name) || name.Contains("Default"))
                 return "装备 [??]";
 
-            var idx = B1WidgetResolvers.ParseSlotIndex(name);
+            // 仅当控件名是"BI_EquipSlotItem_N"格式（槽位）时按槽位解析；
+            // "BI_EquipItem_C_2147309225" 等动态条目实例编号不是槽位号（ParseSlotIndex 会误解析大数字）
+            var idx = name.Contains("SlotItem_") ? B1WidgetResolvers.ParseSlotIndex(name) : -1;
             if (idx >= 0)
             {
                 var itemName = B1WidgetResolvers.ResolveEquipName(idx);
@@ -495,6 +497,24 @@ public static class B1WidgetExtractors
                     return itemName;
                 return "装备 (空)";
             }
+
+            // 二级替换页/列表条目（BI_EquipItem_C 等 VIBagItem 系）：行囊同款链路
+            // 条目控件 → CurEntryItemObj(UserObjectListEntryParams) → DataStore
+            // （DSEquipSlot → EquipSlot(DSRoleEquip) → EquipId / DSRoleEquip / DSAccessoryProp.Id）→ 装备表名字
+            var ds = BagItemTracker.TryGetEntryDataStore(w);
+            var itemId = BagItemTracker.TryGetIdFromDataStore(ds);
+            if (itemId > 0)
+            {
+                var itemName = B1WidgetResolvers.ResolveEquipNameById(itemId);
+                if (itemName == null)
+                    itemName = BagItemTracker.ResolveItemName(itemId);
+                if (itemName != null)
+                    return itemName;
+                return "装备 [??]";
+            }
+            // 有数据对象但无 ID = 空格子
+            if (ds != null)
+                return "装备 (空)";
 
             return $"装备 {name} [??]";
         }
