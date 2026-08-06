@@ -336,3 +336,57 @@ X 键查询一度"失灵"：日志发现传送后 `MapTips(32)`（地图提示�
 Y 键守卫白名单只写了 BagMain/EquipMain/TalentMain，漏了子页面 → 学习页按 Y 全透传。
 **守卫白名单必须覆盖所有子页面/关联页面**（PageCache 的 PageIds 表是页面清单参考）。
 - 恢复被破坏的文件：`git checkout -- <file>` 先看 `git status` 确认是本次会话改动
+
+---
+
+## 附11：列表条目不读——先分清"事件没触发"还是"提取失败"（2026-08-07，披挂二级替换页）
+
+### 背景
+披挂主页面（`BI_EquipItem_Slot_C` 槽位）上下左右朗读正常；
+选中一个装备点进去的**二级替换页**（列出所有拥有的同类装备，如所有衣服）格子不读物品。
+
+### 排查第一步：诊断日志确认事件链路
+UIFocusBuffer 早有诊断日志（`[UI.Focus] 诊断: {className}#{gsid} text='{text}'`）：
+```
+[UI.Focus] 诊断: BI_EquipItem_C#5106 text='装备 (空)' bagEat=False
+```
+→ **焦点事件正常触发**，类名是 `BI_EquipItem_C`（VIBagItem 系）——问题是**提取器返回错误文本**，
+不是"格子不聚焦"。方向立刻从"怎么触发事件"转到"怎么提取名字"。
+
+### 旧兜底链路为什么全是死路（逐一反编译验证）
+| 兜底方案 | 结果 | 原因 |
+|---|---|---|
+| `GetItemId()` 反射 | ❌ 永远 0 | 该方法在 managed 类 `VIItemEntry` 上，UE 控件包装类没有 |
+| `GetDataHelper()` | ❌ 永远 0 | 反编译证实返回 `UIDataHelper`（按钮状态配置表），无 ItemId |
+| `BindOnListItemObjectSetEvent` 订阅 | ❌ 不可靠 | static 标志**只订阅第一个格子**；全局缓存陈旧，滚动后张冠李戴 |
+
+### 正解：复用行囊已验证链路 CurEntryItemObj → DataStore
+行囊页（`BI_InventoryItem_C`）早有成功先例（附3）：条目控件 → `CurEntryItemObj`
+（UserObjectListEntryParams）→ `DataStore` → ID → 表名。二级替换页是同一机制。
+
+反编译确认数据源结构（`UIEquipMain.ItemPanel = VIItemPanel<DSBagItem, DSEquipSlot>`，
+`VIItemPanel` 用 `GSObjPool<UserObjectListEntryParams>` 包装条目数据）：
+- `DSEquipSlot.EquipSlot(DSRoleEquip).EquipId` → 装备表 `GetEquipDesc`
+- 兼容分派：`DSRoleItem.ItemId` / `DSShortcutItem.ItemId` / `DSAccessoryProp.Id` /
+  `DSRoleEquip.EquipId` / `DSRoleSoulSkill.SoulSkillId`
+
+### 最终实现
+- `BagItemTracker.TryGetEntryDataStore(w)` — 读 CurEntryItemObj.DataStore（反射，任意条目类通用）
+- `BagItemTracker.TryGetIdFromDataStore(ds)` — 按运行时类型名分派解析 ID
+- `B1WidgetExtractors.Extract_EquipItem` — 二级条目走该链路，删除失效的 Bind 订阅机制
+- `UIScreenTextProvider.Extract` — 通用兜底同步升级（谢礼/商店等同类列表自动覆盖）
+
+### 规则
+1. **先确认"事件是否触发"，再谈提取逻辑**。诊断日志 + 正确文本兜底（"装备 (空)"会掩盖
+   "提取失败"和"真空格"的区别，务必打日志确认）
+2. **复用已验证的数据链路，别发明新机制**：行囊的成功先例（CurEntryItemObj）应直接推广，
+   而不是另起 GetDataHelper / 事件订阅等新路径
+3. **static 单次订阅 + 全局缓存是毒药**：列表条目是复用的，绑定/缓存必须与条目一一对应，
+   否则滚动后必然陈旧
+4. 反编译看的是 managed 类结构；**"方法在 managed 类上"不等于"UE 控件包装类也有"**，
+   USharp 包装类只暴露原生字段/函数——反射前先确认目标类
+
+### 相关文件
+- `csharp/WkAccess/BM/UI/BagItemTracker.cs` — TryGetEntryDataStore / TryGetIdFromDataStore
+- `csharp/WkAccess/BM/UI/B1WidgetExtractors.cs` — Extract_EquipItem 二级条目解析
+- `csharp/WkAccess/A11y/UI/UIScreenTextProvider.cs` — 通用列表条目兜底
