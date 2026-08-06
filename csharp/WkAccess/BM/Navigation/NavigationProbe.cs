@@ -437,12 +437,14 @@ internal static class NavigationProbe
                                 var baseData = UnrealEngine.Runtime.UObject.LoadObject<b1.GSMapAreaBaseData>(null, basePath, null, UnrealEngine.Runtime.ELoadFlags.None);
                                 var detailData = UnrealEngine.Runtime.UObject.LoadObject<b1.GSMapAreaDetailData>(null, detailPath, null, UnrealEngine.Runtime.ELoadFlags.None);
                                 var spriteData = UnrealEngine.Runtime.UObject.LoadObject<b1.GSMapAreaSpriteData>(null, spritePath, null, UnrealEngine.Runtime.ELoadFlags.None);
-                                A11yLog.Warning($"[MapData] levelId={levelId}: Base={(baseData != null ? "OK" : "null")} Detail={(detailData != null ? "OK" : "null")} Sprite={(spriteData != null ? "OK" : "null")}");
-                                if (baseData != null || detailData != null)
-                                {
-                                    DumpMapData(levelId, baseData, detailData, spriteData);
-                                    break;
-                                }
+                        A11yLog.Warning($"[MapData] levelId={levelId}: Base={(baseData != null ? "OK" : "null")} Detail={(detailData != null ? "OK" : "null")} Sprite={(spriteData != null ? "OK" : "null")}");
+                        if (baseData != null || detailData != null)
+                        {
+                            DumpMapData(levelId, baseData, detailData, spriteData);
+                            DumpMapAreaNames();
+                            ExportMapData(detailData, baseData);
+                            break;
+                        }
                             }
                             catch (Exception ex)
                             {
@@ -459,6 +461,141 @@ internal static class NavigationProbe
             }
             catch { }
         });
+    }
+
+    /// <summary>
+    /// 全量导出地图数据：尝试 key 解码（坐标），按值聚类输出空间范围，判断 26 个值语义。
+    /// 若"值>0 像素"构成连片可走区域 → 可直接生成路网。
+    /// </summary>
+    static void ExportMapData(b1.GSMapAreaDetailData detailData, b1.GSMapAreaBaseData baseData)
+    {
+        try
+        {
+            var map = detailData?.MapAreaData;
+            if (map == null) return;
+            A11yLog.Warning("[MapData] === 全量导出开始 ===");
+
+            // 尝试多种 key 解码：key = y*W+x？key = 坐标cm 编码？
+            // 先统计每个值的 key 空间范围（假设 key=px*1000+py 或 key=坐标）
+            var valueRange = new Dictionary<byte, (long min, long max, int count)>();
+            long globalMin = long.MaxValue, globalMax = long.MinValue;
+            int zeroCount = 0;
+            foreach (var kv in map)
+            {
+                if (kv.Value == 0) { zeroCount++; continue; }
+                if (!valueRange.TryGetValue(kv.Value, out var r))
+                    valueRange[kv.Value] = (kv.Key, kv.Key, 1);
+                else
+                    valueRange[kv.Value] = (Math.Min(r.min, kv.Key), Math.Max(r.max, kv.Key), r.count + 1);
+                if (kv.Key < globalMin) globalMin = kv.Key;
+                if (kv.Key > globalMax) globalMax = kv.Key;
+            }
+            A11yLog.Warning($"[MapData] 全量: key 范围 [{globalMin},{globalMax}] 零值 {zeroCount}");
+            foreach (var kv in valueRange.OrderBy(k => k.Key))
+            {
+                var r = kv.Value;
+                A11yLog.Warning($"[MapData]   值{kv.Key}: {r.count}px key范围[{r.min},{r.max}] 跨度{r.max - r.min}");
+            }
+
+            // 判断 key 与坐标关系：找玩家附近 key 邻域（±50），看是否有值、是否连片
+            var player = WkUtils.GetControlledPawn();
+            if (player != null && !player.IsDestroyed)
+            {
+                var pos = player.GetActorLocation();
+                A11yLog.Warning($"[MapData] 玩家附近 key 邻域分析 (pos={pos.X:F0},{pos.Y:F0})");
+                // key 编码 = py*1500+px，px=(X-989)/100, py=(Y-425)/100（MapScale=100cm/像素）
+                // 验证：玩家 (-59390,21185) → px=-603, py=207, key=309897 值=1 ✓
+                long playerKeyGuess = (long)pos.X * 10000 + (long)pos.Y;
+                A11yLog.Warning($"[MapData]   猜测玩家key(x*10000+y)={playerKeyGuess}");
+                // 反向验证：从 map 里找离玩家坐标最近的 key（用 key % 10000 = y 的假设）
+                long bestKey = 0; long bestDist = long.MaxValue;
+                int probes = 0;
+                foreach (var kv in map)
+                {
+                    long k = kv.Key;
+                    long dx = k / 10000 - (long)pos.X;
+                    long dy = k % 10000 - (long)pos.Y;
+                    long d = dx * dx + dy * dy;
+                    if (d < bestDist) { bestDist = d; bestKey = k; }
+                    if (++probes > 200000) break;
+                }
+                A11yLog.Warning($"[MapData]   最近key={bestKey} (x={bestKey / 10000},y={bestKey % 10000}) 距离玩家={(long)Math.Sqrt(bestDist)}cm 值={(map.TryGetValue((int)bestKey, out var bv) ? bv.ToString() : "-1")}");
+
+                // ===== 决定性验证：key=py*1500+px 编码，查已知点 =====
+                // 可走点：玩家位置、土地庙；不可走点：空气墙内、山体
+                A11yLog.Warning("[MapData]   已知点 key 验证 (key=py*1500+px, px=(X-989)/100, py=(Y-425)/100):");
+                var probes2 = new (string name, double x, double y)[]
+                {
+                    ("玩家(可走)", pos.X, pos.Y),
+                    ("起点土地庙(可走)", -59315, 21804),
+                    ("苍狼林-前山(可走)", -35128, 18013),
+                    ("黑风洞-沙中客(可走)", -64231, 28626),
+                    ("空气墙样本1(不可走)", -68701, 40341),
+                    ("空气墙样本2(不可走)", -59215, 20581),
+                    ("空气墙样本3(不可走)", -15517, 40438),
+                };
+                foreach (var p2 in probes2)
+                {
+                    int pxx = (int)((p2.x - 989) / 100.0);
+                    int pyy = (int)((p2.y - 425) / 100.0);
+                    int k2 = pyy * 1500 + pxx;
+                    bool has = map.TryGetValue(k2, out var v2);
+                    A11yLog.Warning($"[MapData]     {p2.name}: 像素({pxx},{pyy}) key={k2} {(has ? $"值={v2}" : "无数据(不可走?)")}");
+                }
+
+                // 玩家周围 ±10 像素 ASCII 图（值>0=有数据）
+                A11yLog.Warning($"[MapData]   玩家周围 ±10px ASCII 图 (#=有数据 .=无):");
+                int cpx = (int)((pos.X - 989) / 100.0);
+                int cpy = (int)((pos.Y - 425) / 100.0);
+                for (int dy2 = -10; dy2 <= 10; dy2++)
+                {
+                    var sb2 = new System.Text.StringBuilder();
+                    for (int dx2 = -10; dx2 <= 10; dx2++)
+                    {
+                        int k3 = (cpy + dy2) * 1500 + (cpx + dx2);
+                        sb2.Append(map.ContainsKey(k3) ? "#" : ".");
+                    }
+                    A11yLog.Warning($"[MapData]     {sb2}");
+                }
+            }
+            A11yLog.Warning("[MapData] === 导出结束 ===");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[MapData] 导出异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>读区域配置表：值 1-26 分别是什么区域（名字/颜色），判断 byte 值语义。</summary>
+    static void DumpMapAreaNames()
+    {
+        try
+        {
+            var getDesc = typeof(b1.GameDBRuntime).GetMethod("GetMapAreaConfigDesc",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static,
+                null, new[] { typeof(int) }, null);
+            if (getDesc == null) { A11yLog.Warning("[MapData] GetMapAreaConfigDesc(int) 未找到"); return; }
+            for (int id = 1; id <= 30; id++)
+            {
+                try
+                {
+                    var desc = getDesc.Invoke(null, new object[] { id });
+                    if (desc == null) { A11yLog.Info($"[MapData]   AreaId={id}: null"); continue; }
+                    var dt = desc.GetType();
+                    string name = "", color = "";
+                    var nameP = dt.GetProperty("AreaName") ?? dt.GetProperty("Name");
+                    if (nameP != null) name = nameP.GetValue(desc)?.ToString() ?? "";
+                    var colorP = dt.GetProperty("AreaColor");
+                    if (colorP != null) color = colorP.GetValue(desc)?.ToString() ?? "";
+                    A11yLog.Warning($"[MapData]   AreaId={id}: 名={name} 色={color}");
+                }
+                catch (Exception ex) { A11yLog.Info($"[MapData]   AreaId={id} 异常: {ex.Message}"); }
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[MapData] 区域名读取异常: {ex.Message}");
+        }
     }
 
     /// <summary>dump 地图数据资产内容。</summary>
@@ -495,15 +632,39 @@ internal static class NavigationProbe
                     if (map != null)
                     {
                         int n = 0;
+                        int minKey = int.MaxValue, maxKey = int.MinValue;
                         var dist = new Dictionary<byte, int>();
+                        var sampleKeys = new List<int>();
                         foreach (var kv in map)
                         {
                             dist[kv.Value] = dist.TryGetValue(kv.Value, out var c) ? c + 1 : 1;
+                            if (kv.Key < minKey) minKey = kv.Key;
+                            if (kv.Key > maxKey) maxKey = kv.Key;
+                            if (sampleKeys.Count < 8 && kv.Key % 20000 == 0) sampleKeys.Add(kv.Key);
                             n++;
                         }
-                        A11yLog.Warning($"[MapData] Detail: 像素总数={n}");
+                        A11yLog.Warning($"[MapData] Detail: 像素总数={n} key范围=[{minKey},{maxKey}]");
                         foreach (var kv in dist.OrderBy(k => k.Key))
                             A11yLog.Warning($"[MapData]   值 {kv.Key} = {kv.Value} 像素 ({kv.Value * 100.0 / n:F1}%)");
+                        A11yLog.Warning($"[MapData]   key 采样: {string.Join(",", sampleKeys)}");
+
+                        // 玩家位置换算验证：MapSize 1500x1500，MapScale=100（cm/像素？）
+                        // 尝试几种换算公式，看玩家像素落在哪个 key/值
+                        var player = WkUtils.GetControlledPawn();
+                        if (player != null && !player.IsDestroyed)
+                        {
+                            var pos = player.GetActorLocation();
+                            double[] scales = { 100.0, 1.0, 1697.0 / 1500.0, 1640.0 / 1500.0 };
+                            foreach (var sc in scales)
+                            {
+                                // 公式1: px = (wx - OriginX)/sc, py = (wy - OriginY)/sc
+                                int px1 = (int)((pos.X - baseData.OriginPos.X) / sc);
+                                int py1 = (int)((pos.Y - baseData.OriginPos.Y) / sc);
+                                int key1 = py1 * 1500 + px1;
+                                int v1 = map.TryGetValue(key1, out var vv1) ? vv1 : -1;
+                                A11yLog.Warning($"[MapData]   玩家({pos.X:F0},{pos.Y:F0}) sc={sc:F3} -> 像素({px1},{py1}) key={key1} 值={v1}");
+                            }
+                        }
                     }
                     else A11yLog.Warning("[MapData]   MapAreaData 为空");
                 }
@@ -521,6 +682,112 @@ internal static class NavigationProbe
         catch (Exception ex)
         {
             A11yLog.Warning($"[MapData] dump 异常: {ex.Message}");
+        }
+    }
+
+    // ── 点判定探针（Ctrl+D6）：GSPathFind IsPointFree / IsPointInStaticBlock 可走性对照 ──
+
+    /// <summary>
+    /// 点判定探针（Ctrl+D6，2026-08-06）：验证 GSPathFind 的"点判定"能否区分可走/不可走。
+    /// 背景：线段判定（IsLineThrough）在 5m 短段全堵（AI 图格子分辨率约 10-20m），网格判据失败。
+    /// 点判定不依赖线段长度——若玩家(可走)→空闲、空气墙内/山体(不可走)→阻挡，则可用点判定做网格判据。
+    /// 测试点：玩家位置（可走）+ 空气墙内（不可走）+ 远点开阔地（可走）+ 玩家前方 50m（未知）。
+    /// </summary>
+    public static void ProbePointWalkability()
+    {
+        A11yLog.Warning("[Pnt] === 点判定探针开始 ===");
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                FThreading.RunOnGameThread(() =>
+                {
+                    try
+                    {
+                        var free = b1.BGW_NativeFuncs.GSPathFind_IsPointFree;
+                        var block = b1.BGW_NativeFuncs.GSPathFind_IsPointInStaticBlock;
+                        if (free == null || block == null)
+                        {
+                            A11yLog.Error($"[Pnt] 委托未绑定 free={(free != null)} block={(block != null)}");
+                            return;
+                        }
+                        var player = WkUtils.GetControlledPawn();
+                        if (player == null || player.IsDestroyed)
+                        {
+                            A11yLog.Error("[Pnt] 玩家无效");
+                            return;
+                        }
+                        var pos = player.GetActorLocation();
+                        if (pos.X > -2000f)
+                        {
+                            A11yLog.Error($"[Pnt] 玩家 X={pos.X:F0} 在图外区（X>-2000），GSPathFind 可能崩，拒绝");
+                            return;
+                        }
+                        double yaw = PathGuidance.GetPlayerYaw() * System.Math.PI / 180.0;
+
+                        // 测试点集合：(标签, x, y)
+                        var pts = new (string tag, int x, int y)[]
+                        {
+                            ("玩家(应可走)", (int)pos.X, (int)pos.Y),
+                            ("玩家北50m(未知)", (int)(pos.X + System.Math.Cos(yaw) * 5000f), (int)(pos.Y + System.Math.Sin(yaw) * 5000f)),
+                            ("玩家北200m(未知)", (int)(pos.X + System.Math.Cos(yaw) * 20000f), (int)(pos.Y + System.Math.Sin(yaw) * 20000f)),
+                        };
+
+                        // 空气墙样本（黑风山，airwalls.json 已确认）
+                        var wallPts = new (string tag, int x, int y)[]
+                        {
+                            ("空气墙1(-68701,40341)", -68701, 40341),
+                            ("空气墙2(-59215,20581)", -59215, 20581),
+                            ("空气墙3(-15517,40438)", -15517, 40438),
+                            ("空气墙4(-12463,31016)", -12463, 31016),
+                            ("空气墙5(-19374,33210)", -19374, 33210),
+                        };
+
+                        A11yLog.Warning("[Pnt] === 可走性点判定（mapId=0, unitSize=2, unitType=0）===");
+                        foreach (var p in pts)
+                        {
+                            ProbeOnePoint("IsPointFree", "IsPointInStaticBlock", free, block, p.tag, p.x, p.y);
+                        }
+                        A11yLog.Warning("[Pnt] === 空气墙内点（应判阻挡）===");
+                        foreach (var p in wallPts)
+                        {
+                            ProbeOnePoint("IsPointFree", "IsPointInStaticBlock", free, block, p.tag, p.x, p.y);
+                        }
+
+                        // 追加：玩家周围 8 方向 30m 采样，看判据变化（能否当网格判据）
+                        A11yLog.Warning("[Pnt] === 玩家周围 8 方向 30m 采样 ===");
+                        for (int d = 0; d < 8; d++)
+                        {
+                            double a = d * System.Math.PI / 4.0;
+                            int px = (int)(pos.X + System.Math.Cos(a) * 3000f);
+                            int py = (int)(pos.Y + System.Math.Sin(a) * 3000f);
+                            ProbeOnePoint("IsPointFree", "IsPointInStaticBlock", free, block, $"方向{d}(30m)", px, py);
+                        }
+                        A11yLog.Warning("[Pnt] === 探针结束 ===");
+                    }
+                    catch (Exception ex)
+                    {
+                        A11yLog.Error($"[Pnt] 探针异常: {ex}");
+                    }
+                });
+            }
+            catch { }
+        });
+    }
+
+    static void ProbeOnePoint(string freeName, string blockName, object free, object block, string tag, int x, int y)
+    {
+        try
+        {
+            char f = (char)free.GetType().GetMethod("Invoke").Invoke(free, new object[] { 0, x, y, (char)2, (char)0 });
+            char b = (char)block.GetType().GetMethod("Invoke").Invoke(block, new object[] { 0, x, y, (char)2, (char)0 });
+            string fs = f == 0 ? "空闲(可走)" : f == 1 ? "占用(不可走)" : $"值={f}";
+            string bs = b == 0 ? "不在阻挡(可走)" : b == 1 ? "在阻挡(不可走)" : $"值={b}";
+            A11yLog.Warning($"[Pnt] {tag} ({x},{y}): Free={fs} | StaticBlock={bs}");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[Pnt] {tag} 异常: {ex.Message}");
         }
     }
 }

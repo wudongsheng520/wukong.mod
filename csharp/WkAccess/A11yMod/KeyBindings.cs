@@ -26,6 +26,9 @@ internal static class KeyBindings
         // Ctrl + D3 → 地图数据探针（读游戏内置行旅图像素数据：颜色→区域/像素分布）
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D3, NavigationProbe.ProbeMapAreaData);
 
+        // Ctrl + D6 → 点判定探针（GSPathFind IsPointFree/IsPointInStaticBlock 可走性对照——能否当网格判据）
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D6, NavigationProbe.ProbePointWalkability);
+
         // Ctrl + D5 → 锁血开关
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D5, NavigationProbe.ToggleHealthLock);
 

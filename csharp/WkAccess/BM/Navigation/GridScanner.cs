@@ -776,13 +776,13 @@ internal static class GridScanner
                 if (ddx * ddx + ddy * ddy > MaxSpreadDistM * MaxSpreadDistM * 10000f)
                     continue;
 
-                bool[] okDirs = QueryNodeDirs(pos);   // 16 方向一次投递（游戏线程，每方向 3 线宽扫）
-                Thread.Sleep(5);                      // 节流：降低对游戏线程的冲击（3m 网格量大，5ms 平衡速度）
+                (bool ok, float gz)[] dirs = QueryNodeDirs(pos);   // 16 方向一次投递（游戏线程，可走方向附带地面 Z 修正）
+                Thread.Sleep(5);                                  // 节流：降低对游戏线程的冲击（3m 网格量大，5ms 平衡速度）
 
                 for (int d = 0; d < 16; d++)
                 {
                     if (_stopped) break;
-                    if (!okDirs[d]) continue;
+                    if (!dirs[d].ok) continue;
                     var off = DirOffset(d);
                     float nx = pos.X + off.X, ny = pos.Y + off.Y;
                     long key = GridKey(nx, ny);
@@ -800,7 +800,7 @@ internal static class GridScanner
                             break;
                         }
                         int nid2 = _nodes.Count;
-                        _nodes.Add(new FVector(nx, ny, pos.Z));
+                        _nodes.Add(new FVector(nx, ny, dirs[d].gz));   // 使用游戏线程修正后的地面 Z（坡度）
                         _edges.Add(new HashSet<int>());
                         _gridToNode[key] = nid2;
                         _frontier.Enqueue(nid2);
@@ -863,16 +863,11 @@ internal static class GridScanner
 
     /// <summary>
     /// 节点 16 方向判定：一次投递游戏线程执行全部方向。
-    /// 判据（2026-08-06 v5 定稿）：
-    ///   ① 空气墙盒（终点在盒内→堵，图内外都用）
-    ///   ② 纯射线判据（三通道 + 垂直投射）——全地形可走性。
-    /// 注 v5：去掉 3 线宽扫——黑风山山林窄径（贴崖小路）3 线并行要求 1m 走廊全通，左右线撞壁导致
-    ///     网格断裂（实测 13 分量、种子点全孤立）；单线 + 16 方向 + 3m 步长兼顾精度与连通。
-    /// GSPathFind AI 判据弃用作主判据（仅覆盖怪物主路，短段全堵致断裂），仅保留 F5 断口弥合。
+    /// 返回：每方向 (可走, 终点地面 Z 修正)；不可走方向 gz=pos.Z。
     /// </summary>
-    static bool[] QueryNodeDirs(FVector pos)
+    static (bool ok, float gz)[] QueryNodeDirs(FVector pos)
     {
-        var result = new bool[16];
+        var result = new (bool, float)[16];
         lock (QueryLock)
         {
             QueryDone.Reset();
@@ -884,6 +879,7 @@ internal static class GridScanner
                     {
                         var off = DirOffset(d);
                         float tx = pos.X + off.X, ty = pos.Y + off.Y;
+                        result[d] = (false, pos.Z);
                         // 1) 空气墙盒判定：终点 XY 在空气墙盒内 → 堵（双保险，图内外都用）
                         bool inWall = false;
                         foreach (var w in _airWalls)
@@ -894,14 +890,12 @@ internal static class GridScanner
                                 break;
                             }
                         }
-                        if (inWall)
-                        {
-                            result[d] = false;
-                            continue;
-                        }
-                        // 2) 单线射线判据（三通道 + 垂直投射）
+                        if (inWall) continue;
+                        // 2) 单线射线判据（三通道 + 垂直投射）+ 终点地面 Z 修正（坡度）
                         double rad = System.Math.Atan2(off.Y, off.X);
-                        result[d] = PathGuidance.CanWalkDirection(pos, rad, RayDistCm, RayGroundCm);
+                        bool ok = PathGuidance.CanWalkDirection(pos, rad, RayDistCm, RayGroundCm);
+                        if (ok)
+                            result[d] = (true, PathGuidance.GetGroundZ(tx, ty, pos.Z));
                     }
                     QueryDone.Set();
                 });
