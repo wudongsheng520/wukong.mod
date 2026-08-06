@@ -26,13 +26,15 @@ internal static class RouteFollower
     static List<float> _cumCm = new();      // 每点累计距离 cm
     static float _totalCm;
     static string _targetName = "";
-    static int _lastAnnouncedTurn = -1;
+    static int _lastAnnouncedTurn = -1;      // 已播"前方X米转弯"的弯道点
+    static int _lastAnnouncedTurnNow = -1;   // 已播"到点转弯"的弯道点
     static float _lastProgressM = 9999;
     static bool _started;
     static float _goalX, _goalY, _goalZ;
     static int _offRouteCount;              // 连续偏离次数（防重规划死循环）
 
     const float TurnAheadCm = 1500f;    // 弯道提前 15m 播报
+    const float TurnNowCm = 300f;       // 弯道到点 3m 内播"左转/右转"
     const float OffRouteCm = 4000f;     // 偏离 40m 重规划
     const float ArriveCm = 800f;        // 到达 8m
     const int ProgressStepM = 50;       // 每 50m 播报进度
@@ -353,13 +355,17 @@ internal static class RouteFollower
         }
         _totalCm = total;
         _lastAnnouncedTurn = -1;
+        _lastAnnouncedTurnNow = -1;
         _lastProgressM = 9999;
         _started = false;
         A11yLog.Warning($"[路线跟随] 寻路模式={mode} 全长={total / 100f:F0}m 路径点={_path.Count}");
         return true;
     }
 
-    /// <summary>弯道播报：从当前位置向后找第一个方向变化 &gt;30° 的弯道，接近 15m 时播报一次。</summary>
+    /// <summary>
+    /// 弯道播报（两级）：从当前位置向后找第一个方向变化 &gt;30° 的弯道——
+    /// ①距弯道 15m 内播"前方X米左转/右转"（每弯道一次）；②进入 3m 内播"左转/右转"（到点提醒，每弯道一次）。
+    /// </summary>
     static void AnnounceTurn(int near, float walked, float remaining)
     {
         for (int i = Math.Max(near, 1); i < _path.Count - 1; i++)
@@ -370,12 +376,26 @@ internal static class RouteFollower
             if (Math.Abs(delta) > 30.0)
             {
                 float turnDist = _cumCm[i] - walked;
-                if (turnDist > 0 && turnDist < TurnAheadCm && _lastAnnouncedTurn != i)
+                if (turnDist > 0 && turnDist < TurnAheadCm)
                 {
-                    _lastAnnouncedTurn = i;
                     string dir = delta > 0 ? "左转" : "右转";
-                    A11yTolk.Speak($"前方{turnDist / 100f:F0}米{dir}", true);
-                    A11yLog.Info($"[路线跟随] 弯道: 点{i} {dir} 距离={turnDist / 100f:F0}m");
+                    if (turnDist < TurnNowCm)
+                    {
+                        // ② 到点：3m 内播"左转/右转"（每弯道一次，防重复）
+                        if (_lastAnnouncedTurnNow != i)
+                        {
+                            _lastAnnouncedTurnNow = i;
+                            A11yTolk.Speak(dir, true);
+                            A11yLog.Info($"[路线跟随] 弯道到点: 点{i} {dir} 距离={turnDist / 100f:F1}m");
+                        }
+                    }
+                    else if (_lastAnnouncedTurn != i)
+                    {
+                        // ① 提前：15m 内播"前方X米左转/右转"
+                        _lastAnnouncedTurn = i;
+                        A11yTolk.Speak($"前方{turnDist / 100f:F0}米{dir}", true);
+                        A11yLog.Info($"[路线跟随] 弯道: 点{i} {dir} 距离={turnDist / 100f:F0}m");
+                    }
                 }
                 return;   // 只关注第一个弯道
             }
