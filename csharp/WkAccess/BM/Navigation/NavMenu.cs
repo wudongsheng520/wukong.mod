@@ -27,7 +27,7 @@ public static class NavMenu
 
     static readonly List<NavPoint> _candidates = new();
     static int _sel;
-    public const double NavRadius = 100.0;   // 坐标菜单列出范围（米，用户定稿：100 米，避免选项过多）
+    public const double NavRadius = 200.0;   // 坐标菜单列出范围（米，用户定稿：200 米）
 
     // ── 三个独立锁定槽（互不冲突：长按哪里锁定，就长按哪里解锁）──
     static NavPoint? _landmarkLock;   // 左键：坐标（土地庙/打坐等）
@@ -362,7 +362,7 @@ public static class NavMenu
 
             if (_candidates.Count == 0)
             {
-                Speak("五百米内没有可导航点");
+                Speak("两百米内没有可导航点");
                 return;
             }
             _sel = 0;
