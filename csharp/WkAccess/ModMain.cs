@@ -130,6 +130,7 @@ public sealed class WkAccess : ICSharpMod
         SceneMonitor.Stop();
         XInputPoller.Stop();
         SpatialBeep.Stop();
+        RouteFollower.Stop();   // 关键：mod 重载时必须停路线跟随线程，否则残留线程继续播报偏离循环
 
 
         A11yLog.Deinit();

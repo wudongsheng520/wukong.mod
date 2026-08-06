@@ -25,6 +25,7 @@ internal static class RouteFollower
     static float _lastProgressM = 9999;
     static bool _started;
     static float _goalX, _goalY, _goalZ;
+    static int _offRouteCount;              // 连续偏离次数（防重规划死循环）
 
     const float TurnAheadCm = 1500f;    // 弯道提前 15m 播报
     const float OffRouteCm = 4000f;     // 偏离 40m 重规划
@@ -43,8 +44,20 @@ internal static class RouteFollower
             }
             _running = true;
             _stop = false;
+            _offRouteCount = 0;
             _thread = new Thread(FollowMain) { IsBackground = true, Name = "RouteFollow" };
             _thread.Start();
+        }
+    }
+
+    /// <summary>停止路线跟随（mod 卸载/重载时调用，防止线程残留继续播报）。</summary>
+    public static void Stop()
+    {
+        lock (Lock)
+        {
+            _stop = true;
+            _running = false;
+            _thread = null;
         }
     }
 
@@ -126,6 +139,15 @@ internal static class RouteFollower
                 // 偏离判断
                 if (DistanceCm(pos, NodePos(near)) > OffRouteCm)
                 {
+                    // 防死循环：连续多次重规划后玩家仍离路网最近节点 >40m（路网空洞区/未覆盖区），
+                    // 重规划无意义，停止跟随并播报原因（否则每 2 秒一次"已偏离"无限刷屏）。
+                    _offRouteCount++;
+                    if (_offRouteCount >= 3)
+                    {
+                        A11yTolk.Speak("当前位置离路线太远，无法导航，请返回道路上再试", true);
+                        A11yLog.Warning("[路线跟随] 连续偏离 3 次，停止跟随（玩家在路网空洞区）");
+                        break;
+                    }
                     A11yTolk.Speak("已偏离路线，正在重新规划", true);
                     var r2 = RouteSolver.FindRoute(pos.X, pos.Y, pos.Z, _goalX, _goalY, _goalZ);
                     if (r2.Found)
@@ -140,6 +162,7 @@ internal static class RouteFollower
                     Thread.Sleep(2000);
                     continue;
                 }
+                _offRouteCount = 0;
 
                 // 起步播报
                 if (!_started)
