@@ -20,27 +20,45 @@ public static class ObstacleRadar
     {
         try
         {
-            var start = WkUtils.GetControlledPawn()?.GetActorLocation();
-            if (start == null) return;
-            double rad = PathGuidance.GetPlayerYaw() * System.Math.PI / 180.0;
-            float cos = (float)System.Math.Cos(rad);
-            float sin = (float)System.Math.Sin(rad);
-
-            bool center = PathGuidance.CanWalkDirection(start.Value, rad, ForwardWallCm, ForwardGroundCm);
-            var left = new FVector(start.Value.X - sin * BodyHalfWidthCm,
-                start.Value.Y + cos * BodyHalfWidthCm, start.Value.Z);
-            var right = new FVector(start.Value.X + sin * BodyHalfWidthCm,
-                start.Value.Y - cos * BodyHalfWidthCm, start.Value.Z);
-            bool leftOk = PathGuidance.CanWalkDirection(left, rad, ForwardWallCm, ForwardGroundCm);
-            bool rightOk = PathGuidance.CanWalkDirection(right, rad, ForwardWallCm, ForwardGroundCm);
-
-            // 寻路图判定（含空气墙/悬崖；API 不可用时跳过，靠射线兜底）
-            bool? lineBlocked = PathGuidance.IsLineThrough(start.Value, rad, ForwardWallCm);
-            bool lineOk = !(lineBlocked ?? false);
-
-            A11yLog.Info($"[ObstacleRadar] 前方判定: 中={center} 左={leftOk} 右={rightOk} 寻路图={lineBlocked?.ToString() ?? "不可用"} -> {(center && leftOk && rightOk && lineOk ? "通畅" : "不通")}");
-            A11yTolk.Speak(center && leftOk && rightOk && lineOk ? "通畅" : "不通", interrupt: true);
+            var r = ProbeForward();
+            if (r == null) return;
+            bool ok = r.Center && r.Left && r.Right && r.LineOk;
+            A11yLog.Info($"[ObstacleRadar] 前方判定: 中={r.Center} 左={r.Left} 右={r.Right} 寻路图={r.LineBlocked?.ToString() ?? "不可用"} -> {(ok ? "通畅" : "不通")}");
+            A11yTolk.Speak(ok ? "通畅" : "不通", interrupt: true);
         }
         catch (Exception ex) { A11yLog.Warning($"[ObstacleRadar] 前方判定异常: {ex.Message}"); }
+    }
+
+    /// <summary>前方探测结果：以相机朝向为基准。</summary>
+    public sealed class ProbeResult
+    {
+        public bool Center, Left, Right;
+        public bool? LineBlocked;
+        public bool LineOk => !(LineBlocked ?? false);
+        public bool AllClear => Center && Left && Right && LineOk;
+    }
+
+    /// <summary>
+    /// 相机朝向 7 米三线（正中+左右半米）射线 + 寻路图空气墙判定。
+    /// 需在游戏线程调用。返回 null = 玩家无效。
+    /// </summary>
+    public static ProbeResult ProbeForward()
+    {
+        var start = WkUtils.GetControlledPawn()?.GetActorLocation();
+        if (start == null) return null;
+        double rad = PathGuidance.GetPlayerYaw() * System.Math.PI / 180.0;
+        float cos = (float)System.Math.Cos(rad);
+        float sin = (float)System.Math.Sin(rad);
+
+        var r = new ProbeResult();
+        r.Center = PathGuidance.CanWalkDirection(start.Value, rad, ForwardWallCm, ForwardGroundCm);
+        var left = new FVector(start.Value.X - sin * BodyHalfWidthCm,
+            start.Value.Y + cos * BodyHalfWidthCm, start.Value.Z);
+        var right = new FVector(start.Value.X + sin * BodyHalfWidthCm,
+            start.Value.Y - cos * BodyHalfWidthCm, start.Value.Z);
+        r.Left = PathGuidance.CanWalkDirection(left, rad, ForwardWallCm, ForwardGroundCm);
+        r.Right = PathGuidance.CanWalkDirection(right, rad, ForwardWallCm, ForwardGroundCm);
+        r.LineBlocked = PathGuidance.IsLineThrough(start.Value, rad, ForwardWallCm);
+        return r;
     }
 }

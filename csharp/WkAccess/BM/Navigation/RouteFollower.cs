@@ -84,7 +84,8 @@ internal static class RouteFollower
     public static bool IsFollowing => _running;
 
     /// <summary>
-    /// 短按上键（跟随中）：以相机朝向为基准，对比当前路线段方向，播报偏左/偏右/走反/方向正确。
+    /// 短按上键（跟随中）：以相机朝向为基准，对比当前路线段方向，播报偏左/偏右/走反/方向正确；
+    /// 同时探测前方 7m 障碍（三线射线+寻路图），不通时提示绕行方向。
     /// 相机朝向 = GetPlayerYaw；路线方向 = 路径最近点所在段的方向角。
     /// </summary>
     public static void SpeakHeadingGuide()
@@ -98,6 +99,7 @@ internal static class RouteFollower
             }
             FVector pos = default;
             double yaw = 0;
+            ObstacleRadar.ProbeResult probe = null;
             FThreading.RunOnGameThread(() =>
             {
                 var player = WkUtils.GetControlledPawn();
@@ -105,6 +107,7 @@ internal static class RouteFollower
                 {
                     pos = player.GetActorLocation();
                     yaw = PathGuidance.GetPlayerYaw();
+                    probe = ObstacleRadar.ProbeForward();
                 }
             });
             int near = NearestIndex(pos);
@@ -114,8 +117,17 @@ internal static class RouteFollower
             double rel = NormalizeDeg(segAng - yaw);   // 路线相对相机：正=路线在左侧
 
             string word = HeadingToWord(rel);
-            A11yLog.Info($"[路线跟随] 朝向引导: 路线角={segAng:F0}° 相机={yaw:F0}° 相对={rel:F0}° -> {word}");
-            A11yTolk.Speak(word, true);
+            string msg = word;
+            // 前方障碍：方向正确但被挡 → 提示绕行；其他情况也带上
+            if (probe != null && !probe.AllClear)
+            {
+                if (probe.Left && probe.Right) msg = $"{word}，但前方有障碍，左右均可绕行";
+                else if (probe.Left) msg = $"{word}，但前方有障碍，向左绕行";
+                else if (probe.Right) msg = $"{word}，但前方有障碍，向右绕行";
+                else msg = $"{word}，但前方不通";
+            }
+            A11yLog.Info($"[路线跟随] 朝向引导: 路线角={segAng:F0}° 相机={yaw:F0}° 相对={rel:F0}° -> {word} 前方探测: 中={probe?.Center} 左={probe?.Left} 右={probe?.Right} 图={probe?.LineBlocked?.ToString() ?? "不可用"}");
+            A11yTolk.Speak(msg, true);
         }
         catch (Exception ex)
         {
