@@ -59,11 +59,11 @@ internal static class DebugCommands
     /// <summary>
     /// 任务引导（上键长按 / Ctrl+D0）：玩家 → 最近任务点（renwu/zhixian），启动实时路线跟随
     /// （NavMesh 寻路 + 弯道/进度/偏离播报，直到到达）。黑风山开局最近任务点 = 土地公（~220m）。
-    /// 跟随进行中重复触发 = 不重启，仅播报确认。
+    /// 开关语义：跟随中再次触发 = 解锁停止。
     /// </summary>
     public static void GuideToTask()
     {
-        A11yLog.Warning("[GuideToTask] 任务引导开始");
+        A11yLog.Warning("[GuideToTask] 任务引导触发");
         System.Threading.ThreadPool.QueueUserWorkItem(_ =>
         {
             try
@@ -72,10 +72,12 @@ internal static class DebugCommands
                 {
                     try
                     {
-                        // 已在跟随中：不重启，播报当前状态
+                        // 跟随中 → 解锁停止（长按开关）
                         if (RouteFollower.IsFollowing)
                         {
-                            A11yLog.Info("[GuideToTask] 已在跟随中，忽略重复触发");
+                            RouteFollower.Stop();
+                            A11yTolk.Speak("已解锁，停止导航", true);
+                            A11yLog.Warning("[GuideToTask] 已解锁停止");
                             return;
                         }
                         var player = WkUtils.GetControlledPawn();

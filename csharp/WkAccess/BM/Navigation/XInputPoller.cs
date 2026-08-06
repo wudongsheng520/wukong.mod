@@ -222,6 +222,12 @@ public static class XInputPoller
                             {
                                 FThreading.RunOnGameThread(NavMenu.OnUp);
                             }
+                            else if (RouteFollower.IsFollowing)
+                            {
+                                // 跟随中：短按上 = 相机朝向相对路线方向的引导（偏左/偏右/走反/直行）
+                                A11yLog.Debug("[XInputPoller] 上键短按（导航朝向引导）");
+                                FThreading.RunOnGameThread(RouteFollower.SpeakHeadingGuide);
+                            }
                             else
                             {
                                 A11yLog.Debug("[XInputPoller] 上键短按（前方通路判定）");

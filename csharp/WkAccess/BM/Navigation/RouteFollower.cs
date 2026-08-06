@@ -83,6 +83,65 @@ internal static class RouteFollower
     /// <summary>是否正在跟随中（任务引导等入口防重复触发用）。</summary>
     public static bool IsFollowing => _running;
 
+    /// <summary>
+    /// 短按上键（跟随中）：以相机朝向为基准，对比当前路线段方向，播报偏左/偏右/走反/方向正确。
+    /// 相机朝向 = GetPlayerYaw；路线方向 = 路径最近点所在段的方向角。
+    /// </summary>
+    public static void SpeakHeadingGuide()
+    {
+        try
+        {
+            if (!_running || _path.Count < 2)
+            {
+                A11yTolk.Speak("未在导航中", true);
+                return;
+            }
+            FVector pos = default;
+            double yaw = 0;
+            FThreading.RunOnGameThread(() =>
+            {
+                var player = WkUtils.GetControlledPawn();
+                if (player != null && !player.IsDestroyed)
+                {
+                    pos = player.GetActorLocation();
+                    yaw = PathGuidance.GetPlayerYaw();
+                }
+            });
+            int near = NearestIndex(pos);
+            // 当前段 = 最近点所在段；若玩家已过大部分段，看下一段
+            int seg = near < _path.Count - 1 ? near : Math.Max(near - 1, 0);
+            double segAng = SegAngle(seg);
+            double rel = NormalizeDeg(segAng - yaw);   // 路线相对相机：正=路线在左侧
+
+            string word = HeadingToWord(rel);
+            A11yLog.Info($"[路线跟随] 朝向引导: 路线角={segAng:F0}° 相机={yaw:F0}° 相对={rel:F0}° -> {word}");
+            A11yTolk.Speak(word, true);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[路线跟随] 朝向引导异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>相对角 → 方向词：&lt;25° 方向正确；25-65° 偏左/偏右；65-115° 左转/右转；&gt;115° 走反。</summary>
+    static string HeadingToWord(double rel)
+    {
+        double a = Math.Abs(rel);
+        if (a < 25) return "方向正确，直行";
+        if (rel > 0)
+        {
+            if (a < 65) return "偏左";
+            if (a < 115) return "左转";
+            return "走反了，回头";
+        }
+        else
+        {
+            if (a < 65) return "偏右";
+            if (a < 115) return "右转";
+            return "走反了，回头";
+        }
+    }
+
     /// <summary>以指定目标启动路线跟随（任务引导等调用）：设置目标后启动跟随循环。</summary>
     public static void StartFollowTo(string name, float goalX, float goalY, float goalZ)
     {
