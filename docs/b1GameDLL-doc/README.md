@@ -2,6 +2,9 @@
 
 本文档目录包含《黑神话：悟空》C# Mod 中 10 个核心 DLL 的类导航文档，方便快速查找类型定义。
 
+> **⚠️ 重要**：GameDll 不随仓库/游戏目录分发，需从游戏真身 exe 提取（游戏更新后必须重提）。
+> 详见 [GameDll提取与构建环境.md](GameDll%E6%8F%90%E5%8F%96%E4%B8%8E%E6%9E%84%E5%BB%BA%E7%8E%AF%E5%A2%83.md)
+
 > **基于版本**: v1.0.21.23831（源码位于 `docs/b1GameDLL-src/`）
 > **编译产物**: `csharp/B1CSharpLoader/GameDll/`
 
