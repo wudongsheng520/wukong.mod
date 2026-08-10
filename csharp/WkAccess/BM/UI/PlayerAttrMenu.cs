@@ -21,8 +21,8 @@ public static class PlayerAttrMenu
     static int _sel;
 
     /// <summary>属性项：菜单名 + 主属性 + 可选的"最大"属性（生命/气力/体力用）+ 播报偏移。
-    /// 偏移：Pelevel 是"升级次数"（0=初始1级），播报需 +1 对齐游戏面板（2026-08-10 用户实机确认）。
-    /// UI 文本模式（经验）：经验不在属性枚举里，读披挂页 TxtExpNow/TxtExpTotal 文本控件（探针实锤 209/342）。</summary>
+    /// UI 文本模式（等级/经验）：等级(EBGUAttrFloat.Pelevel 不随升级变化，探针实锤)和经验都读披挂面板文本
+    /// TxtLevel/TxtExpNow/TxtExpTotal——与游戏面板显示绝对一致（2026-08-10 用户 2 级实机确认）。</summary>
     sealed class AttrItem
     {
         public string Name = "";
@@ -35,7 +35,7 @@ public static class PlayerAttrMenu
 
     static readonly AttrItem[] _items =
     {
-        new() { Name = "等级", Key = EBGUAttrFloat.Pelevel, Offset = 1 },
+        new() { Name = "等级", UINow = "TxtLevel" },
         new() { Name = "经验", UINow = "TxtExpNow", UITotal = "TxtExpTotal" },
         new() { Name = "生命", Key = EBGUAttrFloat.Hp, MaxKey = EBGUAttrFloat.HpMax },
         new() { Name = "气力", Key = EBGUAttrFloat.Mp, MaxKey = EBGUAttrFloat.MpMax },
