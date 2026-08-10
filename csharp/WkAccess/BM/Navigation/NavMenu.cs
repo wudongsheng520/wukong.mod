@@ -141,8 +141,11 @@ public static class NavMenu
             _sel = _lastMenuIndex >= 0 && _lastMenuIndex < _candidates.Count ? _lastMenuIndex : 0;
             CurrentMode = Mode.Selecting;
             A11yLog.Info($"[NavMenu] 剧情路线菜单: 第{chapter}章 {_menuChapter.Name} 共{_candidates.Count}站");
-            Speak($"剧情路线菜单，{_menuChapter.Name}，共{_candidates.Count}站");
-            SpeakCurrent();
+            // 合并成一句播报：两次打断式连发第二句会掐掉第一句（2026-08-10 修复）
+            var first = SpeakCurrentText();
+            var msg = $"剧情路线菜单，{_menuChapter.Name}，共{_candidates.Count}站";
+            if (!string.IsNullOrEmpty(first)) msg += "，" + first;
+            Speak(msg);
         }
         catch (System.Exception ex)
         {
@@ -151,10 +154,13 @@ public static class NavMenu
         }
     }
 
-    /// <summary>播报当前菜单项：第X站/共Y站，名字，类型，标记，方位，距离（站解析失败则只报名称）。</summary>
-    static void SpeakCurrent()
+    /// <summary>播报当前菜单项。</summary>
+    static void SpeakCurrent() => Speak(SpeakCurrentText());
+
+    /// <summary>拼装当前菜单项播报文本：第X站/共Y站，名字，类型，标记，方位，距离（站解析失败则只报名称）。</summary>
+    static string SpeakCurrentText()
     {
-        if (CurrentMode != Mode.Selecting || _candidates.Count == 0 || _menuChapter == null) return;
+        if (CurrentMode != Mode.Selecting || _candidates.Count == 0 || _menuChapter == null) return "";
         var st = _menuChapter.Route[_sel];
         var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
 
@@ -186,7 +192,7 @@ public static class NavMenu
             }
             catch { }
         }
-        Speak(sb.ToString());
+        return sb.ToString();
     }
 
     /// <summary>菜单上键：上一站（仅 Selecting）。</summary>

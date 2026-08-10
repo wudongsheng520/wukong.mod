@@ -15,7 +15,8 @@ public static class TalentOverviewSpeaker
 {
     /// <summary>组装修行页概览文本：只播灵光点剩余量。
     /// 守卫：仅 UITalentMain 顶层页面生效（防误读其他页面的 TxtSp）。
-    /// 读到"0"时延迟重读一次：页面打开瞬间 TxtSp 可能未绑定默认"0"，值变了补播修正。</summary>
+    /// 立即播报（2026-08-10 恢复）：读到什么播什么，不静默等待——延迟确认会让
+    /// 恒 0 的新存档每次白等 0.8 秒；仅当读到 0 且 800ms 后值变了（页面打开瞬间占位 0）才补播修正。</summary>
     public static string? BuildOverview()
     {
         try
@@ -29,7 +30,7 @@ public static class TalentOverviewSpeaker
                 return text;
             }
 
-            // 读到 0：疑似页面未就绪 → 延迟重读，值变了才补播修正
+            // 读到 0：可能是页面打开瞬间的占位 0 → 延迟确认，值变了才补播修正（真 0 不补，避免双播）
             var first = text;
             System.Threading.Tasks.Task.Run(async () =>
             {
@@ -78,7 +79,9 @@ public static class TalentOverviewSpeaker
     }
 
     /// <summary>入口占用点数（入口聚焦播报用）：读 DataStore.LearnSpellPointTotalNumDic[key]。
-    /// key: Base=根基 / Advanced=棍法 / QiShu=奇术。读到 0 时安排延迟重读（页面刚开字典可能未填充）。</summary>
+    /// key: Base=根基 / Advanced=棍法 / QiShu=奇术。
+    /// 立即返回读数（2026-08-10 恢复：不静默等待，恒 0 的新存档不该延迟）；
+    /// 读到 0 时安排延迟确认，值变了才补播修正（页面刚开字典可能未填充）。</summary>
     public static int? GetSpent(string key)
     {
         var spent = ReadSpent(key);
@@ -133,7 +136,7 @@ public static class TalentOverviewSpeaker
         return null;
     }
 
-    /// <summary>读到 0 时延迟重读，值变了补播修正（真 0 点不补播，避免双播）。</summary>
+    /// <summary>读到 0 时延迟确认，值变了才补播修正（真 0 点不补播，避免双播）。</summary>
     static void ScheduleSpentRetry(string key)
     {
         System.Threading.Tasks.Task.Run(async () =>

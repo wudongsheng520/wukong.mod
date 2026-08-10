@@ -400,8 +400,10 @@ internal static class RouteFollower
                 _offRouteCount = 0;
 
                 // 弯道/进度播报（起步播报已在寻路后立即执行）
-                AnnounceTurn(near, walked, remaining);
-                AnnounceProgress(remaining, yaw, near);
+                // 同轮不互掐（2026-08-10 修复）：弯道指令时效性最强，
+                // 本轮播过弯道则跳过进度播报，否则两个打断式连发会互吞
+                if (!AnnounceTurn(near, walked, remaining))
+                    AnnounceProgress(remaining, yaw, near);
 
                 Thread.Sleep(600);
             }
@@ -429,7 +431,8 @@ internal static class RouteFollower
         var newPath = ComputePathOnly(origin, new FVector(_goalX, _goalY, _goalZ), out string mode);
         if (newPath == null || newPath.Count < 2)
         {
-            A11yTolk.Speak($"到{_targetName}没有可走路径", true);
+            // 排队式（2026-08-10 修复）：打断式会掐掉刚播的"已锁定，XX，方位，距离"尾句
+            A11yTolk.Speak($"到{_targetName}没有可走路径", false);
             A11yLog.Warning($"[路线跟随] 无路径（NavMesh+网格均失败）");
             return false;
         }
@@ -492,10 +495,11 @@ internal static class RouteFollower
     /// 弯道播报（两级）：从当前位置向后找第一个方向变化 &gt;30° 的弯道——
     /// ①距弯道 15m 内播"前方X米左转/右转"（每弯道一次）；②进入 3m 内播"左转/右转"（到点提醒，每弯道一次）。
     /// 起步后 3 秒内静默（防"前方X米转弯"掐断起步播报；600ms 轮询会自然补报）。
+    /// 返回 true = 本轮已发出弯道播报（调用方应跳过同轮进度播报，防两个打断式互吞，2026-08-10）。
     /// </summary>
-    static void AnnounceTurn(int near, float walked, float remaining)
+    static bool AnnounceTurn(int near, float walked, float remaining)
     {
-        if (Environment.TickCount - _startTick < 3000) return;
+        if (Environment.TickCount - _startTick < 3000) return false;
         for (int i = Math.Max(near, 1); i < _path.Count - 1; i++)
         {
             double d0 = SegAngle(i - 1);
@@ -516,6 +520,7 @@ internal static class RouteFollower
                             _lastAnnouncedTurnNow = i;
                             A11yTolk.Speak(dir, true);
                             A11yLog.Info($"[路线跟随] 弯道到点: 点{i} {dir} 距离={turnDist / 100f:F1}m");
+                            return true;
                         }
                     }
                     else if (_lastAnnouncedTurn != i)
@@ -524,11 +529,13 @@ internal static class RouteFollower
                         _lastAnnouncedTurn = i;
                         A11yTolk.Speak($"前方{turnDist / 100f:F0}米{dir}", true);
                         A11yLog.Info($"[路线跟随] 弯道: 点{i} {dir} 距离={turnDist / 100f:F0}m");
+                        return true;
                     }
                 }
-                return;   // 只关注第一个弯道
+                return false;   // 只关注第一个弯道（本轮未播弯道，进度照常）
             }
         }
+        return false;
     }
 
     /// <summary>进度播报：每 50m 报剩余距离 + 当前方向。</summary>

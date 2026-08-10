@@ -4,6 +4,7 @@ using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
 using WkAccess.BM;
+using WkAccess.BM.UI;
 
 namespace WkAccess.BM.Navigation;
 
@@ -22,6 +23,7 @@ public static class XInputPoller
     const ushort BTN_DPAD_DOWN = 0x0002;
     const ushort BTN_DPAD_LEFT = 0x0004;
     const ushort BTN_DPAD_RIGHT = 0x0008;
+    const ushort BTN_LEFT_THUMB = 0x0040;   // 左摇杆按下（L3）：披挂页短按呼出玩家属性菜单
     const ushort BTN_A = 0x1000;
     const ushort BTN_B = 0x2000;
     const ushort BTN_X = 0x4000;
@@ -207,6 +209,23 @@ public static class XInputPoller
                     // 上键：长按 = 剧情下一站导航（NavMenu 内处理锁定/解锁）；短按 = 跟随中方向引导 / 前方通路判定。
                     // 守卫：输入型页面（背包/菜单等）打开时不响应，按键透传给游戏。
                     bool dpUpWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_UP) != 0;
+
+                    // ── 玩家属性菜单（L3，仅披挂页，2026-08-10）──
+                    // L3 按下沿开/关菜单（仅披挂分类生效，守卫在 PlayerAttrMenu 内）；
+                    // 菜单打开时上下键按下沿逐项播报——此时披挂页 inputBlocked=true，
+                    // 下方原按下沿/长按/松开沿逻辑全部被守卫跳过，与四套按键无冲突。
+                    bool l3Down = (st.Gamepad.wButtons & BTN_LEFT_THUMB) != 0;
+                    bool l3Was = hasPrev && (prev.Gamepad.wButtons & BTN_LEFT_THUMB) != 0;
+                    if (l3Down && !l3Was && !_ltCombo)
+                    {
+                        FThreading.RunOnGameThread(PlayerAttrMenu.Toggle);
+                    }
+                    if (PlayerAttrMenu.IsOpen)
+                    {
+                        if (dpUp && !dpUpWas) FThreading.RunOnGameThread(PlayerAttrMenu.OnUp);
+                        if (dpDown && !dpDownWas) FThreading.RunOnGameThread(PlayerAttrMenu.OnDown);
+                    }
+
                     if (dpUp && !dpUpWas && !_ltCombo && !inputBlocked)
                     {
                         _upDownAt = Environment.TickCount;
@@ -277,6 +296,10 @@ public static class XInputPoller
                         _pollTick = 0;
                         FThreading.RunOnGameThread(NavMenu.PollLockedTarget);
                     }
+
+                    // 属性菜单自动关闭：离开披挂分类（切页签/关背包）→ 菜单关闭（防残留卡住上下键）
+                    if (PlayerAttrMenu.IsOpen && BagTabAnnouncer.CurrentTab != "披挂")
+                        PlayerAttrMenu.Close();
 
                     // 组合解除判定：LT 与全部组合键都松开才清除（事件判定之后执行，保证依次松手不误触发）
                     if (!ltDown && comboMask == 0) _ltCombo = false;

@@ -15,6 +15,9 @@ public static class BagTabAnnouncer
 
     static string? _currentTab;
 
+    /// <summary>当前背包分类（行囊/披挂/修行/游记/设置；不在背包界面时为 null）。供 PlayerAttrMenu 判定"仅披挂页生效"。</summary>
+    public static string? CurrentTab => _currentTab;
+
     /// <summary>
     /// 聚焦事件入口（UIFocusBuffer 调用）。
     /// 返回 true 表示发生了分类切换（已播报分类名，调用方应跳过本次控件内容朗读）。

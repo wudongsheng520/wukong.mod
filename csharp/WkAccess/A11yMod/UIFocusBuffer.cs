@@ -45,11 +45,8 @@ public static class UIFocusBuffer
 
     static void Enqueue(int gsid, string className, string? text)
     {
-        // 1) 无意义控件过滤（先于分类检测：按键提示图标每次按键都聚焦，
-        //    若先跑分类检测会把背包分类误重置成"未知"→ 反复重报"行囊"并吃掉物品播报，2026-08-09 修复）
-        if (_ignoredClasses.Contains(className)) return;
-
-        // 0) 背包分类切换检测：切换时播报分类名并吃掉本次默认聚焦朗读
+        // 0) 背包分类切换检测：必须始终执行（RB 切页签时更新 CurrentTab；
+        //    若被静默守卫吞掉，属性菜单的自动关闭判定会失效——2026-08-10 修复）
         bool bagEat = BagTabAnnouncer.NotifyFocusEnter(className);
         if (bagEat)
         {
@@ -57,7 +54,15 @@ public static class UIFocusBuffer
             return;
         }
 
-        // 0.5) 修行页入口循环去重：同入口双焦点位循环聚焦（提取文本相同）→ 静默（2026-08-10）
+        // 0.5) 玩家属性菜单打开期间：除分类切换外，游戏焦点播报全部静默
+        //      （上下键翻属性时游戏焦点同步移动，不静默会双重播报；菜单关闭即恢复）
+        if (PlayerAttrMenu.IsOpen) return;
+
+        // 1) 无意义控件过滤（先于分类检测：按键提示图标每次按键都聚焦，
+        //    若先跑分类检测会把背包分类误重置成"未知"→ 反复重报"行囊"并吃掉物品播报，2026-08-09 修复）
+        if (_ignoredClasses.Contains(className)) return;
+
+        // 2) 修行页入口循环去重：同入口双焦点位循环聚焦（提取文本相同）→ 静默（2026-08-10）
         if (TalentEntryDedup.ShouldEat(className, text)) return;
 
         // 2) Pointer dedup: 同 gsid 短窗口内重复 → 合并为一次
