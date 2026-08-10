@@ -20,16 +20,23 @@ public static class PlayerAttrMenu
     static long _lastToggleTick = -DebounceMs;
     static int _sel;
 
-    /// <summary>属性项：菜单名 + 主属性 + 可选的"最大"属性（生命/气力/体力用）。</summary>
+    /// <summary>属性项：菜单名 + 主属性 + 可选的"最大"属性（生命/气力/体力用）+ 播报偏移。
+    /// 偏移：Pelevel 是"升级次数"（0=初始1级），播报需 +1 对齐游戏面板（2026-08-10 用户实机确认）。
+    /// UI 文本模式（经验）：经验不在属性枚举里，读披挂页 TxtExpNow/TxtExpTotal 文本控件（探针实锤 209/342）。</summary>
     sealed class AttrItem
     {
         public string Name = "";
         public EBGUAttrFloat Key;
         public EBGUAttrFloat? MaxKey;
+        public int Offset;
+        public string? UINow;    // UI 文本控件名（当前值）
+        public string? UITotal;  // UI 文本控件名（总值，可空）
     }
 
     static readonly AttrItem[] _items =
     {
+        new() { Name = "等级", Key = EBGUAttrFloat.Pelevel, Offset = 1 },
+        new() { Name = "经验", UINow = "TxtExpNow", UITotal = "TxtExpTotal" },
         new() { Name = "生命", Key = EBGUAttrFloat.Hp, MaxKey = EBGUAttrFloat.HpMax },
         new() { Name = "气力", Key = EBGUAttrFloat.Mp, MaxKey = EBGUAttrFloat.MpMax },
         new() { Name = "攻击", Key = EBGUAttrFloat.Atk },
@@ -110,12 +117,31 @@ public static class PlayerAttrMenu
         var sb = new System.Text.StringBuilder();
         sb.Append(it.Name).Append('，');
 
+        // UI 文本模式（经验）：读披挂页 TxtExpNow/TxtExpTotal
+        if (it.UINow != null)
+        {
+            var now = ReadPageText(it.UINow);
+            if (now == null)
+            {
+                sb.Append("无法读取");
+                return sb.ToString();
+            }
+            sb.Append(now);
+            if (it.UITotal != null)
+            {
+                var total = ReadPageText(it.UITotal);
+                if (total != null) sb.Append("，总").Append(total);
+            }
+            return sb.ToString();
+        }
+
         float v = Read(it.Key);
         if (float.IsNaN(v))
         {
             sb.Append("无法读取");
             return sb.ToString();
         }
+        v += it.Offset;
         sb.Append(FormatNum(v));
         if (it.MaxKey.HasValue)
         {
@@ -151,6 +177,33 @@ public static class PlayerAttrMenu
         {
             return float.NaN;
         }
+    }
+
+    /// <summary>按名读顶层页面文本控件（经验等 UI 显示数据；读不到返回 null）。</summary>
+    static string? ReadPageText(string childName)
+    {
+        try
+        {
+            var topPage = GSG.UIMgr?.GetStackTopUIPage();
+            if (topPage == null) return null;
+            var root = topPage.GetRootBUIWidget();
+            if (root == null || !root.IsValidLowLevel()) return null;
+            var w = WidgetTreeDumper.FindChildByName(root, childName);
+            if (w == null || !w.IsValidLowLevel()) return null;
+            if (w is UnrealEngine.UMG.UTextBlock tb)
+            {
+                var s = tb.GetText()?.ToString();
+                if (!string.IsNullOrEmpty(s) && s != "Text Block") return s.Trim();
+            }
+            var m = w.GetType().GetMethod("GetText", Type.EmptyTypes);
+            var t = m?.Invoke(w, null)?.ToString();
+            if (!string.IsNullOrEmpty(t) && t != "Text Block") return t.Trim();
+            var p = w.GetType().GetProperty("Text");
+            t = p?.GetValue(w)?.ToString();
+            if (!string.IsNullOrEmpty(t) && t != "Text Block") return t.Trim();
+        }
+        catch { }
+        return null;
     }
 
     static void Speak(string text)
