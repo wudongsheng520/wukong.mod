@@ -159,7 +159,8 @@ public static class XInputPoller
                         _downDownAt = Environment.TickCount;
                         _downLongFired = false;
                     }
-                    if (dpDown && !_downLongFired && !_ltCombo && !inputBlocked && NavMenu.CurrentMode != NavMenu.Mode.Selecting && Environment.TickCount - _downDownAt >= LONG_PRESS_MS)
+                    if (dpDown && !_downLongFired && !_ltCombo && !inputBlocked && NavMenu.CurrentMode != NavMenu.Mode.Selecting
+                        && !PlayerAttrMenu.IsOpen && Environment.TickCount - _downDownAt >= LONG_PRESS_MS)
                     {
                         _downLongFired = true;
                         A11yLog.Debug("[XInputPoller] 下十字长按（怪物锁定）");
@@ -168,7 +169,8 @@ public static class XInputPoller
                     if (!dpDown && dpDownWas)
                     {
                         // 下键短按分发：剧情菜单 → 下一站；怪物已锁定 → 播报锁定目标；Idle → 怪物循环扫描
-                        if (!_ltCombo && !_downLongFired)
+                        // 属性菜单打开时下键只属于属性菜单（松开沿不扫怪，2026-08-11 修复双触发）
+                        if (!_ltCombo && !_downLongFired && !PlayerAttrMenu.IsOpen)
                         {
                             if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
                             {
@@ -235,7 +237,7 @@ public static class XInputPoller
                         _upDownAt = Environment.TickCount;
                         _upLongFired = false;
                     }
-                    if (dpUp && !_upLongFired && !_ltCombo && !inputBlocked && Environment.TickCount - _upDownAt >= LONG_PRESS_MS)
+                    if (dpUp && !_upLongFired && !_ltCombo && !inputBlocked && !PlayerAttrMenu.IsOpen && Environment.TickCount - _upDownAt >= LONG_PRESS_MS)
                     {
                         _upLongFired = true;
                         A11yLog.Debug("[XInputPoller] 上键长按（剧情导航）");
@@ -244,8 +246,8 @@ public static class XInputPoller
                     if (!dpUp && dpUpWas)
                     {
                         // 上键短按分发：剧情菜单 → 上一站；导航中 → 方向引导；无导航静默
-                        // （探墙已按用户要求移除，2026-08-10）
-                        if (!_ltCombo && !_upLongFired && !inputBlocked && !GameState.IsTutorialMap)
+                        // （探墙已按用户要求移除，2026-08-10；属性菜单打开时上键只属于属性菜单）
+                        if (!_ltCombo && !_upLongFired && !inputBlocked && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen)
                         {
                             if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
                             {
@@ -301,8 +303,11 @@ public static class XInputPoller
                         FThreading.RunOnGameThread(NavMenu.PollLockedTarget);
                     }
 
-                    // 属性菜单自动关闭：离开披挂分类（切页签/关背包）→ 菜单关闭（防残留卡住上下键）
-                    if (PlayerAttrMenu.IsOpen && BagTabAnnouncer.CurrentTab != "披挂")
+                    // 属性菜单自动关闭：离开披挂分类（切页签）或披挂页不在可见页面（关背包）→ 菜单关闭。
+                    // 双保险（2026-08-11 修复）：关背包回战斗主界面时焦点事件可能不触发（分类不更新），
+                    // 用 EquipMain 页面可见性兜底——任一条件成立即关。
+                    if (PlayerAttrMenu.IsOpen &&
+                        (BagTabAnnouncer.CurrentTab != "披挂" || !GameState.IsPageOpen((int)EnPageID.EquipMain)))
                         PlayerAttrMenu.Close();
 
                     // 组合解除判定：LT 与全部组合键都松开才清除（事件判定之后执行，保证依次松手不误触发）
