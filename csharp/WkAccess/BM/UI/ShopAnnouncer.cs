@@ -1,0 +1,406 @@
+using WkAccess.A11y;
+using WkAccess.A11y.UI;
+using WkAccess.A11y.UE;
+
+namespace WkAccess.BM.UI;
+
+/// <summary>
+/// 土地庙商店页（UIShop / EnPageID.Shop）朗读。
+///
+/// 结构（2026-08-11 探针实锤）：
+/// - 页签：DataStore.SecTabList(DSTabList).ActiveIdx（0=买入 1=卖出）
+/// - 当前商品：ItemPanel.DataStore.ActiveItem.Value = DSGoodsItem
+///   （ItemId/StoreNum 为 GSUIBiProp 包装；OriginData.mData.itemId_/storeNum_ 为裸 Int32）
+/// - 价格：DataStore.SecConfirm.MoneyCostItem.CostNum（买入/卖出价，随选中商品实时更新，
+///   无需打开确认弹窗；货币 ItemId=1002=灵蕴）
+/// - 商品格子 = BI_InventoryItem_Shop_C（TileView 动态条目）：无聚焦事件、无 WidgetTree 根
+///   （GetRootWidget null），只能走数据轮询，不能靠焦点链路。
+/// </summary>
+public static class ShopAnnouncer
+{
+    /// <summary>商店播报触发（A11yMod 层订阅朗读）</summary>
+    public static event Action<string>? OnAnnounce;
+
+    static bool _active;
+    static int _lastTabIdx = -1;   // 当前页签索引（-1=未初始化）
+    static int _lastItemId = -1;   // 当前商品物品 ID
+    static int _pendingItemId;     // 等待价格稳定的商品 ID（0=无）
+    static int _pendingAt;         // 稳定窗口起点（TickCount）
+    static bool _tabConfirmed;     // 打开/重开后的页签是否已确认（防重开瞬间 ActiveIdx 仍为买入）
+    static int _tabConfirmAt;      // 页签确认窗口起点
+    const int PollIntervalMs = 100;  // 轮询间隔（快速移动时及时跟上）
+    const int PriceSettleMs = 150;   // 价格稳定窗口：光标移动后 ItemId 立即变、价格滞后，
+                                     // 首次遇到该商品时等窗口结束再播报（防"新商品+旧价格"错配）
+    const int TabSettleMs = 200;     // 页签稳定窗口：切页签=商店页关闭重开，重开瞬间 ActiveIdx
+                                     // 先初始化为买入再切目标页签，等窗口结束再播（防"卖出"被吞，2026-08-11）
+    static int _pollTick;
+    static System.Threading.Timer? _timer;
+
+    static readonly System.Reflection.BindingFlags _flags =
+        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+        | System.Reflection.BindingFlags.Instance;
+
+    /// <summary>商品价格缓存（tab, itemId）→ 价格：同一商品再次选中立即播报，免等稳定窗口。
+    /// 买入/卖出价格不同，按页签区分存储。只在价格稳定（稳定窗口到期）后写入，防滞后价格污染。</summary>
+    static readonly Dictionary<(int Tab, int ItemId), int> _priceCache = new();
+
+    /// <summary>页面激活通知（SceneMonitor.OnEvtUIActived 调用）。</summary>
+    public static void NotifyPageActivated(EnPageID pageId)
+    {
+        if (pageId == EnPageID.Shop || pageId == EnPageID.EquipShop) TryStart();
+        else if (_active) _active = false;
+    }
+
+    /// <summary>停止监听并释放定时器（mod 重载/卸载时调用）。</summary>
+    public static void Stop()
+    {
+        _active = false;
+        try { _timer?.Dispose(); } catch { }
+        _timer = null;
+    }
+
+    /// <summary>外部轮询（SceneMonitor.OnTick 兜底调用，热重载后事件通道缺失时补启动）。</summary>
+    public static void Poll()
+    {
+        try
+        {
+            var topPage = GSG.UIMgr?.GetStackTopUIPage();
+            if (topPage == null)
+            {
+                if (_active) _active = false;
+                return;
+            }
+
+            bool isShop = topPage.GetType().Name == "UIShop" || topPage.GetType().Name == "UIEquipShop";
+            if (!_active && isShop) TryStart();
+            if (!_active) return;
+
+            if (!isShop)
+            {
+                _active = false;   // 页面已关闭：停止监听
+                return;
+            }
+
+            PollOnce(topPage);
+        }
+        catch { }
+    }
+
+    /// <summary>独立高频轮询体（定时器线程 → 游戏线程）。</summary>
+    static void PollOnce(GSUIPage topPage)
+    {
+        try
+        {
+            if (Environment.TickCount - _pollTick < PollIntervalMs) return;
+            _pollTick = Environment.TickCount;
+
+            var ds = topPage.GetType().GetField("DataStore", _flags)?.GetValue(topPage);
+            if (ds == null) return;
+
+            // ── 页签：ActiveIdx（0=买入 1=卖出）──
+            var secTabDs = ds.GetType().GetField("SecTabList", _flags)?.GetValue(ds);
+            int tabIdx = ReadBiPropInt(secTabDs?.GetType().GetField("ActiveIdx", _flags)?.GetValue(secTabDs)) ?? -1;
+
+            // ── 当前商品：ActiveItem.Value = DSGoodsItem ──
+            var goods = ReadActiveGoods(topPage);
+            int itemId = ReadGoodsItemId(goods) ?? 0;
+
+            // ── 价格：SecConfirm.MoneyCostItem.CostNum（随选中商品更新，滞后于 ItemId）──
+            // 注意：此处不写缓存——价格滞后时会把"新商品+旧价格"写进缓存（Bug 排查 2026-08-11），
+            // 只在稳定窗口到期（价格已跟上）时写入。
+            int price = ReadCostNum(ds) ?? 0;
+
+            // ── 打开商店：等页签稳定窗口后一次性播报"商店，买入，灵蕴余额" ──
+            if (_lastTabIdx < 0)
+            {
+                _lastTabIdx = tabIdx;
+                _tabConfirmed = false;
+                _tabConfirmAt = Environment.TickCount;
+                A11yLog.Debug($"[ShopAnnouncer] 商店打开（待页签确认）: {tabIdx} 商品={itemId}");
+                return;
+            }
+            if (!_tabConfirmed)
+            {
+                // 页签确认窗口未到期：不播任何内容（修复：原 if 未到期时落下去触发商品播报，
+                // 打开商店先报商品再报"商店"，2026-08-11 排查）
+                if (Environment.TickCount - _tabConfirmAt < TabSettleMs) return;
+                _tabConfirmed = true;
+                _lastTabIdx = tabIdx;
+                _lastItemId = itemId;
+                var own = ReadOwnNum(ds);
+                var openText = own > 0 ? $"商店，{TabName(tabIdx)}，灵蕴{own}" : $"商店，{TabName(tabIdx)}";
+                A11yLog.Info($"[ShopAnnouncer] 商店打开: 页签={TabName(tabIdx)} 商品={itemId} 价格={price} 灵蕴={own}");
+                OnAnnounce?.Invoke(openText);
+                return;
+            }
+
+            // ── 页签切换：立即播报，重置商品状态（防切页后首件商品因 ID 相同漏播）──
+            if (tabIdx != _lastTabIdx)
+            {
+                _lastTabIdx = tabIdx;
+                _lastItemId = -1;
+                _pendingItemId = 0;
+                A11yLog.Info($"[ShopAnnouncer] 页签切换: {TabName(tabIdx)}");
+                OnAnnounce?.Invoke(TabName(tabIdx));
+                return;
+            }
+
+            // ── 商品变化：只以 ItemId 为触发 ──
+            if (itemId != _lastItemId)
+            {
+                _lastItemId = itemId;
+                // 价格已缓存（同一商品再次选中）→ 立即播报，免等稳定窗口
+                if (_priceCache.TryGetValue((tabIdx, itemId), out var cached) && cached > 0)
+                {
+                    var name = ResolveItemName(itemId);
+                    if (!string.IsNullOrEmpty(name))
+                    {
+                        var text = $"{name}，{cached}灵蕴";
+                        A11yLog.Info($"[ShopAnnouncer] 商品(缓存): {text}");
+                        OnAnnounce?.Invoke(text);
+                    }
+                    return;
+                }
+                // 首次遇到 → 启动稳定窗口等价格跟上
+                _pendingItemId = itemId;
+                _pendingAt = Environment.TickCount;
+                A11yLog.Debug($"[ShopAnnouncer] 商品变化: {itemId} (等待价格稳定)");
+                return;
+            }
+
+            // ── 稳定窗口到期：播报当前商品（此时价格已跟上来，并写入缓存）──
+            if (_pendingItemId > 0 && Environment.TickCount - _pendingAt >= PriceSettleMs)
+            {
+                var name = ResolveItemName(_pendingItemId);
+                if (!string.IsNullOrEmpty(name))
+                {
+                    if (price > 0) _priceCache[(tabIdx, _pendingItemId)] = price;
+                    var text = price > 0 ? $"{name}，{price}灵蕴" : name;
+                    A11yLog.Info($"[ShopAnnouncer] 商品: {text}");
+                    OnAnnounce?.Invoke(text);
+                }
+                _pendingItemId = 0;
+            }
+        }
+        catch { }
+    }
+
+    static void TryStart()
+    {
+        if (_active) return;
+        _active = true;
+        _lastTabIdx = -1;
+        _lastItemId = -1;
+        _pendingItemId = 0;
+        _tabConfirmed = false;
+        A11yLog.Info("[ShopAnnouncer] 商店页监听启动");
+        if (_timer == null)
+        {
+            _timer = new System.Threading.Timer(_ =>
+            {
+                try
+                {
+                    FThreading.RunOnGameThread(() =>
+                    {
+                        if (!_active) return;
+                        var topPage = GSG.UIMgr?.GetStackTopUIPage();
+                        if (topPage == null) { _active = false; return; }
+                        bool isShop = topPage.GetType().Name == "UIShop" || topPage.GetType().Name == "UIEquipShop";
+                        if (!isShop) { _active = false; return; }
+                        PollOnce(topPage);
+                    });
+                }
+                catch { }
+            }, null, PollIntervalMs, PollIntervalMs);
+        }
+    }
+
+    /// <summary>读取当前选中商品数据对象（ItemPanel.DataStore.ActiveItem.Value = DSGoodsItem）。</summary>
+    static object? ReadActiveGoods(GSUIPage topPage)
+    {
+        var ip = topPage.GetType().GetField("ItemPanel", _flags)?.GetValue(topPage);
+        var ipDs = ip?.GetType().GetField("DataStore", _flags)?.GetValue(ip);
+        var activeProp = ipDs?.GetType().GetField("ActiveItem", _flags)?.GetValue(ipDs);
+        return activeProp?.GetType().GetProperty("Value")?.GetValue(activeProp);
+    }
+
+    /// <summary>从 DSGoodsItem 解析物品 ID（ItemId 包装 → OriginData.mData 裸字段/包装兜底）。
+    /// 买入页 mData=ShopItem.itemId_（裸 Int32）；卖出页 mData=RoleItem._ItemId（GSUIBiProp 包装，
+    /// 探针实锤 2026-08-11），两种都要支持。</summary>
+    static int? ReadGoodsItemId(object? goods)
+    {
+        if (goods == null) return null;
+        var v = ReadBiPropInt(goods.GetType().GetField("ItemId", _flags)?.GetValue(goods));
+        if (v.HasValue && v.Value > 0) return v;
+
+        // 兜底：OriginData.mData.itemId_（裸）/_ItemId（包装）
+        var origin = goods.GetType().GetField("OriginData", _flags)?.GetValue(goods);
+        var mData = origin?.GetType().GetField("mData", _flags)?.GetValue(origin);
+        if (mData == null) return null;
+        var f = mData.GetType().GetField("itemId_", _flags)
+             ?? mData.GetType().GetField("_ItemId", _flags);
+        var raw = f?.GetValue(mData);
+        if (raw is int id && id > 0) return id;
+        if (raw != null) return ReadBiPropInt(raw);   // _ItemId 是 GSUIBiProp 包装
+        return null;
+    }
+
+    /// <summary>从 SecConfirm.MoneyCostItem.CostNum 读取价格。</summary>
+    static int? ReadCostNum(object? ds)
+    {
+        var sec = ds?.GetType().GetField("SecConfirm", _flags)?.GetValue(ds);
+        var money = sec?.GetType().GetField("MoneyCostItem", _flags)?.GetValue(sec);
+        return ReadBiPropInt(money?.GetType().GetField("CostNum", _flags)?.GetValue(money));
+    }
+
+    /// <summary>从 SecConfirm.MoneyCostItem.OwnNum 读取玩家货币余额（灵蕴）。</summary>
+    static int? ReadOwnNum(object? ds)
+    {
+        var sec = ds?.GetType().GetField("SecConfirm", _flags)?.GetValue(ds);
+        var money = sec?.GetType().GetField("MoneyCostItem", _flags)?.GetValue(sec);
+        return ReadBiPropInt(money?.GetType().GetField("OwnNum", _flags)?.GetValue(money));
+    }
+
+    /// <summary>GSUIBiProp`1 包装取值（Value 属性 → GetValue 方法 → _value 字段）。</summary>
+    static int? ReadBiPropInt(object? prop)
+    {
+        if (prop == null) return null;
+        try
+        {
+            object? v = null;
+            var p = prop.GetType().GetProperty("Value");
+            if (p != null) { try { v = p.GetValue(prop); } catch { } }
+            if (v == null)
+            {
+                var m = prop.GetType().GetMethod("GetValue", Type.EmptyTypes);
+                if (m != null) { try { v = m.Invoke(prop, null); } catch { } }
+            }
+            if (v == null)
+            {
+                var f = prop.GetType().GetField("_value", _flags);
+                if (f != null) { try { v = f.GetValue(prop); } catch { } }
+            }
+            return v is int i ? i : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>页签索引 → 名字（0=买入 1=卖出，其余兜底）。</summary>
+    static string TabName(int idx) => idx switch
+    {
+        0 => "买入",
+        1 => "卖出",
+        _ => $"页签{idx + 1}",
+    };
+
+    /// <summary>物品 ID → 名字（GameDB，本地化解析同背包链路）。</summary>
+    static string? ResolveItemName(int itemId)
+    {
+        try
+        {
+            if (itemId <= 0) return null;
+            var desc = GameDBRuntime.GetItemDesc(itemId);
+            return B1WidgetResolvers.CleanEquipName(desc?.Name);
+        }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// 当前选中商品详情（Y 键调用）。详情面板 BI_ItemDetail 是游戏的权威显示
+    /// （选中商品时自动更新，探针实锤 2026-08-11：TxtTier=品质/TxtNameRuby=名字/
+    /// TxtItemType=类型/TxtEffectDesc=描述），买入/卖出页通用。
+    /// 补充携带上限：ItemDesc.carryMax_（物品表字段，如清凉散=9，探针实锤）。
+    /// </summary>
+    public static string? GetCurrentDescription()
+    {
+        try
+        {
+            var topPage = GSG.UIMgr?.GetStackTopUIPage();
+            if (topPage == null) return null;
+            if (topPage.GetType().Name != "UIShop" && topPage.GetType().Name != "UIEquipShop") return null;
+
+            var detail = topPage.GetType().GetField("BIItemDetail", _flags)?.GetValue(topPage) as UUserWidget;
+            if (detail == null || !detail.IsValidLowLevel()) return null;
+
+            var root = WidgetTreeDumper.GetWidgetTreeRoot(detail);
+            if (root == null) return null;
+
+            var name = ReadTreeText(root, "TxtNameRuby");
+            var tier = ReadTreeText(root, "TxtTier");
+            var type = ReadTreeText(root, "TxtItemType");
+            var desc = ReadTreeText(root, "TxtEffectDesc");
+
+            if (string.IsNullOrEmpty(name)) return null;
+
+            var sb = new System.Text.StringBuilder(name);
+            if (!string.IsNullOrEmpty(tier)) sb.Append('，').Append(tier);
+            if (!string.IsNullOrEmpty(type)) sb.Append('，').Append(type);
+
+            // 携带上限：物品表 carryMax_（>1 才有播报价值，装备类=1 不报）
+            int? carryMax = ReadCarryMax(topPage);
+            if (carryMax.HasValue && carryMax.Value > 1)
+                sb.Append("，最多携带").Append(carryMax.Value).Append('个');
+
+            if (!string.IsNullOrEmpty(desc)) sb.Append('。').Append(desc);
+            else sb.Append("。该物品没有描述");
+            return sb.ToString();
+        }
+        catch { return null; }
+    }
+
+    /// <summary>读取当前商品携带上限（ItemDesc.carryMax_ 裸字段，探针实锤清凉散=9）。</summary>
+    static int? ReadCarryMax(GSUIPage topPage)
+    {
+        try
+        {
+            var itemId = ReadGoodsItemId(ReadActiveGoods(topPage));
+            if (!itemId.HasValue || itemId.Value <= 0) return null;
+
+            var desc = GameDBRuntime.GetItemDesc(itemId.Value);
+            var f = desc?.GetType().GetField("carryMax_", _flags);
+            var v = f?.GetValue(desc);
+            return v is int i ? i : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>按名字读取详情面板树内文本控件内容（富文本清理：剥标记/取 txt 属性）。</summary>
+    static string? ReadTreeText(UnrealEngine.UMG.UWidget root, string childName)
+    {
+        try
+        {
+            var w = WidgetTreeDumper.FindChildByName(root, childName);
+            if (w == null || !w.IsValidLowLevel()) return null;
+            var s = ReadWidgetTextValue(w);
+            if (string.IsNullOrEmpty(s)) return null;
+            // 富文本（GSRichScaleText）：<zhy id="ia" txt="实际文本">占位</> → 取 txt 属性值
+            var m = System.Text.RegularExpressions.Regex.Match(s, "txt=\"([^\"]*)\"");
+            if (m.Success && !string.IsNullOrEmpty(m.Groups[1].Value))
+                return m.Groups[1].Value;
+            // 剥掉所有 <...> 标记（如 <ItemDetail_Desc_KW>火焚</>）
+            var cleaned = System.Text.RegularExpressions.Regex.Replace(s, "<[^>]+>", "");
+            if (!string.IsNullOrEmpty(cleaned)) return cleaned;
+            return s;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>反射读取文本控件内容（GetText/Text 属性/Content 字段）。</summary>
+    static string? ReadWidgetTextValue(object w)
+    {
+        try
+        {
+            var m = w.GetType().GetMethod("GetText", Type.EmptyTypes);
+            var s = m?.Invoke(w, null)?.ToString();
+            if (!string.IsNullOrEmpty(s)) return s;
+            var p = w.GetType().GetProperty("Text");
+            s = p?.GetValue(w)?.ToString();
+            if (!string.IsNullOrEmpty(s)) return s;
+            var f = w.GetType().GetField("Content", _flags);
+            s = f?.GetValue(w)?.ToString();
+            if (!string.IsNullOrEmpty(s) && s != "None") return s;
+        }
+        catch { }
+        return null;
+    }
+}

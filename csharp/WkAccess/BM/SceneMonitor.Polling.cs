@@ -60,6 +60,9 @@ public static partial class SceneMonitor
         // 教学/技能习得弹窗朗读（热重载兜底，2026-08-10）
         PopupSpeaker.Poll();
 
+        // 土地庙商店页朗读（热重载兜底，2026-08-11）
+        ShopAnnouncer.Poll();
+
         // 版本谢礼界面格子物品朗读（详情面板 diff 驱动）
         EditionAwardSpeaker.Poll();
 

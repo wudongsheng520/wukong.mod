@@ -97,6 +97,8 @@ public static class EnvironmentScanSpeaker
         (int)EnPageID.RoleMain,       // 12
         (int)EnPageID.Death,          // 9
         (int)EnPageID.ShrineMain,     // 7
+        (int)EnPageID.Shop,           // 25 土地庙商店（买卖列表，方向键移动光标，2026-08-11）
+        (int)EnPageID.EquipShop,      // 26 装备商店
         (int)EnPageID.EditionAward,   // 78 版本谢礼（格子移动用方向键，需拦截扫描防抢播报）
         // MapTips(32) 已移除：传送/开地图后的短暂提示页，不暂停游戏、不抢按键，
         // 残留会挡死 X 键查询和战斗预警（两次踩坑，2026-08-04）

@@ -18,6 +18,7 @@ public sealed class WkAccess : ICSharpMod
     static Action<string>? _onEditionItemChanged;
     static Action<string>? _onInputTipsScanned;
     static Action? _onSliderEnter;
+    static Action<string>? _onShopAnnounce;
 
     public string Name => ModName;
     public string ModNameFull => $"{ModName} MOD";
@@ -65,6 +66,8 @@ public sealed class WkAccess : ICSharpMod
         B1InputTipsScanner.OnInputTipsScanned += _onInputTipsScanned;
         _onSliderEnter = () => A11yTolk.Speak("场景亮度调整，左右键调整亮度，按确定继续", true);
         SliderPageDetector.OnSliderEnter += _onSliderEnter;
+        _onShopAnnounce = (text) => A11yTolk.Speak(text, true);
+        ShopAnnouncer.OnAnnounce += _onShopAnnounce;
         InteractMonitor.Start();
         InteractSpeaker.Init();
         UIFocusBuffer.Init();
@@ -151,6 +154,7 @@ public sealed class WkAccess : ICSharpMod
         if (_onEditionItemChanged != null) EditionAwardSpeaker.OnItemChanged -= _onEditionItemChanged;
         if (_onInputTipsScanned != null) B1InputTipsScanner.OnInputTipsScanned -= _onInputTipsScanned;
         if (_onSliderEnter != null) SliderPageDetector.OnSliderEnter -= _onSliderEnter;
+        if (_onShopAnnounce != null) ShopAnnouncer.OnAnnounce -= _onShopAnnounce;
 
         _harmony.UnpatchAll();
         InteractMonitor.Stop();
@@ -160,6 +164,7 @@ public sealed class WkAccess : ICSharpMod
         XInputPoller.Stop();
         SpatialBeep.Stop();
         EditionAwardSpeaker.Stop();
+        ShopAnnouncer.Stop();
         RouteFollower.Stop();   // 关键：mod 重载时必须停路线跟随线程，否则残留线程继续播报偏离循环
 
         A11yLog.Deinit();
