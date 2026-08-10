@@ -214,6 +214,7 @@ public static partial class SceneMonitor
             A11yLog.Debug($"[SceneMonitor] 📄 UI打开: {(EnPageID)pageId} (ID={pageId})");
             PageHintDetector.NotifyPageActivated((EnPageID)pageId);
             LearnTalentAnnouncer.NotifyPageActivated((EnPageID)pageId);
+            GuidePopboxSpeaker.NotifyPageActivated((EnPageID)pageId);   // 弹窗引导自动朗读（2026-08-10）
             EditionAwardSpeaker.NotifyPageActivated((EnPageID)pageId);
             if ((EnPageID)pageId == EnPageID.TravelNotesMain)
             {

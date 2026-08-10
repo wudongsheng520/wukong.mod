@@ -52,6 +52,9 @@ public static partial class SceneMonitor
         // 学习天赋页详情播报（进入时朗读面板内容）
         LearnTalentAnnouncer.Poll();
 
+        // 弹窗引导自动朗读（热重载兜底，2026-08-10）
+        GuidePopboxSpeaker.Poll();
+
         // 版本谢礼界面格子物品朗读（详情面板 diff 驱动）
         EditionAwardSpeaker.Poll();
 
