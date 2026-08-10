@@ -14,6 +14,16 @@ public static partial class SceneMonitor
     static bool _eventsSubscribed;
     static bool _gsgAvailable;
 
+    /// <summary>已识别页面（HUD 常驻/背包系/已支持弹窗）。未在此列表的页面激活 → Info 日志（新弹窗排查，2026-08-10）。</summary>
+    static readonly HashSet<EnPageID> _knownPages = new()
+    {
+        EnPageID.BattleMainCon, EnPageID.Story, EnPageID.Interact, EnPageID.BloodBarList,
+        EnPageID.Death, EnPageID.Name, EnPageID.RoleMain, EnPageID.Background,
+        EnPageID.EquipMain, EnPageID.BagMain, EnPageID.BlackOut, EnPageID.Confirm,
+        EnPageID.TalentMain, EnPageID.MapTips, EnPageID.Setting, EnPageID.TravelNotesMain,
+        EnPageID.GuidePopbox, EnPageID.ShrineMain, EnPageID.EditionAward, EnPageID.LearnTalent,
+    };
+
     // ── 公开 API ──
 
     /// <summary>尝试从 GameInstance 上下文初始化事件订阅。</summary>
@@ -211,10 +221,14 @@ public static partial class SceneMonitor
     {
         if (active)
         {
-            A11yLog.Debug($"[SceneMonitor] 📄 UI打开: {(EnPageID)pageId} (ID={pageId})");
+            if (!_knownPages.Contains((EnPageID)pageId))
+                A11yLog.Info($"[SceneMonitor] 🔔 未知页面激活: {(EnPageID)pageId} (ID={pageId}) ← 新弹窗候选");
+            else
+                A11yLog.Debug($"[SceneMonitor] 📄 UI打开: {(EnPageID)pageId} (ID={pageId})");
             PageHintDetector.NotifyPageActivated((EnPageID)pageId);
             LearnTalentAnnouncer.NotifyPageActivated((EnPageID)pageId);
             GuidePopboxSpeaker.NotifyPageActivated((EnPageID)pageId);   // 弹窗引导自动朗读（2026-08-10）
+            PopupSpeaker.NotifyPageActivated((EnPageID)pageId);         // 教学/技能习得弹窗朗读（2026-08-10）
             EditionAwardSpeaker.NotifyPageActivated((EnPageID)pageId);
             if ((EnPageID)pageId == EnPageID.TravelNotesMain)
             {

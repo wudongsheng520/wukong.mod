@@ -40,6 +40,8 @@ public static partial class SceneMonitor
 
     static DateTime _lastUiCheck = DateTime.MinValue;
     static DateTime _lastFsmCheck = DateTime.MinValue;
+    /// <summary>上次记录的未知顶层页面类名（去重，防轮询刷屏）。</summary>
+    static string? _lastUnknownTop;
 
     public static void OnTick(float deltaTime)
     {
@@ -54,6 +56,9 @@ public static partial class SceneMonitor
 
         // 弹窗引导自动朗读（热重载兜底，2026-08-10）
         GuidePopboxSpeaker.Poll();
+
+        // 教学/技能习得弹窗朗读（热重载兜底，2026-08-10）
+        PopupSpeaker.Poll();
 
         // 版本谢礼界面格子物品朗读（详情面板 diff 驱动）
         EditionAwardSpeaker.Poll();
@@ -197,6 +202,20 @@ public static partial class SceneMonitor
         {
             var top = GSG.UIMgr?.GetStackTopUIPage();
             if (top == null) return;
+
+            // 未知页面记录（新弹窗排查，2026-08-10）：不在已识别列表 → Info 日志；
+            // 与上次记录不同才打，防 3 秒轮询刷屏
+            var topId = top.PageID;
+            if (!_knownPages.Contains((EnPageID)topId))
+            {
+                var topCn = top.GetType().Name;
+                if (topCn != _lastUnknownTop)
+                {
+                    _lastUnknownTop = topCn;
+                    A11yLog.Info($"[SceneMonitor] 🔔 轮询发现未知顶层页面: {topCn} (ID={topId}) ← 新弹窗候选");
+                }
+            }
+
             var cn = top.GetType().Name;
             // C# 类名（UITalentMain）→ UE 类名（BUI_TalentMain_C），直接匹配 B1PageCache 映射表
             var ueName = cn.StartsWith("UI") ? "BUI_" + cn.Substring(2) + "_C" : cn;
