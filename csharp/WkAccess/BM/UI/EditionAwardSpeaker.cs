@@ -138,33 +138,6 @@ public static class EditionAwardSpeaker
                 catch { }
             }, null, PollIntervalMs, PollIntervalMs);
         }
-        // 启动诊断：打印页面结构与文本读取结果（一次性）
-        try
-        {
-            var topPage = GSG.UIMgr?.GetStackTopUIPage();
-            if (topPage != null)
-            {
-                A11yLog.Info($"[EditionAward] 页面ID={(EnPageID)topPage.PageID}({(int)topPage.PageID}) 类={topPage.GetType().Name}");
-                var root = topPage.GetRootBUIWidget() as UnrealEngine.UMG.UUserWidget;
-                if (root != null && root.IsValidLowLevel())
-                {
-                    A11yLog.Info($"[EditionAward] RootWidget={WkUtils.GetClassName(root)}");
-                    // 1) 按名找
-                    var wName = WidgetTreeDumper.FindChildByName(root, "TxtItemNameRuby");
-                    var wTips = WidgetTreeDumper.FindChildByName(root, "TxtTips");
-                    A11yLog.Info($"[EditionAward] 按名查找: TxtItemNameRuby={(wName != null ? WkUtils.GetClassName(wName) : "未找到")} TxtTips={(wTips != null ? WkUtils.GetClassName(wTips) : "未找到")}");
-                    // 2) 递归找第一个文本
-                    var any = FindFirstTextRecursive(root, 0, 12);
-                    A11yLog.Info($"[EditionAward] 树内首个文本='{any}'");
-                    var name = ReadText(topPage, "TxtItemNameRuby");
-                    var tips = ReadText(topPage, "TxtTips");
-                    A11yLog.Info($"[EditionAward] 详情面板: name='{name}' tips='{tips}'");
-                }
-                else A11yLog.Info("[EditionAward] RootBUIWidget 为空");
-            }
-            else A11yLog.Info("[EditionAward] 顶层页面为空");
-        }
-        catch (Exception ex) { A11yLog.Info($"[EditionAward] 启动诊断异常: {ex.Message}"); }
     }
 
     /// <summary>递归查找第一个有文本的控件（含 GSRichScaleText 等反射读取）。</summary>
