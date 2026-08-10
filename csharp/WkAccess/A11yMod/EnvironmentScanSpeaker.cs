@@ -148,7 +148,9 @@ public static class EnvironmentScanSpeaker
                     var sw = Stopwatch.StartNew();
                     while (sw.ElapsedMilliseconds < 900)
                     {
-                        double az = EnvironmentScanner.RecalcAzimuth(targetPos);
+                        double az = 0;
+                        // UE 接口只能在游戏线程调用（2026-08-09 修复：后台线程碰 UE API 有崩溃风险）
+                        FThreading.RunOnGameThread(() => az = EnvironmentScanner.RecalcAzimuth(targetPos));
                         SpatialBeep.UpdateAzimuth(az, t.Distance);
                         Thread.Sleep(50);
                     }

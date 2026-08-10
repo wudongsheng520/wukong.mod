@@ -25,4 +25,8 @@ public static class B1PageCache
         }
         A11yLog.Info($"[PageCache] 缓存页面: {className}");
     }
+
+    /// <summary>UE 类名（BUI_*_C）→ 页面 ID；未注册返回 false（SceneMonitor 轮询兜底补充用，2026-08-10）。</summary>
+    public static bool TryGetPageId(string ueClassName, out int pageId)
+        => PageIds.TryGetValue(ueClassName, out pageId);
 }

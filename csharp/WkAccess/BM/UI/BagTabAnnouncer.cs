@@ -36,6 +36,10 @@ public static class BagTabAnnouncer
 
             _currentTab = tab;
 
+            // 分类切换 → 同步注册对应输入型页面（2026-08-10 修复：热重载/页签切换后 Evt_UIActived
+            // 可能不触发，VisiblePages 缺页导致方向键在修行页误触发怪物扫描"附近没有怪物"）
+            RegisterPageForTab(tab);
+
             // 行囊/披挂支持 Y 键描述；修行/游记/设置暂无描述概念，清除跟踪避免读到残留
             if (tab != "行囊" && tab != "披挂")
                 BagItemTracker.Clear();
@@ -48,6 +52,21 @@ public static class BagTabAnnouncer
         {
             return false;
         }
+    }
+
+    /// <summary>分类名 → 输入型页面 ID（与 BlockingPages 对应；切页签时页面实例复用、激活事件不触发，需即时补注册）</summary>
+    static void RegisterPageForTab(string tab)
+    {
+        int? pid = tab switch
+        {
+            "行囊" => (int)EnPageID.BagMain,        // 15
+            "披挂" => (int)EnPageID.EquipMain,      // 14
+            "修行" => (int)EnPageID.TalentMain,     // 29
+            "游记" => (int)EnPageID.TravelNotesMain,// 55
+            "设置" => (int)EnPageID.Setting,        // 33
+            _ => null,
+        };
+        if (pid.HasValue) GameState.SetPageActive(pid.Value, true);
     }
 
     /// <summary>聚焦控件类名 → 背包分类（从左到右：修行、披挂、行囊、游记、设置）</summary>

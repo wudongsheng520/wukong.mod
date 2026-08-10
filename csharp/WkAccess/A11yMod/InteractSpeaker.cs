@@ -9,8 +9,12 @@ namespace WkAccess.A11yMod;
 /// </summary>
 public static class InteractSpeaker
 {
+    static bool _initialized;   // 热重载防重复订阅
+
     public static void Init()
     {
+        if (_initialized) return;
+        _initialized = true;
         InteractMonitor.OnInteractTextChanged += OnInteractTextChanged;
     }
 

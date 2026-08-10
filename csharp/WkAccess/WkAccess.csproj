@@ -64,6 +64,8 @@
               Link="hrtf\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
         <!-- 地图静态数据（社区提取：Boss/头目/土地庙 名字+坐标） -->
         <None Include="areas.json" CopyToOutputDirectory="PreserveNewest" />
+        <!-- 剧情路线表（网络攻略核稿：剧情顺序站点，运行时按名字匹配游戏 actor） -->
+        <None Include="story.json" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
     <ItemGroup>
@@ -109,6 +111,8 @@
         <Copy SourceFiles="@(HrtfFiles)" DestinationFolder="$(ModFolder)\hrtf" SkipUnchangedFiles="true" />
         <!-- 地图静态数据 -->
         <Copy SourceFiles="$(OutputPath)\areas.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+        <!-- 剧情路线表 -->
+        <Copy SourceFiles="$(OutputPath)\story.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
         <Message Text="Copied DLL + NAudio + hrtf -&gt; $(ModFolder)" Importance="High" />
     </Target>
 

@@ -36,7 +36,12 @@ public static class SpatialBeep
             var dir = Path.Combine(dataDir, HRTF_DIR);
             _hrirs = LoadHrirs(dir);
             _ping = MakeTone(new double[] { 880, 1760, 2640, 3520 }, new double[] { 1.0, 0.5, 0.3, 0.2 }, 0.4);
-            _player = new WaveOutEvent();
+            // 热重载防泄漏：替换设备前先释放旧设备
+            lock (_lock)
+            {
+                try { _player?.Stop(); _player?.Dispose(); } catch { }
+                _player = new WaveOutEvent();
+            }
             A11yLog.Info($"[SpatialBeep] ✅ HRIR 加载完成（{AZ_COUNT} 方位），引擎就绪");
             return true;
         }
@@ -74,10 +79,14 @@ public static class SpatialBeep
         }
     }
 
-    /// <summary>播放中更新方位（玩家转动视角时调用，声音实时跟随）。</summary>
+    /// <summary>播放中更新方位（玩家转动视角时调用，声音实时跟随）。
+    /// 2026-08-09 修复：与 PlayCore 的换 provider 操作抢同一变量——加锁防刷新打在旧声音上。</summary>
     public static void UpdateAzimuth(double azimuthDeg, double distMeters)
     {
-        _provider?.SetTarget(azimuthDeg, distMeters);
+        lock (_lock)
+        {
+            _provider?.SetTarget(azimuthDeg, distMeters);
+        }
     }
 
     public static void Stop()

@@ -33,20 +33,32 @@ public static class UIFocusBuffer
 
     static int _lastSpeakGsid = -1;
     static string? _lastSpeakText;
+    static DateTime _lastSpeakTime;   // 真正播报时刻（双触发合并的时间基准，2026-08-09 修复：原误用 _lastTime 致同文本永远被吞）
+    static bool _initialized;   // 热重载防重复订阅
 
     public static void Init()
     {
+        if (_initialized) return;
+        _initialized = true;
         UIFocusTracker.OnFocusEnter += Enqueue;
     }
 
     static void Enqueue(int gsid, string className, string? text)
     {
+        // 1) 无意义控件过滤（先于分类检测：按键提示图标每次按键都聚焦，
+        //    若先跑分类检测会把背包分类误重置成"未知"→ 反复重报"行囊"并吃掉物品播报，2026-08-09 修复）
+        if (_ignoredClasses.Contains(className)) return;
+
         // 0) 背包分类切换检测：切换时播报分类名并吃掉本次默认聚焦朗读
         bool bagEat = BagTabAnnouncer.NotifyFocusEnter(className);
-        if (bagEat) return;
+        if (bagEat)
+        {
+            TalentEntryDedup.Reset();   // 分类切换 → 修行页入口循环去重复位（2026-08-10）
+            return;
+        }
 
-        // 1) 无意义控件过滤
-        if (_ignoredClasses.Contains(className)) return;
+        // 0.5) 修行页入口循环去重：同入口双焦点位循环聚焦（提取文本相同）→ 静默（2026-08-10）
+        if (TalentEntryDedup.ShouldEat(className, text)) return;
 
         // 2) Pointer dedup: 同 gsid 短窗口内重复 → 合并为一次
         if (gsid == _lastGsid
@@ -57,9 +69,10 @@ public static class UIFocusBuffer
         _lastTime = DateTime.Now;
 
         // 2.5) 双触发合并：不同 gsid 但同文本 100ms 内（游戏一次按键触发多次聚焦，
-        //      如修行页"神通 奇术"的 Left/Right 双图标）→ 只播报一次
+        //      如修行页"神通 奇术"的 Left/Right 双图标）→ 只播报一次。
+        //      时间基准 = 上次真正播报的时刻（修复：原用 _lastTime 恒为 0ms，同文本永远被吞）
         if (string.Equals(text, _lastSpeakText, StringComparison.Ordinal)
-            && (DateTime.Now - _lastTime).TotalMilliseconds < 100)
+            && (DateTime.Now - _lastSpeakTime).TotalMilliseconds < 100)
             return;
 
         // 3) 重复抑制: 同控件同文本 → 焦点未真正变化，不重复朗读。
@@ -80,6 +93,7 @@ public static class UIFocusBuffer
 
         _lastSpeakGsid = gsid;
         _lastSpeakText = text;
+        _lastSpeakTime = DateTime.Now;
 
         OnFocusOutput?.Invoke(gsid, className, text);
     }

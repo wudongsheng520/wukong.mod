@@ -14,68 +14,18 @@ internal static class KeyBindings
 {
     public static void RegisterAll()
     {
-        // Ctrl + Enter → 打印玩家信息
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.ENTER, DebugCommands.PrintPlayerInfo);
-
-        // Ctrl + D1 → 打印当前场景/UI 状态
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D1, SceneMonitor.PrintSummary);
-
-        // Ctrl + D2 → 打印当前顶层页面控件树
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D2, DebugCommands.DumpTopPageWidgetTree);
-
-        // Ctrl + D3 → 地图数据探针（读游戏内置行旅图像素数据：颜色→区域/像素分布）
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D3, NavigationProbe.ProbeMapAreaData);
-
-        // Ctrl + D4 → 传送+寻路组合探针（传送到黑风洞-沙中客 → 等 NavMesh 加载 → 自动寻路测试 → 传回）
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D4, NavigationProbe.ProbeTeleportAndNav);
-
-        // Ctrl + D6 → 点判定探针（GSPathFind IsPointFree/IsPointInStaticBlock 可走性对照——能否当网格判据）
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D6, NavigationProbe.ProbePointWalkability);
-
-        // Ctrl + D7 → NavMesh 实时寻路探针（怪物实际用的 FindPathToLocation——能否实时导航不建图）
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D7, NavigationProbe.ProbeNavMeshPath);
-
-        // Ctrl + D5 → 锁血开关
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D5, NavigationProbe.ToggleHealthLock);
-
-        // Ctrl + D0 → BuffID 探针（读玩家表演状态 BuffID：无法选中/无敌/隐身/暂停AI）
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D0, NavigationProbe.ProbePlayerBuffIds);
-
-        // Ctrl + D9 → 交互物名字探针（dump 采集物候选名字：本地化名/掉落物品名/图鉴名）
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D9, NavigationProbe.ProbeInteractNames);
-
-        // Ctrl + D8 → 阶段1：手动扫描当前区域
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D8, GridScanner.ToggleScan);
-
         // F1 → 语音播报当前场景
         Utils.RegisterKeyBind(Key.F1, PageSpeaker.DescribeCurrentUI);
 
-        // F2 → 探针：空气墙 Actor 枚举（位置+尺寸）
-        Utils.RegisterKeyBind(Key.F2, NavigationProbe.RunAirWallEnum);
-
-        // F3 → 全自动扫图：传送各土地庙 → 落地验证 → 扫描 → 下一个（挂机）
-        Utils.RegisterKeyBind(Key.F3, GridScanner.ToggleAutoScan);
-
-        // F4 → 盲区诊断 + 水填补扫（检查土地庙连通性，对盲区补扫）
-        Utils.RegisterKeyBind(Key.F4, GridScanner.ToggleBlindSpotRepair);
-
-        // F5 → 断口弥合：跨分量近距断口（<60m）射线直连补边
-        Utils.RegisterKeyBind(Key.F5, GridScanner.ToggleGapMerge);
-
-        // F6 → 传送补扫：传送到最近不可达土地庙 → 补扫 → 传回
-        Utils.RegisterKeyBind(Key.F6, GridScanner.ToggleTeleportRepair);
-
         // F7 → 路线跟随：玩家 → 最近 Boss/头目/任务点，实时播报转向/距离
         Utils.RegisterKeyBind(Key.F7, RouteFollower.ToggleFollow);
-
-        // F8 → 传送辅助：循环传送到各土地庙（路线跟随测试用）
-        Utils.RegisterKeyBind(Key.F8, NavigationProbe.TeleportNextShrine);
 
         // Y（手柄）→ 朗读当前聚焦背包物品的描述
         Utils.RegisterGamePadBind(GamePadButton.Y, SpeakCurrentItemDescription);
 
         // 注意：LT（交互物扫描）/ 下十字（怪物扫描）改由 XInputPoller 轮询处理
         // （加载器手柄绑定对模拟扳机键触发不灵敏，轮询更即时）
+        // 2026-08-10：调试探针键（Ctrl+D 系 / F2 / F8 等）已全部清理，仅保留 F1/F7 两个功能键
     }
 
     /// <summary>朗读当前聚焦背包物品/装备的描述（实时查询，感知当前界面类型）</summary>

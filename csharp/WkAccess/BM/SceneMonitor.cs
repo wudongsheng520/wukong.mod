@@ -73,36 +73,6 @@ public static partial class SceneMonitor
         GameState.Clear();
     }
 
-    /// <summary>打印当前场景和 UI 页面摘要（调试命令）。</summary>
-    public static void PrintSummary()
-    {
-        A11yLog.Warning($"=== 当前场景: {GameState.CurrentScene} ===");
-        A11yLog.Info($"  Map: {GameState.CurrentMapName}, LevelId: {GameState.CurrentLevelId}");
-        A11yLog.Info($"  Events: {(_eventsSubscribed ? "✅" : "❌")}, GSG: {(_gsgAvailable ? "✅" : "❌")}");
-        A11yLog.Info($"  Visible Pages ({GameState.VisiblePages.Count}):");
-
-        foreach (var pageId in GameState.VisiblePages.OrderBy(id => id))
-        {
-            A11yLog.Info($"    - ({pageId}) {((EnPageID)pageId)}");
-        }
-
-        try
-        {
-            if (_lifeTime != null)
-            {
-                var curState = _lifeTime.GlobalFSMInstanceCurState;
-                A11yLog.Info($"  FSM State: {curState}");
-                A11yLog.Info($"  InTravelLevel: {_lifeTime.IsInTravelLevel()}");
-                A11yLog.Info($"  IsMainMenu: {_lifeTime.IsInFSMState(SGI_Global.MainMenu)}");
-                A11yLog.Info($"  IsInGame: {_lifeTime.IsInFSMState(SGI_Global.InBattleStandAlone)}");
-            }
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"  FSM query failed: {ex.Message}");
-        }
-    }
-
     // ── 内部 ──
 
     static void UpdateScene(GameState.GameScene newScene)
@@ -229,7 +199,10 @@ public static partial class SceneMonitor
         => A11yLog.Debug("[SceneMonitor] 🗑️ ClearAllGameData");
 
     static void OnEvtNextChapterTravelBegin(int chapterId)
-        => A11yLog.Debug($"[SceneMonitor] 📖 NextChapterTravelBegin: Chapter={chapterId}");
+    {
+        GameState.SetChapter(chapterId);
+        A11yLog.Warning($"[SceneMonitor] 📖 NextChapterTravelBegin: Chapter={chapterId}（已存入 GameState）");
+    }
 
     static void OnEvtRefreshLevelInfo()
         => A11yLog.Debug("[SceneMonitor] 🔄 RefreshLevelInfo");

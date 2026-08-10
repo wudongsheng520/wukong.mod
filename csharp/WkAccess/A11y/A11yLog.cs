@@ -31,6 +31,8 @@ public class A11yLog
     static readonly object _fileLock = new();
     static StreamWriter? _fileWriter;
     static LogType _fileMinLevel = LogType.Debug;
+    static string? _filePath;                    // 当前日志文件路径（周期尺寸检查用）
+    static int _linesSinceSizeCheck;
 
     #region Public API 公共API
 
@@ -51,6 +53,7 @@ public class A11yLog
 
         _fileMinLevel = fileMinLevel;
         var filePath = Path.Combine(fileLogDir, "WkAccess.log");
+        _filePath = filePath;
         Directory.CreateDirectory(fileLogDir);
         ManageFileSize(filePath);
 
@@ -162,6 +165,28 @@ public class A11yLog
         lock (_fileLock)
         {
             _fileWriter?.WriteLine(line);
+
+            // 周期尺寸检查（2026-08-09 修复：原只在启动时裁剪，长会话无限增长）：
+            // 每 200 行看一眼，超限则关闭写入器 → 裁剪 → 重新打开（避免与打开句柄冲突）
+            if (++_linesSinceSizeCheck >= 200 && _filePath != null && _fileWriter != null)
+            {
+                _linesSinceSizeCheck = 0;
+                try
+                {
+                    if (new FileInfo(_filePath).Length > MAX_FILE_SIZE)
+                    {
+                        _fileWriter.Close();
+                        _fileWriter = null;
+                        ManageFileSize(_filePath);
+                        _fileWriter = new StreamWriter(_filePath, append: true, Encoding.UTF8) { AutoFlush = true };
+                        _fileWriter.WriteLine($"--- 日志已截断 @ {DateTime.Now:yyyy-MM-dd HH:mm:ss} ---");
+                    }
+                }
+                catch
+                {
+                    // 截断失败不影响主流程（下次检查重试）
+                }
+            }
         }
     }
 

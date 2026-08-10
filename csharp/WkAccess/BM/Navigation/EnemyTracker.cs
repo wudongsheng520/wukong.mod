@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Reflection;
-using b1.ECS;
 using b1.Protobuf.DataAPI;
 using WkAccess.A11y;
 
@@ -11,11 +10,11 @@ namespace WkAccess.BM.Navigation;
 /// 1) CardDesc（影神图卡片表）的 CardIndexId 映射（全怪含小怪，进游戏时加载）；
 /// 2) B2D 图鉴表查询（运行时可能为空）；
 /// 3) 兜底"怪物"。
+/// Boss 判定不在此处：统一走 BUC_UnitBarInfoData.BarType（EnvironmentScanner/RouteFollower/StoryData 同源，
+/// 2026-08-09 移除血条池备用通道——GetEnemies 无消费方，且事件订阅可能不触发）。
 /// </summary>
 public static class EnemyTracker
 {
-    static BGW_UIEventCollection? _events;
-    static bool _subscribed;
     static bool _cardLoaded;
 
     // 图鉴名字缓存（影神图打开时抓取）
@@ -23,52 +22,6 @@ public static class EnemyTracker
 
     // 单位 ResID → 名字（从 CardDesc 的 CardIndexId 映射建立，全怪含小怪）
     static readonly Dictionary<int, string> _resIdToName = new();
-
-    // 单位集合：key = 单位对象（引用相等），value = 是否Boss（血条池备用）
-    static readonly Dictionary<BGUCharacterCS, bool> _enemies = new(new RefComparer());
-
-    /// <summary>尝试订阅血条池事件（与 SceneMonitor 同模式，备用）。</summary>
-    public static void TryInit(UObject context)
-    {
-        if (_subscribed) return;
-        try
-        {
-            _events = BGW_UIEventCollection.Get(context);
-            if (_events == null) return;
-            _events.Evt_UI_GetBloodBarPoolWidget += OnGetBloodBarPoolWidget;
-            _events.Evt_UI_ReleaseBloodBar += OnReleaseBloodBar;
-            _subscribed = true;
-            A11yLog.Debug("[EnemyTracker] ✅ 血条池事件订阅完成");
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[EnemyTracker] 订阅失败: {ex.Message}");
-        }
-    }
-
-    public static void Stop()
-    {
-        if (_events != null)
-        {
-            try
-            {
-                _events.Evt_UI_GetBloodBarPoolWidget -= OnGetBloodBarPoolWidget;
-                _events.Evt_UI_ReleaseBloodBar -= OnReleaseBloodBar;
-            }
-            catch { }
-        }
-        _events = null;
-        _subscribed = false;
-        lock (_enemies) _enemies.Clear();
-    }
-
-    /// <summary>获取当前所有敌人（玩家已过滤）。</summary>
-    public static IEnumerable<(BGUCharacterCS Unit, bool IsBoss)> GetEnemies()
-    {
-        List<(BGUCharacterCS, bool)> snapshot;
-        lock (_enemies) snapshot = _enemies.Select(kv => (kv.Key, kv.Value)).ToList();
-        return snapshot;
-    }
 
     /// <summary>进游戏时主动加载名字表（避免首次扫描才加载导致第一只怪没名字）。</summary>
     public static void EnsureNameTables()
@@ -216,34 +169,5 @@ public static class EnemyTracker
         catch { }
         return "怪物";
     }
-
-    // ── 事件处理（血条池，备用） ──────────────────────────────
-
-    static BUI_MBarBase OnGetBloodBarPoolWidget(BGUCharacterCS ownerUnit, EBGUBloodBarType bloodBarType, bool isSelfTeam, bool isPlayer)
-    {
-        if (ownerUnit != null && !isPlayer)
-        {
-            lock (_enemies)
-            {
-                _enemies[ownerUnit] = false;
-            }
-        }
-        return null;
-    }
-
-    static void OnReleaseBloodBar(Entity entity)
-    {
-        lock (_enemies)
-        {
-            var toRemove = _enemies.Keys.Where(u => u.ECSEntity == entity).ToList();
-            foreach (var k in toRemove) _enemies.Remove(k);
-        }
-    }
 }
 
-/// <summary>引用相等比较器（避免 UObject 重写 Equals 的干扰）。</summary>
-internal sealed class RefComparer : IEqualityComparer<BGUCharacterCS>
-{
-    public bool Equals(BGUCharacterCS? a, BGUCharacterCS? b) => ReferenceEquals(a, b);
-    public int GetHashCode(BGUCharacterCS o) => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(o);
-}

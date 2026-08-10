@@ -8,8 +8,12 @@ namespace WkAccess.A11yMod;
 /// </summary>
 public static class UIFocusSpeaker
 {
+    static bool _initialized;   // 热重载防重复订阅
+
     public static void Init()
     {
+        if (_initialized) return;
+        _initialized = true;
         UIFocusBuffer.OnFocusOutput += OnFocusEnter;
     }
 

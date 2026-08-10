@@ -9,7 +9,7 @@ namespace WkAccess.BM.Navigation;
 /// 阶段 3：路线跟随播报（F7）——2026-08-06 改为 NavMesh 实时寻路。
 /// 主寻路：AIFuncLibForCS.FindPathToLocation（怪物实际使用的 UE 导航系统，游戏 AI 真实路径：
 ///   含空气墙/悬崖/坡度，路径点即真实走法）。实测：同区域 17-20 点路径有效。
-/// 回退：RouteSolver 网格 A*（NavMesh 断/跨区域时）。
+/// 2026-08-09：按用户要求移除网格 A* 兜底（RouteSolver/GridScanner 一并清理）——NavMesh 失败即报无路径。
 /// 流程：玩家位置 → 最近目标（Boss/头目/终点/任务点）→ 实时路径 → 跟随播报：
 ///   起步播报目标名+全长+方向；弯道提前 15m 播报左转/右转；每 50m 播报剩余距离；
 ///   偏离路线 >40m 自动重规划；到达 <8m 播报完成。轮询 600ms。
@@ -31,6 +31,10 @@ internal static class RouteFollower
     static float _lastProgressM = 9999;
     static float _goalX, _goalY, _goalZ;
     static int _offRouteCount;              // 连续偏离次数（防重规划死循环）
+    static long _startTick;                 // 跟随启动时间：起步后 3 秒内不播转弯（防起步播报被吞）
+    static bool _endReachedSpoken;          // "已到路线尽头"提示只播一次
+    static volatile bool _needReplan;       // 目标切换旗子：跟随线程下一轮用新目标重新寻路
+    static object? _owner;                  // 导航发起者（NavMenu 锁槽引用）：解锁时只停自己发起的导航
 
     const float TurnAheadCm = 1500f;    // 弯道提前 15m 播报
     const float TurnNowCm = 300f;       // 弯道到点 3m 内播"左转/右转"
@@ -55,41 +59,51 @@ internal static class RouteFollower
                 var player = WkUtils.GetControlledPawn();
                 if (player == null || player.IsDestroyed) return;
                 var pos = player.GetActorLocation();
-                float bestD = float.MaxValue;
-                string bestName = "";
-                float bestX = 0, bestY = 0, bestZ = 0;
+                float bestBossD = float.MaxValue, bestNormalD = float.MaxValue;
+                string bestBossName = "", bestNormalName = "";
+                float bbx = 0, bby = 0, bbz = 0, bnx = 0, bny = 0, bnz = 0;
 
-                // ① Boss（EnemyTracker 血条池）
-                foreach (var (unit, isBoss) in EnemyTracker.GetEnemies())
+                // ① Boss + ② 普通怪：统一用血条类型判定（BUC_UnitBarInfoData.BarType，与扫描同源——
+                //    EnemyTracker 血条池事件为备用通道可能不触发，不能作为主判定）
+                foreach (var actor in WorldEntityScanner.GetEnemyActors())
                 {
-                    if (!isBoss) continue;
                     try
                     {
-                        var p = unit.GetActorLocation();
+                        var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
+                        if (bar == null) continue;
+                        bool isBoss = bar.BarType == BtlShare.EBGUBloodBarType.BossBar ||
+                                      bar.BarType == BtlShare.EBGUBloodBarType.EliteBar;
+                        var p = actor.GetActorLocation();
                         float d = DistanceCm(pos, p);
-                        if (d < bestD)
+                        if (isBoss)
                         {
-                            bestD = d; bestName = EnemyTracker.ResolveEnemyName(unit) ?? "Boss";
-                            bestX = p.X; bestY = p.Y; bestZ = p.Z;
+                            if (d < bestBossD)
+                            {
+                                bestBossD = d; bestBossName = EnemyTracker.ResolveEnemyName(actor) ?? "Boss";
+                                bbx = p.X; bby = p.Y; bbz = p.Z;
+                            }
+                        }
+                        else
+                        {
+                            if (d < bestNormalD)
+                            {
+                                bestNormalD = d; bestNormalName = EnemyTracker.ResolveEnemyName(actor) ?? "敌人";
+                                bnx = p.X; bny = p.Y; bnz = p.Z;
+                            }
                         }
                     }
                     catch { }
                 }
-                // ② 普通怪物
-                foreach (var (unit, isBoss) in EnemyTracker.GetEnemies())
+                float bestD = float.MaxValue;
+                string bestName = "";
+                float bestX = 0, bestY = 0, bestZ = 0;
+                if (bestBossD < float.MaxValue)
                 {
-                    if (isBoss) continue;
-                    try
-                    {
-                        var p = unit.GetActorLocation();
-                        float d = DistanceCm(pos, p);
-                        if (d < bestD)
-                        {
-                            bestD = d; bestName = EnemyTracker.ResolveEnemyName(unit) ?? "敌人";
-                            bestX = p.X; bestY = p.Y; bestZ = p.Z;
-                        }
-                    }
-                    catch { }
+                    bestD = bestBossD; bestName = bestBossName; bestX = bbx; bestY = bby; bestZ = bbz;
+                }
+                else if (bestNormalD < float.MaxValue)
+                {
+                    bestD = bestNormalD; bestName = bestNormalName; bestX = bnx; bestY = bny; bestZ = bnz;
                 }
                 // ③ 任务 NPC（游戏交互列表）
                 foreach (var (actor, type) in InteractTracker.GetInteractables())
@@ -122,6 +136,7 @@ internal static class RouteFollower
             _running = true;
             _stop = false;
             _offRouteCount = 0;
+            _endReachedSpoken = false;
             _thread = new Thread(FollowMain) { IsBackground = true, Name = "RouteFollow" };
             _thread.Start();
         }
@@ -130,10 +145,16 @@ internal static class RouteFollower
     /// <summary>是否正在跟随中（任务引导等入口防重复触发用）。</summary>
     public static bool IsFollowing => _running;
 
+    /// <summary>当前跟随目标名（自动解锁停导航用）。</summary>
+    public static string CurrentTargetName => _targetName;
+
+    /// <summary>当前导航发起者（NavMenu 锁槽引用；系统导航 F7 = null）。</summary>
+    public static object? CurrentOwner => _owner;
+
     /// <summary>
-    /// 短按上键（跟随中）：以相机朝向为基准，对比当前路线段方向，播报偏左/偏右/走反/方向正确；
-    /// 同时探测前方 7m 障碍（三线射线+寻路图），不通时提示绕行方向。
+    /// 短按上键（跟随中）：以相机朝向为基准，对比当前路线段方向，播报偏左/偏右/走反/方向正确。
     /// 相机朝向 = GetPlayerYaw；路线方向 = 路径最近点所在段的方向角。
+    /// 2026-08-10：探墙/绕行提示已按用户要求移除（GSPathFind 在 X>-2000 区域原生崩溃）。
     /// </summary>
     public static void SpeakHeadingGuide()
     {
@@ -146,7 +167,6 @@ internal static class RouteFollower
             }
             FVector pos = default;
             double yaw = 0;
-            ObstacleRadar.ProbeResult probe = null;
             FThreading.RunOnGameThread(() =>
             {
                 var player = WkUtils.GetControlledPawn();
@@ -154,7 +174,6 @@ internal static class RouteFollower
                 {
                     pos = player.GetActorLocation();
                     yaw = PathGuidance.GetPlayerYaw();
-                    probe = ObstacleRadar.ProbeForward();
                 }
             });
             int near = NearestIndex(pos);
@@ -164,20 +183,8 @@ internal static class RouteFollower
             double rel = NormalizeDeg(segAng - yaw);   // 路线相对相机：正=路线在相机顺时针方向（右侧），应向右转
 
             string word = HeadingToWord(rel);
-            string msg = word;
-            // 前方障碍：方向正确但被挡 → 提示绕行；其他情况也带上
-            if (probe != null && !probe.AllClear)
-            {
-                string distTxt = probe.CenterWallDistCm > 0f
-                    ? $"前方{Math.Max(1, (int)Math.Round(probe.CenterWallDistCm / 100f))}米有障碍"
-                    : "前方有障碍";
-                if (probe.Left && probe.Right) msg = $"{word}，但{distTxt}，左右均可绕行";
-                else if (probe.Left) msg = $"{word}，但{distTxt}，向左绕行";
-                else if (probe.Right) msg = $"{word}，但{distTxt}，向右绕行";
-                else msg = $"{word}，但{distTxt}，前方不通";
-            }
-            A11yLog.Info($"[路线跟随] 朝向引导: 路线角={segAng:F0}° 相机={yaw:F0}° 相对={rel:F0}° -> {word} 前方探测: 中={probe?.Center} 左={probe?.Left} 右={probe?.Right} 图={probe?.LineBlocked?.ToString() ?? "不可用"} 墙距={probe?.CenterWallDistCm ?? -1f:F0}cm");
-            A11yTolk.Speak(msg, true);
+            A11yLog.Info($"[路线跟随] 朝向引导: 路线角={segAng:F0}° 相机={yaw:F0}° 相对={rel:F0}° -> {word}");
+            A11yTolk.Speak(word, true);
         }
         catch (Exception ex)
         {
@@ -214,15 +221,23 @@ internal static class RouteFollower
     /// <summary>到达目标时触发（跟随线程，参数=目标名）。NavMenu 订阅后自动解锁锁定槽。</summary>
     public static event Action<string>? Arrived;
 
-    /// <summary>以指定目标启动路线跟随（左键/LT/菜单锁定调用）：完整跟随循环（弯道/进度/偏离/到达）。</summary>
-    public static void StartFollowTo(string name, float goalX, float goalY, float goalZ)
+    /// <summary>以指定目标启动路线跟随（左键/LT/剧情锁定调用）：完整跟随循环（弯道/进度/偏离/到达）。
+    /// owner = 导航发起者（锁槽引用），解锁对应锁槽时只有 owner 匹配才会停导航（互不误伤）。
+    /// 导航进行中再次调用 = 切换目标（2026-08-09 修复"只停不启"：写入新坐标+插重规划旗子，
+    /// 跟随线程下一轮检测到即重新寻路，不断线不重启线程）。</summary>
+    public static void StartFollowTo(string name, float goalX, float goalY, float goalZ, object? owner = null)
     {
         lock (Lock)
         {
+            _owner = owner;
             if (_running)
             {
-                _stop = true;
-                A11yTolk.Speak("停止路线跟随", true);
+                _targetName = name;
+                _goalX = goalX; _goalY = goalY; _goalZ = goalZ;
+                _needReplan = true;
+                _offRouteCount = 0;
+                _endReachedSpoken = false;
+                A11yLog.Info($"[路线跟随] 导航中切换目标: {name}");
                 return;
             }
             _targetName = name;
@@ -230,8 +245,24 @@ internal static class RouteFollower
             _running = true;
             _stop = false;
             _offRouteCount = 0;
+            _endReachedSpoken = false;
+            _needReplan = false;
             _thread = new Thread(FollowMain) { IsBackground = true, Name = "RouteFollow" };
             _thread.Start();
+        }
+    }
+
+    /// <summary>仅当导航由该发起者开启时才停止（锁槽解锁专用：长按哪里解锁就只停哪里的导航，不误停别人的）。</summary>
+    public static void StopIfOwner(object? owner)
+    {
+        lock (Lock)
+        {
+            if (owner == null || !_running || !ReferenceEquals(_owner, owner)) return;
+            _stop = true;
+            _running = false;
+            _thread = null;
+            _owner = null;
+            A11yLog.Debug("[路线跟随] 按发起者停止导航");
         }
     }
 
@@ -243,6 +274,7 @@ internal static class RouteFollower
             _stop = true;
             _running = false;
             _thread = null;
+            _owner = null;
         }
     }
 
@@ -275,6 +307,7 @@ internal static class RouteFollower
             A11yLog.Warning($"[路线跟随] 目标={_targetName} 全长={_totalCm / 100f:F0}m 路径点={_path.Count}");
 
             // 2.5) 起步播报（立即执行，不等循环——避免被进度播报抢占/吞掉）
+            //     排队式（interrupt:false）：不掐断"剧情：下一站…已锁定"等先行播报（2026-08-09 吞播报修复）
             {
                 // 进度基准初始化为全长 bucket：首次循环 remaining≈全长 时不再报进度（防打断起步播报）
                 _lastProgressM = (int)(_totalCm / (ProgressStepM * 100f)) * ProgressStepM;
@@ -282,8 +315,9 @@ internal static class RouteFollower
                 FThreading.RunOnGameThread(() => yaw0 = PathGuidance.GetPlayerYaw());
                 int seg0 = 0;
                 string word0 = SegWord(seg0, yaw0);
-                A11yTolk.Speak($"前往{_targetName}，全长{_totalCm / 100f:F0}米，{word0}直行", true);
+                A11yTolk.Speak($"前往{_targetName}，全长{_totalCm / 100f:F0}米，{word0}直行", interrupt: false);
             }
+            _startTick = Environment.TickCount;
 
             // 3) 跟随循环
             while (!_stop)
@@ -304,18 +338,48 @@ internal static class RouteFollower
                 int near = NearestIndex(pos);
                 float walked = _cumCm[near];
                 float remaining = _totalCm - walked;
+                bool replanned = false;
 
-                // 到达判断（剩余 <8m 或离终点 <8m）
-                if (remaining < ArriveCm || DistanceCm(pos, _path[_path.Count - 1]) < ArriveCm)
+                // 目标切换旗子：用新目标重新寻路（2026-08-09 切换目标修复）
+                if (_needReplan)
                 {
-                    A11yTolk.Speak($"已到达{_targetName}", true);
+                    _needReplan = false;
+                    if (ComputeRoute(pos))
+                    {
+                        replanned = true;   // 本轮跳过偏离检查（新路径下玩家必然"离路远"）
+                        near = NearestIndex(pos);
+                        walked = _cumCm[near];
+                        remaining = _totalCm - walked;
+                    }
+                    else
+                    {
+                        A11yLog.Warning("[路线跟随] 切换目标后重规划失败，停止");
+                        break;
+                    }
+                }
+
+                // 到达判断（2026-08-09 用户要求：精确走到目标坐标才算到）：
+                // 只认"玩家到目标坐标（2D）<8m"——不再看剩余路径长度/路径尾部，
+                // 截断路径（瓦片未加载）不再导致提前报"已到达"。
+                float goalDist = DistanceCm(pos, new FVector(_goalX, _goalY, _goalZ));
+                if (goalDist < ArriveCm)
+                {
+                    // 排队式播报：不掐断"已抵达剧情点/已击败"等打勾播报（2026-08-09 吞播报修复）
+                    A11yTolk.Speak($"已到达{_targetName}", interrupt: false);
                     A11yLog.Warning("[路线跟随] 已到达");
                     try { Arrived?.Invoke(_targetName); } catch { }
                     break;
                 }
+                // 路线走完但目标未到（截断路径）：明说还差多远，不沉默、不假到达
+                if (remaining < ArriveCm && !_endReachedSpoken)
+                {
+                    _endReachedSpoken = true;
+                    A11yTolk.Speak($"已到路线尽头，距{_targetName}还有{goalDist / 100f:F0}米，继续朝提示方向走", interrupt: true);
+                    A11yLog.Warning($"[路线跟随] 路径尽头但未到目标: 距目标 {goalDist / 100f:F0}m（可能路径截断）");
+                }
 
-                // 偏离判断：离路径最近点 >40m → 重规划（防死循环：连续 3 次停止）
-                if (DistanceCm(pos, _path[near]) > OffRouteCm)
+                // 偏离判断：离路径最近点 >40m → 重规划（防死循环：连续 3 次停止；刚切换目标的本轮跳过）
+                if (!replanned && DistanceCm(pos, _path[near]) > OffRouteCm)
                 {
                     _offRouteCount++;
                     if (_offRouteCount >= 3)
@@ -348,7 +412,11 @@ internal static class RouteFollower
         }
         finally
         {
-            lock (Lock) _running = false;
+            lock (Lock)
+            {
+                _running = false;
+                _owner = null;   // 导航结束：发起者解除绑定
+            }
         }
     }
 
@@ -407,21 +475,13 @@ internal static class RouteFollower
                     ok = true;
                     return;
                 }
-                A11yLog.Info("[路线跟随] NavMesh 未返回路径，回退网格 A*");
+                A11yLog.Info("[路线跟随] NavMesh 未返回路径（跨区域/网格未加载）");
             }
             catch (Exception ex)
             {
-                A11yLog.Info($"[路线跟随] NavMesh 异常，回退网格 A*: {ex.Message}");
+                A11yLog.Info($"[路线跟随] NavMesh 异常: {ex.Message}");
             }
-            // 回退：网格 A*
-            var r = RouteSolver.FindRoute(origin.X, origin.Y, origin.Z, goal.X, goal.Y, goal.Z);
-            if (r.Found && r.NodeIds.Count >= 2)
-            {
-                for (int i = 0; i < r.NodeIds.Count; i++)
-                    newPath.Add(new FVector(RouteSolver.NodeX(r.NodeIds[i]), RouteSolver.NodeY(r.NodeIds[i]), origin.Z));
-                modeBox = "网格A*";
-                ok = true;
-            }
+            // 网格 A* 兜底已于 2026-08-09 按用户要求移除（RouteSolver/GridScanner 一并清理）
         });
         mode = modeBox;
         if (!ok || newPath.Count < 2) return null;
@@ -431,9 +491,11 @@ internal static class RouteFollower
     /// <summary>
     /// 弯道播报（两级）：从当前位置向后找第一个方向变化 &gt;30° 的弯道——
     /// ①距弯道 15m 内播"前方X米左转/右转"（每弯道一次）；②进入 3m 内播"左转/右转"（到点提醒，每弯道一次）。
+    /// 起步后 3 秒内静默（防"前方X米转弯"掐断起步播报；600ms 轮询会自然补报）。
     /// </summary>
     static void AnnounceTurn(int near, float walked, float remaining)
     {
+        if (Environment.TickCount - _startTick < 3000) return;
         for (int i = Math.Max(near, 1); i < _path.Count - 1; i++)
         {
             double d0 = SegAngle(i - 1);

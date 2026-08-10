@@ -1,0 +1,29 @@
+[
+  {
+    "chapter": 1,
+    "name": "黑风山",
+    "route": [
+      { "name": "桃儿坡", "kind": "shrine" },
+      { "name": "苍狼林-前山", "kind": "shrine" },
+      { "name": "牯护院", "kind": "boss" },
+      { "name": "苍狼林-林外", "kind": "shrine" },
+      { "name": "广智", "kind": "boss" },
+      { "name": "幽魂", "kind": "boss", "optional": true },
+      { "name": "苍狼林-观音禅院", "kind": "shrine" },
+      { "name": "灵虚子", "kind": "boss" },
+      { "name": "翠竹林-后山", "kind": "shrine" },
+      { "name": "翠竹林-蛇径", "kind": "shrine" },
+      { "name": "波里个浪", "kind": "boss", "optional": true },
+      { "name": "广谋", "kind": "boss" },
+      { "name": "翠竹林-白雾泽", "kind": "shrine" },
+      { "name": "白衣秀士", "kind": "boss" },
+      { "name": "隐藏·旧观音禅院", "kind": "shrine", "hidden": true, "note": "隐藏关，需先敲响三口钟" },
+      { "name": "金池长老", "kind": "boss", "hidden": true, "note": "隐藏关，需先敲响三口钟" },
+      { "name": "黑风洞-洞内", "kind": "shrine" },
+      { "name": "黑风大王", "kind": "boss" },
+      { "name": "黑风洞-洞外", "kind": "shrine" },
+      { "name": "黑风洞-见谛峰", "kind": "shrine" },
+      { "name": "黑熊精", "kind": "boss", "final": true }
+    ]
+  }
+]

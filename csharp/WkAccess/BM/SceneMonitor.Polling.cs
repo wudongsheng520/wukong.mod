@@ -55,11 +55,9 @@ public static partial class SceneMonitor
         // 版本谢礼界面格子物品朗读（详情面板 diff 驱动）
         EditionAwardSpeaker.Poll();
 
-        // 敌人跟踪器（血条池事件）独立尝试初始化，内部防重
+        // 敌人名字表（CardDesc 等）独立尝试加载，内部防重
         try
         {
-            var world = WkUtils.GetWorld();
-            if (world != null) EnemyTracker.TryInit(world);
             EnemyTracker.EnsureNameTables();
         }
         catch (Exception ex)
@@ -187,6 +185,27 @@ public static partial class SceneMonitor
             {
                 // 单个页面查询异常不影响其他页面
             }
+        }
+
+        // 兜底补充（2026-08-10 修复）：热重载/页签切换后 Evt_UIActived 可能不触发，
+        // 顶层页面不在 VisiblePages → 输入守卫失效（修行页方向键误触发怪物扫描"附近没有怪物"）。
+        // 主路径是 BagTabAnnouncer 分类切换即时注册；这里兜底异常场景（3 秒周期）。
+        try
+        {
+            var top = GSG.UIMgr?.GetStackTopUIPage();
+            if (top == null) return;
+            var cn = top.GetType().Name;
+            // C# 类名（UITalentMain）→ UE 类名（BUI_TalentMain_C），直接匹配 B1PageCache 映射表
+            var ueName = cn.StartsWith("UI") ? "BUI_" + cn.Substring(2) + "_C" : cn;
+            if (B1PageCache.TryGetPageId(ueName, out var pid) && !GameState.VisiblePages.Contains(pid))
+            {
+                GameState.SetPageActive(pid, true);
+                A11yLog.Debug($"[SceneMonitor] 轮询补充页面: {cn} (ID={pid})");
+            }
+        }
+        catch
+        {
+            // 兜底补充失败不影响主流程
         }
     }
 }

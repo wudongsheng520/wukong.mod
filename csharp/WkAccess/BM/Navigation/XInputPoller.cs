@@ -9,7 +9,9 @@ namespace WkAccess.BM.Navigation;
 
 /// <summary>
 /// 手柄输入轮询：直接读 XInput（绕开加载器手柄绑定的触发阈值，响应更即时）。
-/// LT（模拟扳机，轻按即触发）→ 交互物扫描；下十字 → 怪物扫描；左十字 → 地标/坐标菜单。
+/// LT（模拟扳机，轻按即触发）→ 交互物扫描；下十字 → 怪物扫描；左十字 → 地标扫描；上键长按 → 剧情导航菜单。
+/// 四套按键互不冲突（2026-08-10 定稿）：长按哪个键锁定/开导航，就只有长按同一个键才能解锁/取消，
+/// 解锁只停自己发起的导航（owner 判定，见 NavMenu/RouteFollower）；菜单打开期间非菜单键全部忽略（NavMenu 守卫）。
 /// LT+任意键两键组合（定身术 LT+X、法术/技能 LT+方向/A/B/Y 等）：同时按住期间 mod 全部静默透传（战斗零干扰）。
 /// 教学序章地图（MGD）：X 状态查询静默（扫描由 EnvScan/NavMenu 守卫拦截）。
 /// 边缘检测：仅按下沿触发一次，避免连发。
@@ -27,7 +29,7 @@ public static class XInputPoller
     const byte LT_THRESHOLD = 40;   // 0-255，轻按即触发
     const long LONG_PRESS_MS = 500;   // 长按阈值（打开/退出导航菜单、锁定）
 
-    static Thread? _thread;
+    static volatile Thread? _thread;
     static volatile bool _running;
     static long _leftDownAt;
     static bool _leftLongFired;
@@ -65,9 +67,11 @@ public static class XInputPoller
 
     static void Loop()
     {
+        // 线程身份校验：热重载/重复 Start 后旧线程检测到被替换，下一轮自己退出（防双线程双播报）
+        var me = Thread.CurrentThread;
         var prev = default(XINPUT_STATE);
         bool hasPrev = false;
-        while (_running)
+        while (_running && ReferenceEquals(me, _thread))
         {
             // 省电优化：非游戏内（主菜单/加载）降低轮询频率
             if (!GameState.IsInGame)
@@ -115,7 +119,7 @@ public static class XInputPoller
                         _ltDownAt = Environment.TickCount;
                         _ltLongFired = false;
                     }
-                    if (ltDown && !_ltLongFired && !_ltCombo && Environment.TickCount - _ltDownAt >= LONG_PRESS_MS)
+                    if (ltDown && !_ltLongFired && !_ltCombo && !inputBlocked && Environment.TickCount - _ltDownAt >= LONG_PRESS_MS)
                     {
                         _ltLongFired = true;
                         A11yLog.Debug("[XInputPoller] LT 长按（交互物菜单）");
@@ -123,14 +127,14 @@ public static class XInputPoller
                     }
                     if (!ltDown && ltWas)
                     {
-                        // LT 短按分发：交互物已锁定 → 播报锁定目标导航；Idle → 交互物循环扫描（菜单 Selecting 中忽略）
+                        // LT 短按分发：剧情菜单打开中不参与；交互物已锁定 → 播报锁定目标导航；Idle → 交互物循环扫描
                         if (!_ltCombo && !_ltLongFired)
                         {
                             if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
                             {
-                                // 坐标菜单打开中，LT 不参与
+                                // 剧情菜单打开中，LT 不参与
                             }
-                            else if (NavMenu.IsInteractLocked)
+                            else if (NavMenu.IsInteractLocked && !inputBlocked)
                             {
                                 FThreading.RunOnGameThread(NavMenu.SpeakInteractLocked);
                             }
@@ -149,7 +153,7 @@ public static class XInputPoller
                         _downDownAt = Environment.TickCount;
                         _downLongFired = false;
                     }
-                    if (dpDown && !_downLongFired && !_ltCombo && Environment.TickCount - _downDownAt >= LONG_PRESS_MS)
+                    if (dpDown && !_downLongFired && !_ltCombo && !inputBlocked && Environment.TickCount - _downDownAt >= LONG_PRESS_MS)
                     {
                         _downLongFired = true;
                         A11yLog.Debug("[XInputPoller] 下十字长按（怪物菜单）");
@@ -157,14 +161,14 @@ public static class XInputPoller
                     }
                     if (!dpDown && dpDownWas)
                     {
-                        // 下键短按分发：Selecting（坐标菜单）→ 下移选择；怪物已锁定 → 播报锁定目标；Idle → 怪物循环扫描
+                        // 下键短按分发：剧情菜单 → 下一站；怪物已锁定 → 播报锁定目标；Idle → 怪物循环扫描
                         if (!_ltCombo && !_downLongFired)
                         {
                             if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
                             {
                                 FThreading.RunOnGameThread(NavMenu.OnDown);
                             }
-                            else if (NavMenu.IsEnemyLocked)
+                            else if (NavMenu.IsEnemyLocked && !inputBlocked)
                             {
                                 FThreading.RunOnGameThread(NavMenu.SpeakEnemyLocked);
                             }
@@ -184,7 +188,7 @@ public static class XInputPoller
                         _leftDownAt = Environment.TickCount;
                         _leftLongFired = false;
                     }
-                    if (dpLeft && !_leftLongFired && !_ltCombo && Environment.TickCount - _leftDownAt >= LONG_PRESS_MS)
+                    if (dpLeft && !_leftLongFired && !_ltCombo && !inputBlocked && Environment.TickCount - _leftDownAt >= LONG_PRESS_MS)
                     {
                         _leftLongFired = true;
                         A11yLog.Debug("[XInputPoller] 左十字长按（坐标菜单）");
@@ -200,7 +204,7 @@ public static class XInputPoller
                         _leftLongFired = false;
                     }
 
-                    // 上键：Selecting（坐标菜单）→ 上移选择；短按 = 前方通路判定；长按 = 任务引导（最近任务点）。
+                    // 上键：长按 = 剧情下一站导航（NavMenu 内处理锁定/解锁）；短按 = 跟随中方向引导 / 前方通路判定。
                     // 守卫：输入型页面（背包/菜单等）打开时不响应，按键透传给游戏。
                     bool dpUpWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_UP) != 0;
                     if (dpUp && !dpUpWas && !_ltCombo && !inputBlocked)
@@ -211,12 +215,14 @@ public static class XInputPoller
                     if (dpUp && !_upLongFired && !_ltCombo && !inputBlocked && Environment.TickCount - _upDownAt >= LONG_PRESS_MS)
                     {
                         _upLongFired = true;
-                        A11yLog.Debug("[XInputPoller] 上键长按（建筑坐标菜单）");
+                        A11yLog.Debug("[XInputPoller] 上键长按（剧情导航）");
                         FThreading.RunOnGameThread(NavMenu.OnUpLongPress);
                     }
                     if (!dpUp && dpUpWas)
                     {
-                        if (!_ltCombo && !_upLongFired && !inputBlocked)
+                        // 上键短按分发：剧情菜单 → 上一站；导航中 → 方向引导；无导航静默
+                        // （探墙已按用户要求移除，2026-08-10）
+                        if (!_ltCombo && !_upLongFired && !inputBlocked && !GameState.IsTutorialMap)
                         {
                             if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
                             {
@@ -224,38 +230,31 @@ public static class XInputPoller
                             }
                             else if (RouteFollower.IsFollowing)
                             {
-                                // 跟随中：短按上 = 相机朝向相对路线方向的引导（偏左/偏右/走反/直行）
                                 A11yLog.Debug("[XInputPoller] 上键短按（导航朝向引导）");
                                 FThreading.RunOnGameThread(RouteFollower.SpeakHeadingGuide);
-                            }
-                            else
-                            {
-                                A11yLog.Debug("[XInputPoller] 上键短按（前方通路判定）");
-                                FThreading.RunOnGameThread(ObstacleRadar.ScanForwardAndSpeak);
                             }
                         }
                         _upLongFired = false;
                     }
 
-                    // A 键：仅坐标菜单（Selecting）时确认
-                    if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
+                    // A 键：仅剧情菜单确认（进度提示系统已移除，2026-08-10）
                     {
                         bool btnAWas = hasPrev && (prev.Gamepad.wButtons & BTN_A) != 0;
-                        if (btnA && !btnAWas && !_ltCombo) FThreading.RunOnGameThread(NavMenu.OnConfirm);
+                        if (btnA && !btnAWas && !_ltCombo && !inputBlocked && !GameState.IsTutorialMap &&
+                            NavMenu.CurrentMode == NavMenu.Mode.Selecting)
+                        {
+                            FThreading.RunOnGameThread(NavMenu.OnConfirm);
+                        }
                     }
 
                     // X 键：松开沿 → 查询自己状态（战斗辅助）。
-                    // 守卫：LT 组合键（定身术等）静默；导航菜单"选择中"拦截（Navigating 锁定导航中放行）；
-                    // 输入型页面打开时不响应；教学序章地图不响应；交互守卫在 BattleSpeaker 内（游戏线程）。
+                    // 守卫：LT 组合键（定身术等）静默；输入型页面打开时不响应；教学序章地图不响应；
+                    // 交互守卫在 BattleSpeaker 内（游戏线程）。
                     if (!btnX && btnXWas)
                     {
                         if (_ltCombo)
                         {
                             A11yLog.Debug("[XInputPoller] X 键忽略: LT 组合键");
-                        }
-                        else if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
-                        {
-                            A11yLog.Debug("[XInputPoller] X 键忽略: 导航菜单选择中");
                         }
                         else if (inputBlocked)
                         {
@@ -272,7 +271,7 @@ public static class XInputPoller
                         }
                     }
 
-                    // 锁定目标主动巡检：每 ~500ms 检查三个锁定槽（怪物死亡/交互物被交互 → 自动解锁）
+                    // 锁定目标主动巡检（消失/被交互自动解锁）：每 ~500ms
                     if (++_pollTick >= 15)
                     {
                         _pollTick = 0;

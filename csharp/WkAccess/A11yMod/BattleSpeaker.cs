@@ -19,6 +19,14 @@ public static class BattleSpeaker
     static readonly DamageMerger _monsterDot = new(1000, interrupt: false, v => $"持续{v}");
     static readonly DamageMerger _playerDamage = new(250, interrupt: true, v => $"受击{v}");
 
+    /// <summary>停止伤害合并定时器（Mod 卸载时调用，防热重载后残留定时器继续播报）。</summary>
+    public static void Stop()
+    {
+        _monsterDirect.Stop();
+        _monsterDot.Stop();
+        _playerDamage.Stop();
+    }
+
     /// <summary>怪物被伤害（我方打怪，游戏线程）。守卫：游戏内 + 无输入型页面。</summary>
     public static void OnMonsterDamage(int dmg, bool isDot)
     {
@@ -79,6 +87,20 @@ public static class BattleSpeaker
                 {
                     _timer = new System.Threading.Timer(_ => Flush(), null, _windowMs, System.Threading.Timeout.Infinite);
                 }
+            }
+        }
+
+        /// <summary>立即停止定时器（防热重载残留；挂起的累计值丢弃）。</summary>
+        public void Stop()
+        {
+            lock (_lock)
+            {
+                if (_timer != null)
+                {
+                    _timer.Dispose();
+                    _timer = null;
+                }
+                _accum = 0;
             }
         }
 

@@ -21,6 +21,7 @@ public static class GameState
     static GameScene _currentScene = GameScene.Unknown;
     static string _currentMapName = "";
     static int _currentLevelId = -1;
+    static int _currentChapter = -1;   // Evt_NextChapterTravelBegin 原始值（制式实机确认，StoryData 交叉验证用）
     static readonly HashSet<int> _visiblePages = new();
 
     // ── 公开只读属性 ──
@@ -28,6 +29,7 @@ public static class GameState
     public static GameScene CurrentScene => _currentScene;
     public static string CurrentMapName => _currentMapName;
     public static int CurrentLevelId => _currentLevelId;
+    public static int CurrentChapter => _currentChapter;
     public static bool IsInGame => _currentScene == GameScene.InGame;
     public static bool IsPageOpen(int pageId) => _visiblePages.Contains(pageId);
 
@@ -52,6 +54,8 @@ public static class GameState
 
     internal static void SetCurrentLevel(int levelId) => _currentLevelId = levelId;
 
+    internal static void SetChapter(int chapterId) => _currentChapter = chapterId;
+
     internal static void SetPageActive(int pageId, bool active)
     {
         if (active)
@@ -68,6 +72,7 @@ public static class GameState
         _currentScene = GameScene.Unknown;
         _currentMapName = "";
         _currentLevelId = -1;
+        _currentChapter = -1;
         _visiblePages.Clear();
     }
 

@@ -20,6 +20,10 @@ public static class AreasData
 
     public class Area
     {
+        public int Id;
+        public int Map;
+        public string Name = "";
+        public string Code = "";   // 关卡代号（如 HFS01_PersistentLevel_C_0），章节判定用
         public float[] RangeX = new float[2];
         public float[] RangeY = new float[2];
         public float[] RangeZ = new float[2];
@@ -28,6 +32,12 @@ public static class AreasData
 
     static List<Area> _areas = new();
     static bool _loaded;
+
+    /// <summary>地图编号 → 剧情章节（story.json 的 chapter 编号）。黑风山=10…花果山=98。</summary>
+    static readonly Dictionary<int, int> MapToChapter = new()
+    {
+        { 10, 1 }, { 20, 2 }, { 25, 2 }, { 30, 3 }, { 40, 4 }, { 50, 5 }, { 70, 5 }, { 80, 4 }, { 98, 6 },
+    };
 
     /// <summary>加载 areas.json（从 mod 目录，与 DLL 同级）。失败不阻塞。</summary>
     public static void TryLoad()
@@ -109,32 +119,72 @@ public static class AreasData
         return best;
     }
 
-    /// <summary>列出范围内（米）所有指定类别的点，按距离近→远排序。只扫玩家所在区域（跨章节坐标数值重叠，必须隔离）。</summary>
-    public static List<Point> GetNearby(float px, float py, float pz, ICollection<string>? categories, double radiusMeters)
+    /// <summary>地图编号 → 章节号（-1=未知）。</summary>
+    public static int ChapterFromMapId(int mapId)
+        => MapToChapter.TryGetValue(mapId, out var c) ? c : -1;
+
+    /// <summary>玩家位置所在区域的章节号（FindArea → map → chapter），-1=未知。</summary>
+    public static int ChapterFromPosition(float x, float y, float z)
     {
-        var list = new List<Point>();
-        double radius = radiusMeters * 100.0;
-        var area = FindArea(px, py, pz);
-        if (area == null) return list;
-        foreach (var p in area.Points)
-        {
-            if (categories != null && !categories.Contains(p.Category)) continue;
-            double dx = p.X - px, dy = p.Y - py, dz = p.Z - pz;
-            double dist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-            if (dist <= radius) list.Add(p);
-        }
-        list.Sort((x, y) =>
-        {
-            double d1 = SqrDist(x, px, py, pz), d2 = SqrDist(y, px, py, pz);
-            return d1.CompareTo(d2);
-        });
-        return list;
+        var area = FindArea(x, y, z);
+        return area == null ? -1 : ChapterFromMapId(area.Map);
     }
 
-    static double SqrDist(Point p, float px, float py, float pz)
+    /// <summary>
+    /// 按地图名（关卡代号）匹配章节——最可靠（2026-08-10 修复：位置匹配受重叠 range 干扰，
+    /// 实测在苍狼林-林外附近被误判为第 4 章盘丝洞）。地图名形如
+    /// "/Game/00Main/Maps/HFS01/HFS01_PersistentLevel" → 关卡 token "HFS01" → areas.json code 前缀匹配。
+    /// </summary>
+    public static int ChapterFromMapName(string mapName)
     {
-        double dx = p.X - px, dy = p.Y - py, dz = p.Z - pz;
-        return dx * dx + dy * dy + dz * dz;
+        try
+        {
+            if (string.IsNullOrEmpty(mapName)) return -1;
+            int idx = mapName.LastIndexOf('/');
+            string levelToken = idx >= 0 ? mapName.Substring(idx + 1) : mapName;
+            int sep = levelToken.IndexOf('_');
+            if (sep > 0) levelToken = levelToken.Substring(0, sep);
+            if (levelToken.Length < 2) return -1;
+            foreach (var a in _areas)
+            {
+                if (string.IsNullOrEmpty(a.Code)) continue;
+                if (a.Code.StartsWith(levelToken, StringComparison.OrdinalIgnoreCase))
+                    return ChapterFromMapId(a.Map);
+            }
+        }
+        catch { }
+        return -1;
+    }
+
+    /// <summary>名字归一化：去掉空白，" - "与"·"等价（areas.json 与游戏 DB 名字的常见差异）。</summary>
+    public static string NormalizeName(string s)
+    {
+        var sb = new System.Text.StringBuilder(s.Length);
+        foreach (var ch in s)
+        {
+            if (char.IsWhiteSpace(ch)) continue;
+            sb.Append(ch is '-' or '－' ? '·' : ch);
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// 按归一化名字全图搜点（可限定类别），找不到返回 null。
+    /// 2026-08-10 修复：原只搜"当前位置所在区域"，但 areas.json 各区域 range 大面积重叠，
+    /// 林外（X≈2986）附近会被误判为盘丝洞区域 → 黑风山的庙找不到 → 改全图搜（全名唯一不串）。
+    /// </summary>
+    public static Point? FindPointByName(float px, float py, float pz, string name, ICollection<string>? categories)
+    {
+        var key = NormalizeName(name);
+        foreach (var area in _areas)
+        {
+            foreach (var p in area.Points)
+            {
+                if (categories != null && !categories.Contains(p.Category)) continue;
+                if (NormalizeName(p.Name) == key) return p;
+            }
+        }
+        return null;
     }
 
     // ── 简易 JSON 解析（仅支持本文件结构）────────────────────
@@ -152,6 +202,10 @@ public static class AreasData
             {
                 switch (kv.Key)
                 {
+                    case "id": area.Id = (int)ToLong(kv.Value); break;
+                    case "map": area.Map = (int)ToLong(kv.Value); break;
+                    case "name": area.Name = kv.Value as string ?? ""; break;
+                    case "code": area.Code = kv.Value as string ?? ""; break;
                     case "range_x": SetRange(area.RangeX, kv.Value); break;
                     case "range_y": SetRange(area.RangeY, kv.Value); break;
                     case "range_z": SetRange(area.RangeZ, kv.Value); break;
@@ -201,8 +255,16 @@ public static class AreasData
         return 0f;
     }
 
-    /// <summary>递归下降 JSON 解析器（对象→Dictionary, 数组→List, 字符串/数字/布尔）。</summary>
-    class JsonParser
+    static long ToLong(object v)
+    {
+        if (v is long l) return l;
+        if (v is double d) return (long)d;
+        if (v is int i) return i;
+        return 0;
+    }
+
+    /// <summary>递归下降 JSON 解析器（对象→Dictionary, 数组→List, 字符串/数字/布尔）。StoryData 复用。</summary>
+    internal class JsonParser
     {
         readonly string _s;
         int _i;
@@ -234,7 +296,15 @@ public static class AreasData
             if (c == '{') return ParseObject();
             if (c == '[') return ParseArray();
             if (c == '"') return ParseString();
+            if (c == 't' || c == 'f') return ParseBool();
             return ParseNumber();
+        }
+
+        bool ParseBool()
+        {
+            if (_s.IndexOf("true", _i, StringComparison.Ordinal) == _i) { _i += 4; return true; }
+            if (_s.IndexOf("false", _i, StringComparison.Ordinal) == _i) { _i += 5; return false; }
+            throw new Exception($"JSON 预期布尔值, 位置 {_i}");
         }
 
         Dictionary<string, object> ParseObject()

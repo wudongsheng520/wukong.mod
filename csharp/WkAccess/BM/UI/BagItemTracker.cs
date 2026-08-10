@@ -72,6 +72,16 @@ public static class BagItemTracker
         _currentEquipId = TryGetEquipId(w);
     }
 
+    /// <summary>聚焦二级替换列表条目时调用：直接记录已解析出的装备 ID
+    /// （2026-08-09 修复：动态条目名含实例编号，槽位解析拿不到 ID → Y 键无描述）。</summary>
+    public static void UpdateFromEquipEntry(int itemId)
+    {
+        _currentKind = BagFocusKind.Equip;
+        _currentItemId = 0;
+        _currentTalentId = 0;
+        _currentEquipId = itemId;
+    }
+
     /// <summary>聚焦修行天赋条目时调用：解析并记录天赋 ID</summary>
     public static void UpdateFromTalentSlot(UUserWidget w)
     {

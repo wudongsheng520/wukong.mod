@@ -14,6 +14,11 @@ public sealed class WkAccess : ICSharpMod
 {
     static readonly Harmony _harmony = new($"{BuildInfo.ModName}.{BuildInfo.ModVersion}");
 
+    // 事件订阅句柄（热重载可拆线：DeInit 时全部 -=，防发布模式订阅叠加）
+    static Action<string>? _onEditionItemChanged;
+    static Action<string>? _onInputTipsScanned;
+    static Action? _onSliderEnter;
+
     public string Name => ModName;
     public string ModNameFull => $"{ModName} MOD";
     public string Version => ModVersion;
@@ -46,14 +51,20 @@ public sealed class WkAccess : ICSharpMod
         SpatialBeep.TryInit(modDir);
         XInputPoller.Start();
 
+        // 剧情导航数据（story.json 剧情表；进度记录已按用户要求移除，2026-08-10）
+        StoryData.TryLoad();
+
         SceneMonitor.Start();
         PageHintDetector.OnPageEnter += OnPageHintEnter;
         BagTabAnnouncer.OnTabEnter += OnBagTabEnter;
         LearnTalentAnnouncer.OnDetailReady += OnLearnTalentDetail;
-        EditionAwardSpeaker.OnItemChanged += (text) => A11yTolk.Speak(text, true);
+        _onEditionItemChanged = (text) => A11yTolk.Speak(text, true);
+        EditionAwardSpeaker.OnItemChanged += _onEditionItemChanged;
         B1InputTipsScanner.Init();
-        B1InputTipsScanner.OnInputTipsScanned += (text) => A11yTolk.Speak(text, false);
-        SliderPageDetector.OnSliderEnter += () => A11yTolk.Speak("场景亮度调整，左右键调整亮度，按确定继续", true);
+        _onInputTipsScanned = (text) => A11yTolk.Speak(text, false);
+        B1InputTipsScanner.OnInputTipsScanned += _onInputTipsScanned;
+        _onSliderEnter = () => A11yTolk.Speak("场景亮度调整，左右键调整亮度，按确定继续", true);
+        SliderPageDetector.OnSliderEnter += _onSliderEnter;
         InteractMonitor.Start();
         InteractSpeaker.Init();
         UIFocusBuffer.Init();
@@ -91,12 +102,21 @@ public sealed class WkAccess : ICSharpMod
         }
     }
 
-    /// <summary>背包分类页切换时播报（行囊/披挂等）</summary>
-    static void OnBagTabEnter(string tabName)
+    /// <summary>背包分类页切换时播报（行囊/披挂等）。修行页额外拼灵光点概览（2026-08-10：盲人玩家需要知道当前灵光点和各分类已用点数）。</summary>
+    static void OnBagTabEnter(string tab)
     {
         try
         {
-            A11yTolk.Speak(tabName, interrupt: true);
+            if (tab == "修行")
+            {
+                var overview = TalentOverviewSpeaker.BuildOverview();
+                if (!string.IsNullOrEmpty(overview))
+                {
+                    A11yTolk.Speak(overview, interrupt: true);
+                    return;
+                }
+            }
+            A11yTolk.Speak(tab, interrupt: true);
         }
         catch (Exception ex)
         {
@@ -124,16 +144,23 @@ public sealed class WkAccess : ICSharpMod
     {
         A11yLog.Info($"{ModNameFull} DeInit() Start:");
 
+        // 拆线全部事件订阅（热重载防重复播报；发布模式下程序集复用，必须 -=）
+        PageHintDetector.OnPageEnter -= OnPageHintEnter;
+        BagTabAnnouncer.OnTabEnter -= OnBagTabEnter;
+        LearnTalentAnnouncer.OnDetailReady -= OnLearnTalentDetail;
+        if (_onEditionItemChanged != null) EditionAwardSpeaker.OnItemChanged -= _onEditionItemChanged;
+        if (_onInputTipsScanned != null) B1InputTipsScanner.OnInputTipsScanned -= _onInputTipsScanned;
+        if (_onSliderEnter != null) SliderPageDetector.OnSliderEnter -= _onSliderEnter;
+
         _harmony.UnpatchAll();
         InteractMonitor.Stop();
-        EnemyTracker.Stop();
         BattleDamageMonitor.Stop();
+        BattleSpeaker.Stop();
         SceneMonitor.Stop();
         XInputPoller.Stop();
         SpatialBeep.Stop();
         EditionAwardSpeaker.Stop();
         RouteFollower.Stop();   // 关键：mod 重载时必须停路线跟随线程，否则残留线程继续播报偏离循环
-
 
         A11yLog.Deinit();
     }

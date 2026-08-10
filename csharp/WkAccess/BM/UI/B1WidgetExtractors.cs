@@ -309,19 +309,13 @@ public static class B1WidgetExtractors
     {
         try
         {
-            // 读右侧技能区标题（神通）+ 类型（奇术/身法/毫毛/变化）
+            // 修行页主界面：右侧神通（奇术）入口聚焦播报 = "奇术X点"（占用灵光点，2026-08-10 用户定稿）。
+            // 注意：不再读 TxtSkillTypeTitle（页面级详情文本不稳定，且 Left/Right 双焦点位同属一个入口）
             var top = GSG.UIMgr?.GetStackTopUIPage();
             if (top != null && top.GetType().Name == "UITalentMain")
             {
-                var root = top.GetRootBUIWidget();
-                if (root != null)
-                {
-                    var title = ReadTextWidget(WidgetTreeDumper.FindChildByName(root, "TxtSkillTitle"));
-                    var type = ReadTextWidget(WidgetTreeDumper.FindChildByName(root, "TxtSkillTypeTitle"));
-                    if (!string.IsNullOrEmpty(title) && !string.IsNullOrEmpty(type))
-                        return $"神通 {type}";
-                    if (!string.IsNullOrEmpty(title)) return title;
-                }
+                var spent = TalentOverviewSpeaker.GetSpent("QiShu");
+                return spent.HasValue ? $"奇术{spent.Value}点" : "奇术";
             }
 
             var name = B1WidgetResolvers.FindTextByName(w, "TxtName");
@@ -333,21 +327,6 @@ public static class B1WidgetExtractors
         return null;
     }
 
-    static string? ReadTextWidget(UnrealEngine.UMG.UWidget? widget)
-    {
-        if (widget == null || !widget.IsValidLowLevel()) return null;
-        try
-        {
-            var m = widget.GetType().GetMethod("GetText", Type.EmptyTypes);
-            var s = m?.Invoke(widget, null)?.ToString();
-            if (!string.IsNullOrEmpty(s)) return s;
-            var p = widget.GetType().GetProperty("Text");
-            s = p?.GetValue(widget)?.ToString();
-            if (!string.IsNullOrEmpty(s)) return s;
-        }
-        catch { }
-        return null;
-    }
     static string? Extract_AbilityIcon_KB(UUserWidget w)
     {
         try
@@ -387,11 +366,16 @@ public static class B1WidgetExtractors
     {
         try
         {
+            // 主界面入口聚焦播报：根基/棍法 + 该入口占用灵光点（2026-08-10 用户定稿格式"根基X点"）
             var cn = w.GetClass().GetFName().ToString();
-            if (cn.Contains("_Advance")) return "棍法";
+            bool isAdvance = cn.Contains("_Advance");
+            var name = isAdvance ? "棍法" : "根基";
+            var key = isAdvance ? "Advanced" : "Base";
+            var spent = TalentOverviewSpeaker.GetSpent(key);
+            return spent.HasValue ? $"{name}{spent.Value}点" : name;
         }
         catch { }
-        return "根基";
+        return null;
     }
     static string? Extract_InventoryItem(UUserWidget w)
     {
@@ -505,6 +489,8 @@ public static class B1WidgetExtractors
             var itemId = BagItemTracker.TryGetIdFromDataStore(ds);
             if (itemId > 0)
             {
+                // 记录条目装备 ID（供 Y 键描述；2026-08-09 修复：动态条目槽位解析拿不到 ID）
+                BagItemTracker.UpdateFromEquipEntry(itemId);
                 var itemName = B1WidgetResolvers.ResolveEquipNameById(itemId);
                 if (itemName == null)
                     itemName = BagItemTracker.ResolveItemName(itemId);

@@ -5,7 +5,7 @@ namespace WkAccess.BM.Navigation;
 
 /// <summary>
 /// 地图尺寸提供器（2026-08-06）：从游戏行旅图资产读取当前地图的世界范围，
-/// 动态决定左键短按（建筑扫描）与上键长按（坐标菜单）的探测半径。
+/// 动态决定左键短按（建筑扫描）的探测半径。
 ///
 /// 数据源：/Game/00Main/Design/MapArea/DA_MapArea_Base_{levelId}
 ///   GSMapAreaBaseData.OriginPos（世界坐标原点）+ MapSize（像素尺寸）× MapScale（cm/像素）
@@ -17,17 +17,13 @@ public static class MapBoundsProvider
 {
     // ── 固定回退值（资产加载失败/未找到时使用，与旧版行为一致）──
     public const double DefaultBuildingRadius = 150.0;   // 左键短按建筑扫描（米）
-    public const double DefaultNavRadius = 250.0;        // 上键长按坐标菜单（米）
 
-    // 对角线比例：黑风山对角线 ~2.1km → 建筑 150m（7%）/ 菜单 250m（12%）
+    // 对角线比例：黑风山对角线 ~2.1km → 建筑 150m（7%）
     const double BuildingRadiusRatio = 0.07;
-    const double NavRadiusRatio = 0.12;
     const double BuildingRadiusMin = 80.0, BuildingRadiusMax = 400.0;
-    const double NavRadiusMin = 120.0, NavRadiusMax = 800.0;
 
     static int _cachedLevelId = -1;
     static double _buildingRadius = DefaultBuildingRadius;
-    static double _navRadius = DefaultNavRadius;
     static bool _resolved;
     static int _lastAttemptMs;
 
@@ -35,12 +31,6 @@ public static class MapBoundsProvider
     public static double BuildingScanRadius
     {
         get { EnsureResolved(); return _buildingRadius; }
-    }
-
-    /// <summary>上键长按（坐标菜单）列出范围（米）。</summary>
-    public static double NavRadius
-    {
-        get { EnsureResolved(); return _navRadius; }
     }
 
     static void EnsureResolved()
@@ -88,8 +78,7 @@ public static class MapBoundsProvider
 
                 double diagM = System.Math.Sqrt(wCm * wCm + hCm * hCm) / 100.0;
                 _buildingRadius = Clamp(diagM * BuildingRadiusRatio, BuildingRadiusMin, BuildingRadiusMax);
-                _navRadius = Clamp(diagM * NavRadiusRatio, NavRadiusMin, NavRadiusMax);
-                A11yLog.Warning($"[MapBounds] levelId={levelId} 资产ID={id} 地图={wCm / 100.0:F0}x{hCm / 100.0:F0}米 对角线={diagM:F0}米 → 建筑扫描={_buildingRadius:F0}米 菜单={_navRadius:F0}米");
+                A11yLog.Warning($"[MapBounds] levelId={levelId} 资产ID={id} 地图={wCm / 100.0:F0}x{hCm / 100.0:F0}米 对角线={diagM:F0}米 → 建筑扫描={_buildingRadius:F0}米");
                 return true;
             }
             A11yLog.Info($"[MapBounds] 无可用地图资产（levelId={levelId}），回退默认范围");

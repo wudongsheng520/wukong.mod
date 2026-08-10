@@ -6,24 +6,39 @@ using WkAccess.A11yMod;
 namespace WkAccess.BM.Navigation;
 
 /// <summary>
-/// 导航菜单（长按左光标）：
-/// 长按左光标 → 列出 500 米内所有导航点（土地庙/打坐/Boss/头目），上下键选择，A 确认，
-/// 之后每次短按左光标播报与目标的方向距离（持续导航）。B 键或再次长按退出。
+/// 导航锁定与剧情路线菜单（2026-08-10 定稿）：
+/// 长按上键 → 弹出剧情路线菜单：当前章节全部站点按主线顺序列出（第X站/共Y站/类型/标记/方位距离），
+/// 上下键翻站，A 键锁定并自动导航，再长按上键退出。
+/// 不做任何进度记录/死亡判定（血条"死"信号不可靠，玩家自己掌握进度，乱跳站自行承担路线断裂）。
+/// 四个独立锁定槽（左键建筑/下键怪物/LT 交互/上键剧情），互不读写：
+/// 长按哪个键锁定，就只有长按同一个键才能解锁；解锁只停自己发起的导航（RouteFollower.StopIfOwner）。
+/// 剧情菜单（Selecting）打开期间：只有上/下键挑选、A 键确认、上键长按退出有效，其余按键全部忽略。
 /// </summary>
 public static class NavMenu
 {
-    /// <summary>模式机：Selecting 仅用于坐标菜单（左键）。锁定不占模式——三个锁定槽完全独立。</summary>
+    /// <summary>模式机：Selecting = 剧情路线菜单（长按上键打开）。</summary>
     public enum Mode { Idle, Selecting }
 
     public static Mode CurrentMode { get; private set; } = Mode.Idle;
 
     static NavMenu()
     {
-        // 到达目标 → 自动解锁对应锁定槽（跟随线程触发，纯内存赋值安全）
+        // 到达目标 → 自动解锁对应锁定槽（跟随线程触发，纯内存赋值安全）。
+        // 按导航发起者（owner）引用解锁，不按名字比对（重名目标不会误清别的槽）。
         RouteFollower.Arrived += name =>
         {
-            if (_landmarkLock != null && _landmarkLock.Name == name) _landmarkLock = null;
-            else if (_interactLock != null && _interactLock.Name == name) _interactLock = null;
+            var owner = RouteFollower.CurrentOwner as NavPoint;
+            if (owner != null)
+            {
+                UnlockSlot(owner);
+            }
+            else
+            {
+                // 系统导航（F7，无 owner）兜底：按名字清——与锁定槽目标同名才清
+                if (_landmarkLock != null && _landmarkLock.Name == name) _landmarkLock = null;
+                else if (_interactLock != null && _interactLock.Name == name) _interactLock = null;
+                else if (_storyLock != null && _storyLock.Name == name) _storyLock = null;
+            }
         };
     }
 
@@ -33,18 +48,20 @@ public static class NavMenu
         public float X, Y, Z;
         public AActor? Actor;   // 动态目标（怪物/Boss）实时跟踪用
         public int InteractCounterAtLock = -1;   // 交互物锁定时的交互计数（-1=非交互物锁定）
+        public StoryData.StoryStation? Station;  // 剧情菜单站引用（播报标记用）
     }
 
+    // ── 剧情路线菜单状态 ──
     static readonly List<NavPoint> _candidates = new();
     static int _sel;
+    static int _lastMenuIndex;                   // 会话内记住上次选中的站（菜单定位用，非进度记录）
+    static StoryData.StoryChapter? _menuChapter; // 当前菜单的章节表
 
-    /// <summary>坐标菜单列出范围（米）：按当前地图尺寸动态计算（MapBoundsProvider），失败回退 250 米。</summary>
-    public static double NavRadius => MapBoundsProvider.NavRadius;
-
-    // ── 三个独立锁定槽（互不冲突：长按哪里锁定，就长按哪里解锁）──
+    // ── 四个独立锁定槽（互不冲突：长按哪里锁定，就长按哪里解锁）──
     static NavPoint? _landmarkLock;   // 左键：坐标（土地庙/打坐等）
-    static NavPoint? _enemyLock;      // 下键：怪物/Boss
+    static NavPoint? _enemyLock;      // 下键：怪物/Boss（不导航）
     static NavPoint? _interactLock;   // LT：交互物
+    static NavPoint? _storyLock;      // 上键：剧情菜单 A 确认的剧情站（2026-08-10 独立槽，不再复用建筑槽）
 
     public static bool IsEnemyLocked => _enemyLock != null;
     public static bool IsInteractLocked => _interactLock != null;
@@ -59,26 +76,24 @@ public static class NavMenu
         return true;
     }
 
-    /// <summary>长按左光标：建筑已锁定→解锁（并停跟随）；否则锁定刚播报的建筑（土地庙/打坐点）。</summary>
+    /// <summary>长按左光标（只管建筑锁）：菜单中→忽略（菜单只有上键长按能退出）；
+    /// 建筑已锁定→解锁（仅当导航由建筑锁发起才停，不误伤别人导航）；否则锁定刚播报的建筑（土地庙/打坐点）。</summary>
     public static void OnLeftLongPress()
     {
         if (TutorialBlocked()) return;
-        if (CurrentMode == Mode.Selecting)
-        {
-            Exit("退出导航");
-            return;
-        }
+        if (CurrentMode == Mode.Selecting) return;   // 菜单中装聋：不退出菜单、不锁建筑
         if (_landmarkLock != null)
         {
+            RouteFollower.StopIfOwner(_landmarkLock);
             _landmarkLock = null;
-            RouteFollower.Stop();
             Speak("已解锁");
             return;
         }
         LockBuilding();
     }
 
-    /// <summary>长按上光标：Selecting→退出菜单；建筑已锁定→解锁（并停跟随）；Idle→打开建筑坐标菜单（罗列附近土地庙/打坐点）。</summary>
+    /// <summary>长按上光标（只管剧情锁+菜单）：菜单中→退出；剧情已锁定→解锁（仅当导航由剧情锁发起才停）；
+    /// Idle→呼出剧情路线菜单。不碰建筑/怪物/交互锁。</summary>
     public static void OnUpLongPress()
     {
         if (TutorialBlocked()) return;
@@ -87,14 +102,174 @@ public static class NavMenu
             Exit("退出导航");
             return;
         }
-        if (_landmarkLock != null)
+        if (_storyLock != null)
         {
-            _landmarkLock = null;
-            RouteFollower.Stop();
+            RouteFollower.StopIfOwner(_storyLock);
+            _storyLock = null;
             Speak("已解锁");
             return;
         }
-        OpenMenu();
+        OpenStoryMenu();
+    }
+
+    /// <summary>
+    /// 剧情路线菜单（2026-08-10 定稿）：列出当前章节全部站点（主线顺序），上下键翻站、A 键锁定导航。
+    /// 不做任何进度记录——玩家自己掌握进度，乱跳站自行承担路线断裂。
+    /// </summary>
+    static void OpenStoryMenu()
+    {
+        try
+        {
+            int chapter = StoryData.GetCurrentChapter();
+            if (chapter <= 0)
+            {
+                Speak("不知道现在在第几章，无法推荐剧情站点");
+                return;
+            }
+            _menuChapter = StoryData.GetChapter(chapter);
+            if (_menuChapter == null || _menuChapter.Route.Count == 0)
+            {
+                A11yLog.Warning($"[NavMenu] 剧情表未加载（chapter={chapter}），无法推荐剧情站点");
+                Speak("剧情数据加载失败");
+                return;
+            }
+            _candidates.Clear();
+            for (int i = 0; i < _menuChapter.Route.Count; i++)
+            {
+                _candidates.Add(new NavPoint { Name = _menuChapter.Route[i].Name, Station = _menuChapter.Route[i] });
+            }
+            _sel = _lastMenuIndex >= 0 && _lastMenuIndex < _candidates.Count ? _lastMenuIndex : 0;
+            CurrentMode = Mode.Selecting;
+            A11yLog.Info($"[NavMenu] 剧情路线菜单: 第{chapter}章 {_menuChapter.Name} 共{_candidates.Count}站");
+            Speak($"剧情路线菜单，{_menuChapter.Name}，共{_candidates.Count}站");
+            SpeakCurrent();
+        }
+        catch (System.Exception ex)
+        {
+            A11yLog.Error($"[NavMenu] 打开剧情菜单异常: {ex.Message}");
+            Exit("菜单打开失败");
+        }
+    }
+
+    /// <summary>播报当前菜单项：第X站/共Y站，名字，类型，标记，方位，距离（站解析失败则只报名称）。</summary>
+    static void SpeakCurrent()
+    {
+        if (CurrentMode != Mode.Selecting || _candidates.Count == 0 || _menuChapter == null) return;
+        var st = _menuChapter.Route[_sel];
+        var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
+
+        var sb = new System.Text.StringBuilder();
+        sb.Append("第").Append(_sel + 1).Append("站，共").Append(_candidates.Count).Append("站，").Append(st.Name);
+        sb.Append('，').Append(st.Kind == "boss" ? "Boss" : "土地庙");
+        if (st.Optional) sb.Append("，可打可不打");
+        if (st.Hidden) sb.Append('，').Append(string.IsNullOrEmpty(st.Note) ? "隐藏站" : st.Note);
+        if (st.Final) sb.Append("，最后一站");
+
+        if (playerPos != null)
+        {
+            try
+            {
+                var res = StoryData.ResolveStation(st, playerPos.Value.X, playerPos.Value.Y, playerPos.Value.Z);
+                if (res != null)
+                {
+                    double dx = res.Pos.X - playerPos.Value.X, dy = res.Pos.Y - playerPos.Value.Y;
+                    double dist = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
+                    double az = CalcAzimuth(playerPos.Value, res.Pos.X, res.Pos.Y);
+                    sb.Append('，').Append(EnvironmentScanner.AzimuthToWord(az))
+                      .Append('，').Append((int)System.Math.Round(dist)).Append('米');
+                    if (res.CoordsFallback) sb.Append("，坐标可能不准");
+                }
+                else
+                {
+                    A11yLog.Info($"[NavMenu] 剧情点未匹配（菜单播报）: {st.Name}");
+                }
+            }
+            catch { }
+        }
+        Speak(sb.ToString());
+    }
+
+    /// <summary>菜单上键：上一站（仅 Selecting）。</summary>
+    public static void OnUp()
+    {
+        if (CurrentMode != Mode.Selecting || _candidates.Count == 0) return;
+        _sel = (_sel - 1 + _candidates.Count) % _candidates.Count;
+        SpeakCurrent();
+    }
+
+    /// <summary>菜单下键：下一站（仅 Selecting）。</summary>
+    public static void OnDown()
+    {
+        if (CurrentMode != Mode.Selecting || _candidates.Count == 0) return;
+        _sel = (_sel + 1) % _candidates.Count;
+        SpeakCurrent();
+    }
+
+    /// <summary>菜单确认键（仅 Selecting）：锁定当前站并启动导航。</summary>
+    public static void OnConfirm()
+    {
+        if (CurrentMode != Mode.Selecting || _candidates.Count == 0 || _menuChapter == null) return;
+        var st = _menuChapter.Route[_sel];
+        var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
+        StoryData.StationResolve? res = null;
+        if (playerPos != null)
+        {
+            try { res = StoryData.ResolveStation(st, playerPos.Value.X, playerPos.Value.Y, playerPos.Value.Z); }
+            catch { }
+        }
+        if (res == null || playerPos == null)
+        {
+            A11yLog.Warning($"[NavMenu] 剧情点未匹配: {st.Name} (chapter={_menuChapter.ChapterId})");
+            Speak($"未找到{st.Name}，走到附近再试");
+            return;
+        }
+
+        // 剧情锁独立槽（2026-08-10：不再复用建筑槽——剧情导航只能由长按上键解锁）
+        _storyLock = new NavPoint
+        {
+            Name = st.Name,
+            X = res.Pos.X, Y = res.Pos.Y, Z = res.Pos.Z,
+            Actor = res.Actor,
+            Station = st,
+        };
+        _lastMenuIndex = _sel;   // 会话内记住菜单位置（下次打开定位到这里）
+        CurrentMode = Mode.Idle;
+        _candidates.Clear();
+        var menuChapter = _menuChapter;
+        _menuChapter = null;
+
+        A11yLog.Info($"[NavMenu] 锁定剧情第{menuChapter.ChapterId}章站点: {st.Name} ({(res.Actor != null ? "实时目标" : "静态坐标兜底")})");
+
+        double dx = res.Pos.X - playerPos.Value.X;
+        double dy = res.Pos.Y - playerPos.Value.Y;
+        double dist = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
+        double az = CalcAzimuth(playerPos.Value, res.Pos.X, res.Pos.Y);
+        var dir = EnvironmentScanner.AzimuthToWord(az);
+
+        var sb = new System.Text.StringBuilder();
+        sb.Append("已锁定，").Append(st.Name).Append('，').Append(dir)
+          .Append('，').Append((int)System.Math.Round(dist)).Append('米');
+        if (st.Optional) sb.Append("，可打可不打");
+        if (st.Hidden) sb.Append('，').Append(string.IsNullOrEmpty(st.Note) ? "隐藏站" : st.Note);
+        if (st.Final) sb.Append("，最后一站");
+        if (res.CoordsFallback) sb.Append("，坐标可能不准");
+        Speak(sb.ToString());
+
+        // 近距（<100m）HRTF 方位"叮"
+        if (SpatialBeep.IsReady && dist < 100)
+            PlayNearBeep(new FVector(res.Pos.X, res.Pos.Y, res.Pos.Z), az, dist);
+
+        StealNavigation(_storyLock);   // 导航归别人 → 撕旧票（锁与导航一一对应）
+        RouteFollower.StartFollowTo(st.Name, res.Pos.X, res.Pos.Y, res.Pos.Z, _storyLock);
+    }
+
+    /// <summary>退出菜单（可带提示语）。</summary>
+    static void Exit(string msg)
+    {
+        CurrentMode = Mode.Idle;
+        _candidates.Clear();
+        _menuChapter = null;
+        if (!string.IsNullOrEmpty(msg)) Speak(msg);
     }
 
     /// <summary>锁定刚播报的建筑（长按左十字）。</summary>
@@ -116,14 +291,16 @@ public static class NavMenu
         };
         A11yLog.Debug($"[NavMenu] 锁定建筑: {t.Name}");
         Speak($"已锁定，{t.Name}");
-        // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长）
-        RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z);
+        // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长），owner=建筑锁（只有左键长按能停）
+        StealNavigation(_landmarkLock);   // 导航归别人 → 撕旧票（锁与导航一一对应）
+        RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, _landmarkLock);
     }
 
-    /// <summary>长按下光标：怪物已锁定→解锁；否则锁定刚播报的怪物/Boss。</summary>
+    /// <summary>长按下光标（只管怪物锁，不涉及导航）：菜单中→忽略；怪物已锁定→解锁；否则锁定刚播报的怪物/Boss。</summary>
     public static void OnDownLongPress()
     {
         if (TutorialBlocked()) return;
+        if (CurrentMode == Mode.Selecting) return;   // 菜单中装聋
         if (_enemyLock != null)
         {
             _enemyLock = null;
@@ -133,14 +310,15 @@ public static class NavMenu
         LockEnemy();
     }
 
-    /// <summary>长按 LT：交互物已锁定→解锁（并停跟随）；否则锁定刚播报的交互物。</summary>
+    /// <summary>长按 LT（只管交互锁）：菜单中→忽略；交互物已锁定→解锁（仅当导航由交互锁发起才停）；否则锁定刚播报的交互物。</summary>
     public static void OnInteractLongPress()
     {
         if (TutorialBlocked()) return;
+        if (CurrentMode == Mode.Selecting) return;   // 菜单中装聋
         if (_interactLock != null)
         {
+            RouteFollower.StopIfOwner(_interactLock);
             _interactLock = null;
-            RouteFollower.Stop();
             Speak("已解锁");
             return;
         }
@@ -202,11 +380,12 @@ public static class NavMenu
         catch { }
         A11yLog.Debug($"[NavMenu] 锁定交互物: {_interactLock.Name} (InteractCounter={_interactLock.InteractCounterAtLock})");
         Speak("已锁定");
-        // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长）
-        RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z);
+        // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长），owner=交互锁（只有 LT 长按能停）
+        StealNavigation(_interactLock);   // 导航归别人 → 撕旧票（锁与导航一一对应）
+        RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, _interactLock);
     }
 
-    /// <summary>锁定目标主动巡检（XInputPoller 周期性调用，游戏线程）：三个锁定槽各自检查死亡/被交互 → 自动解锁。</summary>
+    /// <summary>锁定目标主动巡检（XInputPoller 周期性调用，游戏线程）：四个锁定槽各自检查死亡/被交互 → 自动解锁。</summary>
     public static void PollLockedTarget()
     {
         try
@@ -214,6 +393,7 @@ public static class NavMenu
             PollSlot(_landmarkLock, kind: "坐标");
             PollSlot(_enemyLock, kind: "怪物");
             PollSlot(_interactLock, kind: "交互物");
+            PollSlot(_storyLock, kind: "剧情");
         }
         catch (Exception ex)
         {
@@ -223,28 +403,22 @@ public static class NavMenu
 
     static void PollSlot(NavPoint? t, string kind)
     {
-        if (t == null || t.Actor == null) return;   // 静态坐标目标（土地庙等）：无自动解锁
+        if (t == null || t.Actor == null) return;   // 静态坐标目标：无自动解锁
         try
         {
             var actor = t.Actor;
             if (actor.IsDestroyed)
             {
-                UnlockSlot(t);
-                Speak($"{t.Name}已消失");
+                AutoUnlock(t, $"{t.Name}已消失");
                 return;
             }
-            var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
-            if (bar != null)
+            // 2026-08-10：不再用血条"死"做自动解锁——该信号不可靠（玩家死亡重置/战前状态都会标"死"，
+            // 实测广智战前即标死，会导致锁定被 500ms 自动解除）。玩家自己掌握进度。
+            // 仅交互物槽保留"被交互/被捡走"判定（LT 锁定，拾取类物品用）。
+            if (kind == "交互物")
             {
-                if (bar.IsDead)
-                {
-                    UnlockSlot(t);
-                    Speak("目标已被击败");
-                    return;
-                }
-            }
-            else
-            {
+                // "被交互/被捡走"判定只对 LT 交互物槽生效（2026-08-09 修复：
+                // 土地庙/Boss 槽误套用会因无交互数据组件被 0.5 秒自动解锁）
                 var idata = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
                 bool interacted = false;
                 if (idata == null)
@@ -271,24 +445,44 @@ public static class NavMenu
                 if (interacted)
                 {
                     A11yLog.Info($"[NavMenu] 交互物自动解锁: {t.Name} (类型={(idata?.InteractiveUnitCommDesc?.InteractType).ToString()})");
-                    UnlockSlot(t);
-                    Speak("该物品已交互，解锁");
+                    AutoUnlock(t, "该物品已交互，解锁");
                 }
             }
         }
         catch { }
     }
 
-    /// <summary>按引用解锁对应锁定槽。</summary>
+    /// <summary>自动解锁：清锁定槽 + 仅当导航由该锁发起才停止（2026-08-09 修复：解锁后导航空跑；
+    /// 2026-08-10 改 owner 引用判定：不误停别人发起的导航）。</summary>
+    static void AutoUnlock(NavPoint? t, string msg)
+    {
+        RouteFollower.StopIfOwner(t);
+        UnlockSlot(t);
+        Speak(msg);
+    }
+
+    /// <summary>按引用解锁对应锁定槽（四个槽互不干扰）。</summary>
     static void UnlockSlot(NavPoint? t)
     {
         if (t == null) return;
         if (_landmarkLock == t) _landmarkLock = null;
         if (_enemyLock == t) _enemyLock = null;
         if (_interactLock == t) _interactLock = null;
+        if (_storyLock == t) _storyLock = null;
     }
 
-    /// <summary>短按左光标：Selecting→重播当前项；坐标已锁定→路线偏移引导；Idle→建筑循环播报。</summary>
+    /// <summary>抢导航前撕旧票（2026-08-10）：当前导航归别人的锁 → 旧锁当场自动解除。
+    /// 规则：导航归谁，锁就跟谁——锁与导航严格一一对应，导航被新锁抢走时旧锁不再挂空。
+    /// 怪物锁不参与导航（从不被 owner），永远不会被误撕。</summary>
+    static void StealNavigation(NavPoint? newOwner)
+    {
+        var old = RouteFollower.CurrentOwner as NavPoint;
+        if (old != null && !ReferenceEquals(old, newOwner)) UnlockSlot(old);
+    }
+
+    /// <summary>短按左光标：菜单中→重播当前项；其余情况→建筑扫描（土地庙/打坐点，锁定与否都可用，
+    /// 2026-08-10 定稿：锁定后原"方向引导/目标播报"分支移除，扫建筑功能不随锁定状态丢失）。
+    /// 导航中的方向引导走短按上键；目标方位距离由导航自动播报。</summary>
     public static void OnShortPress()
     {
         if (CurrentMode == Mode.Selecting)
@@ -296,143 +490,20 @@ public static class NavMenu
             SpeakCurrent();
             return;
         }
-        if (_landmarkLock != null)
-        {
-            // 已锁定建筑（跟随中）：相机朝向相对路线的偏移引导（偏左/偏右/走反/直行）
-            RouteFollower.SpeakHeadingGuide();
-            return;
-        }
         EnvironmentScanSpeaker.OnBuildingScanKey();
     }
 
-    /// <summary>锁定中短按 LT：路线偏移引导（跟随中）。</summary>
+    /// <summary>锁定中短按 LT：导航由交互锁发起 → 路线偏移引导；否则（锁在但导航被别人切走/无导航）→ 播报锁定目标方位。</summary>
     public static void SpeakInteractLocked()
     {
-        RouteFollower.SpeakHeadingGuide();
+        if (_interactLock != null && RouteFollower.CurrentOwner == _interactLock)
+            RouteFollower.SpeakHeadingGuide();
+        else
+            SpeakTarget(_interactLock);
     }
 
     /// <summary>锁定中短按下键：播报锁定怪物/Boss 导航。</summary>
     public static void SpeakEnemyLocked() => SpeakTarget(_enemyLock);
-
-    /// <summary>菜单上键（仅 Selecting）。</summary>
-    public static void OnUp()
-    {
-        if (CurrentMode != Mode.Selecting) return;
-        _sel = (_sel - 1 + _candidates.Count) % _candidates.Count;
-        SpeakCurrent();
-    }
-
-    /// <summary>菜单下键（仅 Selecting）。</summary>
-    public static void OnDown()
-    {
-        if (CurrentMode != Mode.Selecting) return;
-        _sel = (_sel + 1) % _candidates.Count;
-        SpeakCurrent();
-    }
-
-    /// <summary>确认键（仅 Selecting）：锁定选中的坐标（左键槽）并启动 AI 跟随。</summary>
-    public static void OnConfirm()
-    {
-        if (CurrentMode != Mode.Selecting || _candidates.Count == 0) return;
-        _landmarkLock = _candidates[_sel];
-        _candidates.Clear();
-        _sel = 0;
-        CurrentMode = Mode.Idle;
-        A11yLog.Debug($"[NavMenu] 锁定坐标: {_landmarkLock.Name}");
-        Speak($"已锁定，{_landmarkLock.Name}");
-        RouteFollower.StartFollowTo(_landmarkLock.Name, _landmarkLock.X, _landmarkLock.Y, _landmarkLock.Z);
-    }
-
-    // ── 内部实现 ──────────────────────────────────────────────
-
-    static void OpenMenu()
-    {
-        try
-        {
-            var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
-            if (playerPos == null)
-            {
-                Speak("无法获取玩家位置");
-                return;
-            }
-
-            double navRadius = MapBoundsProvider.NavRadius;
-            _candidates.Clear();
-            var seen = new HashSet<(int, int)>();
-
-            // 坐标菜单：只用游戏实时 actor（areas.json 静态坐标已全部弃用——社区老数据错位）
-            foreach (var actor in WorldEntityScanner.GetLandmarkActors())
-            {
-                try
-                {
-                    if (actor == null || actor.IsDestroyed) continue;
-                    var pos = actor.GetActorLocation();
-                    pos = EnvironmentScanner.ResolveBuildingPosition(actor, EInteractType.RebirthPoint, pos);
-                    double dx = pos.X - playerPos.Value.X;
-                    double dy = pos.Y - playerPos.Value.Y;
-                    double dist = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
-                    if (dist > navRadius) continue;
-                    var key = ((int)(pos.X / 500), (int)(pos.Y / 500));
-                    if (!seen.Add(key)) continue;
-                    _candidates.Add(new NavPoint
-                    {
-                        Name = EnvironmentScanner.ResolveBuildingName(actor, EInteractType.RebirthPoint),
-                        X = pos.X, Y = pos.Y, Z = pos.Z,
-                        Actor = actor,
-                    });
-                }
-                catch { }
-            }
-
-            if (_candidates.Count == 0)
-            {
-                Speak($"{(int)navRadius}米内没有可导航点");
-                return;
-            }
-            A11yLog.Info($"[NavMenu] 坐标菜单({navRadius:F0}m)共{_candidates.Count}个: " +
-                string.Join(" | ", _candidates.Select(p =>
-                {
-                    double dx = p.X - playerPos.Value.X, dy = p.Y - playerPos.Value.Y;
-                    return $"{p.Name}@{System.Math.Sqrt(dx * dx + dy * dy) / 100.0:F0}m";
-                })));
-            _sel = 0;
-            CurrentMode = Mode.Selecting;
-            A11yLog.Debug($"[NavMenu] 坐标菜单打开: {_candidates.Count} 项");
-            Speak($"坐标选择，共{_candidates.Count}项");
-            SpeakCurrent();
-        }
-        catch (System.Exception ex)
-        {
-            A11yLog.Error($"[NavMenu] 打开菜单异常: {ex.Message}");
-            Exit("菜单打开失败");
-        }
-    }
-
-    static void SpeakCurrent()
-    {
-        if (_candidates.Count == 0) return;
-        var p = _candidates[_sel];
-        var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
-        double dist = 0;
-        float hpPct = -1f;
-        if (playerPos != null)
-        {
-            float tx = p.X, ty = p.Y;
-            if (p.Actor != null && !p.Actor.IsDestroyed)
-            {
-                var pos = p.Actor.GetActorLocation();
-                tx = pos.X; ty = pos.Y;
-                // 活物目标（怪物/Boss）实时读血量百分比
-                var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(p.Actor);
-                if (bar != null) hpPct = bar.BloodBarPercent * 100f;
-            }
-            double dx = tx - playerPos.Value.X, dy = ty - playerPos.Value.Y;
-            dist = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
-        }
-        // 选择项格式：第X项，名字，血量%，距离米（不带方位，选目标不需要）
-        var text = $"第{_sel + 1}项，{EnvironmentScanner.FormatAliveTarget(p.Name, hpPct, null, dist)}";
-        Speak(text);
-    }
 
     /// <summary>导航播报：锁定目标的方向/距离/血量（近距 HRTF 叮）。各锁定槽短按各自键调用。</summary>
     static void SpeakTarget(NavPoint? target)
@@ -479,22 +550,7 @@ public static class NavMenu
         // 近距播 HRTF 方位"叮"（靠近目标时听声辩位；远处只播报文字）
         if (SpatialBeep.IsReady && dist < 100)
         {
-            var targetPos = new FVector((float)tx, (float)ty, (float)tz);
-            SpatialBeep.Play(az, dist);
-            System.Threading.Tasks.Task.Run(() =>
-            {
-                try
-                {
-                    var sw = System.Diagnostics.Stopwatch.StartNew();
-                    while (sw.ElapsedMilliseconds < 900)
-                    {
-                        double a = EnvironmentScanner.RecalcAzimuth(targetPos);
-                        SpatialBeep.UpdateAzimuth(a, dist);
-                        System.Threading.Thread.Sleep(50);
-                    }
-                }
-                catch { }
-            });
+            PlayNearBeep(new FVector((float)tx, (float)ty, (float)tz), az, dist);
         }
 
         // 停顿后播报文字（游戏线程）
@@ -504,6 +560,28 @@ public static class NavMenu
             {
                 await System.Threading.Tasks.Task.Delay(300);
                 FThreading.RunOnGameThread(() => Speak(text));
+            }
+            catch { }
+        });
+    }
+
+    /// <summary>近距 HRTF 方位"叮"：900ms 内跟随目标方位刷新（<100m 听声辩位用）。</summary>
+    static void PlayNearBeep(FVector targetPos, double az, double dist)
+    {
+        SpatialBeep.Play(az, dist);
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < 900)
+                {
+                    double a = 0;
+                    // UE 接口只能在游戏线程调用（2026-08-09 修复：后台线程碰 UE API 有崩溃风险）
+                    FThreading.RunOnGameThread(() => a = EnvironmentScanner.RecalcAzimuth(targetPos));
+                    SpatialBeep.UpdateAzimuth(a, dist);
+                    System.Threading.Thread.Sleep(50);
+                }
             }
             catch { }
         });
@@ -530,14 +608,6 @@ public static class NavMenu
             return controller.GetControlRotation().Yaw;
         }
         catch { return 0; }
-    }
-
-    static void Exit(string msg)
-    {
-        CurrentMode = Mode.Idle;
-        _candidates.Clear();
-        A11yLog.Debug($"[NavMenu] 退出: {msg}");
-        Speak(msg);
     }
 
     static void Speak(string text)
