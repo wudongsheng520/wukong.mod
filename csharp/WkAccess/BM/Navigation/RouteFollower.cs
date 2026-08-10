@@ -145,9 +145,6 @@ internal static class RouteFollower
     /// <summary>是否正在跟随中（任务引导等入口防重复触发用）。</summary>
     public static bool IsFollowing => _running;
 
-    /// <summary>当前跟随目标名（自动解锁停导航用）。</summary>
-    public static string CurrentTargetName => _targetName;
-
     /// <summary>当前导航发起者（NavMenu 锁槽引用；系统导航 F7 = null）。</summary>
     public static object? CurrentOwner => _owner;
 
@@ -298,7 +295,7 @@ internal static class RouteFollower
                 return;
             }
 
-            // 2) 首次寻路（NavMesh 优先，网格回退）
+            // 2) 首次寻路（NavMesh 实时寻路）
             if (!ComputeRoute(origin))
             {
                 lock (Lock) _running = false;
@@ -423,8 +420,7 @@ internal static class RouteFollower
     }
 
     /// <summary>
-    /// 计算路线：优先 NavMesh 实时寻路（FindPathToLocation），返回 false = 无路径。
-    /// NavMesh 不可用/断时回退网格 A*。
+    /// 计算路线：优先 NavMesh 实时寻路（FindPathToLocation），返回 false = 无路径（网格兜底已移除）。
     /// </summary>
     static bool ComputeRoute(FVector origin)
     {
@@ -433,7 +429,7 @@ internal static class RouteFollower
         {
             // 排队式（2026-08-10 修复）：打断式会掐掉刚播的"已锁定，XX，方位，距离"尾句
             A11yTolk.Speak($"到{_targetName}没有可走路径", false);
-            A11yLog.Warning($"[路线跟随] 无路径（NavMesh+网格均失败）");
+            A11yLog.Warning($"[路线跟随] 无路径（NavMesh 寻路失败）");
             return false;
         }
 
@@ -455,7 +451,7 @@ internal static class RouteFollower
         return true;
     }
 
-    /// <summary>寻路核心（NavMesh 优先，网格 A* 回退）：返回路径点列表，null=无路径。</summary>
+    /// <summary>寻路核心（NavMesh 实时寻路）：返回路径点列表，null=无路径。</summary>
     static List<FVector>? ComputePathOnly(FVector origin, FVector goal, out string mode)
     {
         var newPath = new List<FVector>();

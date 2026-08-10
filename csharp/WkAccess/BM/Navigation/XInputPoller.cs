@@ -45,7 +45,7 @@ public static class XInputPoller
     static bool _ltCombo;
     /// <summary>上一帧组合键位掩码（dpUp=1/dpDown=2/dpLeft=4/dpRight=8/A=0x10/B=0x20/X=0x40/Y=0x80）。</summary>
     static ushort _comboPrevMask;
-    /// <summary>锁定目标巡检节拍（Navigating 时每 15 帧 ≈500ms 查一次死亡/被交互）。</summary>
+    /// <summary>锁定目标巡检节拍（每 15 帧 ≈500ms 查四个锁定槽：死亡/被交互自动解锁）。</summary>
     static int _pollTick;
 
     public static void Start()
@@ -58,7 +58,7 @@ public static class XInputPoller
             Name = "XInputPoller",
         };
         _thread.Start();
-        A11yLog.Debug("[XInputPoller] ✅ 启动（LT/下十字 轮询）");
+        A11yLog.Debug("[XInputPoller] ✅ 启动（四套导航按键轮询）");
     }
 
     public static void Stop()
@@ -90,8 +90,12 @@ public static class XInputPoller
                     // 输入型页面（菜单/背包/设置等）打开时：不拦截任何按键，全部透传给游戏
                     bool inputBlocked = EnvironmentScanSpeaker.IsInputPageBlocked();
 
+                    // 剧情菜单只能在战斗主界面使用：输入型页面打开（背包/修行/设置等）→ 自动退出菜单（2026-08-11）
+                    if (NavMenu.CurrentMode == NavMenu.Mode.Selecting && inputBlocked)
+                        FThreading.RunOnGameThread(NavMenu.ExitMenuOnUiOpen);
+
                     // ── 按键状态 ──
-                    // LT：长按打开可交互物菜单，短按交互物扫描（菜单中短按忽略）。
+                    // LT：长按锁定交互物并导航，短按交互物扫描（菜单中短按忽略）。
                     // LT+任意键两键组合（定身术 LT+X、法术/技能 LT+方向/A/B/Y 等）：
                     // 同时按住期间 mod 全部静默（长按/短按/扫描/菜单/状态查询都不触发）。
                     bool ltDown = st.Gamepad.bLeftTrigger >= LT_THRESHOLD;
@@ -148,17 +152,17 @@ public static class XInputPoller
                         _ltLongFired = false;
                     }
 
-                    // 下十字：长按打开怪物菜单，短按怪物扫描（菜单模式下短按下=下移选择）
+                    // 下十字：长按锁定怪物并导航（2026-08-11），短按怪物扫描（菜单模式下短按下=下移选择）
                     bool dpDownWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_DOWN) != 0;
                     if (dpDown && !dpDownWas)
                     {
                         _downDownAt = Environment.TickCount;
                         _downLongFired = false;
                     }
-                    if (dpDown && !_downLongFired && !_ltCombo && !inputBlocked && Environment.TickCount - _downDownAt >= LONG_PRESS_MS)
+                    if (dpDown && !_downLongFired && !_ltCombo && !inputBlocked && NavMenu.CurrentMode != NavMenu.Mode.Selecting && Environment.TickCount - _downDownAt >= LONG_PRESS_MS)
                     {
                         _downLongFired = true;
-                        A11yLog.Debug("[XInputPoller] 下十字长按（怪物菜单）");
+                        A11yLog.Debug("[XInputPoller] 下十字长按（怪物锁定）");
                         FThreading.RunOnGameThread(NavMenu.OnDownLongPress);
                     }
                     if (!dpDown && dpDownWas)
@@ -183,17 +187,17 @@ public static class XInputPoller
                         _downLongFired = false;
                     }
 
-                    // 左十字：长按打开/退出导航菜单，短按地标播报/导航播报
+                    // 左十字：长按锁定建筑并导航，短按扫建筑（锁定与否都可扫）
                     bool dpLeftWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_LEFT) != 0;
                     if (dpLeft && !dpLeftWas)
                     {
                         _leftDownAt = Environment.TickCount;
                         _leftLongFired = false;
                     }
-                    if (dpLeft && !_leftLongFired && !_ltCombo && !inputBlocked && Environment.TickCount - _leftDownAt >= LONG_PRESS_MS)
+                    if (dpLeft && !_leftLongFired && !_ltCombo && !inputBlocked && NavMenu.CurrentMode != NavMenu.Mode.Selecting && Environment.TickCount - _leftDownAt >= LONG_PRESS_MS)
                     {
                         _leftLongFired = true;
-                        A11yLog.Debug("[XInputPoller] 左十字长按（坐标菜单）");
+                        A11yLog.Debug("[XInputPoller] 左十字长按（建筑锁定）");
                         FThreading.RunOnGameThread(NavMenu.OnLeftLongPress);
                     }
                     if (!dpLeft && dpLeftWas)
@@ -206,7 +210,7 @@ public static class XInputPoller
                         _leftLongFired = false;
                     }
 
-                    // 上键：长按 = 剧情下一站导航（NavMenu 内处理锁定/解锁）；短按 = 跟随中方向引导 / 前方通路判定。
+                    // 上键：长按 = 剧情路线菜单（NavMenu 内处理锁定/解锁）；短按 = 跟随中方向引导。
                     // 守卫：输入型页面（背包/菜单等）打开时不响应，按键透传给游戏。
                     bool dpUpWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_UP) != 0;
 

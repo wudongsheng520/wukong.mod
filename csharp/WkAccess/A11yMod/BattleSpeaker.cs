@@ -14,12 +14,13 @@ namespace WkAccess.A11yMod;
 public static class BattleSpeaker
 {
     // ── 伤害合并窗口（战斗事件 → 窗口累计 → 定时播报）────────────
-    // 打断策略（2026-08-10 修复互掐）：受击（危险信息）保留打断式优先；
-    // 我方命中改排队式——两个打断式合并器同时 Flush 会互吞（对拼时"命中X"掐"受击Y"或反之）
+    // 2026-08-11 用户定稿：接受"轻微吞播报"换取跟手（打断式）。
+    // 窗口 150ms（探针实锤：连击多段判定间隔 87~133ms、同击双触发 4~24ms——
+    // 150ms 窗口把一次连击的多段合并成一句"命中X"（不碎片），独立攻击 150ms 跟手）。
 
-    static readonly DamageMerger _monsterDirect = new(250, interrupt: false, v => $"命中{v}");
+    static readonly DamageMerger _monsterDirect = new(150, interrupt: true,  v => $"命中{v}");
     static readonly DamageMerger _monsterDot = new(1000, interrupt: false, v => $"持续{v}");
-    static readonly DamageMerger _playerDamage = new(250, interrupt: true, v => $"受击{v}");
+    static readonly DamageMerger _playerDamage = new(150, interrupt: true, v => $"受击{v}");
 
     /// <summary>停止伤害合并定时器（Mod 卸载时调用，防热重载后残留定时器继续播报）。</summary>
     public static void Stop()
