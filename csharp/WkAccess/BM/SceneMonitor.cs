@@ -225,5 +225,10 @@ public static partial class SceneMonitor
     }
 
     static void OnEvtSetGamePause(EPauseEvent pauseEvent, bool isPaused)
-        => A11yLog.Debug($"[SceneMonitor] ⏸️ SetGamePause: {pauseEvent} -> {(isPaused ? "暂停" : "恢复")}");
+    {
+        // CG/演出进入瞬间：UIAndBattleInput 瞬时暂停脉冲（3-5ms 恢复，探针实锤 2026-08-10）
+        if (isPaused && pauseEvent == EPauseEvent.UIAndBattleInput)
+            CgSpeaker.NotifyPausePulse();
+        A11yLog.Info($"[SceneMonitor] ⏸️ SetGamePause: {pauseEvent} -> {(isPaused ? "暂停" : "恢复")}");
+    }
 }
