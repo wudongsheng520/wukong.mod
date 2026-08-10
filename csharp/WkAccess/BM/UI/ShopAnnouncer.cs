@@ -8,7 +8,8 @@ namespace WkAccess.BM.UI;
 /// 土地庙商店页（UIShop / EnPageID.Shop）朗读。
 ///
 /// 结构（2026-08-11 探针实锤）：
-/// - 页签：DataStore.SecTabList(DSTabList).ActiveIdx（0=买入 1=卖出）
+/// - 分类：DataStore.SecTabList(DSTabList).ActiveIdx（实为买入页下的分类切换，
+///   非买入/卖出页签——2026-08-11 用户反馈实锤，名称不可靠故不播报）
 /// - 当前商品：ItemPanel.DataStore.ActiveItem.Value = DSGoodsItem
 ///   （ItemId/StoreNum 为 GSUIBiProp 包装；OriginData.mData.itemId_/storeNum_ 为裸 Int32）
 /// - 价格：DataStore.SecConfirm.MoneyCostItem.CostNum（买入/卖出价，随选中商品实时更新，
@@ -110,7 +111,9 @@ public static class ShopAnnouncer
             // 只在稳定窗口到期（价格已跟上）时写入。
             int price = ReadCostNum(ds) ?? 0;
 
-            // ── 打开商店：等页签稳定窗口后一次性播报"商店，买入，灵蕴余额" ──
+            // ── 打开商店：等页签稳定窗口后一次性播报"商店，灵蕴余额" ──
+            // 注意：不播"买入/卖出"——ActiveIdx 实为买入页下的分类切换（2026-08-11 用户反馈
+            // 实锤：同一商品出现在两侧，真实买卖界面尚未探明），错误命名不如不报。
             if (_lastTabIdx < 0)
             {
                 _lastTabIdx = tabIdx;
@@ -128,20 +131,20 @@ public static class ShopAnnouncer
                 _lastTabIdx = tabIdx;
                 _lastItemId = itemId;
                 var own = ReadOwnNum(ds);
-                var openText = own > 0 ? $"商店，{TabName(tabIdx)}，灵蕴{own}" : $"商店，{TabName(tabIdx)}";
-                A11yLog.Info($"[ShopAnnouncer] 商店打开: 页签={TabName(tabIdx)} 商品={itemId} 价格={price} 灵蕴={own}");
+                var openText = own > 0 ? $"商店，灵蕴{own}" : "商店";
+                A11yLog.Info($"[ShopAnnouncer] 商店打开: 商品={itemId} 价格={price} 灵蕴={own}");
                 OnAnnounce?.Invoke(openText);
                 return;
             }
 
-            // ── 页签切换：立即播报，重置商品状态（防切页后首件商品因 ID 相同漏播）──
+            // ── 分类切换：静默（名称不可靠，误报"买入/卖出"误导，2026-08-11），
+            //    仅重置商品状态，让新分类的首个商品由商品变化检测播报 ──
             if (tabIdx != _lastTabIdx)
             {
                 _lastTabIdx = tabIdx;
                 _lastItemId = -1;
                 _pendingItemId = 0;
-                A11yLog.Info($"[ShopAnnouncer] 页签切换: {TabName(tabIdx)}");
-                OnAnnounce?.Invoke(TabName(tabIdx));
+                A11yLog.Info($"[ShopAnnouncer] 分类切换: idx={tabIdx}（静默）");
                 return;
             }
 
@@ -284,14 +287,6 @@ public static class ShopAnnouncer
         }
         catch { return null; }
     }
-
-    /// <summary>页签索引 → 名字（0=买入 1=卖出，其余兜底）。</summary>
-    static string TabName(int idx) => idx switch
-    {
-        0 => "买入",
-        1 => "卖出",
-        _ => $"页签{idx + 1}",
-    };
 
     /// <summary>物品 ID → 名字（GameDB，本地化解析同背包链路）。</summary>
     static string? ResolveItemName(int itemId)
