@@ -13,40 +13,20 @@ public static class InteractTracker
     // 交互物集合：actor（引用相等）→ 交互类型
     static readonly Dictionary<AActor, EInteractType> _interactables = new(new ActorRefComparer());
 
-    // 变化检测缓存（2026-08-11）：补丁每帧调用 UpdateFrom，原实现每帧 Clear+全量 GetInteractType
-    // （每个条目一次 GetReadOnlyData）——游戏线程每帧白干活。引用/长度/逐元素引用全同 → 跳过。
-    static List<object> _lastEntries = new();
-
-    /// <summary>由 Tick 补丁每帧更新全量交互列表（列表未变时跳过重建）。</summary>
+    /// <summary>由 Tick 补丁每帧更新全量交互列表。
+    /// 2026-08-11 回退：原"变化检测"优化用反射调 Actor() 解析 actor，反射失败 → 列表永久为空 →
+    /// X 键交互守卫失效（土地庙前按 X 仍播血量，用户实锤）。功能优先，恢复无条件重建 + 编译期调用。</summary>
     public static void UpdateFrom(EntitySharedRefList? list)
     {
         lock (_interactables)
         {
-            var entries = new List<object>();
-            if (list != null)
-            {
-                foreach (var e in list) entries.Add(e);
-            }
-
-            // 与上次逐元素比较：全同 = 内容未变，直接返回
-            if (entries.Count == _lastEntries.Count)
-            {
-                bool same = true;
-                for (int i = 0; i < entries.Count; i++)
-                {
-                    if (!ReferenceEquals(entries[i], _lastEntries[i])) { same = false; break; }
-                }
-                if (same) return;
-            }
-            _lastEntries = entries;
-
             _interactables.Clear();
-            foreach (var entityRef in entries)
+            if (list == null) return;
+            foreach (var entityRef in list)
             {
                 try
                 {
-                    // 反射调用 Actor()（无 Microsoft.CSharp 动态绑定，2026-08-11）
-                    var actor = entityRef.GetType().GetMethod("Actor")?.Invoke(entityRef, null) as AActor;
+                    var actor = entityRef.Actor();
                     if (actor == null || actor.IsDestroyed) continue;
                     _interactables[actor] = GetInteractType(actor);
                 }

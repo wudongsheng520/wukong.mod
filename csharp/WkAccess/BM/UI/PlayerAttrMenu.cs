@@ -59,9 +59,11 @@ public static class PlayerAttrMenu
             _lastToggleTick = now;
 
             // 仅披挂分类生效（页面实例复用，不能用页面可见性判断，必须看分类）
-            if (BagTabAnnouncer.CurrentTab != "披挂")
+            // 2026-08-12 修复：加 EquipMain 页面可见性双判定——关背包后 CurrentTab 可能残留"披挂"
+            // （清空依赖聚焦事件，战斗主界面无聚焦事件不触发），战斗主界面按 L3 会误开菜单播"无法读取"
+            if (BagTabAnnouncer.CurrentTab != "披挂" || !GameState.IsPageOpen((int)EnPageID.EquipMain))
             {
-                A11yLog.Debug("[PlayerAttrMenu] 守卫: 非披挂分类，L3 静默");
+                A11yLog.Debug("[PlayerAttrMenu] 守卫: 非披挂页，L3 静默");
                 return;
             }
 

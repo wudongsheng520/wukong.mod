@@ -164,7 +164,7 @@ public static class XInputPoller
                         _ltLongFired = false;
                     }
 
-                    // 下十字：长按锁定怪物并导航（2026-08-11），短按怪物扫描（菜单模式下短按下=下移选择）
+                    // 下十字：长按锁定怪物（仅追踪播报，不导航——稳定版行为，2026-08-11 恢复），短按怪物扫描（菜单模式下短按下=下移选择）
                     bool dpDownWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_DOWN) != 0;
                     if (dpDown && !dpDownWas)
                     {
@@ -326,6 +326,9 @@ public static class XInputPoller
                     if (PlayerAttrMenu.IsOpen &&
                         (BagTabAnnouncer.CurrentTab != "披挂" || !GameState.IsPageOpen((int)EnPageID.EquipMain)))
                         PlayerAttrMenu.Close();
+                    // 分类残留复位（2026-08-12）：关背包后 CurrentTab 可能残留"披挂"（清空依赖聚焦事件，
+                    // 战斗主界面无聚焦事件）→ L3 误开属性菜单。轮询按页面可见性兜底清空。
+                    BagTabAnnouncer.CheckLeaved();
 
                     // 组合解除判定：LT 与全部组合键都松开才清除（事件判定之后执行，保证依次松手不误触发）
                     if (!ltDown && comboMask == 0) _ltCombo = false;

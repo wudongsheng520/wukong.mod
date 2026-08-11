@@ -93,7 +93,11 @@ public static class WorldEntityScanner
 
                 var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
                 if (bar == null) continue;
-                if (bar.IsDead) continue;   // 尸体不再播报
+                // 尸体判定用血量（2026-08-11 修复）：血条"死"标志不可靠（实测误报两次：
+                // 广智战前状态、玩家死亡重置都会把活怪标成"死"，见 导航方案 2026-08-10 定稿），
+                // 用 IsDead 过滤会把战前状态的活怪从全量扫描里漏掉（"怪物就在眼前却扫不到"）。
+                // 真尸体血量归零同样被过滤；活怪（哪怕被误标死）血量 >0 必被扫到。
+                if (bar.BloodBarPercent <= 0f) continue;   // 尸体不再播报
                 var bt = bar.BarType;
                 if (bt != BtlShare.EBGUBloodBarType.BossBar &&
                     bt != BtlShare.EBGUBloodBarType.EnemyBar &&

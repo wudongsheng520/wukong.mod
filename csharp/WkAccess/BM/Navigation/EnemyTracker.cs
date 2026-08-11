@@ -23,14 +23,15 @@ public static class EnemyTracker
     // 单位 ResID → 名字（从 CardDesc 的 CardIndexId 映射建立，全怪含小怪）
     static readonly Dictionary<int, string> _resIdToName = new();
 
-    /// <summary>进游戏时主动加载名字表（避免首次扫描才加载导致第一只怪没名字）。</summary>
+    /// <summary>进游戏时主动加载名字表（避免首次扫描才加载导致第一只怪没名字）。
+    /// 2026-08-11 修复：只有成功解析出文件才置位——原"先置位后加载"在文件系统未就绪
+    /// （加载早期调用）时首次失败后名字表永久缺失，所有怪回退"怪物"/"Boss"。</summary>
     public static void EnsureNameTables()
     {
         if (_cardLoaded) return;
-        _cardLoaded = true;
         try
         {
-            LoadCardDesc();
+            if (LoadCardDesc()) _cardLoaded = true;
         }
         catch (Exception ex)
         {
@@ -38,9 +39,11 @@ public static class EnemyTracker
         }
     }
 
-    /// <summary>读取 CardDesc.data（影神图卡片）→ ResID→名字 映射（全怪含小怪）。</summary>
-    static void LoadCardDesc()
+    /// <summary>读取 CardDesc.data / TBCardDesc.data（影神图卡片）→ ResID→名字 映射（全怪含小怪）。
+    /// 返回 true = 至少一个文件成功解析。</summary>
+    static bool LoadCardDesc()
     {
+        bool anyLoaded = false;
         foreach (var fname in new[] { "CardDesc.data", "TBCardDesc.data" })
         {
             try
@@ -62,8 +65,10 @@ public static class EnemyTracker
                             }
                         }
                     }
-                    A11yLog.Info($"[EnemyTracker] CardDesc 加载: {table.List.Count} 卡片, ResID映射: {_resIdToName.Count} 条");
-                    return;
+                    anyLoaded = true;
+                    A11yLog.Info($"[EnemyTracker] {fname} 加载: {table.List.Count} 卡片, ResID映射累计: {_resIdToName.Count} 条");
+                    // 2026-08-11 修复：不再 return——CardDesc.data 与 TBCardDesc.data 两个文件
+                    // 都要加载合并（幽魂等头目卡片可能只在 TBCardDesc.data，只读第一个会漏）
                 }
             }
             catch (Exception ex)
@@ -71,6 +76,7 @@ public static class EnemyTracker
                 A11yLog.Warning($"[EnemyTracker] CardDesc 读取失败({fname}): {ex.Message}");
             }
         }
+        return anyLoaded;
     }
 
     /// <summary>影神图（图鉴）打开时抓取 B2D 表（补充已解锁的图鉴条目）。</summary>

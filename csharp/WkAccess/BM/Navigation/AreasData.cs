@@ -41,7 +41,6 @@ public static class AreasData
     public static void TryLoad()
     {
         if (_loaded) return;
-        _loaded = true;
         try
         {
             // 与 SpatialBeep 相同的 mod 目录定位方式（BaseDirectory 是加载器目录，需拼 ModDir/ModName）
@@ -54,6 +53,8 @@ public static class AreasData
             }
             var text = File.ReadAllText(path, System.Text.Encoding.UTF8);
             _areas = ParseAreas(text);
+            _loaded = true;   // 2026-08-11 修复：成功才置位（失败保持 false，下次扫描自动重试，
+                              // 原"先置位后加载"导致首次失败（文件未就绪等）后坐标兜底永久失效）
             A11yLog.Debug($"[AreasData] areas.json 加载完成: {_areas.Count} 区域, {CountPoints()} 点");
         }
         catch (Exception ex)
@@ -96,22 +97,51 @@ public static class AreasData
         return best;
     }
 
-    /// <summary>在指定类别点中找距离最近的点（含名字/坐标），maxDist 米内。只扫玩家所在区域。</summary>
+    /// <summary>在指定类别点中找距离最近的点（含名字/坐标），maxDist 米内。
+    /// 2026-08-11 修复：不再限定"玩家所在区域"——areas.json 的区域 range 划分与坐标实际落区
+    /// 不一致（幽魂点放在区域[0]，坐标却落在 ZYS01 区域，探针实锤），区域筛选导致 Boss 坐标
+    /// 兜底永远失效（幽魂播报回退"Boss"）。全表搜索，点量小（数百）性能可接受。</summary>
     public static Point? GetNearest(float px, float py, float pz, ICollection<string>? categories, double maxDistMeters)
     {
         Point? best = null;
         double bestDist = maxDistMeters * 100.0;   // 米→厘米
-        var area = FindArea(px, py, pz);
-        if (area == null) return null;
-        foreach (var p in area.Points)
+        foreach (var area in _areas)
         {
-            if (categories != null && !categories.Contains(p.Category)) continue;
-            double dx = p.X - px, dy = p.Y - py, dz = p.Z - pz;
-            double dist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-            if (dist < bestDist)
+            foreach (var p in area.Points)
             {
-                bestDist = dist;
-                best = p;
+                if (categories != null && !categories.Contains(p.Category)) continue;
+                double dx = p.X - px, dy = p.Y - py, dz = p.Z - pz;
+                double dist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                if (dist < bestDist)
+                {
+                    bestDist = dist;
+                    best = p;
+                }
+            }
+        }
+        return best;
+    }
+
+    /// <summary>水平距离最近点（忽略 Z，2026-08-11 新增）：口径与扫描半径一致（扫描按水平距离过滤）。
+    /// 3D 距离会把 areas.json 与游戏 actor 的 Z 数据偏差算进去——实测坐标偏差可达 40 米
+    /// （story-coords 校准：广智 areas.json 记录 (32077,-20854,4920) vs 实测 (36388,-19690,4978) ≈ 45 米），
+    /// Z 稍有出入 50 米 3D 上限就漏匹配回退"Boss"，所以怪物名字兜底一律走水平距离。</summary>
+    public static Point? GetNearestHorizontal(float px, float py, ICollection<string>? categories, double maxDistMeters)
+    {
+        Point? best = null;
+        double bestDist = maxDistMeters * 100.0;   // 米→厘米
+        foreach (var area in _areas)
+        {
+            foreach (var p in area.Points)
+            {
+                if (categories != null && !categories.Contains(p.Category)) continue;
+                double dx = p.X - px, dy = p.Y - py;
+                double dist = Math.Sqrt(dx * dx + dy * dy);
+                if (dist < bestDist)
+                {
+                    bestDist = dist;
+                    best = p;
+                }
             }
         }
         return best;

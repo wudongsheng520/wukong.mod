@@ -24,9 +24,9 @@ public class ScanTarget
 
 /// <summary>
 /// 环境扫描器：按信号源枚举周围目标，计算方位角/距离，排序 + 指针循环。
-/// 信号源（探针已确认，定稿）：
-///   交互物 = ECS 全量枚举（BUC_InteractData 组件）+ 游戏交互清单 + InteractIconDic 兜底
-///   怪物/Boss = ECS 全量枚举（BUC_UnitBarInfoData.BarType ∈ Boss/Enemy/Elite，站桩可扫）
+/// 信号源（2026-08-10 定稿，均走 UWorld 官方 GetAllActorsOfClassList 全量枚举）：
+///   交互物 = WorldEntityScanner（BUC_InteractData 组件）+ 游戏交互清单 + InteractIconDic 兜底
+///   怪物/Boss = WorldEntityScanner（BUC_UnitBarInfoData.BarType ∈ Boss/Enemy/Elite，站桩可扫）
 /// </summary>
 public static class EnvironmentScanner
 {
@@ -419,7 +419,7 @@ public static class EnvironmentScanner
             var playerPos = GetPlayerPosition();
             if (playerPos == null) return result;
 
-            // ECS 全量枚举：站桩怪物同样可扫到（不依赖战斗血条）
+            // UWorld 全量枚举：站桩怪物同样可扫到（不依赖战斗血条）
             foreach (var unit in WorldEntityScanner.GetEnemyActors())
             {
                 try
@@ -434,12 +434,14 @@ public static class EnvironmentScanner
                                                   bar.BarType == BtlShare.EBGUBloodBarType.EliteBar);
                     float hpPct = bar != null ? bar.BloodBarPercent * 100f : -1f;
 
-                    // 名字：先运行时解析，再查地图静态表（Boss/头目 坐标匹配，50 米兜底——实测 Boss actor
-                    // 位置与 areas.json 记录坐标偏差可达 40 米，25 米会漏匹配回退"Boss"）
+                    // 名字：先运行时解析，再查地图静态表（Boss/头目 坐标匹配，2026-08-11 修复：
+                    // 实测坐标偏差可达 40+ 米（广智 areas.json 记录 vs story-coords 实测 ≈ 45 米），
+                    // 且 Z 数据不一致，50 米 3D 上限会漏匹配回退"Boss"——改用 100 米水平距离，
+                    // 与扫描半径（60m 水平）口径一致，覆盖偏差 + Boss 80m 活动范围）
                     string name = EnemyTracker.ResolveEnemyName(unit);
                     if (name == "怪物")
                     {
-                        var near = AreasData.GetNearest(pos.X, pos.Y, pos.Z, new[] { "boss", "toumu" }, 50.0);
+                        var near = AreasData.GetNearestHorizontal(pos.X, pos.Y, new[] { "boss", "toumu" }, 100.0);
                         if (near != null)
                         {
                             name = near.Name;

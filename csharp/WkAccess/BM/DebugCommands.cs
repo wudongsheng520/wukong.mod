@@ -1,11 +1,10 @@
 ﻿using WkAccess.A11y;
-using WkAccess.A11y.UE;
-using UnrealEngine.Engine;
-using b1.ECS;
+
 namespace WkAccess.BM;
 
 /// <summary>
 /// 调试信息打印函数集合。快捷键通过 KeyBindings 引用此处的函数。
+/// 临时探针（ProbeEnemyNames/ProbeGhostCard/ProbeDropPages 等）已于 2026-08-11 清理。
 /// </summary>
 internal static class DebugCommands
 {

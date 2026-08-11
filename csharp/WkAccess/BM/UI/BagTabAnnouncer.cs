@@ -76,6 +76,19 @@ public static class BagTabAnnouncer
             || GameState.IsPageOpen((int)EnPageID.Setting);
     }
 
+    /// <summary>轮询检测：离开全部背包页后复位分类跟踪（2026-08-12 修复 CurrentTab 残留——
+    /// 原清空依赖聚焦事件，战斗主界面无聚焦事件时残留"披挂"，L3 误开属性菜单播"无法读取"）。
+    /// XInputPoller 周期调用（与属性菜单自动关闭巡检同节奏）。</summary>
+    public static void CheckLeaved()
+    {
+        if (_currentTab == null) return;
+        if (!IsAnyBagPageOpen())
+        {
+            _currentTab = null;
+            BagItemTracker.Clear();
+        }
+    }
+
     /// <summary>分类名 → 输入型页面 ID（与 BlockingPages 对应；切页签时页面实例复用、激活事件不触发，需即时补注册）</summary>
     static int? PageIdForTab(string tab) => tab switch
     {

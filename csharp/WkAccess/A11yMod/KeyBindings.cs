@@ -1,6 +1,7 @@
 using CSharpModBase.Input;
 using WkAccess.A11y;
 using WkAccess.BM;
+using WkAccess.BM.Battle;
 using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
 
@@ -17,13 +18,32 @@ internal static class KeyBindings
         // F1 → 语音播报当前场景
         Utils.RegisterKeyBind(Key.F1, PageSpeaker.DescribeCurrentUI);
 
+        // Ctrl+D → 秒怪开关（2026-08-11 用户需求）：开启后命中即秒（小怪/Boss/精英），
+        // 跑图不被战斗耽误；再按关闭恢复正常游戏（不跳剧情）。默认关闭。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D, ToggleOneHitKill);
+
         // Y（手柄）→ 朗读当前聚焦背包物品的描述
         Utils.RegisterGamePadBind(GamePadButton.Y, SpeakCurrentItemDescription);
 
         // 注意：LT（交互物扫描）/ 下十字（怪物扫描）改由 XInputPoller 轮询处理
         // （加载器手柄绑定对模拟扳机键触发不灵敏，轮询更即时）
         // 2026-08-11：F7（系统路线导航）已按用户要求整体移除——与锁槽导航重复，多余。
-        // 键盘仅保留 F1 一个功能键。
+    }
+
+    /// <summary>秒怪开关切换（Ctrl+D）：开启/关闭时播报状态。</summary>
+    static void ToggleOneHitKill()
+    {
+        try
+        {
+            BattleDamageMonitor.OneHitKillEnabled = !BattleDamageMonitor.OneHitKillEnabled;
+            var text = BattleDamageMonitor.OneHitKillEnabled ? "秒怪已开启，打中即死" : "秒怪已关闭，恢复正常战斗";
+            A11yLog.Info($"[OneHitKill] {text}");
+            A11yTolk.Speak(text, interrupt: true);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[ToggleOneHitKill] 异常: {ex.Message}");
+        }
     }
 
     /// <summary>朗读当前聚焦背包物品/装备的描述（实时查询，感知当前界面类型）</summary>

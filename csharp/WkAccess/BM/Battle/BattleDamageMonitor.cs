@@ -16,6 +16,10 @@ public static class BattleDamageMonitor
     static BGW_EventCollection? _events;
     static bool _subscribed;
 
+    /// <summary>秒怪开关（2026-08-11 用户需求：Ctrl+D 切换）。默认关闭 = 正常游戏；
+    /// 开启后命中即秒（小怪/Boss/精英一律），跑图不被战斗耽误；关掉不跳剧情。</summary>
+    public static bool OneHitKillEnabled;
+
     /// <summary>尝试订阅（与 SceneMonitor/EnemyTracker 同模式，轮询驱动，防重）。</summary>
     public static void TryInit(UObject context)
     {
@@ -66,8 +70,30 @@ public static class BattleDamageMonitor
             if (ReferenceEquals(attacker, player))
             {
                 BattleSpeaker.OnMonsterDamage((int)dmg);
+                TryOneHitKill(victim);
             }
         }
         catch { }
+    }
+
+    /// <summary>一棍秒怪（2026-08-11 用户需求：跑图效率）：命中即把目标血量归零，
+    /// 小怪/Boss/精英一律秒（用户定稿"一棍下去就秒了"，不分敌种）。
+    /// 原理：BGUSetAttrValue 设 Hp=0 → 游戏血量判定自动触发死亡。教学序章不生效。
+    /// Ctrl+D 开关（OneHitKillEnabled）——关闭时完全正常游戏（不跳剧情）。</summary>
+    static void TryOneHitKill(AActor victim)
+    {
+        try
+        {
+            if (!OneHitKillEnabled) return;
+            if (GameState.IsTutorialMap) return;
+            var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(victim);
+            if (bar == null || bar.IsDead) return;
+            BGUFunctionLibraryCS.BGUSetAttrValue(victim, EBGUAttrFloat.Hp, 0f);
+            A11yLog.Info($"[OneHitKill] 秒杀: {victim.GetName()}");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[OneHitKill] 异常: {ex.Message}");
+        }
     }
 }

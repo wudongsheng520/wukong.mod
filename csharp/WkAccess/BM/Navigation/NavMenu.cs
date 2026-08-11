@@ -58,7 +58,7 @@ public static class NavMenu
 
     // ── 四个独立锁定槽（互不冲突：长按哪里锁定，就长按哪里解锁）──
     static NavPoint? _landmarkLock;   // 左键：坐标（土地庙/打坐等）
-    static NavPoint? _enemyLock;      // 下键：怪物/Boss（锁定即导航）
+    static NavPoint? _enemyLock;      // 下键：怪物/Boss（不导航，仅锁定追踪播报——稳定版行为，2026-08-11 恢复）
     static NavPoint? _interactLock;   // LT：交互物
     static NavPoint? _storyLock;      // 上键：剧情菜单 A 确认的剧情站（2026-08-10 独立槽，不再复用建筑槽）
 
@@ -305,15 +305,14 @@ public static class NavMenu
         RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, _landmarkLock);
     }
 
-    /// <summary>长按下光标（只管怪物锁）：菜单中→忽略；怪物已锁定→解锁（仅当导航由怪物锁发起才停）；否则锁定刚播报的怪物/Boss 并导航。</summary>
+    /// <summary>长按下光标（只管怪物锁）：菜单中→忽略；怪物已锁定→解锁；否则锁定刚播报的怪物/Boss。
+    /// 2026-08-11 恢复稳定版：怪物锁从不发起导航，解锁无需停导航（对照建筑/交互/剧情三处）。</summary>
     public static void OnDownLongPress()
     {
         if (TutorialBlocked()) return;
         if (CurrentMode == Mode.Selecting) return;   // 菜单中装聋
         if (_enemyLock != null)
         {
-            // 2026-08-11 修复：解锁同时停自己发起的导航（对照建筑/交互/剧情三处模式）
-            RouteFollower.StopIfOwner(_enemyLock);
             _enemyLock = null;
             Speak("已解锁");
             return;
@@ -337,8 +336,8 @@ public static class NavMenu
     }
 
     /// <summary>锁定刚播报的怪物/Boss（长按下十字）。
-    /// 2026-08-11：锁定后同样开启 AI 导航（参考建筑/交互物）——怪物是动态目标，
-    /// 导航到锁定坐标，移动/消失由 PollLockedTarget 巡检处理（到达后按 owner 自动解锁）。</summary>
+    /// 2026-08-11 恢复稳定版：怪物是动态目标，锁定后仅追踪播报（方位/血量实时取），
+    /// 不启动 AI 导航——导航到怪物坐标不合理（怪会移动），稳定版设计如此。</summary>
     static void LockEnemy()
     {
         var t = EnvironmentScanner.LastSpokenEnemy;
@@ -361,9 +360,6 @@ public static class NavMenu
         };
         A11yLog.Debug($"[NavMenu] 锁定怪物: {_enemyLock.Name}");
         Speak("已锁定");
-        // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长），owner=怪物锁（只有下键长按能停）
-        StealNavigation(_enemyLock);   // 导航归别人 → 撕旧票（锁与导航一一对应）
-        RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, _enemyLock);
     }
 
     /// <summary>锁定刚播报的交互物（长按 LT）。</summary>
@@ -489,7 +485,8 @@ public static class NavMenu
 
     /// <summary>抢导航前撕旧票（2026-08-10）：当前导航归别人的锁 → 旧锁当场自动解除。
     /// 规则：导航归谁，锁就跟谁——锁与导航严格一一对应，导航被新锁抢走时旧锁不再挂空。
-    /// 四个锁定槽（建筑/怪物/交互/剧情）均可发起导航，均会被撕票/被撕（2026-08-11 怪物导航加入）。</summary>
+    /// 三个锁定槽（建筑/交互/剧情）均可发起导航，均会被撕票/被撕；
+    /// 怪物锁不参与导航（从不被 owner），永远不会被误撕（2026-08-11 恢复稳定版）。</summary>
     static void StealNavigation(NavPoint? newOwner)
     {
         var old = RouteFollower.CurrentOwner as NavPoint;
@@ -518,14 +515,8 @@ public static class NavMenu
             SpeakTarget(_interactLock);
     }
 
-    /// <summary>锁定中短按下键：导航由怪物锁发起 → 路线偏移引导；否则（锁在但导航被别人切走/无导航）→ 播报锁定怪物方位血量。</summary>
-    public static void SpeakEnemyLocked()
-    {
-        if (_enemyLock != null && RouteFollower.CurrentOwner == _enemyLock)
-            RouteFollower.SpeakHeadingGuide();
-        else
-            SpeakTarget(_enemyLock);
-    }
+    /// <summary>锁定中短按下键：播报锁定怪物/Boss 方位血量（怪物锁不导航，2026-08-11 恢复稳定版）。</summary>
+    public static void SpeakEnemyLocked() => SpeakTarget(_enemyLock);
 
     /// <summary>导航播报：锁定目标的方向/距离/血量（近距 HRTF 叮）。各锁定槽短按各自键调用。</summary>
     static void SpeakTarget(NavPoint? target)

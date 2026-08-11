@@ -29,13 +29,16 @@ public static class A11yTolk
         [MarshalAs(UnmanagedType.I1)] bool interrupt);
 
     static bool _loaded;
-    static long _lastFailTick = long.MinValue;   // 加载失败节流（2026-08-11：10s 内不重试，防高频播报刷屏）
+    static bool _failedOnce;                      // 是否加载失败过（节流前提，2026-08-11 修复）
+    static long _lastFailTick;                    // 加载失败节流（10s 内不重试，防高频播报刷屏）
 
     static void EnsureLoaded()
     {
         if (_loaded) return;
-        // 上次失败 10 秒内：不再尝试（Tolk.dll 缺失时每次 Speak 都 Load+Warning 会刷屏，2026-08-11）
-        if (Environment.TickCount - _lastFailTick < 10000) return;
+        // 上次失败 10 秒内：不再尝试（Tolk.dll 缺失时每次 Speak 都 Load+Warning 会刷屏，2026-08-11）。
+        // 修复：原用 long.MinValue 初始 + TickCount 减法——int - long.MinValue 必然溢出为负，
+        // 条件恒成立 → TTS 永远不加载 → 全部播报静默（2026-08-11 事故）。
+        if (_failedOnce && Environment.TickCount - _lastFailTick < 10000) return;
         try
         {
             Tolk_Load();
@@ -52,6 +55,7 @@ public static class A11yTolk
         }
         catch (Exception e)
         {
+            _failedOnce = true;
             _lastFailTick = Environment.TickCount;
             A11yLog.Warning($"{Prefix} Tolk load failed: {e.GetType().Name}: {e.Message} (Tolk.dll 未找到或版本不匹配)");
             _loaded = false;
