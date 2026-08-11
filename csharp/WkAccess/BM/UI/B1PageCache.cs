@@ -1,5 +1,4 @@
 using WkAccess.A11y;
-using WkAccess.BM.Locale;
 namespace WkAccess.BM.UI;
 
 /// <summary>全局唯一页面的构造恢复：页面构造即视为打开（ReloadMods 恢复时激活事件可能不触发，导致输入守卫失效）。</summary>
@@ -17,7 +16,7 @@ public static class B1PageCache
     };
 
     /// <summary>页面构造时注册打开状态（修复 ReloadMods 后输入型页面守卫失效）</summary>
-    public static void CachePage(string className, UUserWidget instance)
+    public static void CachePage(string className)
     {
         if (PageIds.TryGetValue(className, out var pid))
         {

@@ -6,11 +6,13 @@ using WkAccess.A11y.UE;
 namespace WkAccess.BM.Navigation;
 
 /// <summary>
-/// 阶段 3：路线跟随播报（F7）——2026-08-06 改为 NavMesh 实时寻路。
+/// 阶段 3：路线跟随播报——2026-08-06 改为 NavMesh 实时寻路。
 /// 主寻路：AIFuncLibForCS.FindPathToLocation（怪物实际使用的 UE 导航系统，游戏 AI 真实路径：
 ///   含空气墙/悬崖/坡度，路径点即真实走法）。实测：同区域 17-20 点路径有效。
 /// 2026-08-09：按用户要求移除网格 A* 兜底（RouteSolver/GridScanner 一并清理）——NavMesh 失败即报无路径。
-/// 流程：玩家位置 → 最近目标（Boss/头目/终点/任务点）→ 实时路径 → 跟随播报：
+/// 2026-08-11：系统导航（F7 自动选最近目标）已按用户要求整体移除——入口只剩锁槽导航
+///   （StartFollowTo，建筑/怪物/交互物/剧情站锁定）。
+/// 流程：玩家位置 → 锁定目标 → 实时路径 → 跟随播报：
 ///   起步播报目标名+全长+方向；弯道提前 15m 播报左转/右转；每 50m 播报剩余距离；
 ///   偏离路线 >40m 自动重规划；到达 <8m 播报完成。轮询 600ms。
 /// </summary>
@@ -19,7 +21,7 @@ internal static class RouteFollower
     static readonly object Lock = new();
     static volatile bool _running;
     static Thread? _thread;
-    static bool _stop;
+    static volatile bool _stop;   // 2026-08-11：volatile——跟随线程无锁读、游戏线程锁内写，防热重载/停止时序读到旧值
 
     // 当前路线（世界坐标路径点）
     static List<FVector> _path = new();
@@ -42,110 +44,10 @@ internal static class RouteFollower
     const float ArriveCm = 800f;        // 到达 8m
     const int ProgressStepM = 50;       // 每 50m 播报进度
 
-    public static void ToggleFollow()
-    {
-        lock (Lock)
-        {
-            if (_running)
-            {
-                _stop = true;
-                A11yTolk.Speak("停止路线跟随", true);
-                return;
-            }
-            // 选择最近实时目标：Boss 怪物 → 普通怪物 → 任务 NPC（areas.json 静态坐标已全部弃用）
-            _targetName = "";
-            FThreading.RunOnGameThread(() =>
-            {
-                var player = WkUtils.GetControlledPawn();
-                if (player == null || player.IsDestroyed) return;
-                var pos = player.GetActorLocation();
-                float bestBossD = float.MaxValue, bestNormalD = float.MaxValue;
-                string bestBossName = "", bestNormalName = "";
-                float bbx = 0, bby = 0, bbz = 0, bnx = 0, bny = 0, bnz = 0;
-
-                // ① Boss + ② 普通怪：统一用血条类型判定（BUC_UnitBarInfoData.BarType，与扫描同源——
-                //    EnemyTracker 血条池事件为备用通道可能不触发，不能作为主判定）
-                foreach (var actor in WorldEntityScanner.GetEnemyActors())
-                {
-                    try
-                    {
-                        var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
-                        if (bar == null) continue;
-                        bool isBoss = bar.BarType == BtlShare.EBGUBloodBarType.BossBar ||
-                                      bar.BarType == BtlShare.EBGUBloodBarType.EliteBar;
-                        var p = actor.GetActorLocation();
-                        float d = DistanceCm(pos, p);
-                        if (isBoss)
-                        {
-                            if (d < bestBossD)
-                            {
-                                bestBossD = d; bestBossName = EnemyTracker.ResolveEnemyName(actor) ?? "Boss";
-                                bbx = p.X; bby = p.Y; bbz = p.Z;
-                            }
-                        }
-                        else
-                        {
-                            if (d < bestNormalD)
-                            {
-                                bestNormalD = d; bestNormalName = EnemyTracker.ResolveEnemyName(actor) ?? "敌人";
-                                bnx = p.X; bny = p.Y; bnz = p.Z;
-                            }
-                        }
-                    }
-                    catch { }
-                }
-                float bestD = float.MaxValue;
-                string bestName = "";
-                float bestX = 0, bestY = 0, bestZ = 0;
-                if (bestBossD < float.MaxValue)
-                {
-                    bestD = bestBossD; bestName = bestBossName; bestX = bbx; bestY = bby; bestZ = bbz;
-                }
-                else if (bestNormalD < float.MaxValue)
-                {
-                    bestD = bestNormalD; bestName = bestNormalName; bestX = bnx; bestY = bny; bestZ = bnz;
-                }
-                // ③ 任务 NPC（游戏交互列表）
-                foreach (var (actor, type) in InteractTracker.GetInteractables())
-                {
-                    if (type != EInteractType.TaskNpc) continue;
-                    try
-                    {
-                        var p = actor.GetActorLocation();
-                        float d = DistanceCm(pos, p);
-                        if (d < bestD)
-                        {
-                            bestD = d; bestName = "任务NPC";
-                            bestX = p.X; bestY = p.Y; bestZ = p.Z;
-                        }
-                    }
-                    catch { }
-                }
-
-                if (bestD < float.MaxValue)
-                {
-                    _goalX = bestX; _goalY = bestY; _goalZ = bestZ;
-                    _targetName = bestName;
-                }
-            });
-            if (string.IsNullOrEmpty(_targetName))
-            {
-                A11yTolk.Speak("附近没有可导航目标", true);
-                return;
-            }
-            _running = true;
-            _stop = false;
-            _offRouteCount = 0;
-            _endReachedSpoken = false;
-            _thread = new Thread(FollowMain) { IsBackground = true, Name = "RouteFollow" };
-            _thread.Start();
-        }
-    }
-
     /// <summary>是否正在跟随中（任务引导等入口防重复触发用）。</summary>
     public static bool IsFollowing => _running;
 
-    /// <summary>当前导航发起者（NavMenu 锁槽引用；系统导航 F7 = null）。</summary>
+    /// <summary>当前导航发起者（NavMenu 锁槽引用；系统导航已移除 2026-08-11）。</summary>
     public static object? CurrentOwner => _owner;
 
     /// <summary>
@@ -229,13 +131,24 @@ internal static class RouteFollower
             _owner = owner;
             if (_running)
             {
-                _targetName = name;
-                _goalX = goalX; _goalY = goalY; _goalZ = goalZ;
-                _needReplan = true;
-                _offRouteCount = 0;
-                _endReachedSpoken = false;
-                A11yLog.Info($"[路线跟随] 导航中切换目标: {name}");
-                return;
+                // 停止窗口内（StopIfOwner 打旗后旧线程还没退出，最多 600ms）切换目标：
+                // 旧线程醒来会退出，_needReplan 无人消费 → 导航静默丢失（2026-08-11 排查）。
+                // 翻回旗子走全新启动路径，保证新导航有线程在跑。
+                if (_stop)
+                {
+                    _stop = false;
+                    _running = false;
+                }
+                else
+                {
+                    _targetName = name;
+                    _goalX = goalX; _goalY = goalY; _goalZ = goalZ;
+                    _needReplan = true;
+                    _offRouteCount = 0;
+                    _endReachedSpoken = false;
+                    A11yLog.Info($"[路线跟随] 导航中切换目标: {name}");
+                    return;
+                }
             }
             _targetName = name;
             _goalX = goalX; _goalY = goalY; _goalZ = goalZ;
@@ -317,7 +230,10 @@ internal static class RouteFollower
             _startTick = Environment.TickCount;
 
             // 3) 跟随循环
-            while (!_stop)
+            // 线程身份校验（2026-08-11 高危修复）：热重载 Stop() 只置旗子不 Join，旧线程若卡在
+            // 游戏线程队列里醒来时可能已被新线程顶替（_thread 已指向新线程）——校验"我还是当前
+            // 线程"才继续跑，否则安静退出，杜绝双线程双播报/双解锁。
+            while (!_stop && ReferenceEquals(Thread.CurrentThread, _thread))
             {
                 FVector pos = default;
                 double yaw = 0;
@@ -504,7 +420,9 @@ internal static class RouteFollower
             if (Math.Abs(delta) > 30.0)
             {
                 float turnDist = _cumCm[i] - walked;
-                if (turnDist > 0 && turnDist < TurnAheadCm)
+                // >=0 而非 >0（2026-08-11 修复）：玩家正好站在弯道点（0m）时原判定跳过，
+                // 下一轮已越过变负数 → "到点左转/右转"永远丢失。0m 也按到点播。
+                if (turnDist >= 0 && turnDist < TurnAheadCm)
                 {
                     // delta>0 = 路径顺时针偏转 = 向右转（与 yaw 顺时针坐标系一致）
                     string dir = delta > 0 ? "右转" : "左转";

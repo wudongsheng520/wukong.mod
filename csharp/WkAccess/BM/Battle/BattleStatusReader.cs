@@ -48,14 +48,16 @@ public static class BattleStatusReader
         }
     }
 
-    /// <summary>面前 InteractGuardRadiusM 内是否有可交互物（X 键交互守卫）。</summary>
+    /// <summary>面前 InteractGuardRadiusM 内是否有可交互物（X 键交互守卫）。
+    /// 2026-08-11：改用游戏维护的交互列表（InteractTracker，补丁每帧同步，免全量世界枚举
+    /// 大场景按 X 卡顿），距离含 Z 分量（垂直落差大不算"面前"，原 2D 距离会误判崖下交互物）。</summary>
     public static bool HasInteractableNearby()
     {
         try
         {
             var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
             if (playerPos == null) return false;
-            foreach (var actor in WorldEntityScanner.GetInteractableActors())
+            foreach (var (actor, _) in InteractTracker.GetInteractables())
             {
                 try
                 {
@@ -63,7 +65,8 @@ public static class BattleStatusReader
                     var pos = actor.GetActorLocation();
                     double dx = pos.X - playerPos.Value.X;
                     double dy = pos.Y - playerPos.Value.Y;
-                    if (System.Math.Sqrt(dx * dx + dy * dy) / 100.0 <= InteractGuardRadiusM)
+                    double dz = pos.Z - playerPos.Value.Z;
+                    if (System.Math.Sqrt(dx * dx + dy * dy + dz * dz) / 100.0 <= InteractGuardRadiusM)
                         return true;
                 }
                 catch { }

@@ -20,9 +20,7 @@ public static class AreasData
 
     public class Area
     {
-        public int Id;
         public int Map;
-        public string Name = "";
         public string Code = "";   // 关卡代号（如 HFS01_PersistentLevel_C_0），章节判定用
         public float[] RangeX = new float[2];
         public float[] RangeY = new float[2];
@@ -173,7 +171,7 @@ public static class AreasData
     /// 2026-08-10 修复：原只搜"当前位置所在区域"，但 areas.json 各区域 range 大面积重叠，
     /// 林外（X≈2986）附近会被误判为盘丝洞区域 → 黑风山的庙找不到 → 改全图搜（全名唯一不串）。
     /// </summary>
-    public static Point? FindPointByName(float px, float py, float pz, string name, ICollection<string>? categories)
+    public static Point? FindPointByName(string name, ICollection<string>? categories)
     {
         var key = NormalizeName(name);
         foreach (var area in _areas)
@@ -202,9 +200,7 @@ public static class AreasData
             {
                 switch (kv.Key)
                 {
-                    case "id": area.Id = (int)ToLong(kv.Value); break;
                     case "map": area.Map = (int)ToLong(kv.Value); break;
-                    case "name": area.Name = kv.Value as string ?? ""; break;
                     case "code": area.Code = kv.Value as string ?? ""; break;
                     case "range_x": SetRange(area.RangeX, kv.Value); break;
                     case "range_y": SetRange(area.RangeY, kv.Value); break;

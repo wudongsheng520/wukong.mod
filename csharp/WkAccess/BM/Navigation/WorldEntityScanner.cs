@@ -65,8 +65,7 @@ public static class WorldEntityScanner
     /// 探针实锤 ECS ArchList 枚举不稳定（同一位置两次枚举实体数 282/275，牯护院 EliteBar 时有时无，
     /// 导致"怪物就在眼前却扫不到"）；World Actor 枚举每次稳定抓到全部单位（含 Boss/精英）。
     /// </remarks>
-    /// <param name="verbose">是否打印枚举日志（高频轮询调用传 false，避免刷日志）。</param>
-    public static List<AActor> GetEnemyActors(bool verbose = true)
+    public static List<AActor> GetEnemyActors()
     {
         var result = new List<AActor>();
         try
@@ -101,8 +100,6 @@ public static class WorldEntityScanner
                     bt != BtlShare.EBGUBloodBarType.EliteBar) continue;
                 result.Add(actor);
             }
-            if (verbose)
-                A11yLog.Debug($"[WorldEntityScanner] World Actor 敌人: {result.Count}");
         }
         catch (Exception ex)
         {

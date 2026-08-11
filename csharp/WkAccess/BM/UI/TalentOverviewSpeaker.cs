@@ -13,6 +13,25 @@ namespace WkAccess.BM.UI;
 /// </summary>
 public static class TalentOverviewSpeaker
 {
+    /// <summary>mod 生命周期标志（2026-08-11）：DeInit 置 false，延迟修正任务据此放弃执行，
+    /// 防 mod 卸载/重载后残留任务开口播报。</summary>
+    static volatile bool _alive = true;
+
+    /// <summary>入口修正任务去重（2026-08-11）：反复聚焦同一入口会排队多个 800ms 修正任务，
+    /// 每个都 interrupt 播同一句还掐断新播报——同入口 1.5s 内只允许一个待执行修正。</summary>
+    static readonly Dictionary<string, long> _lastRetryAt = new();
+
+    /// <summary>mod 重载/卸载时调用（ModMain.DeInit）。</summary>
+    public static void Stop() => _alive = false;
+
+    /// <summary>mod 初始化时调用（ModMain.Init）——热重载程序集复用静态字段，必须复位。</summary>
+    public static void SetAlive()
+    {
+        _alive = true;
+        _lastRetryAt.Clear();
+    }
+
+    /// <summary>组装修行页概览文本：只播灵光点剩余量。</summary>
     /// <summary>组装修行页概览文本：只播灵光点剩余量。
     /// 守卫：仅 UITalentMain 顶层页面生效（防误读其他页面的 TxtSp）。
     /// 立即播报（2026-08-10 恢复）：读到什么播什么，不静默等待——延迟确认会让
@@ -39,6 +58,7 @@ public static class TalentOverviewSpeaker
                     await System.Threading.Tasks.Task.Delay(800);
                     FThreading.RunOnGameThread(() =>
                     {
+                        if (!_alive) return;   // mod 已卸载：放弃修正（2026-08-11）
                         var retry = TryBuild();
                         if (!string.IsNullOrEmpty(retry) && retry != first)
                         {
@@ -136,9 +156,16 @@ public static class TalentOverviewSpeaker
         return null;
     }
 
-    /// <summary>读到 0 时延迟确认，值变了才补播修正（真 0 点不补播，避免双播）。</summary>
+    /// <summary>读到 0 时延迟确认，值变了才补播修正（真 0 点不补播，避免双播）。
+    /// 2026-08-11：同入口 1.5s 内只排一个修正任务（反复聚焦入口不再排队刷屏）；mod 卸载后放弃。</summary>
     static void ScheduleSpentRetry(string key)
     {
+        long now = Environment.TickCount;
+        lock (_lastRetryAt)
+        {
+            if (_lastRetryAt.TryGetValue(key, out var last) && now - last < 1500) return;
+            _lastRetryAt[key] = now;
+        }
         System.Threading.Tasks.Task.Run(async () =>
         {
             try
@@ -146,6 +173,7 @@ public static class TalentOverviewSpeaker
                 await System.Threading.Tasks.Task.Delay(800);
                 FThreading.RunOnGameThread(() =>
                 {
+                    if (!_alive) return;   // mod 已卸载：放弃修正（2026-08-11）
                     var v = ReadSpent(key);
                     if (v.HasValue && v.Value != 0)
                     {

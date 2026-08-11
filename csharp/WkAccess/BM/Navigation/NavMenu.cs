@@ -23,23 +23,22 @@ public static class NavMenu
 
     static NavMenu()
     {
-        // 到达目标 → 自动解锁对应锁定槽（跟随线程触发，纯内存赋值安全）。
+        // 到达目标 → 自动解锁对应锁定槽。
         // 按导航发起者（owner）引用解锁，不按名字比对（重名目标不会误清别的槽）。
+        // 2026-08-11：Arrived 由跟随线程触发，切回游戏线程再改锁槽（锁槽平时由游戏线程
+        // 按键处理读写，跨线程直写是竞态隐患——引用赋值原子≠状态一致）。
+        // 系统导航（无 owner）已移除：所有导航都由锁槽发起，必有 owner。
         RouteFollower.Arrived += name =>
         {
-            var owner = RouteFollower.CurrentOwner as NavPoint;
-            if (owner != null)
+            FThreading.RunOnGameThread(() =>
             {
-                UnlockSlot(owner);
-            }
-            else
-            {
-                // 系统导航（F7，无 owner）兜底：按名字清——与锁定槽目标同名才清
-                if (_landmarkLock != null && _landmarkLock.Name == name) _landmarkLock = null;
-                else if (_enemyLock != null && _enemyLock.Name == name) _enemyLock = null;
-                else if (_interactLock != null && _interactLock.Name == name) _interactLock = null;
-                else if (_storyLock != null && _storyLock.Name == name) _storyLock = null;
-            }
+                try
+                {
+                    var owner = RouteFollower.CurrentOwner as NavPoint;
+                    if (owner != null) UnlockSlot(owner);
+                }
+                catch { }
+            });
         };
     }
 

@@ -281,7 +281,6 @@ public static class B1InputTipsScanner
         if (string.IsNullOrEmpty(desc))
             return null;
         var key = string.IsNullOrEmpty(keyName) ? "??" : keyName;
-        // TODO: 后期根据键盘-手柄转换 keyName
         return $"{desc} {key}";
     }
 

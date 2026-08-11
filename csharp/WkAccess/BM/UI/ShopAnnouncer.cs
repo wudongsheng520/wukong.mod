@@ -27,6 +27,7 @@ public static class ShopAnnouncer
     static int _lastItemId = -1;   // 当前商品物品 ID
     static int _pendingItemId;     // 等待价格稳定的商品 ID（0=无）
     static int _pendingAt;         // 稳定窗口起点（TickCount）
+    static bool _firstItemPending; // 打开/切分类后的首次商品就绪待静默（用户需求：按键才播，2026-08-11）
     static bool _tabConfirmed;     // 打开/重开后的页签是否已确认（防重开瞬间 ActiveIdx 仍为买入）
     static int _tabConfirmAt;      // 页签确认窗口起点
     const int PollIntervalMs = 100;  // 轮询间隔（快速移动时及时跟上）
@@ -49,11 +50,20 @@ public static class ShopAnnouncer
     public static void NotifyPageActivated(EnPageID pageId)
     {
         if (pageId == EnPageID.Shop || pageId == EnPageID.EquipShop) TryStart();
-        else if (_active) _active = false;
+        else if (_active) StopListening();
     }
 
     /// <summary>停止监听并释放定时器（mod 重载/卸载时调用）。</summary>
     public static void Stop()
+    {
+        _active = false;
+        try { _timer?.Dispose(); } catch { }
+        _timer = null;
+    }
+
+    /// <summary>页面关闭 → 停监听并销毁定时器（2026-08-11：原实现只置 _active=false，
+    /// 定时器每 100ms 继续向游戏线程投空任务整局空转；关闭即销毁，下次打开重建）。</summary>
+    static void StopListening()
     {
         _active = false;
         try { _timer?.Dispose(); } catch { }
@@ -68,7 +78,7 @@ public static class ShopAnnouncer
             var topPage = GSG.UIMgr?.GetStackTopUIPage();
             if (topPage == null)
             {
-                if (_active) _active = false;
+                if (_active) StopListening();
                 return;
             }
 
@@ -78,7 +88,7 @@ public static class ShopAnnouncer
 
             if (!isShop)
             {
-                _active = false;   // 页面已关闭：停止监听
+                StopListening();   // 页面已关闭：停止监听
                 return;
             }
 
@@ -130,6 +140,7 @@ public static class ShopAnnouncer
                 _tabConfirmed = true;
                 _lastTabIdx = tabIdx;
                 _lastItemId = itemId;
+                _firstItemPending = true;   // 打开后的首次商品就绪 = 静默基线（用户需求：按键才播，2026-08-11）
                 var own = ReadOwnNum(ds);
                 var openText = own > 0 ? $"商店，灵蕴{own}" : "商店";
                 A11yLog.Info($"[ShopAnnouncer] 商店打开: 商品={itemId} 价格={price} 灵蕴={own}");
@@ -144,6 +155,7 @@ public static class ShopAnnouncer
                 _lastTabIdx = tabIdx;
                 _lastItemId = -1;
                 _pendingItemId = 0;
+                _firstItemPending = true;   // 切分类后首个商品同样走静默基线（按键才播）
                 A11yLog.Info($"[ShopAnnouncer] 分类切换: idx={tabIdx}（静默）");
                 return;
             }
@@ -151,9 +163,20 @@ public static class ShopAnnouncer
             // ── 商品变化：只以 ItemId 为触发 ──
             if (itemId != _lastItemId)
             {
+                // 打开/切分类后的首次就绪（ItemId 从 0 变真实值）：只记基线不播报——
+                // 用户需求"播完货币就安静，按方向键才开口"，数据就绪不算用户操作（2026-08-11）
+                bool silentBaseline = _firstItemPending && _lastItemId <= 0;
+                _firstItemPending = false;
                 _lastItemId = itemId;
-                // 价格已缓存（同一商品再次选中）→ 立即播报，免等稳定窗口
-                if (_priceCache.TryGetValue((tabIdx, itemId), out var cached) && cached > 0)
+                if (silentBaseline)
+                {
+                    A11yLog.Debug($"[ShopAnnouncer] 商品就绪(静默基线): {itemId}");
+                    return;
+                }
+                // 价格已缓存（同一商品再次选中）→ 立即播报，免等稳定窗口。
+                // 判定"缓存中存在"而非"值>0"（2026-08-11：0 价商品也能命中缓存；
+                // 写入条件仍要求 >0，缓存里只会是正价）
+                if (_priceCache.TryGetValue((tabIdx, itemId), out var cached))
                 {
                     var name = ResolveItemName(itemId);
                     if (!string.IsNullOrEmpty(name))
@@ -196,6 +219,7 @@ public static class ShopAnnouncer
         _lastItemId = -1;
         _pendingItemId = 0;
         _tabConfirmed = false;
+        _firstItemPending = false;
         A11yLog.Info("[ShopAnnouncer] 商店页监听启动");
         if (_timer == null)
         {
@@ -207,9 +231,9 @@ public static class ShopAnnouncer
                     {
                         if (!_active) return;
                         var topPage = GSG.UIMgr?.GetStackTopUIPage();
-                        if (topPage == null) { _active = false; return; }
+                        if (topPage == null) { StopListening(); return; }
                         bool isShop = topPage.GetType().Name == "UIShop" || topPage.GetType().Name == "UIEquipShop";
-                        if (!isShop) { _active = false; return; }
+                        if (!isShop) { StopListening(); return; }
                         PollOnce(topPage);
                     });
                 }

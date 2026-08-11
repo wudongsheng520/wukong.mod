@@ -23,6 +23,9 @@ public static class GameState
     static int _currentLevelId = -1;
     static int _currentChapter = -1;   // Evt_NextChapterTravelBegin 原始值（制式实机确认，StoryData 交叉验证用）
     static readonly HashSet<int> _visiblePages = new();
+    // 页面清单锁（2026-08-11 高危修复）：XInputPoller 专用线程每 33ms 遍历 VisiblePages，
+    // 游戏线程同时 Add/Remove——裸 HashSet 跨线程读写是数据竞争，偶发守卫失真/枚举异常。
+    static readonly object _pagesLock = new();
 
     // ── 公开只读属性 ──
 
@@ -31,7 +34,12 @@ public static class GameState
     public static int CurrentLevelId => _currentLevelId;
     public static int CurrentChapter => _currentChapter;
     public static bool IsInGame => _currentScene == GameScene.InGame;
-    public static bool IsPageOpen(int pageId) => _visiblePages.Contains(pageId);
+
+    /// <summary>页面是否打开（跨线程安全：锁内查询）。</summary>
+    public static bool IsPageOpen(int pageId)
+    {
+        lock (_pagesLock) return _visiblePages.Contains(pageId);
+    }
 
     /// <summary>教学序章地图标识（打二郎神 MGD）。教学场景禁用附近扫描/状态查询，避免干扰教学引导。</summary>
     const string TutorialMapToken = "MGD";
@@ -58,14 +66,20 @@ public static class GameState
 
     internal static void SetPageActive(int pageId, bool active)
     {
-        if (active)
-            _visiblePages.Add(pageId);
-        else
-            _visiblePages.Remove(pageId);
+        lock (_pagesLock)
+        {
+            if (active)
+                _visiblePages.Add(pageId);
+            else
+                _visiblePages.Remove(pageId);
+        }
     }
 
     /// <summary>轮询一致性清理用：移除页面但不触发任何事件。</summary>
-    internal static void RemovePageSilent(int pageId) => _visiblePages.Remove(pageId);
+    internal static void RemovePageSilent(int pageId)
+    {
+        lock (_pagesLock) _visiblePages.Remove(pageId);
+    }
 
     internal static void Clear()
     {
@@ -73,9 +87,12 @@ public static class GameState
         _currentMapName = "";
         _currentLevelId = -1;
         _currentChapter = -1;
-        _visiblePages.Clear();
+        lock (_pagesLock) _visiblePages.Clear();
     }
 
-    /// <summary>供 SceneMonitor.PrintSummary 使用，获取可见页面快照。</summary>
-    internal static IReadOnlyCollection<int> VisiblePages => _visiblePages;
+    /// <summary>可见页面快照（跨线程安全：锁内拷贝数组，枚举遍历不锁——供守卫/轮询只读使用）。</summary>
+    internal static int[] VisiblePages
+    {
+        get { lock (_pagesLock) return _visiblePages.ToArray(); }
+    }
 }

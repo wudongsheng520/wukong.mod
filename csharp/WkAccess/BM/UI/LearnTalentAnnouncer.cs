@@ -15,6 +15,7 @@ public static class LearnTalentAnnouncer
     public static event Action<string>? OnDetailReady;
 
     static bool _announced;
+    static int _retryCount;   // 占位重读计数（内容未绑定时延迟重读，最多 4 次，2026-08-11）
 
     /// <summary>页面激活事件通道（SceneMonitor.OnEvtUIActived 调用）</summary>
     public static void NotifyPageActivated(EnPageID pageId)
@@ -38,6 +39,7 @@ public static class LearnTalentAnnouncer
             else
             {
                 _announced = false;
+                _retryCount = 0;
             }
         }
         catch
@@ -45,16 +47,63 @@ public static class LearnTalentAnnouncer
         }
     }
 
+    /// <summary>2026-08-11 修复：原实现先置 _announced=true 再取文本——页面打开瞬间详情未绑定
+    /// 时读空/占位符，本次朗读被永久吞掉（页内无重试）。改为先取文本：空/占位 → 延迟重读
+    /// （500ms×4 次，参照 PopupSpeaker），读到真内容才置 _announced。</summary>
     static void TryAnnounce()
     {
         if (_announced) return;
-        _announced = true;
 
         var text = BuildDetailText();
-        if (string.IsNullOrEmpty(text)) return;
+        if (string.IsNullOrEmpty(text) || IsPlaceholder(text))
+        {
+            ScheduleRetry();
+            return;
+        }
 
+        _announced = true;
+        _retryCount = 0;
         A11yLog.Info($"[LearnTalent] 详情: {text}");
         OnDetailReady?.Invoke(text);
+    }
+
+    /// <summary>占位文本特征：UMG 设计器默认占位（标题/引导文本本本本/Text Block/None）。</summary>
+    static bool IsPlaceholder(string text)
+    {
+        return text.Contains("引导文本") || text.Contains("Text Block")
+               || text.Contains("None") || text.Trim() == "标题";
+    }
+
+    /// <summary>延迟重读：500ms × 最多 4 次，页面还在就重试；超时放弃防无限重试。</summary>
+    static void ScheduleRetry()
+    {
+        if (_retryCount >= 4)
+        {
+            _announced = true;   // 超时放弃（内容始终未绑定）
+            _retryCount = 0;
+            A11yLog.Info("[LearnTalent] 重读超时放弃（内容未绑定）");
+            return;
+        }
+        _retryCount++;
+        System.Threading.Tasks.Task.Run(async () =>
+        {
+            try
+            {
+                await System.Threading.Tasks.Task.Delay(500);
+                FThreading.RunOnGameThread(() =>
+                {
+                    var topPage = GSG.UIMgr?.GetStackTopUIPage();
+                    if (topPage != null && topPage.GetType().Name == "BUI_LearnTalent_C")
+                        TryAnnounce();
+                    else
+                    {
+                        _announced = false;   // 页面已关，复位等下次
+                        _retryCount = 0;
+                    }
+                });
+            }
+            catch { }
+        });
     }
 
     /// <summary>从学习页详情面板组装播报文本</summary>

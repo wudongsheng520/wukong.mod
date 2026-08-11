@@ -35,15 +35,6 @@ internal static class PageSpeaker
         else
             parts.Add($"当前场景：{sceneName}");
 
-        // TODO: 等能输出有效信息后再恢复地图和关卡ID
-        // if (!string.IsNullOrEmpty(GameState.CurrentMapName)
-        //     && GameState.CurrentMapName != "None")
-        // {
-        //     parts.Add($"地图：{GameState.CurrentMapName}");
-        // }
-        // if (GameState.CurrentLevelId > 0)
-        //     parts.Add($"关卡ID：{GameState.CurrentLevelId}");
-
         var description = string.Join("。", parts);
         A11yTolk.Speak(description, interrupt: true);
 
@@ -59,7 +50,7 @@ internal static class PageSpeaker
             B1InputTipsScanner.ScanAndSpeak(pageId);
         }
 
-        if (GameState.VisiblePages.Count > 0)
+        if (GameState.VisiblePages.Length > 0)
         {
             var names = GameState.VisiblePages
                 .OrderBy(id => id)

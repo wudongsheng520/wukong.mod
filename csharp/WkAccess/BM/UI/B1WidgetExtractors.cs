@@ -409,7 +409,6 @@ public static class B1WidgetExtractors
             var num = B1WidgetResolvers.FindTextByName(w, "TxtNum");
 
             var pos = B1WidgetResolvers.GetQuickItemPosition(w) - 1;
-            A11yLog.Debug($"[QuickItem] pos={pos} num={num}");
             if (pos >= 0)
             {
                 var itemName = B1WidgetResolvers.ResolveQuickItemNameByPos(pos);

@@ -65,7 +65,7 @@ public static class BattleDamageMonitor
             }
             if (ReferenceEquals(attacker, player))
             {
-                BattleSpeaker.OnMonsterDamage((int)dmg, isDot: false);
+                BattleSpeaker.OnMonsterDamage((int)dmg);
             }
         }
         catch { }

@@ -239,7 +239,7 @@ public static class StoryData
                 return new StationResolve { Pos = known };
             }
             // ③ areas.json 静态坐标兜底（过时社区数据，可能偏差 40 米）
-            var pt = AreasData.FindPointByName(px, py, pz, st.Name, new[] { "teleport" });
+            var pt = AreasData.FindPointByName(st.Name, new[] { "teleport" });
             if (pt != null)
             {
                 A11yLog.Debug($"[StoryData] {st.Name} 无实时actor，回退areas.json坐标");
@@ -278,7 +278,7 @@ public static class StoryData
             return new StationResolve { Pos = bknown };
         }
         // ③ areas.json 静态坐标兜底（过时社区数据，可能偏差 40 米）
-        var bp2 = AreasData.FindPointByName(px, py, pz, st.Name, new[] { "boss", "toumu" });
+        var bp2 = AreasData.FindPointByName(st.Name, new[] { "boss", "toumu" });
         if (bp2 != null)
         {
             A11yLog.Debug($"[StoryData] {st.Name} 无存活Boss，回退areas.json坐标");

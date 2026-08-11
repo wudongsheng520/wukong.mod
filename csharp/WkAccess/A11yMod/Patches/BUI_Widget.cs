@@ -1,3 +1,4 @@
+using WkAccess.A11y;
 using WkAccess.BM.UI;
 
 namespace WkAccess.A11yMod.Patches;
@@ -12,14 +13,23 @@ static class H_PageConstruct
 
     static void Postfix(BUI_Widget __instance)
     {
-        var cn = __instance.GetClass().GetFName().ToString();
-        foreach (var p in _targetPages)
+        // 2026-08-11：补 try/catch（同目录另外两个补丁都有）——UI 构造路径上的异常会沿
+        // Harmony 污染游戏原方法 Construct_Implementation，最坏破坏页面构造。
+        try
         {
-            if (cn == p)
+            var cn = __instance.GetClass().GetFName().ToString();
+            foreach (var p in _targetPages)
             {
-                B1PageCache.CachePage(cn, __instance);
-                return;
+                if (cn == p)
+                {
+                    B1PageCache.CachePage(cn);
+                    return;
+                }
             }
+        }
+        catch (System.Exception ex)
+        {
+            A11yLog.Error($"[H_PageConstruct] {ex.Message}");
         }
     }
 }

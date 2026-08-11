@@ -29,13 +29,22 @@ public static class BagTabAnnouncer
             var tab = ClassToTab(className);
             if (tab == null)
             {
-                // 聚焦到非背包分类控件：离开背包界面，复位
-                _currentTab = null;
-                BagItemTracker.Clear();
+                // 仅当离开所有背包页面（无任何背包页打开）才复位跟踪；
+                // 背包页内聚焦非分类控件（翻页条/按钮等）不算离开，清空会误杀 Y 键跟踪
+                // （聚焦物品时被路过的非物品控件清掉 → Y 键报"没有可读描述"，2026-08-11 修复）
+                if (!IsAnyBagPageOpen())
+                {
+                    _currentTab = null;
+                    BagItemTracker.Clear();
+                }
                 return false;
             }
 
             if (tab == _currentTab) return false;
+
+            // 离开上一分类：立即注销其输入型页面注册（防旧页残留 VisiblePages 需等 3s 轮询，
+            // 2026-08-11 修复）
+            if (_currentTab != null) UnregisterPageForTab(_currentTab);
 
             _currentTab = tab;
 
@@ -57,19 +66,38 @@ public static class BagTabAnnouncer
         }
     }
 
+    /// <summary>是否有任意背包页面打开（行囊/披挂/修行/游记/设置）。</summary>
+    static bool IsAnyBagPageOpen()
+    {
+        return GameState.IsPageOpen((int)EnPageID.BagMain)
+            || GameState.IsPageOpen((int)EnPageID.EquipMain)
+            || GameState.IsPageOpen((int)EnPageID.TalentMain)
+            || GameState.IsPageOpen((int)EnPageID.TravelNotesMain)
+            || GameState.IsPageOpen((int)EnPageID.Setting);
+    }
+
     /// <summary>分类名 → 输入型页面 ID（与 BlockingPages 对应；切页签时页面实例复用、激活事件不触发，需即时补注册）</summary>
+    static int? PageIdForTab(string tab) => tab switch
+    {
+        "行囊" => (int)EnPageID.BagMain,        // 15
+        "披挂" => (int)EnPageID.EquipMain,      // 14
+        "修行" => (int)EnPageID.TalentMain,     // 29
+        "游记" => (int)EnPageID.TravelNotesMain,// 55
+        "设置" => (int)EnPageID.Setting,        // 33
+        _ => null,
+    };
+
     static void RegisterPageForTab(string tab)
     {
-        int? pid = tab switch
-        {
-            "行囊" => (int)EnPageID.BagMain,        // 15
-            "披挂" => (int)EnPageID.EquipMain,      // 14
-            "修行" => (int)EnPageID.TalentMain,     // 29
-            "游记" => (int)EnPageID.TravelNotesMain,// 55
-            "设置" => (int)EnPageID.Setting,        // 33
-            _ => null,
-        };
+        var pid = PageIdForTab(tab);
         if (pid.HasValue) GameState.SetPageActive(pid.Value, true);
+    }
+
+    /// <summary>离开分类时注销其输入型页面注册（2026-08-11）。</summary>
+    static void UnregisterPageForTab(string tab)
+    {
+        var pid = PageIdForTab(tab);
+        if (pid.HasValue) GameState.SetPageActive(pid.Value, false);
     }
 
     /// <summary>聚焦控件类名 → 背包分类（从左到右：修行、披挂、行囊、游记、设置）。

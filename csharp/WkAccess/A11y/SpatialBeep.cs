@@ -1,7 +1,5 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
-using System.Runtime.InteropServices;
 using NAudio.Wave;
 
 namespace WkAccess.A11y;
@@ -147,8 +145,6 @@ public static class SpatialBeep
         r = ((r % 360) + 360) % 360;
         return r / 5;
     }
-
-    static double Clamp(double v, double lo, double hi) => v < lo ? lo : (v > hi ? hi : v);
 }
 
 /// <summary>流式 HRTF 渲染器：ISampleProvider，方位实时切换（交叉淡化）。</summary>
@@ -282,16 +278,19 @@ internal class FirFilter
         return acc;
     }
 
-    /// <summary>用指定系数处理一个样本（交叉淡化用，不修改主状态）。</summary>
+    /// <summary>用指定系数处理一个样本（交叉淡化用，只读不写）。
+    /// 2026-08-11 修复：原实现写 `_delay[_pos]=input` 但不推进 _pos——本样本被写进相邻两个
+    /// 位置（重复计入）、延迟线语义错乱，交叉淡化窗口（~10ms）内旧分支输出失真。
+    /// 现在只读：延迟线由主 Process 维护，最新样本在 _pos-1（Process 刚写入并推进），
+    /// 从那里按旧系数卷积即可，不动任何状态。</summary>
     public float ProcessOld(float input, float[] coeffs)
     {
-        _delay[_pos] = input;
-        int idx = _pos;
+        int idx = (_pos + _delay.Length - 1) % _delay.Length;
         float acc = 0;
         for (int j = 0; j < coeffs.Length; j++)
         {
             acc += _delay[idx] * coeffs[j];
-            idx = (idx + coeffs.Length - 1) % coeffs.Length;
+            idx = (idx + _delay.Length - 1) % _delay.Length;
         }
         return acc;
     }

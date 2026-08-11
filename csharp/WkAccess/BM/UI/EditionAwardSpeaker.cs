@@ -33,11 +33,20 @@ public static class EditionAwardSpeaker
     public static void NotifyPageActivated(EnPageID pageId)
     {
         if (pageId == EnPageID.EditionAward) TryStart();
-        else if (_active) _active = false;
+        else if (_active) StopListening();
     }
 
     /// <summary>停止监听并释放定时器（mod 重载/卸载时调用）。</summary>
     public static void Stop()
+    {
+        _active = false;
+        try { _timer?.Dispose(); } catch { }
+        _timer = null;
+    }
+
+    /// <summary>页面关闭 → 停监听并销毁定时器（2026-08-11：原实现只置 _active=false，
+    /// 定时器每 120ms 继续向游戏线程投空任务整局空转；关闭即销毁，下次打开重建）。</summary>
+    static void StopListening()
     {
         _active = false;
         try { _timer?.Dispose(); } catch { }
@@ -52,7 +61,7 @@ public static class EditionAwardSpeaker
             var topPage = GSG.UIMgr?.GetStackTopUIPage();
             if (topPage == null)
             {
-                if (_active) _active = false;
+                if (_active) StopListening();
                 return;
             }
 
@@ -66,8 +75,7 @@ public static class EditionAwardSpeaker
 
             if (!isEdition)
             {
-                // 页面已关闭：停止监听
-                _active = false;
+                StopListening();   // 页面已关闭：停止监听
                 return;
             }
 
@@ -126,10 +134,10 @@ public static class EditionAwardSpeaker
                     {
                         if (!_active) return;
                         var topPage = GSG.UIMgr?.GetStackTopUIPage();
-                        if (topPage == null) { _active = false; return; }
+                        if (topPage == null) { StopListening(); return; }
                         if ((EnPageID)topPage.PageID != EnPageID.EditionAward)
                         {
-                            _active = false;   // 页面已关闭：停止监听
+                            StopListening();   // 页面已关闭：停止监听
                             return;
                         }
                         PollOnce(topPage);

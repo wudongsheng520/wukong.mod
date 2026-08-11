@@ -1,14 +1,13 @@
 using WkAccess.A11y;
 using WkAccess.BM;
 using WkAccess.BM.Battle;
-using WkAccess.BM.Navigation;
 
 namespace WkAccess.A11yMod;
 
 /// <summary>
 /// 战斗辅助播报编排：
 /// 1) X 键单击 = 播报自己状态（血量/法力/棍势）；交互守卫（面前 5 米有交互物）静默透传。
-/// 2) 双方伤害实时播报：合并窗口（直接伤害 250ms 累计一次 interrupt；DOT 1s 累计排队不打断）。
+/// 2) 双方伤害实时播报：合并窗口（直接伤害 150ms 累计一次 interrupt；玩家受击同窗口）。
 /// 敌方血量已由"活物统一格式"覆盖（下十字扫描/怪物菜单/锁定导航）。
 /// </summary>
 public static class BattleSpeaker
@@ -17,25 +16,24 @@ public static class BattleSpeaker
     // 2026-08-11 用户定稿：接受"轻微吞播报"换取跟手（打断式）。
     // 窗口 150ms（探针实锤：连击多段判定间隔 87~133ms、同击双触发 4~24ms——
     // 150ms 窗口把一次连击的多段合并成一句"命中X"（不碎片），独立攻击 150ms 跟手）。
+    // 2026-08-11：DOT 合并器（_monsterDot）删除——全工程无数据源喂它（isDot 恒 false），
+    // 僵尸功能白占代码并误导"持续伤害有专门播报"。
 
     static readonly DamageMerger _monsterDirect = new(150, interrupt: true,  v => $"命中{v}");
-    static readonly DamageMerger _monsterDot = new(1000, interrupt: false, v => $"持续{v}");
     static readonly DamageMerger _playerDamage = new(150, interrupt: true, v => $"受击{v}");
 
     /// <summary>停止伤害合并定时器（Mod 卸载时调用，防热重载后残留定时器继续播报）。</summary>
     public static void Stop()
     {
         _monsterDirect.Stop();
-        _monsterDot.Stop();
         _playerDamage.Stop();
     }
 
     /// <summary>怪物被伤害（我方打怪，游戏线程）。守卫：游戏内 + 无输入型页面。</summary>
-    public static void OnMonsterDamage(int dmg, bool isDot)
+    public static void OnMonsterDamage(int dmg)
     {
         if (!CanReport()) return;
-        if (isDot) _monsterDot.Add(dmg);
-        else _monsterDirect.Add(dmg);
+        _monsterDirect.Add(dmg);
     }
 
     /// <summary>玩家被伤害（游戏线程）。玩家受击无 DOT 标志，统一走直接窗口。</summary>
@@ -47,16 +45,9 @@ public static class BattleSpeaker
 
     static bool CanReport()
     {
-        if (!GameState.IsInGame)
-        {
-            A11yLog.Debug("[BattleSpeaker] 伤害守卫: 非游戏内");
-            return false;
-        }
-        if (EnvironmentScanSpeaker.IsInputPageBlocked())
-        {
-            A11yLog.Debug($"[BattleSpeaker] 伤害守卫: 输入型页面 ({string.Join(",", GameState.VisiblePages)})");
-            return false;
-        }
+        // 守卫日志降频（2026-08-11）：战斗期间页面切换时每次伤害都打 Debug 刷屏，静默返回
+        if (!GameState.IsInGame) return false;
+        if (EnvironmentScanSpeaker.IsInputPageBlocked()) return false;
         return true;
     }
 

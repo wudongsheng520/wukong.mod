@@ -6,7 +6,7 @@ namespace WkAccess.BM.UI;
 /// <summary>
 /// 玩家属性菜单（2026-08-10）：仅披挂页面下短按左摇杆(L3)呼出，上下键逐项播报实时玩家属性，再短按 L3 取消。
 /// 独立状态机，不碰 NavMenu 剧情菜单（四套按键规则不受影响）。
-/// 属性项来自探针实测的 EBGUAttrFloat 有效成员（生命/气力/攻击/防御/体力/棍势/暴击等 11 项）。
+/// 属性项来自探针实测的 EBGUAttrFloat 有效成员（生命/气力/攻击/防御/体力/体力回复/棍势/暴击率/暴击伤害/伤害加成/伤害减免/等级/经验，共 13 项）。
 /// 菜单打开期间：UIFocusBuffer 全部静默（上下键翻属性时游戏焦点同步移动，防双重播报）；
 /// 离开披挂分类（切页签/关背包）自动关闭。
 /// </summary>
@@ -28,7 +28,6 @@ public static class PlayerAttrMenu
         public string Name = "";
         public EBGUAttrFloat Key;
         public EBGUAttrFloat? MaxKey;
-        public int Offset;
         public string? UINow;    // UI 文本控件名（当前值）
         public string? UITotal;  // UI 文本控件名（总值，可空）
     }
@@ -141,7 +140,6 @@ public static class PlayerAttrMenu
             sb.Append("无法读取");
             return sb.ToString();
         }
-        v += it.Offset;
         sb.Append(FormatNum(v));
         if (it.MaxKey.HasValue)
         {

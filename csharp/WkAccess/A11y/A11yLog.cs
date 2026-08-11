@@ -111,7 +111,6 @@ public class A11yLog
     public enum LogType
     {
         Off,
-        Exception,
         Error,
         Warning,
         Info,
@@ -124,7 +123,6 @@ public class A11yLog
         var level = type switch
         {
             LogType.Error => "E",
-            LogType.Exception => "X",
             LogType.Warning => "W",
             LogType.Info => "I",
             LogType.Debug => "D",
@@ -132,7 +130,7 @@ public class A11yLog
         };
         color = type switch
         {
-            LogType.Error or LogType.Exception => ConsoleColor.Red,
+            LogType.Error => ConsoleColor.Red,
             LogType.Warning => ConsoleColor.Yellow,
             LogType.Info => ConsoleColor.White,
             LogType.Debug => ConsoleColor.Gray,
@@ -160,7 +158,7 @@ public class A11yLog
     static void WriteToFile(LogType type, string line)
     {
         if (_fileWriter == null) return;
-        if (type > _fileMinLevel && type != LogType.Exception) return;
+        if (type > _fileMinLevel) return;
 
         lock (_fileLock)
         {

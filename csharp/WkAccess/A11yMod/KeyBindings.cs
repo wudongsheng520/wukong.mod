@@ -17,15 +17,13 @@ internal static class KeyBindings
         // F1 → 语音播报当前场景
         Utils.RegisterKeyBind(Key.F1, PageSpeaker.DescribeCurrentUI);
 
-        // F7 → 路线跟随：玩家 → 最近 Boss/头目/任务点，实时播报转向/距离
-        Utils.RegisterKeyBind(Key.F7, RouteFollower.ToggleFollow);
-
         // Y（手柄）→ 朗读当前聚焦背包物品的描述
         Utils.RegisterGamePadBind(GamePadButton.Y, SpeakCurrentItemDescription);
 
         // 注意：LT（交互物扫描）/ 下十字（怪物扫描）改由 XInputPoller 轮询处理
         // （加载器手柄绑定对模拟扳机键触发不灵敏，轮询更即时）
-        // 2026-08-10：调试探针键（Ctrl+D 系 / F2 / F8 等）已全部清理，仅保留 F1/F7 两个功能键
+        // 2026-08-11：F7（系统路线导航）已按用户要求整体移除——与锁槽导航重复，多余。
+        // 键盘仅保留 F1 一个功能键。
     }
 
     /// <summary>朗读当前聚焦背包物品/装备的描述（实时查询，感知当前界面类型）</summary>

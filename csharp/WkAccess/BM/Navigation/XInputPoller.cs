@@ -120,6 +120,18 @@ public static class XInputPoller
                     if (ltDown && !ltWas && comboMask != 0) _ltCombo = true;
                     if (comboRising && ltDown) _ltCombo = true;
 
+                    // 输入页面内按住不计长按时长（2026-08-11 修复）：上键按下沿原先带 inputBlocked
+                    // 守卫，背包里按下时时间点不记录 → 关背包松手时误按"很久以前"计时 → 长按误触发
+                    // （如误呼剧情菜单）。现在按下沿无条件记录，且输入页面内按住期间持续刷新时间点
+                    // ——离开输入页面后，长按时长从"离开那一刻"重新起算。
+                    if (inputBlocked)
+                    {
+                        if (dpDown) _downDownAt = Environment.TickCount;
+                        if (dpLeft) _leftDownAt = Environment.TickCount;
+                        if (dpUp) _upDownAt = Environment.TickCount;
+                        if (ltDown) _ltDownAt = Environment.TickCount;
+                    }
+
                     if (ltDown && !ltWas)
                     {
                         _ltDownAt = Environment.TickCount;
@@ -232,7 +244,7 @@ public static class XInputPoller
                         if (dpDown && !dpDownWas) FThreading.RunOnGameThread(PlayerAttrMenu.OnDown);
                     }
 
-                    if (dpUp && !dpUpWas && !_ltCombo && !inputBlocked)
+                    if (dpUp && !dpUpWas && !_ltCombo)
                     {
                         _upDownAt = Environment.TickCount;
                         _upLongFired = false;
@@ -274,12 +286,17 @@ public static class XInputPoller
 
                     // X 键：松开沿 → 查询自己状态（战斗辅助）。
                     // 守卫：LT 组合键（定身术等）静默；输入型页面打开时不响应；教学序章地图不响应；
+                    // 剧情菜单打开时不响应（菜单契约：只有上下/A/长按上有效，其余按键全部忽略——2026-08-11 排查补齐）；
                     // 交互守卫在 BattleSpeaker 内（游戏线程）。
                     if (!btnX && btnXWas)
                     {
                         if (_ltCombo)
                         {
                             A11yLog.Debug("[XInputPoller] X 键忽略: LT 组合键");
+                        }
+                        else if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
+                        {
+                            A11yLog.Debug("[XInputPoller] X 键忽略: 剧情菜单打开");
                         }
                         else if (inputBlocked)
                         {

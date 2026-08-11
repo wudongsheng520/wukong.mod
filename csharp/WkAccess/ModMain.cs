@@ -20,6 +20,10 @@ public sealed class WkAccess : ICSharpMod
     static Action? _onSliderEnter;
     static Action<string>? _onShopAnnounce;
 
+    /// <summary>mod 生命周期标志（2026-08-11）：DeInit 置 false，延迟播报任务（学习页详情等）
+    /// 据此放弃执行，防 mod 卸载/重载后残留任务开口。</summary>
+    static volatile bool _alive = true;
+
     public string Name => ModName;
     public string ModNameFull => $"{ModName} MOD";
     public string Version => ModVersion;
@@ -43,6 +47,7 @@ public sealed class WkAccess : ICSharpMod
     {
         A11yLog.Info($"{ModNameFull} Init() Start:");
         DebugCommands.PrintModBuildInfo();
+        _alive = true;   // 热重载复位生命周期标志
 
         KeyBindings.RegisterAll();
         B1WidgetExtractors.RegisterAll(UIScreenTextProvider.Register);
@@ -50,6 +55,8 @@ public sealed class WkAccess : ICSharpMod
         // 空间音效引擎（HRTF 数据在 mod 目录 hrtf/ 下）
         var modDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName);
         SpatialBeep.TryInit(modDir);
+        EnvironmentScanSpeaker.SetAlive();   // 扫描后台任务存活标志（热重载复位，2026-08-11）
+        TalentOverviewSpeaker.SetAlive();    // 灵光点修正任务存活标志（热重载复位，2026-08-11）
         XInputPoller.Start();
 
         // 剧情导航数据（story.json 剧情表；进度记录已按用户要求移除，2026-08-10）
@@ -90,6 +97,7 @@ public sealed class WkAccess : ICSharpMod
                 {
                     try
                     {
+                        if (!_alive) return;   // mod 已卸载/重载：放弃残留播报（2026-08-11）
                         A11yTolk.Speak(detail, interrupt: true);
                     }
                     catch (Exception ex)
@@ -146,6 +154,7 @@ public sealed class WkAccess : ICSharpMod
     public void DeInit()
     {
         A11yLog.Info($"{ModNameFull} DeInit() Start:");
+        _alive = false;   // 延迟播报任务存活标志关闭
 
         // 拆线全部事件订阅（热重载防重复播报；发布模式下程序集复用，必须 -=）
         PageHintDetector.OnPageEnter -= OnPageHintEnter;
@@ -163,6 +172,8 @@ public sealed class WkAccess : ICSharpMod
         SceneMonitor.Stop();
         XInputPoller.Stop();
         SpatialBeep.Stop();
+        EnvironmentScanSpeaker.Stop();   // 扫描后台任务（叮声循环/延迟播报）存活标志关闭（2026-08-11）
+        TalentOverviewSpeaker.Stop();    // 灵光点修正任务存活标志关闭（2026-08-11）
         EditionAwardSpeaker.Stop();
         ShopAnnouncer.Stop();
         RouteFollower.Stop();   // 关键：mod 重载时必须停路线跟随线程，否则残留线程继续播报偏离循环

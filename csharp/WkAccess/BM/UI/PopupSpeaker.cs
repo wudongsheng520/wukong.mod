@@ -34,6 +34,7 @@ public static class PopupSpeaker
     static bool _announced;
     /// <summary>占位重读计数：内容未绑定（读到处设计器占位符）时延迟重读，最多 4 次（~2s）后放弃。</summary>
     static int _retryCount;
+    static long _lastNoTextLogTick;   // "未读到文本"日志节流（10s 一次，2026-08-11 防轮询刷屏）
 
     /// <summary>页面激活事件通道（SceneMonitor.OnEvtUIActived 调用）。</summary>
     public static void NotifyPageActivated(EnPageID pageId)
@@ -49,7 +50,11 @@ public static class PopupSpeaker
         {
             var page = FindPopupPage();
             if (page != null) TryAnnounce();
-            else _announced = false;
+            else
+            {
+                _announced = false;
+                _retryCount = 0;   // 2026-08-11：离开时同时复位重试计数，防重试预算被上次弹窗耗尽
+            }
         }
         catch { }
     }
@@ -87,8 +92,13 @@ public static class PopupSpeaker
         if (string.IsNullOrEmpty(text))
         {
             // 页面打开但读不到文本：打日志便于排查页面结构（2026-08-10 DropSpecial 实锤：读不到）
-            var page = FindPopupPage();
-            A11yLog.Info($"[Popup] 页面打开但未读到文本: {(page != null ? page.GetType().Name : "null")} (ID={(page != null ? page.PageID : -1)})");
+            // 节流：弹窗存续期间 Poll 每 2s 重试，10s 内只打一条（2026-08-11）
+            if (Environment.TickCount - _lastNoTextLogTick > 10000)
+            {
+                _lastNoTextLogTick = Environment.TickCount;
+                var page = FindPopupPage();
+                A11yLog.Info($"[Popup] 页面打开但未读到文本: {(page != null ? page.GetType().Name : "null")} (ID={(page != null ? page.PageID : -1)})");
+            }
             return;
         }
 
@@ -113,7 +123,9 @@ public static class PopupSpeaker
                || text.Contains("None") || text.Trim() == "标题";
     }
 
-    /// <summary>延迟重读：500ms × 最多 4 次，页面还在就重试；超时放弃防无限重试。</summary>
+    /// <summary>延迟重读：500ms × 最多 4 次，页面还在就重试；超时放弃防无限重试。
+    /// 2026-08-11 修复：重读确认改用 FindPopupPage（DropSpecial 不在页面栈，原 GetStackTopUIPage
+    /// 恒判"页面不在"→ 重试机制整体空转，只能靠 2s 轮询兜底）。</summary>
     static void ScheduleRetry()
     {
         if (_retryCount >= 4)
@@ -131,8 +143,7 @@ public static class PopupSpeaker
                 await System.Threading.Tasks.Task.Delay(500);
                 FThreading.RunOnGameThread(() =>
                 {
-                    var top = GSG.UIMgr?.GetStackTopUIPage();
-                    if (top != null && _popupPages.Contains((EnPageID)top.PageID))
+                    if (FindPopupPage() != null)
                         TryAnnounce();
                     else
                     {

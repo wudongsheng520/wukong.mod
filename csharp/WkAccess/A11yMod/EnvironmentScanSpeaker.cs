@@ -14,6 +14,20 @@ namespace WkAccess.A11yMod;
 /// </summary>
 public static class EnvironmentScanSpeaker
 {
+    /// <summary>扫描代际（2026-08-11）：每次按键扫描自增；叮声循环/延迟播报任务捕获自己的代际，
+    /// 执行时发现"我已不是最新一次"（新扫描顶替/连按）或 mod 已卸载 → 立刻闭嘴，防叮声方位
+    /// 被旧扫描劫持、防延迟播报顺序错乱、防卸载后残留任务开口。</summary>
+    static volatile int _scanGeneration;
+
+    /// <summary>mod 生命周期标志：DeInit 置 false，残留后台任务据此退出。</summary>
+    static volatile bool _alive = true;
+
+    /// <summary>mod 重载/卸载时调用（ModMain.DeInit）。</summary>
+    public static void Stop() => _alive = false;
+
+    /// <summary>mod 初始化时调用（ModMain.Init）——热重载程序集复用静态字段，必须复位。</summary>
+    public static void SetAlive() => _alive = true;
+
     /// <summary>LT：交互物循环。</summary>
     public static void OnInteractScanKey()
     {
@@ -138,6 +152,8 @@ public static class EnvironmentScanSpeaker
     /// <summary>播报一个目标：HRTF"叮"（动态方位）→ 0.3s → TTS 名字。</summary>
     static void SpeakTarget(ScanTarget t)
     {
+        int gen = ++_scanGeneration;   // 本次扫描代际：连按时旧代际任务全部作废
+
         if (SpatialBeep.IsReady)
         {
             // 叮：约 1 秒，期间每 50ms 重算方位（转视角声音跟着动）
@@ -150,6 +166,8 @@ public static class EnvironmentScanSpeaker
                     var sw = Stopwatch.StartNew();
                     while (sw.ElapsedMilliseconds < 900)
                     {
+                        // 已被新扫描顶替 / mod 已卸载 → 闭嘴（防旧叮声劫持新方位，2026-08-11）
+                        if (gen != _scanGeneration || !_alive) return;
                         double az = 0;
                         // UE 接口只能在游戏线程调用（2026-08-09 修复：后台线程碰 UE API 有崩溃风险）
                         FThreading.RunOnGameThread(() => az = EnvironmentScanner.RecalcAzimuth(targetPos));
@@ -170,6 +188,8 @@ public static class EnvironmentScanSpeaker
             try
             {
                 await Task.Delay(300);
+                // 已被新扫描顶替 / mod 已卸载 → 不播（防延迟播报顺序错乱/卸载残留，2026-08-11）
+                if (gen != _scanGeneration || !_alive) return;
                 FThreading.RunOnGameThread(() =>
                 {
                     try

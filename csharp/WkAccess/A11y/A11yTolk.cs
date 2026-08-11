@@ -29,10 +29,13 @@ public static class A11yTolk
         [MarshalAs(UnmanagedType.I1)] bool interrupt);
 
     static bool _loaded;
+    static long _lastFailTick = long.MinValue;   // 加载失败节流（2026-08-11：10s 内不重试，防高频播报刷屏）
 
     static void EnsureLoaded()
     {
         if (_loaded) return;
+        // 上次失败 10 秒内：不再尝试（Tolk.dll 缺失时每次 Speak 都 Load+Warning 会刷屏，2026-08-11）
+        if (Environment.TickCount - _lastFailTick < 10000) return;
         try
         {
             Tolk_Load();
@@ -49,6 +52,7 @@ public static class A11yTolk
         }
         catch (Exception e)
         {
+            _lastFailTick = Environment.TickCount;
             A11yLog.Warning($"{Prefix} Tolk load failed: {e.GetType().Name}: {e.Message} (Tolk.dll 未找到或版本不匹配)");
             _loaded = false;
         }
@@ -61,8 +65,8 @@ public static class A11yTolk
         EnsureLoaded();
         if (!_loaded)
         {
-            string interruptText = interrupt ? "INTERRUPT" : "  QUEUE++";
-            A11yLog.Warning($"Tolk.Speak({interruptText}): \"{text}\"");
+            // 回退：仅日志（Debug 级——无读屏时战斗/焦点高频播报不刷 Warning，2026-08-11）
+            A11yLog.Debug($"Tolk.Speak({(interrupt ? "INTERRUPT" : "  QUEUE++")}): \"{text}\"");
             return;
         }
 
