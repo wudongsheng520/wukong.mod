@@ -12,10 +12,12 @@ namespace WkAccess.BM.Navigation;
 /// 2026-08-09：按用户要求移除网格 A* 兜底（RouteSolver/GridScanner 一并清理）——NavMesh 失败即报无路径。
 /// 2026-08-11：系统导航（F7 自动选最近目标）已按用户要求整体移除——入口只剩锁槽导航
 ///   （StartFollowTo，建筑/怪物/交互物/剧情站锁定）。
-/// 2026-08-12：林外导航循环修复——目标（苍狼林-林外）在怪物导航区域外时，路径在区域边界
-///   截断且尾段"去了又回"（回折伪影），最近点在去/回两段间随走动翻转 → 方向引导"方向正确/
-///   走反了"死循环。修复：尾段背离目标时方向引导直指目标；"已到路线尽头"播报放宽到
-///   距末点 15m 内且目标仍 >24m（原"剩余<8m"对截断路径永不触发）；回折假弯道不播。
+/// 2026-08-12：林外导航修复——目标（苍狼林-林外）在怪物导航区域外，路径在区域边界截断且尾段
+///   "去了又回"（回折伪影），最近点在去/回两段间随走动翻转 → 方向引导"方向正确/走反了"死循环。
+///   修复①（主）：路径尽头自动重新寻路——等效手动"解锁重导航"，新起点跨入下一片区域网格即可
+///   拿到完整路径；新路径末点须比旧末点更近目标 ≥10m 才接受（防无效循环），每段导航限 3 次。
+///   修复②（兜底）：自动切换失败/用尽时播"已到路线尽头，距目标还有X米"（原"剩余<8m"对截断
+///   路径永不触发）；修复③（最后兜底）：方向引导尾段背离目标时直指目标；回折假弯道不播。
 /// 流程：玩家位置 → 锁定目标 → 实时路径 → 跟随播报：
 ///   起步播报目标名+全长+方向；弯道提前 15m 播报左转/右转；每 50m 播报剩余距离；
 ///   偏离路线 >40m 自动重规划；到达 <8m 播报完成。轮询 600ms。
@@ -39,6 +41,7 @@ internal static class RouteFollower
     static int _offRouteCount;              // 连续偏离次数（防重规划死循环）
     static long _startTick;                 // 跟随启动时间：起步后 3 秒内不播转弯（防起步播报被吞）
     static bool _endReachedSpoken;          // "已到路线尽头"提示只播一次
+    static int _tailReplans;                // 路径尽头自动重规划次数（每次导航重置，2026-08-12）
     static volatile bool _needReplan;       // 目标切换旗子：跟随线程下一轮用新目标重新寻路
     static object? _owner;                  // 导航发起者（NavMenu 锁槽引用）：解锁时只停自己发起的导航
 
@@ -47,6 +50,8 @@ internal static class RouteFollower
     const float OffRouteCm = 4000f;     // 偏离 40m 重规划
     const float ArriveCm = 800f;        // 到达 8m
     const float EndDistCm = 1500f;      // 距路径末点 15m 内视为已走完路径（截断/回折尾巴，2026-08-12）
+    const float TailProgressCm = 1000f; // 路径尽头自动重规划：新路径末点须比旧末点更近目标 ≥10m（防无效循环）
+    const int MaxTailReplans = 3;       // 每段导航路径尽头自动重规划上限（多区域逐段切换，2026-08-12）
     const int ProgressStepM = 50;       // 每 50m 播报进度
 
     /// <summary>是否正在跟随中（任务引导等入口防重复触发用）。</summary>
@@ -173,6 +178,7 @@ internal static class RouteFollower
                     _needReplan = true;
                     _offRouteCount = 0;
                     _endReachedSpoken = false;
+                    _tailReplans = 0;
                     A11yLog.Info($"[路线跟随] 导航中切换目标: {name}");
                     return;
                 }
@@ -183,6 +189,7 @@ internal static class RouteFollower
             _stop = false;
             _offRouteCount = 0;
             _endReachedSpoken = false;
+            _tailReplans = 0;
             _needReplan = false;
             _thread = new Thread(FollowMain) { IsBackground = true, Name = "RouteFollow" };
             _thread.Start();
@@ -310,16 +317,51 @@ internal static class RouteFollower
                     try { Arrived?.Invoke(_targetName); } catch { }
                     break;
                 }
-                // 路线走完但目标未到（截断路径）：明说还差多远，不沉默、不假到达
+                // 2026-08-12（林外导航修复v2，按用户方案）：路径尽头自动切换区域导航——
+                // 目标在怪物导航区域外时，路径在区域边界截断；走到尽头自动重新寻路（等效手动
+                // "解锁重导航"：新起点已跨入下一片区域网格，FindPathToLocation 返回完整路径）。
+                // 防无效循环：新路径末点须比旧末点更接近目标（≥10m 进展）才接受；无进展/失败
+                // 即放弃，走下方"已到路线尽头"播报 + 直指目标兜底；每段导航最多自动切换 3 次。
+                float endDist = DistanceCm(pos, _path[_path.Count - 1]);
+                if (!replanned && endDist < EndDistCm && goalDist > ArriveCm * 3 && _tailReplans < MaxTailReplans)
+                {
+                    float oldEndGoalDist = DistanceCm(_path[_path.Count - 1], new FVector(_goalX, _goalY, _goalZ));
+                    if (ComputeRoute(pos))
+                    {
+                        float newEndGoalDist = DistanceCm(_path[_path.Count - 1], new FVector(_goalX, _goalY, _goalZ));
+                        if (newEndGoalDist < oldEndGoalDist - TailProgressCm)
+                        {
+                            _tailReplans++;
+                            replanned = true;   // 本轮跳过偏离检查（新路径下玩家必然"离路远"）
+                            A11yTolk.Speak("已到路线尽头，正在重新规划", true);
+                            near = NearestIndex(pos);
+                            walked = _cumCm[near];
+                            remaining = _totalCm - walked;
+                            A11yLog.Warning($"[路线跟随] 路径尽头自动切换区域导航: 末点距目标 {oldEndGoalDist / 100f:F0}m → {newEndGoalDist / 100f:F0}m");
+                        }
+                        else
+                        {
+                            _tailReplans = MaxTailReplans;
+                            A11yLog.Info($"[路线跟随] 路径尽头重规划无进展(末点距目标 {oldEndGoalDist / 100f:F0}m → {newEndGoalDist / 100f:F0}m)，放弃自动切换");
+                        }
+                    }
+                    else
+                    {
+                        _tailReplans = MaxTailReplans;
+                        A11yLog.Info("[路线跟随] 路径尽头重规划失败，放弃自动切换");
+                    }
+                }
+                // 路线走完但目标未到（截断路径，自动切换失败/用尽后的兜底）：明说还差多远，不沉默、不假到达
                 // 2026-08-12（林外导航修复）：原条件"剩余<8m"对截断路径永不触发——
                 // 怪物 NavMesh 在区域边界截断，路径末端距目标几十上百米，玩家走到路径尽头后
                 // 只剩方向引导在"去/回"段间翻转。改为：距末点 15m 内且目标仍 >24m（正常到达不误触发）。
-                float endDist = DistanceCm(pos, _path[_path.Count - 1]);
-                if (!_endReachedSpoken && endDist < EndDistCm && goalDist > ArriveCm * 3)
+                // 注：末点距离按当前 _path 实时重算（上方自动切换成功会换新路径，旧 endDist 已失效）。
+                float curEndDist = DistanceCm(pos, _path[_path.Count - 1]);
+                if (!_endReachedSpoken && curEndDist < EndDistCm && goalDist > ArriveCm * 3)
                 {
                     _endReachedSpoken = true;
                     A11yTolk.Speak($"已到路线尽头，距{_targetName}还有{goalDist / 100f:F0}米，继续朝提示方向走", interrupt: true);
-                    A11yLog.Warning($"[路线跟随] 路径尽头但未到目标: 距末点 {endDist / 100f:F0}m，距目标 {goalDist / 100f:F0}m（目标可能在怪物导航区域外）");
+                    A11yLog.Warning($"[路线跟随] 路径尽头但未到目标: 距末点 {curEndDist / 100f:F0}m，距目标 {goalDist / 100f:F0}m（目标可能在怪物导航区域外）");
                 }
 
                 // 偏离判断：离路径最近点 >40m → 重规划（防死循环：连续 3 次停止；刚切换目标的本轮跳过）
