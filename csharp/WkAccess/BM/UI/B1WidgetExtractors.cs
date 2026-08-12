@@ -519,7 +519,7 @@ public static class B1WidgetExtractors
     static string? Extract_InputTipsOne(UUserWidget w)
     {
         var desc = B1WidgetResolvers.FindTextByName(w, "TxtDesc");
-        var keyName = ReadKeyFromIconWidget(w, "InputIcon");
+        var keyName = GSInputKeyReader.TranslateKeyName(ReadKeyFromIconWidget(w, "InputIcon"));
 
         if (!string.IsNullOrEmpty(keyName) && !string.IsNullOrEmpty(desc))
             return $"按键 {keyName}: {desc}";

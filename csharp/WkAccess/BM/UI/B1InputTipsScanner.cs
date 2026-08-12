@@ -275,12 +275,15 @@ public static class B1InputTipsScanner
         return null;
     }
 
-    /// <summary>格式化提示文本。使用原始按键名，后期根据键盘-手柄转换。</summary>
+    /// <summary>格式化提示文本：按键名翻译为中文可读名；读不出键名（null/占位名如
+    /// "InputIcon"）只报描述，避免读出控件名垃圾（2026-08-13）。</summary>
     static string? FormatTip(string? keyName, string? desc)
     {
         if (string.IsNullOrEmpty(desc))
             return null;
-        var key = string.IsNullOrEmpty(keyName) ? "??" : keyName;
+        var key = GSInputKeyReader.TranslateKeyName(keyName);
+        if (string.IsNullOrEmpty(key))
+            return desc;
         return $"{desc} {key}";
     }
 

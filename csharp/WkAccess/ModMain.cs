@@ -19,6 +19,7 @@ public sealed class WkAccess : ICSharpMod
     static Action<string>? _onInputTipsScanned;
     static Action? _onSliderEnter;
     static Action<string>? _onShopAnnounce;
+    static Action<string>? _onSoulCollectAnnounce;
 
     /// <summary>mod 生命周期标志（2026-08-11）：DeInit 置 false，延迟播报任务（学习页详情等）
     /// 据此放弃执行，防 mod 卸载/重载后残留任务开口。</summary>
@@ -75,6 +76,8 @@ public sealed class WkAccess : ICSharpMod
         SliderPageDetector.OnSliderEnter += _onSliderEnter;
         _onShopAnnounce = (text) => A11yTolk.Speak(text, true);
         ShopAnnouncer.OnAnnounce += _onShopAnnounce;
+        _onSoulCollectAnnounce = (text) => A11yTolk.Speak(text, true);
+        SoulCollectAnnouncer.OnAnnounce += _onSoulCollectAnnounce;
         InteractMonitor.Start();
         InteractSpeaker.Init();
         UIFocusBuffer.Init();
@@ -164,6 +167,7 @@ public sealed class WkAccess : ICSharpMod
         if (_onInputTipsScanned != null) B1InputTipsScanner.OnInputTipsScanned -= _onInputTipsScanned;
         if (_onSliderEnter != null) SliderPageDetector.OnSliderEnter -= _onSliderEnter;
         if (_onShopAnnounce != null) ShopAnnouncer.OnAnnounce -= _onShopAnnounce;
+        if (_onSoulCollectAnnounce != null) SoulCollectAnnouncer.OnAnnounce -= _onSoulCollectAnnounce;
 
         _harmony.UnpatchAll();
         InteractMonitor.Stop();
@@ -176,6 +180,7 @@ public sealed class WkAccess : ICSharpMod
         TalentOverviewSpeaker.Stop();    // 灵光点修正任务存活标志关闭（2026-08-11）
         EditionAwardSpeaker.Stop();
         ShopAnnouncer.Stop();
+        SoulCollectAnnouncer.Stop();   // 拾遗=精魂收集页播报（2026-08-13）
         RouteFollower.Stop();   // 关键：mod 重载时必须停路线跟随线程，否则残留线程继续播报偏离循环
 
         A11yLog.Deinit();

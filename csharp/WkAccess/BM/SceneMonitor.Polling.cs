@@ -63,6 +63,9 @@ public static partial class SceneMonitor
         // 土地庙商店页朗读（热重载兜底，2026-08-11）
         ShopAnnouncer.Poll();
 
+        // 土地庙拾遗=精魂收集页朗读（热重载兜底，2026-08-13）
+        SoulCollectAnnouncer.Poll();
+
         // 版本谢礼界面格子物品朗读（详情面板 diff 驱动）
         EditionAwardSpeaker.Poll();
 

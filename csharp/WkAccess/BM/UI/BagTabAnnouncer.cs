@@ -26,6 +26,14 @@ public static class BagTabAnnouncer
     {
         try
         {
+            // 2026-08-13：土地庙拾遗=精魂收集页（SoulSkillCollect）不是背包页，但格子聚焦
+            // 会被 ClassToTab 误判为"披挂"（用户实测：打开拾遗页播报"进入背包分类: 披挂"）。
+            // 拾遗页格子类名 = BI_EquipItem_C（与背包披挂页复用同一格子类，探针实锤）→
+            // 不能靠类名排除（会误伤披挂页），必须按页面守卫；拾遗页无背包分类概念，
+            // 格子朗读走 SoulCollectAnnouncer。
+            if (GameState.IsPageOpen((int)EnPageID.SoulSkillCollect))
+                return false;
+
             var tab = ClassToTab(className);
             if (tab == null)
             {

@@ -83,6 +83,18 @@ internal static class KeyBindings
                 return;
             }
 
+            // 土地庙拾遗=精魂收集页（SoulSkillCollect）：无详情面板，Y 键读当前格子
+            // 名字+数量（2026-08-13）。
+            if (GameState.IsPageOpen((int)EnPageID.SoulSkillCollect))
+            {
+                var soulText = SoulCollectAnnouncer.GetCurrentRecordText();
+                if (!string.IsNullOrEmpty(soulText))
+                    A11yTolk.Speak(soulText!, interrupt: true);
+                else
+                    A11yTolk.Speak("当前没有可收集的精魂", interrupt: true);
+                return;
+            }
+
             if (!GameState.IsPageOpen((int)EnPageID.BagMain) &&
                 !GameState.IsPageOpen((int)EnPageID.EquipMain) &&
                 !GameState.IsPageOpen((int)EnPageID.TalentMain) &&

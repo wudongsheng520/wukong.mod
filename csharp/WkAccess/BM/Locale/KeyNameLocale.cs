@@ -214,4 +214,9 @@ internal static class KeyNameLocale
             "InputIcon" => null,
             _ => null
         };
+
+    /// <summary>占位控件名（蓝图默认命名，不是真实按键；读取失败回退到这类名字时调用方应跳过）。
+    /// 2026-08-13 拾遗页 F1 实测：确认/返回图标纹理读不到，回退 FName 就是 "InputIcon"。</summary>
+    internal static bool IsKeyPlaceholder(string name)
+        => name is "InputIcon" or "ImgKeyIcon";
 }

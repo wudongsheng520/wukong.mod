@@ -45,6 +45,10 @@ public static class GSInputKeyReader
         var widgetFallback = KeyNameLocale.MapWidgetName(rawName!);
         if (widgetFallback != null) return widgetFallback;
 
+        // 已知占位名（蓝图默认命名，如 "InputIcon"）不是真实按键 → null，调用方跳过
+        // （2026-08-13 拾遗页 F1 实测：图标纹理读不到时回退 FName 就是占位名）
+        if (KeyNameLocale.IsKeyPlaceholder(rawName!)) return null;
+
         return rawName;
     }
 
