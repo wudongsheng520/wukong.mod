@@ -12,6 +12,10 @@ namespace WkAccess.BM.Navigation;
 /// 2026-08-09：按用户要求移除网格 A* 兜底（RouteSolver/GridScanner 一并清理）——NavMesh 失败即报无路径。
 /// 2026-08-11：系统导航（F7 自动选最近目标）已按用户要求整体移除——入口只剩锁槽导航
 ///   （StartFollowTo，建筑/怪物/交互物/剧情站锁定）。
+/// 2026-08-12：林外导航循环修复——目标（苍狼林-林外）在怪物导航区域外时，路径在区域边界
+///   截断且尾段"去了又回"（回折伪影），最近点在去/回两段间随走动翻转 → 方向引导"方向正确/
+///   走反了"死循环。修复：尾段背离目标时方向引导直指目标；"已到路线尽头"播报放宽到
+///   距末点 15m 内且目标仍 >24m（原"剩余<8m"对截断路径永不触发）；回折假弯道不播。
 /// 流程：玩家位置 → 锁定目标 → 实时路径 → 跟随播报：
 ///   起步播报目标名+全长+方向；弯道提前 15m 播报左转/右转；每 50m 播报剩余距离；
 ///   偏离路线 >40m 自动重规划；到达 <8m 播报完成。轮询 600ms。
@@ -42,6 +46,7 @@ internal static class RouteFollower
     const float TurnNowCm = 300f;       // 弯道到点 3m 内播"左转/右转"
     const float OffRouteCm = 4000f;     // 偏离 40m 重规划
     const float ArriveCm = 800f;        // 到达 8m
+    const float EndDistCm = 1500f;      // 距路径末点 15m 内视为已走完路径（截断/回折尾巴，2026-08-12）
     const int ProgressStepM = 50;       // 每 50m 播报进度
 
     /// <summary>是否正在跟随中（任务引导等入口防重复触发用）。</summary>
@@ -78,11 +83,33 @@ internal static class RouteFollower
             int near = NearestIndex(pos);
             // 当前段 = 最近点所在段；若玩家已过大部分段，看下一段
             int seg = near < _path.Count - 1 ? near : Math.Max(near - 1, 0);
-            double segAng = SegAngle(seg);
-            double rel = NormalizeDeg(segAng - yaw);   // 路线相对相机：正=路线在相机顺时针方向（右侧），应向右转
+            double rel;
+            // 2026-08-12 修复（林外导航"方向正确→走反了"无限循环）：怪物 NavMesh 到区域边界截断，
+            // 路径尾段可能"去了又回"（末点折回靠近前点，两段方向相反、相距一两米）——最近点在
+            // 去/回两段间随走动翻转，方向词跟着左右横跳。尾段若背离目标（与目标方位夹角>90°）
+            // 即回折伪影，直接改指目标（路径已尽，剩余路程只认目标直线方位）。
+            if (near >= _path.Count - 2)
+            {
+                double segAng = SegAngle(seg);
+                double goalAng = Math.Atan2(_goalY - pos.Y, _goalX - pos.X) * 180.0 / Math.PI;
+                double segVsGoal = Math.Abs(NormalizeDeg(segAng - goalAng));
+                if (segVsGoal > 90.0)
+                {
+                    rel = NormalizeDeg(goalAng - yaw);
+                    A11yLog.Info($"[路线跟随] 朝向引导: 尾段背离目标({segVsGoal:F0}°)回折，改指目标");
+                }
+                else
+                {
+                    rel = NormalizeDeg(segAng - yaw);
+                }
+            }
+            else
+            {
+                rel = NormalizeDeg(SegAngle(seg) - yaw);   // 路线相对相机：正=路线在相机顺时针方向（右侧），应向右转
+            }
 
             string word = HeadingToWord(rel);
-            A11yLog.Info($"[路线跟随] 朝向引导: 路线角={segAng:F0}° 相机={yaw:F0}° 相对={rel:F0}° -> {word}");
+            A11yLog.Info($"[路线跟随] 朝向引导: 路线角={SegAngle(seg):F0}° 相机={yaw:F0}° 相对={rel:F0}° -> {word}");
             A11yTolk.Speak(word, true);
         }
         catch (Exception ex)
@@ -284,11 +311,15 @@ internal static class RouteFollower
                     break;
                 }
                 // 路线走完但目标未到（截断路径）：明说还差多远，不沉默、不假到达
-                if (remaining < ArriveCm && !_endReachedSpoken)
+                // 2026-08-12（林外导航修复）：原条件"剩余<8m"对截断路径永不触发——
+                // 怪物 NavMesh 在区域边界截断，路径末端距目标几十上百米，玩家走到路径尽头后
+                // 只剩方向引导在"去/回"段间翻转。改为：距末点 15m 内且目标仍 >24m（正常到达不误触发）。
+                float endDist = DistanceCm(pos, _path[_path.Count - 1]);
+                if (!_endReachedSpoken && endDist < EndDistCm && goalDist > ArriveCm * 3)
                 {
                     _endReachedSpoken = true;
                     A11yTolk.Speak($"已到路线尽头，距{_targetName}还有{goalDist / 100f:F0}米，继续朝提示方向走", interrupt: true);
-                    A11yLog.Warning($"[路线跟随] 路径尽头但未到目标: 距目标 {goalDist / 100f:F0}m（可能路径截断）");
+                    A11yLog.Warning($"[路线跟随] 路径尽头但未到目标: 距末点 {endDist / 100f:F0}m，距目标 {goalDist / 100f:F0}m（目标可能在怪物导航区域外）");
                 }
 
                 // 偏离判断：离路径最近点 >40m → 重规划（防死循环：连续 3 次停止；刚切换目标的本轮跳过）
@@ -315,7 +346,7 @@ internal static class RouteFollower
                 // 弯道/进度播报（起步播报已在寻路后立即执行）
                 // 同轮不互掐（2026-08-10 修复）：弯道指令时效性最强，
                 // 本轮播过弯道则跳过进度播报，否则两个打断式连发会互吞
-                if (!AnnounceTurn(near, walked, remaining))
+                if (!AnnounceTurn(near, walked, remaining, pos))
                     AnnounceProgress(remaining, yaw, near);
 
                 Thread.Sleep(600);
@@ -409,7 +440,7 @@ internal static class RouteFollower
     /// 起步后 3 秒内静默（防"前方X米转弯"掐断起步播报；600ms 轮询会自然补报）。
     /// 返回 true = 本轮已发出弯道播报（调用方应跳过同轮进度播报，防两个打断式互吞，2026-08-10）。
     /// </summary>
-    static bool AnnounceTurn(int near, float walked, float remaining)
+    static bool AnnounceTurn(int near, float walked, float remaining, FVector pos)
     {
         if (Environment.TickCount - _startTick < 3000) return false;
         for (int i = Math.Max(near, 1); i < _path.Count - 1; i++)
@@ -419,6 +450,19 @@ internal static class RouteFollower
             double delta = NormalizeDeg(d1 - d0);
             if (Math.Abs(delta) > 30.0)
             {
+                // 2026-08-12（林外导航修复）：最后一个弯道若转入"背离目标"的末段（>90°）=
+                // 网格边界回折尾巴的假弯（真实道路的末段必然指向目的地），跳过不播——
+                // 否则玩家在尾段会听到"左转/右转"与朝向引导的"直指目标"互相矛盾。
+                if (i == _path.Count - 2)
+                {
+                    double goalAng = Math.Atan2(_goalY - pos.Y, _goalX - pos.X) * 180.0 / Math.PI;
+                    double d1VsGoal = Math.Abs(NormalizeDeg(d1 - goalAng));
+                    if (d1VsGoal > 90.0)
+                    {
+                        A11yLog.Info($"[路线跟随] 跳过回折伪影弯道: 点{i} 末段背离目标({d1VsGoal:F0}°)");
+                        return false;
+                    }
+                }
                 float turnDist = _cumCm[i] - walked;
                 // >=0 而非 >0（2026-08-11 修复）：玩家正好站在弯道点（0m）时原判定跳过，
                 // 下一轮已越过变负数 → "到点左转/右转"永远丢失。0m 也按到点播。
