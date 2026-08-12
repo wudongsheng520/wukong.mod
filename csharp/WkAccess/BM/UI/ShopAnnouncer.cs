@@ -163,6 +163,22 @@ public static class ShopAnnouncer
             // ── 商品变化：只以 ItemId 为触发 ──
             if (itemId != _lastItemId)
             {
+                // 2026-08-13：披挂铸造/装备商店（UIEquipShop）切分类后格子聚焦事件延迟
+                // 1-2 秒才触发，期间 Y 键读旧 tracker（分类残留）。商店轮询每 100ms 已读到
+                // 当前选中商品 → 直接同步 tracker，Y 键立即正确。
+                if (itemId > 0 && GameState.IsPageOpen((int)EnPageID.EquipShop))
+                    BagItemTracker.UpdateFromShopGoods(itemId);
+
+                // 2026-08-13：披挂铸造/装备商店（UIEquipShop）格子是聚焦型（BI_EquipItem_Forge_C），
+                // 聚焦链路已即时播报名字 → 轮询跳过，避免双重播报（探针实测：聚焦即时 + 轮询延迟
+                // 各播一次）。仅当 tracker 未记录该商品（聚焦链路未覆盖，如纯轮询格子）才继续轮询。
+                if (BagItemTracker.CurrentEquipId == itemId || BagItemTracker.CurrentItemId == itemId)
+                {
+                    _lastItemId = itemId;
+                    _firstItemPending = false;
+                    _pendingItemId = 0;
+                    return;
+                }
                 // 打开/切分类后的首次就绪（ItemId 从 0 变真实值）：只记基线不播报——
                 // 用户需求"播完货币就安静，按方向键才开口"，数据就绪不算用户操作（2026-08-11）
                 bool silentBaseline = _firstItemPending && _lastItemId <= 0;

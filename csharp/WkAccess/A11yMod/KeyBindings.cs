@@ -55,13 +55,31 @@ internal static class KeyBindings
             // 战斗中 Y 键是棍花/技能，必须静默透传（否则会误播"没有物品描述"）。
             // 修行页含子页面"学习页"（LearnTalent，选中天赋后进入），同样支持 Y 键描述。
             // 土地庙商店页（Shop/EquipShop）：读商店详情面板（BI_ItemDetail，2026-08-11）。
+            // 2026-08-13 补充：披挂铸造/装备商店（UIEquipShop）无 BIItemDetail 面板
+            // （探针实锤：该页详情是 BIEquipDetailCompare 装备对比面板）→ ShopAnnouncer 读到
+            // null → fallback 到背包 tracker（格子聚焦已记录当前装备，走属性+描述播报）。
             if (GameState.IsPageOpen((int)EnPageID.Shop) || GameState.IsPageOpen((int)EnPageID.EquipShop))
             {
                 var shopDesc = ShopAnnouncer.GetCurrentDescription();
                 if (!string.IsNullOrEmpty(shopDesc))
+                {
                     A11yTolk.Speak(shopDesc!, interrupt: true);
-                else
-                    A11yTolk.Speak("当前没有可读的商品描述", interrupt: true);
+                    return;
+                }
+                if (GameState.IsPageOpen((int)EnPageID.EquipShop))
+                {
+                    var fName = BagItemTracker.ResolveCurrentName();
+                    if (!string.IsNullOrEmpty(fName))
+                    {
+                        var fDesc = BagItemTracker.ResolveCurrentDescription();
+                        if (!string.IsNullOrEmpty(fDesc))
+                            A11yTolk.Speak($"{fName}。{fDesc}", interrupt: true);
+                        else
+                            A11yTolk.Speak($"{fName}。该物品没有描述", interrupt: true);
+                        return;
+                    }
+                }
+                A11yTolk.Speak("当前没有可读的商品描述", interrupt: true);
                 return;
             }
 

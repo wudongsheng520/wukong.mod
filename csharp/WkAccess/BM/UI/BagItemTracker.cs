@@ -111,6 +111,32 @@ public static class BagItemTracker
         catch { }
     }
 
+    /// <summary>按商品 ID 更新 tracker（2026-08-13：披挂铸造/装备商店页切分类后格子聚焦事件
+    /// 延迟 1-2 秒才触发，期间 Y 键读旧分类残留——商店轮询每 100ms 已读到当前选中商品，
+    /// 直接同步 tracker 让 Y 键立即正确）。装备/物品按 ID 归属判定。</summary>
+    public static void UpdateFromShopGoods(int itemId)
+    {
+        try
+        {
+            if (itemId <= 0) return;
+            if (GameDBRuntime.GetEquipDesc(itemId) != null)
+            {
+                _currentKind = BagFocusKind.Equip;
+                _currentItemId = 0;
+                _currentTalentId = 0;
+                _currentEquipId = itemId;
+            }
+            else if (GameDBRuntime.GetItemDesc(itemId) != null)
+            {
+                _currentKind = BagFocusKind.BagItem;
+                _currentEquipId = 0;
+                _currentTalentId = 0;
+                _currentItemId = itemId;
+            }
+        }
+        catch { }
+    }
+
     /// <summary>聚焦修行天赋条目时调用：解析并记录天赋 ID</summary>
     public static void UpdateFromTalentSlot(UUserWidget w)
     {
@@ -190,6 +216,12 @@ public static class BagItemTracker
                     if (soulField?.GetValue(ds) is object inner2)
                         return TryGetIdFromDataStore(inner2);
                     return 0;
+                case "DSGoodsItem":
+                    // 披挂铸造/装备商店商品条目（2026-08-13 探针实测：ItemId 是 GSUIBiProp 字段，
+                    // 通用 default 分支只查属性/_ItemId 字段会漏 → 格子聚焦提取为空、名字靠商店
+                    // 轮询延迟播报、Y 键 tracker 无记录）
+                    var goodsId = ReadIntProperty(ds, "ItemId") ?? ReadIntField(ds, "ItemId");
+                    return goodsId != null && goodsId > 0 ? goodsId.Value : 0;
                 default:
                     return ReadIntProperty(ds, "ItemId") ?? ReadIntProperty(ds, "EquipId")
                            ?? ReadIntField(ds, "_ItemId") ?? ReadIntField(ds, "_EquipId") ?? 0;

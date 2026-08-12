@@ -69,10 +69,12 @@ public static class BagTabAnnouncer
         }
     }
 
-    /// <summary>是否有任意背包页面打开（行囊/披挂/修行/游记/设置，含学习天赋页）。
+    /// <summary>是否有任意背包页面打开（行囊/披挂/修行/游记/设置，含学习天赋页、装备商店页）。
     /// 2026-08-12 修复：学习页（LearnTalent）漏算 → 学习页打开约 3s 后轮询摘掉
     /// TalentMain → CheckLeaved 误判"已离开背包页"清空 _currentTab/BagItemTracker →
-    /// 学习页每次聚焦都重播"进入背包分类: 修行"且 Y 键偶发报"没有可读描述"。</summary>
+    /// 学习页每次聚焦都重播"进入背包分类: 修行"且 Y 键偶发报"没有可读描述"。
+    /// 2026-08-13 再修：装备商店/披挂铸造页（EquipShop）漏算 → 每次聚焦都被 CheckLeaved
+    /// 清空 tracker → Y 键无描述；且格子聚焦时误清会连累其他页。</summary>
     static bool IsAnyBagPageOpen()
     {
         return GameState.IsPageOpen((int)EnPageID.BagMain)
@@ -80,7 +82,8 @@ public static class BagTabAnnouncer
             || GameState.IsPageOpen((int)EnPageID.TalentMain)
             || GameState.IsPageOpen((int)EnPageID.LearnTalent)
             || GameState.IsPageOpen((int)EnPageID.TravelNotesMain)
-            || GameState.IsPageOpen((int)EnPageID.Setting);
+            || GameState.IsPageOpen((int)EnPageID.Setting)
+            || GameState.IsPageOpen((int)EnPageID.EquipShop);
     }
 
     /// <summary>轮询检测：离开全部背包页后复位分类跟踪（2026-08-12 修复 CurrentTab 残留——
@@ -122,10 +125,14 @@ public static class BagTabAnnouncer
 
     /// <summary>聚焦控件类名 → 背包分类（从左到右：修行、披挂、行囊、游记、设置）。
     /// 注意：商店商品格子 BI_InventoryItem_Shop_C 也以 BI_InventoryItem 开头，
-    /// 必须先排除（商店不是背包页，误判会播报"行囊"并吞掉商店播报，2026-08-11 修复）。</summary>
+    /// 必须先排除（商店不是背包页，误判会播报"行囊"并吞掉商店播报，2026-08-11 修复）。
+    /// 2026-08-13 再修：披挂铸造/装备商店格子 BI_EquipItem_Forge_C 也以 BI_EquipItem 开头，
+    /// 且是聚焦型格子（与商店商品格子的纯轮询不同），排除后走通用提取链路即时播报
+    /// （探针实测：误判"披挂"会吞掉格子朗读并反复重播分类名）。</summary>
     static string? ClassToTab(string className)
     {
         if (className.StartsWith("BI_InventoryItem_Shop")) return null;   // 商店商品格子（土地庙商店）
+        if (className.StartsWith("BI_EquipItem_Forge")) return null;      // 披挂铸造/装备商店格子
         if (className.StartsWith("BI_InventoryItem")) return "行囊";
         if (className.StartsWith("BI_EquipItem") || className.StartsWith("BI_GearItem")
             || className.StartsWith("BI_QuickItem")) return "披挂";
