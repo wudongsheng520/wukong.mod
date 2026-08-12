@@ -69,6 +69,7 @@ public static partial class SceneMonitor
     public static void Start()
     {
         StartFallbackTimer();
+        PopupSpeaker.Start();   // 弹窗高频轮询（200ms，2026-08-12：2s 后备定时器错过掉落/教学弹窗瞬态）
     }
 
     /// <summary>清理资源（Mod 卸载时调用）。</summary>
@@ -77,6 +78,7 @@ public static partial class SceneMonitor
         _fallbackTimer?.Dispose();
         _fallbackTimer = null;
         _timerStarted = false;
+        PopupSpeaker.Stop();   // 停弹窗高频轮询（2026-08-12）
         _eventsSubscribed = false;
         UnsubscribeEvents();
         _events = null;

@@ -52,8 +52,11 @@ public static class BagTabAnnouncer
             // 可能不触发，VisiblePages 缺页导致方向键在修行页误触发怪物扫描"附近没有怪物"）
             RegisterPageForTab(tab);
 
-            // 行囊/披挂支持 Y 键描述；修行/游记/设置暂无描述概念，清除跟踪避免读到残留
-            if (tab != "行囊" && tab != "披挂")
+            // 行囊/披挂/修行支持 Y 键描述（修行天赋/技能；2026-08-12 修复：原条件把修行
+            // 一并清空，而清空发生在提取器记录之后——进入修行页时默认聚焦的天赋刚被
+            // Extract_TalentItem 记入就被抹掉 → 不移动焦点直接按 Y 报"没有可读描述"）。
+            // 仅游记/设置无描述概念，清除跟踪避免读到残留
+            if (tab == "游记" || tab == "设置")
                 BagItemTracker.Clear();
 
             A11yLog.Info($"[BagTabAnnouncer] 进入背包分类: {tab}");
@@ -66,12 +69,16 @@ public static class BagTabAnnouncer
         }
     }
 
-    /// <summary>是否有任意背包页面打开（行囊/披挂/修行/游记/设置）。</summary>
+    /// <summary>是否有任意背包页面打开（行囊/披挂/修行/游记/设置，含学习天赋页）。
+    /// 2026-08-12 修复：学习页（LearnTalent）漏算 → 学习页打开约 3s 后轮询摘掉
+    /// TalentMain → CheckLeaved 误判"已离开背包页"清空 _currentTab/BagItemTracker →
+    /// 学习页每次聚焦都重播"进入背包分类: 修行"且 Y 键偶发报"没有可读描述"。</summary>
     static bool IsAnyBagPageOpen()
     {
         return GameState.IsPageOpen((int)EnPageID.BagMain)
             || GameState.IsPageOpen((int)EnPageID.EquipMain)
             || GameState.IsPageOpen((int)EnPageID.TalentMain)
+            || GameState.IsPageOpen((int)EnPageID.LearnTalent)
             || GameState.IsPageOpen((int)EnPageID.TravelNotesMain)
             || GameState.IsPageOpen((int)EnPageID.Setting);
     }

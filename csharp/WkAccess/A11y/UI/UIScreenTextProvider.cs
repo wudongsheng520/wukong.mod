@@ -38,6 +38,9 @@ public static class UIScreenTextProvider
         var itemId = BagItemTracker.TryGetIdFromDataStore(ds);
         if (itemId > 0)
         {
+            // 2026-08-13 修复：通用兜底同步更新 tracker——未注册 extractor 的条目类
+            // （葫芦替换页等）能解析 ID 但原本不更新 tracker → 替换页 Y 键读旧装备
+            BagItemTracker.UpdateFromDataStore(ds, itemId);
             try
             {
                 var desc = GameDBRuntime.GetItemDesc(itemId);

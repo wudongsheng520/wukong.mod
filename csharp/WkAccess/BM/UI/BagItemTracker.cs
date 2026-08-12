@@ -82,6 +82,35 @@ public static class BagItemTracker
         _currentEquipId = itemId;
     }
 
+    /// <summary>通用条目数据对象更新 tracker（2026-08-13 修复：葫芦替换页条目类名未注册
+    /// extractor，UIScreenTextProvider 通用兜底能解析 ID/名字但不更新 tracker →
+    /// 替换页里光标切换装备后 Y 键仍读旧装备）。装备/物品按数据对象类型或 ID 归属判定。</summary>
+    public static void UpdateFromDataStore(object? ds, int itemId)
+    {
+        try
+        {
+            if (ds == null || itemId <= 0) return;
+            var typeName = ds.GetType().Name;
+            if (typeName is "DSRoleEquip" or "DSEquipSlot" or "DSAccessoryProp"
+                || GameDBRuntime.GetEquipDesc(itemId) != null)
+            {
+                _currentKind = BagFocusKind.Equip;
+                _currentItemId = 0;
+                _currentTalentId = 0;
+                _currentEquipId = itemId;
+            }
+            else if (typeName is "DSRoleItem" or "DSShortcutItem"
+                     || GameDBRuntime.GetItemDesc(itemId) != null)
+            {
+                _currentKind = BagFocusKind.BagItem;
+                _currentEquipId = 0;
+                _currentTalentId = 0;
+                _currentItemId = itemId;
+            }
+        }
+        catch { }
+    }
+
     /// <summary>聚焦修行天赋条目时调用：解析并记录天赋 ID</summary>
     public static void UpdateFromTalentSlot(UUserWidget w)
     {
@@ -349,9 +378,22 @@ public static class BagItemTracker
             desc = ReadDetailPanelText("TxtStory");
             if (!string.IsNullOrEmpty(desc)) return desc;
 
-            // 方案 3：回退到 GameDB（可能为空）
+            // 方案 3：回退到 GameDB（2026-08-13 修复：避凶药等物品 Desc 为空但
+            // EffectDesc/BriefDesc 有内容；2026-08-13 再修：原"第一个有货就返回"导致
+            // BriefDesc"这去处凶多吉少"漏播——三个字段全部尝试并拼接）
             var item = GameDBRuntime.GetItemDesc(itemId);
-            return B1WidgetResolvers.CleanEquipName(item?.Desc);
+            if (item != null)
+            {
+                var parts = new List<string>();
+                foreach (var raw in new[] { item.EffectDesc, item.BriefDesc, item.Desc })
+                {
+                    var d = B1WidgetResolvers.CleanEquipName(raw);
+                    if (!string.IsNullOrEmpty(d) && !parts.Contains(d, StringComparer.Ordinal))
+                        parts.Add(d!);
+                }
+                if (parts.Count > 0) return string.Join("。", parts);
+            }
+            return null;
         }
         catch
         {
@@ -359,19 +401,90 @@ public static class BagItemTracker
         }
     }
 
-    /// <summary>按装备 ID 查描述（效果描述）</summary>
+    /// <summary>按装备 ID 查描述：基础属性数值始终优先，文字描述跟在后面
+    /// （2026-08-12 需求：柳木棍无描述也要播报攻击力；2026-08-13 修正：有描述时属性也要读，
+    /// 格式如"攻击 30。防御 6。{效果描述}"）。</summary>
     public static string? ResolveEquipDescription(int equipId)
     {
         try
         {
             if (equipId <= 0) return null;
             var desc = GameDBRuntime.GetEquipDesc(equipId);
-            return B1WidgetResolvers.CleanEquipName(desc?.EquipEffectDesc);
+            var parts = new List<string>();
+            // 1) 基础属性数值（始终优先，游戏 UI 详情同款链路）
+            if (desc != null && desc.AttrEffectId > 0)
+            {
+                var attr = BuildEquipAttrText(desc.AttrEffectId);
+                if (!string.IsNullOrEmpty(attr)) parts.Add(attr!);
+            }
+            // 2) 文字描述（属性之后拼接）
+            var effectDesc = B1WidgetResolvers.CleanEquipName(desc?.EquipEffectDesc);
+            if (!string.IsNullOrEmpty(effectDesc)) parts.Add(effectDesc!);
+            return parts.Count > 0 ? string.Join("。", parts) : null;
         }
         catch
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// 装备基础属性文本：RoleAttrHelper.CalcEquipAttrByAttrId（游戏 UI 详情面板同款计算，
+    /// 2026-08-12 反编译实锤 + 探针实测：柳木棍=AtkBase 30 / 头冠=DefBase 6 / 上装=DefBase 14+StaminaMaxBase 10 /
+    /// 葫芦=BloodBottomNumMaxBase 5）。返回如"攻击 30。防御 6"。
+    /// 注：基础属性不随强化等级变化，强化数值后续按需接入（DSEquipDetail.WearAttrEffectId 等）。
+    /// </summary>
+    static string? BuildEquipAttrText(int attrEffectId)
+    {
+        try
+        {
+            var list = b1.RoleAttrHelper.CalcEquipAttrByAttrId(attrEffectId);
+            if (list == null || list.Attrs == null || list.Attrs.Count == 0) return null;
+            var parts = new List<string>();
+            foreach (var a in list.Attrs)
+            {
+                if (a == null) continue;
+                var name = AttrTypeToName(a.Type) ?? a.Type.ToString();  // 未知属性兜底显示枚举名，不丢信息
+                parts.Add($"{name} {FormatAttrNum(a.Value)}");
+            }
+            return parts.Count > 0 ? string.Join("。", parts) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>装备属性枚举 → 中文名。Base 后缀=装备基础值（探针实测 2026-08-12），无后缀=玩家实时属性；
+    /// 中文名与 PlayerAttrMenu 已确认映射保持一致（生命/气力/体力/棍势等，用户实测过）。</summary>
+    static string? AttrTypeToName(BtlShare.EBGUAttrFloat t)
+    {
+        return t switch
+        {
+            BtlShare.EBGUAttrFloat.Atk or BtlShare.EBGUAttrFloat.AtkBase => "攻击",
+            BtlShare.EBGUAttrFloat.Def or BtlShare.EBGUAttrFloat.DefBase => "防御",
+            BtlShare.EBGUAttrFloat.Hp => "生命",
+            BtlShare.EBGUAttrFloat.HpMax or BtlShare.EBGUAttrFloat.HpMaxBase => "生命上限",
+            BtlShare.EBGUAttrFloat.Mp => "气力",
+            BtlShare.EBGUAttrFloat.MpMax or BtlShare.EBGUAttrFloat.MpMaxBase => "气力上限",
+            BtlShare.EBGUAttrFloat.Stamina => "体力",
+            BtlShare.EBGUAttrFloat.StaminaMax or BtlShare.EBGUAttrFloat.StaminaMaxBase => "体力上限",
+            BtlShare.EBGUAttrFloat.StaminaRecover or BtlShare.EBGUAttrFloat.StaminaRecoverBase => "体力回复",
+            BtlShare.EBGUAttrFloat.Pevalue => "棍势",
+            BtlShare.EBGUAttrFloat.PevalueMaxBase => "棍势上限",
+            BtlShare.EBGUAttrFloat.CritRate or BtlShare.EBGUAttrFloat.CritRateBase => "暴击率",
+            BtlShare.EBGUAttrFloat.CritMultiplier or BtlShare.EBGUAttrFloat.CritMultiplierBase => "暴击伤害",
+            BtlShare.EBGUAttrFloat.DmgAddition or BtlShare.EBGUAttrFloat.DmgAdditionBase => "伤害加成",
+            BtlShare.EBGUAttrFloat.DmgDef or BtlShare.EBGUAttrFloat.DmgDefBase => "伤害减免",
+            BtlShare.EBGUAttrFloat.BloodBottomNumMax or BtlShare.EBGUAttrFloat.BloodBottomNumMaxBase => "饮数",
+            _ => null,
+        };
+    }
+
+    /// <summary>整数原样、小数保留一位（PlayerAttrMenu 同款格式）。</summary>
+    static string FormatAttrNum(float v)
+    {
+        return v == (float)Math.Floor(v) ? ((int)v).ToString() : v.ToString("0.#");
     }
 
     /// <summary>

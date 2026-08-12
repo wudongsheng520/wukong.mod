@@ -34,27 +34,23 @@ public static class PopupSpeaker
         "TxtConfirm", "TxtBtnName",
     };
 
-    /// <summary>已朗读防重键：0 = 掉落组（MDropMain/Award 成对激活，共享防重只读一次），
-    /// 其他 = 页面 ID。2026-08-12 修复：原全局 bool 被先激活的弹窗占用后，
-    /// 同屏的后激活弹窗（教学+掉落同时出现）永远读不到——改为按组/页面各自防重。
-    /// -1 = 无防重（允许朗读）。</summary>
-    static int _announcedKey = -1;
-    /// <summary>掉落组上次朗读的内容（2026-08-12 新增）：UIMDropMain/UIAward 是常驻页，
-    /// 采集/开箱不触发激活事件（探针实锤 12:38:41），靠 Poll 内容变化检测——
-    /// 内容没变不重读，变了（新掉落）重新朗读。</summary>
-    static string? _lastDropText;
-    /// <summary>上次弹窗激活时间（同组 1s 内连续激活视为同一事件——MDropMain+Award 成对，
-    /// 不清防重防重复朗读；间隔较长 = 新弹窗/新掉落 → 清防重允许重读）。</summary>
-    static long _lastActivateTick;
-    /// <summary>占位重读计数：内容未绑定（读到处设计器占位符）时延迟重读，最多 4 次（~2s）后放弃。</summary>
-    static int _retryCount;
-    static long _lastNoTextLogTick;   // "未读到文本"日志节流（10s 一次，2026-08-11 防轮询刷屏）
-    static long _lastViDiagTick;      // DropSpecial 视图诊断日志节流（5s 一次，2026-08-12 路径实测）
+    /// <summary>上次朗读/尝试的文本（2026-08-12 重写防重）：内容没变不重复朗读；
+    /// 空 = 无内容/展示结束（下次内容出现重新朗读）。空文本/占位符不设防重——
+    /// 教学弹窗内容晚绑定（探针实锤：DropSpecial 视图字段激活 6s 后才绑定、GuideNormal
+    /// 激活 17s 后弹窗才显示），原 2s 重试预算超时即永久放弃 → 弹窗显示后永远不读；
+    /// 现在 Poll 每 1s 持续重试直到内容绑定。</summary>
+    static string? _lastSeenText;
     /// <summary>常驻显示页：恒在显示列表里，不是真实弹窗（MDropMain 掉落主界面/Award 获得展示，
     /// 开宝箱/采集时成对激活）。2026-08-12 修复：它们总被 GetAllShowingPage 先命中，
     /// 且在激活后覆盖 _lastActivatedId，导致真实弹窗（GuideNormal 教学引导等）在轮询/重试路径
     /// 永远排不上号读不到。</summary>
     static readonly HashSet<EnPageID> _residentPages = new() { EnPageID.MDropMain, EnPageID.Award };
+
+    /// <summary>无文本弹窗页：不朗读、不占优先位（2026-08-12 修复）。
+    /// AnimShowBlock(49) 是掉落/获得动画容器——激活后长时间留在显示列表且树内无文本
+    /// （BuildText 恒空，17:07:48 激活时通知路径即验证），原被当作"真实弹窗"最高优先，
+    /// 饿死 MDropMain 掉落朗读（17:07:48 激活 → 17:08:18 才轮到 MDropMain，延迟 30s）。</summary>
+    static readonly HashSet<EnPageID> _noTextPages = new() { EnPageID.AnimShowBlock };
 
     /// <summary>最近激活的弹窗页 ID（Evt_UIActived 准确信号）。FindPopupPage 优先找它——
     /// 2026-08-12 修复：UIMDropMain/UIAward 常驻显示列表，遍历恒先命中它们，
@@ -69,40 +65,114 @@ public static class PopupSpeaker
     public static void NotifyPageActivated(EnPageID pageId)
     {
         if (!_popupPages.Contains(pageId)) return;
+        if (_noTextPages.Contains(pageId)) return;   // 无文本动画容器：不占优先位（2026-08-12）
         _lastActivatedId = (int)pageId;   // 记录最近激活（FindPopupPage 优先找它）
         if (!_residentPages.Contains(pageId)) _lastRealPopupId = (int)pageId;   // 真实弹窗单独记录（2026-08-12：防常驻页覆盖）
-
-        // 2026-08-12：新激活 = 新内容 → 清除本组防重允许重新朗读。同组 1s 内连续激活
-        // （MDropMain+Award 成对、同一弹窗重复事件）视为同一事件，不清防重防重复朗读；
-        // 其他组的防重保留（教学读完掉落仍可读，反之亦然——同屏场景两者都要读到）
-        var now = Environment.TickCount;
-        var key = GetAnnounceKey(pageId);
-        if (_announcedKey != key || now - _lastActivateTick > 1000)
-            _announcedKey = -1;
-        _lastActivateTick = now;
-
         TryAnnounce();
     }
 
-    /// <summary>防重键：掉落组（MDropMain/Award）共享 0，其他页面用自身 ID。</summary>
-    static int GetAnnounceKey(EnPageID pageId)
-        => _residentPages.Contains(pageId) ? 0 : (int)pageId;
+    /// <summary>内部高频轮询定时器（2026-08-12 修复）。原 Poll 由 SceneMonitor 的 2s 后备
+    /// 定时器驱动——掉落物品 Show 窗口（~5.6s/件，探针实锤 ShowTime=5.6）与 DropSpecial
+    /// 视图晚绑定（激活 ~6s 后才绑定，绑定后玩家常立即按确定关闭，绑定→关闭窗口实测 0.26s）
+    /// 都是瞬态，2s 轮询大量错过（17:04 紫芝/龙胆采集全程未播报、定身法教学只读到"获得
+    /// 定身法"）。改由本类自管 200ms 定时器（游戏线程），TryAnnounce 内容 diff 防重防刷屏。</summary>
+    static System.Threading.Timer? _pollTimer;
+    static bool _pollTimerRunning;
+    static long _lastFullPollTick;      // 全量 TryAnnounce 节流（200ms）
+    static long _lastDsBindCheckTick;   // DropSpecial 视图绑定快检节流（100ms）
+    static long _lastDropNameDiagTick;  // 掉落条目读不出名的诊断日志节流（5s，2026-08-12）
+    /// <summary>掉落组已播物品键集合（2026-08-12 修复重复播报）：宝箱多物品分槽位逐个展示，
+    /// 槽位播完（HideComplete）退场时剩余组合文本变短，原全文 diff 误判"内容变化"→ 重复朗读
+    /// 剩余物品（实测：开宝箱播"碎金片×2。精石×3"后 5s 又播"精石×3"）。键 = "槽位索引|物品文本"：
+    /// 只播新增键；槽位未在用（Min/HideComplete）时移除其键（槽位复用后重新播报——
+    /// 连续采同种药材场景）；全部槽位清空时集合自然清空。</summary>
+    static readonly HashSet<string> _announcedDropKeys = new();
 
-    /// <summary>轮询兜底（SceneMonitor.OnTick 调用）：热重载后已在页面时补播；离开后复位。
-    /// 2026-08-12 修复：常驻页（MDropMain/Award）也要尝试——采集/开箱不触发激活事件
-    /// （常驻页一直显示，探针实锤），掉落朗读只能靠 Poll 检测内容变化；
-    /// 防重复/防刷屏改由 TryAnnounce 的内容 diff + 空文本静默处理。</summary>
+    /// <summary>启动高频轮询（SceneMonitor.Start 调用）。</summary>
+    public static void Start()
+    {
+        if (_pollTimerRunning) return;
+        _pollTimerRunning = true;
+        _pollTimer = new System.Threading.Timer(_ =>
+        {
+            try
+            {
+                FThreading.RunOnGameThread(() =>
+                {
+                    try { FastPoll(); }
+                    catch { }
+                });
+            }
+            catch { }
+        }, null, 200, 200);
+        A11yLog.Info("[Popup] ⏱ 高频轮询已启动 (间隔 200ms)");
+    }
+
+    /// <summary>停止高频轮询（SceneMonitor.Stop 调用，Mod 卸载/热重载）。</summary>
+    public static void Stop()
+    {
+        _pollTimerRunning = false;
+        try { _pollTimer?.Dispose(); } catch { }
+        _pollTimer = null;
+    }
+
+    /// <summary>高频轮询体：① UIDropSpecial 视图绑定快检（100ms，轻量只读视图 TxtName，
+    /// 命中即全量朗读——通用节流与绑定→关闭窗口同量级，相位不好就错过，快检补漏）；
+    /// ② 全量 TryAnnounce 按 200ms 节流（掉落/教学内容变化检测）。</summary>
+    static void FastPoll()
+    {
+        var page = FindPopupPage();
+        if (page == null)
+        {
+            _lastSeenText = null;   // 无弹窗 → 复位（下次内容出现重新朗读）
+            return;
+        }
+        if (page.GetType().Name == "UIDropSpecial"
+            && Environment.TickCount - _lastDsBindCheckTick >= 100)
+        {
+            _lastDsBindCheckTick = Environment.TickCount;
+            if (IsDropSpecialViewBound(page))
+            {
+                TryAnnounce();
+                return;
+            }
+        }
+        if (Environment.TickCount - _lastFullPollTick >= 200)
+        {
+            _lastFullPollTick = Environment.TickCount;
+            TryAnnounce();
+        }
+    }
+
+    /// <summary>UIDropSpecial 视图绑定检测：视图字段 TxtName 从占位（"名字名字"）变为真实
+    /// 物品名即视为绑定完成（探针实锤：激活瞬间占位，~6s 后绑定；绑定前不朗读防残留垃圾）。
+    /// 2026-08-12 修复：原 `vi is UUserWidget` 类型检查恒失败 → 绑定检测恒 false、视图文本
+    /// 从未朗读；改纯反射读取（ReadFieldText 不依赖 vi 的具体类型）。</summary>
+    static bool IsDropSpecialViewBound(GSUIPage page)
+    {
+        try
+        {
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            var vi = page.GetType().GetField("DropSpecial", flags)?.GetValue(page);
+            if (vi == null) return false;
+            var vName = ReadFieldText(vi, flags, "TxtName");
+            if (string.IsNullOrEmpty(vName) || vName.Contains("名字名字")) return false;
+            return true;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>轮询兜底（SceneMonitor.OnTick 每秒调用）：热重载后已在页面时补播；离开后复位。
+    /// 掉落朗读（UIMDropMain 常驻页无激活事件）与教学弹窗晚绑定（视图字段 6s 后才填充）
+    /// 都靠 Poll 持续重试——TryAnnounce 用内容 diff 防重，无内容时静默。
+    /// 2026-08-12 追加：高频轮询由本类 Start() 自管（200ms），此方法保留仅为与
+    /// SceneMonitor.OnTick 的既有调用兼容（2s 兜底，不影响主路径）。</summary>
     public static void Poll()
     {
         try
         {
-            var page = FindPopupPage();
-            if (page != null) TryAnnounce();
-            else
-            {
-                _announcedKey = -1;
-                _retryCount = 0;   // 2026-08-11：离开时同时复位重试计数，防重试预算被上次弹窗耗尽
-            }
+            FastPoll();
         }
         catch { }
     }
@@ -113,7 +183,9 @@ public static class PopupSpeaker
     /// 2026-08-12 修复：优先返回"最近激活"的弹窗页（事件通道的准确信号）——常驻页
     /// UIMDropMain/UIAward 恒在显示列表，按遍历顺序会抢在所有真实弹窗前面，导致读不到。
     /// 2026-08-12 追加：真实弹窗（非 MDropMain/Award）最高优先——常驻页激活成对晚到，
-    /// 会覆盖 _lastActivatedId 把真实弹窗挤掉；真实弹窗兜底遍历也跳过常驻页。</summary>
+    /// 会覆盖 _lastActivatedId 把真实弹窗挤掉；真实弹窗兜底遍历也跳过常驻页。
+    /// 2026-08-12 追加：无文本页（AnimShowBlock 动画容器）全部路径跳过——它激活后长时间
+    /// 留在显示列表且无文本，抢在 MDropMain 前面会让掉落朗读延迟到它离开列表为止。</summary>
     static GSUIPage? FindPopupPage()
     {
         try
@@ -128,33 +200,51 @@ public static class PopupSpeaker
                 {
                     foreach (var p in pages)
                     {
-                        if (p != null && p.PageID == _lastRealPopupId.Value) return p;
+                        if (p != null && p.PageID == _lastRealPopupId.Value
+                            && !_noTextPages.Contains((EnPageID)p.PageID)) return p;
                     }
                 }
-                // 2) 其次：最近激活的弹窗页（含常驻页——拾取朗读的数据在页面实例上）
+                // 2) 其次：最近激活的弹窗页——跳过常驻页（2026-08-12 实测：MDropMain/Award
+                //    恒在显示列表且成对激活，最后激活的是 Award，_lastActivatedId 命中它则
+                //    恒返回空文本的 Award，掉落朗读（数据在 MDropMain）永远轮不到 → 饿死，
+                //    日志现象：采集紫芝全程无播报。常驻页走 4) 兜底。
                 if (_lastActivatedId.HasValue)
                 {
                     foreach (var p in pages)
                     {
-                        if (p != null && p.PageID == _lastActivatedId.Value) return p;
+                        if (p == null) continue;
+                        if (_noTextPages.Contains((EnPageID)p.PageID)) continue;
+                        if (_residentPages.Contains((EnPageID)p.PageID)) continue;
+                        if (p.PageID == _lastActivatedId.Value) return p;
                     }
                 }
-                // 3) 兜底：遍历第一个非@常驻弹窗页（防常驻页抢走真实弹窗）
+                // 3) 兜底：遍历第一个非常驻弹窗页（防常驻页抢走真实弹窗）
                 foreach (var p in pages)
                 {
                     if (p == null) continue;
+                    if (_noTextPages.Contains((EnPageID)p.PageID)) continue;
                     if (_popupPages.Contains((EnPageID)p.PageID) && !_residentPages.Contains((EnPageID)p.PageID)) return p;
                 }
-                // 4) 兜底：遍历任意弹窗页（常驻页——拾取朗读事件路径兜底）
+                // 4) 兜底：遍历任意弹窗页（常驻页——拾取朗读事件路径兜底）。
+                //    优先 MDropMain：掉落物品数据在它上面（DropItemList），Award 恒空——
+                //    若先命中 Award 则掉落朗读永远读不到（2026-08-12 实测：采集紫芝全程无播报）
                 foreach (var p in pages)
                 {
                     if (p == null) continue;
+                    if (_noTextPages.Contains((EnPageID)p.PageID)) continue;
+                    if ((EnPageID)p.PageID == EnPageID.MDropMain && _popupPages.Contains((EnPageID)p.PageID)) return p;
+                }
+                foreach (var p in pages)
+                {
+                    if (p == null) continue;
+                    if (_noTextPages.Contains((EnPageID)p.PageID)) continue;
                     if (_popupPages.Contains((EnPageID)p.PageID)) return p;
                 }
             }
             // 兜底：栈顶（普通弹窗在栈内的情况）
             var top = mgr.GetStackTopUIPage();
-            if (top != null && _popupPages.Contains((EnPageID)top.PageID)) return top;
+            if (top != null && _popupPages.Contains((EnPageID)top.PageID)
+                && !_noTextPages.Contains((EnPageID)top.PageID)) return top;
         }
         catch { }
         return null;
@@ -164,49 +254,132 @@ public static class PopupSpeaker
     {
         var page = FindPopupPage();
         if (page == null) return;
-        // 2026-08-12：防重改按组/页面——原全局 _announced 被先激活弹窗占用后，
-        // 同屏的后激活弹窗（教学+掉落）永远读不到；掉落组（MDropMain/Award）共享防重防成对重复
-        var key = GetAnnounceKey((EnPageID)page.PageID);
-
+        // 掉落组（UIMDropMain）专用路径：按物品键防重（2026-08-12，详见 HandleDropAnnounce）
+        if ((EnPageID)page.PageID == EnPageID.MDropMain)
+        {
+            HandleDropAnnounce(page);
+            return;
+        }
         var text = BuildText();
         if (string.IsNullOrEmpty(text))
         {
-            // 页面打开但读不到文本：内容可能晚绑定（激活瞬间教学条目 GuideItemRef 未赋值、
-            // 掉落数据未就绪——2026-08-12 实锤：MDropMain 激活 2ms 后数据还没到，原逻辑直接放弃，
-            // 开宝箱/拾取的"获得XX"永远听不到）→ 延迟重读（500ms × 4 次，有界）。
-            // 常驻页（掉落组）静默不重试：掉落朗读靠 Poll 内容变化检测，无内容时不刷日志防噪音
-            if (key != 0)
-            {
-                if (Environment.TickCount - _lastNoTextLogTick > 10000)
-                {
-                    _lastNoTextLogTick = Environment.TickCount;
-                    A11yLog.Info($"[Popup] 页面打开但未读到文本: {page.GetType().Name} (ID={page.PageID})");
-                }
-                ScheduleRetry();
-            }
+            // 无内容：展示结束（掉落组复位——同内容新掉落重新朗读，2026-08-12 用户反馈
+            // 连续采集同药材只读第一次）或内容未绑定（教学弹窗晚绑定，Poll 下轮再试）
+            _lastSeenText = null;
             return;
         }
-
-        // 内容未绑定：读到处设计器占位符（"标题"/"引导文本本本本"等）→ 延迟重读（2026-08-10 修复：
-        // 页面激活事件触发早于内容绑定，直接播会读占位符+控件类名）
+        // 内容未绑定：读到处设计器占位符（"标题"/"引导文本本本本"/DropSpecial 残留"名字名字"等）
+        // → 不设防重，等 Poll 重试（2026-08-12 重写：原 500ms×4 次重试预算不够 DropSpecial
+        // 视图字段 6s 绑定，超时后永久防重 → 弹窗显示后永远不读）
         if (IsPlaceholder(text))
         {
-            ScheduleRetry();
+            _lastSeenText = null;
             return;
         }
-
-        // 防重：同组已读过——掉落组内容没变（同一掉落 Poll 反复命中）不重读，
-        // 内容变了（新掉落，采集/开箱无激活事件）重新朗读（2026-08-12）
-        if (_announcedKey == key)
-        {
-            if (key != 0 || text == _lastDropText) return;
-        }
-
-        _announcedKey = key;
-        _lastDropText = (key == 0) ? text : null;
-        _retryCount = 0;
+        if (text == _lastSeenText) return;   // 内容没变 → 不重读（防轮询刷屏）
+        _lastSeenText = text;
         A11yLog.Info($"[Popup] 朗读: {text}");
         A11yTolk.Speak(text, interrupt: true);
+    }
+
+    /// <summary>掉落组朗读（UIMDropMain 专用，2026-08-12）：按"槽位索引|物品文本"键防重——
+    /// 只播新增物品；槽位播完退场（物品减少）不重播；槽位未在用（Min/HideComplete）时移除
+    /// 其键，槽位复用后同物品可重新播报（连续采同种药材场景）。全空时集合自然清空。</summary>
+    static void HandleDropAnnounce(GSUIPage page)
+    {
+        try
+        {
+            var keys = BuildDropItemKeys(page);
+            if (keys.Count == 0) return;   // 无在用槽位（_announcedDropKeys 已在 BuildDropItemKeys 内清空）
+            var fresh = new List<string>();
+            foreach (var k in keys)
+            {
+                if (!_announcedDropKeys.Contains(k))
+                {
+                    fresh.Add(k.Substring(k.IndexOf('|') + 1));   // 剥掉"槽位索引|"前缀
+                    _announcedDropKeys.Add(k);
+                }
+            }
+            if (fresh.Count == 0) return;   // 只有物品退场、无新增 → 不播
+            var text = string.Join("。", fresh);
+            A11yLog.Info($"[Popup] 朗读: {text}");
+            A11yTolk.Speak(text, interrupt: true);
+        }
+        catch { }
+    }
+
+    /// <summary>读取 UIMDropMain 当前在用槽位的掉落键列表（"槽位索引|获得名×N"）。
+    /// 2026-08-12 从 BuildText 的 UIMDropMain 分支抽出，供掉落组独立防重使用；
+    /// 未在用槽位（Min/HideComplete）同时从 _announcedDropKeys 移除对应键。</summary>
+    static List<string> BuildDropItemKeys(GSUIPage page)
+    {
+        var keys = new List<string>();
+        try
+        {
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            var list = EnumerateFieldList(page, flags, "DropItemList");
+            for (int i = 0; i < list.Count; i++)
+            {
+                var e = list[i];
+                if (e is not UnrealEngine.UMG.UWidget ew || !ew.IsValidLowLevel())
+                {
+                    _announcedDropKeys.Remove($"s{i}");
+                    continue;
+                }
+                // 池中槽位复用，只读在用条目（探针实锤 2026-08-12：在用槽位 ShowState="Show"，
+                // 未用槽位 "Min"、播完 "HideComplete"；IsShow 字段未实测可靠）
+                var state = ReadFieldText(ew, flags, "ShowState");
+                if (state != "Show" && !ReadBoolField(ew, flags, "IsShow"))
+                {
+                    // 槽位未在用/播完：移除该槽位的已播键（复用后重新播报——
+                    // 连续采同种药材：上一件播完清键，新掉落同物品可再播）
+                    _announcedDropKeys.Remove($"s{i}");
+                    continue;
+                }
+                var nm = ReadFieldText(ew, flags, "TxtName");
+                if (string.IsNullOrEmpty(nm))
+                {
+                    int id = ReadIntField(ew, flags, "CurItemID");
+                    if (id > 0) nm = BagItemTracker.ResolveItemName(id);
+                }
+                if (string.IsNullOrEmpty(nm))
+                {
+                    // 2026-08-12 诊断：在用条目读不出物品名（采集"土地婆炼丹材料"未播报排查）
+                    if (Environment.TickCount - _lastDropNameDiagTick > 5000)
+                    {
+                        _lastDropNameDiagTick = Environment.TickCount;
+                        A11yLog.Warning($"[Popup] 掉落条目读不出物品名: State={state} IsShow={ReadBoolField(ew, flags, "IsShow")} CurItemID={ReadIntField(ew, flags, "CurItemID")}");
+                    }
+                    continue;
+                }
+                // 数量：TxtNum 文本（"×2"/"2"）优先，读不到用 AllIncreaseNum 兜底；
+                // 数量为 1 也播报（×1）——2026-08-12 用户反馈：掉 1 颗时只念"获得龙胆"，
+                // 听不出是否漏报数量
+                string? num = null;
+                var numTxt = ReadFieldText(ew, flags, "TxtNum");
+                if (!string.IsNullOrEmpty(numTxt)) num = numTxt;
+                else
+                {
+                    float inc = ReadFloatField(ew, flags, "AllIncreaseNum");
+                    if (inc > 0) num = inc.ToString("0.##");
+                }
+                string text;
+                if (num != null)
+                {
+                    // 清理"×"/"x"前缀后统一拼"×N"（TxtNum 可能自带乘号，原拼接出"××2"）
+                    var n = num.Trim().TrimStart('×', 'x', 'X');
+                    text = n.Length > 0 ? $"获得{nm}×{n}" : $"获得{nm}";
+                }
+                else
+                {
+                    text = $"获得{nm}";
+                }
+                keys.Add($"s{i}|{text}");
+            }
+        }
+        catch { }
+        return keys;
     }
 
     /// <summary>占位文本特征：UMG 设计器默认占位（标题/引导文本本本本/Text Block/None）。</summary>
@@ -214,41 +387,6 @@ public static class PopupSpeaker
     {
         return text.Contains("引导文本") || text.Contains("Text Block")
                || text.Contains("None") || text.Trim() == "标题";
-    }
-
-    /// <summary>延迟重读：500ms × 最多 4 次，页面还在就重试；超时放弃防无限重试。
-    /// 2026-08-11 修复：重读确认改用 FindPopupPage（DropSpecial 不在页面栈，原 GetStackTopUIPage
-    /// 恒判"页面不在"→ 重试机制整体空转，只能靠 2s 轮询兜底）。
-    /// 2026-08-12：超时放弃改记录防重键（原全局 _announced=true），不影响其他组弹窗。</summary>
-    static void ScheduleRetry()
-    {
-        if (_retryCount >= 4)
-        {
-            var p = FindPopupPage();
-            if (p != null) _announcedKey = GetAnnounceKey((EnPageID)p.PageID);   // 超时放弃（本组防继续重试）
-            _retryCount = 0;
-            A11yLog.Info("[Popup] 重读超时放弃（内容未绑定）");
-            return;
-        }
-        _retryCount++;
-        System.Threading.Tasks.Task.Run(async () =>
-        {
-            try
-            {
-                await System.Threading.Tasks.Task.Delay(500);
-                FThreading.RunOnGameThread(() =>
-                {
-                    if (FindPopupPage() != null)
-                        TryAnnounce();
-                    else
-                    {
-                        _announcedKey = -1;   // 页面已关，复位等下次
-                        _retryCount = 0;
-                    }
-                });
-            }
-            catch { }
-        });
     }
 
     /// <summary>组装弹窗文本：① 按名字读常见字段 → ② 枚举 UWidget 字段兜底 → ③ WidgetTree 递归兜底（文本在深层容器时）。
@@ -283,29 +421,36 @@ public static class PopupSpeaker
                 AddPart(parts, seen, t!);
             }
 
-            // 2.5) UIDropSpecial 特例：真实文本在视图（DropSpecial 字段 = VIDropSpecial）的 WidgetTree 里
-            //      （2026-08-12 实测修正：视图字段 TxtName/TxtDetail 读的是占位符/上一物品残留——
-            //      法术"赤潮"窗口实测读成"名字名字/每秒额外回复2点体力"；
-            //      控件树里的才是窗口真实文字：名字/类型/描述/确定按钮全在树里）
+            // 2.5) UIDropSpecial 特例：真实文本在视图（DropSpecial 字段 = VIDropSpecial）的字段里——
+            //      （2026-08-12 实测修正：视图字段 TxtName=物品名/TxtType=类型/TxtDetail=描述，
+            //      定身法教学弹窗实测：绑定前 TxtName="名字名字"占位/TxtDetail=上一物品残留
+            //      "每秒额外回复2点体力"，绑定后 TxtName="定身法"/TxtDetail="将手一指，便将对手
+            //      定在原地，动弹不得"——字段才是真实文字；视图控件树拿不到根（GetRootWidget/
+            //      WidgetTree 反射恒 null，F2 探针 2026-08-12 实证），树内"确定"按钮暂不可读）
             if (topPage.GetType().Name == "UIDropSpecial")
             {
                 try
                 {
                     var vi = topPage.GetType().GetField("DropSpecial", flags)?.GetValue(topPage);
-                    // 2026-08-12 诊断（路径待实测确认）：dump 视图字段 + 树节点，核对真实窗口文字
-                    if (Environment.TickCount - _lastViDiagTick > 5000)
+                    if (vi != null)
                     {
-                        _lastViDiagTick = Environment.TickCount;
-                        DumpViewDiag(vi);
-                    }
-                    if (vi is UnrealEngine.UMG.UUserWidget viw && viw.IsValidLowLevel())
-                    {
-                        var viRoot = WidgetTreeDumper.GetWidgetTreeRoot(viw);
-                        if (viRoot != null && viRoot.IsValidLowLevel())
-                            DumpTreeTexts(viRoot, 0, 14, parts, seen);
+                        // 视图字段文本（2026-08-12 实锤：激活瞬间是上一物品残留+占位符，
+                        // 绑定后才是当前物品；TxtName 占位"名字名字"= 未绑定，整段跳过防残留垃圾
+                        // ——未绑定时 BuildText 结果为空，TryAnnounce 不设防重，Poll 持续重试到绑定）。
+                        // 2026-08-12 修复：原 `vi is UUserWidget` 类型检查从未成立（F2 探针实证
+                        // IsUserWidget=False 且 IsValid=False，但字段反射读取正常），改纯反射读取
+                        var vName = ReadFieldText(vi, flags, "TxtName");
+                        if (vName != null && !vName.Contains("名字名字"))
+                        {
+                            var vType = ReadFieldText(vi, flags, "TxtType");
+                            var vDetail = ReadFieldText(vi, flags, "TxtDetail");
+                            if (!string.IsNullOrEmpty(vName)) AddPart(parts, seen, vName!);
+                            if (!string.IsNullOrEmpty(vType)) AddPart(parts, seen, vType!);
+                            if (!string.IsNullOrEmpty(vDetail)) AddPart(parts, seen, vDetail!);
+                        }
                     }
                 }
-                catch (Exception ex) { A11yLog.Warning($"[Popup] 视图树枚举异常: {ex.Message}"); }
+                catch (Exception ex) { A11yLog.Warning($"[Popup] 视图字段枚举异常: {ex.Message}"); }
             }
 
             // 2.6) UIGuideNormal（普通引导教学弹窗）特例：页面字段只有 GuideItemRef(UUserWidget)/
@@ -371,78 +516,53 @@ public static class PopupSpeaker
                 catch { }
             }
 
-            // 2.7) 掉落/获得展示数据读取（2026-08-11 用户需求：拾取/开箱听到"获得XX"）。
-            // 2026-08-12 重写（反编译实锤）：掉落物品在 UIMDropMain 页面字段 DropItemList——
-            //    BI_DropItemCS 条目控件池（TxtName=物品名文本/TxtNum=数量文本/CurItemID=物品ID/
-            //    IsShow=槽位在用）。原读页面实例的 CurItemID 字段（UIMDropMain 上不存在，
-            //    探针 2026-08-12 实锤字段清单）→ 掉落朗读从未成功，日志恒为"未读到文本"。
-            //    UIDropSpecial 的数据/文本在视图（DropSpecial 字段 = VIDropSpecial）上——
-            //    页面实例读不到 CurItemID 时补读视图（拾取窗口实测：物品名占位"名字名字"，真名靠数据字段）。
-            //    激活瞬间数据可能未就绪 → 空文本走 ScheduleRetry 重试。
+            // 2.7) 特殊掉落/习得展示数据读取（UIDropSpecial 专用，2026-08-11 用户需求）。
+            // 掉落/获得展示（UIMDropMain DropItemList）已整体移入 HandleDropAnnounce（TryAnnounce
+            // 特判接管，按物品键防重防重复播报，2026-08-12）；此处仅 UIDropSpecial 的数据路径：
+            // 数据/文本在视图（DropSpecial 字段 = VIDropSpecial）上——页面实例 CurItemID 恒 0
+            // （F2 探针 2026-08-12 实证），视图 CurItemID=5101 才是真值。激活瞬间数据可能未就绪
+            // → 空文本不设防重，Poll 持续重试。
             try
             {
                 var pageName = topPage.GetType().Name;
-                if (pageName is "UIDropSpecial" or "UIMDropMain")
+                if (pageName == "UIDropSpecial")
                 {
-                    object? vi = pageName == "UIDropSpecial"
-                        ? topPage.GetType().GetField("DropSpecial", flags)?.GetValue(topPage)
-                        : null;
+                    object? vi = topPage.GetType().GetField("DropSpecial", flags)?.GetValue(topPage);
 
-                    // ① UIMDropMain：DropItemList 条目池（2026-08-12 反编译实锤）
-                    if (pageName == "UIMDropMain")
-                    {
-                        foreach (var e in EnumerateFieldList(topPage, flags, "DropItemList"))
-                        {
-                            if (e is not UnrealEngine.UMG.UWidget ew || !ew.IsValidLowLevel()) continue;
-                            // 池中槽位复用，只读在用条目（探针实锤 2026-08-12：在用槽位
-                            // ShowState="Show"，未用槽位 ShowState="Min"；IsShow 字段未实测可靠）
-                            var state = ReadFieldText(ew, flags, "ShowState");
-                            if (state != "Show" && !ReadBoolField(ew, flags, "IsShow")) continue;
-                            var nm = ReadFieldText(ew, flags, "TxtName");
-                            if (string.IsNullOrEmpty(nm))
-                            {
-                                int id = ReadIntField(ew, flags, "CurItemID");
-                                if (id > 0) nm = BagItemTracker.ResolveItemName(id);
-                            }
-                            if (string.IsNullOrEmpty(nm)) continue;
-                            // 数量：TxtNum 文本可能已带乘号（"×2"——探针实锤 2026-08-12），
-                            // 已带则不重复拼接（原拼接出"××2"读屏只念物品名）
-                            var num = ReadFieldText(ew, flags, "TxtNum");
-                            if (num != null && num.Length > 0 && num != "1" && num != "×1" && num != "x1")
-                                AddPart(parts, seen,
-                                    num.StartsWith("×") || num.StartsWith("x") || num.StartsWith("X")
-                                        ? $"获得{nm}{num}" : $"获得{nm}×{num}");
-                            else
-                                AddPart(parts, seen, $"获得{nm}");
-                        }
-                    }
+                    // UIDropSpecial：视图已绑定（真实卡片文本）时跳过数据路径——数据路径拼
+                    // "获得XX"与卡片名重复（"获得定身法。定身法…"），绑定后只读卡片文本本身
+                    // （2026-08-12）；未绑定（晚绑定窗口）时数据路径兜底，玩家至少听到"获得XX"。
+                    bool dsViewBound = IsDropSpecialViewBound(topPage);
 
                     // ② 特殊掉落（SpecialItemList：物品 ID 列表，页面或视图字段）
-                    var spList = EnumerateFieldList(topPage, flags, "SpecialItemList");
-                    if (spList.Count == 0 && vi != null) spList = EnumerateFieldList(vi, flags, "SpecialItemList");
-                    foreach (var e in spList)
+                    if (!dsViewBound)
                     {
-                        int id = ReadIntField(e, flags, "ItemId");
-                        if (id <= 0) id = ReadIntField(e, flags, "_ItemId");
-                        if (id <= 0) id = ReadIntField(e, flags, "Id");
-                        if (id > 0)
+                        var spList = EnumerateFieldList(topPage, flags, "SpecialItemList");
+                        if (spList.Count == 0 && vi != null) spList = EnumerateFieldList(vi, flags, "SpecialItemList");
+                        foreach (var e in spList)
                         {
-                            var nm = BagItemTracker.ResolveItemName(id);
-                            if (!string.IsNullOrEmpty(nm)) AddPart(parts, seen, $"获得{nm}");
+                            int id = ReadIntField(e, flags, "ItemId");
+                            if (id <= 0) id = ReadIntField(e, flags, "_ItemId");
+                            if (id <= 0) id = ReadIntField(e, flags, "Id");
+                            if (id > 0)
+                            {
+                                var nm = BagItemTracker.ResolveItemName(id);
+                                if (!string.IsNullOrEmpty(nm)) AddPart(parts, seen, $"获得{nm}");
+                            }
                         }
-                    }
 
-                    // ③ 当前物品（UIDropSpecial 视图 CurItemID 兜底）
-                    int curId = ReadIntField(topPage, flags, "CurItemID");
-                    if (curId <= 0 && vi != null) curId = ReadIntField(vi, flags, "CurItemID");
-                    if (curId > 0)
-                    {
-                        var nm = BagItemTracker.ResolveItemName(curId);
-                        if (!string.IsNullOrEmpty(nm))
+                        // ③ 当前物品（UIDropSpecial 视图 CurItemID 兜底）
+                        int curId = ReadIntField(topPage, flags, "CurItemID");
+                        if (curId <= 0 && vi != null) curId = ReadIntField(vi, flags, "CurItemID");
+                        if (curId > 0)
                         {
-                            int num2 = ReadIntField(topPage, flags, "CurItemNum");
-                            if (num2 <= 0 && vi != null) num2 = ReadIntField(vi, flags, "CurItemNum");
-                            AddPart(parts, seen, num2 > 1 ? $"获得{nm}×{num2}" : $"获得{nm}");
+                            var nm = BagItemTracker.ResolveItemName(curId);
+                            if (!string.IsNullOrEmpty(nm))
+                            {
+                                int num2 = ReadIntField(topPage, flags, "CurItemNum");
+                                if (num2 <= 0 && vi != null) num2 = ReadIntField(vi, flags, "CurItemNum");
+                                AddPart(parts, seen, num2 > 1 ? $"获得{nm}×{num2}" : $"获得{nm}");
+                            }
                         }
                     }
                 }
@@ -540,39 +660,6 @@ public static class PopupSpeaker
         catch { }
     }
 
-    /// <summary>诊断：dump UIDropSpecial 视图（DropSpecial 字段 = VIDropSpecial）的字段文本 + 树文本，
-    /// 核对真实窗口文字路径（2026-08-12：字段读的是占位符/残留，树里才是真实文字，待实测确认）。</summary>
-    static void DumpViewDiag(object? vi)
-    {
-        try
-        {
-            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
-                        | System.Reflection.BindingFlags.Instance;
-            A11yLog.Info($"[Popup] DropSpecial视图诊断: 视图类型={(vi != null ? vi.GetType().Name : "null")}");
-            if (vi == null) return;
-            // 1) 视图 UWidget 字段逐个读文本
-            foreach (var f in vi.GetType().GetFields(flags))
-            {
-                object? v = null;
-                try { v = f.GetValue(vi); } catch { continue; }
-                if (v is not UnrealEngine.UMG.UWidget w || w == null || !w.IsValidLowLevel()) continue;
-                var t = ReadWidgetText(w);
-                A11yLog.Info($"[Popup] 视图字段 {f.Name} ({WkUtils.GetClassName(w)}): {(string.IsNullOrEmpty(t) ? "(空)" : t)}");
-            }
-            // 2) 视图控件树文本
-            if (vi is UnrealEngine.UMG.UUserWidget viw && viw.IsValidLowLevel())
-            {
-                var root = WidgetTreeDumper.GetWidgetTreeRoot(viw);
-                A11yLog.Info($"[Popup] 视图树根: {(root != null ? WkUtils.GetClassName(root) : "null")}");
-                var parts = new List<string>();
-                var seen = new HashSet<string>(StringComparer.Ordinal);
-                if (root != null) DumpTreeTexts(root, 0, 14, parts, seen);
-                A11yLog.Info($"[Popup] 视图树文本: {(parts.Count > 0 ? string.Join(" | ", parts) : "(空)")}");
-            }
-        }
-        catch (Exception ex) { A11yLog.Warning($"[Popup] DumpViewDiag 异常: {ex.Message}"); }
-    }
-
     /// <summary>反射读 Int32 字段（含 GSUIBiProp 包装解包）。</summary>
     static int ReadIntField(object? obj, System.Reflection.BindingFlags flags, string name)
     {
@@ -611,6 +698,25 @@ public static class PopupSpeaker
         }
         catch { }
         return false;
+    }
+
+    /// <summary>反射读 Float 字段（含 GSUIBiProp 包装解包），读不到返回 0。</summary>
+    static float ReadFloatField(object? obj, System.Reflection.BindingFlags flags, string name)
+    {
+        if (obj == null) return 0;
+        try
+        {
+            var f = obj.GetType().GetField(name, flags);
+            var v = f?.GetValue(obj);
+            if (v is float fv) return fv;
+            if (v != null)
+            {
+                var p = v.GetType().GetProperty("Value");
+                if (p?.GetValue(v) is float pfv) return pfv;
+            }
+        }
+        catch { }
+        return 0;
     }
 
     /// <summary>枚举对象上的列表字段（字段值可能是 List 或 GSUIBiList 包装）。</summary>

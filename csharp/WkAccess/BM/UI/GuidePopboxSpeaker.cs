@@ -11,9 +11,10 @@ namespace WkAccess.BM.UI;
 /// </summary>
 public static class GuidePopboxSpeaker
 {
-    static bool _announced;
-    /// <summary>占位重读计数：内容未绑定（读到处设计器占位符）时延迟重读，最多 4 次（~2s）后放弃。</summary>
-    static int _retryCount;
+    /// <summary>上次朗读/尝试的文本（2026-08-12 与 PopupSpeaker 统一改为内容防重）：
+    /// 内容没变不重读；空 = 无内容/未绑定（Poll 每 1s 持续重试直到绑定，不设防重——
+    /// 原 500ms×4 重试预算超时即永久防重，内容晚绑定的弹窗显示后永远不读）。</summary>
+    static string? _lastSeenText;
 
     /// <summary>页面激活事件通道（SceneMonitor.OnEvtUIActived 调用）</summary>
     public static void NotifyPageActivated(EnPageID pageId)
@@ -30,11 +31,7 @@ public static class GuidePopboxSpeaker
             // 2026-08-12 修复：改用 FindGuidePopbox（GetAllShowingPage）——弹窗与掉落展示
             // 同时打开时栈顶可能是别的页面，原 GetStackTopUIPage 判断恒为"页面不在"，补播/复位全失效
             if (FindGuidePopbox() != null) TryAnnounce();
-            else
-            {
-                _announced = false;
-                _retryCount = 0;
-            }
+            else _lastSeenText = null;
         }
         catch { }
     }
@@ -65,26 +62,24 @@ public static class GuidePopboxSpeaker
 
     static void TryAnnounce()
     {
-        if (_announced) return;
         var text = BuildText();
         if (string.IsNullOrEmpty(text))
         {
-            // 页面在但字段全空（激活早于字段赋值）→ 延迟重读（2026-08-12：与 PopupSpeaker 一致，
-            // 原逻辑直接放弃——内容晚绑定的弹窗永远读不到）
-            ScheduleRetry();
+            // 页面在但字段全空（激活早于字段赋值）→ 不设防重，Poll 每 1s 重试到绑定
+            // （2026-08-12 与 PopupSpeaker 统一：原 500ms×4 超时后永久防重，晚绑定永远不读）
+            _lastSeenText = null;
             return;
         }
 
-        // 内容未绑定：读到处设计器占位符（"标题"/"引导文本本本本"等）→ 延迟重读（2026-08-10 修复：
-        // 页面激活事件触发早于内容绑定，直接播会读占位符+控件类名）
+        // 内容未绑定：读到处设计器占位符（"标题"/"引导文本本本本"等）→ 不设防重，Poll 重试
         if (IsPlaceholder(text))
         {
-            ScheduleRetry();
+            _lastSeenText = null;
             return;
         }
 
-        _announced = true;
-        _retryCount = 0;
+        if (text == _lastSeenText) return;   // 内容没变 → 不重读（防轮询刷屏）
+        _lastSeenText = text;
         A11yLog.Info($"[GuidePopbox] 朗读: {text}");
         A11yTolk.Speak(text, interrupt: true);
     }
@@ -94,37 +89,6 @@ public static class GuidePopboxSpeaker
     {
         return text.Contains("引导文本") || text.Contains("Text Block")
                || text.Contains("None") || text.Trim() == "标题";
-    }
-
-    /// <summary>延迟重读：500ms × 最多 4 次，页面还在就重试；超时放弃防无限重试。</summary>
-    static void ScheduleRetry()
-    {
-        if (_retryCount >= 4)
-        {
-            _announced = true;   // 超时放弃（内容始终未绑定）
-            _retryCount = 0;
-            A11yLog.Info("[GuidePopbox] 重读超时放弃（内容未绑定）");
-            return;
-        }
-        _retryCount++;
-        System.Threading.Tasks.Task.Run(async () =>
-        {
-            try
-            {
-                await System.Threading.Tasks.Task.Delay(500);
-                FThreading.RunOnGameThread(() =>
-                {
-                    if (FindGuidePopbox() != null)
-                        TryAnnounce();
-                    else
-                    {
-                        _announced = false;   // 页面已关，复位等下次
-                        _retryCount = 0;
-                    }
-                });
-            }
-            catch { }
-        });
     }
 
     /// <summary>组装弹窗文本：标题 + 正文 + 按键引导（富文本标签清理）</summary>
