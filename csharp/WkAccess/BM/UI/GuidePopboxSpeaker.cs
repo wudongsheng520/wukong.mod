@@ -27,19 +27,53 @@ public static class GuidePopboxSpeaker
     {
         try
         {
-            var topPage = GSG.UIMgr?.GetStackTopUIPage();
-            if (topPage == null) return;
-            if (topPage.GetType().Name == "UIGuidePopbox") TryAnnounce();
-            else _announced = false;
+            // 2026-08-12 修复：改用 FindGuidePopbox（GetAllShowingPage）——弹窗与掉落展示
+            // 同时打开时栈顶可能是别的页面，原 GetStackTopUIPage 判断恒为"页面不在"，补播/复位全失效
+            if (FindGuidePopbox() != null) TryAnnounce();
+            else
+            {
+                _announced = false;
+                _retryCount = 0;
+            }
         }
         catch { }
+    }
+
+    /// <summary>查找正在显示的 UIGuidePopbox 页面实例。
+    /// 2026-08-12 修复：原只查 GetStackTopUIPage——弹窗打开时栈顶不一定是它
+    /// （掉落展示/其他弹窗可能压在栈顶），改用 GetAllShowingPage 遍历（与 PopupSpeaker 一致）。</summary>
+    static GSUIPage? FindGuidePopbox()
+    {
+        try
+        {
+            var mgr = GSG.UIMgr;
+            if (mgr == null) return null;
+            var pages = mgr.GetAllShowingPage();
+            if (pages != null)
+            {
+                foreach (var p in pages)
+                {
+                    if (p != null && p.GetType().Name == "UIGuidePopbox") return p;
+                }
+            }
+            var top = mgr.GetStackTopUIPage();
+            if (top != null && top.GetType().Name == "UIGuidePopbox") return top;
+        }
+        catch { }
+        return null;
     }
 
     static void TryAnnounce()
     {
         if (_announced) return;
         var text = BuildText();
-        if (string.IsNullOrEmpty(text)) return;
+        if (string.IsNullOrEmpty(text))
+        {
+            // 页面在但字段全空（激活早于字段赋值）→ 延迟重读（2026-08-12：与 PopupSpeaker 一致，
+            // 原逻辑直接放弃——内容晚绑定的弹窗永远读不到）
+            ScheduleRetry();
+            return;
+        }
 
         // 内容未绑定：读到处设计器占位符（"标题"/"引导文本本本本"等）→ 延迟重读（2026-08-10 修复：
         // 页面激活事件触发早于内容绑定，直接播会读占位符+控件类名）
@@ -80,8 +114,7 @@ public static class GuidePopboxSpeaker
                 await System.Threading.Tasks.Task.Delay(500);
                 FThreading.RunOnGameThread(() =>
                 {
-                    var top = GSG.UIMgr?.GetStackTopUIPage();
-                    if (top != null && top.GetType().Name == "UIGuidePopbox")
+                    if (FindGuidePopbox() != null)
                         TryAnnounce();
                     else
                     {
@@ -99,9 +132,10 @@ public static class GuidePopboxSpeaker
     {
         try
         {
-            var topPage = GSG.UIMgr?.GetStackTopUIPage();
+            // 2026-08-12 修复：原 GetStackTopUIPage 在弹窗非栈顶时返回别的页面 → 读不到；
+            // 与 PopupSpeaker 一致改用 GetAllShowingPage 查找
+            var topPage = FindGuidePopbox();
             if (topPage == null) return null;
-            if (topPage.GetType().Name != "UIGuidePopbox") return null;
 
             var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
                         | System.Reflection.BindingFlags.Instance;
@@ -114,7 +148,8 @@ public static class GuidePopboxSpeaker
             if (!string.IsNullOrEmpty(guide)) parts.Add(Clean(guide!));
             if (!string.IsNullOrEmpty(input)) parts.Add(Clean(input!));
 
-            var text = string.Join("。", parts);
+            // 2026-08-12：去尾部句号——正文常以"。"结尾，原 join 会读出"。。"
+            var text = string.Join("。", parts.Select(p => p.TrimEnd('。')));
             return string.IsNullOrEmpty(text) ? null : text;
         }
         catch
@@ -144,10 +179,13 @@ public static class GuidePopboxSpeaker
         return null;
     }
 
-    /// <summary>清理富文本标签（&lt;IA&gt;xxx&lt;/&gt; 等）与多余空白（换行合并为空格）</summary>
+    /// <summary>清理富文本标签（&lt;IA&gt;xxx&lt;/&gt; 等）与多余空白（换行合并为空格）。
+    /// 2026-08-12：追加剥离按键动作名（B1HeavyAttack 等 B1+动作名——输入引导富文本里
+    /// 按键图标名泄漏进朗读，实测"重棍蓄力"弹窗读成"…棍势。。B1HeavyAttack 按住蓄力积攒棍势"）。</summary>
     static string Clean(string s)
     {
         s = System.Text.RegularExpressions.Regex.Replace(s, @"</?[A-Za-z0-9_]*>", "");
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"\bB\d+[A-Za-z0-9]*\b", "");
         s = System.Text.RegularExpressions.Regex.Replace(s, @"\s+", " ").Trim();
         return s;
     }
