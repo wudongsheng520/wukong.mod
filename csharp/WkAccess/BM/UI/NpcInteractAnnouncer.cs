@@ -84,6 +84,8 @@ public static class NpcInteractAnnouncer
             var cn = top.GetType().Name;
             if (cn == "UISoakingMain") return ReadSoakingDetail(top);
             if (cn != "UIHuluStrength" && cn != "UIWineStrength") return null;
+            // 2026-08-14：入口留痕——区分"Y键没触发"（无此日志）与"读了但读不到"
+            A11yLog.Info($"[NpcInteractAnnouncer] Y键详情请求: {cn}");
 
             UWidget? root = null;
             try { root = top.GetRootBUIWidget() as UWidget; } catch { }
@@ -183,7 +185,12 @@ public static class NpcInteractAnnouncer
             }
             return parts.Count == 0 ? null : string.Join("。", parts);
         }
-        catch { return null; }
+        catch (Exception ex)
+        {
+            // 2026-08-14：异常必须留痕——原静默吞异常导致"按Y无材料"无法定位
+            A11yLog.Warning($"[NpcInteractAnnouncer] 材料读取异常: {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
     }
 
     static long _lastCostDiagTick;
@@ -338,18 +345,12 @@ public static class NpcInteractAnnouncer
                 case "UIHuluStrength":
                     title = "葫芦升阶";
                     desc = FindText(root, "ConfigTxtDesc");      // "提升已有葫芦的品阶"
-                    // 2026-08-14：打开播报附当前选中葫芦（详情面板 TxtNameRuby 页面打开即绑定，
-                    // 探针实锤；占位"名字名字"由 ReadFieldText 过滤）
-                    var huluName = ReadFieldText(root, "TxtNameRuby");
-                    if (!string.IsNullOrEmpty(huluName))
-                        return $"{title}，{desc}。当前：{huluName}，方向键选择，Y键听详情";
+                    // 2026-08-14 用户反馈：打开播报带"当前：XXX，方向键选择，Y键听详情"
+                    // 太长太啰嗦——回归简洁，细节留给 Y 键
                     break;
                 case "UIWineStrength":
                     title = "酒品升阶";
                     desc = FindText(root, "ConfigTxtDesc");      // "在酒中放入三冬虫，增加回复功效"
-                    var wineName = ReadFieldText(root, "TxtNameRuby");
-                    if (!string.IsNullOrEmpty(wineName))
-                        return $"{title}，{desc}。当前：{wineName}，方向键选择，Y键听详情";
                     break;
                 case "UISoakingMain":
                     title = "泡制";
