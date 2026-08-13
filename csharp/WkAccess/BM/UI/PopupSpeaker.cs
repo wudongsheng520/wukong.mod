@@ -319,6 +319,17 @@ public static class PopupSpeaker
             var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
                         | System.Reflection.BindingFlags.Instance;
             var list = EnumerateFieldList(page, flags, "DropItemList");
+            // 2026-08-14 诊断：DropItemList 枚举为空（字段名变化/结构不同）时留痕——
+            // 仙藤采摘无播报排查：枚举为空 = 掉落数据在别的字段/路径（UIDropSpecial 等），
+            // 与"槽位未 Show"是两种原因，日志区分便于定位。
+            if (list.Count == 0)
+            {
+                if (Environment.TickCount - _lastDropNameDiagTick > 5000)
+                {
+                    _lastDropNameDiagTick = Environment.TickCount;
+                    A11yLog.Warning($"[Popup] UIMDropMain DropItemList 枚举为空（掉落数据可能走其他展示路径）");
+                }
+            }
             for (int i = 0; i < list.Count; i++)
             {
                 var e = list[i];
@@ -336,6 +347,17 @@ public static class PopupSpeaker
                     // 连续采同种药材：上一件播完清键，新掉落同物品可再播）
                     _announcedDropKeys.Remove($"s{i}");
                     continue;
+                }
+                // 2026-08-14 诊断：槽位状态异常（非 Show/Min/HideComplete 的未知值）也要留痕——
+                // 仙藤采摘无播报排查：若状态是未知字符串（"None"/空等），这里静默跳过会让人
+                // 以为掉落没发生；打一条 5 秒节流日志便于定位。
+                if (state != "Show" && state != "Min" && state != "HideComplete")
+                {
+                    if (Environment.TickCount - _lastDropNameDiagTick > 5000)
+                    {
+                        _lastDropNameDiagTick = Environment.TickCount;
+                        A11yLog.Warning($"[Popup] 掉落槽位状态异常: State='{state}' IsShow={ReadBoolField(ew, flags, "IsShow")} CurItemID={ReadIntField(ew, flags, "CurItemID")}（未知状态，按在用处理）");
+                    }
                 }
                 var nm = ReadFieldText(ew, flags, "TxtName");
                 if (string.IsNullOrEmpty(nm))
