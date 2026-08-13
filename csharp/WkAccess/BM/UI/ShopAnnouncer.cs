@@ -304,7 +304,8 @@ public static class ShopAnnouncer
         return ReadBiPropInt(money?.GetType().GetField("OwnNum", _flags)?.GetValue(money));
     }
 
-    /// <summary>GSUIBiProp`1 包装取值（Value 属性 → GetValue 方法 → _value 字段）。</summary>
+    /// <summary>GSUIBiProp`1 包装取值（Value 属性 → MValue 字段）。
+    /// 反编译 B1UI.Script.dll 实锤 2026-08-14：真实字段名为 MValue（旧代码 _value 是错的，靠 Value 属性兜住）。</summary>
     static int? ReadBiPropInt(object? prop)
     {
         if (prop == null) return null;
@@ -315,12 +316,7 @@ public static class ShopAnnouncer
             if (p != null) { try { v = p.GetValue(prop); } catch { } }
             if (v == null)
             {
-                var m = prop.GetType().GetMethod("GetValue", Type.EmptyTypes);
-                if (m != null) { try { v = m.Invoke(prop, null); } catch { } }
-            }
-            if (v == null)
-            {
-                var f = prop.GetType().GetField("_value", _flags);
+                var f = prop.GetType().GetField("MValue", _flags);
                 if (f != null) { try { v = f.GetValue(prop); } catch { } }
             }
             return v is int i ? i : null;

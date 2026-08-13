@@ -9,7 +9,7 @@ namespace WkAccess.BM.UI;
 ///    土地庙/背包两个入口聚焦控件类名一致，均触发）；
 /// 2) 聚焦主界面入口（根基/棍法/奇术）→ 播报该入口占用灵光点（B1WidgetExtractors 调用 GetSpent）。
 /// 数据源（探针实锤）：页面 DataStore(DSLearnTalent).LearnSpellPointTotalNumDic，
-/// 值类型为 GSUIBiProp`1 绑定包装（非裸 int，需 m_value 解包）。
+/// 值类型为 GSUIBiProp`1 绑定包装（非裸 int，需 Value 属性 / MValue 字段解包）。
 /// </summary>
 public static class TalentOverviewSpeaker
 {
@@ -136,21 +136,22 @@ public static class TalentOverviewSpeaker
         }
     }
 
-    /// <summary>GSUIBiProp`1（UI 绑定属性包装）解包：值是 int 直接返回；否则读 m_value 字段 / Value 属性。</summary>
+    /// <summary>GSUIBiProp`1（UI 绑定属性包装）解包：值是 int 直接返回；否则读 Value 属性 / MValue 字段。
+    /// 反编译 B1UI.Script.dll 实锤 2026-08-14：真实字段名为 MValue（旧代码 m_value 是错的，靠 Value 属性兜住）。</summary>
     static int? ExtractBiPropInt(object? v)
     {
         if (v == null) return null;
         if (v is int iv) return iv;
         try
         {
-            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
-                        | System.Reflection.BindingFlags.Instance;
-            var f = v.GetType().GetField("m_value", flags);
-            var fv = f?.GetValue(v);
-            if (fv is int fi) return fi;
             var p = v.GetType().GetProperty("Value");
             var pv = p?.GetValue(v);
             if (pv is int pi) return pi;
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            var f = v.GetType().GetField("MValue", flags);
+            var fv = f?.GetValue(v);
+            if (fv is int fi) return fi;
         }
         catch { }
         return null;

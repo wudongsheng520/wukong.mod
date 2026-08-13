@@ -757,12 +757,24 @@ public static class PopupSpeaker
                 }
                 return result;
             }
-            // GSUIBiList`1 包装：取 Value/List/ItemList
+            // GSUIBiList`1 包装：取 ValueList 属性（公开）/ MValueList 字段（私有）——
+            // 反编译 B1UI.Script.dll 实锤 2026-08-14；旧 Value/List/ItemList 属性名不存在，
+            // 按旧名解包恒空（与葫芦升阶材料"列表空"同根因）。
             if (v != null)
             {
+                var inner = v.GetType().GetProperty("ValueList")?.GetValue(v)
+                            ?? v.GetType().GetField("MValueList", flags)?.GetValue(v);
+                if (inner is System.Collections.IEnumerable ien0 && inner is not string)
+                {
+                    foreach (var e in ien0)
+                    {
+                        if (e != null) result.Add(e);
+                    }
+                    return result;
+                }
                 foreach (var pn in new[] { "Value", "List", "ItemList" })
                 {
-                    var inner = v.GetType().GetProperty(pn)?.GetValue(v);
+                    inner = v.GetType().GetProperty(pn)?.GetValue(v);
                     if (inner is System.Collections.IEnumerable ien && inner is not string)
                     {
                         foreach (var e in ien)
