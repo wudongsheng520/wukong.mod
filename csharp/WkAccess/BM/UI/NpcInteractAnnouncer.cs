@@ -147,6 +147,18 @@ public static class NpcInteractAnnouncer
                             sb.Append(' ').Append(n).Append(':').Append(f.FieldType.Name);
                     }
                     A11yLog.Info(sb.ToString());
+                    // 2026-08-14：页面 DataStore（DSHuluStrength 等）字段 dump——
+                    // 材料数据大概率在此（实测页面字段 02:15:13：DataStore:DSHuluStrength）
+                    var dsField = top.GetType().GetField("DataStore", flags)?.GetValue(top);
+                    if (dsField != null)
+                    {
+                        var sb2 = new System.Text.StringBuilder($"[NpcInteractAnnouncer] 页面DataStore字段 ({dsField.GetType().Name}):");
+                        foreach (var f in dsField.GetType().GetFields(flags))
+                            sb2.Append(' ').Append(f.Name).Append(':').Append(f.FieldType.Name);
+                        foreach (var p in dsField.GetType().GetProperties(flags))
+                            sb2.Append(" P:").Append(p.Name).Append(':').Append(p.PropertyType.Name);
+                        A11yLog.Info(sb2.ToString());
+                    }
                 }
                 catch { }
             }
