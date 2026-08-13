@@ -22,6 +22,10 @@ internal static class KeyBindings
         // 跑图不被战斗耽误；再按关闭恢复正常游戏（不跳剧情）。默认关闭。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D, ToggleOneHitKill);
 
+        // Ctrl+S → 手动记录当前导航路线（2026-08-13）：导航中按一下，把这条路线存进缓存
+        // （NavMesh 断口/绕远时反向复用）。自动记录已移除（重规划会产生大量重复路径）。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.S, RouteFollower.SaveCurrentPath);
+
         // Y（手柄）→ 朗读当前聚焦背包物品的描述
         Utils.RegisterGamePadBind(GamePadButton.Y, SpeakCurrentItemDescription);
 

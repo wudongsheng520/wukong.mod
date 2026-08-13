@@ -518,29 +518,46 @@ internal static class RouteFollower
         _lastAnnouncedTurnNow = -1;
         _lastProgressM = 9999;
         A11yLog.Warning($"[路线跟随] 寻路模式={mode} 全长={total / 100f:F0}m 路径点={_path.Count}");
-        // 缓存本次路径（供反向复用；NavMesh 或缓存来源都缓存，验证可走的路径越多越好）
-        CachePath(origin, goal, _path);
         return true;
     }
 
-    /// <summary>缓存一条路径（上限 50 条，满则丢最旧；5 秒防抖落盘）。</summary>
-    static void CachePath(FVector from, FVector to, List<FVector> points)
+    /// <summary>
+    /// 手动记录当前导航路径到缓存（2026-08-13，Ctrl+S）：自动记录已按用户要求移除——
+    /// 重规划/测试会产生大量重复路径占满缓存（实测 13 条里 9 条垃圾）。只记玩家确认有价值的路线。
+    /// 去重：起点/终点 30m 内已有同向路径则不重复存。
+    /// </summary>
+    public static void SaveCurrentPath()
     {
-        try
+        lock (Lock)
         {
-            if (points.Count < 3) return;
+            if (!_running || _path.Count < 3)
+            {
+                A11yTolk.Speak("没有可保存的路线，请先导航一次", interrupt: true);
+                return;
+            }
+            var from = _path[0];
+            var to = _path[_path.Count - 1];
+            foreach (var cp in _pathCache)
+            {
+                if (cp.Map != GameState.CurrentMapName) continue;
+                if (DistanceCm(from, cp.From) < CacheMatchCm && DistanceCm(to, cp.To) < CacheMatchCm)
+                {
+                    A11yTolk.Speak("这条路线已经记录过了", interrupt: true);
+                    return;
+                }
+            }
             if (_pathCache.Count >= CacheMax) _pathCache.RemoveAt(0);
             _pathCache.Add(new CachedPath
             {
                 Map = GameState.CurrentMapName,
                 From = from,
                 To = to,
-                Points = new List<FVector>(points),
+                Points = new List<FVector>(_path),
             });
-            A11yLog.Debug($"[路线跟随] 路径已缓存: {_pathCache.Count} 条 ({from.X:F0},{from.Y:F0})->({to.X:F0},{to.Y:F0})");
-            SavePathCache();
+            SavePathCache(force: true);
+            A11yTolk.Speak($"路线已记录，共{_path.Count}个点", interrupt: true);
+            A11yLog.Info($"[路线跟随] 手动记录路线: ({from.X:F0},{from.Y:F0})->({to.X:F0},{to.Y:F0})");
         }
-        catch { }
     }
 
     /// <summary>缓存落盘（防抖；mod 卸载时 force=true 兜底保存）。</summary>
