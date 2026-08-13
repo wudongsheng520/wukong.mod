@@ -158,6 +158,19 @@ public static class NpcInteractAnnouncer
                         foreach (var p in dsField.GetType().GetProperties(flags))
                             sb2.Append(" P:").Append(p.Name).Append(':').Append(p.PropertyType.Name);
                         A11yLog.Info(sb2.ToString());
+                        // 2026-08-14：DSHuluStrength 顶层无材料字段（实测 02:16:40），
+                        // 材料大概率在详情数据对象里——dump GourdDetail/HuluItemPanelDS
+                        foreach (var sub in new[] { "GourdDetail", "HuluItemPanelDS" })
+                        {
+                            var subV = dsField.GetType().GetField(sub, flags)?.GetValue(dsField);
+                            if (subV == null) continue;
+                            var sb3 = new System.Text.StringBuilder($"[NpcInteractAnnouncer] {sub}字段 ({subV.GetType().Name}):");
+                            foreach (var f in subV.GetType().GetFields(flags))
+                                sb3.Append(' ').Append(f.Name).Append(':').Append(f.FieldType.Name);
+                            foreach (var p in subV.GetType().GetProperties(flags))
+                                sb3.Append(" P:").Append(p.Name).Append(':').Append(p.PropertyType.Name);
+                            A11yLog.Info(sb3.ToString());
+                        }
                     }
                 }
                 catch { }
