@@ -67,7 +67,10 @@ public static class NpcInteractAnnouncer
         return className.StartsWith(_eatPrefix, StringComparison.Ordinal);
     }
 
-    /// <summary>升阶页 Y 键详情：读详情面板（BI_HuluDetail_C / BI_WineDetail_C）树内全部文本。</summary>
+    /// <summary>升阶页/泡制页 Y 键详情。
+    /// 升阶页：详情面板（BI_HuluDetail_C / BI_WineDetail_C）树内全部文本；
+    /// 泡制页：无详情面板，读当前仙酿描述项（BI_WineDescItem_V2 前缀，跟随选中更新），
+    /// tracker 当前泡酒物兜底（2026-08-14）。</summary>
     public static string? GetCurrentDetailText()
     {
         try
@@ -75,6 +78,7 @@ public static class NpcInteractAnnouncer
             var top = GSG.UIMgr?.GetStackTopUIPage();
             if (top == null) return null;
             var cn = top.GetType().Name;
+            if (cn == "UISoakingMain") return ReadSoakingDetail(top);
             string? target = cn == "UIHuluStrength" ? "BI_HuluDetail"
                            : cn == "UIWineStrength" ? "BI_WineDetail" : null;
             if (target == null) return null;
@@ -94,6 +98,64 @@ public static class NpcInteractAnnouncer
             return string.Join("。", parts);
         }
         catch { return null; }
+    }
+
+    /// <summary>
+    /// 泡制页 Y 键详情：优先读当前仙酿描述项（页面权威显示，跟随选中更新）；
+    /// 无面板内容时读 tracker 当前泡酒物（名字+描述）。
+    /// </summary>
+    static string? ReadSoakingDetail(GSUIPage top)
+    {
+        // 方案 1：仙酿描述项面板文本（与商店读 BI_ItemDetail 同思路）
+        try
+        {
+            UWidget? root = null;
+            try { root = top.GetRootBUIWidget() as UWidget; } catch { }
+            if (root != null)
+            {
+                var found = FindChildByPrefix(root, "BI_WineDescItem_V2");
+                if (found != null)
+                {
+                    var inner = found is UUserWidget uw
+                        ? WidgetTreeDumper.GetWidgetTreeRoot(uw) ?? found
+                        : found;
+                    var parts = new List<string>();
+                    CollectTexts(inner, parts, 0);
+                    if (parts.Count > 0) return string.Join("。", parts);
+                }
+            }
+        }
+        catch { }
+
+        // 方案 2：tracker 当前泡酒物（聚焦槽位时由提取器记录）
+        try
+        {
+            var name = BagItemTracker.ResolveCurrentName();
+            if (string.IsNullOrEmpty(name)) return null;
+            var desc = BagItemTracker.ResolveCurrentDescription();
+            return string.IsNullOrEmpty(desc) ? name : $"{name}。{desc}";
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>在控件树中按名称前缀查找控件（实例名带序号时精确匹配失效，2026-08-14）。</summary>
+    static UWidget? FindChildByPrefix(UWidget? root, string prefix)
+    {
+        if (root == null || !root.IsValidLowLevel()) return null;
+        var deref = WidgetTreeDumper.Dereference(root);
+        if (deref != root) return FindChildByPrefix(deref, prefix);
+        if (root.GetFName().ToString().StartsWith(prefix, StringComparison.Ordinal)) return root;
+        if (root is UPanelWidget panel)
+        {
+            var n = panel.GetChildrenCount();
+            for (int i = 0; i < n; i++)
+            {
+                var found = FindChildByPrefix(panel.GetChildAt(i), prefix);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
     /// <summary>打开播报文本（页面根静态文本控件，探针实锤控件名）。</summary>

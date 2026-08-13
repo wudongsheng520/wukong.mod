@@ -47,6 +47,7 @@ public static class B1WidgetExtractors
         // 申猴页面（2026-08-13 探针实锤）
         register("BI_GearItem_Forge_C",        Extract_GearItemForge);    // 葫芦/酒升阶格子
         register("BI_WineDescItem_V2_C",       Extract_WineDescItem);     // 泡制页仙酿描述项
+        register("BI_MaterialListItem_V2_C",   Extract_MaterialListItem); // 泡制页泡酒物槽
     }
 
     #region 设置菜单提取器
@@ -614,6 +615,28 @@ public static class B1WidgetExtractors
                 if (itemName == null) itemName = BagItemTracker.ResolveItemName(itemId);
                 if (itemName != null) return itemName;
                 return "升阶物品 [??]";
+            }
+            if (ds != null) return "空";
+            return UIScreenTextProvider.FindAnyText(w) ?? "空";
+        }
+        catch { }
+        return UIScreenTextProvider.FindAnyText(w) ?? "空";
+    }
+
+    /// <summary>泡制页泡酒物槽（BI_MaterialListItem_V2_C，TileView 动态条目）：
+    /// 行囊同款 DataStore 链路。有物品 → 名字（记录供 Y 键详情）；空格子 → "空"。</summary>
+    static string? Extract_MaterialListItem(UUserWidget w)
+    {
+        try
+        {
+            var ds = BagItemTracker.TryGetEntryDataStore(w);
+            var itemId = BagItemTracker.TryGetIdFromDataStore(ds);
+            if (itemId > 0)
+            {
+                BagItemTracker.UpdateFromDataStore(ds, itemId);
+                var itemName = BagItemTracker.ResolveItemName(itemId);
+                if (!string.IsNullOrEmpty(itemName)) return itemName;
+                return UIScreenTextProvider.FindAnyText(w) ?? "泡酒物 [??]";
             }
             if (ds != null) return "空";
             return UIScreenTextProvider.FindAnyText(w) ?? "空";
