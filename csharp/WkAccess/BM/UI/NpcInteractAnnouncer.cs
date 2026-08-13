@@ -185,16 +185,35 @@ public static class NpcInteractAnnouncer
             foreach (var item in items)
             {
                 if (parts.Count >= 8) break;   // 防刷屏（分页材料最多 8 页）
-                var mName = ReadFieldText(item, "TxtName");
+                // 2026-08-14 修复：动态 TileView 条目 GetWidgetTreeRoot 为 null（项目实测记录，
+                // 商店格子同款），树查找穿透失败 → 直接反射条目绑定字段读文本，树查找兜底
+                var mName = ReadItemFieldText(item, "TxtName") ?? ReadFieldText(item, "TxtName");
                 if (string.IsNullOrEmpty(mName)) continue;
-                var own = ReadFieldText(item, "TxtOwn");
-                var cost = ReadFieldText(item, "TxtCost");
+                var own = ReadItemFieldText(item, "TxtOwn") ?? ReadFieldText(item, "TxtOwn");
+                var cost = ReadItemFieldText(item, "TxtCost") ?? ReadFieldText(item, "TxtCost");
                 if (!string.IsNullOrEmpty(own) && !string.IsNullOrEmpty(cost))
                     parts.Add($"需要{mName}，持有{own}，需要{cost}");
                 else if (!string.IsNullOrEmpty(cost))
                     parts.Add($"需要{mName}，需要{cost}");
                 else
                     parts.Add($"需要{mName}");
+            }
+            // 诊断：条目收集到但读不出任何名字 → dump 条目类型与全部字段名（2026-08-14，
+            // 字段名猜测失败时日志直接给出真实字段名）
+            if (parts.Count == 0 && items.Count > 0 && Environment.TickCount - _lastCostDiagTick > 5000)
+            {
+                _lastCostDiagTick = Environment.TickCount;
+                try
+                {
+                    var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                                | System.Reflection.BindingFlags.Instance;
+                    var it = items[0];
+                    var sb = new System.Text.StringBuilder($"[NpcInteractAnnouncer] 材料条目字段 ({it.GetType().Name}):");
+                    foreach (var f in it.GetType().GetFields(flags))
+                        sb.Append(' ').Append(f.Name);
+                    A11yLog.Info(sb.ToString());
+                }
+                catch { }
             }
             return parts.Count == 0 ? null : string.Join("。", parts);
         }
@@ -204,6 +223,34 @@ public static class NpcInteractAnnouncer
             A11yLog.Warning($"[NpcInteractAnnouncer] 材料读取异常: {ex.GetType().Name}: {ex.Message}");
             return null;
         }
+    }
+
+    /// <summary>反射读取 UserWidget 条目上的绑定字段文本（2026-08-14）：
+    /// 动态 TileView 条目（材料 BI_CostItem 等）控件树根不可达，但绑定类字段
+    /// （UTextBlock 等）可以直接反射读。返回 null = 字段不存在/无文本。</summary>
+    static string? ReadItemFieldText(UWidget item, string fieldName)
+    {
+        try
+        {
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            var v = item.GetType().GetField(fieldName, flags)?.GetValue(item);
+            if (v is UnrealEngine.UMG.UTextBlock tb)
+            {
+                var s = tb.GetText()?.ToString();
+                if (!string.IsNullOrEmpty(s)) return CleanRichText(s!);
+            }
+            if (v is UnrealEngine.UMG.UWidget w && w.IsValidLowLevel())
+            {
+                var s = ReadWidgetTextValue(w);
+                if (!string.IsNullOrEmpty(s)) return CleanRichText(s!);
+            }
+            if (v is UObject) return null;
+            var raw = v?.ToString();
+            if (!string.IsNullOrEmpty(raw) && raw != "None") return CleanRichText(raw!);
+            return null;
+        }
+        catch { return null; }
     }
 
     static long _lastCostDiagTick;
