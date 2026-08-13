@@ -106,12 +106,80 @@ public static class NpcInteractAnnouncer
                 parts.Add(!string.IsNullOrEmpty(upNum) && upNum != effectNum
                     ? $"饮数{effectNum}，升阶后{upNum}" : $"饮数{effectNum}");
             else if (!string.IsNullOrEmpty(upNum)) parts.Add($"升阶后饮数{upNum}");
+            // 升阶材料（2026-08-14 探针实锤）：详情面板内 CostItemList/KeyCostItemList
+            // 动态条目 BI_CostItem/BI_KeyCostItem，字段 TxtName=材料名 / TxtOwn=持有 / TxtCost=需要
+            // （控件树 dump BUI_EquipMain_C.txt:1206-1238）。只读选中面板内的材料——
+            // 定位面板（精确 FName，探针实锤），防把酒/法宝面板的材料混进来。
+            var costText = ReadCostTexts(root, cn);
+            if (!string.IsNullOrEmpty(costText)) parts.Add(costText!);
             if (!string.IsNullOrEmpty(desc)) parts.Add(desc!);
 
             if (parts.Count == 0) return null;
             return string.Join("。", parts);
         }
         catch { return null; }
+    }
+
+    /// <summary>升阶材料文本（2026-08-14）：定位当前详情面板（葫芦页 BI_HuluDetail / 酒页
+    /// BI_WineDetail，找不到回退另一个），收集面板内全部材料条目并拼接
+    /// "需要三冬虫，持有2，需要5"。返回 null = 无材料条目。</summary>
+    static string? ReadCostTexts(UWidget root, string pageClassName)
+    {
+        try
+        {
+            // 定位面板：葫芦页优先 BI_HuluDetail，酒页优先 BI_WineDetail（探针实锤 FName）
+            UWidget? panel;
+            if (pageClassName == "UIHuluStrength")
+                panel = WidgetTreeDumper.FindChildByName(root, "BI_HuluDetail")
+                        ?? WidgetTreeDumper.FindChildByName(root, "BI_WineDetail");
+            else
+                panel = WidgetTreeDumper.FindChildByName(root, "BI_WineDetail")
+                        ?? WidgetTreeDumper.FindChildByName(root, "BI_HuluDetail");
+            if (panel == null || !panel.IsValidLowLevel()) return null;
+
+            // 收集面板树内全部材料条目（动态条目实例名带序号，前缀匹配）
+            var items = new List<UWidget>();
+            FindAllByPrefix(panel, "BI_KeyCostItem", items);
+            FindAllByPrefix(panel, "BI_CostItem", items);
+
+            var parts = new List<string>();
+            foreach (var item in items)
+            {
+                if (parts.Count >= 8) break;   // 防刷屏（分页材料最多 8 页）
+                var mName = ReadFieldText(item, "TxtName");
+                if (string.IsNullOrEmpty(mName)) continue;
+                var own = ReadFieldText(item, "TxtOwn");
+                var cost = ReadFieldText(item, "TxtCost");
+                if (!string.IsNullOrEmpty(own) && !string.IsNullOrEmpty(cost))
+                    parts.Add($"需要{mName}，持有{own}，需要{cost}");
+                else if (!string.IsNullOrEmpty(cost))
+                    parts.Add($"需要{mName}，需要{cost}");
+                else
+                    parts.Add($"需要{mName}");
+            }
+            return parts.Count == 0 ? null : string.Join("。", parts);
+        }
+        catch { return null; }
+    }
+
+    /// <summary>收集控件树内全部名称前缀匹配的控件（2026-08-14，穿透 UserWidget 树）。</summary>
+    static void FindAllByPrefix(UWidget? node, string prefix, List<UWidget> results)
+    {
+        if (node == null || !node.IsValidLowLevel()) return;
+        var deref = WidgetTreeDumper.Dereference(node);
+        if (deref != node)
+        {
+            FindAllByPrefix(deref, prefix, results);
+            return;
+        }
+        if (node.GetFName().ToString().StartsWith(prefix, StringComparison.Ordinal))
+            results.Add(node);
+        if (node is UPanelWidget panel)
+        {
+            var n = panel.GetChildrenCount();
+            for (int i = 0; i < n; i++)
+                FindAllByPrefix(panel.GetChildAt(i), prefix, results);
+        }
     }
 
     /// <summary>按字段名直读页面树文本（2026-08-14）：FindChildByName 深度优先取第一个命中；
