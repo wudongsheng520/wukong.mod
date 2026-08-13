@@ -191,28 +191,40 @@ public static class NpcInteractAnnouncer
                 var mName = ReadItemFieldText(item, "TxtName") ?? ReadFieldText(item, "TxtName");
                 if (string.IsNullOrEmpty(mName))
                 {
-                    var ds = item is UUserWidget uw2 ? BagItemTracker.TryGetEntryDataStore(uw2) : null;
-                    var id = BagItemTracker.TryGetIdFromDataStore(ds);
+                    // 2026-08-14 四修：`item is UUserWidget` 类型检查失败（BUI_Button 绑定类
+                    // 未必继承标准 UUserWidget，实测无 DataStore dump 日志）——纯反射取
+                    // CurEntryItemObj → DataStore，不依赖类型转换
+                    var ds = TryGetEntryDataStoreAny(item);
+                    var id = ds != null ? BagItemTracker.TryGetIdFromDataStore(ds) : 0;
                     if (id > 0)
                     {
                         mName = BagItemTracker.ResolveItemName(id);
                         if (string.IsNullOrEmpty(mName)) mName = BagItemTracker.ResolveEquipName(id);
                     }
-                    // 诊断：DataStore 链路也读不出 → dump DataStore 类型与字段名（数量/名字
-                    // 字段名猜测失败时日志直接给出真实字段，2026-08-14）
-                    if (string.IsNullOrEmpty(mName) && ds != null
-                        && Environment.TickCount - _lastCostDiagTick > 5000)
+                    // 诊断：每一层状态留痕（条目→条目数据→DataStore→ID），
+                    // 读不出时日志直接给出断点与真实字段名（2026-08-14）
+                    if (string.IsNullOrEmpty(mName) && Environment.TickCount - _lastCostDiagTick > 5000)
                     {
                         _lastCostDiagTick = Environment.TickCount;
                         try
                         {
                             var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
                                         | System.Reflection.BindingFlags.Instance;
-                            var sb = new System.Text.StringBuilder($"[NpcInteractAnnouncer] 材料DataStore字段 ({ds.GetType().Name}):");
-                            foreach (var f in ds.GetType().GetFields(flags))
-                                sb.Append(' ').Append(f.Name);
-                            foreach (var p in ds.GetType().GetProperties(flags))
-                                sb.Append(" P:").Append(p.Name);
+                            var entry = item.GetType().GetField("CurEntryItemObj", flags)?.GetValue(item);
+                            var entryType = entry?.GetType().Name ?? "null";
+                            var dsType = ds?.GetType().Name ?? "null";
+                            var sb = new System.Text.StringBuilder(
+                                $"[NpcInteractAnnouncer] 材料链路: 条目={item.GetType().Name} entry={entryType} DataStore={dsType} id={id}");
+                            if (ds != null)
+                            {
+                                foreach (var f in ds.GetType().GetFields(flags))
+                                    sb.Append(' ').Append(f.Name);
+                            }
+                            else if (entry != null)
+                            {
+                                foreach (var f in entry.GetType().GetFields(flags))
+                                    sb.Append(" E:").Append(f.Name);
+                            }
                             A11yLog.Info(sb.ToString());
                         }
                         catch { }
@@ -253,6 +265,22 @@ public static class NpcInteractAnnouncer
             A11yLog.Warning($"[NpcInteractAnnouncer] 材料读取异常: {ex.GetType().Name}: {ex.Message}");
             return null;
         }
+    }
+
+    /// <summary>纯反射取条目数据对象（2026-08-14 四修）：条目控件 → CurEntryItemObj
+    /// （UserObjectListEntryParams）→ DataStore。不依赖 UUserWidget 类型转换——
+    /// BUI_Button 绑定类未必继承标准 UUserWidget，`item is UUserWidget` 恒 false。</summary>
+    static object? TryGetEntryDataStoreAny(UWidget item)
+    {
+        try
+        {
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            var entry = item.GetType().GetField("CurEntryItemObj", flags)?.GetValue(item);
+            if (entry == null) return null;
+            return entry.GetType().GetField("DataStore", flags)?.GetValue(entry);
+        }
+        catch { return null; }
     }
 
     /// <summary>反射读取 UserWidget 条目上的绑定字段文本（2026-08-14）：
