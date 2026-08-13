@@ -26,7 +26,8 @@ internal static class KeyBindings
         // （NavMesh 断口/绕远时反向复用）。自动记录已移除（重规划会产生大量重复路径）。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.S, RouteFollower.SaveCurrentPath);
 
-        // Y（手柄）→ 朗读当前聚焦背包物品的描述
+        // Y（手柄）→ 朗读当前聚焦背包物品的描述（2026-08-14 实测：RegisterGamePadBind 有效，
+        // 保持加载器绑定通道；勿改 XInputPoller 双通道——会双播报）
         Utils.RegisterGamePadBind(GamePadButton.Y, SpeakCurrentItemDescription);
 
         // 注意：LT（交互物扫描）/ 下十字（怪物扫描）改由 XInputPoller 轮询处理

@@ -127,14 +127,16 @@ public static class NpcInteractAnnouncer
     {
         try
         {
-            // 定位面板：葫芦页优先 BI_HuluDetail，酒页优先 BI_WineDetail（探针实锤 FName）
+            // 定位面板：葫芦页优先 BI_HuluDetail，酒页优先 BI_WineDetail。
+            // 2026-08-14 修复：FindChildByName 对 UserWidget 先穿透吞掉自身名字 → 恒找不到
+            // 面板；改 FindChildByPrefix（先匹配自身 FName 再穿透）。
             UWidget? panel;
             if (pageClassName == "UIHuluStrength")
-                panel = WidgetTreeDumper.FindChildByName(root, "BI_HuluDetail")
-                        ?? WidgetTreeDumper.FindChildByName(root, "BI_WineDetail");
+                panel = FindChildByPrefix(root, "BI_HuluDetail")
+                        ?? FindChildByPrefix(root, "BI_WineDetail");
             else
-                panel = WidgetTreeDumper.FindChildByName(root, "BI_WineDetail")
-                        ?? WidgetTreeDumper.FindChildByName(root, "BI_HuluDetail");
+                panel = FindChildByPrefix(root, "BI_WineDetail")
+                        ?? FindChildByPrefix(root, "BI_HuluDetail");
             if (panel == null || !panel.IsValidLowLevel()) return null;
 
             // 收集面板树内全部材料条目（动态条目实例名带序号，前缀匹配）
@@ -162,18 +164,20 @@ public static class NpcInteractAnnouncer
         catch { return null; }
     }
 
-    /// <summary>收集控件树内全部名称前缀匹配的控件（2026-08-14，穿透 UserWidget 树）。</summary>
+    /// <summary>收集控件树内全部名称前缀匹配的控件（2026-08-14，穿透 UserWidget 树；
+    /// 2026-08-14 修复：先匹配自身 FName 再穿透——材料条目 BI_CostItem_C_2147 等
+    /// UserWidget 实例名是自身名字，原实现穿透后永不被比较，材料条目收集不到）。</summary>
     static void FindAllByPrefix(UWidget? node, string prefix, List<UWidget> results)
     {
         if (node == null || !node.IsValidLowLevel()) return;
+        if (node.GetFName().ToString().StartsWith(prefix, StringComparison.Ordinal))
+            results.Add(node);
         var deref = WidgetTreeDumper.Dereference(node);
         if (deref != node)
         {
             FindAllByPrefix(deref, prefix, results);
             return;
         }
-        if (node.GetFName().ToString().StartsWith(prefix, StringComparison.Ordinal))
-            results.Add(node);
         if (node is UPanelWidget panel)
         {
             var n = panel.GetChildrenCount();
@@ -246,13 +250,16 @@ public static class NpcInteractAnnouncer
         return null;
     }
 
-    /// <summary>在控件树中按名称前缀查找控件（实例名带序号时精确匹配失效，2026-08-14）。</summary>
+    /// <summary>在控件树中按名称前缀查找控件（实例名带序号时精确匹配失效，2026-08-14）。
+    /// 2026-08-14 修复：先匹配自身 FName 再穿透——UserWidget 实例名（BI_HuluDetail、
+    /// BI_MaterialListItem_V2_C_2147 等）是节点自身名字，原实现先 Dereference 穿透进控件树，
+    /// 自身名字永远不被比较 → 找 UserWidget 类控件恒失败（升阶材料面板定位失败的根因）。</summary>
     static UWidget? FindChildByPrefix(UWidget? root, string prefix)
     {
         if (root == null || !root.IsValidLowLevel()) return null;
+        if (root.GetFName().ToString().StartsWith(prefix, StringComparison.Ordinal)) return root;
         var deref = WidgetTreeDumper.Dereference(root);
         if (deref != root) return FindChildByPrefix(deref, prefix);
-        if (root.GetFName().ToString().StartsWith(prefix, StringComparison.Ordinal)) return root;
         if (root is UPanelWidget panel)
         {
             var n = panel.GetChildrenCount();
