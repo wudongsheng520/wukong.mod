@@ -205,6 +205,34 @@ public static class NpcInteractAnnouncer
             if (items.Count == 0)
             {
                 A11yLog.Info($"[NpcInteractAnnouncer] 材料数据层: CostItemList 空（{(gd == null ? "GourdDetail=null" : "列表空")}）");
+                // 诊断 2026-08-14：dump GSUIBiList 包装结构 + LevelSwicher + 等级状态——
+                // 列表真空 vs 解包属性不对 vs 数据在别处，一次看清
+                if (gd != null && Environment.TickCount - _lastCostDiagTick > 5000)
+                {
+                    _lastCostDiagTick = Environment.TickCount;
+                    try
+                    {
+                        if (costList != null)
+                        {
+                            var sb = new System.Text.StringBuilder($"[NpcInteractAnnouncer] 材料容器 ({costList.GetType().Name}):");
+                            foreach (var f in costList.GetType().GetFields(flags))
+                                sb.Append(' ').Append(f.Name).Append(':').Append(f.FieldType.Name);
+                            foreach (var p in costList.GetType().GetProperties(flags))
+                                sb.Append(" P:").Append(p.Name).Append(':').Append(p.PropertyType.Name);
+                            A11yLog.Info(sb.ToString());
+                        }
+                        var lv = gd.GetType().GetField("LevelSwicher", flags)?.GetValue(gd);
+                        if (lv != null)
+                        {
+                            var sb2 = new System.Text.StringBuilder($"[NpcInteractAnnouncer] LevelSwicher ({lv.GetType().Name}):");
+                            foreach (var f in lv.GetType().GetFields(flags))
+                                sb2.Append(' ').Append(f.Name).Append(':').Append(f.FieldType.Name);
+                            A11yLog.Info(sb2.ToString());
+                        }
+                        A11yLog.Info($"[NpcInteractAnnouncer] 材料状态: CurLevel={ReadIntField(gd, "CurLevel")} MaxLevel={ReadIntField(gd, "MaxLevel")} ItemId={ReadIntField(gd, "ItemId")}");
+                    }
+                    catch { }
+                }
                 return null;
             }
             A11yLog.Info($"[NpcInteractAnnouncer] 材料数据层: CostItemList {items.Count} 项, 元素={items[0].GetType().Name}");
