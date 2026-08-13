@@ -44,6 +44,9 @@ public static class B1WidgetExtractors
         register("BI_ReconfirmBtn_C",          Extract_ReconfirmBtn);
         register("BUI_InputTipsOne",           Extract_InputTipsOne);
         register("BUI_InputActionIcon",        Extract_InputActionIcon);
+        // 申猴页面（2026-08-13 探针实锤）
+        register("BI_GearItem_Forge_C",        Extract_GearItemForge);    // 葫芦/酒升阶格子
+        register("BI_WineDescItem_V2_C",       Extract_WineDescItem);     // 泡制页仙酿描述项
     }
 
     #region 设置菜单提取器
@@ -247,7 +250,57 @@ public static class B1WidgetExtractors
     }
 
     static string? Extract_FirstStartBtn(UUserWidget w) => UIScreenTextProvider.FindAnyText(w);
-    static string? Extract_ShrineMenu(UUserWidget w) => UIScreenTextProvider.FindAnyText(w);
+    static string? Extract_ShrineMenu(UUserWidget w)
+    {
+        var text = UIScreenTextProvider.FindAnyText(w);
+
+        // 申猴菜单（2026-08-13）：聚焦项附页面级描述——TxtDesc 在页面根，随选中项更新
+        // （"提升已有葫芦的品阶"等，探针实锤）。土地庙菜单复用同类控件但无此结构，不受影响。
+        try
+        {
+            var top = GSG.UIMgr?.GetStackTopUIPage();
+            if (top != null && top.GetType().Name == "UINpcInteract")
+            {
+                var desc = ReadPageRootText(top, "TxtDesc");
+                if (!string.IsNullOrEmpty(desc))
+                    return string.IsNullOrEmpty(text) ? desc : $"{text}，{desc}";
+            }
+        }
+        catch { }
+
+        return text;
+    }
+
+    /// <summary>读取页面根控件树内指定名文本（富文本剥标记）。
+    /// 只搜根的直接子级：输入提示条 BI_InputRoot 里也有 TxtDesc（"确认/返回"），
+    /// 深搜会先命中它 → 申猴菜单项全播"XX，确认"（2026-08-13 用户反馈）；
+    /// 页面级描述（"提升已有葫芦的品阶"）是根的直接子级（探针实锤）。</summary>
+    static string? ReadPageRootText(GSUIPage page, string childName)
+    {
+        try
+        {
+            UWidget? root = null;
+            try { root = page.GetRootBUIWidget() as UWidget; } catch { }
+            if (!(root is UPanelWidget panel)) return null;
+            var n = panel.GetChildrenCount();
+            for (int i = 0; i < n; i++)
+            {
+                var c = panel.GetChildAt(i);
+                if (c == null || !c.IsValidLowLevel()) continue;
+                if (c.GetFName().ToString() != childName) continue;
+                var s = c.GetType().GetMethod("GetText", Type.EmptyTypes)?.Invoke(c, null)?.ToString();
+                if (string.IsNullOrEmpty(s)) return null;
+                // 富文本（GSRichScaleText）：取 txt 属性，剥 <...> 标记
+                var m = System.Text.RegularExpressions.Regex.Match(s, "txt=\"([^\"]*)\"");
+                if (m.Success && !string.IsNullOrEmpty(m.Groups[1].Value))
+                    return m.Groups[1].Value;
+                var cleaned = System.Text.RegularExpressions.Regex.Replace(s, "<[^>]+>", "");
+                return !string.IsNullOrEmpty(cleaned) ? cleaned : s;
+            }
+        }
+        catch { return null; }
+        return null;
+    }
     static string? Extract_SpellPanelTitle(UUserWidget w)
     {
         var name = B1WidgetResolvers.FindTextByName(w, "TxtName");
@@ -544,6 +597,73 @@ public static class B1WidgetExtractors
         if (!string.IsNullOrEmpty(keyName))
             return $"按键 {keyName}";
         return UIScreenTextProvider.FindAnyText(w);
+    }
+
+    /// <summary>葫芦/酒升阶格子（申猴页，TileView 动态条目）：行囊同款 DataStore 链路。
+    /// 有物品 → 名字（记录供 Y 键详情）；空格子 → "空"（探针实锤：空格子提取文本为空不播）。</summary>
+    static string? Extract_GearItemForge(UUserWidget w)
+    {
+        try
+        {
+            var ds = BagItemTracker.TryGetEntryDataStore(w);
+            var itemId = BagItemTracker.TryGetIdFromDataStore(ds);
+            if (itemId > 0)
+            {
+                BagItemTracker.UpdateFromEquipEntry(itemId);
+                var itemName = B1WidgetResolvers.ResolveEquipNameById(itemId);
+                if (itemName == null) itemName = BagItemTracker.ResolveItemName(itemId);
+                if (itemName != null) return itemName;
+                return "升阶物品 [??]";
+            }
+            if (ds != null) return "空";
+            return UIScreenTextProvider.FindAnyText(w) ?? "空";
+        }
+        catch { }
+        return UIScreenTextProvider.FindAnyText(w) ?? "空";
+    }
+
+    /// <summary>泡制页当前仙酿描述项：内部控件名探针未能展开（动态数据），递归收集树内全部文本。</summary>
+    static string? Extract_WineDescItem(UUserWidget w)
+    {
+        try
+        {
+            var root = WidgetTreeDumper.GetWidgetTreeRoot(w);
+            if (root == null) return UIScreenTextProvider.FindAnyText(w);
+            var parts = new List<string>();
+            CollectAllTexts(root, parts, 0);
+            if (parts.Count > 0) return string.Join("，", parts.Take(5));
+            return UIScreenTextProvider.FindAnyText(w);
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>递归收集树内全部文本（富文本取 txt 属性/剥标记，深度与条数受限防刷屏）。</summary>
+    static void CollectAllTexts(UWidget? node, List<string> parts, int depth)
+    {
+        if (node == null || !node.IsValidLowLevel() || depth > 8 || parts.Count >= 8) return;
+        try
+        {
+            var s = node.GetType().GetMethod("GetText", Type.EmptyTypes)?.Invoke(node, null)?.ToString();
+            if (!string.IsNullOrEmpty(s) && s != "None")
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(s, "txt=\"([^\"]*)\"");
+                if (m.Success && !string.IsNullOrEmpty(m.Groups[1].Value))
+                    s = m.Groups[1].Value;
+                var cleaned = System.Text.RegularExpressions.Regex.Replace(s, "<[^>]+>", "");
+                if (!string.IsNullOrEmpty(cleaned)) parts.Add(cleaned);
+            }
+        }
+        catch { }
+        if (node is UPanelWidget panel)
+        {
+            var n = panel.GetChildrenCount();
+            for (int i = 0; i < n; i++)
+            {
+                try { CollectAllTexts(panel.GetChildAt(i), parts, depth + 1); }
+                catch { }
+            }
+        }
     }
 
     #endregion

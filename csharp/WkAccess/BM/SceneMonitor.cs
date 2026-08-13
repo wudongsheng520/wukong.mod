@@ -24,6 +24,8 @@ public static partial class SceneMonitor
         EnPageID.GuidePopbox, EnPageID.ShrineMain, EnPageID.EditionAward, EnPageID.LearnTalent,
         EnPageID.Shop, EnPageID.EquipShop,   // 土地庙商店/装备商店（2026-08-11 适配）
         EnPageID.SoulSkillCollect,           // 土地庙拾遗=精魂收集（2026-08-13 适配）
+        EnPageID.NpcInteract,                // 申猴菜单（2026-08-13 适配）
+        EnPageID.HuluStrength, EnPageID.WineStrength, EnPageID.SoakingMain, // 葫芦/酒升阶、泡制
     };
 
     // ── 公开 API ──

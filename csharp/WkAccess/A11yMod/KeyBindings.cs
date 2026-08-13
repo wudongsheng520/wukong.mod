@@ -87,6 +87,15 @@ internal static class KeyBindings
                 return;
             }
 
+            // 申猴葫芦/酒升阶页（UIHuluStrength/UIWineStrength）：读详情面板
+            // （BI_HuluDetail_C / BI_WineDetail_C，选中格子自动更新，2026-08-13 探针实锤）
+            var npcDetail = NpcInteractAnnouncer.GetCurrentDetailText();
+            if (!string.IsNullOrEmpty(npcDetail))
+            {
+                A11yTolk.Speak(npcDetail!, interrupt: true);
+                return;
+            }
+
             // 土地庙拾遗=精魂收集页（SoulSkillCollect）：无详情面板，Y 键读当前格子
             // 名字+数量（2026-08-13）。
             if (GameState.IsPageOpen((int)EnPageID.SoulSkillCollect))

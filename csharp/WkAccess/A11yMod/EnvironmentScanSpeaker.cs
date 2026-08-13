@@ -115,6 +115,12 @@ public static class EnvironmentScanSpeaker
         (int)EnPageID.EquipShop,      // 26 装备商店
         (int)EnPageID.SoulSkillCollect, // 72 土地庙拾遗=精魂收集（方向键移动格子，2026-08-13）
         (int)EnPageID.EditionAward,   // 78 版本谢礼（格子移动用方向键，需拦截扫描防抢播报）
+        // 申猴 NPC 页面（2026-08-13 适配）：菜单/升阶/泡制都吃方向键移动焦点，
+        // 不拦截会在 UI 里触发扫怪扫建筑（用户实测反馈）
+        (int)EnPageID.NpcInteract,    // 51 申猴菜单
+        (int)EnPageID.HuluStrength,   // 75 葫芦升阶
+        (int)EnPageID.WineStrength,   // 76 酒品升阶
+        (int)EnPageID.SoakingMain,    // 41 泡制
         // MapTips(32) 已移除：传送/开地图后的短暂提示页，不暂停游戏、不抢按键，
         // 残留会挡死 X 键查询和战斗预警（两次踩坑，2026-08-04）
     };

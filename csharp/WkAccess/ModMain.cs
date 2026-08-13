@@ -20,6 +20,7 @@ public sealed class WkAccess : ICSharpMod
     static Action? _onSliderEnter;
     static Action<string>? _onShopAnnounce;
     static Action<string>? _onSoulCollectAnnounce;
+    static Action<string>? _onNpcInteractAnnounce;
 
     /// <summary>mod 生命周期标志（2026-08-11）：DeInit 置 false，延迟播报任务（学习页详情等）
     /// 据此放弃执行，防 mod 卸载/重载后残留任务开口。</summary>
@@ -82,6 +83,8 @@ public sealed class WkAccess : ICSharpMod
         ShopAnnouncer.OnAnnounce += _onShopAnnounce;
         _onSoulCollectAnnounce = (text) => A11yTolk.Speak(text, true);
         SoulCollectAnnouncer.OnAnnounce += _onSoulCollectAnnounce;
+        _onNpcInteractAnnounce = (text) => A11yTolk.Speak(text, true);
+        NpcInteractAnnouncer.OnAnnounce += _onNpcInteractAnnounce;
         InteractMonitor.Start();
         InteractSpeaker.Init();
         UIFocusBuffer.Init();
@@ -172,6 +175,7 @@ public sealed class WkAccess : ICSharpMod
         if (_onSliderEnter != null) SliderPageDetector.OnSliderEnter -= _onSliderEnter;
         if (_onShopAnnounce != null) ShopAnnouncer.OnAnnounce -= _onShopAnnounce;
         if (_onSoulCollectAnnounce != null) SoulCollectAnnouncer.OnAnnounce -= _onSoulCollectAnnounce;
+        if (_onNpcInteractAnnounce != null) NpcInteractAnnouncer.OnAnnounce -= _onNpcInteractAnnounce;
 
         _harmony.UnpatchAll();
         InteractMonitor.Stop();

@@ -141,6 +141,7 @@ public static class BagTabAnnouncer
     {
         if (className.StartsWith("BI_InventoryItem_Shop")) return null;   // 商店商品格子（土地庙商店）
         if (className.StartsWith("BI_EquipItem_Forge")) return null;      // 披挂铸造/装备商店格子
+        if (className.StartsWith("BI_GearItem_Forge")) return null;       // 葫芦/酒升阶格子（申猴页，非背包）
         if (className.StartsWith("BI_InventoryItem")) return "行囊";
         if (className.StartsWith("BI_EquipItem") || className.StartsWith("BI_GearItem")
             || className.StartsWith("BI_QuickItem")) return "披挂";
