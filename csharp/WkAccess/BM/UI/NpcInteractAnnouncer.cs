@@ -13,6 +13,8 @@ namespace WkAccess.BM.UI;
 ///
 /// 职责：页面打开播报（抢在首个聚焦控件之前出声）+ 打开瞬间的首聚焦静默
 /// （先播页面名再播格子/菜单项，2026-08-13 同 ShopAnnouncer 静默基线理念）。
+/// 2026-08-14 用户需求：申猴菜单/葫芦升阶/酒品升阶页打开不再播报页面名
+/// （首聚焦自然出声，不设静默窗口）；播报仅剩泡制页。
 /// </summary>
 public static class NpcInteractAnnouncer
 {
@@ -103,21 +105,43 @@ public static class NpcInteractAnnouncer
             var upNum = ReadFieldText(root, "TxtHuluUpNum");    // 升阶后饮数
             var desc = ReadFieldText(root, "TxtHuluDesc");      // 葫芦描述
             if (string.IsNullOrEmpty(desc)) desc = ReadFieldText(root, "TxtWineDesc");  // 酒描述
+            if (cn == "UIWineStrength" && string.IsNullOrEmpty(name))
+            {
+                // 2026-08-14 酒页兜底：detail.BagWine（GSUIBiProp<DSRoleWine>）→ WineId → 物品表名字
+                var wineId = ReadWineIdFromData(top);
+                if (wineId > 0)
+                {
+                    var n2 = BagItemTracker.ResolveItemName(wineId);
+                    if (string.IsNullOrEmpty(n2)) n2 = BagItemTracker.ResolveEquipName(wineId);
+                    if (!string.IsNullOrEmpty(n2)) name = n2;
+                }
+            }
 
             var parts = new List<string>();
             if (!string.IsNullOrEmpty(name)) parts.Add(name!);
             if (!string.IsNullOrEmpty(tier)) parts.Add(tier!);
-            // 饮数语义化：当前4→升阶后5 读"饮数4，升阶后5"；只读到一个就单报
-            if (!string.IsNullOrEmpty(effectNum))
-                parts.Add(!string.IsNullOrEmpty(upNum) && upNum != effectNum
-                    ? $"饮数{effectNum}，升阶后{upNum}" : $"饮数{effectNum}");
-            else if (!string.IsNullOrEmpty(upNum)) parts.Add($"升阶后饮数{upNum}");
+            if (cn == "UIWineStrength")
+            {
+                // 酒页（2026-08-14 适配）：名字/品质 → 描述 → 升级效果 → 材料
+                // （酒页详情无饮数展示，TxtEffectNum/TxtHuluUpNum 读不到属正常）
+                if (!string.IsNullOrEmpty(desc)) parts.Add(desc!);
+                var upEff = ReadUpgradeEffectText(top);
+                if (!string.IsNullOrEmpty(upEff)) parts.Add($"升级效果，{upEff}");
+            }
+            else
+            {
+                // 葫芦页：饮数语义化——当前4→升阶后5 读"饮数4，升阶后5"；只读到一个就单报
+                if (!string.IsNullOrEmpty(effectNum))
+                    parts.Add(!string.IsNullOrEmpty(upNum) && upNum != effectNum
+                        ? $"饮数{effectNum}，升阶后{upNum}" : $"饮数{effectNum}");
+                else if (!string.IsNullOrEmpty(upNum)) parts.Add($"升阶后饮数{upNum}");
+            }
             // 2026-08-14 诊断：字段读取完成轨迹——02:04:38 实测 root 拿到后无任何后续日志，
             // 用逐段日志定位卡点（字段读取 / 材料读取 二选一）
             A11yLog.Info($"[NpcInteractAnnouncer] Y键详情 字段读取完成: name={name ?? "null"} tier={tier ?? "null"} effect={effectNum ?? "null"} up={upNum ?? "null"} desc={desc ?? "null"}");
-            // 升阶材料（2026-08-14 六修）：数据层直读优先——DSHuluStrength.GourdDetail.CostItemList
-            // （GSUIBiList 包装，实测字段 02:18:08）；控件层（面板内 BI_CostItem 条目）已证死路
-            // （entry=null，02:13:23），仅作兜底
+            // 升阶材料（2026-08-14 六修/酒页适配）：数据层直读优先——葫芦页 GourdDetail /
+            // 酒页 WineDetail 的 CostItemList（GSUIBiList 包装）；控件层（面板内 BI_CostItem
+            // 条目）已证死路（entry=null，02:13:23），仅作兜底
             var costText = ReadCostTextsFromData(top) ?? ReadCostTexts(root, cn);
             A11yLog.Info($"[NpcInteractAnnouncer] Y键详情 材料读取完成: costText={costText ?? "null"}");
             // 诊断：控件层材料读不出（条目 entry=null，实测 02:13:23）→ dump 页面实例字段，
@@ -157,9 +181,11 @@ public static class NpcInteractAnnouncer
                         foreach (var p in dsField.GetType().GetProperties(flags))
                             sb2.Append(" P:").Append(p.Name).Append(':').Append(p.PropertyType.Name);
                         A11yLog.Info(sb2.ToString());
-                        // 2026-08-14：DSHuluStrength 顶层无材料字段（实测 02:16:40），
-                        // 材料大概率在详情数据对象里——dump GourdDetail/HuluItemPanelDS
-                        foreach (var sub in new[] { "GourdDetail", "HuluItemPanelDS" })
+                        // 2026-08-14：DataStore 顶层无材料字段（实测 02:16:40），
+                        // 材料大概率在详情数据对象里——dump GourdDetail/WineDetail + 面板 DS
+                        foreach (var sub in cn == "UIWineStrength"
+                            ? new[] { "WineDetail", "WineItemPanelDS" }
+                            : new[] { "GourdDetail", "HuluItemPanelDS" })
                         {
                             var subV = dsField.GetType().GetField(sub, flags)?.GetValue(dsField);
                             if (subV == null) continue;
@@ -175,7 +201,8 @@ public static class NpcInteractAnnouncer
                 catch { }
             }
             if (!string.IsNullOrEmpty(costText)) parts.Add(costText!);
-            if (!string.IsNullOrEmpty(desc)) parts.Add(desc!);
+            // 酒页描述已在酒分支先加（描述 → 升级效果 → 材料）；葫芦页保持 材料 → 描述
+            if (cn != "UIWineStrength" && !string.IsNullOrEmpty(desc)) parts.Add(desc!);
 
             if (parts.Count == 0) return null;
             return string.Join("。", parts);
@@ -188,9 +215,64 @@ public static class NpcInteractAnnouncer
         }
     }
 
-    /// <summary>升阶材料数据层直读（2026-08-14 六修）：DSHuluStrength.GourdDetail.CostItemList
-    /// （GSUIBiList 包装，实测字段 02:18:08：CostItemList:GSUIBiList`1）。
-    /// 元素读 ItemId（→GameDB 名字）+ 数量（试 NeedNum/CostNum/Num 常见字段）；
+    /// <summary>升阶效果文本（2026-08-14 酒页新增）：detail.EffectDescList
+    /// （GSUIBiProp`1<List`1<DSEffectDesc>>，反编译实锤）→ Value 属性 → 元素
+    /// DSEffectDesc.EffectDesc（GSUIBiProp`1<FText>）→ ToString。返回 null = 无/空。</summary>
+    static string? ReadUpgradeEffectText(GSUIPage top)
+    {
+        try
+        {
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            var ds = top.GetType().GetField("DataStore", flags)?.GetValue(top);
+            var cn = top.GetType().Name;
+            var detail = ds?.GetType().GetField(cn == "UIWineStrength" ? "WineDetail" : "GourdDetail", flags)?.GetValue(ds);
+            var eff = detail?.GetType().GetField("EffectDescList", flags)?.GetValue(detail);
+            var list = eff?.GetType().GetProperty("Value")?.GetValue(eff);
+            if (list is not System.Collections.IEnumerable en) return null;
+            var parts = new List<string>();
+            foreach (var e in en)
+            {
+                if (e == null || parts.Count >= 4) break;
+                var ed = e.GetType().GetField("EffectDesc", flags)?.GetValue(e);
+                var val = ed?.GetType().GetProperty("Value")?.GetValue(ed);
+                var s = val?.ToString();
+                if (string.IsNullOrEmpty(s) || s == "None") continue;
+                var c = CleanRichText(s!);
+                if (!string.IsNullOrEmpty(c)) parts.Add(c!);
+            }
+            return parts.Count == 0 ? null : string.Join("。", parts);
+        }
+        catch { return null; }
+    }
+
+    /// <summary>当前酒 ID（2026-08-14 酒页名字兜底）：detail.BagWine
+    /// （GSUIBiProp`1<DSRoleWine>）→ WineId 公开属性 / _WineId 私有字段。</summary>
+    static int ReadWineIdFromData(GSUIPage top)
+    {
+        try
+        {
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            var ds = top.GetType().GetField("DataStore", flags)?.GetValue(top);
+            var detail = ds?.GetType().GetField("WineDetail", flags)?.GetValue(ds);
+            var bagWine = detail?.GetType().GetField("BagWine", flags)?.GetValue(detail);
+            var rw = bagWine?.GetType().GetProperty("Value")?.GetValue(bagWine);
+            if (rw == null) return 0;
+            var p = rw.GetType().GetProperty("WineId");
+            if (p?.GetValue(rw) is int id && id > 0) return id;
+            var f = rw.GetType().GetField("_WineId", flags);
+            var fv = f?.GetValue(rw);
+            if (fv != null && fv.GetType().GetProperty("Value")?.GetValue(fv) is int fid && fid > 0) return fid;
+            return 0;
+        }
+        catch { return 0; }
+    }
+
+    /// <summary>升阶材料数据层直读（2026-08-14 六修/酒页适配）：葫芦页
+    /// DSHuluStrength.GourdDetail / 酒页 DSWineStrength.WineDetail 的 CostItemList
+    /// （GSUIBiList 包装；反编译实锤两者都继承 DSUpgradeDetail，材料在其上）。
+    /// 元素读 ItemId（→GameDB 名字）+ CostNum 需要数 / OwnNum 持有数 / IsEnough 是否足够；
     /// 元素字段读不出时 dump 元素字段名。返回 null = 无材料。</summary>
     static string? ReadCostTextsFromData(GSUIPage top)
     {
@@ -199,12 +281,14 @@ public static class NpcInteractAnnouncer
             var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
                         | System.Reflection.BindingFlags.Instance;
             var ds = top.GetType().GetField("DataStore", flags)?.GetValue(top);
-            var gd = ds?.GetType().GetField("GourdDetail", flags)?.GetValue(ds);
+            // 2026-08-14 酒页适配：葫芦页 GourdDetail / 酒页 WineDetail
+            var detailFieldName = top.GetType().Name == "UIWineStrength" ? "WineDetail" : "GourdDetail";
+            var gd = ds?.GetType().GetField(detailFieldName, flags)?.GetValue(ds);
             var costList = gd?.GetType().GetField("CostItemList", flags)?.GetValue(gd);
             var items = EnumerateList(costList).ToList();
             if (items.Count == 0)
             {
-                A11yLog.Info($"[NpcInteractAnnouncer] 材料数据层: CostItemList 空（{(gd == null ? "GourdDetail=null" : "列表空")}）");
+                A11yLog.Info($"[NpcInteractAnnouncer] 材料数据层: CostItemList 空（{(gd == null ? detailFieldName + "=null" : "列表空")}）");
                 // 诊断 2026-08-14：dump GSUIBiList 包装结构 + LevelSwicher + 等级状态——
                 // 列表真空 vs 解包属性不对 vs 数据在别处，一次看清
                 if (gd != null && Environment.TickCount - _lastCostDiagTick > 5000)
@@ -261,11 +345,16 @@ public static class NpcInteractAnnouncer
                     }
                     continue;
                 }
-                int need = ReadIntField(e, "NeedNum");
-                if (need <= 0) need = ReadIntField(e, "CostNum");
-                if (need <= 0) need = ReadIntField(e, "Num");
-                if (need <= 0) need = ReadIntField(e, "ItemNum");
-                parts.Add(need > 0 ? $"需要{mName}，需要{need}" : $"需要{mName}");
+                // 2026-08-14 反编译实锤：CostItemList 元素 DSCostItem 字段为
+                // CostNum(需要数,私有)/OwnNum(持有数,公开)/IsEnough(是否足够,公开)，
+                // ItemId 继承自 DSShowTips(公开)。旧实现猜 NeedNum/Num/ItemNum 全错。
+                int need = ReadIntField(e, "CostNum");
+                int own = ReadIntField(e, "OwnNum");
+                bool enough = ReadBoolField(e, "IsEnough");
+                var tail = enough ? "" : "，材料不足";
+                if (own > 0 && need > 0) parts.Add($"需要{mName}，持有{own}，需要{need}{tail}");
+                else if (need > 0) parts.Add($"需要{mName}，需要{need}{tail}");
+                else parts.Add($"需要{mName}");
             }
             return parts.Count == 0 ? null : string.Join("。", parts);
         }
@@ -276,7 +365,12 @@ public static class NpcInteractAnnouncer
         }
     }
 
-    /// <summary>枚举 GSUIBiList 包装（IEnumerable 或 Value/List/ItemList 属性解包，2026-08-14）。</summary>
+    /// <summary>枚举 GSUIBiList 包装（2026-08-14）。
+    /// 反编译 B1UI.Script.dll 实锤：GSUIBiList`1 公开属性 ValueList:List`1，私有字段
+    /// MValueList:List`1，另有 Count/索引器 Item；它**不实现 IEnumerable**，也**没有**
+    /// Value/List/ItemList 属性。旧实现按 Value/List/ItemList 解包恒返回空 → 日志"列表空"
+    /// 实为"解包属性名错误，列表从未被真正枚举"（材料其实一直在 CostItemList 里）。
+    /// 解包顺序：ValueList 属性 → MValueList 字段 → 旧属性名兜底。</summary>
     static List<object> EnumerateList(object? v)
     {
         var result = new List<object>();
@@ -288,9 +382,18 @@ public static class NpcInteractAnnouncer
                 foreach (var e in en) { if (e != null) result.Add(e); }
                 return result;
             }
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            var inner = v.GetType().GetProperty("ValueList")?.GetValue(v)
+                        ?? v.GetType().GetField("MValueList", flags)?.GetValue(v);
+            if (inner is System.Collections.IEnumerable ien0 && inner is not string)
+            {
+                foreach (var e in ien0) { if (e != null) result.Add(e); }
+                return result;
+            }
             foreach (var pn in new[] { "Value", "List", "ItemList" })
             {
-                var inner = v.GetType().GetProperty(pn)?.GetValue(v);
+                inner = v.GetType().GetProperty(pn)?.GetValue(v);
                 if (inner is System.Collections.IEnumerable ien && inner is not string)
                 {
                     foreach (var e in ien) { if (e != null) result.Add(e); }
@@ -322,6 +425,26 @@ public static class NpcInteractAnnouncer
         }
         catch { }
         return 0;
+    }
+
+    /// <summary>反射读 Bool 字段（含 GSUIBiProp 包装解包，2026-08-14 材料是否足够）。</summary>
+    static bool ReadBoolField(object? obj, string name)
+    {
+        if (obj == null) return false;
+        try
+        {
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            var v = obj.GetType().GetField(name, flags)?.GetValue(obj);
+            if (v is bool bv) return bv;
+            if (v != null)
+            {
+                var p = v.GetType().GetProperty("Value");
+                if (p?.GetValue(v) is bool pbv) return pbv;
+            }
+        }
+        catch { }
+        return false;
     }
 
     /// <summary>升阶材料文本（2026-08-14）：定位当前详情面板（葫芦页 BI_HuluDetail / 酒页
@@ -648,18 +771,11 @@ public static class NpcInteractAnnouncer
             switch (cn)
             {
                 case "UINpcInteract":
-                    title = FindText(root, "TxtNpcName");        // "申猴"
-                    return !string.IsNullOrEmpty(title) ? title : "申猴";
                 case "UIHuluStrength":
-                    title = "葫芦升阶";
-                    desc = FindText(root, "ConfigTxtDesc");      // "提升已有葫芦的品阶"
-                    // 2026-08-14 用户反馈：打开播报带"当前：XXX，方向键选择，Y键听详情"
-                    // 太长太啰嗦——回归简洁，细节留给 Y 键
-                    break;
                 case "UIWineStrength":
-                    title = "酒品升阶";
-                    desc = FindText(root, "ConfigTxtDesc");      // "在酒中放入三冬虫，增加回复功效"
-                    break;
+                    // 2026-08-14 用户需求：申猴菜单/葫芦升阶/酒品升阶页打开不再播报页面名，
+                    // 首聚焦控件（菜单项/格子）自然出声（无播报即不设首聚焦静默窗口）
+                    return null;
                 case "UISoakingMain":
                     title = "泡制";
                     desc = FindText(root, "TxtTitle_Main");      // "更换仙酿，放入泡酒物"
@@ -677,9 +793,6 @@ public static class NpcInteractAnnouncer
         _eatUntil = Environment.TickCount + EatWindowMs;
         _eatPrefix = cn switch
         {
-            "UINpcInteract"  => "BI_ShrineMenu",
-            "UIHuluStrength" => "BI_GearItem_Forge",
-            "UIWineStrength" => "BI_GearItem_Forge",
             "UISoakingMain"  => "BI_MaterialListItem",   // 泡酒物槽（仙酿描述项也一并静默，双触发）
             _ => "",
         };

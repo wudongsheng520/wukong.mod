@@ -1,4 +1,4 @@
-﻿using WkAccess.A11y;
+using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using CommB1;
 
@@ -222,6 +222,12 @@ public static class BagItemTracker
                     // 轮询延迟播报、Y 键 tracker 无记录）
                     var goodsId = ReadIntProperty(ds, "ItemId") ?? ReadIntField(ds, "ItemId");
                     return goodsId != null && goodsId > 0 ? goodsId.Value : 0;
+                case "DSRoleWine":
+                    // 酒升阶页格子条目（2026-08-14 反编译实锤：WineId 公开 int 属性 /
+                    // _WineId 私有 GSUIBiProp 字段；default 分支只认 ItemId/EquipId 全漏
+                    // → 酒格子聚焦 ID 恒 0、名字恒读不出（用户实测"一个都没播报"））
+                    var wineId = ReadIntProperty(ds, "WineId") ?? ReadIntField(ds, "_WineId");
+                    return wineId != null && wineId > 0 ? wineId.Value : 0;
                 default:
                     return ReadIntProperty(ds, "ItemId") ?? ReadIntProperty(ds, "EquipId")
                            ?? ReadIntField(ds, "_ItemId") ?? ReadIntField(ds, "_EquipId") ?? 0;
