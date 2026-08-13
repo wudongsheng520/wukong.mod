@@ -37,6 +37,9 @@ internal static class RouteFollower
     static int _lastAnnouncedTurnNow = -1;   // 已播"到点转弯"的弯道点
     static float _lastProgressM = 9999;
     static float _goalX, _goalY, _goalZ;
+    /// <summary>备用目标坐标（2026-08-14）：主坐标（Boss 实测活动区，水面/崖下）NavMesh 不可达时，
+    /// 用备用坐标（areas.json 岸边点）重试寻路。一次性，用完即清。</summary>
+    static FVector? _backupGoal;
     static int _offRouteCount;              // 连续偏离次数（防重规划死循环）
     static long _startTick;                 // 跟随启动时间：起步后 3 秒内不播转弯（防起步播报被吞）
     static bool _endReachedSpoken;          // "已到路线尽头"提示只播一次
@@ -131,9 +134,10 @@ internal static class RouteFollower
 
     /// <summary>以指定目标启动路线跟随（左键/LT/剧情锁定调用）：完整跟随循环（弯道/进度/偏离/到达）。
     /// owner = 导航发起者（锁槽引用），解锁对应锁槽时只有 owner 匹配才会停导航（互不误伤）。
+    /// backup = 备用坐标（可选）：主坐标（Boss 实测活动区，水面/崖下）NavMesh 不可达时重试用（2026-08-14）。
     /// 导航进行中再次调用 = 切换目标（2026-08-09 修复"只停不启"：写入新坐标+插重规划旗子，
     /// 跟随线程下一轮检测到即重新寻路，不断线不重启线程）。</summary>
-    public static void StartFollowTo(string name, float goalX, float goalY, float goalZ, object? owner = null)
+    public static void StartFollowTo(string name, float goalX, float goalY, float goalZ, object? owner = null, FVector? backup = null)
     {
         lock (Lock)
         {
@@ -152,6 +156,7 @@ internal static class RouteFollower
                 {
                     _targetName = name;
                     _goalX = goalX; _goalY = goalY; _goalZ = goalZ;
+                    _backupGoal = backup;
                     _needReplan = true;
                     _offRouteCount = 0;
                     _endReachedSpoken = false;
@@ -161,6 +166,7 @@ internal static class RouteFollower
             }
             _targetName = name;
             _goalX = goalX; _goalY = goalY; _goalZ = goalZ;
+            _backupGoal = backup;
             _running = true;
             _stop = false;
             _offRouteCount = 0;
@@ -181,6 +187,7 @@ internal static class RouteFollower
             _running = false;
             _thread = null;
             _owner = null;
+            _backupGoal = null;   // 备用坐标一次性（2026-08-14）
             A11yLog.Debug("[路线跟随] 按发起者停止导航");
         }
     }
@@ -194,6 +201,7 @@ internal static class RouteFollower
             _running = false;
             _thread = null;
             _owner = null;
+            _backupGoal = null;   // 备用坐标一次性（2026-08-14）
         }
         SavePathCache(force: true);   // 缓存落盘兜底（2026-08-13）
     }
@@ -341,6 +349,7 @@ internal static class RouteFollower
             {
                 _running = false;
                 _owner = null;   // 导航结束：发起者解除绑定
+                _backupGoal = null;   // 备用坐标一次性（2026-08-14）
             }
         }
     }
@@ -461,11 +470,18 @@ internal static class RouteFollower
                 usedCache = true;
                 A11yLog.Warning($"[路线跟随] NavMesh 无路径，用缓存路线");
             }
+            else if (TryBackupGoal(origin, ref goal, out var bkPath))
+            {
+                // 2026-08-14：主坐标（Boss 实测活动区，水面/崖下）NavMesh 不可达时，
+                // 换备用坐标（areas.json 岸边点）重试——目标已切到备用坐标（到达判定跟随）
+                newPath = bkPath;
+                A11yLog.Warning($"[路线跟随] 主坐标不可达，备用坐标重试成功，目标切换到备用位置");
+            }
             else
             {
                 // 排队式（2026-08-10 修复）：打断式会掐掉刚播的"已锁定，XX，方位，距离"尾句
-                A11yTolk.Speak($"到{_targetName}没有可走路径", false);
-                A11yLog.Warning($"[路线跟随] 无路径（NavMesh 寻路失败，且无缓存路线）");
+                SpeakNoPath(origin, goal);
+                A11yLog.Warning($"[路线跟随] 无路径（NavMesh 寻路失败，且无缓存路线/备用坐标）");
                 return false;
             }
         }
@@ -643,6 +659,50 @@ internal static class RouteFollower
         if (best == null || best.Count < 2) return false;
         path = best;
         return true;
+    }
+
+    /// <summary>
+    /// 备用坐标重试（2026-08-14）：主坐标（Boss 实测活动区，水面/崖下）NavMesh 不可达时，
+    /// 换备用坐标（areas.json 社区坐标，常在岸边可到达处）再寻路一次。成功后把导航目标切到
+    /// 备用坐标——到达/偏离/进度判定全部跟随新目标。一次性：用完即清，防重试循环。
+    /// 返回 true = 备用寻路成功（path 为备用路径，goal 已切到备用坐标）。
+    /// </summary>
+    static bool TryBackupGoal(FVector origin, ref FVector goal, out List<FVector> path)
+    {
+        path = new List<FVector>();
+        if (!_backupGoal.HasValue) return false;
+        var bk = _backupGoal.Value;
+        _backupGoal = null;   // 一次性（无论成败）
+        // 与主坐标几乎相同（<1m）：没有重试意义
+        if (Math.Abs(bk.X - goal.X) < 100 && Math.Abs(bk.Y - goal.Y) < 100 && Math.Abs(bk.Z - goal.Z) < 100)
+            return false;
+        var retry = ComputePathOnly(origin, bk, out _);
+        if (retry == null || retry.Count < 2) return false;
+        _goalX = bk.X; _goalY = bk.Y; _goalZ = bk.Z;
+        goal = bk;
+        path = retry;
+        // 排队式（不掐"已锁定，XX，方位，距离"尾句，2026-08-10 同款）
+        A11yTolk.Speak("主目标不可达，改用备用位置", false);
+        return true;
+    }
+
+    /// <summary>无路径播报（2026-08-14 增强）：带目标大致方位/距离——盲人至少能判断往哪边走
+    /// （如湖心 Boss：沿湖绕到对岸）。</summary>
+    static void SpeakNoPath(FVector origin, FVector goal)
+    {
+        try
+        {
+            double az = 0;
+            FThreading.RunOnGameThread(() => az = EnvironmentScanner.RecalcAzimuth(goal));
+            double dx = goal.X - origin.X, dy = goal.Y - origin.Y;
+            double distM = Math.Sqrt(dx * dx + dy * dy) / 100.0;
+            var dirWord = EnvironmentScanner.AzimuthToWord(az);
+            A11yTolk.Speak($"到{_targetName}没有可走路径，目标大致在{dirWord}{distM:F0}米", false);
+        }
+        catch
+        {
+            A11yTolk.Speak($"到{_targetName}没有可走路径", false);
+        }
     }
 
     /// <summary>寻路核心（NavMesh 实时寻路）：返回路径点列表，null=无路径。</summary>

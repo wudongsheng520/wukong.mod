@@ -36,6 +36,9 @@ public static class StoryData
         public FVector Pos;
         public AActor? Actor;            // 实时目标（土地庙/存活 Boss）；null=静态坐标
         public bool CoordsFallback;      // 用了 areas.json 静态坐标（可能错位）
+        /// <summary>备用坐标（另一来源）：主坐标寻路失败时重试用（2026-08-14）。
+        /// 场景：Boss 实测坐标在活动区（水面/崖下）NavMesh 不可达，areas.json 岸边坐标反而可走。</summary>
+        public FVector? BackupPos;
     }
 
     static List<StoryChapter> _chapters = new();
@@ -238,20 +241,25 @@ public static class StoryData
             if (native.HasValue)
             {
                 A11yLog.Debug($"[StoryData] {st.Name} 用原生坐标库坐标");
-                return new StationResolve { Pos = native.Value };
+                return new StationResolve { Pos = native.Value, BackupPos = FindAreasPos(st.Name, new[] { "teleport" }) };
             }
             // ③ 本会话见过真实位置（比 areas.json 准，实测位置不带"可能不准"提示）
             if (_knownPos.TryGetValue(key, out var known))
             {
                 A11yLog.Debug($"[StoryData] {st.Name} 用本会话见过的真实位置");
-                return new StationResolve { Pos = known };
+                return new StationResolve { Pos = known, BackupPos = FindAreasPos(st.Name, new[] { "teleport" }) };
             }
             // ④ areas.json 静态坐标兜底（过时社区数据，可能偏差 40 米）
             var pt = AreasData.FindPointByName(st.Name, new[] { "teleport" });
             if (pt != null)
             {
                 A11yLog.Debug($"[StoryData] {st.Name} 无实时actor，回退areas.json坐标");
-                return new StationResolve { Pos = new FVector(pt.X, pt.Y, pt.Z), CoordsFallback = true };
+                return new StationResolve
+                {
+                    Pos = new FVector(pt.X, pt.Y, pt.Z),
+                    CoordsFallback = true,
+                    BackupPos = native ?? (known.X != 0 || known.Y != 0 || known.Z != 0 ? known : (FVector?)null),
+                };
             }
             return null;
         }
@@ -284,22 +292,38 @@ public static class StoryData
         if (bNative.HasValue)
         {
             A11yLog.Debug($"[StoryData] {st.Name} 用原生坐标库Boss位置");
-            return new StationResolve { Pos = bNative.Value };
+            return new StationResolve { Pos = bNative.Value, BackupPos = FindAreasPos(st.Name, new[] { "boss", "toumu" }) };
         }
         // ③ 本会话见过真实位置（比 areas.json 准，实测位置不带"可能不准"提示）
         if (_knownPos.TryGetValue(key, out var bknown))
         {
             A11yLog.Debug($"[StoryData] {st.Name} 用本会话见过的真实位置");
-            return new StationResolve { Pos = bknown };
+            return new StationResolve { Pos = bknown, BackupPos = FindAreasPos(st.Name, new[] { "boss", "toumu" }) };
         }
         // ④ areas.json 静态坐标兜底（过时社区数据，可能偏差 40 米）
         var bp2 = AreasData.FindPointByName(st.Name, new[] { "boss", "toumu" });
         if (bp2 != null)
         {
             A11yLog.Debug($"[StoryData] {st.Name} 无存活Boss，回退areas.json坐标");
-            return new StationResolve { Pos = new FVector(bp2.X, bp2.Y, bp2.Z), CoordsFallback = true };
+            return new StationResolve
+            {
+                Pos = new FVector(bp2.X, bp2.Y, bp2.Z),
+                CoordsFallback = true,
+                BackupPos = bNative ?? (bknown.X != 0 || bknown.Y != 0 || bknown.Z != 0 ? bknown : (FVector?)null),
+            };
         }
         return null;
+    }
+
+    /// <summary>查 areas.json 坐标（备用坐标用；查不到返回 null）。</summary>
+    static FVector? FindAreasPos(string name, string[] categories)
+    {
+        try
+        {
+            var pt = AreasData.FindPointByName(name, categories);
+            return pt != null ? new FVector(pt.X, pt.Y, pt.Z) : null;
+        }
+        catch { return null; }
     }
 
     // ── story.json 解析（复用 AreasData.JsonParser）────────────

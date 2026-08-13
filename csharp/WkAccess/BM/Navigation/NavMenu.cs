@@ -260,7 +260,8 @@ public static class NavMenu
             PlayNearBeep(new FVector(res.Pos.X, res.Pos.Y, res.Pos.Z), az, dist);
 
         StealNavigation(_storyLock);   // 导航归别人 → 撕旧票（锁与导航一一对应）
-        RouteFollower.StartFollowTo(st.Name, res.Pos.X, res.Pos.Y, res.Pos.Z, _storyLock);
+        // backup = 备用坐标（areas.json 岸边点）：主坐标（Boss 实测水面位置）寻路失败时重试用（2026-08-14）
+        RouteFollower.StartFollowTo(st.Name, res.Pos.X, res.Pos.Y, res.Pos.Z, _storyLock, res.BackupPos);
     }
 
     /// <summary>退出菜单（可带提示语）。</summary>
