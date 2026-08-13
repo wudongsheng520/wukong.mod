@@ -185,9 +185,39 @@ public static class NpcInteractAnnouncer
             foreach (var item in items)
             {
                 if (parts.Count >= 8) break;   // 防刷屏（分页材料最多 8 页）
-                // 2026-08-14 修复：动态 TileView 条目 GetWidgetTreeRoot 为 null（项目实测记录，
-                // 商店格子同款），树查找穿透失败 → 直接反射条目绑定字段读文本，树查找兜底
+                // 2026-08-14 三修：材料条目运行时类型是 BUI_Button（诊断 dump 实锤 02:08:57，
+                // TileView 复用按钮基类），无 TxtName 字段——数据在 CurEntryItemObj → DataStore
+                // （行囊同款链路）；字段反射与树查找仅作兜底
                 var mName = ReadItemFieldText(item, "TxtName") ?? ReadFieldText(item, "TxtName");
+                if (string.IsNullOrEmpty(mName))
+                {
+                    var ds = item is UUserWidget uw2 ? BagItemTracker.TryGetEntryDataStore(uw2) : null;
+                    var id = BagItemTracker.TryGetIdFromDataStore(ds);
+                    if (id > 0)
+                    {
+                        mName = BagItemTracker.ResolveItemName(id);
+                        if (string.IsNullOrEmpty(mName)) mName = BagItemTracker.ResolveEquipName(id);
+                    }
+                    // 诊断：DataStore 链路也读不出 → dump DataStore 类型与字段名（数量/名字
+                    // 字段名猜测失败时日志直接给出真实字段，2026-08-14）
+                    if (string.IsNullOrEmpty(mName) && ds != null
+                        && Environment.TickCount - _lastCostDiagTick > 5000)
+                    {
+                        _lastCostDiagTick = Environment.TickCount;
+                        try
+                        {
+                            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                                        | System.Reflection.BindingFlags.Instance;
+                            var sb = new System.Text.StringBuilder($"[NpcInteractAnnouncer] 材料DataStore字段 ({ds.GetType().Name}):");
+                            foreach (var f in ds.GetType().GetFields(flags))
+                                sb.Append(' ').Append(f.Name);
+                            foreach (var p in ds.GetType().GetProperties(flags))
+                                sb.Append(" P:").Append(p.Name);
+                            A11yLog.Info(sb.ToString());
+                        }
+                        catch { }
+                    }
+                }
                 if (string.IsNullOrEmpty(mName)) continue;
                 var own = ReadItemFieldText(item, "TxtOwn") ?? ReadFieldText(item, "TxtOwn");
                 var cost = ReadItemFieldText(item, "TxtCost") ?? ReadFieldText(item, "TxtCost");
