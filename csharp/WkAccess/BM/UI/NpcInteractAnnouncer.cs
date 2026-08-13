@@ -68,9 +68,13 @@ public static class NpcInteractAnnouncer
     }
 
     /// <summary>升阶页/泡制页 Y 键详情。
-    /// 升阶页：详情面板（BI_HuluDetail_C / BI_WineDetail_C）树内全部文本；
+    /// 升阶页（UIHuluStrength/UIWineStrength）：从页面根按字段名直读详情面板文本
+    /// （探针 2026-08-13 实锤字段：TxtTier=品质/TxtNameRuby=名字(富文本)/TxtEffectNum=当前饮数/
+    /// TxtHuluUpNum=升阶后饮数/TxtHuluDesc=葫芦描述/TxtWineDesc=酒描述）。
+    /// 原实现先找 BI_HuluDetail 面板再反射控件树根递归——树根拿不到即整体静默（用户实测
+    /// "Y键无描述"），改字段直读不依赖面板定位（2026-08-14）。
     /// 泡制页：无详情面板，读当前仙酿描述项（BI_WineDescItem_V2 前缀，跟随选中更新），
-    /// tracker 当前泡酒物兜底（2026-08-14）。</summary>
+    /// tracker 当前泡酒物兜底。</summary>
     public static string? GetCurrentDetailText()
     {
         try
@@ -79,25 +83,60 @@ public static class NpcInteractAnnouncer
             if (top == null) return null;
             var cn = top.GetType().Name;
             if (cn == "UISoakingMain") return ReadSoakingDetail(top);
-            string? target = cn == "UIHuluStrength" ? "BI_HuluDetail"
-                           : cn == "UIWineStrength" ? "BI_WineDetail" : null;
-            if (target == null) return null;
+            if (cn != "UIHuluStrength" && cn != "UIWineStrength") return null;
 
             UWidget? root = null;
             try { root = top.GetRootBUIWidget() as UWidget; } catch { }
             if (root == null) return null;
 
-            var found = WidgetTreeDumper.FindChildByName(root, target);
-            if (!(found is UUserWidget detail)) return null;
-            var inner = WidgetTreeDumper.GetWidgetTreeRoot(detail);
-            if (inner == null) return null;
+            // 字段直读（DFS 命中第一个面板：页面 DetailCon 下 BI_HuluDetail 先于
+            // BI_WineDetail/BI_RZDDetail，探针 2026-08-13 顺序实锤）
+            var name = ReadFieldText(root, "TxtNameRuby");      // 名字（富文本）
+            var tier = ReadFieldText(root, "TxtTier");          // 品质
+            var effectNum = ReadFieldText(root, "TxtEffectNum");// 当前饮数
+            var upNum = ReadFieldText(root, "TxtHuluUpNum");    // 升阶后饮数
+            var desc = ReadFieldText(root, "TxtHuluDesc");      // 葫芦描述
+            if (string.IsNullOrEmpty(desc)) desc = ReadFieldText(root, "TxtWineDesc");  // 酒描述
 
             var parts = new List<string>();
-            CollectTexts(inner, parts, 0);
+            if (!string.IsNullOrEmpty(name)) parts.Add(name!);
+            if (!string.IsNullOrEmpty(tier)) parts.Add(tier!);
+            // 饮数语义化：当前4→升阶后5 读"饮数4，升阶后5"；只读到一个就单报
+            if (!string.IsNullOrEmpty(effectNum))
+                parts.Add(!string.IsNullOrEmpty(upNum) && upNum != effectNum
+                    ? $"饮数{effectNum}，升阶后{upNum}" : $"饮数{effectNum}");
+            else if (!string.IsNullOrEmpty(upNum)) parts.Add($"升阶后饮数{upNum}");
+            if (!string.IsNullOrEmpty(desc)) parts.Add(desc!);
+
             if (parts.Count == 0) return null;
             return string.Join("。", parts);
         }
         catch { return null; }
+    }
+
+    /// <summary>按字段名直读页面树文本（2026-08-14）：FindChildByName 深度优先取第一个命中；
+    /// 富文本剥标签、占位符过滤（"名字名字"/"品质"等设计器默认值）。返回 null = 无有效文本。</summary>
+    static string? ReadFieldText(UWidget root, string fieldName)
+    {
+        try
+        {
+            var w = WidgetTreeDumper.FindChildByName(root, fieldName);
+            if (w == null || !w.IsValidLowLevel()) return null;
+            var s = ReadWidgetTextValue(w);
+            if (string.IsNullOrEmpty(s)) return null;
+            var c = CleanRichText(s!);
+            if (string.IsNullOrEmpty(c) || c == "None" || c == "Text Block") return null;
+            if (IsPlaceholderField(c)) return null;
+            return c;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>详情字段占位符（设计器默认值，探针 2026-08-13：未选中面板 TxtTier="品质"、
+    /// TxtNameRuby="名字名字</>"、酒描述="此酒这般这般，甚是那般"）。</summary>
+    static bool IsPlaceholderField(string c)
+    {
+        return c == "名字名字" || c == "品质" || c == "标题" || c.Contains("此酒这般这般");
     }
 
     /// <summary>
@@ -177,10 +216,18 @@ public static class NpcInteractAnnouncer
                 case "UIHuluStrength":
                     title = "葫芦升阶";
                     desc = FindText(root, "ConfigTxtDesc");      // "提升已有葫芦的品阶"
+                    // 2026-08-14：打开播报附当前选中葫芦（详情面板 TxtNameRuby 页面打开即绑定，
+                    // 探针实锤；占位"名字名字"由 ReadFieldText 过滤）
+                    var huluName = ReadFieldText(root, "TxtNameRuby");
+                    if (!string.IsNullOrEmpty(huluName))
+                        return $"{title}，{desc}。当前：{huluName}，方向键选择，Y键听详情";
                     break;
                 case "UIWineStrength":
                     title = "酒品升阶";
                     desc = FindText(root, "ConfigTxtDesc");      // "在酒中放入三冬虫，增加回复功效"
+                    var wineName = ReadFieldText(root, "TxtNameRuby");
+                    if (!string.IsNullOrEmpty(wineName))
+                        return $"{title}，{desc}。当前：{wineName}，方向键选择，Y键听详情";
                     break;
                 case "UISoakingMain":
                     title = "泡制";
@@ -216,7 +263,7 @@ public static class NpcInteractAnnouncer
             if (w == null || !w.IsValidLowLevel()) return null;
             var s = ReadWidgetTextValue(w);
             if (string.IsNullOrEmpty(s)) return null;
-            return CleanRichText(s);
+            return CleanRichText(s!);
         }
         catch { return null; }
     }
@@ -256,7 +303,7 @@ public static class NpcInteractAnnouncer
             var s = ReadWidgetTextValue(node);
             if (!string.IsNullOrEmpty(s))
             {
-                var c = CleanRichText(s);
+                var c = CleanRichText(s!);
                 if (!string.IsNullOrEmpty(c)) parts.Add(c);
             }
         }
