@@ -115,11 +115,10 @@ public static class NpcInteractAnnouncer
             // 2026-08-14 诊断：字段读取完成轨迹——02:04:38 实测 root 拿到后无任何后续日志，
             // 用逐段日志定位卡点（字段读取 / 材料读取 二选一）
             A11yLog.Info($"[NpcInteractAnnouncer] Y键详情 字段读取完成: name={name ?? "null"} tier={tier ?? "null"} effect={effectNum ?? "null"} up={upNum ?? "null"} desc={desc ?? "null"}");
-            // 升阶材料（2026-08-14 探针实锤）：详情面板内 CostItemList/KeyCostItemList
-            // 动态条目 BI_CostItem/BI_KeyCostItem，字段 TxtName=材料名 / TxtOwn=持有 / TxtCost=需要
-            // （控件树 dump BUI_EquipMain_C.txt:1206-1238）。只读选中面板内的材料——
-            // 定位面板（精确 FName，探针实锤），防把酒/法宝面板的材料混进来。
-            var costText = ReadCostTexts(root, cn);
+            // 升阶材料（2026-08-14 六修）：数据层直读优先——DSHuluStrength.GourdDetail.CostItemList
+            // （GSUIBiList 包装，实测字段 02:18:08）；控件层（面板内 BI_CostItem 条目）已证死路
+            // （entry=null，02:13:23），仅作兜底
+            var costText = ReadCostTextsFromData(top) ?? ReadCostTexts(root, cn);
             A11yLog.Info($"[NpcInteractAnnouncer] Y键详情 材料读取完成: costText={costText ?? "null"}");
             // 诊断：控件层材料读不出（条目 entry=null，实测 02:13:23）→ dump 页面实例字段，
             // 找材料数据所在（Cost/Item/List/Gourd 等关键字筛选，2026-08-14）
@@ -187,6 +186,114 @@ public static class NpcInteractAnnouncer
             A11yLog.Warning($"[NpcInteractAnnouncer] Y键详情异常: {ex.GetType().Name}: {ex.Message}");
             return null;
         }
+    }
+
+    /// <summary>升阶材料数据层直读（2026-08-14 六修）：DSHuluStrength.GourdDetail.CostItemList
+    /// （GSUIBiList 包装，实测字段 02:18:08：CostItemList:GSUIBiList`1）。
+    /// 元素读 ItemId（→GameDB 名字）+ 数量（试 NeedNum/CostNum/Num 常见字段）；
+    /// 元素字段读不出时 dump 元素字段名。返回 null = 无材料。</summary>
+    static string? ReadCostTextsFromData(GSUIPage top)
+    {
+        try
+        {
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            var ds = top.GetType().GetField("DataStore", flags)?.GetValue(top);
+            var gd = ds?.GetType().GetField("GourdDetail", flags)?.GetValue(ds);
+            var costList = gd?.GetType().GetField("CostItemList", flags)?.GetValue(gd);
+            var items = EnumerateList(costList).ToList();
+            if (items.Count == 0)
+            {
+                A11yLog.Info($"[NpcInteractAnnouncer] 材料数据层: CostItemList 空（{(gd == null ? "GourdDetail=null" : "列表空")}）");
+                return null;
+            }
+            A11yLog.Info($"[NpcInteractAnnouncer] 材料数据层: CostItemList {items.Count} 项, 元素={items[0].GetType().Name}");
+
+            var parts = new List<string>();
+            foreach (var e in items)
+            {
+                if (parts.Count >= 8) break;
+                int id = ReadIntField(e, "ItemId");
+                if (id <= 0) id = ReadIntField(e, "_ItemId");
+                if (id <= 0) id = ReadIntField(e, "Id");
+                var mName = id > 0 ? BagItemTracker.ResolveItemName(id) : null;
+                if (string.IsNullOrEmpty(mName) && id > 0) mName = BagItemTracker.ResolveEquipName(id);
+                if (string.IsNullOrEmpty(mName))
+                {
+                    // 诊断：元素读不出名字 → dump 元素字段（2026-08-14）
+                    if (Environment.TickCount - _lastCostDiagTick > 5000)
+                    {
+                        _lastCostDiagTick = Environment.TickCount;
+                        var sb = new System.Text.StringBuilder($"[NpcInteractAnnouncer] 材料元素字段 ({e.GetType().Name}):");
+                        foreach (var f in e.GetType().GetFields(flags))
+                            sb.Append(' ').Append(f.Name).Append(':').Append(f.FieldType.Name);
+                        foreach (var p in e.GetType().GetProperties(flags))
+                            sb.Append(" P:").Append(p.Name).Append(':').Append(p.PropertyType.Name);
+                        A11yLog.Info(sb.ToString());
+                    }
+                    continue;
+                }
+                int need = ReadIntField(e, "NeedNum");
+                if (need <= 0) need = ReadIntField(e, "CostNum");
+                if (need <= 0) need = ReadIntField(e, "Num");
+                if (need <= 0) need = ReadIntField(e, "ItemNum");
+                parts.Add(need > 0 ? $"需要{mName}，需要{need}" : $"需要{mName}");
+            }
+            return parts.Count == 0 ? null : string.Join("。", parts);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[NpcInteractAnnouncer] 材料数据层异常: {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>枚举 GSUIBiList 包装（IEnumerable 或 Value/List/ItemList 属性解包，2026-08-14）。</summary>
+    static List<object> EnumerateList(object? v)
+    {
+        var result = new List<object>();
+        if (v == null) return result;
+        try
+        {
+            if (v is System.Collections.IEnumerable en && v is not string)
+            {
+                foreach (var e in en) { if (e != null) result.Add(e); }
+                return result;
+            }
+            foreach (var pn in new[] { "Value", "List", "ItemList" })
+            {
+                var inner = v.GetType().GetProperty(pn)?.GetValue(v);
+                if (inner is System.Collections.IEnumerable ien && inner is not string)
+                {
+                    foreach (var e in ien) { if (e != null) result.Add(e); }
+                    return result;
+                }
+            }
+        }
+        catch { }
+        return result;
+    }
+
+    /// <summary>反射读 Int32 字段（含 GSUIBiProp 包装解包，2026-08-14）。</summary>
+    static int ReadIntField(object? obj, string name)
+    {
+        if (obj == null) return 0;
+        try
+        {
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            var v = obj.GetType().GetField(name, flags)?.GetValue(obj);
+            if (v is int iv) return iv;
+            if (v != null)
+            {
+                var p = v.GetType().GetProperty("Value");
+                if (p?.GetValue(v) is int pv) return pv;
+                var m = v.GetType().GetMethod("GetValue", Type.EmptyTypes);
+                if (m?.Invoke(v, null) is int mv) return mv;
+            }
+        }
+        catch { }
+        return 0;
     }
 
     /// <summary>升阶材料文本（2026-08-14）：定位当前详情面板（葫芦页 BI_HuluDetail / 酒页
