@@ -115,6 +115,19 @@ public static class InteractMonitor
             }
         }
 
+        // 精魄（魂技能掉落物）：交互描述只有通用名"精魄"，掉落 actor 带
+        // BUC_DropItemData.ItemResID（= 精魄物品 ID）→ 物品表补具体名字（拾遗页同链路），
+        // 如"幽魂，收取"而非"精魄，收取"。
+        if (resolved != null && resolved.Contains("精魄"))
+        {
+            var soulName = ResolveDropSoulName(actor);
+            if (!string.IsNullOrEmpty(soulName))
+            {
+                if (EnvironmentScanner.IsInteractDone(actor)) return $"{soulName}【已开】";
+                return soulName;
+            }
+        }
+
         if (!string.IsNullOrEmpty(resolved))
         {
             // 宝箱已开等失去价值 → 追加【已开】
@@ -124,6 +137,21 @@ public static class InteractMonitor
 
         // 类型名回退（无具体名时：宝箱/打坐点/掉落物…）
         return _typeNames.TryGetValue(commDesc.InteractType, out var name) ? name : null;
+    }
+
+    /// <summary>世界精魄掉落 actor → 具体精魄名（BUC_DropItemData.ItemResID → SoulSkill 判定 → 物品表名，
+    /// 与拾遗页解析同链路）。解析失败返回 null（保持通用"精魄"播报，不影响现有逻辑）。</summary>
+    static string? ResolveDropSoulName(AActor actor)
+    {
+        try
+        {
+            var drop = BGU_DataUtil.GetReadOnlyData<BUC_DropItemData>(actor);
+            if (drop == null || drop.ItemResID <= 0) return null;
+            if (GameDBRuntime.GetSoulSkillDesc(drop.ItemResID) == null) return null;
+            var itemDesc = GameDBRuntime.GetItemDesc(drop.ItemResID);
+            return B1WidgetResolvers.CleanEquipName(itemDesc?.Name);
+        }
+        catch { return null; }
     }
 
     static string? GetActionName(BUC_InteractData data)
