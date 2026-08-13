@@ -1,0 +1,370 @@
+using System.Collections.Generic;
+using WkAccess.A11y;
+using WkAccess.A11y.UE;
+
+namespace WkAccess.BM.Navigation;
+
+/// <summary>
+/// 土地庙原生坐标库（2026-08-13）：
+/// 游戏全局表（BGW_GameDB.GetAllRebirthPointDesc，protobuf，启动即全量）提供跨场景 ID→名字/MapID 索引；
+/// 世界坐标不在全局表里（反编译实锤：FUStRebirthPointDesc 无坐标字段），只在场景 actor 上——
+/// 场景加载时轮询枚举全部土地庙（BGURebirthPointBase，与建筑扫描同源），提取
+/// ConfigID + BUC_RebirthPointData.RebirthPointRebirthTrans（游戏原生精确坐标）入库。
+/// 持久化 game-coords.json（跨会话累积）：剧情导航站点解析（StoryData）兜底链第 2 层，
+/// 取代 areas.json 社区坐标（实测偏差 30-40 米）。
+/// 收集走 SceneMonitor.OnTick（游戏线程、2 秒节流），查询经 StoryData.ResolveStation（游戏线程）——
+/// 本类全部方法仅游戏线程使用，无需加锁。
+/// </summary>
+public static class RebirthPointLibrary
+{
+    public class Entry
+    {
+        public string Name = "";     // 游戏 DB 名（与行旅图同源）
+        public int MapId;            // 所属地图（FUStRebirthPointDesc.MapID）
+        public FVector? Pos;         // 原生坐标（该地图被游览过才有）；null=未收集
+    }
+
+    /// <summary>ConfigID → 条目（ID 是全局唯一 key，比名字稳）。</summary>
+    static readonly Dictionary<int, Entry> _byId = new();
+    /// <summary>归一化游戏名 → ConfigID（站名匹配用；同名字不同地图取最近一次）。</summary>
+    static readonly Dictionary<string, int> _idByName = new();
+    /// <summary>Boss/精英首见位置（2026-08-13）：归一化名 → 位置。Boss 无 ConfigID 全局表，
+    /// 只能现场见过时记录（首见位置≈出生点附近）。</summary>
+    static readonly Dictionary<string, FVector> _bossPos = new();
+    static readonly object Lock = new();
+    static long _lastSaveMs;
+    static long _lastCollectMs;
+    static long _lastBossCollectMs;
+    static bool _globalTableOk;
+
+    static string DataPath => Path.Combine(
+        AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "game-coords.json");
+
+    // ── 生命周期 ──
+
+    /// <summary>mod 启动时加载历史坐标（跨会话累积）。</summary>
+    public static void TryLoad()
+    {
+        try
+        {
+            if (!File.Exists(DataPath)) return;
+            var text = File.ReadAllText(DataPath, System.Text.Encoding.UTF8);
+            var p = new AreasData.JsonParser(text);
+            var arr = p.ParseArray();
+            int n = 0;
+            foreach (var obj in arr)
+            {
+                if (obj is not Dictionary<string, object> od) continue;
+                int id = 0; string name = ""; double x = 0, y = 0, z = 0; int mapId = 0; string t = "shrine";
+                foreach (var kv in od)
+                {
+                    switch (kv.Key)
+                    {
+                        case "id": id = (int)Num(kv.Value); break;
+                        case "name": name = kv.Value as string ?? ""; break;
+                        case "map": mapId = (int)Num(kv.Value); break;
+                        case "x": x = Num(kv.Value); break;
+                        case "y": y = Num(kv.Value); break;
+                        case "z": z = Num(kv.Value); break;
+                        case "t": t = kv.Value as string ?? "shrine"; break;
+                    }
+                }
+                if (name == "") continue;
+                if (t == "boss")
+                {
+                    _bossPos[AreasData.NormalizeName(name)] = new FVector((float)x, (float)y, (float)z);
+                    n++;
+                    continue;
+                }
+                if (id <= 0) continue;
+                _byId[id] = new Entry { Name = name, MapId = mapId, Pos = new FVector((float)x, (float)y, (float)z) };
+                _idByName[AreasData.NormalizeName(name)] = id;
+                n++;
+            }
+            if (n > 0) A11yLog.Info($"[RebirthPointLibrary] 原生坐标加载: {n} 个土地庙");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[RebirthPointLibrary] 加载失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>落盘（5 秒防抖；mod 卸载时 force=true 兜底保存）。</summary>
+    public static void Save(bool force = false)
+    {
+        long now = Environment.TickCount;
+        if (!force && now - _lastSaveMs < 5000) return;
+        _lastSaveMs = now;
+        try
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append("[\n");
+            bool first = true;
+            foreach (var kv in _byId)
+            {
+                var e = kv.Value;
+                if (e.Pos == null) continue;
+                if (!first) sb.Append(",\n");
+                first = false;
+                var pos = e.Pos.Value;
+                sb.Append("  {\"id\":").Append(kv.Key).Append(",\"name\":\"")
+                  .Append(e.Name.Replace("\\", "\\\\").Replace("\"", "\\\"")).Append("\",\"map\":")
+                  .Append(e.MapId).Append(",\"x\":")
+                  .Append(pos.X.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append(",\"y\":")
+                  .Append(pos.Y.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append(",\"z\":")
+                  .Append(pos.Z.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append('}');
+            }
+            // Boss/精英条目（无 ID，t="boss"）
+            foreach (var kv in _bossPos)
+            {
+                if (!first) sb.Append(",\n");
+                first = false;
+                var pos = kv.Value;
+                sb.Append("  {\"id\":0,\"name\":\"")
+                  .Append(kv.Key.Replace("\\", "\\\\").Replace("\"", "\\\"")).Append("\",\"map\":0,\"t\":\"boss\",\"x\":")
+                  .Append(pos.X.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append(",\"y\":")
+                  .Append(pos.Y.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append(",\"z\":")
+                  .Append(pos.Z.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append('}');
+            }
+            sb.Append("\n]\n");
+            File.WriteAllText(DataPath, sb.ToString(), System.Text.Encoding.UTF8);
+            A11yLog.Debug($"[RebirthPointLibrary] 原生坐标已保存: {_byId.Count} 庙 + {_bossPos.Count} Boss");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[RebirthPointLibrary] 保存失败: {ex.Message}");
+        }
+    }
+
+    // ── 收集（游戏线程调用，2 秒节流）──
+
+    /// <summary>SceneMonitor.OnTick 钩子：游戏线程、低频，收集当前场景土地庙坐标。</summary>
+    public static void PollCollect()
+    {
+        long now = Environment.TickCount;
+        if (now - _lastCollectMs < 2000) return;
+        _lastCollectMs = now;
+        try
+        {
+            Collect();
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[RebirthPointLibrary] 收集异常: {ex.Message}");
+        }
+    }
+
+    static void Collect()
+    {
+        bool changed = false;
+
+        // ① 全局表：全量 ID→名字/MapID（跨场景索引；GameDB 数据就绪后每次只构建一次）
+        if (!_globalTableOk)
+        {
+            try
+            {
+                var all = b1.BGW_GameDB.GetAllRebirthPointDesc();
+                if (all != null && all.Count > 0)
+                {
+                    foreach (var kv in all)
+                    {
+                        var d = kv.Value;
+                        if (d == null) continue;
+                        if (!_byId.TryGetValue(kv.Key, out var e))
+                        {
+                            e = new Entry { Name = d.Name, MapId = d.MapID };
+                            _byId[kv.Key] = e;
+                            changed = true;
+                        }
+                        else
+                        {
+                            if (e.Name == "" && d.Name != "") { e.Name = d.Name; changed = true; }
+                            if (e.MapId == 0) e.MapId = d.MapID;
+                        }
+                        _idByName[AreasData.NormalizeName(d.Name)] = kv.Key;
+                    }
+                    _globalTableOk = true;
+                    A11yLog.Info($"[RebirthPointLibrary] 全局表加载: {all.Count} 个土地庙");
+                    SeedFromStoryCoords();
+                }
+            }
+            catch (Exception ex)
+            {
+                A11yLog.Debug($"[RebirthPointLibrary] 全局表暂不可用: {ex.Message}");
+            }
+        }
+
+        // ② 当前场景土地庙 actor → 原生坐标（RebirthPointRebirthTrans，游戏数据组件，比 actor 位置更准）
+        foreach (var actor in WorldEntityScanner.GetLandmarkActors())
+        {
+            if (actor == null || actor.IsDestroyed) continue;
+            try
+            {
+                var rp = BGU_DataUtil.GetReadOnlyData<BUC_RebirthPointData>(actor);
+                if (rp == null || rp.RebirthPointConfigID <= 0) continue;
+                var t = rp.RebirthPointRebirthTrans;
+                if (t == null) continue;
+                var pos = t.Translation;
+                if (_byId.TryGetValue(rp.RebirthPointConfigID, out var e))
+                {
+                    if (e.Pos != null &&
+                        Math.Abs(e.Pos.Value.X - pos.X) < 100 &&
+                        Math.Abs(e.Pos.Value.Y - pos.Y) < 100 &&
+                        Math.Abs(e.Pos.Value.Z - pos.Z) < 100) continue;   // 未变
+                    e.Pos = pos;
+                }
+                else
+                {
+                    e = new Entry { Name = ResolveName(rp.RebirthPointConfigID), Pos = pos };
+                    _byId[rp.RebirthPointConfigID] = e;
+                    var nm = AreasData.NormalizeName(e.Name);
+                    if (nm != "") _idByName[nm] = rp.RebirthPointConfigID;
+                }
+                changed = true;
+            }
+            catch { }
+        }
+
+        if (changed) Save();
+
+        // ③ Boss/精英首见位置收集（2026-08-13）：见过即入库（首见位置≈出生点附近），
+        //    独立 10 秒节流（名字解析开销比土地庙大；只记首见，不追踪移动）
+        long bossNow = Environment.TickCount;
+        if (bossNow - _lastBossCollectMs < 10000) return;
+        _lastBossCollectMs = bossNow;
+        bool bossChanged = false;
+        foreach (var actor in WorldEntityScanner.GetEnemyActors())
+        {
+            if (actor == null || actor.IsDestroyed) continue;
+            try
+            {
+                var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
+                if (bar == null) continue;
+                if (bar.BarType != BtlShare.EBGUBloodBarType.BossBar &&
+                    bar.BarType != BtlShare.EBGUBloodBarType.EliteBar) continue;
+                var nm = AreasData.NormalizeName(EnemyTracker.ResolveEnemyName(actor));
+                if (nm == "") continue;
+                if (_bossPos.ContainsKey(nm)) continue;   // 只记首见
+                _bossPos[nm] = actor.GetActorLocation();
+                bossChanged = true;
+                A11yLog.Debug($"[RebirthPointLibrary] 记录Boss首见位置: {nm}");
+            }
+            catch { }
+        }
+        if (bossChanged) Save();
+    }
+
+    static string ResolveName(int id)
+    {
+        try
+        {
+            var d = b1.BGW_GameDB.GetRebirthPointDesc(id);
+            if (d != null) return d.Name;
+        }
+        catch { }
+        return "";
+    }
+
+    // ── 查询（任意线程，只读）──
+
+    /// <summary>
+    /// 种子迁移（一次）：把 story-coords.json 的历史实测坐标按名字匹配进原生库——
+    /// 未游览过的地图也能立即有坐标（旧坐标学习成果不浪费）。只补空位，不覆盖场景实测。
+    /// </summary>
+    static bool _seeded;
+    static void SeedFromStoryCoords()
+    {
+        if (_seeded) return;
+        _seeded = true;
+        try
+        {
+            var path = Path.Combine(
+                AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "story-coords.json");
+            if (!File.Exists(path)) return;
+            var text = File.ReadAllText(path, System.Text.Encoding.UTF8);
+            var p = new AreasData.JsonParser(text);
+            var arr = p.ParseArray();
+            int n = 0;
+            foreach (var obj in arr)
+            {
+                if (obj is not Dictionary<string, object> od) continue;
+                string name = ""; double x = 0, y = 0, z = 0;
+                foreach (var kv in od)
+                {
+                    switch (kv.Key)
+                    {
+                        case "name": name = kv.Value as string ?? ""; break;
+                        case "x": x = Num(kv.Value); break;
+                        case "y": y = Num(kv.Value); break;
+                        case "z": z = Num(kv.Value); break;
+                    }
+                }
+                if (name == "") continue;
+                // 先试土地庙（ID 索引），再试 Boss（名字索引）
+                if (_idByName.TryGetValue(AreasData.NormalizeName(name), out int id))
+                {
+                    if (_byId.TryGetValue(id, out var e) && e.Pos != null) continue;   // 只补空位
+                    e.Pos = new FVector((float)x, (float)y, (float)z);
+                    n++;
+                }
+                else if (!_bossPos.ContainsKey(AreasData.NormalizeName(name)))
+                {
+                    _bossPos[AreasData.NormalizeName(name)] = new FVector((float)x, (float)y, (float)z);
+                    n++;
+                }
+            }
+            if (n > 0)
+            {
+                A11yLog.Info($"[RebirthPointLibrary] story-coords 种子迁移: {n} 个");
+                Save();
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[RebirthPointLibrary] 种子迁移失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 按 Boss/精英站名查原生坐标（2026-08-13）：Boss 无 ConfigID 表，走首见位置库。
+    /// 返回 null = 该 Boss 还没见过（未收集）。名字匹配与 StoryData.NameMatch 同思路（最后一段）。
+    /// </summary>
+    public static FVector? FindBossPosByStationName(string stationName)
+    {
+        var key = AreasData.NormalizeName(stationName);
+        if (_bossPos.TryGetValue(key, out var pos)) return pos;
+        int idx = key.LastIndexOf('·');
+        if (idx >= 0 && idx < key.Length - 1 && _bossPos.TryGetValue(key.Substring(idx + 1), out pos)) return pos;
+        return null;
+    }
+
+    /// <summary>按剧情站名查原生坐标（站名最后一段与游戏名一致即匹配，与 StoryData.NameMatch 同思路）。
+    /// 返回 null = 该站坐标还没收集到（地图没游览过）。</summary>
+    public static FVector? FindPosByStationName(string stationName)
+    {
+        var key = AreasData.NormalizeName(stationName);
+        if (_idByName.TryGetValue(key, out int id))
+        {
+            if (_byId.TryGetValue(id, out var e) && e.Pos != null) return e.Pos;
+            return null;
+        }
+        // 站名带区域前缀（如"苍狼林-林外"）：最后一段匹配
+        int idx = key.LastIndexOf('·');
+        if (idx >= 0 && idx < key.Length - 1 && _idByName.TryGetValue(key.Substring(idx + 1), out id))
+        {
+            if (_byId.TryGetValue(id, out var e) && e.Pos != null) return e.Pos;
+        }
+        return null;
+    }
+
+    /// <summary>当前库内土地庙数（日志/调试用）。</summary>
+    public static int Count => _byId.Count;
+
+    static long Num(object v)
+    {
+        if (v is long l) return l;
+        if (v is double d) return (long)d;
+        if (v is int i) return i;
+        return 0;
+    }
+}

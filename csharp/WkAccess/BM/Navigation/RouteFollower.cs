@@ -195,6 +195,7 @@ internal static class RouteFollower
             _thread = null;
             _owner = null;
         }
+        SavePathCache(force: true);   // 缓存落盘兜底（2026-08-13）
     }
 
     static void FollowMain()
@@ -344,18 +345,162 @@ internal static class RouteFollower
         }
     }
 
+    /// <summary>缓存路径（2026-08-13）：NavMesh 寻路成功的路径自动缓存，反向复用解决 NavMesh 缺口。
+    /// 实测背景：白雾泽→广谋可走（玩家实测到达），广谋→白雾泽 NavMesh 断 36m——反向复用即可。
+    /// 仅跟随线程访问（ComputeRoute 单线程），无需加锁。</summary>
+    class CachedPath
+    {
+        public string Map = "";
+        public FVector From;
+        public FVector To;
+        public List<FVector> Points = new();
+    }
+
+    static readonly List<CachedPath> _pathCache = new();
+    const int CacheMax = 50;          // 缓存上限（防无限增长）
+    const float CacheMatchCm = 3000f; // 起点/终点匹配半径 30m
+    const float TruncatedCm = 2500f;  // 路径终点离目标 >25m 视为截断（探针实测缺口 36-69m）
+
+    /// <summary>缓存持久化路径（maps/path-cache.json，5 秒防抖；跨会话保留已验证可走路线）。</summary>
+    static string CachePathFile => Path.Combine(
+        AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "maps", "path-cache.json");
+    static long _lastCacheSaveMs;
+    static bool _cacheLoaded;
+
+    /// <summary>mod 启动时加载历史缓存（2026-08-13：重启游戏后仍可用已验证路线）。</summary>
+    public static void LoadPathCache()
+    {
+        if (_cacheLoaded) return;
+        _cacheLoaded = true;
+        try
+        {
+            if (!File.Exists(CachePathFile)) return;
+            var text = File.ReadAllText(CachePathFile, System.Text.Encoding.UTF8);
+            var p = new AreasData.JsonParser(text);
+            var arr = p.ParseArray();
+            int n = 0;
+            foreach (var obj in arr)
+            {
+                if (obj is not Dictionary<string, object> od) continue;
+                string map = "";
+                FVector from = default, to = default;
+                List<FVector>? pts = null;
+                foreach (var kv in od)
+                {
+                    switch (kv.Key)
+                    {
+                        case "map": map = kv.Value as string ?? ""; break;
+                        case "from":
+                        case "to":
+                            if (kv.Value is Dictionary<string, object> pd)
+                            {
+                                double x = 0, y = 0, z = 0;
+                                foreach (var pk in pd)
+                                {
+                                    switch (pk.Key)
+                                    {
+                                        case "x": x = Num(pk.Value); break;
+                                        case "y": y = Num(pk.Value); break;
+                                        case "z": z = Num(pk.Value); break;
+                                    }
+                                }
+                                if (kv.Key == "from") from = new FVector((float)x, (float)y, (float)z);
+                                else to = new FVector((float)x, (float)y, (float)z);
+                            }
+                            break;
+                        case "points":
+                            if (kv.Value is List<object> lp)
+                            {
+                                pts = new List<FVector>();
+                                foreach (var pv in lp)
+                                {
+                                    if (pv is not Dictionary<string, object> pd2) continue;
+                                    double x = 0, y = 0, z = 0;
+                                    foreach (var pk in pd2)
+                                    {
+                                        switch (pk.Key)
+                                        {
+                                            case "x": x = Num(pk.Value); break;
+                                            case "y": y = Num(pk.Value); break;
+                                            case "z": z = Num(pk.Value); break;
+                                        }
+                                    }
+                                    pts.Add(new FVector((float)x, (float)y, (float)z));
+                                }
+                            }
+                            break;
+                    }
+                }
+                if (map == "" || pts == null || pts.Count < 3) continue;
+                _pathCache.Add(new CachedPath { Map = map, From = from, To = to, Points = pts });
+                n++;
+            }
+            if (n > 0) A11yLog.Info($"[路线跟随] 路径缓存加载: {n} 条");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[路线跟随] 路径缓存加载失败: {ex.Message}");
+        }
+    }
+
     /// <summary>
-    /// 计算路线：优先 NavMesh 实时寻路（FindPathToLocation），返回 false = 无路径（网格兜底已移除）。
+    /// 计算路线：优先 NavMesh 实时寻路（FindPathToLocation），失败或截断时查路径缓存（2026-08-13），
+    /// 返回 false = 无路径。
     /// </summary>
     static bool ComputeRoute(FVector origin)
     {
-        var newPath = ComputePathOnly(origin, new FVector(_goalX, _goalY, _goalZ), out string mode);
+        var goal = new FVector(_goalX, _goalY, _goalZ);
+        var newPath = ComputePathOnly(origin, goal, out string mode);
+        bool usedCache = false;
         if (newPath == null || newPath.Count < 2)
         {
-            // 排队式（2026-08-10 修复）：打断式会掐掉刚播的"已锁定，XX，方位，距离"尾句
-            A11yTolk.Speak($"到{_targetName}没有可走路径", false);
-            A11yLog.Warning($"[路线跟随] 无路径（NavMesh 寻路失败）");
-            return false;
+            // NavMesh 失败 → 路径缓存兜底（反向复用已验证可走路径）
+            if (TryCacheRoute(origin, goal, out var cachePath))
+            {
+                newPath = cachePath;
+                usedCache = true;
+                A11yLog.Warning($"[路线跟随] NavMesh 无路径，用缓存路线");
+            }
+            else
+            {
+                // 排队式（2026-08-10 修复）：打断式会掐掉刚播的"已锁定，XX，方位，距离"尾句
+                A11yTolk.Speak($"到{_targetName}没有可走路径", false);
+                A11yLog.Warning($"[路线跟随] 无路径（NavMesh 寻路失败，且无缓存路线）");
+                return false;
+            }
+        }
+        else
+        {
+            // NavMesh 有路径但截断（终点离目标 >25m）→ 查缓存，命中则替换
+            float endGap = DistanceCm(newPath[newPath.Count - 1], goal);
+            if (endGap > TruncatedCm)
+            {
+                if (TryCacheRoute(origin, goal, out var cachePath))
+                {
+                    A11yLog.Warning($"[路线跟随] NavMesh 路径截断(终点距目标{endGap / 100f:F0}m)，用缓存路线替换");
+                    newPath = cachePath;
+                    usedCache = true;
+                }
+            }
+        }
+        if (usedCache)
+        {
+            // 语音确认（2026-08-13）：排队式不掐起步播报
+            A11yTolk.Speak("沿上次走过的路线", interrupt: false);
+            // 缓存路径起点可能离玩家 40m+（如广谋→白雾泽反向：路径起点在玩家 45m 外）——
+            // 直接判偏离会误报"离路线太远"停止。把玩家当前位置拼为虚拟起点（限 80m），
+            // 第一段直线引导进入路线，导航从脚下开始（2026-08-13）。
+            try
+            {
+                float startGap = DistanceCm(origin, newPath[0]);
+                if (startGap > 2500 && startGap <= 8000)
+                {
+                    newPath.Insert(0, origin);
+                    A11yLog.Warning($"[路线跟随] 缓存路径起点距玩家 {startGap / 100f:F0}m，虚拟起点拼接");
+                    A11yTolk.Speak($"前方{startGap / 100f:F0}米直走，进入路线", interrupt: false);
+                }
+            }
+            catch { }
         }
 
         // 建累计距离
@@ -373,6 +518,113 @@ internal static class RouteFollower
         _lastAnnouncedTurnNow = -1;
         _lastProgressM = 9999;
         A11yLog.Warning($"[路线跟随] 寻路模式={mode} 全长={total / 100f:F0}m 路径点={_path.Count}");
+        // 缓存本次路径（供反向复用；NavMesh 或缓存来源都缓存，验证可走的路径越多越好）
+        CachePath(origin, goal, _path);
+        return true;
+    }
+
+    /// <summary>缓存一条路径（上限 50 条，满则丢最旧；5 秒防抖落盘）。</summary>
+    static void CachePath(FVector from, FVector to, List<FVector> points)
+    {
+        try
+        {
+            if (points.Count < 3) return;
+            if (_pathCache.Count >= CacheMax) _pathCache.RemoveAt(0);
+            _pathCache.Add(new CachedPath
+            {
+                Map = GameState.CurrentMapName,
+                From = from,
+                To = to,
+                Points = new List<FVector>(points),
+            });
+            A11yLog.Debug($"[路线跟随] 路径已缓存: {_pathCache.Count} 条 ({from.X:F0},{from.Y:F0})->({to.X:F0},{to.Y:F0})");
+            SavePathCache();
+        }
+        catch { }
+    }
+
+    /// <summary>缓存落盘（防抖；mod 卸载时 force=true 兜底保存）。</summary>
+    public static void SavePathCache(bool force = false)
+    {
+        long now = Environment.TickCount;
+        if (!force && now - _lastCacheSaveMs < 5000) return;
+        _lastCacheSaveMs = now;
+        try
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append("[\n");
+            bool first = true;
+            foreach (var cp in _pathCache)
+            {
+                if (!first) sb.Append(",\n");
+                first = false;
+                sb.Append("  {\"map\":\"").Append(cp.Map).Append("\",\"from\":{\"x\":")
+                  .Append(cp.From.X.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append(",\"y\":")
+                  .Append(cp.From.Y.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append(",\"z\":")
+                  .Append(cp.From.Z.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append("},\"to\":{\"x\":")
+                  .Append(cp.To.X.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append(",\"y\":")
+                  .Append(cp.To.Y.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append(",\"z\":")
+                  .Append(cp.To.Z.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append("},\"points\":[");
+                bool firstPt = true;
+                foreach (var pt in cp.Points)
+                {
+                    if (!firstPt) sb.Append(',');
+                    firstPt = false;
+                    sb.Append("{\"x\":").Append(pt.X.ToString("F0", System.Globalization.CultureInfo.InvariantCulture))
+                      .Append(",\"y\":").Append(pt.Y.ToString("F0", System.Globalization.CultureInfo.InvariantCulture))
+                      .Append(",\"z\":").Append(pt.Z.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append('}');
+                }
+                sb.Append("]}");
+            }
+            sb.Append("\n]\n");
+            var dir = Path.GetDirectoryName(CachePathFile);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(CachePathFile, sb.ToString(), System.Text.Encoding.UTF8);
+            A11yLog.Debug($"[路线跟随] 路径缓存已保存: {_pathCache.Count} 条");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[路线跟随] 路径缓存保存失败: {ex.Message}");
+        }
+    }
+
+    static long Num(object v)
+    {
+        if (v is long l) return l;
+        if (v is double d) return (long)d;
+        if (v is int i) return i;
+        return 0;
+    }
+
+    /// <summary>路径缓存匹配（2026-08-13）：起点/终点与缓存路径两端 30m 内命中即复用（正向/反向）。
+    /// 多条命中取最短。返回 false = 无匹配。</summary>
+    static bool TryCacheRoute(FVector origin, FVector goal, out List<FVector> path)
+    {
+        path = new List<FVector>();
+        List<FVector>? best = null;
+        double bestLen = double.MaxValue;
+        foreach (var cp in _pathCache)
+        {
+            if (cp.Map != GameState.CurrentMapName) continue;
+            bool reverse;
+            if (DistanceCm(origin, cp.From) <= CacheMatchCm && DistanceCm(goal, cp.To) <= CacheMatchCm)
+                reverse = false;
+            else if (DistanceCm(origin, cp.To) <= CacheMatchCm && DistanceCm(goal, cp.From) <= CacheMatchCm)
+                reverse = true;
+            else
+                continue;
+            double len = 0;
+            for (int i = 1; i < cp.Points.Count; i++)
+                len += DistanceCm(cp.Points[i - 1], cp.Points[i]);
+            if (len < bestLen)
+            {
+                bestLen = len;
+                best = new List<FVector>(cp.Points);
+                if (reverse) best.Reverse();
+            }
+        }
+        if (best == null || best.Count < 2) return false;
+        path = best;
         return true;
     }
 

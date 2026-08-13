@@ -232,13 +232,21 @@ public static class StoryData
                 RecordKnownPos(key, rp);
                 return new StationResolve { Pos = rp, Actor = actor };
             }
-            // ② 本会话见过真实位置（比 areas.json 准，实测位置不带"可能不准"提示）
+            // ② 原生坐标库（2026-08-13：游戏原生坐标，ID 直查、跨场景；替代 areas.json 社区坐标）
+            //    该站地图游览过即有坐标——比 story-coords（仅剧情站）覆盖更全，比 areas.json（偏差 40m）准
+            var native = RebirthPointLibrary.FindPosByStationName(st.Name);
+            if (native.HasValue)
+            {
+                A11yLog.Debug($"[StoryData] {st.Name} 用原生坐标库坐标");
+                return new StationResolve { Pos = native.Value };
+            }
+            // ③ 本会话见过真实位置（比 areas.json 准，实测位置不带"可能不准"提示）
             if (_knownPos.TryGetValue(key, out var known))
             {
                 A11yLog.Debug($"[StoryData] {st.Name} 用本会话见过的真实位置");
                 return new StationResolve { Pos = known };
             }
-            // ③ areas.json 静态坐标兜底（过时社区数据，可能偏差 40 米）
+            // ④ areas.json 静态坐标兜底（过时社区数据，可能偏差 40 米）
             var pt = AreasData.FindPointByName(st.Name, new[] { "teleport" });
             if (pt != null)
             {
@@ -271,13 +279,20 @@ public static class StoryData
             A11yLog.Info($"[StoryData] 记录Boss真实位置: {st.Name} @ ({bp.X:F0},{bp.Y:F0},{bp.Z:F0})");
             return new StationResolve { Pos = bp, Actor = best };
         }
-        // ② 本会话见过真实位置（比 areas.json 准，实测位置不带"可能不准"提示）
+        // ② 原生坐标库 Boss 首见位置（2026-08-13：见过的 Boss 统一入库，跨会话可用）
+        var bNative = RebirthPointLibrary.FindBossPosByStationName(st.Name);
+        if (bNative.HasValue)
+        {
+            A11yLog.Debug($"[StoryData] {st.Name} 用原生坐标库Boss位置");
+            return new StationResolve { Pos = bNative.Value };
+        }
+        // ③ 本会话见过真实位置（比 areas.json 准，实测位置不带"可能不准"提示）
         if (_knownPos.TryGetValue(key, out var bknown))
         {
             A11yLog.Debug($"[StoryData] {st.Name} 用本会话见过的真实位置");
             return new StationResolve { Pos = bknown };
         }
-        // ③ areas.json 静态坐标兜底（过时社区数据，可能偏差 40 米）
+        // ④ areas.json 静态坐标兜底（过时社区数据，可能偏差 40 米）
         var bp2 = AreasData.FindPointByName(st.Name, new[] { "boss", "toumu" });
         if (bp2 != null)
         {

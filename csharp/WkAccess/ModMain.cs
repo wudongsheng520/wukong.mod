@@ -62,6 +62,10 @@ public sealed class WkAccess : ICSharpMod
 
         // 剧情导航数据（story.json 剧情表；进度记录已按用户要求移除，2026-08-10）
         StoryData.TryLoad();
+        // 原生坐标库（2026-08-13）：跨场景土地庙坐标，替代 areas.json 社区数据兜底
+        RebirthPointLibrary.TryLoad();
+        // 路径缓存（2026-08-13）：已验证可走路线跨会话保留（NavMesh 缺口反向复用）
+        RouteFollower.LoadPathCache();
 
         SceneMonitor.Start();
         PageHintDetector.OnPageEnter += OnPageHintEnter;
@@ -182,6 +186,7 @@ public sealed class WkAccess : ICSharpMod
         ShopAnnouncer.Stop();
         SoulCollectAnnouncer.Stop();   // 拾遗=精魂收集页播报（2026-08-13）
         RouteFollower.Stop();   // 关键：mod 重载时必须停路线跟随线程，否则残留线程继续播报偏离循环
+        RebirthPointLibrary.Save(force: true);   // 原生坐标库落盘（2026-08-13）
 
         A11yLog.Deinit();
     }

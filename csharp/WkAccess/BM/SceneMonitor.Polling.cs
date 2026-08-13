@@ -66,6 +66,9 @@ public static partial class SceneMonitor
         // 土地庙拾遗=精魂收集页朗读（热重载兜底，2026-08-13）
         SoulCollectAnnouncer.Poll();
 
+        // 原生坐标库收集（2026-08-13）：2 秒节流枚举当前场景土地庙坐标入库
+        RebirthPointLibrary.PollCollect();
+
         // 版本谢礼界面格子物品朗读（详情面板 diff 驱动）
         EditionAwardSpeaker.Poll();
 
