@@ -121,6 +121,35 @@ public static class NpcInteractAnnouncer
             // 定位面板（精确 FName，探针实锤），防把酒/法宝面板的材料混进来。
             var costText = ReadCostTexts(root, cn);
             A11yLog.Info($"[NpcInteractAnnouncer] Y键详情 材料读取完成: costText={costText ?? "null"}");
+            // 诊断：控件层材料读不出（条目 entry=null，实测 02:13:23）→ dump 页面实例字段，
+            // 找材料数据所在（Cost/Item/List/Gourd 等关键字筛选，2026-08-14）
+            if (string.IsNullOrEmpty(costText) && Environment.TickCount - _lastPageFieldDiagTick > 10000)
+            {
+                _lastPageFieldDiagTick = Environment.TickCount;
+                try
+                {
+                    var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                                | System.Reflection.BindingFlags.Instance;
+                    var sb = new System.Text.StringBuilder($"[NpcInteractAnnouncer] 页面字段 ({top.GetType().Name}):");
+                    foreach (var f in top.GetType().GetFields(flags))
+                    {
+                        var n = f.Name;
+                        if (n.IndexOf("Cost", StringComparison.OrdinalIgnoreCase) >= 0
+                            || n.IndexOf("Item", StringComparison.OrdinalIgnoreCase) >= 0
+                            || n.IndexOf("Num", StringComparison.OrdinalIgnoreCase) >= 0
+                            || n.IndexOf("List", StringComparison.OrdinalIgnoreCase) >= 0
+                            || n.IndexOf("Gourd", StringComparison.OrdinalIgnoreCase) >= 0
+                            || n.IndexOf("Wine", StringComparison.OrdinalIgnoreCase) >= 0
+                            || n.IndexOf("Forge", StringComparison.OrdinalIgnoreCase) >= 0
+                            || n.IndexOf("Upgrade", StringComparison.OrdinalIgnoreCase) >= 0
+                            || n.IndexOf("DataStore", StringComparison.OrdinalIgnoreCase) >= 0
+                            || n.IndexOf("Active", StringComparison.OrdinalIgnoreCase) >= 0)
+                            sb.Append(' ').Append(n).Append(':').Append(f.FieldType.Name);
+                    }
+                    A11yLog.Info(sb.ToString());
+                }
+                catch { }
+            }
             if (!string.IsNullOrEmpty(costText)) parts.Add(costText!);
             if (!string.IsNullOrEmpty(desc)) parts.Add(desc!);
 
@@ -312,6 +341,7 @@ public static class NpcInteractAnnouncer
     }
 
     static long _lastCostDiagTick;
+    static long _lastPageFieldDiagTick;
 
     /// <summary>控件树递归 dump（类名[FName] 文本，2026-08-14 材料诊断用）。</summary>
     static void DumpTreeNames(UWidget? node, int depth, int maxDepth, System.Text.StringBuilder sb)
