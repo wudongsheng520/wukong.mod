@@ -280,7 +280,7 @@ public static class BagItemTracker
         return 0;
     }
 
-    /// <summary>从披挂装备/珍玩槽解析装备 ID（FName 槽位 → EquipList.Position → Id）</summary>
+    /// <summary>从披挂装备/珍玩槽解析装备 ID（FName 槽位 → EquipList.Position / Accessorylist.Pos → Id）</summary>
     static int TryGetEquipId(UUserWidget w)
     {
         try
@@ -290,6 +290,17 @@ public static class BagItemTracker
             if (idx < 0 || GSG.GamePlayer == null) return 0;
 
             var slotType = (EEquipSlotType)idx;
+            // 珍玩槽：饰品独立存于 WearAccessory.Accessorylist（Pos = 槽位索引 - 9）
+            if (slotType >= EEquipSlotType.EquipAccessory && slotType < EEquipSlotType.QuickItem)
+            {
+                var accPos = idx - 9;
+                foreach (var a in GSG.GamePlayer.Actor.Wear.WearAccessory.Accessorylist.ValueList)
+                {
+                    if (a.Pos == accPos) return a.Id;
+                }
+                return 0;
+            }
+
             var position = DSEquipMain.GetEquipTypeBySlotType(slotType);
             foreach (var ew in GSG.GamePlayer.Actor.Wear.EquipList.ValueList)
             {

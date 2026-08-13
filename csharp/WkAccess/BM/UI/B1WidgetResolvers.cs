@@ -121,8 +121,25 @@ internal static class B1WidgetResolvers
         try
         {
             var slotType = (EEquipSlotType)slotIdx;
-            var position = DSEquipMain.GetEquipTypeBySlotType(slotType);
             if (GSG.GamePlayer == null) return null;
+
+            // 珍玩（饰品）槽：不在 Wear.EquipList，独立存于 Wear.WearAccessory.Accessorylist，
+            // 槽位 Pos = slotIdx - 9（游戏 UIEquipMain.UpdateCurSelectedAccessorySlotId 同款映射）
+            if (slotType >= EEquipSlotType.EquipAccessory && slotType < EEquipSlotType.QuickItem)
+            {
+                var accPos = slotIdx - 9;
+                foreach (var a in GSG.GamePlayer.Actor.Wear.WearAccessory.Accessorylist.ValueList)
+                {
+                    if (a.Pos == accPos)
+                    {
+                        var accDesc = GameDBRuntime.GetEquipDesc(a.Id);
+                        return CleanEquipName(accDesc?.EquipName);
+                    }
+                }
+                return null;
+            }
+
+            var position = DSEquipMain.GetEquipTypeBySlotType(slotType);
             var wearList = GSG.GamePlayer.Actor.Wear.EquipList.ValueList;
             foreach (var w in wearList)
             {
