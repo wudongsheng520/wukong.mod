@@ -112,18 +112,27 @@ public static class NpcInteractAnnouncer
                 parts.Add(!string.IsNullOrEmpty(upNum) && upNum != effectNum
                     ? $"饮数{effectNum}，升阶后{upNum}" : $"饮数{effectNum}");
             else if (!string.IsNullOrEmpty(upNum)) parts.Add($"升阶后饮数{upNum}");
+            // 2026-08-14 诊断：字段读取完成轨迹——02:04:38 实测 root 拿到后无任何后续日志，
+            // 用逐段日志定位卡点（字段读取 / 材料读取 二选一）
+            A11yLog.Info($"[NpcInteractAnnouncer] Y键详情 字段读取完成: name={name ?? "null"} tier={tier ?? "null"} effect={effectNum ?? "null"} up={upNum ?? "null"} desc={desc ?? "null"}");
             // 升阶材料（2026-08-14 探针实锤）：详情面板内 CostItemList/KeyCostItemList
             // 动态条目 BI_CostItem/BI_KeyCostItem，字段 TxtName=材料名 / TxtOwn=持有 / TxtCost=需要
             // （控件树 dump BUI_EquipMain_C.txt:1206-1238）。只读选中面板内的材料——
             // 定位面板（精确 FName，探针实锤），防把酒/法宝面板的材料混进来。
             var costText = ReadCostTexts(root, cn);
+            A11yLog.Info($"[NpcInteractAnnouncer] Y键详情 材料读取完成: costText={costText ?? "null"}");
             if (!string.IsNullOrEmpty(costText)) parts.Add(costText!);
             if (!string.IsNullOrEmpty(desc)) parts.Add(desc!);
 
             if (parts.Count == 0) return null;
             return string.Join("。", parts);
         }
-        catch { return null; }
+        catch (Exception ex)
+        {
+            // 2026-08-14：外层异常必须留痕（原静默 return 导致"按Y无后续日志"无法定位）
+            A11yLog.Warning($"[NpcInteractAnnouncer] Y键详情异常: {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
     }
 
     /// <summary>升阶材料文本（2026-08-14）：定位当前详情面板（葫芦页 BI_HuluDetail / 酒页
