@@ -122,7 +122,9 @@ public static class NpcInteractAnnouncer
 
     /// <summary>升阶材料文本（2026-08-14）：定位当前详情面板（葫芦页 BI_HuluDetail / 酒页
     /// BI_WineDetail，找不到回退另一个），收集面板内全部材料条目并拼接
-    /// "需要三冬虫，持有2，需要5"。返回 null = 无材料条目。</summary>
+    /// "需要三冬虫，持有2，需要5"。返回 null = 无材料条目。
+    /// 2026-08-14 诊断：条目收集为 0 时 dump 材料容器子树（升级页条目类名可能异于装备页），
+    /// 并记录面板定位结果——按 Y 后日志可直接定位卡点。</summary>
     static string? ReadCostTexts(UWidget root, string pageClassName)
     {
         try
@@ -137,12 +139,32 @@ public static class NpcInteractAnnouncer
             else
                 panel = FindChildByPrefix(root, "BI_WineDetail")
                         ?? FindChildByPrefix(root, "BI_HuluDetail");
-            if (panel == null || !panel.IsValidLowLevel()) return null;
+            if (panel == null || !panel.IsValidLowLevel())
+            {
+                A11yLog.Info($"[NpcInteractAnnouncer] 材料读取: 详情面板未找到（{pageClassName}）");
+                return null;
+            }
 
             // 收集面板树内全部材料条目（动态条目实例名带序号，前缀匹配）
             var items = new List<UWidget>();
             FindAllByPrefix(panel, "BI_KeyCostItem", items);
             FindAllByPrefix(panel, "BI_CostItem", items);
+
+            // 诊断：条目为 0 → dump 材料容器子树，看真实条目类名（2026-08-14 用户实测
+            // "老葫芦。凡品。饮数4，升阶后5" 无材料——面板已定位但条目类名可能异于装备页）
+            if (items.Count == 0 && Environment.TickCount - _lastCostDiagTick > 5000)
+            {
+                _lastCostDiagTick = Environment.TickCount;
+                A11yLog.Info($"[NpcInteractAnnouncer] 材料读取: 面板={panel.GetFName()} 条目=0，dump 材料容器:");
+                foreach (var conName in new[] { "CostItemCon", "KeyCostItemList", "CostItemList" })
+                {
+                    var con = WidgetTreeDumper.FindChildByName(panel, conName);
+                    if (con == null || !con.IsValidLowLevel()) continue;
+                    var sb = new System.Text.StringBuilder();
+                    DumpTreeNames(con, 0, 4, sb);
+                    A11yLog.Info($"[NpcInteractAnnouncer]   [{conName}]\n{sb}");
+                }
+            }
 
             var parts = new List<string>();
             foreach (var item in items)
@@ -162,6 +184,31 @@ public static class NpcInteractAnnouncer
             return parts.Count == 0 ? null : string.Join("。", parts);
         }
         catch { return null; }
+    }
+
+    static long _lastCostDiagTick;
+
+    /// <summary>控件树递归 dump（类名[FName] 文本，2026-08-14 材料诊断用）。</summary>
+    static void DumpTreeNames(UWidget? node, int depth, int maxDepth, System.Text.StringBuilder sb)
+    {
+        if (node == null || !node.IsValidLowLevel() || depth > maxDepth) return;
+        try
+        {
+            var fname = node.GetFName().ToString();
+            var cls = node.GetType().Name;
+            var s = ReadWidgetTextValue(node);
+            var text = string.IsNullOrEmpty(s) ? "" : $" \"{s}\"";
+            sb.Append(' ', depth * 2).Append(cls).Append(" [").Append(fname).Append(']').AppendLine(text);
+            var deref = WidgetTreeDumper.Dereference(node);
+            if (deref != node) { DumpTreeNames(deref, depth + 1, maxDepth, sb); return; }
+            if (node is UPanelWidget panel)
+            {
+                var n = panel.GetChildrenCount();
+                for (int i = 0; i < n && i < 30; i++)
+                    DumpTreeNames(panel.GetChildAt(i), depth + 1, maxDepth, sb);
+            }
+        }
+        catch { }
     }
 
     /// <summary>收集控件树内全部名称前缀匹配的控件（2026-08-14，穿透 UserWidget 树；
