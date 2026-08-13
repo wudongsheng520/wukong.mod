@@ -88,7 +88,11 @@ public static class NpcInteractAnnouncer
             A11yLog.Info($"[NpcInteractAnnouncer] Y键详情请求: {cn}");
 
             UWidget? root = null;
-            try { root = top.GetRootBUIWidget() as UWidget; } catch { }
+            try { root = top.GetRootBUIWidget() as UWidget; }
+            catch (Exception ex) { A11yLog.Warning($"[NpcInteractAnnouncer] GetRootBUIWidget 异常: {ex.GetType().Name}: {ex.Message}"); }
+            // 2026-08-14 诊断：root 状态留痕——02:02:19 实测"Y键详情请求"后无任何后续日志，
+            // 高度怀疑 GetRootBUIWidget 返回 null 静默 return（页面打开轮询同 API 正常，Y键回调偶发）
+            A11yLog.Info($"[NpcInteractAnnouncer] Y键详情 root: {(root == null ? "null" : root.GetFName().ToString())}");
             if (root == null) return null;
 
             // 字段直读（DFS 命中第一个面板：页面 DetailCon 下 BI_HuluDetail 先于
