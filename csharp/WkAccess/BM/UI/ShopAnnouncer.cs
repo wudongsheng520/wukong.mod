@@ -38,6 +38,11 @@ public static class ShopAnnouncer
     static int _pollTick;
     static System.Threading.Timer? _timer;
 
+    // 确认子页面（点进商品格子后）状态（2026-08-14 适配买入/卖出数量+总货币）
+    static bool _inConfirm;         // 当前是否在确认子页面（ShopType=BuyConfirm/SellConfirm）
+    static int _confirmItemId = -1; // 确认页当前商品 ID
+    static int _confirmNum = -1;    // 确认页当前数量
+
     static readonly System.Reflection.BindingFlags _flags =
         System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
         | System.Reflection.BindingFlags.Instance;
@@ -107,6 +112,20 @@ public static class ShopAnnouncer
 
             var ds = topPage.GetType().GetField("DataStore", _flags)?.GetValue(topPage);
             if (ds == null) return;
+
+            // ── 确认子页面（点进商品格子后，ShopType=BuyConfirm/SellConfirm）：读数量+总货币 ──
+            // 2026-08-14 反编译实锤：买入/卖出由 DataStore.ShopType(EShopType) 区分
+            // （None=0/Buy=1/Sell=2/BuyConfirm=3/SellConfirm=4），非 SecTabList.ActiveIdx（那是分类）。
+            int shopType = ReadShopType(ds);
+            if (shopType == 3 || shopType == 4)
+            {
+                PollConfirmOnce(ds, shopType == 3);
+                return;
+            }
+            // 回到列表页：复位确认页状态
+            _inConfirm = false;
+            _confirmItemId = -1;
+            _confirmNum = -1;
 
             // ── 页签：ActiveIdx（0=买入 1=卖出）──
             var secTabDs = ds.GetType().GetField("SecTabList", _flags)?.GetValue(ds);
@@ -236,6 +255,9 @@ public static class ShopAnnouncer
         _pendingItemId = 0;
         _tabConfirmed = false;
         _firstItemPending = false;
+        _inConfirm = false;         // 确认页状态复位（商店重开必为列表页）
+        _confirmItemId = -1;
+        _confirmNum = -1;
         A11yLog.Info("[ShopAnnouncer] 商店页监听启动");
         if (_timer == null)
         {
@@ -302,6 +324,114 @@ public static class ShopAnnouncer
         var sec = ds?.GetType().GetField("SecConfirm", _flags)?.GetValue(ds);
         var money = sec?.GetType().GetField("MoneyCostItem", _flags)?.GetValue(sec);
         return ReadBiPropInt(money?.GetType().GetField("OwnNum", _flags)?.GetValue(money));
+    }
+
+    /// <summary>商店当前模式：DataStore.ShopType（EShopType：None=0/Buy=1/Sell=2/BuyConfirm=3/
+    /// SellConfirm=4，2026-08-14 反编译实锤）。读不到返回 -1。</summary>
+    static int ReadShopType(object ds)
+    {
+        try
+        {
+            var st = ds?.GetType().GetField("ShopType", _flags)?.GetValue(ds);
+            var v = st?.GetType().GetProperty("Value")?.GetValue(st);
+            return v == null ? -1 : Convert.ToInt32(v);
+        }
+        catch { return -1; }
+    }
+
+    /// <summary>
+    /// 确认子页面（点进商品格子后，ShopType=BuyConfirm/SellConfirm）朗读：数量 + 总货币。
+    /// 2026-08-14 反编译实锤：SecConfirm(DSShopSecConfirm).Goods = 当前商品，QuantitySelector.Num
+    /// = 当前数量，MoneyCostItem.RealCostNum = 总货币（=RateNum×CostNum，RateNum 恒 1）——
+    /// 数量/成本由 OnChangeQuantitySelectorNum→UpdateCost 同步更新，无需价格稳定窗口。
+    /// 触发：进入确认页 / 数量变化 / 商品变化（与列表页 100ms 轮询同一通道）。
+    /// </summary>
+    static void PollConfirmOnce(object ds, bool isBuy)
+    {
+        try
+        {
+            var sec = ds.GetType().GetField("SecConfirm", _flags)?.GetValue(ds);
+            if (sec == null) return;
+
+            // 商品（SecConfirm.Goods 是 GSUIBiProp<DSGoodsItem> 包装）
+            var goodsProp = sec.GetType().GetField("Goods", _flags)?.GetValue(sec);
+            var goods = goodsProp?.GetType().GetProperty("Value")?.GetValue(goodsProp);
+            int itemId = ReadGoodsItemId(goods) ?? 0;
+
+            int num = ReadConfirmNum(sec);
+            int total = ReadConfirmTotalMoney(sec);
+            int own = ReadConfirmOwnMoney(sec);
+
+            bool changed = !_inConfirm || _confirmItemId != itemId || _confirmNum != num;
+            _inConfirm = true;
+            _confirmItemId = itemId;
+            _confirmNum = num;
+            if (!changed || itemId <= 0) return;
+
+            var name = ResolveGoodsName(itemId);
+            if (string.IsNullOrEmpty(name)) return;
+
+            string text;
+            if (isBuy)
+            {
+                text = $"购买{name}，数量{num}，需要{total}灵蕴";
+                if (own > 0) text += $"，持有{own}灵蕴";
+                if (total > own) text += "，灵蕴不足";
+            }
+            else
+            {
+                text = $"卖出{name}，数量{num}，获得{total}灵蕴";
+            }
+            A11yLog.Info($"[ShopAnnouncer] 确认页: {text}");
+            OnAnnounce?.Invoke(text);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[ShopAnnouncer] 确认页读取异常: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>确认页当前数量：SecConfirm.QuantitySelector.Num（DSQuanController 上的 GSUIBiProp&lt;Int32&gt;）。</summary>
+    static int ReadConfirmNum(object sec)
+    {
+        var qs = sec?.GetType().GetField("QuantitySelector", _flags)?.GetValue(sec);
+        var num = qs?.GetType().GetField("Num", _flags)?.GetValue(qs);
+        return ReadBiPropInt(num) ?? 0;
+    }
+
+    /// <summary>确认页总货币：SecConfirm.MoneyCostItem.RealCostNum（显示值；RateNum 恒 1，等同 CostNum）。</summary>
+    static int ReadConfirmTotalMoney(object sec)
+    {
+        var money = sec?.GetType().GetField("MoneyCostItem", _flags)?.GetValue(sec);
+        if (money == null) return 0;
+        var real = ReadBiPropInt(money.GetType().GetField("RealCostNum", _flags)?.GetValue(money));
+        if (real.HasValue && real.Value > 0) return real.Value;
+        return ReadBiPropInt(money.GetType().GetField("CostNum", _flags)?.GetValue(money)) ?? 0;
+    }
+
+    /// <summary>确认页玩家货币余额：SecConfirm.MoneyCostItem.OwnNum。</summary>
+    static int ReadConfirmOwnMoney(object sec)
+    {
+        var money = sec?.GetType().GetField("MoneyCostItem", _flags)?.GetValue(sec);
+        return ReadBiPropInt(money?.GetType().GetField("OwnNum", _flags)?.GetValue(money)) ?? 0;
+    }
+
+    /// <summary>商品名：装备走 GetEquipDesc、物品走 GetItemDesc（商店同时卖装备和物品，2026-08-14）。</summary>
+    static string? ResolveGoodsName(int itemId)
+    {
+        try
+        {
+            if (itemId <= 0) return null;
+            var eq = GameDBRuntime.GetEquipDesc(itemId);
+            if (eq != null)
+            {
+                var en = B1WidgetResolvers.CleanEquipName(eq.EquipName);
+                if (!string.IsNullOrEmpty(en)) return en;
+            }
+            var it = GameDBRuntime.GetItemDesc(itemId);
+            return B1WidgetResolvers.CleanEquipName(it?.Name);
+        }
+        catch { return null; }
     }
 
     /// <summary>GSUIBiProp`1 包装取值（Value 属性 → MValue 字段）。
