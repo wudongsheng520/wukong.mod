@@ -43,6 +43,7 @@ internal static class RouteFollower
     static int _offRouteCount;              // 连续偏离次数（防重规划死循环）
     static long _startTick;                 // 跟随启动时间：起步后 3 秒内不播转弯（防起步播报被吞）
     static bool _endReachedSpoken;          // "已到路线尽头"提示只播一次
+    static int _endReplanCount;             // 截断续航次数（2026-08-15：防自动续航死循环）
     static volatile bool _needReplan;       // 目标切换旗子：跟随线程下一轮用新目标重新寻路
     static object? _owner;                  // 导航发起者（NavMenu 锁槽引用）：解锁时只停自己发起的导航
 
@@ -51,6 +52,8 @@ internal static class RouteFollower
     const float OffRouteCm = 4000f;     // 偏离 40m 重规划
     const float ArriveCm = 800f;        // 到达 8m
     const int ProgressStepM = 50;       // 每 50m 播报进度
+    const int MaxEndReplans = 3;        // 截断续航最多重规划次数（2026-08-15）
+    const float EndReplanProgressCm = 500f; // 续航重规划后终点需比旧终点前进 5m 才算有进展（2026-08-15）
 
     /// <summary>是否正在跟随中（任务引导等入口防重复触发用）。</summary>
     public static bool IsFollowing => _running;
@@ -160,6 +163,7 @@ internal static class RouteFollower
                     _needReplan = true;
                     _offRouteCount = 0;
                     _endReachedSpoken = false;
+                    _endReplanCount = 0;
                     A11yLog.Info($"[路线跟随] 导航中切换目标: {name}");
                     return;
                 }
@@ -171,6 +175,7 @@ internal static class RouteFollower
             _stop = false;
             _offRouteCount = 0;
             _endReachedSpoken = false;
+            _endReplanCount = 0;
             _needReplan = false;
             _thread = new Thread(FollowMain) { IsBackground = true, Name = "RouteFollow" };
             _thread.Start();
@@ -301,12 +306,41 @@ internal static class RouteFollower
                     try { Arrived?.Invoke(_targetName); } catch { }
                     break;
                 }
-                // 路线走完但目标未到（截断路径）：明说还差多远，不沉默、不假到达
-                if (remaining < ArriveCm && !_endReachedSpoken)
+                // 路线走完但目标未到（截断路径）：自动续航（2026-08-15 实测：苍狼林林外约 200m 处
+                // NavMesh 瓦片按玩家位置流式加载，超范围寻路被截断，玩家走到截断处需手动重开导航）。
+                // 现改为：到达截断处自动重规划续航；重规划后若终点没有前进（瓦片仍未加载/目标不可达），
+                // 连续 MaxEndReplans 次后退回原"已到路线尽头"提示（仍继续跟随，不中断方向引导）。
+                if (remaining < ArriveCm)
                 {
-                    _endReachedSpoken = true;
-                    A11yTolk.Speak($"已到路线尽头，距{_targetName}还有{goalDist / 100f:F0}米，继续朝提示方向走", interrupt: true);
-                    A11yLog.Warning($"[路线跟随] 路径尽头但未到目标: 距目标 {goalDist / 100f:F0}m（可能路径截断）");
+                    if (_endReplanCount < MaxEndReplans)
+                    {
+                        var goalV = new FVector(_goalX, _goalY, _goalZ);
+                        float oldEndGap = _path.Count > 0 ? DistanceCm(_path[_path.Count - 1], goalV) : float.MaxValue;
+                        _endReplanCount++;
+                        A11yTolk.Speak("自动续航", interrupt: true);
+                        if (!ComputeRoute(pos))
+                        {
+                            A11yLog.Warning("[路线跟随] 截断续航重规划失败，停止");
+                            break;
+                        }
+                        near = NearestIndex(pos);
+                        walked = _cumCm[near];
+                        remaining = _totalCm - walked;
+                        float newEndGap = _path.Count > 0 ? DistanceCm(_path[_path.Count - 1], goalV) : float.MaxValue;
+                        if (newEndGap < oldEndGap - EndReplanProgressCm)
+                            _endReplanCount = 0;   // 有进展：清零，允许下次截断再续航
+                        A11yLog.Warning($"[路线跟随] 截断续航: 终点距目标 {oldEndGap / 100f:F0}m -> {newEndGap / 100f:F0}m (count={_endReplanCount})");
+                        // 抑制续航后的立即转弯/进度播报（同初始起步，避免掐断"自动续航"语音）
+                        _startTick = Environment.TickCount;
+                        _lastProgressM = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
+                        replanned = true;   // 本轮跳过偏离检查（新路径以当前位置为起点）
+                    }
+                    else if (!_endReachedSpoken)
+                    {
+                        _endReachedSpoken = true;
+                        A11yTolk.Speak($"已到路线尽头，距{_targetName}还有{goalDist / 100f:F0}米，继续朝提示方向走", interrupt: true);
+                        A11yLog.Warning($"[路线跟随] 路径尽头但未到目标: 距目标 {goalDist / 100f:F0}m（可能路径截断）");
+                    }
                 }
 
                 // 偏离判断：离路径最近点 >40m → 重规划（防死循环：连续 3 次停止；刚切换目标的本轮跳过）
@@ -325,6 +359,7 @@ internal static class RouteFollower
                         A11yLog.Warning("[路线跟随] 重规划失败，停止");
                         break;
                     }
+                    _endReplanCount = 0;   // 偏离重规划=全新路线，截断续航计数清零
                     Thread.Sleep(2000);
                     continue;
                 }
