@@ -38,6 +38,11 @@ public static class B1WidgetExtractors
         register("BI_InventoryItem_C",        Extract_InventoryItem);
         register("BI_EquipItem_C",            Extract_EquipItem);
         register("BI_EquipItem_Slot_C",       Extract_EquipItem);
+        // 精魄槽/更换精魄条目（2026-08-14 聚焦探针实锤：披挂页精魄槽=BI_EquipItem_RZDSlot_C
+        // 控件 BI_EquipSlotItem_7；更换精魄列表条目=BI_EquipItem_RZD_C。RZD=精魄，
+        // 详情面板内精魄详情项=BI_RZDDetailItem_C。原未注册→提取为空静默/通用兜底误判装备）
+        register("BI_EquipItem_RZDSlot_C",   Extract_EquipItem);
+        register("BI_EquipItem_RZD_C",       Extract_EquipItem);
         register("BI_GearItem_Slot_C",        Extract_GearItem);
         register("BI_QuickItem_C",            Extract_QuickItem);
         register("BI_InteractIcon",           Extract_Interact);
@@ -529,6 +534,15 @@ public static class B1WidgetExtractors
             var idx = name.Contains("SlotItem_") ? B1WidgetResolvers.ParseSlotIndex(name) : -1;
             if (idx >= 0)
             {
+                // 精魄槽（EEquipSlotType.SoulSkill=7，法宝旁，2026-08-14 适配）：
+                // 数据在 Wear.WearSoulSkill，不走 EquipList → 独立解析
+                if (idx == (int)EEquipSlotType.SoulSkill)
+                {
+                    BagItemTracker.UpdateFromSoulSkillSlot(w);
+                    var soulName = BagItemTracker.ResolveSoulSkillName(BagItemTracker.CurrentSoulSkillId);
+                    if (soulName != null) return soulName;
+                    return "精魄 (空)";
+                }
                 var itemName = B1WidgetResolvers.ResolveEquipName(idx);
                 if (itemName != null)
                     return itemName;
@@ -542,6 +556,16 @@ public static class B1WidgetExtractors
             var itemId = BagItemTracker.TryGetIdFromDataStore(ds);
             if (itemId > 0)
             {
+                // 精魄条目（更换精魄列表，2026-08-14 适配）：精魄走 SoulSkillDesc/物品表，
+                // 不走 GetEquipDesc → 独立解析（原走 UpdateFromEquipEntry 致 Y 键无描述）
+                if (ds?.GetType().Name == "DSRoleSoulSkill"
+                    || GameDBRuntime.GetSoulSkillDesc(itemId) != null)
+                {
+                    BagItemTracker.UpdateFromSoulSkillEntry(itemId);
+                    var soulName = BagItemTracker.ResolveSoulSkillName(itemId);
+                    if (soulName != null) return soulName;
+                    return "精魄 [??]";
+                }
                 // 记录条目装备 ID（供 Y 键描述；2026-08-09 修复：动态条目槽位解析拿不到 ID）
                 BagItemTracker.UpdateFromEquipEntry(itemId);
                 var itemName = B1WidgetResolvers.ResolveEquipNameById(itemId);

@@ -17,12 +17,14 @@ public static class BagItemTracker
         BagItem,  // 行囊物品（含随身之物）
         Equip,    // 披挂装备（含珍玩槽）
         Talent,   // 修行天赋/技能
+        SoulSkill,// 精魄（披挂页精魄槽/更换精魄列表，2026-08-14）
     }
 
     static BagFocusKind _currentKind = BagFocusKind.None;
     static int _currentItemId;
     static int _currentEquipId;
     static int _currentTalentId;
+    static int _currentSoulSkillId;
 
     /// <summary>当前聚焦背包物品的 ID（行囊物品/随身之物）</summary>
     public static int CurrentItemId => _currentItemId;
@@ -32,6 +34,9 @@ public static class BagItemTracker
 
     /// <summary>当前聚焦修行天赋的 ID</summary>
     public static int CurrentTalentId => _currentTalentId;
+
+    /// <summary>当前聚焦精魄的 ID（披挂页精魄槽/更换精魄列表，2026-08-14）</summary>
+    public static int CurrentSoulSkillId => _currentSoulSkillId;
 
     /// <summary>当前聚焦对象类型</summary>
     public static BagFocusKind CurrentKind => _currentKind;
@@ -43,6 +48,7 @@ public static class BagItemTracker
         _currentItemId = 0;
         _currentEquipId = 0;
         _currentTalentId = 0;
+        _currentSoulSkillId = 0;
     }
 
     /// <summary>聚焦行囊物品格时调用：解析并记录物品 ID</summary>
@@ -69,7 +75,30 @@ public static class BagItemTracker
         _currentKind = BagFocusKind.Equip;
         _currentItemId = 0;
         _currentTalentId = 0;
+        _currentSoulSkillId = 0;
         _currentEquipId = TryGetEquipId(w);
+    }
+
+    /// <summary>聚焦精魄槽时调用：解析并记录精魄 ID（2026-08-14 适配：披挂页法宝旁的
+    /// 精魄槽，EEquipSlotType.SoulSkill=7；精魄数据在 Wear.WearSoulSkill.SoulSkillId）。</summary>
+    public static void UpdateFromSoulSkillSlot(UUserWidget w)
+    {
+        _currentKind = BagFocusKind.SoulSkill;
+        _currentItemId = 0;
+        _currentEquipId = 0;
+        _currentTalentId = 0;
+        _currentSoulSkillId = TryGetSoulSkillIdFromSlot(w);
+    }
+
+    /// <summary>聚焦精魄条目时调用：直接记录已解析出的精魄 ID
+    /// （更换精魄列表/二级替换页条目，2026-08-14）。</summary>
+    public static void UpdateFromSoulSkillEntry(int soulSkillId)
+    {
+        _currentKind = BagFocusKind.SoulSkill;
+        _currentItemId = 0;
+        _currentEquipId = 0;
+        _currentTalentId = 0;
+        _currentSoulSkillId = soulSkillId;
     }
 
     /// <summary>聚焦二级替换列表条目时调用：直接记录已解析出的装备 ID
@@ -84,19 +113,33 @@ public static class BagItemTracker
 
     /// <summary>通用条目数据对象更新 tracker（2026-08-13 修复：葫芦替换页条目类名未注册
     /// extractor，UIScreenTextProvider 通用兜底能解析 ID/名字但不更新 tracker →
-    /// 替换页里光标切换装备后 Y 键仍读旧装备）。装备/物品按数据对象类型或 ID 归属判定。</summary>
+    /// 替换页里光标切换装备后 Y 键仍读旧装备）。装备/物品按数据对象类型或 ID 归属判定。
+    /// 2026-08-14 再修：精魄判定提到最前——更换精魄条目数据是 DSEquipSlot 包装（内含
+    /// SoulSkillSlot(DSRoleSoulSkill)），原顺序被装备分支抢先命中 → Y 键误走装备表。</summary>
     public static void UpdateFromDataStore(object? ds, int itemId)
     {
         try
         {
             if (ds == null || itemId <= 0) return;
             var typeName = ds.GetType().Name;
-            if (typeName is "DSRoleEquip" or "DSEquipSlot" or "DSAccessoryProp"
-                || GameDBRuntime.GetEquipDesc(itemId) != null)
+            if (typeName is "DSRoleSoulSkill"
+                || (GameDBRuntime.GetEquipDesc(itemId) == null
+                    && GameDBRuntime.GetSoulSkillDesc(itemId) != null))
+            {
+                // 精魄（2026-08-14）：更换精魄列表条目/精魄槽数据 → 精魄 kind，Y 键走精魄描述
+                _currentKind = BagFocusKind.SoulSkill;
+                _currentEquipId = 0;
+                _currentItemId = 0;
+                _currentTalentId = 0;
+                _currentSoulSkillId = itemId;
+            }
+            else if (typeName is "DSRoleEquip" or "DSEquipSlot" or "DSAccessoryProp"
+                     || GameDBRuntime.GetEquipDesc(itemId) != null)
             {
                 _currentKind = BagFocusKind.Equip;
                 _currentItemId = 0;
                 _currentTalentId = 0;
+                _currentSoulSkillId = 0;
                 _currentEquipId = itemId;
             }
             else if (typeName is "DSRoleItem" or "DSShortcutItem"
@@ -105,6 +148,7 @@ public static class BagItemTracker
                 _currentKind = BagFocusKind.BagItem;
                 _currentEquipId = 0;
                 _currentTalentId = 0;
+                _currentSoulSkillId = 0;
                 _currentItemId = itemId;
             }
         }
@@ -304,6 +348,10 @@ public static class BagItemTracker
             if (idx < 0 || GSG.GamePlayer == null) return 0;
 
             var slotType = (EEquipSlotType)idx;
+            // 精魄槽（EEquipSlotType.SoulSkill=7）：精魄独立存于 Wear.WearSoulSkill
+            // （2026-08-14 反编译实锤：DSActorWear._WearSoulSkill / DSWearSoulSkill.SoulSkillId）
+            if (slotType == EEquipSlotType.SoulSkill)
+                return TryGetSoulSkillIdFromSlot(w);
             // 珍玩槽：饰品独立存于 WearAccessory.Accessorylist（Pos = 槽位索引 - 9）
             if (slotType >= EEquipSlotType.EquipAccessory && slotType < EEquipSlotType.QuickItem)
             {
@@ -319,6 +367,33 @@ public static class BagItemTracker
             foreach (var ew in GSG.GamePlayer.Actor.Wear.EquipList.ValueList)
             {
                 if (ew.Position == position) return ew.Id;
+            }
+        }
+        catch { }
+        return 0;
+    }
+
+    /// <summary>从精魄槽解析精魄 ID（Wear.WearSoulSkill.SoulSkillId：
+    /// 公开属性 getter 直读 mData，兜底 _SoulSkillId 绑定包装字段）。</summary>
+    static int TryGetSoulSkillIdFromSlot(UUserWidget w)
+    {
+        try
+        {
+            if (GSG.GamePlayer == null) return 0;
+            var wearSoul = GSG.GamePlayer.Actor.Wear.WearSoulSkill;
+            if (wearSoul == null) return 0;
+            var p = wearSoul.GetType().GetProperty("SoulSkillId");
+            var v = p?.GetValue(wearSoul);
+            if (v is int i && i > 0) return i;
+            var f = wearSoul.GetType().GetField("_SoulSkillId",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var fv = f?.GetValue(wearSoul);
+            if (fv is int fi && fi > 0) return fi;
+            // GSUIBiProp 包装
+            if (fv != null)
+            {
+                var prop = fv.GetType().GetProperty("Value");
+                if (prop?.GetValue(fv) is int pv && pv > 0) return pv;
             }
         }
         catch { }
@@ -355,6 +430,7 @@ public static class BagItemTracker
             case BagFocusKind.BagItem: return ResolveItemName(_currentItemId);
             case BagFocusKind.Equip: return ResolveEquipName(_currentEquipId);
             case BagFocusKind.Talent: return ResolveTalentName(_currentTalentId);
+            case BagFocusKind.SoulSkill: return ResolveSoulSkillName(_currentSoulSkillId);
             default: return null;
         }
     }
@@ -367,6 +443,7 @@ public static class BagItemTracker
             case BagFocusKind.BagItem: return ResolveItemDescription(_currentItemId);
             case BagFocusKind.Equip: return ResolveEquipDescription(_currentEquipId);
             case BagFocusKind.Talent: return ResolveTalentDescription(_currentTalentId);
+            case BagFocusKind.SoulSkill: return ResolveSoulSkillDescription(_currentSoulSkillId);
             default: return null;
         }
     }
@@ -409,6 +486,80 @@ public static class BagItemTracker
             if (talentId <= 0) return null;
             var desc = GameDBRuntime.GetTalentSDesc(talentId);
             return B1WidgetResolvers.CleanEquipName(desc?.Name);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>按精魄 ID 查名字（2026-08-14 适配：物品表 GetItemDesc，与土地庙拾遗页
+    /// 解析同链路，探针实锤；GetSoulSkillDesc.SkillName 备选）。</summary>
+    public static string? ResolveSoulSkillName(int soulSkillId)
+    {
+        try
+        {
+            if (soulSkillId <= 0) return null;
+            var item = GameDBRuntime.GetItemDesc(soulSkillId);
+            var name = B1WidgetResolvers.CleanEquipName(item?.Name);
+            if (!string.IsNullOrEmpty(name)) return name;
+            var soul = GameDBRuntime.GetSoulSkillDesc(soulSkillId);
+            return B1WidgetResolvers.CleanEquipName(soul?.SkillName);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 按精魄 ID 查描述（2026-08-14 适配）。
+    /// 链路：SoulSkillDesc.EffectTalentDesc（精魄效果描述，本地化 key → ResolveFText 解析）
+    /// + AttrEffectId 属性（与装备同款 CalcEquipAttrByAttrId）
+    /// + 物品表 EffectDesc/BriefDesc/Desc 兜底拼接。
+    /// </summary>
+    public static string? ResolveSoulSkillDescription(int soulSkillId)
+    {
+        try
+        {
+            if (soulSkillId <= 0) return null;
+            var parts = new List<string>();
+
+            // 1) 精魄效果描述（SoulSkillDesc.EffectTalentDesc）
+            var soul = GameDBRuntime.GetSoulSkillDesc(soulSkillId);
+            if (soul != null)
+            {
+                var effectDesc = B1WidgetResolvers.CleanEquipName(soul.EffectTalentDesc);
+                if (!string.IsNullOrEmpty(effectDesc))
+                {
+                    // 本地化 key（如 "SoulSkill_xxx_Desc"）→ 中文；纯文本原样保留
+                    var resolved = B1WidgetResolvers.ResolveFText(effectDesc);
+                    if (!string.IsNullOrEmpty(resolved) && resolved != effectDesc)
+                        parts.Add(resolved);
+                    else if (effectDesc.Length > 2)
+                        parts.Add(effectDesc);
+                }
+                // 精魄属性（AttrEffectId，装备同款计算链路）
+                if (soul.AttrEffectId > 0)
+                {
+                    var attr = BuildEquipAttrText(soul.AttrEffectId);
+                    if (!string.IsNullOrEmpty(attr)) parts.Add(attr!);
+                }
+            }
+
+            // 2) 物品表描述兜底（EffectDesc/BriefDesc/Desc 拼接，与行囊物品同款）
+            var item = GameDBRuntime.GetItemDesc(soulSkillId);
+            if (item != null)
+            {
+                foreach (var raw in new[] { item.EffectDesc, item.BriefDesc, item.Desc })
+                {
+                    var d = B1WidgetResolvers.CleanEquipName(raw);
+                    if (!string.IsNullOrEmpty(d) && !parts.Contains(d, StringComparer.Ordinal))
+                        parts.Add(d!);
+                }
+            }
+
+            return parts.Count > 0 ? string.Join("。", parts) : null;
         }
         catch
         {
