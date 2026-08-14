@@ -63,6 +63,15 @@ public static class UIFocusBuffer
         //    "仅离开全部背包页才复位"兜底（2026-08-11 修复））
         if (_ignoredClasses.Contains(className)) return;
 
+        // 1.5) 商店商品格子（2026-08-16）：BI_InventoryItem_Shop_C 聚焦事件会提取商品名
+        //      （无价格），与 ShopAnnouncer 轮询播报"名字+价格"重复 → 盲人听到名字两遍。
+        //      商店播报由 ShopAnnouncer 轮询统一负责（含价格），聚焦链路跳过该格子防双播。
+        if (className.StartsWith("BI_InventoryItem_Shop", StringComparison.Ordinal))
+        {
+            A11yLog.Info($"[UI.Focus] 商店商品格子跳过（由 ShopAnnouncer 轮询负责）: {className}");
+            return;
+        }
+
         // 2) 修行页入口循环去重：同入口双焦点位循环聚焦（提取文本相同）→ 静默（2026-08-10）
         if (TalentEntryDedup.ShouldEat(className, text)) return;
 
