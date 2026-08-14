@@ -301,6 +301,70 @@ public static class BagItemTracker
         catch { return null; }
     }
 
+    /// <summary>沿继承链查找字段（2026-08-14：DSCostItem.ItemId 声明在基类 DSShowTips，
+    /// GetField 默认不搜基类 → 必须逐层 BaseType 查找，否则材料读不到）。</summary>
+    static object? GetFieldInHierarchy(object obj, string name)
+    {
+        try
+        {
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            for (var t = obj.GetType(); t != null; t = t.BaseType)
+            {
+                var f = t.GetField(name, flags);
+                if (f != null) return f.GetValue(obj);
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    static int? ReadBiPropInt(object? prop)
+    {
+        if (prop == null) return null;
+        try
+        {
+            object? v = null;
+            var p = prop.GetType().GetProperty("Value");
+            if (p != null) { try { v = p.GetValue(prop); } catch { } }
+            if (v == null)
+            {
+                var f = prop.GetType().GetField("MValue",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                if (f != null) { try { v = f.GetValue(prop); } catch { } }
+            }
+            if (v is int i) return i;
+            return null;
+        }
+        catch { return null; }
+    }
+
+    static bool ReadBoolProp(object? prop)
+    {
+        if (prop == null) return false;
+        try
+        {
+            var p = prop.GetType().GetProperty("Value");
+            var v = p?.GetValue(prop);
+            if (v is bool b) return b;
+            var f = prop.GetType().GetField("MValue",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            v = f?.GetValue(prop);
+            return v is bool b2 && b2;
+        }
+        catch { return false; }
+    }
+
+    static int GetIntField(object? obj, string name)
+    {
+        try
+        {
+            var v = GetFieldInHierarchy(obj, name);
+            return v is int i ? i : 0;
+        }
+        catch { return 0; }
+    }
+
     static int? ReadIntField(object obj, string name)
     {
         try
@@ -624,6 +688,122 @@ public static class BagItemTracker
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// 套装效果文本（2026-08-14 适配：青铜臂鞲等套装装备 Y 键播报套装效果）。
+    /// 数据链路（IL 实锤）：EquipDesc.SuitId → BGW_GameDB.GetSuitDesc → FUStSuitDesc
+    /// （SuitName 套装名 + SuitInfo 效果列表：TriggerNum 触发件数 + SuitEffectDesc 效果描述）。
+    /// 返回如"套装：玄铁甲。2件套：效果A。4件套：效果B"。
+    /// </summary>
+    public static string? ResolveEquipSuitText(int equipId)
+    {
+        try
+        {
+            if (equipId <= 0) return null;
+            var equip = GameDBRuntime.GetEquipDesc(equipId);
+            if (equip == null) return null;
+            int suitId = GetIntField(equip, "suitId_");
+            if (suitId <= 0) return null;
+
+            var suit = b1.BGW_GameDB.GetSuitDesc(suitId);
+            if (suit == null) return null;
+
+            var parts = new List<string>();
+            var suitName = B1WidgetResolvers.CleanEquipName(GetStringField(suit, "suitName_"));
+            if (!string.IsNullOrEmpty(suitName)) parts.Add($"套装：{suitName}");
+
+            var infos = GetFieldInHierarchy(suit, "suitInfo_") as System.Collections.IList;
+            if (infos != null)
+            {
+                foreach (var info in infos)
+                {
+                    if (info == null) continue;
+                    int trigger = GetIntField(info, "triggerNum_");
+                    var effect = B1WidgetResolvers.CleanEquipName(GetStringField(info, "suitEffectDesc_"));
+                    if (trigger <= 0 || string.IsNullOrEmpty(effect)) continue;
+                    // 本地化 key → 中文（ResolveFText 原样返回则保留文本）
+                    var resolved = B1WidgetResolvers.ResolveFText(effect);
+                    if (!string.IsNullOrEmpty(resolved) && resolved != effect) effect = resolved;
+                    parts.Add($"{trigger}件套：{effect}");
+                }
+            }
+            return parts.Count > 0 ? string.Join("。", parts) : null;
+        }
+        catch { return null; }
+    }
+
+    static string? GetStringField(object? obj, string name)
+    {
+        try
+        {
+            var v = GetFieldInHierarchy(obj, name);
+            return v as string;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// 从详情数据读锻造材料文本（DSEquipDetail.CostItemList，游戏 UI 同源实时计算：
+    /// 武器=CalcBuildWeaponCostItem、商店商品=ShopItemDesc.CostItem+灵蕴，反编译 IL 实锤 2026-08-14）。
+    /// 返回如"需要：蚕丝3个（已有5），灵蕴2700（已有15907，不足）"。
+    /// </summary>
+    public static string? BuildEquipCostTextFromDetail(object? detail)
+    {
+        try
+        {
+            if (detail == null) return null;
+            var list = GetFieldInHierarchy(detail, "CostItemList");
+            var valueList = list?.GetType().GetProperty("ValueList")?.GetValue(list) as System.Collections.IList;
+            if (valueList == null || valueList.Count == 0) return null;
+
+            var parts = new List<string>();
+            foreach (var c in valueList)
+            {
+                if (c == null) continue;
+                int itemId = ReadBiPropInt(GetFieldInHierarchy(c, "ItemId")) ?? 0;
+                int cost = ReadBiPropInt(GetFieldInHierarchy(c, "CostNum")) ?? 0;
+                int own = ReadBiPropInt(GetFieldInHierarchy(c, "OwnNum")) ?? 0;
+                if (itemId <= 0 || cost <= 0) continue;
+                var matName = itemId == 1002 ? "灵蕴" : ResolveItemName(itemId);
+                if (string.IsNullOrEmpty(matName)) continue;
+                var s = own > 0 ? $"{matName}{cost}个（已有{own}）" : $"{matName}{cost}个";
+                if (!ReadBoolProp(GetFieldInHierarchy(c, "IsEnough"))) s += "，不足";
+                parts.Add(s);
+            }
+            return parts.Count > 0 ? "需要：" + string.Join("，", parts) : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// 商店商品成本材料文本（数据表兜底，UI 详情未就绪时用）：
+    /// ShopItemDesc.CostItem（ItemOne：Id+Num）+ 灵蕴（商店成本货币）。
+    /// </summary>
+    public static string? ResolveShopEquipCostText(int equipId)
+    {
+        try
+        {
+            if (equipId <= 0) return null;
+            var desc = GameDBRuntime.GetShopItemDesc(equipId);
+            if (desc == null) return null;
+            var cost = GetFieldInHierarchy(desc, "costItem_") as System.Collections.IList;
+            if (cost == null || cost.Count == 0) return null;
+
+            var parts = new List<string>();
+            foreach (var c in cost)
+            {
+                if (c == null) continue;
+                int id = GetIntField(c, "id_");
+                int num = GetIntField(c, "num_");
+                if (id <= 0 || num <= 0) continue;
+                var matName = id == 1002 ? "灵蕴" : ResolveItemName(id);
+                if (string.IsNullOrEmpty(matName)) continue;
+                parts.Add($"{matName}{num}个");
+            }
+            return parts.Count > 0 ? "需要：" + string.Join("，", parts) : null;
+        }
+        catch { return null; }
     }
 
     /// <summary>按装备 ID 查描述：基础属性数值始终优先，文字描述跟在后面

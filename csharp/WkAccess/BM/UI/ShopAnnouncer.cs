@@ -471,6 +471,10 @@ public static class ShopAnnouncer
     /// （选中商品时自动更新，探针实锤 2026-08-11：TxtTier=品质/TxtNameRuby=名字/
     /// TxtItemType=类型/TxtEffectDesc=描述），买入/卖出页通用。
     /// 补充携带上限：ItemDesc.carryMax_（物品表字段，如清凉散=9，探针实锤）。
+    /// 2026-08-14 增强：披挂铸造/装备商店（UIEquipShop）无 BIItemDetail 面板 →
+    /// 读 DataStore.EquipDetailCompare.SelectEquipDetail（DSEquipDetail）——
+    /// 名字+属性+锻造材料（CostItemList 游戏实时计算：ShopItemDesc.CostItem+灵蕴，
+    /// OnChangeActiveItem IL 实锤）+文字描述。
     /// </summary>
     public static string? GetCurrentDescription()
     {
@@ -479,6 +483,13 @@ public static class ShopAnnouncer
             var topPage = GSG.UIMgr?.GetStackTopUIPage();
             if (topPage == null) return null;
             if (topPage.GetType().Name != "UIShop" && topPage.GetType().Name != "UIEquipShop") return null;
+
+            // 披挂铸造/装备商店（UIEquipShop）：详情=EquipDetailCompare 数据链路（2026-08-14）
+            if (topPage.GetType().Name == "UIEquipShop")
+            {
+                var eqDesc = GetEquipShopDescription(topPage);
+                if (!string.IsNullOrEmpty(eqDesc)) return eqDesc;
+            }
 
             var detail = topPage.GetType().GetField("BIItemDetail", _flags)?.GetValue(topPage) as UUserWidget;
             if (detail == null || !detail.IsValidLowLevel()) return null;
@@ -523,6 +534,72 @@ public static class ShopAnnouncer
             return v is int i ? i : null;
         }
         catch { return null; }
+    }
+
+    /// <summary>
+    /// 披挂铸造/装备商店选中商品详情（2026-08-14 适配）：
+    /// UIEquipShop.DataStore（DSEquipShop）.EquipDetailCompare（DSEquipDetailCompare）
+    /// .SelectEquipDetail（DSEquipDetail）——GoodsId=商品装备 ID / AttrEffectId=属性 /
+    /// CostItemList=锻造材料（游戏实时计算，含灵蕴与已有数量）/ SuitDetail=套装。
+    /// 返回"名字。属性。需要：材料x个（已有y）。套装：XX。N件套：效果。描述"。
+    /// </summary>
+    static string? GetEquipShopDescription(GSUIPage topPage)
+    {
+        try
+        {
+            var ds = topPage.GetType().GetField("DataStore", _flags)?.GetValue(topPage);
+            var cmp = ds?.GetType().GetField("EquipDetailCompare", _flags)?.GetValue(ds);
+            var select = cmp?.GetType().GetField("SelectEquipDetail", _flags)?.GetValue(cmp);
+            if (select == null)
+            {
+                // 交叉路径：页面级视图 VIEquipDetailCompare.DataStore
+                var viewCmp = topPage.GetType().GetField("EquipDetailCompare", _flags)?.GetValue(topPage);
+                var viewDs = viewCmp?.GetType().GetField("DataStore", _flags)?.GetValue(viewCmp);
+                select = viewDs?.GetType().GetField("SelectEquipDetail", _flags)?.GetValue(viewDs);
+                if (select == null) return null;
+            }
+
+            // 装备 ID 读取（2026-08-14 诊断实锤）：商店页（UIEquipShop）详情里
+            // GoodsId=商店条目ID（210103 号段）≠ 装备ID（ItemId=11703 才是）——
+            // 武器页 GoodsId 才是武器 ID，商店页 GoodsId 语义不同，必须 ItemId 优先。
+            int equipId = ReadBiPropInt(select.GetType().GetField("ItemId", _flags)?.GetValue(select)) ?? 0;
+            if (equipId <= 0)
+                equipId = ReadBiPropInt(select.GetType().GetField("GoodsId", _flags)?.GetValue(select)) ?? 0;
+            if (equipId <= 0) return null;
+
+            var name = BagItemTracker.ResolveEquipName(equipId);
+            if (string.IsNullOrEmpty(name)) return null;
+
+            var parts = new List<string> { name! };
+
+            // 属性（AttrEffectId → CalcEquipAttrByAttrId，与披挂页/铸造页同款链路）
+            var attrText = BagItemTracker.ResolveEquipAttributeText(equipId);
+            if (!string.IsNullOrEmpty(attrText)) parts.Add(attrText!);
+
+            // 锻造材料：详情 CostItemList 实时数据 → 数据表 ShopItemDesc.CostItem 兜底
+            var costText = BagItemTracker.BuildEquipCostTextFromDetail(select);
+            if (string.IsNullOrEmpty(costText))
+                costText = BagItemTracker.ResolveShopEquipCostText(equipId);
+            if (!string.IsNullOrEmpty(costText)) parts.Add(costText!);
+
+            // 套装效果（EquipDesc.SuitId → BGW_GameDB.GetSuitDesc，2026-08-14）
+            var suitText = BagItemTracker.ResolveEquipSuitText(equipId);
+            if (!string.IsNullOrEmpty(suitText)) parts.Add(suitText!);
+
+            // 文字描述
+            var desc = B1WidgetResolvers.CleanEquipName(
+                GameDBRuntime.GetEquipDesc(equipId)?.EquipEffectDesc);
+            if (!string.IsNullOrEmpty(desc)) parts.Add(desc!);
+
+            var text = string.Join("。", parts);
+            A11yLog.Info($"[ShopAnnouncer] 披挂铸造Y键: equipId={equipId} 材料={costText ?? "无"} 套装={suitText ?? "无"} 完整={text}");
+            return text;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[ShopAnnouncer] 披挂铸造详情异常: {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
     }
 
     /// <summary>按名字读取详情面板树内文本控件内容（富文本清理：剥标记/取 txt 属性）。</summary>

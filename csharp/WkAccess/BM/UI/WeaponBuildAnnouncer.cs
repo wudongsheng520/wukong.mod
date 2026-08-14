@@ -321,7 +321,7 @@ public static class WeaponBuildAnnouncer
             }
 
             // ── 材料（优先详情区 CostItemList 实时数据，兜底数据表）──
-            var costText = detail != null ? BuildCostTextFromDetail(detail) : null;
+            var costText = detail != null ? BagItemTracker.BuildEquipCostTextFromDetail(detail) : null;
             if (string.IsNullOrEmpty(costText)) costText = BuildCostTextFromTable(detailId);
             if (!string.IsNullOrEmpty(costText)) parts.Add(costText!);
 
@@ -338,35 +338,6 @@ public static class WeaponBuildAnnouncer
             if (!string.IsNullOrEmpty(desc)) parts.Add(desc!);
 
             return parts.Count > 0 ? string.Join("。", parts) : null;
-        }
-        catch { return null; }
-    }
-
-    /// <summary>从详情数据 CostItemList 读材料：DSCostItem（ItemId/CostNum/OwnNum/IsEnough）。
-    /// 格式："需要玉垂牙8个（已有36），灵蕴2700（已有15907，不足）"。</summary>
-    static string? BuildCostTextFromDetail(object detail)
-    {
-        try
-        {
-            var list = ReadField(detail, "CostItemList");
-            var valueList = list?.GetType().GetProperty("ValueList")?.GetValue(list) as System.Collections.IList;
-            if (valueList == null || valueList.Count == 0) return null;
-
-            var parts = new List<string>();
-            foreach (var c in valueList)
-            {
-                if (c == null) continue;
-                int itemId = ReadBiPropInt(ReadField(c, "ItemId")) ?? 0;
-                int cost = ReadBiPropInt(ReadField(c, "CostNum")) ?? 0;
-                int own = ReadBiPropInt(ReadField(c, "OwnNum")) ?? 0;
-                if (itemId <= 0 || cost <= 0) continue;
-                var matName = itemId == 1002 ? "灵蕴" : BagItemTracker.ResolveItemName(itemId);
-                if (string.IsNullOrEmpty(matName)) continue;
-                var s = own > 0 ? $"{matName}{cost}个（已有{own}）" : $"{matName}{cost}个";
-                if (!ReadFieldBool(c, "IsEnough")) s += "，不足";
-                parts.Add(s);
-            }
-            return parts.Count > 0 ? "需要：" + string.Join("，", parts) : null;
         }
         catch { return null; }
     }
