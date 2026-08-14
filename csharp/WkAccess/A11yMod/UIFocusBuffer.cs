@@ -68,7 +68,7 @@ public static class UIFocusBuffer
         //      商店播报由 ShopAnnouncer 轮询统一负责（含价格），聚焦链路跳过该格子防双播。
         if (className.StartsWith("BI_InventoryItem_Shop", StringComparison.Ordinal))
         {
-            A11yLog.Info($"[UI.Focus] 商店商品格子跳过（由 ShopAnnouncer 轮询负责）: {className}");
+            A11yLog.Debug($"[UI.Focus] 商店商品格子跳过（由 ShopAnnouncer 轮询负责）: {className}");
             return;
         }
 

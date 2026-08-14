@@ -30,9 +30,10 @@ public static class ShopAnnouncer
     static bool _firstItemPending; // 打开/切分类后的首次商品就绪待静默（用户需求：按键才播，2026-08-11）
     static bool _tabConfirmed;     // 打开/重开后的页签是否已确认（防重开瞬间 ActiveIdx 仍为买入）
     static int _tabConfirmAt;      // 页签确认窗口起点
-    const int PollIntervalMs = 100;  // 轮询间隔（快速移动时及时跟上）
-    const int PriceSettleMs = 150;   // 价格稳定窗口：光标移动后 ItemId 立即变、价格滞后，
+    const int PollIntervalMs = 30;   // 轮询间隔（2026-08-16：100→30，跳格子延迟感明显，降到 30ms 基本无感）
+    const int PriceSettleMs = 100;   // 价格稳定窗口：光标移动后 ItemId 立即变、价格滞后，
                                      // 首次遇到该商品时等窗口结束再播报（防"新商品+旧价格"错配）
+                                     // （2026-08-16：150→100，降低首次选中商品延迟，仍留 3 帧以上余量）
     const int TabSettleMs = 200;     // 页签稳定窗口：切页签=商店页关闭重开，重开瞬间 ActiveIdx
                                      // 先初始化为买入再切目标页签，等窗口结束再播（防"卖出"被吞，2026-08-11）
     static int _pollTick;
