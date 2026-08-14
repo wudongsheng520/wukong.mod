@@ -6,17 +6,18 @@ namespace WkAccess.BM.UI;
 /// <summary>
 /// 兵器铸造页（UIWeaponBuild / EnPageID.WeaponBuild=46、角色兵器铸造 RoleWeaponBuild=47）朗读。
 ///
-/// 结构（2026-08-14 反编译实锤，勿猜）：
+/// 结构（2026-08-14 反编译实锤 + 用户 OCR 实机验证，勿猜）：
 /// - 顶层页面 = UIWeaponBuild（base=UIRolePage），DataStore = DSWeaponBuild
 ///   - WeaponBuildPageType（EWeaponBuildPageType）：ScrollList=0 列表 / WeaponTree=1 武器树
 ///   - 列表模式：ItemPanel(DSItemPanel&lt;DSBagItem,DSBuildEquipItem&gt;).ActiveItem = 当前选中条目
-///   - 树模式：TreeId + WeaponTreeDic/TreeList（DSWeaponTree），当前树 SelectedEquipId = 选中武器
-///   - DSWeaponTree.BuildEquipItemDic（Dictionary&lt;int,DSBuildEquipItem&gt;，key=EquipId）→ 节点状态
-/// - 条目 DSBuildEquipItem：EquipId / CurEquipUid / CanBuild / IsBuild / IsFirstBuild /
-///   CanUnlock / IsUnlock / IsSelected / BuildEquipItemStat(Selected/NotSelected/Deactive) /
-///   BuildScene(Build=锻造新/Rebuild=重铸)
-/// - 详情 DSEquipDetail（UIWeaponBuild.EquipDetailCompareDStore → DSEquipDetailCompare → SelectEquipDetail）：
-///   GoodsId / AttrEffectId / CostItemList(GSUIBiList&lt;DSCostItem&gt;) / IsUnlock / IsCurForge / IsFirstBuild
+///   - 详情/强化区：DataStore.EquipDetailCompare（DSEquipDetailCompare）
+///     - CompareEquipDetail（DSEquipDetail）= 左侧原武器（当前持有）
+///     - SelectEquipDetail（DSEquipDetail）= 右侧目标武器（锻造/重铸目标）
+///     - 实机验证（2026-08-14）：列表只有一把武器（柳木棍）时，点确认进入"强化页"——
+///       页面类型不变（仍 ScrollList），详情区变为"原兵器（左）将重铸为新兵器（右）"
+///       （柳木棍→鳞棍·双蛇、攻击30→40、玉垂牙/辟精石/灵蕴材料，OCR 实锤）。
+/// - 详情 DSEquipDetail：GoodsId / AttrEffectId / CostItemList(GSUIBiList&lt;DSCostItem&gt;) /
+///   IsUnlock / IsCurForge / IsFirstBuild / CurLevel / MaxLevel / AttrList
 /// - 材料 DSCostItem（base=DSShowTips）：ItemId(基类) / CostNum / OwnNum / IsEnough
 /// - 数据表 WeaponBuildDesc（ResB1）：RequireWeapon（前置武器）/ CostItem（材料 Id+Num）
 /// </summary>
@@ -28,8 +29,9 @@ public static class WeaponBuildAnnouncer
     static bool _active;
     static int _lastPageType = -1;   // 上次页面类型（-1=未初始化）
     static int _lastTreeId = -1;     // 上次武器树 ID
-    static int _lastEquipId = -1;    // 上次选中武器 ID
-    static bool _firstItemPending;   // 打开后的首次选中就绪 = 静默基线（用户需求：按键才播）
+    static int _lastCompareId = -1;  // 上次原武器 ID（详情区左侧）
+    static int _lastSelectId = -1;   // 上次目标武器 ID（详情区右侧）
+    static bool _opened;             // 打开播报是否已发（防重开瞬间重复）
     static int _pollTick;
     static System.Threading.Timer? _timer;
     const int PollIntervalMs = 100;
@@ -101,77 +103,101 @@ public static class WeaponBuildAnnouncer
             // ── 页面类型：0=列表 1=武器树 ──
             int pageType = ReadBiPropInt(ReadField(ds, "WeaponBuildPageType")) ?? 0;
 
-            // ── 当前选中武器 ID（列表/树统一）──
-            int equipId = 0;
-            int treeId = 0;
-            if (pageType == 1)
+            // ── 详情/强化区：原武器（Compare）+ 目标武器（Select）──
+            // 实机验证（2026-08-14）：点确认进强化页 = 详情区切换，页面类型不变。
+            var cmp = ReadField(ds, "EquipDetailCompare");
+            var compareDetail = cmp == null ? null : ReadField(cmp, "CompareEquipDetail");
+            var selectDetail = cmp == null ? null : ReadField(cmp, "SelectEquipDetail");
+            int compareId = ReadGoodsId(compareDetail);
+            int selectId = ReadGoodsId(selectDetail);
+
+            // 列表模式的 ActiveItem 作为补充信号（详情区可能延迟就绪）
+            if (compareId <= 0 && selectId <= 0)
             {
-                // 树模式：TreeId + 当前树的 SelectedEquipId
-                treeId = ReadBiPropInt(ReadField(ds, "TreeId")) ?? 0;
-                var tree = FindWeaponTree(ds, treeId);
-                equipId = tree == null ? 0 : (ReadBiPropInt(ReadField(tree, "SelectedEquipId")) ?? 0);
-            }
-            else
-            {
-                // 列表模式：ItemPanel.ActiveItem → DSBuildEquipItem → EquipId
                 var ip = ReadField(ds, "ItemPanel");
                 var activeProp = ip == null ? null : ReadField(ip, "ActiveItem");
                 var item = activeProp?.GetType().GetProperty("Value")?.GetValue(activeProp);
-                equipId = ReadItemEquipId(item);
+                int listId = ReadItemEquipId(item);
+                if (listId > 0) compareId = listId;
             }
 
-            // ── 打开页面：播报页面名 ──
+            // ── 打开页面：播报页面名 + 当前内容（首次就绪即播，铸造页无"货币基线"需求）──
             if (_lastPageType < 0)
             {
                 _lastPageType = pageType;
-                _lastTreeId = treeId;
-                _lastEquipId = equipId;
-                _firstItemPending = true;
+                _lastTreeId = ReadBiPropInt(ReadField(ds, "TreeId")) ?? 0;
+                _lastCompareId = compareId;
+                _lastSelectId = selectId;
                 var name = ResolvePageName(topPage);
-                A11yLog.Info($"[WeaponBuild] 打开: 类型={pageType} 树={treeId} 武器={equipId}");
+                A11yLog.Info($"[WeaponBuild] 打开: 类型={pageType} 原={compareId} 目标={selectId}");
                 OnAnnounce?.Invoke(name);
                 return;
             }
 
             // ── 视图切换（列表↔树）──
+            int treeId = ReadBiPropInt(ReadField(ds, "TreeId")) ?? 0;
             if (pageType != _lastPageType || treeId != _lastTreeId)
             {
                 _lastPageType = pageType;
                 _lastTreeId = treeId;
-                _lastEquipId = equipId;
-                _firstItemPending = true;   // 切视图后首个选中走静默基线
-                A11yLog.Info($"[WeaponBuild] 视图切换: 类型={pageType} 树={treeId}（静默基线）");
+                _lastCompareId = compareId;
+                _lastSelectId = selectId;
+                A11yLog.Info($"[WeaponBuild] 视图切换: 类型={pageType} 树={treeId} 原={compareId} 目标={selectId}");
+                AnnounceCurrent(compareId, selectId, ds, pageType, treeId, "视图");
                 return;
             }
 
-            // ── 选中变化 ──
-            if (equipId != _lastEquipId)
+            // ── 详情内容变化（原武器/目标武器）──
+            if (compareId != _lastCompareId || selectId != _lastSelectId)
             {
-                bool silentBaseline = _firstItemPending && _lastEquipId <= 0;
-                _firstItemPending = false;
-                _lastEquipId = equipId;
-                if (silentBaseline)
-                {
-                    A11yLog.Debug($"[WeaponBuild] 选中就绪(静默基线): {equipId}");
-                    return;
-                }
-                if (equipId <= 0) return;
-
-                var text = BuildSelectedText(equipId, ds, pageType, treeId);
-                if (!string.IsNullOrEmpty(text))
-                {
-                    A11yLog.Info($"[WeaponBuild] 选中: {text}");
-                    OnAnnounce?.Invoke(text!);
-                }
-                return;
+                _lastCompareId = compareId;
+                _lastSelectId = selectId;
+                A11yLog.Info($"[WeaponBuild] 详情变化: 原={compareId} 目标={selectId}");
+                AnnounceCurrent(compareId, selectId, ds, pageType, treeId, null);
             }
-
-            // 选中未变但条目状态可能变化（锻造成功等）——低频刷新不播报，Y 键详情为准
         }
         catch (Exception ex)
         {
             A11yLog.Warning($"[WeaponBuild] 轮询异常: {ex.GetType().Name}: {ex.Message}");
         }
+    }
+
+    /// <summary>按当前详情区内容播报：有目标武器 → "X将重铸/锻造为Y"；否则播当前武器名。</summary>
+    static void AnnounceCurrent(int compareId, int selectId, object ds, int pageType, int treeId, string? reason)
+    {
+        try
+        {
+            string? text = null;
+            if (selectId > 0 && selectId != compareId)
+            {
+                var from = BagItemTracker.ResolveEquipName(compareId);
+                var to = BagItemTracker.ResolveEquipName(selectId);
+                if (!string.IsNullOrEmpty(to))
+                {
+                    // 实机 OCR：标题"原兵器（左）将重铸为新兵器（右）"——已拥有原武器=重铸；
+                    // 首造场景（无原武器）用"锻造"语义
+                    if (!string.IsNullOrEmpty(from) && from != to)
+                        text = $"{from}将重铸为{to}";
+                    else
+                        text = $"锻造{to}";
+                }
+            }
+            else if (compareId > 0)
+            {
+                text = BagItemTracker.ResolveEquipName(compareId);
+            }
+            else if (selectId > 0)
+            {
+                text = BagItemTracker.ResolveEquipName(selectId);
+            }
+
+            if (!string.IsNullOrEmpty(text))
+            {
+                A11yLog.Info($"[WeaponBuild] 播报{(reason == null ? "" : "(" + reason + ")" )}: {text}");
+                OnAnnounce?.Invoke(text!);
+            }
+        }
+        catch { }
     }
 
     static void TryStart()
@@ -180,8 +206,9 @@ public static class WeaponBuildAnnouncer
         _active = true;
         _lastPageType = -1;
         _lastTreeId = -1;
-        _lastEquipId = -1;
-        _firstItemPending = false;
+        _lastCompareId = -1;
+        _lastSelectId = -1;
+        _opened = false;
         A11yLog.Info("[WeaponBuild] 兵器铸造页监听启动");
         if (_timer == null)
         {
@@ -215,124 +242,30 @@ public static class WeaponBuildAnnouncer
         catch { return "兵器铸造"; }
     }
 
+    /// <summary>从 DSEquipDetail 读 GoodsId（GSUIBiProp 包装）。</summary>
+    static int ReadGoodsId(object? detail)
+    {
+        if (detail == null) return 0;
+        var v = ReadBiPropInt(ReadField(detail, "GoodsId"));
+        if (v.HasValue && v.Value > 0) return v.Value;
+        // 兜底：ItemId（部分详情场景）
+        return ReadBiPropInt(ReadField(detail, "ItemId")) ?? 0;
+    }
+
     /// <summary>从条目数据对象解析武器 ID（DSBuildEquipItem.EquipId，GSUIBiProp 包装）。</summary>
     static int ReadItemEquipId(object? item)
     {
         if (item == null) return 0;
         var v = ReadBiPropInt(ReadField(item, "EquipId"));
         if (v.HasValue && v.Value > 0) return v.Value;
-        // 兜底：_EquipId 字段
         var raw = ReadField(item, "_EquipId");
         return ReadBiPropInt(raw) ?? 0;
     }
 
-    /// <summary>按 TreeId 找当前武器树（WeaponTreeDic 优先，WeaponTreeList 兜底）。</summary>
-    static object? FindWeaponTree(object ds, int treeId)
-    {
-        try
-        {
-            if (treeId > 0)
-            {
-                var dic = ReadField(ds, "WeaponTreeDic") as System.Collections.IDictionary;
-                if (dic != null && dic.Contains(treeId)) return dic[treeId];
-            }
-            var list = ReadField(ds, "WeaponTreeList");
-            var valueList = list?.GetType().GetProperty("ValueList")?.GetValue(list) as System.Collections.IList;
-            if (valueList == null) return null;
-            foreach (var t in valueList)
-            {
-                if (t == null) continue;
-                var id = ReadField(t, "TreeId");
-                if (id is int i && i == treeId) return t;
-            }
-            return valueList.Count > 0 ? valueList[0] : null;
-        }
-        catch { return null; }
-    }
-
     /// <summary>
-    /// 组装选中播报：武器名 + 状态。
-    /// 状态优先级（反编译字段实锤）：未解锁 → 可解锁 → 可锻造 → 已锻造 → 已拥有。
-    /// 列表模式从 ActiveItem 条目读状态；树模式从当前树的 BuildEquipItemDic 按 EquipId 找节点条目。
-    /// </summary>
-    static string? BuildSelectedText(int equipId, object ds, int pageType, int treeId)
-    {
-        try
-        {
-            var name = BagItemTracker.ResolveEquipName(equipId);
-            if (string.IsNullOrEmpty(name)) return null;
-
-            var item = FindBuildItem(ds, equipId, pageType, treeId);
-            string? status = null;
-            if (item != null)
-            {
-                bool isUnlock = ReadFieldBool(item, "IsUnlock");
-                bool canUnlock = ReadFieldBool(item, "CanUnlock");
-                bool isBuild = ReadFieldBool(item, "IsBuild");
-                bool canBuild = ReadFieldBool(item, "CanBuild");
-                if (!isUnlock)
-                    status = canUnlock ? "可解锁" : "未解锁";
-                else if (isBuild)
-                    status = "已锻造";
-                else if (canBuild)
-                    status = "可锻造";
-                else
-                    status = "已解锁";
-            }
-
-            return string.IsNullOrEmpty(status) ? name : $"{name}，{status}";
-        }
-        catch { return null; }
-    }
-
-    /// <summary>查找当前选中武器对应的条目数据（列表=ActiveItem 本身；树=BuildEquipItemDic[EquipId]）。</summary>
-    static object? FindBuildItem(object ds, int equipId, int pageType, int treeId)
-    {
-        try
-        {
-            if (pageType == 1)
-            {
-                var tree = FindWeaponTree(ds, treeId);
-                if (tree == null) return null;
-                var dic = ReadField(tree, "BuildEquipItemDic") as System.Collections.IDictionary;
-                if (dic != null && dic.Contains(equipId)) return dic[equipId];
-                // 兜底：遍历分支 ItemList
-                var branchList = ReadField(tree, "EquipBranchList");
-                var branches = branchList?.GetType().GetProperty("ValueList")?.GetValue(branchList) as System.Collections.IList;
-                if (branches != null)
-                {
-                    foreach (var b in branches)
-                    {
-                        var items = ReadField(b, "ItemList") as System.Collections.IList;
-                        if (items == null) continue;
-                        foreach (var it in items)
-                        {
-                            if (ReadItemEquipId(it) == equipId) return it;
-                        }
-                    }
-                }
-                return null;
-            }
-            // 列表模式：直接用 ActiveItem
-            var ip = ReadField(ds, "ItemPanel");
-            var activeProp = ip == null ? null : ReadField(ip, "ActiveItem");
-            var item = activeProp?.GetType().GetProperty("Value")?.GetValue(activeProp);
-            return ReadItemEquipId(item) == equipId ? item : null;
-        }
-        catch { return null; }
-    }
-
-    /// <summary>
-    /// 当前选中武器详情（Y 键调用）。
-    /// 数据链路（反编译实锤 2026-08-14）：UIWeaponBuild.EquipDetailCompareDStore(DSEquipDetailCompareComm)
-    /// → 无 SelectEquipDetail（那是 DSEquipDetailCompare 的字段）→ 实际详情在
-    /// UIWeaponBuild.EquipDetailCompareDStore 之外：DSEquipShop/UIEquipShop 同款结构为
-    /// DataStore.EquipDetailCompare(DSEquipDetailCompare).SelectEquipDetail(DSEquipDetail)。
-    /// 武器页 DataStore 为 DSWeaponBuild，其 EquipDetailCompareDStore 是 Comm 版（仅 PrepareBuild/ShowForgedAnim），
-    /// 详情本体在 UIWeaponBuild.BIEquipDetailCompare 面板 → DSEquipDetail 由面板数据驱动。
-    /// 因此按以下优先级读详情：
-    /// 1) UIWeaponBuild.EquipDetailCompare（VIEquipDetailCompare 视图）→ 数据在 DataStore.EquipDetailCompare 时读之；
-    /// 2) 兜底：GameDB 数据表（GetEquipDesc 属性 + WeaponBuildDesc 材料）。
+    /// 当前武器详情（Y 键调用）。
+    /// 优先读详情区 DSEquipDetail（原/目标武器 + 实时材料拥有数，游戏 UI 同源）；
+    /// 数据未就绪时回退 GameDB 数据表（属性/材料/前置武器）。
     /// </summary>
     public static string? GetCurrentDescription()
     {
@@ -345,61 +278,63 @@ public static class WeaponBuildAnnouncer
             var ds = topPage.GetType().GetField("DataStore", _flags)?.GetValue(topPage);
             if (ds == null) return null;
 
-            // 当前选中武器 ID（列表/树统一）
             int pageType = ReadBiPropInt(ReadField(ds, "WeaponBuildPageType")) ?? 0;
-            int equipId = 0;
             int treeId = ReadBiPropInt(ReadField(ds, "TreeId")) ?? 0;
-            if (pageType == 1)
-            {
-                var tree = FindWeaponTree(ds, treeId);
-                equipId = tree == null ? 0 : (ReadBiPropInt(ReadField(tree, "SelectedEquipId")) ?? 0);
-            }
-            else
+
+            var cmp = ReadField(ds, "EquipDetailCompare");
+            var compareDetail = cmp == null ? null : ReadField(cmp, "CompareEquipDetail");
+            var selectDetail = cmp == null ? null : ReadField(cmp, "SelectEquipDetail");
+            int compareId = ReadGoodsId(compareDetail);
+            int selectId = ReadGoodsId(selectDetail);
+            if (compareId <= 0 && selectId <= 0)
             {
                 var ip = ReadField(ds, "ItemPanel");
                 var activeProp = ip == null ? null : ReadField(ip, "ActiveItem");
                 var item = activeProp?.GetType().GetProperty("Value")?.GetValue(activeProp);
-                equipId = ReadItemEquipId(item);
+                compareId = ReadItemEquipId(item);
             }
-            if (equipId <= 0) return null;
 
-            var name = BagItemTracker.ResolveEquipName(equipId);
+            // 详情主体：有目标武器（强化/重铸页）→ 读目标；否则读当前武器
+            bool hasTarget = selectId > 0 && selectId != compareId;
+            int detailId = hasTarget ? selectId : (compareId > 0 ? compareId : selectId);
+            var detail = hasTarget ? selectDetail : (compareId > 0 ? compareDetail : selectDetail);
+            if (detailId <= 0) return null;
+
+            var name = BagItemTracker.ResolveEquipName(detailId);
             if (string.IsNullOrEmpty(name)) return null;
 
             var parts = new List<string> { name! };
-
-            // ── 属性（装备表 AttrEffectId，与披挂铸造同款链路）──
-            var attrText = BagItemTracker.ResolveEquipAttributeText(equipId);
-            if (!string.IsNullOrEmpty(attrText)) parts.Add(attrText!);
-
-            // ── 状态 ──
-            var buildItem = FindBuildItem(ds, equipId, pageType, treeId);
-            if (buildItem != null)
+            if (hasTarget && compareId > 0)
             {
-                if (!ReadFieldBool(buildItem, "IsUnlock"))
-                {
-                    parts.Add(ReadFieldBool(buildItem, "CanUnlock") ? "可解锁" : "未解锁");
-                    // 前置武器（WeaponBuildDesc.RequireWeapon）——Y 键详情里播报升级条件
-                    var require = ReadRequireWeaponName(equipId);
-                    if (!string.IsNullOrEmpty(require)) parts.Add($"需要先拥有{require}");
-                }
-                else if (ReadFieldBool(buildItem, "IsBuild"))
-                {
-                    parts.Add(ReadFieldBool(buildItem, "IsFirstBuild") ? "可重铸" : "已锻造");
-                }
-                else if (ReadFieldBool(buildItem, "CanBuild"))
-                {
-                    parts.Add("可锻造");
-                }
+                var from = BagItemTracker.ResolveEquipName(compareId);
+                if (!string.IsNullOrEmpty(from) && from != name) parts.Insert(0, $"{from}将重铸为");
             }
 
-            // ── 材料（WeaponBuildDesc.CostItem：材料名 x数量）──
-            var costText = BuildCostText(equipId);
+            // ── 属性（装备表 AttrEffectId，与披挂铸造同款链路）──
+            var attrText = BagItemTracker.ResolveEquipAttributeText(detailId);
+            if (!string.IsNullOrEmpty(attrText)) parts.Add(attrText!);
+
+            // ── 详情数据状态（IsFirstBuild/IsCurForge）──
+            if (detail != null)
+            {
+                if (ReadFieldBool(detail, "IsFirstBuild")) parts.Add("首次锻造");
+            }
+
+            // ── 材料（优先详情区 CostItemList 实时数据，兜底数据表）──
+            var costText = detail != null ? BuildCostTextFromDetail(detail) : null;
+            if (string.IsNullOrEmpty(costText)) costText = BuildCostTextFromTable(detailId);
             if (!string.IsNullOrEmpty(costText)) parts.Add(costText!);
+
+            // ── 前置武器（未解锁时）──
+            if (!hasTarget)
+            {
+                var require = ReadRequireWeaponName(detailId);
+                if (!string.IsNullOrEmpty(require)) parts.Add($"需要先拥有{require}");
+            }
 
             // ── 文字描述 ──
             var desc = B1WidgetResolvers.CleanEquipName(
-                GameDBRuntime.GetEquipDesc(equipId)?.EquipEffectDesc);
+                GameDBRuntime.GetEquipDesc(detailId)?.EquipEffectDesc);
             if (!string.IsNullOrEmpty(desc)) parts.Add(desc!);
 
             return parts.Count > 0 ? string.Join("。", parts) : null;
@@ -407,8 +342,37 @@ public static class WeaponBuildAnnouncer
         catch { return null; }
     }
 
-    /// <summary>锻造材料文本：WeaponBuildDesc.CostItem（ResB1.ItemOne：Id+Num）→ "需要：蚕丝3个，妖核1个"。</summary>
-    static string? BuildCostText(int equipId)
+    /// <summary>从详情数据 CostItemList 读材料：DSCostItem（ItemId/CostNum/OwnNum/IsEnough）。
+    /// 格式："需要玉垂牙8个（已有36），灵蕴2700（已有15907，不足）"。</summary>
+    static string? BuildCostTextFromDetail(object detail)
+    {
+        try
+        {
+            var list = ReadField(detail, "CostItemList");
+            var valueList = list?.GetType().GetProperty("ValueList")?.GetValue(list) as System.Collections.IList;
+            if (valueList == null || valueList.Count == 0) return null;
+
+            var parts = new List<string>();
+            foreach (var c in valueList)
+            {
+                if (c == null) continue;
+                int itemId = ReadBiPropInt(ReadField(c, "ItemId")) ?? 0;
+                int cost = ReadBiPropInt(ReadField(c, "CostNum")) ?? 0;
+                int own = ReadBiPropInt(ReadField(c, "OwnNum")) ?? 0;
+                if (itemId <= 0 || cost <= 0) continue;
+                var matName = itemId == 1002 ? "灵蕴" : BagItemTracker.ResolveItemName(itemId);
+                if (string.IsNullOrEmpty(matName)) continue;
+                var s = own > 0 ? $"{matName}{cost}个（已有{own}）" : $"{matName}{cost}个";
+                if (!ReadFieldBool(c, "IsEnough")) s += "，不足";
+                parts.Add(s);
+            }
+            return parts.Count > 0 ? "需要：" + string.Join("，", parts) : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>锻造材料文本（数据表兜底）：WeaponBuildDesc.CostItem（ResB1.ItemOne：Id+Num）。</summary>
+    static string? BuildCostTextFromTable(int equipId)
     {
         try
         {
@@ -425,7 +389,7 @@ public static class WeaponBuildAnnouncer
                 int id = ReadFieldInt(c, "id_");
                 int num = ReadFieldInt(c, "num_");
                 if (id <= 0 || num <= 0) continue;
-                var matName = BagItemTracker.ResolveItemName(id);
+                var matName = id == 1002 ? "灵蕴" : BagItemTracker.ResolveItemName(id);
                 if (string.IsNullOrEmpty(matName)) continue;
                 parts.Add($"{matName}{num}个");
             }
