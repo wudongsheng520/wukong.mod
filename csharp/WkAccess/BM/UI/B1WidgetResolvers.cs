@@ -75,6 +75,30 @@ internal static class B1WidgetResolvers
         return CleanEquipName(raw);
     }
 
+    /// <summary>
+    /// 清理描述类富文本：剥 &lt;...&gt; 富文本标签（游戏 AllRichRegex=&lt;[^&lt;&gt;]+&gt;|&lt;/&gt;）、
+    /// 剥 {} / [] 占位符、剥 "B1Xxx" 输入动作 token（棍法/技能描述里的按键图标标记，
+    /// 游戏用 UGSInputRichTextBlock 渲染成图标，直接读文本会漏出 "B1HeavyAttack" 等英文枚举名）。
+    /// </summary>
+    public static string? CleanRichText(string? raw)
+    {
+        if (string.IsNullOrEmpty(raw)) return null;
+        try
+        {
+            var s = raw!;
+            s = System.Text.RegularExpressions.Regex.Replace(s, "<[^<>]*>|</>", "");
+            s = System.Text.RegularExpressions.Regex.Replace(s, "\\{[^{}]*\\}", "");
+            s = System.Text.RegularExpressions.Regex.Replace(s, "\\[[^\\[\\]]*\\]", "");
+            // 输入动作 token（游戏用 UGSInputRichTextBlock 渲染成图标，直读漏英文枚举名）：
+            //   "B1SwitchWeaponPoseProp" 带 B1 前缀；"LightAttack"/"HeavyAttack" 裸 PascalCase。
+            s = System.Text.RegularExpressions.Regex.Replace(s, "B1[A-Za-z][A-Za-z0-9]*", "");
+            s = System.Text.RegularExpressions.Regex.Replace(s, "[A-Z][a-z][A-Za-z]*", "");
+            s = System.Text.RegularExpressions.Regex.Replace(s, "\\s+", " ").Trim();
+            return string.IsNullOrEmpty(s) ? null : s;
+        }
+        catch { return raw; }
+    }
+
     /// <summary>从控件树确定 QuickItem 的位置（在同级兄弟中的序号）</summary>
     public static int GetQuickItemPosition(UUserWidget w)
     {

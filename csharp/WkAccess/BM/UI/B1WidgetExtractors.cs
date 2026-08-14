@@ -35,6 +35,9 @@ public static class B1WidgetExtractors
         register("BI_AbilityIcon_GP_Basic_C", Extract_AbilityIcon_GP);
         register("BI_AbilityIcon_GP_Advance_C",Extract_AbilityIcon_GP);
         register("BI_SkillIcon_",              Extract_SkillIcon);
+        // 修行页=法术整备法术子条目（2026-08-15 聚焦探针实锤：BI_SkillChildNew_C 纯图无文本，
+        // 聚焦时 DSLearnTalent.CurSelectedSpellId 实时更新 → 数据表 SpellDesc 解析名字/类型/穿戴状态）
+        register("BI_SkillChildNew_C",        Extract_SpellChild);
         register("BI_InventoryItem_C",        Extract_InventoryItem);
         register("BI_EquipItem_C",            Extract_EquipItem);
         register("BI_EquipItem_Slot_C",       Extract_EquipItem);
@@ -320,59 +323,176 @@ public static class B1WidgetExtractors
             // 记录当前聚焦天赋（供 Y 键查看描述）
             BagItemTracker.UpdateFromTalentSlot(w);
 
-            var limit = B1WidgetResolvers.FindTextByName(w, "TxtLevelLimit");
-
-            // 从父级 Overlay 名 TalentItemCon_{id} 解析天赋 ID → 查真实天赋名
+            // 天赋 ID：父链容器名（常规天赋 TalentItemCon_{id}；变身/rank 是 Con_{idx} 无 id）
             var talentId = GetTalentItemId(w);
             if (talentId > 0)
-            {
-                var desc = GameDBRuntime.GetTalentSDesc(talentId);
-                var name = B1WidgetResolvers.CleanEquipName(desc?.Name);
-                if (name != null)
-                {
-                    if (!string.IsNullOrEmpty(limit)) return $"{name} Lv.{limit}";
-                    return name;
-                }
-            }
+                return BuildTalentText(talentId);
 
-            if (!string.IsNullOrEmpty(limit)) return $"根基技能 Lv.{limit}";
-            return "根基技能";
+            // 变身/rank 天赋：CurSelectedTalent 是延迟写入（ActiveDelayEvent），此刻读是旧的。
+            // 延迟补读补播正确名；此刻返回占位，避免读错名。
+            ScheduleTalentCorrection();
+            return "天赋";
         }
         catch { }
         return null;
     }
 
-    /// <summary>从天赋条目父级 Overlay 名解析天赋 ID（TalentItemCon_100601 → 100601）</summary>
-    static int GetTalentItemId(UUserWidget w)
+    /// <summary>按天赋 ID 组装修行页天赋条目播报文本（名字 + 已学/未学 + 等级）。</summary>
+    static string? BuildTalentText(int talentId)
+    {
+        var desc = GameDBRuntime.GetTalentSDesc(talentId);
+        var name = B1WidgetResolvers.CleanEquipName(desc?.Name);
+        if (name == null) return null;
+        // 单级天赋（棍法/legacy，MaxLevel=1）只报"已学"；多级报"X级，最高Y级"
+        int level = ReadTalentLevel(talentId);
+        int maxLevel = desc?.MaxLevel ?? 0;
+        if (level > 0 && maxLevel > 1)
+            return $"{name}，已学，{level}级，最高{maxLevel}级";
+        if (level > 0)
+            return $"{name}，已学";
+        return $"{name}，未学";
+    }
+
+    /// <summary>变身/rank 天赋延迟补播：150ms 后 CurSelectedTalent 已更新，再读正确名播报。</summary>
+    static void ScheduleTalentCorrection()
+    {
+        System.Threading.Tasks.Task.Run(async () =>
+        {
+            try
+            {
+                await System.Threading.Tasks.Task.Delay(150);
+                FThreading.RunOnGameThread(() =>
+                {
+                    try
+                    {
+                        var id = SpellBuildAnnouncer.GetCurSelectedTalentId();
+                        if (id <= 0) return;
+                        var text = BuildTalentText(id);
+                        if (!string.IsNullOrEmpty(text))
+                            A11yTolk.Speak(text!, interrupt: true);
+                    }
+                    catch { }
+                });
+            }
+            catch { }
+        });
+    }
+
+    /// <summary>
+    /// 读取天赋当前已学等级（0=未学）。
+    /// 常规天赋：PlayerActor.FindTalent(id).Level；棍法(legacy)天赋：GetProgress().LegacyList
+    /// 里的 LegacyTalent.IsActive（单级，1=已学）。
+    /// 注意：必须用 GamePlayer.ActorHelper(PlayerActor) 而非 Actor(DSRoleActor)——后者没有
+    /// FindTalent/GetProgress，反射读 null 导致恒 0（2026-08-15 实锤）。
+    /// </summary>
+    static int ReadTalentLevel(int talentId)
     {
         try
         {
-            var parent = w.GetParent();
-            while (parent != null && parent.IsValidLowLevel())
+            var actor = GSG.GamePlayer?.ActorHelper;
+            if (actor == null) return 0;
+
+            // 1) 常规天赋：FindTalent(talentId).Level
+            var talent = actor.FindTalent(talentId);
+            if (talent != null && talent.Level > 0) return talent.Level;
+
+            // 2) 棍法(legacy)天赋：LegacyList → TalentList → TalentId 匹配 → IsActive
+            var progress = actor.GetProgress();
+            if (progress?.LegacyList != null)
             {
-                var fname = parent.GetFName().ToString();
-                if (fname.StartsWith("TalentItemCon_"))
+                foreach (var legacy in progress.LegacyList)
                 {
-                    if (int.TryParse(fname.Substring("TalentItemCon_".Length), out var id))
-                        return id;
-                    return 0;
+                    if (legacy?.TalentList == null) continue;
+                    foreach (var lt in legacy.TalentList)
+                    {
+                        if (lt != null && lt.TalentId == talentId)
+                            return lt.IsActive ? 1 : 0;
+                    }
                 }
-                parent = parent.GetParent();
             }
         }
         catch { }
         return 0;
     }
 
+    /// <summary>
+    /// 从天赋条目解析天赋 ID。
+    /// 反编译实锤（VISpellTypePanel.AddTalentItem/AddTalentItemTrans）：
+    /// - 常规天赋容器名 = "TalentItemCon_{id}"（id 直接可解析）
+    /// - 变身/rank 天赋容器名 = "Con_{idx}"（idx 是序号，不含 id）→ 必须读条目 VITalentItem 的
+    ///   DataStore(DSTalent).TalentId。
+    /// 故先沿父链找 DataStore.TalentId（两类都可靠），再兜底容器名。
+    /// </summary>
+    static int GetTalentItemId(UUserWidget w)
+    {
+        var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags.Instance;
+        try
+        {
+            // 从 w 自身开始（w 可能就是 VITalentItem，别再漏掉），沿父链逐级查找
+            UWidget? node = w;
+            while (node != null && node.IsValidLowLevel())
+            {
+                // 方法1：VITalentItem.DataStore(DSTalent).TalentId（常规+变身天赋通用）
+                try
+                {
+                    var ds = node.GetType().GetField("DataStore", flags)?.GetValue(node);
+                    if (ds != null)
+                    {
+                        var tid = ds.GetType().GetField("TalentId", flags)?.GetValue(ds)
+                                  ?? ds.GetType().GetProperty("TalentId")?.GetValue(ds);
+                        if (tid is int id && id > 0) return id;
+                    }
+                }
+                catch { }
+
+                // 方法2：容器名 TalentItemCon_{id}（常规天赋兜底）
+                var fname = node.GetFName().ToString();
+                if (fname.StartsWith("TalentItemCon_"))
+                {
+                    if (int.TryParse(fname.Substring("TalentItemCon_".Length), out var cid))
+                        return cid;
+                }
+                node = node.GetParent();
+            }
+        }
+        catch { }
+        return 0;
+    }
+
+    /// <summary>
+    /// 修行页=法术整备顶部法术槽位图标聚焦播报（2026-08-15 重写）：
+    /// 父链 SkillIconCon{N}_GP（N=1 基槽位号，探针实锤 Con1=奇术 Con4=变身）
+    /// → SpellTypes[N-1] 类型 → Wear.SpellList 穿戴法术 → "奇术，已装备定身法"。
+    /// 原实现（2026-08-10）对全部槽位硬编码"奇术X点"——4 号槽（变身）也播奇术，错误。
+    /// 非 GP 布局（无 Con{N}_GP 父链）保持旧"奇术X点"占用灵光点兜底。
+    /// </summary>
     static string? Extract_SkillIcon(UUserWidget w)
     {
         try
         {
-            // 修行页主界面：右侧神通（奇术）入口聚焦播报 = "奇术X点"（占用灵光点，2026-08-10 用户定稿）。
-            // 注意：不再读 TxtSkillTypeTitle（页面级详情文本不稳定，且 Left/Right 双焦点位同属一个入口）
             var top = GSG.UIMgr?.GetStackTopUIPage();
             if (top != null && top.GetType().Name == "UITalentMain")
             {
+                // 槽位号：父链 SkillIconCon{N}_GP（N=1 基）
+                UWidget? parent = w.GetParent();
+                while (parent != null && parent.IsValidLowLevel())
+                {
+                    var fname = parent.GetFName().ToString();
+                    if (fname.StartsWith("SkillIconCon") && fname.EndsWith("_GP"))
+                    {
+                        var numStr = fname.Substring("SkillIconCon".Length, fname.Length - "SkillIconCon".Length - "_GP".Length);
+                        if (int.TryParse(numStr, out var slot))
+                        {
+                            var slotText = SpellBuildAnnouncer.GetSlotText(slot);
+                            if (!string.IsNullOrEmpty(slotText)) return slotText;
+                        }
+                        break;
+                    }
+                    parent = parent.GetParent();
+                }
+
+                // 非槽位布局兜底（旧行为）：右侧神通（奇术）入口占用灵光点
                 var spent = TalentOverviewSpeaker.GetSpent("QiShu");
                 return spent.HasValue ? $"奇术{spent.Value}点" : "奇术";
             }
@@ -381,6 +501,23 @@ public static class B1WidgetExtractors
             if (name != null) return $"技能 {name}";
             var any = UIScreenTextProvider.FindAnyText(w);
             if (any != null) return $"技能 {any}";
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>
+    /// 修行页=法术整备法术子条目聚焦播报（2026-08-15 适配）：
+    /// 子条目纯图无文本（探针实锤），聚焦时 DSLearnTalent.CurSelectedSpellId 实时更新，
+    /// 播"法术名，类型，已装备/未装备"。
+    /// </summary>
+    static string? Extract_SpellChild(UUserWidget w)
+    {
+        try
+        {
+            var top = GSG.UIMgr?.GetStackTopUIPage();
+            if (top != null && top.GetType().Name == "UITalentMain")
+                return SpellBuildAnnouncer.GetChildText();
         }
         catch { }
         return null;

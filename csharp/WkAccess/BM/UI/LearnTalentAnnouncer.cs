@@ -121,7 +121,8 @@ public static class LearnTalentAnnouncer
             string cd = ReadChildText(root, "TxtCd") ?? "";
             string cost = ReadChildText(root, "TxtCost") ?? "";
             string energy = ReadChildText(root, "TxtEnergyCost") ?? "";
-            string desc = ReadDescText(root);
+            // 描述剥富文本/输入动作 token（棍法描述漏 "B1HeavyAttack" 等英文，2026-08-15）
+            string desc = B1WidgetResolvers.CleanRichText(ReadDescText(root)) ?? "";
 
             var parts = new List<string>();
             if (!string.IsNullOrEmpty(name)) parts.Add(name);

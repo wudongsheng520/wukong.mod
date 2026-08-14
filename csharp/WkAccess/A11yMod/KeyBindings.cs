@@ -102,6 +102,38 @@ internal static class KeyBindings
                 return;
             }
 
+            // 土地庙修行页（UITalentMain，2026-08-15 适配）：Y 键按当前视图分流——
+            // 法术整备(SpellConfig)：法术详情（主动/冷却/消耗/神力消耗 + 描述）；
+            // 学习天赋/根基/棍法(LearnTalent)：天赋详情（名字 + 描述，不读法术字段）。
+            if (GameState.IsPageOpen((int)EnPageID.TalentMain))
+            {
+                if (SpellBuildAnnouncer.IsSpellConfigView())
+                {
+                    var spellDesc = SpellBuildAnnouncer.GetCurrentDescription();
+                    if (!string.IsNullOrEmpty(spellDesc))
+                    {
+                        A11yTolk.Speak(spellDesc!, interrupt: true);
+                        return;
+                    }
+                    A11yTolk.Speak("当前没有可读的法术详情", interrupt: true);
+                    return;
+                }
+
+                // 天赋树：走天赋描述（已学/未学 + 描述），不读法术的主动/冷却/消耗字段
+                var talentName = BagItemTracker.ResolveCurrentName();
+                if (!string.IsNullOrEmpty(talentName))
+                {
+                    var talentDesc = BagItemTracker.ResolveCurrentDescription();
+                    if (!string.IsNullOrEmpty(talentDesc))
+                        A11yTolk.Speak($"{talentName}。{talentDesc}", interrupt: true);
+                    else
+                        A11yTolk.Speak($"{talentName}。该技能没有描述", interrupt: true);
+                    return;
+                }
+                A11yTolk.Speak("当前没有可读的技能详情", interrupt: true);
+                return;
+            }
+
             // 申猴葫芦/酒升阶页（UIHuluStrength/UIWineStrength）：读详情面板
             // （BI_HuluDetail_C / BI_WineDetail_C，选中格子自动更新，2026-08-13 探针实锤）
             var npcDetail = NpcInteractAnnouncer.GetCurrentDetailText();

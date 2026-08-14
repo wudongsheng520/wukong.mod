@@ -464,7 +464,11 @@ public static class BagItemTracker
         return 0;
     }
 
-    /// <summary>从天赋条目父级 Overlay 名解析天赋 ID（TalentItemCon_100601 → 100601）</summary>
+    /// <summary>
+    /// 从天赋条目父级容器名解析天赋 ID（常规天赋 TalentItemCon_{id}）。
+    /// 变身/rank 天赋容器名是 Con_{idx}（无 id）→ 返回 0，Y 键时由
+    /// ResolveCurrentName/Description 重新读 CurSelectedTalent 补上。
+    /// </summary>
     static int TryGetTalentId(UUserWidget w)
     {
         try
@@ -475,9 +479,8 @@ public static class BagItemTracker
                 var fname = parent.GetFName().ToString();
                 if (fname.StartsWith("TalentItemCon_"))
                 {
-                    if (int.TryParse(fname.Substring("TalentItemCon_".Length), out var id))
-                        return id;
-                    return 0;
+                    if (int.TryParse(fname.Substring("TalentItemCon_".Length), out var cid))
+                        return cid;
                 }
                 parent = parent.GetParent();
             }
@@ -493,7 +496,7 @@ public static class BagItemTracker
         {
             case BagFocusKind.BagItem: return ResolveItemName(_currentItemId);
             case BagFocusKind.Equip: return ResolveEquipName(_currentEquipId);
-            case BagFocusKind.Talent: return ResolveTalentName(_currentTalentId);
+            case BagFocusKind.Talent: return ResolveTalentName(CurrentTalentIdOrReload());
             case BagFocusKind.SoulSkill: return ResolveSoulSkillName(_currentSoulSkillId);
             default: return null;
         }
@@ -506,10 +509,20 @@ public static class BagItemTracker
         {
             case BagFocusKind.BagItem: return ResolveItemDescription(_currentItemId);
             case BagFocusKind.Equip: return ResolveEquipDescription(_currentEquipId);
-            case BagFocusKind.Talent: return ResolveTalentDescription(_currentTalentId);
+            case BagFocusKind.Talent: return ResolveTalentDescription(CurrentTalentIdOrReload());
             case BagFocusKind.SoulSkill: return ResolveSoulSkillDescription(_currentSoulSkillId);
             default: return null;
         }
+    }
+
+    /// <summary>
+    /// 当前天赋 ID：聚焦时容器名解析不到（变身/rank 天赋）会存 0；
+    /// Y 键时 CurSelectedTalent 已延迟更新，重新读一次兜底。
+    /// </summary>
+    static int CurrentTalentIdOrReload()
+    {
+        if (_currentTalentId > 0) return _currentTalentId;
+        return SpellBuildAnnouncer.GetCurSelectedTalentId();
     }
 
     /// <summary>按物品 ID 查名字（实时查询，不缓存）</summary>
@@ -910,12 +923,21 @@ public static class BagItemTracker
     }
 
     /// <summary>
-    /// 按天赋 ID 查描述。
+    /// 按天赋 ID 查描述（对外入口）。对 raw 结果统一做富文本清理：
+    /// 剥 &lt;...&gt; 标签 / {} [] 占位 / "B1HeavyAttack" 等输入动作 token（棍法描述漏英文）。
+    /// </summary>
+    public static string? ResolveTalentDescription(int talentId)
+    {
+        return B1WidgetResolvers.CleanRichText(ResolveTalentDescriptionRaw(talentId));
+    }
+
+    /// <summary>
+    /// 按天赋 ID 查描述（原始）。
     /// 数据链路（反编译 VILegacyTalentDesc/VISpellDetail 确认）：
     /// BGW_GameDB.GetTalentDisplayDesc(id) → FUStTalentDisplayDesc → EffectDesc(key)
     /// → GSLocalization.ToFText 解析为中文。
     /// </summary>
-    public static string? ResolveTalentDescription(int talentId)
+    static string? ResolveTalentDescriptionRaw(int talentId)
     {
         try
         {
@@ -927,14 +949,13 @@ public static class BagItemTracker
                 var td = b1.BGW_GameDB.GetTalentDisplayDesc(talentId);
                 if (td != null)
                 {
-                    // 已学等级（Lv.99 说明有等级数据）
+                    // 已学等级（常规天赋 FindTalent.Level；棍法 legacy 天赋单级，保持默认 1）。
+                    // 必须用 ActorHelper(PlayerActor) 而非 Actor(DSRoleActor)——后者无 FindTalent。
                     var level = 1;
                     try
                     {
-                        var findM = GSG.GamePlayer?.Actor?.GetType().GetMethod("FindTalent");
-                        var ft = findM?.Invoke(GSG.GamePlayer.Actor, new object[] { talentId });
-                        var lvProp = ft?.GetType().GetProperty("Level");
-                        if (lvProp?.GetValue(ft) is int lv && lv > 0) level = lv;
+                        var talent = GSG.GamePlayer?.ActorHelper?.FindTalent(talentId);
+                        if (talent != null && talent.Level > 0) level = talent.Level;
                     }
                     catch { }
 
