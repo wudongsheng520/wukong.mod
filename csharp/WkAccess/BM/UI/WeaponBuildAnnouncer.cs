@@ -31,7 +31,6 @@ public static class WeaponBuildAnnouncer
     static int _lastTreeId = -1;     // 上次武器树 ID
     static int _lastCompareId = -1;  // 上次原武器 ID（详情区左侧）
     static int _lastSelectId = -1;   // 上次目标武器 ID（详情区右侧）
-    static bool _opened;             // 打开播报是否已发（防重开瞬间重复）
     static int _pollTick;
     static System.Threading.Timer? _timer;
     const int PollIntervalMs = 100;
@@ -208,7 +207,6 @@ public static class WeaponBuildAnnouncer
         _lastTreeId = -1;
         _lastCompareId = -1;
         _lastSelectId = -1;
-        _opened = false;
         A11yLog.Info("[WeaponBuild] 兵器铸造页监听启动");
         if (_timer == null)
         {

@@ -22,9 +22,6 @@ namespace WkAccess.BM.UI;
 /// </summary>
 public static class SpellBuildAnnouncer
 {
-    /// <summary>播报触发（A11yMod 层订阅朗读，当前 extractor 直接返回文本不订阅）。</summary>
-    public static event Action<string>? OnAnnounce;
-
     static readonly System.Reflection.BindingFlags _flags =
         System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
         | System.Reflection.BindingFlags.Instance;
