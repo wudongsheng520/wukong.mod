@@ -21,6 +21,8 @@ public sealed class WkAccess : ICSharpMod
     static Action<string>? _onShopAnnounce;
     static Action<string>? _onSoulCollectAnnounce;
     static Action<string>? _onWeaponBuildAnnounce;
+    static Action<string>? _onSoulSkillStrengthAnnounce;
+    static Action<string>? _onChapterAwardAnnounce;
 
     /// <summary>mod 生命周期标志（2026-08-11）：DeInit 置 false，延迟播报任务（学习页详情等）
     /// 据此放弃执行，防 mod 卸载/重载后残留任务开口。</summary>
@@ -85,6 +87,10 @@ public sealed class WkAccess : ICSharpMod
         SoulCollectAnnouncer.OnAnnounce += _onSoulCollectAnnounce;
         _onWeaponBuildAnnounce = (text) => A11yTolk.Speak(text, true);
         WeaponBuildAnnouncer.OnAnnounce += _onWeaponBuildAnnounce;
+        _onSoulSkillStrengthAnnounce = (text) => A11yTolk.Speak(text, true);
+        SoulSkillStrengthAnnouncer.OnAnnounce += _onSoulSkillStrengthAnnounce;
+        _onChapterAwardAnnounce = (text) => A11yTolk.Speak(text, true);
+        ChapterAwardAnnouncer.OnAnnounce += _onChapterAwardAnnounce;
         InteractMonitor.Start();
         InteractSpeaker.Init();
         UIFocusBuffer.Init();
@@ -176,6 +182,8 @@ public sealed class WkAccess : ICSharpMod
         if (_onShopAnnounce != null) ShopAnnouncer.OnAnnounce -= _onShopAnnounce;
         if (_onSoulCollectAnnounce != null) SoulCollectAnnouncer.OnAnnounce -= _onSoulCollectAnnounce;
         if (_onWeaponBuildAnnounce != null) WeaponBuildAnnouncer.OnAnnounce -= _onWeaponBuildAnnounce;
+        if (_onSoulSkillStrengthAnnounce != null) SoulSkillStrengthAnnouncer.OnAnnounce -= _onSoulSkillStrengthAnnounce;
+        if (_onChapterAwardAnnounce != null) ChapterAwardAnnouncer.OnAnnounce -= _onChapterAwardAnnounce;
 
         _harmony.UnpatchAll();
         InteractMonitor.Stop();
@@ -190,6 +198,8 @@ public sealed class WkAccess : ICSharpMod
         ShopAnnouncer.Stop();
         SoulCollectAnnouncer.Stop();   // 拾遗=精魂收集页播报（2026-08-13）
         WeaponBuildAnnouncer.Stop();   // 兵器铸造页播报（2026-08-14）
+        SoulSkillStrengthAnnouncer.Stop();   // 土地庙炼精=精魂强化页播报（2026-08-16）
+        ChapterAwardAnnouncer.Stop();   // 通关结算/章节奖励页播报（2026-08-14）
         RouteFollower.Stop();   // 关键：mod 重载时必须停路线跟随线程，否则残留线程继续播报偏离循环
         RebirthPointLibrary.Save(force: true);   // 原生坐标库落盘（2026-08-13）
 

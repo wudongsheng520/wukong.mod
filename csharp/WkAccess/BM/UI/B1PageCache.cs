@@ -13,6 +13,7 @@ public static class B1PageCache
         { "BUI_LearnTalent_C",      (int)EnPageID.LearnTalent },      // 30
         { "BUI_TravelNotesMain_C",  (int)EnPageID.TravelNotesMain },  // 55
         { "BUI_RoleMain_C",         (int)EnPageID.RoleMain },         // 12
+        { "BUI_ChapterAward_C",     (int)EnPageID.ChapterAward },     // 53 通关结算（不走 Evt_UIActived，需轮询兜底注册，2026-08-14）
     };
 
     /// <summary>页面构造时注册打开状态（修复 ReloadMods 后输入型页面守卫失效）</summary>

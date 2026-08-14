@@ -399,9 +399,109 @@ public static class PopupSpeaker
                 }
                 keys.Add($"s{i}|{text}");
             }
+
+            // ── 中件/精魄掉落（2026-08-14 补）：开宝箱等获得灵蕴大额/特殊物品走
+            // DropMiddleItem（GainPerformance=Small）、精魄走 SpiritItem（ItemType==1），
+            // 原只读 DropItemList（GainPerformance=Min）→ 宝箱/精魄掉落漏报。──
+            AddMiddleDropKey(page, flags, keys);
+            AddSpiritDropKey(page, flags, keys);
         }
         catch { }
         return keys;
+    }
+
+    /// <summary>中件掉落键（DropMiddleItem：GainPerformance=Small 的单件展示——灵蕴大额/特殊物品，
+    /// 2026-08-14 补：开宝箱获得灵蕴等走此通道，原只读 DropItemList 漏报）。
+    /// 展示中（ShowState==Show）读 CurItemData（ItemOne 的 id_/num_），未展示时移除其键。</summary>
+    static void AddMiddleDropKey(GSUIPage page, System.Reflection.BindingFlags flags, List<string> keys)
+    {
+        try
+        {
+            var mid = ReadField(page, flags, "DropMiddleItem");
+            if (mid == null) { RemoveKeyByPrefix("mid|"); return; }
+
+            // ShowState 在基类 BI_DropAdvanceCS（protected），沿继承链读
+            var state = ReadFieldTextHierarchy(mid, flags, "ShowState");
+            if (state != "Show") { RemoveKeyByPrefix("mid|"); return; }
+
+            var cur = ReadField(mid, flags, "CurItemData");   // ItemOne 结构体（装箱）
+            int id = ReadIntField(cur, flags, "id_");
+            if (id <= 0) { RemoveKeyByPrefix("mid|"); return; }
+            int num = ReadIntField(cur, flags, "num_");
+
+            var nm = BagItemTracker.ResolveItemName(id);
+            if (string.IsNullOrEmpty(nm)) { RemoveKeyByPrefix("mid|"); return; }
+
+            keys.Add($"mid|{BuildGainText(nm!, num)}");
+        }
+        catch { }
+    }
+
+    /// <summary>精魄掉落键（SpiritItem：ItemType==1 精魄，2026-08-14 补）。
+    /// 读 CurItemID（Reset 时清 0，非 0 即展示中）→ 精魄名 + AllIncreaseNum 累计数量。</summary>
+    static void AddSpiritDropKey(GSUIPage page, System.Reflection.BindingFlags flags, List<string> keys)
+    {
+        try
+        {
+            var sp = ReadField(page, flags, "SpiritItem");
+            if (sp == null) { RemoveKeyByPrefix("spirit|"); return; }
+
+            int id = ReadIntField(sp, flags, "CurItemID");
+            if (id <= 0) { RemoveKeyByPrefix("spirit|"); return; }
+
+            var nm = BagItemTracker.ResolveSoulSkillName(id) ?? BagItemTracker.ResolveItemName(id);
+            if (string.IsNullOrEmpty(nm)) { RemoveKeyByPrefix("spirit|"); return; }
+
+            int num = (int)ReadFloatField(sp, flags, "AllIncreaseNum");
+            keys.Add($"spirit|{BuildGainText(nm!, num)}");
+        }
+        catch { }
+    }
+
+    /// <summary>获得文本：数量&gt;1 拼"×N"，否则只报"获得名字"（与 DropItemList 分支同语义）。</summary>
+    static string BuildGainText(string name, int num)
+        => num > 1 ? $"获得{name}×{num}" : $"获得{name}";
+
+    /// <summary>反射读字段原始值（不解析文本/不拆 GSUIBiProp）。</summary>
+    static object? ReadField(object? obj, System.Reflection.BindingFlags flags, string name)
+    {
+        try { return obj?.GetType().GetField(name, flags)?.GetValue(obj); }
+        catch { return null; }
+    }
+
+    /// <summary>沿继承链按字段名读文本（2026-08-14：BI_DropMiddleItemCS.ShowState 声明在基类
+    /// BI_DropAdvanceCS，GetField 默认不搜基类 → 逐层 BaseType 查找）。</summary>
+    static string? ReadFieldTextHierarchy(object? obj, System.Reflection.BindingFlags flags, string name)
+    {
+        try
+        {
+            for (var t = obj?.GetType(); t != null; t = t.BaseType)
+            {
+                var f = t.GetField(name, flags);
+                if (f == null) continue;
+                var v = f.GetValue(obj);
+                if (v is UnrealEngine.UMG.UTextBlock tb) return tb.GetText()?.ToString();
+                if (v is UnrealEngine.UMG.UWidget w && w.IsValidLowLevel()) return ReadWidgetText(w);
+                if (v is UObject) return null;
+                var s = v?.ToString();
+                if (!string.IsNullOrEmpty(s)) return s;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>按前缀移除已播键（中件/精魄展示结束时清键，下次同物品可再播）。</summary>
+    static void RemoveKeyByPrefix(string prefix)
+    {
+        try
+        {
+            var toRemove = new List<string>();
+            foreach (var k in _announcedDropKeys)
+                if (k.StartsWith(prefix, StringComparison.Ordinal)) toRemove.Add(k);
+            foreach (var k in toRemove) _announcedDropKeys.Remove(k);
+        }
+        catch { }
     }
 
     /// <summary>占位文本特征：UMG 设计器默认占位（标题/引导文本本本本/Text Block/None）。</summary>

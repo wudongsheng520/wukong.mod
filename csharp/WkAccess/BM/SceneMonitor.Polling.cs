@@ -69,6 +69,12 @@ public static partial class SceneMonitor
         // 兵器铸造页朗读（热重载兜底，2026-08-14）
         WeaponBuildAnnouncer.Poll();
 
+        // 土地庙炼精=精魂强化页朗读（热重载兜底，2026-08-16）
+        SoulSkillStrengthAnnouncer.Poll();
+
+        // 通关结算/章节奖励页朗读（热重载兜底，2026-08-14）
+        ChapterAwardAnnouncer.Poll();
+
         // 原生坐标库收集（2026-08-13）：2 秒节流枚举当前场景土地庙坐标入库
         RebirthPointLibrary.PollCollect();
 

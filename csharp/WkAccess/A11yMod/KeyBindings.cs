@@ -22,6 +22,10 @@ internal static class KeyBindings
         // 跑图不被战斗耽误；再按关闭恢复正常游戏（不跳剧情）。默认关闭。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D, ToggleOneHitKill);
 
+        // Ctrl+H → 锁血开关（2026-08-14 用户需求）：开启后血量受击即回满，不会被秒；
+        // 再按关闭恢复正常。默认关闭（教学序章不生效）。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.H, ToggleLockHp);
+
         // Ctrl+S → 手动记录当前导航路线（2026-08-13）：导航中按一下，把这条路线存进缓存
         // （NavMesh 断口/绕远时反向复用）。自动记录已移除（重规划会产生大量重复路径）。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.S, RouteFollower.SaveCurrentPath);
@@ -48,6 +52,22 @@ internal static class KeyBindings
         catch (Exception ex)
         {
             A11yLog.Error($"[ToggleOneHitKill] 异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>锁血开关切换（Ctrl+H）：开启/关闭时播报状态。</summary>
+    static void ToggleLockHp()
+    {
+        try
+        {
+            BattleDamageMonitor.LockHpEnabled = !BattleDamageMonitor.LockHpEnabled;
+            var text = BattleDamageMonitor.LockHpEnabled ? "锁血已开启，血量锁定" : "锁血已关闭，恢复正常";
+            A11yLog.Info($"[LockHp] {text}");
+            A11yTolk.Speak(text, interrupt: true);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[ToggleLockHp] 异常: {ex.Message}");
         }
     }
 
@@ -140,6 +160,32 @@ internal static class KeyBindings
             if (!string.IsNullOrEmpty(npcDetail))
             {
                 A11yTolk.Speak(npcDetail!, interrupt: true);
+                return;
+            }
+
+            // 土地庙炼精=精魂强化页（SoulSkillStrength）：Y 键读详情+数据表综合描述
+            // （名字/类型/等级/神力消耗/效果/升级效果/材料，2026-08-16）
+            if (GameState.IsPageOpen((int)EnPageID.SoulSkillStrength))
+            {
+                var soulDesc = SoulSkillStrengthAnnouncer.GetCurrentDescription();
+                if (!string.IsNullOrEmpty(soulDesc))
+                    A11yTolk.Speak(soulDesc!, interrupt: true);
+                else
+                    A11yTolk.Speak("当前没有可读的精魄详情", interrupt: true);
+                return;
+            }
+
+            // 通关结算/章节奖励页（ChapterAward）：奖励物品页 Y 键读详情面板
+            // （名字/品质/数量/描述，2026-08-14；摘要页无聚焦物品→提示无描述）。
+            // 注意：该页不走 Evt_UIActived 事件，IsPageOpen(ChapterAward) 恒 false，
+            // 必须用页面类型判断（IsCurrentPage，同 ChapterAwardAnnouncer 的 Poll 通道）。
+            if (ChapterAwardAnnouncer.IsCurrentPage())
+            {
+                var awardDesc = ChapterAwardAnnouncer.GetCurrentDescription();
+                if (!string.IsNullOrEmpty(awardDesc))
+                    A11yTolk.Speak(awardDesc!, interrupt: true);
+                else
+                    A11yTolk.Speak("当前没有可读的物品", interrupt: true);
                 return;
             }
 

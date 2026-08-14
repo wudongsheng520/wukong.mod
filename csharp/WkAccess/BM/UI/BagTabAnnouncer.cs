@@ -34,9 +34,17 @@ public static class BagTabAnnouncer
             // 2026-08-14 再修：泡制页更换子视图（WineConfig/MatConfig）格子同样被误判
             // "披挂"（用户实测：进入更换页面播报"进入背包分类: 披挂"且格子朗读被吞），
             // 泡制页无背包分类概念，格子朗读走正常提取链路。
+            // 2026-08-16 再修：土地庙炼精=精魂强化页（SoulSkillStrength）格子复用
+            // BI_EquipItem 系类名 → 同被误判"披挂"（用户实测：进炼精页播报"披挂"），
+            // 炼精页无背包分类概念，格子朗读走聚焦提取链路（精魄名），Y 键走 SoulSkillStrengthAnnouncer。
             if (GameState.IsPageOpen((int)EnPageID.SoulSkillCollect)
                 || GameState.IsPageOpen((int)EnPageID.SoakingMain))
                 return false;
+
+            // 炼精页：格子聚焦走正常提取链路（精魄名），但打开瞬间的首个聚焦要吞掉——
+            // 否则会打断页面名"精魂强化"播报（首个聚焦 interrupt:true 覆盖页面名）。
+            if (GameState.IsPageOpen((int)EnPageID.SoulSkillStrength))
+                return SoulSkillStrengthAnnouncer.EatFirstFocus();
 
             var tab = ClassToTab(className);
             if (tab == null)
