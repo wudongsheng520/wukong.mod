@@ -513,7 +513,10 @@ public static class BagItemTracker
     }
 
     /// <summary>装备属性枚举 → 中文名。Base 后缀=装备基础值（探针实测 2026-08-12），无后缀=玩家实时属性；
-    /// 中文名与 PlayerAttrMenu 已确认映射保持一致（生命/气力/体力/棍势等，用户实测过）。</summary>
+    /// 中文名与 PlayerAttrMenu 已确认映射保持一致（生命/气力/体力/棍势等，用户实测过）。
+    /// 2026-08-14 补全四灾+阴阳：披挂铸造页实测播报出英文枚举名（锦鳞护臂 PoisonDefBase 3 /
+    /// 青铜臂鞲 BurnDefBase 4）——映射表缺毒/火/冻/雷/阴/阳系。官方用词实锤：
+    /// 装备详情面板标题"四灾耐性"，丹药描述"较大增加毒伤耐性/火焚耐性"（日志 UI探针/泡制页 2026-08-14）。</summary>
     static string? AttrTypeToName(BtlShare.EBGUAttrFloat t)
     {
         return t switch
@@ -533,6 +536,20 @@ public static class BagItemTracker
             BtlShare.EBGUAttrFloat.CritMultiplier or BtlShare.EBGUAttrFloat.CritMultiplierBase => "暴击伤害",
             BtlShare.EBGUAttrFloat.DmgAddition or BtlShare.EBGUAttrFloat.DmgAdditionBase => "伤害加成",
             BtlShare.EBGUAttrFloat.DmgDef or BtlShare.EBGUAttrFloat.DmgDefBase => "伤害减免",
+            // 四灾+阴阳 · 耐性（Def 系，官方词：装备详情面板"四灾耐性"，丹药"毒伤耐性/火焚耐性"）
+            BtlShare.EBGUAttrFloat.FreezeDef or BtlShare.EBGUAttrFloat.FreezeDefBase => "冻伤耐性",
+            BtlShare.EBGUAttrFloat.BurnDef or BtlShare.EBGUAttrFloat.BurnDefBase => "火焚耐性",
+            BtlShare.EBGUAttrFloat.PoisonDef or BtlShare.EBGUAttrFloat.PoisonDefBase => "毒伤耐性",
+            BtlShare.EBGUAttrFloat.ThunderDef or BtlShare.EBGUAttrFloat.ThunderDefBase => "雷伤耐性",
+            BtlShare.EBGUAttrFloat.YinDef or BtlShare.EBGUAttrFloat.YinDefBase => "阴伤耐性",
+            BtlShare.EBGUAttrFloat.YangDef or BtlShare.EBGUAttrFloat.YangDefBase => "阳伤耐性",
+            // 四灾+阴阳 · 攻击（Atk 系，异常伤害；语义直译，与 Def 系同构）
+            BtlShare.EBGUAttrFloat.FreezeAtk or BtlShare.EBGUAttrFloat.FreezeAtkBase => "冻伤攻击",
+            BtlShare.EBGUAttrFloat.BurnAtk or BtlShare.EBGUAttrFloat.BurnAtkBase => "火焚攻击",
+            BtlShare.EBGUAttrFloat.PoisonAtk or BtlShare.EBGUAttrFloat.PoisonAtkBase => "毒伤攻击",
+            BtlShare.EBGUAttrFloat.ThunderAtk or BtlShare.EBGUAttrFloat.ThunderAtkBase => "雷伤攻击",
+            BtlShare.EBGUAttrFloat.YinAtk or BtlShare.EBGUAttrFloat.YinAtkBase => "阴伤攻击",
+            BtlShare.EBGUAttrFloat.YangAtk or BtlShare.EBGUAttrFloat.YangAtkBase => "阳伤攻击",
             BtlShare.EBGUAttrFloat.BloodBottomNumMax or BtlShare.EBGUAttrFloat.BloodBottomNumMaxBase => "饮数",
             _ => null,
         };
