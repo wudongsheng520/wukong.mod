@@ -912,50 +912,6 @@ public static class NpcInteractAnnouncer
         return result;
     }
 
-    /// <summary>读页面 PanelDic[ShowType] 可见面板树内全部文本（2026-08-14 泡制更换视图：
-    /// 配置视图的详情面板不在页面根树内，PanelDic 是页面权威的可见面板映射——
-    /// Dictionary&lt;ESoakingShowType,UWidget&gt;，键值 0=MainPage/1=MatConfig/2=WineConfig）。
-    /// 占位符/None/去重过滤。</summary>
-    static List<string> ReadPanelDicTexts(GSUIPage top, int showType)
-    {
-        var result = new List<string>();
-        try
-        {
-            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
-                        | System.Reflection.BindingFlags.Instance;
-            var dic = top.GetType().GetField("PanelDic", flags)?.GetValue(top);
-            if (dic is not System.Collections.IDictionary id) return result;
-            foreach (System.Collections.DictionaryEntry e in id)
-            {
-                int key;
-                try { key = Convert.ToInt32(e.Key); } catch { continue; }
-                if (key != showType) continue;
-                if (e.Value is UWidget w && w.IsValidLowLevel())
-                {
-                    var root = w is UUserWidget uw ? WidgetTreeDumper.GetWidgetTreeRoot(uw) ?? w : w;
-                    var raw = new List<string>();
-                    CollectTexts(root, raw, 0);
-                    foreach (var s in raw)
-                    {
-                        if (string.IsNullOrEmpty(s) || s == "None" || IsPlaceholderField(s!)
-                            || result.Contains(s!, StringComparer.Ordinal)) continue;
-                        result.Add(s!);
-                    }
-                }
-                break;
-            }
-        }
-        catch { }
-        return result;
-    }
-
-    /// <summary>合并去重（source 中 target 没有的项追加到尾部）。</summary>
-    static void MergeUnique(List<string> target, List<string> source)
-    {
-        foreach (var s in source)
-            if (!target.Contains(s, StringComparer.Ordinal)) target.Add(s);
-    }
-
     /// <summary>在控件树中按名称前缀查找控件（实例名带序号时精确匹配失效，2026-08-14）。
     /// 2026-08-14 修复：先匹配自身 FName 再穿透——UserWidget 实例名（BI_HuluDetail、
     /// BI_MaterialListItem_V2_C_2147 等）是节点自身名字，原实现先 Dereference 穿透进控件树，

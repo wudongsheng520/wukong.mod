@@ -32,14 +32,8 @@ public static class BagItemTracker
     /// <summary>当前聚焦披挂装备的 ID</summary>
     public static int CurrentEquipId => _currentEquipId;
 
-    /// <summary>当前聚焦修行天赋的 ID</summary>
-    public static int CurrentTalentId => _currentTalentId;
-
     /// <summary>当前聚焦精魄的 ID（披挂页精魄槽/更换精魄列表，2026-08-14）</summary>
     public static int CurrentSoulSkillId => _currentSoulSkillId;
-
-    /// <summary>当前聚焦对象类型</summary>
-    public static BagFocusKind CurrentKind => _currentKind;
 
     /// <summary>清除跟踪状态（离开行囊/披挂界面时调用，避免 Y 键读到残留对象）</summary>
     public static void Clear()

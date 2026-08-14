@@ -357,9 +357,6 @@ public static class RebirthPointLibrary
         return null;
     }
 
-    /// <summary>当前库内土地庙数（日志/调试用）。</summary>
-    public static int Count => _byId.Count;
-
     static long Num(object v)
     {
         if (v is long l) return l;

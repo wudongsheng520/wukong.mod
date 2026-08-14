@@ -152,10 +152,6 @@ public static class SpellBuildAnnouncer
         return 0;
     }
 
-    /// <summary>当前类型标签（1 基索引 → SpellTypes 下标 N-1，探针实锤 WorkingSpellTab=4=变身）。</summary>
-    static int GetWorkingSpellTab(object? ds)
-        => ReadBiPropInt(ReadField(ds, "WorkingSpellTab")) ?? 0;
-
     /// <summary>按类型查当前穿戴法术 ID（Wear.SpellList：Type+SpellId，0=未装备）。</summary>
     static int GetWearSpellId(string typeName)
     {
@@ -211,35 +207,6 @@ public static class SpellBuildAnnouncer
         }
         catch { }
         return null;
-    }
-
-    /// <summary>
-    /// 法术描述：物品表 ItemDesc.Desc + BriefDesc（游戏 TxtSpellDesc 同源）。
-    /// IL 实锤（VISpellDetail.OnChangeCurSelectSpell 2026-08-15）：
-    ///   TxtSpellDesc       = GSLocalization.ToFText(ItemDesc.Desc)
-    ///   TxtTransSpellBrief = ToFTextFillPre(ItemDesc.BriefDesc, "SpellDetail_Desc")
-    ///   TxtTransSpellDesc  = ToFTextFillPre(ItemDesc.Desc, "SpellTrans_Desc")
-    /// 旧实现读 SpellDesc.InputDesc 是错的——那只是输入提示（TxtInputTipsSpell/Trans 用），
-    /// 且 key "SpellDesc.xxx.InputDesc" 不在本地化表（探针实锤解析为空），主描述在物品表。
-    /// </summary>
-    static string? ResolveSpellDescription(int spellId)
-    {
-        try
-        {
-            if (spellId <= 0) return null;
-            var item = GameDBRuntime.GetItemDesc(spellId);
-            if (item == null) return null;
-            var parts = new List<string>();
-            // Desc = 主描述（普通/变身都填）；BriefDesc = 变身简介。顺序 Desc 优先。
-            foreach (var raw in new[] { item.Desc, item.BriefDesc })
-            {
-                var text = CleanDesc(raw);
-                if (!string.IsNullOrEmpty(text) && !parts.Contains(text, StringComparer.Ordinal))
-                    parts.Add(text!);
-            }
-            return parts.Count > 0 ? string.Join("。", parts) : null;
-        }
-        catch { return null; }
     }
 
     /// <summary>清理描述文本：本地化解析（ToFText）+ 剥富文本标记 + 剥 {} 占位/输入动作 token

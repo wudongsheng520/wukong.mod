@@ -97,31 +97,6 @@ public static class AreasData
         return best;
     }
 
-    /// <summary>在指定类别点中找距离最近的点（含名字/坐标），maxDist 米内。
-    /// 2026-08-11 修复：不再限定"玩家所在区域"——areas.json 的区域 range 划分与坐标实际落区
-    /// 不一致（幽魂点放在区域[0]，坐标却落在 ZYS01 区域，探针实锤），区域筛选导致 Boss 坐标
-    /// 兜底永远失效（幽魂播报回退"Boss"）。全表搜索，点量小（数百）性能可接受。</summary>
-    public static Point? GetNearest(float px, float py, float pz, ICollection<string>? categories, double maxDistMeters)
-    {
-        Point? best = null;
-        double bestDist = maxDistMeters * 100.0;   // 米→厘米
-        foreach (var area in _areas)
-        {
-            foreach (var p in area.Points)
-            {
-                if (categories != null && !categories.Contains(p.Category)) continue;
-                double dx = p.X - px, dy = p.Y - py, dz = p.Z - pz;
-                double dist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-                if (dist < bestDist)
-                {
-                    bestDist = dist;
-                    best = p;
-                }
-            }
-        }
-        return best;
-    }
-
     /// <summary>水平距离最近点（忽略 Z，2026-08-11 新增）：口径与扫描半径一致（扫描按水平距离过滤）。
     /// 3D 距离会把 areas.json 与游戏 actor 的 Z 数据偏差算进去——实测坐标偏差可达 40 米
     /// （story-coords 校准：广智 areas.json 记录 (32077,-20854,4920) vs 实测 (36388,-19690,4978) ≈ 45 米），
