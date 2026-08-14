@@ -26,6 +26,7 @@ public static partial class SceneMonitor
         EnPageID.SoulSkillCollect,           // 土地庙拾遗=精魂收集（2026-08-13 适配）
         EnPageID.NpcInteract,                // 申猴菜单（2026-08-13 适配）
         EnPageID.HuluStrength, EnPageID.WineStrength, EnPageID.SoakingMain, // 葫芦/酒升阶、泡制
+        EnPageID.WeaponBuild, EnPageID.RoleWeaponBuild, // 兵器铸造/角色兵器铸造（2026-08-14 适配）
     };
 
     // ── 公开 API ──
@@ -238,6 +239,7 @@ public static partial class SceneMonitor
             EditionAwardSpeaker.NotifyPageActivated((EnPageID)pageId);
             ShopAnnouncer.NotifyPageActivated((EnPageID)pageId);        // 土地庙商店朗读（2026-08-11）
             SoulCollectAnnouncer.NotifyPageActivated((EnPageID)pageId); // 土地庙拾遗=精魂收集朗读（2026-08-13）
+            WeaponBuildAnnouncer.NotifyPageActivated((EnPageID)pageId); // 兵器铸造朗读（2026-08-14）
             if ((EnPageID)pageId == EnPageID.TravelNotesMain)
             {
                 EnemyTracker.CaptureB2DFromUI();

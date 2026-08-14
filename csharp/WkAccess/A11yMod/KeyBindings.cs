@@ -88,6 +88,20 @@ internal static class KeyBindings
                 return;
             }
 
+            // 兵器铸造页（UIWeaponBuild，2026-08-14 适配）：读 DSEquipDetail 数据链路
+            // （武器名+属性+状态+材料清单，材料来自 WeaponBuildDesc 数据表）
+            if (GameState.IsPageOpen((int)EnPageID.WeaponBuild) || GameState.IsPageOpen((int)EnPageID.RoleWeaponBuild))
+            {
+                var wbDesc = WeaponBuildAnnouncer.GetCurrentDescription();
+                if (!string.IsNullOrEmpty(wbDesc))
+                {
+                    A11yTolk.Speak(wbDesc!, interrupt: true);
+                    return;
+                }
+                A11yTolk.Speak("当前没有可读的武器详情", interrupt: true);
+                return;
+            }
+
             // 申猴葫芦/酒升阶页（UIHuluStrength/UIWineStrength）：读详情面板
             // （BI_HuluDetail_C / BI_WineDetail_C，选中格子自动更新，2026-08-13 探针实锤）
             var npcDetail = NpcInteractAnnouncer.GetCurrentDetailText();

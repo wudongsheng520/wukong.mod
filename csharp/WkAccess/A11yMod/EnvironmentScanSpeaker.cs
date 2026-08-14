@@ -121,6 +121,8 @@ public static class EnvironmentScanSpeaker
         (int)EnPageID.HuluStrength,   // 75 葫芦升阶
         (int)EnPageID.WineStrength,   // 76 酒品升阶
         (int)EnPageID.SoakingMain,    // 41 泡制
+        (int)EnPageID.WeaponBuild,    // 46 兵器铸造（方向键移动光标/武器树，2026-08-14 实测页面内左键会触发建筑扫描）
+        (int)EnPageID.RoleWeaponBuild,// 47 角色兵器铸造（同兵器铸造）
         // MapTips(32) 已移除：传送/开地图后的短暂提示页，不暂停游戏、不抢按键，
         // 残留会挡死 X 键查询和战斗预警（两次踩坑，2026-08-04）
     };

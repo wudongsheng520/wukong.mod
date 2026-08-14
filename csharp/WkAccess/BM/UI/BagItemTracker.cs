@@ -458,6 +458,23 @@ public static class BagItemTracker
         }
     }
 
+    /// <summary>按装备 ID 查基础属性文本（2026-08-14 兵器铸造页 Y 键详情复用；
+    /// 与 ResolveEquipDescription 的属性段同款链路，返回如"攻击 30。防御 6"）。</summary>
+    public static string? ResolveEquipAttributeText(int equipId)
+    {
+        try
+        {
+            if (equipId <= 0) return null;
+            var desc = GameDBRuntime.GetEquipDesc(equipId);
+            if (desc == null || desc.AttrEffectId <= 0) return null;
+            return BuildEquipAttrText(desc.AttrEffectId);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     /// <summary>按装备 ID 查描述：基础属性数值始终优先，文字描述跟在后面
     /// （2026-08-12 需求：柳木棍无描述也要播报攻击力；2026-08-13 修正：有描述时属性也要读，
     /// 格式如"攻击 30。防御 6。{效果描述}"）。</summary>
