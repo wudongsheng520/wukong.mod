@@ -27,6 +27,7 @@ public static class ChapterAwardAnnouncer
 
     static bool _active;
     static string? _lastItemName;   // 详情面板当前物品名（变化触发播报）
+    static bool _endAnnounced;      // 结束页"且听下回分解"提示是否已播（防重）
     static Timer? _timer;
 
     static readonly System.Reflection.BindingFlags _flags =
@@ -79,6 +80,7 @@ public static class ChapterAwardAnnouncer
         if (_active) return;
         _active = true;
         _lastItemName = null;
+        _endAnnounced = false;
         A11yLog.Info("[ChapterAward] 通关结算页监听启动");
 
         // 延迟 1.5s 播摘要（章节名即时、等级/经验有 ~0.75s 数字动画，等滚完读最终值），
@@ -93,11 +95,17 @@ public static class ChapterAwardAnnouncer
                     if (!_active) return;
                     var top = GSG.UIMgr?.GetStackTopUIPage();
                     if (top == null || top.GetType().Name != "UIChapterAward") return;
-                    var text = BuildSummaryText(top);
-                    if (!string.IsNullOrEmpty(text))
+                    // 摘要只在仍停留在摘要页（Page<3）时播：热重载时用户可能已在物品/结束页，
+                    // 此时播摘要会与结束提示/物品互相打断抢播（2026-08-15 修复）。
+                    int pageIdx = ReadBiPropInt(ReadField(ReadField(top, "DataStore"), "Page")) ?? 0;
+                    if (pageIdx < 3)
                     {
-                        A11yLog.Info($"[ChapterAward] 播报: {text}");
-                        OnAnnounce?.Invoke(text!);
+                        var text = BuildSummaryText(top);
+                        if (!string.IsNullOrEmpty(text))
+                        {
+                            A11yLog.Info($"[ChapterAward] 播报: {text}");
+                            OnAnnounce?.Invoke(text!);
+                        }
                     }
                     StartItemPolling();
                 }
@@ -134,6 +142,22 @@ public static class ChapterAwardAnnouncer
     {
         try
         {
+            // 结束页检测（Page>=4）：奖励物品页之后的"本章结束"页，播提示引导盲人玩家
+            // 打开行囊查看获得的物品（2026-08-15：结算流程最后一页，F1 实测"确认；查看行囊；且听下回分解"）。
+            var ds = ReadField(page, "DataStore");
+            int pageIdx = ReadBiPropInt(ReadField(ds, "Page")) ?? 0;
+            if (pageIdx >= 4)
+            {
+                if (!_endAnnounced)
+                {
+                    _endAnnounced = true;
+                    var endText = "本章结束，且听下回分解。可以打开行囊查看获得的物品。按Y键进入下一章。";
+                    A11yLog.Info($"[ChapterAward] 结束提示: {endText}");
+                    OnAnnounce?.Invoke(endText);
+                }
+                return;   // 结束页始终跳过物品读取（防残留物品名"获得妖核"抢播，2026-08-15 修复）
+            }
+
             var name = Clean(ReadFieldText(page, "TxtItemName"));
             if (string.IsNullOrEmpty(name))
             {
