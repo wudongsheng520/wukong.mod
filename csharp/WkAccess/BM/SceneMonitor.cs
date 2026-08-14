@@ -29,6 +29,7 @@ public static partial class SceneMonitor
         EnPageID.WeaponBuild, EnPageID.RoleWeaponBuild, // 兵器铸造/角色兵器铸造（2026-08-14 适配）
         EnPageID.SoulSkillStrength,             // 土地庙炼精=精魂强化（2026-08-16 适配）
         EnPageID.ChapterAward,                   // 通关结算/章节奖励（2026-08-14 适配）
+        EnPageID.LearnLegacyTalent,              // 根器（2026-08-15 适配）
     };
 
     // ── 公开 API ──
@@ -244,6 +245,7 @@ public static partial class SceneMonitor
             WeaponBuildAnnouncer.NotifyPageActivated((EnPageID)pageId); // 兵器铸造朗读（2026-08-14）
             SoulSkillStrengthAnnouncer.NotifyPageActivated((EnPageID)pageId); // 土地庙炼精=精魂强化朗读（2026-08-16）
             ChapterAwardAnnouncer.NotifyPageActivated((EnPageID)pageId); // 通关结算/章节奖励朗读（2026-08-14）
+            LearnLegacyTalentAnnouncer.NotifyPageActivated((EnPageID)pageId); // 根器朗读（2026-08-15）
             if ((EnPageID)pageId == EnPageID.TravelNotesMain)
             {
                 EnemyTracker.CaptureB2DFromUI();
