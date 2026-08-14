@@ -4,71 +4,20 @@ using WkAccess.A11y.UE;
 namespace WkAccess.BM.UI;
 
 /// <summary>
-/// 申猴 NPC 页面朗读（2026-08-13 探针实锤）：
-/// - UINpcInteract (ID=51) 申猴菜单：TxtNpcName="申猴"，项类 BI_ShrineMenuParent/Child_C
+/// 申猴 NPC 页面 Y 键详情朗读（2026-08-13 探针实锤）：
 /// - UIHuluStrength (ID=75) 葫芦升阶 / UIWineStrength (ID=76) 酒品升阶：
-///   ConfigTxtDesc 页面说明，格子 BI_GearItem_Forge_C，详情 BI_HuluDetail_C / BI_WineDetail_C
-/// - UISoakingMain (ID=41) 泡制：TxtTitle_Main="更换仙酿，放入泡酒物"，
-///   仙酿描述 BI_WineDescItem_V2_C，泡酒物槽 BI_MaterialListItem_V2_C
+///   格子 BI_GearItem_Forge_C，详情 BI_HuluDetail_C / BI_WineDetail_C，
+///   升阶材料在 DataStore.GourdDetail/WineDetail.CostItemList（反编译实锤）
+/// - UISoakingMain (ID=41) 泡制：子视图 DataStore.ShowType（ESoakingShowType：
+///   MainPage=0 / MatConfig=1 更换泡制物 / WineConfig=2 更换酒类，2026-08-14 反编译实锤），
+///   酒详情面板 BI_WineDetail、材料详情面板 BI_WineMatDetail，仙酿描述 BI_WineDescItem_V2_C，
+///   泡酒物槽 BI_MaterialListItem_V2_C
 ///
-/// 职责：页面打开播报（抢在首个聚焦控件之前出声）+ 打开瞬间的首聚焦静默
-/// （先播页面名再播格子/菜单项，2026-08-13 同 ShopAnnouncer 静默基线理念）。
-/// 2026-08-14 用户需求：申猴菜单/葫芦升阶/酒品升阶页打开不再播报页面名
-/// （首聚焦自然出声，不设静默窗口）；播报仅剩泡制页。
+/// 2026-08-14 用户需求：申猴菜单/葫芦升阶/酒品升阶/泡制页打开播报全部移除
+/// （首聚焦自然出声），本类仅剩 Y 键详情。
 /// </summary>
 public static class NpcInteractAnnouncer
 {
-    /// <summary>页面打开播报（A11yMod 层订阅朗读）</summary>
-    public static event Action<string>? OnAnnounce;
-
-    static string? _lastPageClass;
-    static int _pollTick;
-    static long _eatUntil;          // 首聚焦静默窗口终点（TickCount）
-    static string _eatPrefix = "";  // 窗口内静默的聚焦控件类前缀
-    const int PollIntervalMs = 250;
-    const int EatWindowMs = 800;    // 页面打开后首个聚焦静默窗口
-
-    /// <summary>外部轮询（SceneMonitor.OnTick 调用）。</summary>
-    public static void Poll()
-    {
-        try
-        {
-            if (Environment.TickCount - _pollTick < PollIntervalMs) return;
-            _pollTick = Environment.TickCount;
-
-            var top = GSG.UIMgr?.GetStackTopUIPage();
-            if (top == null) return;
-            var cn = top.GetType().Name;
-
-            if (cn != "UINpcInteract" && cn != "UIHuluStrength" && cn != "UIWineStrength" && cn != "UISoakingMain")
-            {
-                _lastPageClass = null;
-                return;
-            }
-            if (cn == _lastPageClass) return;
-            _lastPageClass = cn;
-
-            var text = BuildOpenText(top);
-            if (string.IsNullOrEmpty(text)) return;
-
-            // 打开瞬间游戏的默认聚焦（菜单首项/首格子）会被静默，页面名先出声
-            SetEatWindow(cn);
-            A11yLog.Info($"[NpcInteractAnnouncer] 页面打开: {text}");
-            OnAnnounce?.Invoke(text!);
-        }
-        catch { }
-    }
-
-    /// <summary>
-    /// 首聚焦静默（UIFocusBuffer 调用）：页面打开窗口内吞掉默认聚焦控件，
-    /// 先播页面名，用户开始移动焦点后正常播报。
-    /// </summary>
-    public static bool EatNextFocus(string className)
-    {
-        if (Environment.TickCount >= _eatUntil) return false;
-        return className.StartsWith(_eatPrefix, StringComparison.Ordinal);
-    }
-
     /// <summary>升阶页/泡制页 Y 键详情。
     /// 升阶页（UIHuluStrength/UIWineStrength）：从页面根按字段名直读详情面板文本
     /// （探针 2026-08-13 实锤字段：TxtTier=品质/TxtNameRuby=名字(富文本)/TxtEffectNum=当前饮数/
@@ -697,16 +646,55 @@ public static class NpcInteractAnnouncer
     }
 
     /// <summary>
-    /// 泡制页 Y 键详情：优先读当前仙酿描述项（页面权威显示，跟随选中更新）；
-    /// 无面板内容时读 tracker 当前泡酒物（名字+描述）。
+    /// 泡制页 Y 键详情（2026-08-14 子视图感知）：按 DataStore.ShowType（ESoakingShowType）
+    /// 分派——WineConfig=2（更换酒类）读酒详情面板 BI_WineDetail（TxtNameRuby/TxtTier/
+    /// TxtWineDesc）；MatConfig=1（更换泡制物）读 PanelDic[MatConfig] 可见面板整树文本
+    /// （配置视图详情面板不在页面根树内，2026-08-14 用户实测修正）；两视图带数据兜底
+    /// （酒=WineDetail.BagWine.WineId，材料=MatDetail.ItemId→物品表名+描述）。
+    /// MainPage/未知：读当前仙酿描述项 BI_WineDescItem_V2，tracker 兜底。
     /// </summary>
     static string? ReadSoakingDetail(GSUIPage top)
     {
+        var showType = ReadSoakingShowType(top);
+        UWidget? root = null;
+        try { root = top.GetRootBUIWidget() as UWidget; } catch { }
+
+        if (showType == 2) // WineConfig 更换酒类
+        {
+            var parts = ReadPanelFields(root, new[] { "BI_WineDetail" },
+                "TxtNameRuby", "TxtTier", "TxtWineDesc");
+            if (parts.Count == 0) parts = ReadDetailWidgetTexts(top, "BIWineDetail");
+            if (parts.Count == 0)
+            {
+                var wineId = ReadWineIdFromData(top);   // 兜底：WineDetail.BagWine
+                if (wineId > 0)
+                {
+                    var n = BagItemTracker.ResolveItemName(wineId) ?? BagItemTracker.ResolveEquipName(wineId);
+                    if (!string.IsNullOrEmpty(n)) parts.Add(n!);
+                }
+            }
+            return parts.Count == 0 ? null : string.Join("。", parts);
+        }
+
+        if (showType == 1) // MatConfig 更换泡制物
+        {
+            // 2026-08-14 反编译实锤（B1UI_GSE.Script.dll）：配置视图详情面板不在页面根树内，
+            // 而是页面实例字段 MatDetail（VIMatDetail 视图，非 UUserWidget），其绑定控件字段
+            // TxtName/TxtTier/TxtEffectDesc 由 VIMatDetail.OnChangeItemId 直接 SetText 更新
+            // （DataStore.MatDetail.ItemId 变化时，UISoakingMain.OnChangActiveItem 调用
+            // MatDetail.SetItemId(选中项.Item.ItemId) 触发）。旧实现读 PanelDic[MatConfig] 整树
+            // 拿到的是页面杂项文本（泡酒物/选择泡酒物/更换仙酿/放入泡酒物），树前缀又命中主页
+            // 槽详情 BI_WineMatSlotDetail（只有名字、TxtTier/TxtEffectDesc 全空）——
+            // → 改直接读 MatDetail 视图绑定字段；读不到再走数据层兜底（物品表名+品质+描述）。
+            var parts = ReadMatDetailViewTexts(top);
+            if (parts.Count == 0) parts = ReadMatDetailFromData(top);
+            return parts.Count == 0 ? null : string.Join("。", parts);
+        }
+
+        // MainPage / 未知：原逻辑
         // 方案 1：仙酿描述项面板文本（与商店读 BI_ItemDetail 同思路）
         try
         {
-            UWidget? root = null;
-            try { root = top.GetRootBUIWidget() as UWidget; } catch { }
             if (root != null)
             {
                 var found = FindChildByPrefix(root, "BI_WineDescItem_V2");
@@ -735,6 +723,239 @@ public static class NpcInteractAnnouncer
         return null;
     }
 
+    /// <summary>泡制页子视图索引：DataStore.ShowType（GSUIBiProp&lt;ESoakingShowType&gt;）→ int，
+    /// MainPage=0 / MatConfig=1 / WineConfig=2，读不到返回 -1。</summary>
+    static int ReadSoakingShowType(GSUIPage top)
+    {
+        try
+        {
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            var ds = top.GetType().GetField("DataStore", flags)?.GetValue(top);
+            var st = ds?.GetType().GetField("ShowType", flags)?.GetValue(ds);
+            var v = st?.GetType().GetProperty("Value")?.GetValue(st);
+            return v == null ? -1 : Convert.ToInt32(v);
+        }
+        catch { return -1; }
+    }
+
+    /// <summary>更换泡制物视图当前材料 ID：MatDetail.ItemId（继承自 DSDetailBase，GSUIBiProp 包装）。</summary>
+    static int ReadMatItemId(GSUIPage top)
+    {
+        try
+        {
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            var ds = top.GetType().GetField("DataStore", flags)?.GetValue(top);
+            var mat = ds?.GetType().GetField("MatDetail", flags)?.GetValue(ds);
+            return ReadIntField(mat, "ItemId");
+        }
+        catch { return 0; }
+    }
+
+    /// <summary>
+    /// 更换泡制物视图（MatConfig）材料详情 —— 直接读页面实例字段 MatDetail（VIMatDetail 视图，
+    /// 非 UUserWidget）的绑定控件字段（2026-08-14 反编译 B1UI_GSE.Script.dll 实锤）：
+    /// TxtName(URichTextBlock)/TxtTier(UTextBlock)/TxtEffectDesc(URichTextBlock)，由
+    /// VIMatDetail.OnChangeItemId（GetItemDesc(ItemId) → SetText）实时更新，不依赖页面根树/
+    /// PanelDic 面板树（两者均已被证拿不到：根树命中主页槽详情、PanelDic 树只有页面杂项文本）。
+    /// 返回 [名字, 品质, 描述]。
+    /// </summary>
+    static List<string> ReadMatDetailViewTexts(GSUIPage top)
+    {
+        var result = new List<string>();
+        try
+        {
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            var view = top.GetType().GetField("MatDetail", flags)?.GetValue(top);
+            if (view == null)
+            {
+                A11yLog.Info("[NpcInteractAnnouncer] MatDetail 视图字段为 null（页面尚未构造完成？）");
+                return result;
+            }
+            foreach (var fn in new[] { "TxtName", "TxtTier", "TxtEffectDesc" })
+            {
+                var s = ReadViewFieldText(view, fn);
+                if (string.IsNullOrEmpty(s) || s == "None" || IsPlaceholderField(s!)
+                    || result.Contains(s!, StringComparer.Ordinal)) continue;
+                result.Add(s!);
+            }
+            if (result.Count == 0)
+                A11yLog.Info($"[NpcInteractAnnouncer] MatDetail 视图字段为空（视图类型 {view.GetType().Name}）");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[NpcInteractAnnouncer] ReadMatDetailViewTexts 异常: {ex.GetType().Name}: {ex.Message}");
+        }
+        return result;
+    }
+
+    /// <summary>读视图对象（VIMatDetail 等 GSUIView）上的绑定文本控件字段
+    /// （UTextBlock/URichTextBlock）文本。与 ReadItemFieldText 同逻辑，但 owner 是视图对象
+    /// 而非 UWidget（VIMatDetail 是 GSUIView，不是 UUserWidget）。</summary>
+    static string? ReadViewFieldText(object owner, string fieldName)
+    {
+        try
+        {
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            var v = owner.GetType().GetField(fieldName, flags)?.GetValue(owner);
+            if (v is UnrealEngine.UMG.UTextBlock tb)
+            {
+                var s = tb.GetText()?.ToString();
+                if (!string.IsNullOrEmpty(s)) return CleanRichText(s!);
+            }
+            if (v is UnrealEngine.UMG.UWidget w && w.IsValidLowLevel())
+            {
+                var s = ReadWidgetTextValue(w);
+                if (!string.IsNullOrEmpty(s)) return CleanRichText(s!);
+            }
+            return null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// 更换泡制物视图材料详情数据层兜底（2026-08-14 反编译实锤）：DataStore.MatDetail
+    /// （DSMatDetail，继承 DSDetailBase.ItemId: GSUIBiProp&lt;Int32&gt;）→ 物品表 GetItemDesc：
+    /// Name(名) / Quality(品质，ResB1.ItemQuality 枚举) / EffectDesc(描述，ResolveItemDescription 已支持)。
+    /// 完全绕开控件层。返回 [名字, 品质, 描述]。
+    /// </summary>
+    static List<string> ReadMatDetailFromData(GSUIPage top)
+    {
+        var result = new List<string>();
+        var matId = ReadMatItemId(top);
+        if (matId <= 0)
+        {
+            A11yLog.Info("[NpcInteractAnnouncer] MatDetail.ItemId 读不到（<=0），数据兜底放弃");
+            return result;
+        }
+        var n = BagItemTracker.ResolveItemName(matId) ?? BagItemTracker.ResolveEquipName(matId);
+        if (!string.IsNullOrEmpty(n)) result.Add(n!);
+        var tier = ResolveItemTier(matId);
+        if (!string.IsNullOrEmpty(tier)) result.Add(tier!);
+        var d = BagItemTracker.ResolveItemDescription(matId);
+        if (!string.IsNullOrEmpty(d) && !result.Contains(d!, StringComparer.Ordinal)) result.Add(d!);
+        A11yLog.Info($"[NpcInteractAnnouncer] 数据兜底: matId={matId} parts={result.Count}");
+        return result;
+    }
+
+    /// <summary>物品品质 → 中文（2026-08-14 反编译实锤：VIMatDetail.OnChangeItemId 用
+    /// GSB1UIUtil.GetUIWordDescFText(505 + ItemDesc.Quality) 设置 TxtTier；ResB1.ItemQuality：
+    /// Init=0 / Grey=1 凡品 / Green=2 良品 / Blue=3 上品 / Purple=4 特品 / Orange=5 仙品 / Red=6 神珍）。</summary>
+    static string? ResolveItemTier(int itemId)
+    {
+        try
+        {
+            if (itemId <= 0) return null;
+            var item = GameDBRuntime.GetItemDesc(itemId);
+            if (item == null) return null;
+            var q = Convert.ToInt32(item.Quality);
+            return q switch
+            {
+                1 => "凡品",
+                2 => "良品",
+                3 => "上品",
+                4 => "特品",
+                5 => "仙品",
+                6 => "神珍",
+                _ => null,
+            };
+        }
+        catch { return null; }
+    }
+
+    /// <summary>在指定前缀面板内按字段名依次直读文本（去重，任一面板命中即返回）。</summary>
+    static List<string> ReadPanelFields(UWidget? root, string[] prefixes, params string[] fieldNames)
+    {
+        var result = new List<string>();
+        if (root == null) return result;
+        foreach (var prefix in prefixes)
+        {
+            var panel = FindChildByPrefix(root, prefix);
+            if (panel == null) continue;
+            foreach (var fn in fieldNames)
+            {
+                var s = ReadFieldText(panel, fn);
+                if (!string.IsNullOrEmpty(s) && !result.Contains(s!, StringComparer.Ordinal))
+                    result.Add(s!);
+            }
+            if (result.Count > 0) return result;
+        }
+        return result;
+    }
+
+    /// <summary>读页面实例的详情控件字段（BIWineDetail/BIWineMatDetail）树内全部文本
+    /// （2026-08-14 泡制子视图用：静态面板字段直读，避开树前缀查找命中主页槽详情的歧义；
+    /// 静态面板控件树根可达——与动态 TileView 条目不可达不同）。占位符/None/去重过滤。</summary>
+    static List<string> ReadDetailWidgetTexts(GSUIPage top, string fieldName)
+    {
+        var result = new List<string>();
+        try
+        {
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            var w = top.GetType().GetField(fieldName, flags)?.GetValue(top) as UUserWidget;
+            if (w == null || !w.IsValidLowLevel()) return result;
+            var root = WidgetTreeDumper.GetWidgetTreeRoot(w) ?? w;
+            var raw = new List<string>();
+            CollectTexts(root, raw, 0);
+            foreach (var s in raw)
+            {
+                if (string.IsNullOrEmpty(s) || s == "None" || IsPlaceholderField(s!)
+                    || result.Contains(s!, StringComparer.Ordinal)) continue;
+                result.Add(s!);
+            }
+        }
+        catch { }
+        return result;
+    }
+
+    /// <summary>读页面 PanelDic[ShowType] 可见面板树内全部文本（2026-08-14 泡制更换视图：
+    /// 配置视图的详情面板不在页面根树内，PanelDic 是页面权威的可见面板映射——
+    /// Dictionary&lt;ESoakingShowType,UWidget&gt;，键值 0=MainPage/1=MatConfig/2=WineConfig）。
+    /// 占位符/None/去重过滤。</summary>
+    static List<string> ReadPanelDicTexts(GSUIPage top, int showType)
+    {
+        var result = new List<string>();
+        try
+        {
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            var dic = top.GetType().GetField("PanelDic", flags)?.GetValue(top);
+            if (dic is not System.Collections.IDictionary id) return result;
+            foreach (System.Collections.DictionaryEntry e in id)
+            {
+                int key;
+                try { key = Convert.ToInt32(e.Key); } catch { continue; }
+                if (key != showType) continue;
+                if (e.Value is UWidget w && w.IsValidLowLevel())
+                {
+                    var root = w is UUserWidget uw ? WidgetTreeDumper.GetWidgetTreeRoot(uw) ?? w : w;
+                    var raw = new List<string>();
+                    CollectTexts(root, raw, 0);
+                    foreach (var s in raw)
+                    {
+                        if (string.IsNullOrEmpty(s) || s == "None" || IsPlaceholderField(s!)
+                            || result.Contains(s!, StringComparer.Ordinal)) continue;
+                        result.Add(s!);
+                    }
+                }
+                break;
+            }
+        }
+        catch { }
+        return result;
+    }
+
+    /// <summary>合并去重（source 中 target 没有的项追加到尾部）。</summary>
+    static void MergeUnique(List<string> target, List<string> source)
+    {
+        foreach (var s in source)
+            if (!target.Contains(s, StringComparer.Ordinal)) target.Add(s);
+    }
+
     /// <summary>在控件树中按名称前缀查找控件（实例名带序号时精确匹配失效，2026-08-14）。
     /// 2026-08-14 修复：先匹配自身 FName 再穿透——UserWidget 实例名（BI_HuluDetail、
     /// BI_MaterialListItem_V2_C_2147 等）是节点自身名字，原实现先 Dereference 穿透进控件树，
@@ -755,61 +976,6 @@ public static class NpcInteractAnnouncer
             }
         }
         return null;
-    }
-
-    /// <summary>打开播报文本（页面根静态文本控件，探针实锤控件名）。</summary>
-    static string? BuildOpenText(GSUIPage top)
-    {
-        try
-        {
-            UWidget? root = null;
-            try { root = top.GetRootBUIWidget() as UWidget; } catch { }
-            if (root == null) return null;
-
-            var cn = top.GetType().Name;
-            string? title = null, desc = null;
-            switch (cn)
-            {
-                case "UINpcInteract":
-                case "UIHuluStrength":
-                case "UIWineStrength":
-                    // 2026-08-14 用户需求：申猴菜单/葫芦升阶/酒品升阶页打开不再播报页面名，
-                    // 首聚焦控件（菜单项/格子）自然出声（无播报即不设首聚焦静默窗口）
-                    return null;
-                case "UISoakingMain":
-                    title = "泡制";
-                    desc = FindText(root, "TxtTitle_Main");      // "更换仙酿，放入泡酒物"
-                    break;
-            }
-            if (!string.IsNullOrEmpty(desc)) return $"{title}，{desc}";
-            return title;
-        }
-        catch { return null; }
-    }
-
-    /// <summary>设置首聚焦静默窗口（按页面类型定吞哪个控件类）。</summary>
-    static void SetEatWindow(string cn)
-    {
-        _eatUntil = Environment.TickCount + EatWindowMs;
-        _eatPrefix = cn switch
-        {
-            "UISoakingMain"  => "BI_MaterialListItem",   // 泡酒物槽（仙酿描述项也一并静默，双触发）
-            _ => "",
-        };
-    }
-
-    /// <summary>在控件树中按名查找文本控件内容（富文本剥标记）。</summary>
-    static string? FindText(UWidget root, string childName)
-    {
-        try
-        {
-            var w = WidgetTreeDumper.FindChildByName(root, childName);
-            if (w == null || !w.IsValidLowLevel()) return null;
-            var s = ReadWidgetTextValue(w);
-            if (string.IsNullOrEmpty(s)) return null;
-            return CleanRichText(s!);
-        }
-        catch { return null; }
     }
 
     /// <summary>反射读取文本控件内容（GetText 方法 / Text 属性 / Content 字段）。</summary>

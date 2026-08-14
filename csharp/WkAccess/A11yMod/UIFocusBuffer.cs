@@ -45,10 +45,6 @@ public static class UIFocusBuffer
 
     static void Enqueue(int gsid, string className, string? text)
     {
-        // 0) 有页面打开播报的页面（泡制）首聚焦静默：先播页面名再播首项，2026-08-13 起接入；
-        //    申猴菜单/葫芦/酒品升阶已无打开播报（2026-08-14），不设窗口即自然出声
-        if (NpcInteractAnnouncer.EatNextFocus(className)) return;
-
         // 0) 背包分类切换检测：必须始终执行（RB 切页签时更新 CurrentTab；
         //    若被静默守卫吞掉，属性菜单的自动关闭判定会失效——2026-08-10 修复）
         bool bagEat = BagTabAnnouncer.NotifyFocusEnter(className);

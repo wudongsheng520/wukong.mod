@@ -31,7 +31,11 @@ public static class BagTabAnnouncer
             // 拾遗页格子类名 = BI_EquipItem_C（与背包披挂页复用同一格子类，探针实锤）→
             // 不能靠类名排除（会误伤披挂页），必须按页面守卫；拾遗页无背包分类概念，
             // 格子朗读走 SoulCollectAnnouncer。
-            if (GameState.IsPageOpen((int)EnPageID.SoulSkillCollect))
+            // 2026-08-14 再修：泡制页更换子视图（WineConfig/MatConfig）格子同样被误判
+            // "披挂"（用户实测：进入更换页面播报"进入背包分类: 披挂"且格子朗读被吞），
+            // 泡制页无背包分类概念，格子朗读走正常提取链路。
+            if (GameState.IsPageOpen((int)EnPageID.SoulSkillCollect)
+                || GameState.IsPageOpen((int)EnPageID.SoakingMain))
                 return false;
 
             var tab = ClassToTab(className);

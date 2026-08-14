@@ -63,9 +63,6 @@ public static partial class SceneMonitor
         // 土地庙商店页朗读（热重载兜底，2026-08-11）
         ShopAnnouncer.Poll();
 
-        // 申猴 NPC 页面朗读（菜单/升阶/泡制打开播报，2026-08-13）
-        NpcInteractAnnouncer.Poll();
-
         // 土地庙拾遗=精魂收集页朗读（热重载兜底，2026-08-13）
         SoulCollectAnnouncer.Poll();
 

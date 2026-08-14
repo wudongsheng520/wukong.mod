@@ -228,6 +228,14 @@ public static class BagItemTracker
                     // → 酒格子聚焦 ID 恒 0、名字恒读不出（用户实测"一个都没播报"））
                     var wineId = ReadIntProperty(ds, "WineId") ?? ReadIntField(ds, "_WineId");
                     return wineId != null && wineId > 0 ? wineId.Value : 0;
+                case "DSUniqueItem`1":
+                    // 泡制更换子视图（WineConfig/MatConfig）列表条目包装（2026-08-14 反编译
+                    // 实锤：Uid + Item(T) 两个公开字段，真实数据在 Item 里，可能再包一层
+                    // 或直接是 DSRoleWine/DSRoleItem）→ 递归解包
+                    var itemField = ds.GetType().GetField("Item", flags);
+                    if (itemField?.GetValue(ds) is object innerItem)
+                        return TryGetIdFromDataStore(innerItem);
+                    return 0;
                 default:
                     return ReadIntProperty(ds, "ItemId") ?? ReadIntProperty(ds, "EquipId")
                            ?? ReadIntField(ds, "_ItemId") ?? ReadIntField(ds, "_EquipId") ?? 0;
