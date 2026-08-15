@@ -401,15 +401,21 @@ internal static class RouteFollower
     }
 
     static readonly List<CachedPath> _pathCache = new();
+    /// <summary>内置固定路线（2026-08-16）：随 mod 打包，清理/重装不丢。与运行时缓存分开存放，不参与落盘。</summary>
+    static readonly List<CachedPath> _bundledPaths = new();
     const int CacheMax = 50;          // 缓存上限（防无限增长）
-    const float CacheMatchCm = 3000f; // 起点/终点匹配半径 30m
+    const float CacheMatchCm = 5000f; // 起点/终点匹配半径 50m（2026-08-16：30→50，覆盖广谋Boss场地离NavMesh端点约37m的断口）
     const float TruncatedCm = 2500f;  // 路径终点离目标 >25m 视为截断（探针实测缺口 36-69m）
 
     /// <summary>缓存持久化路径（maps/path-cache.json，5 秒防抖；跨会话保留已验证可走路线）。</summary>
     static string CachePathFile => Path.Combine(
         AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "maps", "path-cache.json");
+    /// <summary>内置路线文件（bundled-paths.json，随 mod 打包，与 path-cache.json 同格式）。</summary>
+    static string BundledPathFile => Path.Combine(
+        AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "bundled-paths.json");
     static long _lastCacheSaveMs;
     static bool _cacheLoaded;
+    static bool _bundledLoaded;
 
     /// <summary>mod 启动时加载历史缓存（2026-08-13：重启游戏后仍可用已验证路线）。</summary>
     public static void LoadPathCache()
@@ -418,28 +424,80 @@ internal static class RouteFollower
         _cacheLoaded = true;
         try
         {
-            if (!File.Exists(CachePathFile)) return;
-            var text = File.ReadAllText(CachePathFile, System.Text.Encoding.UTF8);
-            var p = new AreasData.JsonParser(text);
-            var arr = p.ParseArray();
-            int n = 0;
-            foreach (var obj in arr)
+            var loaded = ParsePathFile(CachePathFile);
+            _pathCache.AddRange(loaded);
+            if (loaded.Count > 0) A11yLog.Info($"[路线跟随] 路径缓存加载: {loaded.Count} 条");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[路线跟随] 路径缓存加载失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>加载内置固定路线（2026-08-16）：随 mod 打包的已验证路线（如白雾泽↔广谋反向复用），
+    /// 清理/重装/重开新档都不丢。与用户运行时缓存（Ctrl+S）分开存放，不参与落盘，防污染用户缓存。</summary>
+    public static void LoadBundledPaths()
+    {
+        if (_bundledLoaded) return;
+        _bundledLoaded = true;
+        try
+        {
+            var loaded = ParsePathFile(BundledPathFile);
+            _bundledPaths.AddRange(loaded);
+            if (loaded.Count > 0) A11yLog.Info($"[路线跟随] 内置路径加载: {loaded.Count} 条");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[路线跟随] 内置路径加载失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>解析路径文件（path-cache.json / bundled-paths.json 同格式）→ CachedPath 列表。</summary>
+    static List<CachedPath> ParsePathFile(string filePath)
+    {
+        var result = new List<CachedPath>();
+        if (!File.Exists(filePath)) return result;
+        var text = File.ReadAllText(filePath, System.Text.Encoding.UTF8);
+        var p = new AreasData.JsonParser(text);
+        var arr = p.ParseArray();
+        foreach (var obj in arr)
+        {
+            if (obj is not Dictionary<string, object> od) continue;
+            string map = "";
+            FVector from = default, to = default;
+            List<FVector>? pts = null;
+            foreach (var kv in od)
             {
-                if (obj is not Dictionary<string, object> od) continue;
-                string map = "";
-                FVector from = default, to = default;
-                List<FVector>? pts = null;
-                foreach (var kv in od)
+                switch (kv.Key)
                 {
-                    switch (kv.Key)
-                    {
-                        case "map": map = kv.Value as string ?? ""; break;
-                        case "from":
-                        case "to":
-                            if (kv.Value is Dictionary<string, object> pd)
+                    case "map": map = kv.Value as string ?? ""; break;
+                    case "from":
+                    case "to":
+                        if (kv.Value is Dictionary<string, object> pd)
+                        {
+                            double x = 0, y = 0, z = 0;
+                            foreach (var pk in pd)
                             {
+                                switch (pk.Key)
+                                {
+                                    case "x": x = Num(pk.Value); break;
+                                    case "y": y = Num(pk.Value); break;
+                                    case "z": z = Num(pk.Value); break;
+                                }
+                            }
+                            if (kv.Key == "from") from = new FVector((float)x, (float)y, (float)z);
+                            else to = new FVector((float)x, (float)y, (float)z);
+                        }
+                        break;
+                    case "points":
+                        if (kv.Value is List<object> lp)
+                        {
+                            pts = new List<FVector>();
+                            foreach (var pv in lp)
+                            {
+                                if (pv is not Dictionary<string, object> pd2) continue;
                                 double x = 0, y = 0, z = 0;
-                                foreach (var pk in pd)
+                                foreach (var pk in pd2)
                                 {
                                     switch (pk.Key)
                                     {
@@ -448,43 +506,16 @@ internal static class RouteFollower
                                         case "z": z = Num(pk.Value); break;
                                     }
                                 }
-                                if (kv.Key == "from") from = new FVector((float)x, (float)y, (float)z);
-                                else to = new FVector((float)x, (float)y, (float)z);
+                                pts.Add(new FVector((float)x, (float)y, (float)z));
                             }
-                            break;
-                        case "points":
-                            if (kv.Value is List<object> lp)
-                            {
-                                pts = new List<FVector>();
-                                foreach (var pv in lp)
-                                {
-                                    if (pv is not Dictionary<string, object> pd2) continue;
-                                    double x = 0, y = 0, z = 0;
-                                    foreach (var pk in pd2)
-                                    {
-                                        switch (pk.Key)
-                                        {
-                                            case "x": x = Num(pk.Value); break;
-                                            case "y": y = Num(pk.Value); break;
-                                            case "z": z = Num(pk.Value); break;
-                                        }
-                                    }
-                                    pts.Add(new FVector((float)x, (float)y, (float)z));
-                                }
-                            }
-                            break;
-                    }
+                        }
+                        break;
                 }
-                if (map == "" || pts == null || pts.Count < 3) continue;
-                _pathCache.Add(new CachedPath { Map = map, From = from, To = to, Points = pts });
-                n++;
             }
-            if (n > 0) A11yLog.Info($"[路线跟随] 路径缓存加载: {n} 条");
+            if (map == "" || pts == null || pts.Count < 3) continue;
+            result.Add(new CachedPath { Map = map, From = from, To = to, Points = pts });
         }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[路线跟随] 路径缓存加载失败: {ex.Message}");
-        }
+        return result;
     }
 
     /// <summary>
@@ -664,14 +695,14 @@ internal static class RouteFollower
         return 0;
     }
 
-    /// <summary>路径缓存匹配（2026-08-13）：起点/终点与缓存路径两端 30m 内命中即复用（正向/反向）。
-    /// 多条命中取最短。返回 false = 无匹配。</summary>
+    /// <summary>路径缓存匹配（2026-08-13）：起点/终点与缓存路径两端 50m 内命中即复用（正向/反向）。
+    /// 同时查运行时缓存（Ctrl+S）与内置固定路线（bundled-paths.json）。多条命中取最短。返回 false = 无匹配。</summary>
     static bool TryCacheRoute(FVector origin, FVector goal, out List<FVector> path)
     {
         path = new List<FVector>();
         List<FVector>? best = null;
         double bestLen = double.MaxValue;
-        foreach (var cp in _pathCache)
+        foreach (var cp in _pathCache.Concat(_bundledPaths))
         {
             if (cp.Map != GameState.CurrentMapName) continue;
             bool reverse;

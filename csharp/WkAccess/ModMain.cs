@@ -70,6 +70,8 @@ public sealed class WkAccess : ICSharpMod
         RebirthPointLibrary.TryLoad();
         // 路径缓存（2026-08-13）：已验证可走路线跨会话保留（NavMesh 缺口反向复用）
         RouteFollower.LoadPathCache();
+        // 内置固定路线（2026-08-16）：随 mod 打包，清理/重装不丢（白雾泽↔广谋反向复用）
+        RouteFollower.LoadBundledPaths();
 
         SceneMonitor.Start();
         PageHintDetector.OnPageEnter += OnPageHintEnter;
