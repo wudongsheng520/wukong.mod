@@ -189,14 +189,23 @@ public static class ShopAnnouncer
                 if (itemId > 0 && GameState.IsPageOpen((int)EnPageID.EquipShop))
                     BagItemTracker.UpdateFromShopGoods(itemId);
 
-                // 2026-08-13：披挂铸造/装备商店（UIEquipShop）格子是聚焦型（BI_EquipItem_Forge_C），
-                // 聚焦链路已即时播报名字 → 轮询跳过，避免双重播报（探针实测：聚焦即时 + 轮询延迟
-                // 各播一次）。仅当 tracker 未记录该商品（聚焦链路未覆盖，如纯轮询格子）才继续轮询。
-                if (BagItemTracker.CurrentEquipId == itemId || BagItemTracker.CurrentItemId == itemId)
+                // 2026-08-16：装备商店（披挂铸造）格子名字+不可用状态由这里统一播报——
+                // 聚焦链路已跳过该格子（BI_EquipItem_Forge，见 BUI_Button patch），不报价格
+                // （披挂铸造材料另算，单报灵蕴价会误导），也不设静默基线（与原聚焦链路一致）。
+                if (GameState.IsPageOpen((int)EnPageID.EquipShop))
                 {
                     _lastItemId = itemId;
                     _firstItemPending = false;
                     _pendingItemId = 0;
+                    var forgeName = ResolveGoodsName(itemId);
+                    if (!string.IsNullOrEmpty(forgeName))
+                    {
+                        var forgeHint = ReadBuyHint(goods);
+                        var forgeText = forgeName!;
+                        if (forgeHint != null) forgeText += "，" + forgeHint;
+                        A11yLog.Info($"[ShopAnnouncer] 装备商店格子: {forgeText}");
+                        OnAnnounce?.Invoke(forgeText);
+                    }
                     return;
                 }
                 // 打开/切分类后的首次就绪（ItemId 从 0 变真实值）：只记基线不播报——
