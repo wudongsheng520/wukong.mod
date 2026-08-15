@@ -55,6 +55,7 @@ public sealed class WkAccess : ICSharpMod
         _alive = true;   // 热重载复位生命周期标志
 
         KeyBindings.RegisterAll();
+        InvisibleMonitor.TryInit();   // 无限隐身轮询兜底（Ctrl+I，2026-08-16）
         B1WidgetExtractors.RegisterAll(UIScreenTextProvider.Register);
 
         // 空间音效引擎（HRTF 数据在 mod 目录 hrtf/ 下）
@@ -194,6 +195,7 @@ public sealed class WkAccess : ICSharpMod
         _harmony.UnpatchAll();
         InteractMonitor.Stop();
         BattleDamageMonitor.Stop();
+        InvisibleMonitor.Stop();   // 无限隐身轮询（2026-08-16）：停轮询并移除隐身状态
         BattleSpeaker.Stop();
         SceneMonitor.Stop();
         XInputPoller.Stop();

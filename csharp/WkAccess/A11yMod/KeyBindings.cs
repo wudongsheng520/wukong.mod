@@ -26,6 +26,10 @@ internal static class KeyBindings
         // 再按关闭恢复正常。默认关闭（教学序章不生效）。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.H, ToggleLockHp);
 
+        // Ctrl+I → 无限隐身开关（2026-08-16 用户需求）：开启后玩家持续隐身（敌人不可感知/不可锁定），
+        // 再按关闭恢复正常。默认关闭。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.I, ToggleInvisible);
+
         // Ctrl+S → 手动记录当前导航路线（2026-08-13）：导航中按一下，把这条路线存进缓存
         // （NavMesh 断口/绕远时反向复用）。自动记录已移除（重规划会产生大量重复路径）。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.S, RouteFollower.SaveCurrentPath);
@@ -52,6 +56,26 @@ internal static class KeyBindings
         catch (Exception ex)
         {
             A11yLog.Error($"[ToggleOneHitKill] 异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>无限隐身开关切换（Ctrl+I）：开启/关闭时播报状态。</summary>
+    static void ToggleInvisible()
+    {
+        try
+        {
+            InvisibleMonitor.InvisibleEnabled = !InvisibleMonitor.InvisibleEnabled;
+            if (InvisibleMonitor.InvisibleEnabled)
+                FThreading.RunOnGameThread(InvisibleMonitor.PollInvisible);
+            else
+                FThreading.RunOnGameThread(InvisibleMonitor.RemoveInvisible);
+            var text = InvisibleMonitor.InvisibleEnabled ? "无限隐身已开启，敌人不会发现你" : "隐身已关闭，恢复正常";
+            A11yLog.Info($"[Invisible] {text}");
+            A11yTolk.Speak(text, interrupt: true);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[ToggleInvisible] 异常: {ex.Message}");
         }
     }
 
