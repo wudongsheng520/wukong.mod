@@ -74,6 +74,16 @@ public static class BattleDamageMonitor
         _subscribed = false;
         try { _lockHpTimer?.Dispose(); } catch { }
         _lockHpTimer = null;
+
+        // 热重载复位（2026-08-16 修复）：B1CSharpLoader 热重载时程序集复用，静态字段跨重载保留，
+        // 若不清零，上次开启的秒怪/锁血会在 Ctrl+F5 后静默继续生效（玩家会误以为"没开却秒怪"）。
+        // 复位到默认关闭，保证热重载后总是回到正常游戏。
+        if (OneHitKillEnabled)
+            A11yLog.Info("[BattleDamageMonitor] 热重载复位：秒怪开关已关闭");
+        if (LockHpEnabled)
+            A11yLog.Info("[BattleDamageMonitor] 热重载复位：锁血开关已关闭");
+        OneHitKillEnabled = false;
+        LockHpEnabled = false;
     }
 
     /// <summary>通用被伤害（主路）：被击者=玩家 → 受击；攻击者=玩家 → 打怪。dmg&lt;=0（格挡/无伤）跳过。</summary>
