@@ -111,7 +111,10 @@ public static class SoulSkillStrengthAnnouncer
             // 等级（升级树链，1 基）
             var lv = ComputeLevel(itemId);
             if (lv.max > 1)
+            {
                 parts.Add($"等级 {lv.cur}，最高 {lv.max}");
+                if (lv.cur >= lv.max) parts.Add("已满级，不可强化");
+            }
 
             // 效果描述（SoulSkillDesc.EffectTalentDesc 本地化 + 物品 EffectDesc）
             if (soul != null)

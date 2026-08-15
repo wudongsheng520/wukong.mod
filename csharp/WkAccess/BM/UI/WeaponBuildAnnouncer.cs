@@ -192,6 +192,9 @@ public static class WeaponBuildAnnouncer
 
             if (!string.IsNullOrEmpty(text))
             {
+                // 未解锁（灰）提示：目标武器 IsUnlock=false 表示不可锻造（2026-08-16）
+                var unlockHint = ReadUnlockHint(ds);
+                if (unlockHint != null) text += "，" + unlockHint;
                 A11yLog.Info($"[WeaponBuild] 播报{(reason == null ? "" : "(" + reason + ")" )}: {text}");
                 OnAnnounce?.Invoke(text!);
             }
@@ -238,6 +241,20 @@ public static class WeaponBuildAnnouncer
             return isInRole ? "角色兵器铸造" : "兵器铸造";
         }
         catch { return "兵器铸造"; }
+    }
+
+    /// <summary>目标武器未解锁提示（灰=不可锻造）：SelectEquipDetail.IsUnlock=false。</summary>
+    static string? ReadUnlockHint(object ds)
+    {
+        try
+        {
+            var cmp = ReadField(ds, "EquipDetailCompare");
+            var sel = cmp == null ? null : ReadField(cmp, "SelectEquipDetail");
+            if (sel != null && !ReadFieldBool(sel, "IsUnlock"))
+                return "未解锁，不可锻造";
+            return null;
+        }
+        catch { return null; }
     }
 
     /// <summary>从 DSEquipDetail 读 GoodsId（GSUIBiProp 包装）。</summary>
@@ -312,10 +329,11 @@ public static class WeaponBuildAnnouncer
             var attrText = BagItemTracker.ResolveEquipAttributeText(detailId);
             if (!string.IsNullOrEmpty(attrText)) parts.Add(attrText!);
 
-            // ── 详情数据状态（IsFirstBuild/IsCurForge）──
+            // ── 详情数据状态（IsFirstBuild/IsCurForge/IsUnlock）──
             if (detail != null)
             {
                 if (ReadFieldBool(detail, "IsFirstBuild")) parts.Add("首次锻造");
+                if (!ReadFieldBool(detail, "IsUnlock")) parts.Add("未解锁，不可锻造");
             }
 
             // ── 材料（优先详情区 CostItemList 实时数据，兜底数据表）──

@@ -217,7 +217,9 @@ public static class ShopAnnouncer
                     var name = ResolveItemName(itemId);
                     if (!string.IsNullOrEmpty(name))
                     {
+                        var hint = ReadBuyHint(goods);
                         var text = $"{name}，{cached}灵蕴";
+                        if (hint != null) text += "，" + hint;
                         A11yLog.Info($"[ShopAnnouncer] 商品(缓存): {text}");
                         OnAnnounce?.Invoke(text);
                     }
@@ -237,7 +239,9 @@ public static class ShopAnnouncer
                 if (!string.IsNullOrEmpty(name))
                 {
                     if (price > 0) _priceCache[(tabIdx, _pendingItemId)] = price;
+                    var hint = ReadBuyHint(goods);
                     var text = price > 0 ? $"{name}，{price}灵蕴" : name;
+                    if (hint != null) text += "，" + hint;
                     A11yLog.Info($"[ShopAnnouncer] 商品: {text}");
                     OnAnnounce?.Invoke(text);
                 }
@@ -309,6 +313,34 @@ public static class ShopAnnouncer
         if (raw is int id && id > 0) return id;
         if (raw != null) return ReadBiPropInt(raw);   // _ItemId 是 GSUIBiProp 包装
         return null;
+    }
+
+    /// <summary>
+    /// 当前商品的可购买状态提示（2026-08-16）。
+    /// 调游戏权威判定 DSShop.CalBuyStat(商店ID, 商品ID) → ECheckBuyStat，返回"灰"的原因。
+    /// 反编译 IL 实锤：这正是明眼人看到"商品灰色"的同源判定（游戏购买按钮灰显也调它）。
+    /// 返回 null = 可购买/数据缺失（不提示）；否则返回中文原因。
+    /// 注：枚举名与直觉略错位——GoodsNotEnough=库存0（已售罄）、HasLimit/MatNotEnough
+    /// =买不起/携带满，措辞待实机校正。
+    /// </summary>
+    static string? ReadBuyHint(object? goods)
+    {
+        if (goods == null) return null;
+        try
+        {
+            int shopId = goods.GetType().GetField("ShopId", _flags)?.GetValue(goods) is int si ? si : 0;
+            int goodsId = ReadBiPropInt(goods.GetType().GetField("Id", _flags)?.GetValue(goods)) ?? 0;
+            if (shopId <= 0 || goodsId <= 0) return null;
+            var stat = DSShop.CalBuyStat(shopId, goodsId);
+            return stat switch
+            {
+                DSShop.ECheckBuyStat.GoodsNotEnough => "已售罄",
+                DSShop.ECheckBuyStat.HasLimit => "已达购买上限",
+                DSShop.ECheckBuyStat.MatNotEnough => "材料不足",
+                _ => null,
+            };
+        }
+        catch { return null; }
     }
 
     /// <summary>从 SecConfirm.MoneyCostItem.CostNum 读取价格。</summary>
@@ -516,6 +548,8 @@ public static class ShopAnnouncer
 
             if (!string.IsNullOrEmpty(desc)) sb.Append('。').Append(desc);
             else sb.Append("。该物品没有描述");
+            var buyHint = ReadBuyHint(ReadActiveGoods(topPage));
+            if (buyHint != null) sb.Append('，').Append(buyHint);
             return sb.ToString();
         }
         catch { return null; }
@@ -591,6 +625,10 @@ public static class ShopAnnouncer
             var desc = B1WidgetResolvers.CleanEquipName(
                 GameDBRuntime.GetEquipDesc(equipId)?.EquipEffectDesc);
             if (!string.IsNullOrEmpty(desc)) parts.Add(desc!);
+
+            // 可购买状态（灰=售罄/上限/材料不足，2026-08-16）
+            var buyHint = ReadBuyHint(ReadActiveGoods(topPage));
+            if (buyHint != null) parts.Add(buyHint!);
 
             var text = string.Join("。", parts);
             A11yLog.Info($"[ShopAnnouncer] 披挂铸造Y键: equipId={equipId} 材料={costText ?? "无"} 套装={suitText ?? "无"} 完整={text}");
