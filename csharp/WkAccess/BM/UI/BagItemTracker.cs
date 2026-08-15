@@ -349,6 +349,29 @@ public static class BagItemTracker
         catch { return false; }
     }
 
+    /// <summary>
+    /// 判断成本条目是否已被游戏隐藏（2026-08-16 灵蕴重复播报根因）：
+    /// 详情 CostItemList（GSUIBiList）在切换精魄/装备时复用旧 DSCostItem 条目，
+    /// 对多余条目只调 SetCanVisable(false) 而不从 ValueList 移除——旧条目仍留在列表里。
+    /// 不按 CanVisable 过滤会把上一个目标的成本（常为同样的灵蕴）再读一遍。
+    /// 游戏自身 GetIsShowCost 也只认 CanVisable 字段（反编译 IL 实锤）。
+    /// </summary>
+    static bool IsCostItemHidden(object? item)
+    {
+        if (item == null) return false;
+        try
+        {
+            var prop = GetFieldInHierarchy(item, "CanVisable");
+            if (prop == null) return false;   // 读不到字段时当作可见，避免误吞正常成本
+            var p = prop.GetType().GetProperty("Value");
+            if (p?.GetValue(prop) is bool b) return !b;
+            var f = prop.GetType().GetField("MValue",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            return f?.GetValue(prop) is bool b2 && !b2;
+        }
+        catch { return false; }
+    }
+
     static int GetIntField(object? obj, string name)
     {
         try
@@ -768,6 +791,8 @@ public static class BagItemTracker
             foreach (var c in valueList)
             {
                 if (c == null) continue;
+                // 跳过游戏已隐藏的复用条目（切换目标后旧条目 SetCanVisable(false) 但仍在 ValueList 里）
+                if (IsCostItemHidden(c)) continue;
                 int itemId = ReadBiPropInt(GetFieldInHierarchy(c, "ItemId")) ?? 0;
                 int cost = ReadBiPropInt(GetFieldInHierarchy(c, "CostNum")) ?? 0;
                 int own = ReadBiPropInt(GetFieldInHierarchy(c, "OwnNum")) ?? 0;
