@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using System.Reflection;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
@@ -196,6 +196,108 @@ public static class EnvironmentScanner
         var field = page.GetType().GetField("InteractIconDic",
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
         return field?.GetValue(page) as IDictionary;
+    }
+
+    // ── 入口雷达（右键短按，2026-08-17）────────────────────────
+    // 全图枚举交互物，过滤"缝/钻/洞/门"入口关键词，不限 60m（找远处墙缝/大门）。
+    // 解决"绕墙找不到该钻的缝"：播报方位距离 + LT 长按锁定导航；断头自动找缝见 NavMenu.OnRouteTruncated。
+
+    static List<ScanTarget> _lastPassages = new();
+    static int _passagePtr;
+
+    /// <summary>入口扫描（缝/钻/洞/门），近→远。</summary>
+    public static List<ScanTarget> ScanPassages(double maxDistM = 400.0)
+    {
+        _lastPassages = CollectPassages(maxDistM);
+        return _lastPassages;
+    }
+
+    static List<ScanTarget> CollectPassages(double maxDistM)
+    {
+        var result = new List<ScanTarget>();
+        try
+        {
+            var playerPos = GetPlayerPosition();
+            if (playerPos == null) return result;
+            var seen = new HashSet<AActor>(new ActorRefComparer());
+
+            // 1) 全量交互物（UWorld 官方枚举，含远处）
+            foreach (var actor in WorldEntityScanner.GetInteractableActors())
+            {
+                try
+                {
+                    if (actor == null || actor.IsDestroyed) continue;
+                    if (actor as BGURebirthPointBase != null) continue;   // 土地庙不是入口
+                    var pos = actor.GetActorLocation();
+                    var dist = HorizontalDistance(playerPos.Value, pos);
+                    if (dist > maxDistM) continue;
+                    var name = ResolveInteractName(actor, null);
+                    if (!IsPassageName(name)) continue;
+                    result.Add(new ScanTarget
+                    {
+                        Distance = dist,
+                        Azimuth = CalcAzimuth(playerPos.Value, pos),
+                        Position = pos,
+                        Name = name,
+                        Actor = actor,
+                    });
+                    seen.Add(actor);
+                }
+                catch { }
+            }
+
+            // 2) 补充：游戏交互清单（同 LT 扫描口径，防漏）
+            foreach (var (actor, type) in InteractTracker.GetInteractables())
+            {
+                try
+                {
+                    if (actor == null || actor.IsDestroyed || seen.Contains(actor)) continue;
+                    if (actor as BGURebirthPointBase != null) continue;
+                    var pos = actor.GetActorLocation();
+                    var dist = HorizontalDistance(playerPos.Value, pos);
+                    if (dist > maxDistM) continue;
+                    var name = ResolveInteractName(actor, type);
+                    if (!IsPassageName(name)) continue;
+                    result.Add(new ScanTarget
+                    {
+                        Distance = dist,
+                        Azimuth = CalcAzimuth(playerPos.Value, pos),
+                        Position = pos,
+                        Name = name,
+                        Actor = actor,
+                    });
+                    seen.Add(actor);
+                }
+                catch { }
+            }
+
+            result.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+            foreach (var t in result)
+                A11yLog.Debug($"[Scan] 入口: {t.Name} 距离={t.Distance:F0}米");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[Scan] 入口扫描异常: {ex.Message}");
+        }
+        return result;
+    }
+
+    /// <summary>入口关键词判定：墙缝/石缝/钻入/洞口/门。</summary>
+    public static bool IsPassageName(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return false;
+        return name.Contains("缝") || name.Contains("钻") || name.Contains("洞") || name.Contains("门");
+    }
+
+    /// <summary>入口指针步进（右键连按循环多个），记录 LastSpokenInteract 供 LT 长按锁定。</summary>
+    public static ScanTarget? NextPassageTarget()
+    {
+        if (_lastPassages.Count == 0) return null;
+        _passagePtr %= _lastPassages.Count;   // 防越界（扫描数量变化时指针可能超界）
+        var t = _lastPassages[_passagePtr];
+        _passagePtr = (_passagePtr + 1) % _lastPassages.Count;
+        LastSpokenInteract = t;   // 记录本次播报目标（长按 LT 锁定用）
+        return t;
     }
 
     /// <summary>

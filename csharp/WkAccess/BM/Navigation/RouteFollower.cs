@@ -135,6 +135,11 @@ internal static class RouteFollower
     /// <summary>到达目标时触发（跟随线程，参数=目标名）。NavMenu 订阅后自动解锁锁定槽。</summary>
     public static event Action<string>? Arrived;
 
+    /// <summary>路线截断事件（2026-08-17 入口雷达）：路径到头（续航重规划耗尽）且距目标仍远时触发，
+    /// 参数（玩家位置, 目标位置）。返回 true = 订阅者已接管（NavMenu 锁定墙缝/门并切换导航），
+    /// 不再播"已到路线尽头"兜底提示。跟随线程触发。</summary>
+    public static event Func<FVector, FVector, bool>? RouteTruncated;
+
     /// <summary>以指定目标启动路线跟随（左键/LT/剧情锁定调用）：完整跟随循环（弯道/进度/偏离/到达）。
     /// owner = 导航发起者（锁槽引用），解锁对应锁槽时只有 owner 匹配才会停导航（互不误伤）。
     /// backup = 备用坐标（可选）：主坐标（Boss 实测活动区，水面/崖下）NavMesh 不可达时重试用（2026-08-14）。
@@ -338,8 +343,22 @@ internal static class RouteFollower
                     else if (!_endReachedSpoken)
                     {
                         _endReachedSpoken = true;
-                        A11yTolk.Speak($"已到路线尽头，距{_targetName}还有{goalDist / 100f:F0}米，继续朝提示方向走", interrupt: true);
-                        A11yLog.Warning($"[路线跟随] 路径尽头但未到目标: 距目标 {goalDist / 100f:F0}m（可能路径截断）");
+                        // 2026-08-17 入口雷达：断头处若"朝目标方向"有缝/门/洞入口，NavMenu 会锁定并接管导航；
+                        // 接管成功（返回 true）→ 不播"继续朝提示方向走"兜底（防止与入口导航起步播报互掐）。
+                        bool handled = false;
+                        try
+                        {
+                            handled = RouteTruncated?.Invoke(pos, new FVector(_goalX, _goalY, _goalZ)) == true;
+                        }
+                        catch (Exception ex)
+                        {
+                            A11yLog.Warning($"[路线跟随] 断头找缝异常: {ex.Message}");
+                        }
+                        if (!handled)
+                        {
+                            A11yTolk.Speak($"已到路线尽头，距{_targetName}还有{goalDist / 100f:F0}米，继续朝提示方向走", interrupt: true);
+                            A11yLog.Warning($"[路线跟随] 路径尽头但未到目标: 距目标 {goalDist / 100f:F0}m（可能路径截断）");
+                        }
                     }
                 }
 

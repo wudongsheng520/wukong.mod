@@ -100,6 +100,31 @@ public static class EnvironmentScanSpeaker
         }
     }
 
+    /// <summary>右键：入口雷达（2026-08-17）——全图扫"缝/钻/洞/门"入口，报最近入口方位距离。
+    /// 连按循环多个；LT 长按锁定导航（复用交互锁）。解决"绕墙找不到该钻的缝"。</summary>
+    public static void OnPassageScanKey()
+    {
+        A11yLog.Debug("[EnvScan] 右键（入口雷达）触发");
+        if (!CanScan()) return;
+        try
+        {
+            var targets = EnvironmentScanner.ScanPassages(400.0);
+            A11yLog.Debug($"[EnvScan] 入口扫描到 {targets.Count} 个");
+            if (targets.Count == 0)
+            {
+                A11yTolk.Speak("附近没有发现墙缝或门", interrupt: true);
+                return;
+            }
+            var t = EnvironmentScanner.NextPassageTarget();
+            if (t == null) return;
+            SpeakTarget(t);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[EnvScan] 入口扫描异常: {ex.Message}");
+        }
+    }
+
     /// <summary>会阻挡扫描的输入型页面（菜单/背包/商店等）。HUD 常驻页（BattleMainCon/Interact/BloodBarList 等）不阻挡。</summary>
     static readonly HashSet<int> BlockingPages = new()
     {
