@@ -49,12 +49,16 @@ public static class XInputPoller
     static ushort _comboPrevMask;
     /// <summary>锁定目标巡检节拍（每 15 帧 ≈500ms 查四个锁定槽：死亡/被交互自动解锁）。</summary>
     static int _pollTick;
-    /// <summary>右摇杆 X/Y（-32768..32767，2026-08-16）：自动转向"玩家接管"检测——推右摇杆=玩家接管镜头，
-    /// 自动转向直接退出（右十字长按可重开）。跨线程 volatile 短整型读（导航跟随线程），写入只在轮询线程。</summary>
+    /// <summary>右摇杆 X/Y（-32768..32767，2026-08-16）：自动寻路"玩家接管"检测——推右摇杆=玩家接管镜头，
+    /// 自动寻路直接退出（右十字长按可重开）。跨线程 volatile 短整型读（导航跟随线程），写入只在轮询线程。</summary>
     static volatile short _moveRX, _moveRY;
     public static short MoveStickRX => _moveRX;
     public static short MoveStickRY => _moveRY;
-    /// <summary>右摇杆触碰锁存（2026-08-16 修复）：推过右摇杆即置位（约15%阈值），自动转向读取后清除——
+    /// <summary>左摇杆 X/Y（2026-08-16）：推左摇杆=玩家想自己走，自动寻路直接退出（与右摇杆同理）。</summary>
+    static volatile short _moveLX, _moveLY;
+    public static short MoveStickLX => _moveLX;
+    public static short MoveStickLY => _moveLY;
+    /// <summary>摇杆触碰锁存（2026-08-16 修复）：推过摇杆即置位（约15%阈值），自动寻路读取后清除——
     /// 锁存保证 120ms 轮询间隔内的快速拨杆也不漏（实测：瞬时拨杆会漏检测）。</summary>
     const short MoveStickTouchThreshold = 5000;
     static volatile bool _moveStickTouched;
@@ -62,6 +66,14 @@ public static class XInputPoller
     {
         if (!_moveStickTouched) return false;
         _moveStickTouched = false;
+        return true;
+    }
+    /// <summary>左摇杆触碰锁存（2026-08-16）：与右摇杆同一套锁存语义，推左摇杆=手动接管退出自动寻路。</summary>
+    static volatile bool _leftStickTouched;
+    public static bool ConsumeLeftStickTouched()
+    {
+        if (!_leftStickTouched) return false;
+        _leftStickTouched = false;
         return true;
     }
 
@@ -104,11 +116,15 @@ public static class XInputPoller
             {
                 if (XInputGetState(0, out var st) == 0)
                 {
-                    // 右摇杆快照 + 触碰锁存（2026-08-16）：自动转向读这个判断"玩家推右摇杆接管"
+                    // 摇杆快照 + 触碰锁存（2026-08-16）：自动寻路读这个判断"玩家推摇杆接管"
                     _moveRX = st.Gamepad.sThumbRX;
                     _moveRY = st.Gamepad.sThumbRY;
                     if (Math.Abs(_moveRX) > MoveStickTouchThreshold || Math.Abs(_moveRY) > MoveStickTouchThreshold)
                         _moveStickTouched = true;
+                    _moveLX = st.Gamepad.sThumbLX;
+                    _moveLY = st.Gamepad.sThumbLY;
+                    if (Math.Abs(_moveLX) > MoveStickTouchThreshold || Math.Abs(_moveLY) > MoveStickTouchThreshold)
+                        _leftStickTouched = true;
 
                     // 输入型页面（菜单/背包/设置等）打开时：不拦截任何按键，全部透传给游戏
                     bool inputBlocked = EnvironmentScanSpeaker.IsInputPageBlocked();
@@ -249,7 +265,7 @@ public static class XInputPoller
                         _leftLongFired = false;
                     }
 
-                    // 右十字：长按 = 自动转向开关（2026-08-16）；短按无动作（预留）。
+                    // 右十字：长按 = 自动寻路开关（2026-08-16，替代自动转向）；短按无动作（预留）。
                     if (dpRight && !dpRightWas)
                     {
                         _rightDownAt = Environment.TickCount;
@@ -258,8 +274,8 @@ public static class XInputPoller
                     if (dpRight && !_rightLongFired && !_ltCombo && !inputBlocked && NavMenu.CurrentMode != NavMenu.Mode.Selecting && Environment.TickCount - _rightDownAt >= LONG_PRESS_MS)
                     {
                         _rightLongFired = true;
-                        A11yLog.Debug("[XInputPoller] 右十字长按（自动转向开关）");
-                        FThreading.RunOnGameThread(RouteFollower.ToggleAutoSteer);
+                        A11yLog.Debug("[XInputPoller] 右十字长按（自动寻路开关）");
+                        FThreading.RunOnGameThread(RouteFollower.ToggleAutoWalk);
                     }
                     if (!dpRight && dpRightWas)
                     {
@@ -383,6 +399,8 @@ public static class XInputPoller
                 {
                     _moveRX = 0;   // 手柄断开/未接：摇杆清零，防旧值误触发接管检测（2026-08-16）
                     _moveRY = 0;
+                    _moveLX = 0;
+                    _moveLY = 0;
                 }
             }
             catch (Exception ex)
