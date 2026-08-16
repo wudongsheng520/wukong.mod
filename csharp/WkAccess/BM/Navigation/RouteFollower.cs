@@ -23,9 +23,8 @@ namespace WkAccess.BM.Navigation;
 ///   每 50m 播报剩余距离；偏离路线 >40m 自动重规划；到达 <8m 播报完成。轮询 600ms。
 /// 2026-08-16（第二章复杂地形实测）：方向词/进度方向改看"路径前方 10 米"视线点（AimIndex，
 ///   45°+ 急弯视线截止）——路径本身绕墙走，看远点=提前拐弯，不再顶墙磨墙。
-/// 自动转向（右十字长按开关）：导航中镜头自动朝路径前方 6 米"纯追踪点"转（100°/s 上限、120ms 一步，
-///   不做急弯截止——视线点连续滑过墙角，避免卡墙根甩镜头），玩家只管推左摇杆直走；
-///   推右摇杆直接退出自动转向（2026-08-16 实测：临时让位体验不好，改退出）；
+/// 自动转向（右十字长按开关）：导航中镜头自动朝视线点方向转（100°/s 上限、120ms 一步），
+///   玩家只管推左摇杆直走；推右摇杆直接退出自动转向（2026-08-16 实测：临时让位体验不好，改退出）；
 ///   转向期间方向词静音、进度 100m 一报。
 /// </summary>
 internal static class RouteFollower
@@ -73,7 +72,6 @@ internal static class RouteFollower
     const int AutoSteerTickMs = 120;          // 自动转向步进间隔（镜头平滑 8Hz）
     const double AutoSteerDegPerSec = 100.0;  // 最大转向速度（度/秒，防晕）
     const double AutoSteerDeadZoneDeg = 1.0;  // 误差 <1° 不转（防抖动）
-    const float SteerLookaheadCm = 600f;      // 自动转向视线距离（纯追踪，不做急弯截止——见 AimIndexSteer）
     static volatile bool _autoSteer;          // 自动转向开关（跨导航保持，XInputPoller 长按右十字切换）
 
     /// <summary>是否正在跟随中（任务引导等入口防重复触发用）。</summary>
@@ -941,9 +939,9 @@ internal static class RouteFollower
 
     /// <summary>
     /// 自动转向单步（跟随线程调用，内部切游戏线程，2026-08-16）：
-    /// 把镜头控制旋转的 yaw 朝路径前方 6 米"纯追踪点"（AimIndexSteer）转，
-    /// 每步最多 AutoSteerDegPerSec×步进间隔，误差 <1° 不转（防抖动）。
-    /// 守卫：菜单打开/输入页面/教学图/非游戏内时不动；右摇杆被推（玩家接管）→ 直接退出自动转向。
+    /// 把镜头控制旋转的 yaw 朝路径"前方 10 米"视线点方向转，每步最多 AutoSteerDegPerSec×步进间隔，
+    /// 误差 <1° 不转（防抖动）。守卫：菜单打开/输入页面/教学图/非游戏内时不动；
+    /// 右摇杆被推（玩家接管）→ 直接退出自动转向（右十字长按可重开）。
     /// 只改 yaw：保留玩家自己调的俯仰。控制旋转直接决定移动方向，不吃视觉镜头平滑——
     /// 走路方向即时精确，视觉镜头由游戏自行平滑。
     /// </summary>
@@ -976,11 +974,9 @@ internal static class RouteFollower
                     if (player == null || player.IsDestroyed) return;
                     var pos = player.GetActorLocation();
 
-                    // 纯追踪视线点（2026-08-16 修正）：固定看前方 6 米路径点，连续滑过墙角，
-                    // 不再复用方向词的急弯截止 AimIndex（那会卡在墙根导致镜头来回甩、贴墙摩擦）
                     int near = NearestIndex(pos);
-                    int aim = AimIndexSteer(_cumCm[near]);
-                    double target = Math.Atan2(_path[aim].Y - pos.Y, _path[aim].X - pos.X) * 180.0 / Math.PI;
+                    int aim = AimIndex(near, _cumCm[near], pos);
+                    double target = AimAngle(aim, near, pos);
 
                     var controller = UGSE_EngineFuncLib.GetFirstLocalPlayerController(WkUtils.GetWorld());
                     if (controller == null) return;
@@ -1019,18 +1015,6 @@ internal static class RouteFollower
             idx++;
         }
         return idx;
-    }
-
-    /// <summary>
-    /// 自动转向专用视线点（纯追踪，2026-08-16 修正）：路径上沿进度往前固定 SteerLookaheadCm 的点，
-    /// 不做急弯截止——转向目标随玩家推进沿路径连续滑动过墙角，不会出现"目标在墙根/身后"
-    /// 导致镜头来回甩、人贴墙疯狂摩擦（实测墙角故障）。方向词引导仍用 AimIndex（急弯截止，防回头弯横跳）。
-    /// </summary>
-    static int AimIndexSteer(float walked)
-    {
-        int idx = 0;
-        while (idx < _path.Count - 1 && _cumCm[idx + 1] < walked + SteerLookaheadCm) idx++;
-        return Math.Min(idx, _path.Count - 1);
     }
 
     /// <summary>视线点方向角（0=世界正北，顺时针）。视线点=玩家自己（急弯前/路径尽头）时退回脚下段方向。</summary>
