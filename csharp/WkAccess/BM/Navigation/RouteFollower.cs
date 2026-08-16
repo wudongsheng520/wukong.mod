@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Threading;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
@@ -22,8 +22,8 @@ namespace WkAccess.BM.Navigation;
 ///   每 50m 播报剩余距离；偏离路线 >40m 自动重规划；到达 <8m 播报完成。轮询 600ms。
 /// 2026-08-16（第二章复杂地形实测）：方向词/进度方向改看"路径前方 10 米"视线点（AimIndex，
 ///   45°+ 急弯视线截止）——路径本身绕墙走，看远点=提前拐弯，不再顶墙磨墙；
-///   贴墙检测：摇杆推着 4.5 秒位置不动且前方方向要求拐弯 → 播"贴墙了，路线往X绕，边往X转边走"
-///   （纯位置+路径几何，不碰会崩的探墙接口 GSPathFind）。
+///   贴墙检测：摇杆推着 2 秒沿路径无推进且前方方向要求拐弯 → 播"贴墙了，路线往X绕，边往X转边走"
+///   （头对头顶墙时改看路径第一个 >30° 弯道拐向；纯位置+路径几何，不碰会崩的探墙接口 GSPathFind）。
 /// </summary>
 internal static class RouteFollower
 {
@@ -65,11 +65,13 @@ internal static class RouteFollower
     const double TurnSlightDeg = 15.0;     // 15-30° 小弯也播（"稍左/稍右"，仅到点档）
     const int SlightTurnGapMs = 4000;      // 小弯到点播报最小间隔（密集弧线防刷屏）
     const int StickPushThreshold = 15000;  // 左摇杆推杆判定（贴墙检测）
-    const int StuckHoldMs = 4500;          // 推杆后位置不动判定贴墙
-    const int StuckHintCooldownMs = 20000; // 贴墙提醒冷却
-    const float StuckMoveCm = 100f;        // 位置推进 >1m 视为在移动
+    const int StuckHoldMs = 2000;          // 推杆后沿路径无推进判定贴墙（2026-08-16 实测：4.5s 太晚，改 2s）
+    const int StuckHintCooldownMs = 10000; // 贴墙提醒冷却（2026-08-16 实测：20s 太长，改 10s）
+    const float StuckMoveCm = 100f;        // 位置推进 >1m 且路径进度有推进才视为在移动
+    const float StuckWalkCm = 50f;         // 路径进度（walked）推进阈值（沿墙横蹭不算前进）
     static long _lastSlightTick;           // 上次"稍左/稍右"播报时间
     static FVector _lastMovePos;           // 贴墙检测：最近一次明显移动的位置
+    static float _lastWalked;              // 贴墙检测：最近一次明显移动的路径进度（新路径重规划时复位）
     static long _lastMoveTick;             // 贴墙检测：最近一次明显移动的时间
     static long _lastStuckHintTick;        // 贴墙提醒冷却计时
 
@@ -251,6 +253,7 @@ internal static class RouteFollower
             _lastStuckHintTick = 0;
             _lastMoveTick = Environment.TickCount;
             _lastMovePos = origin;
+            _lastWalked = 0f;
 
             // 2) 首次寻路（NavMesh 实时寻路）
             if (!ComputeRoute(origin))
@@ -306,6 +309,7 @@ internal static class RouteFollower
                         near = NearestIndex(pos);
                         walked = _cumCm[near];
                         remaining = _totalCm - walked;
+                        _lastWalked = walked;   // 新路径：贴墙检测进度基准复位（2026-08-16）
                     }
                     else
                     {
@@ -346,6 +350,7 @@ internal static class RouteFollower
                         near = NearestIndex(pos);
                         walked = _cumCm[near];
                         remaining = _totalCm - walked;
+                        _lastWalked = walked;   // 新路径：贴墙检测进度基准复位（2026-08-16）
                         float newEndGap = _path.Count > 0 ? DistanceCm(_path[_path.Count - 1], goalV) : float.MaxValue;
                         if (newEndGap < oldEndGap - EndReplanProgressCm)
                             _endReplanCount = 0;   // 有进展：清零，允许下次截断再续航
@@ -380,19 +385,23 @@ internal static class RouteFollower
                         break;
                     }
                     _endReplanCount = 0;   // 偏离重规划=全新路线，截断续航计数清零
+                    _lastWalked = _cumCm[NearestIndex(pos)];   // 新路径：贴墙检测进度基准复位（2026-08-16）
                     Thread.Sleep(2000);
                     continue;
                 }
                 _offRouteCount = 0;
 
-                // 贴墙检测（2026-08-16 第二章复杂地形）：摇杆持续推着但位置几乎不动 → 贴墙/卡障碍，
-                // 用路径前方 10 米视线点方向喊往哪边绕。纯位置+路径几何，不碰探墙接口（GSPathFind 会崩）。
+                // 贴墙检测（2026-08-16 第二章复杂地形）：摇杆持续推着但"沿路径无推进" → 贴墙/卡障碍，
+                // 用路径前方 10 米视线点方向喊往哪边绕；头对头顶墙（视线点直指墙根）时改看路径上
+                // 第一个 >30° 弯道的拐向。纯位置+路径几何，不碰探墙接口（GSPathFind 会崩）。
                 if (Math.Abs(XInputPoller.MoveStickLX) > StickPushThreshold ||
                     Math.Abs(XInputPoller.MoveStickLY) > StickPushThreshold)
                 {
-                    if (DistanceCm(pos, _lastMovePos) > StuckMoveCm)
+                    // 沿路径有真实推进（位置动且路径进度动）才算在走；贴墙横蹭/顶墙不动都不重置计时
+                    if (DistanceCm(pos, _lastMovePos) > StuckMoveCm && walked - _lastWalked > StuckWalkCm)
                     {
                         _lastMovePos = pos;
+                        _lastWalked = walked;
                         _lastMoveTick = Environment.TickCount;
                     }
                     else if (Environment.TickCount - _lastMoveTick > StuckHoldMs &&
@@ -401,6 +410,17 @@ internal static class RouteFollower
                         int aim = AimIndex(near, walked, pos);
                         double aimAng = AimAngle(aim, near, pos);
                         double rel = NormalizeDeg(aimAng - yaw);
+                        if (Math.Abs(rel) < 25)
+                        {
+                            // 头对头顶墙：视线点被急弯截止、直指墙根——改用路径上第一个 >30° 弯道的拐向
+                            double side = 0;
+                            for (int i = Math.Max(near, 1); i < _path.Count - 1; i++)
+                            {
+                                double delta = NormalizeDeg(SegAngle(i) - SegAngle(i - 1));
+                                if (Math.Abs(delta) > 30.0) { side = delta; break; }
+                            }
+                            if (Math.Abs(side) > 1.0) rel = side > 0 ? 90 : -90;
+                        }
                         // 方向词要求拐弯（25-115°）才提醒；直路推着不动=站着发呆，不打扰
                         if (Math.Abs(rel) >= 25 && Math.Abs(rel) <= 115)
                         {
