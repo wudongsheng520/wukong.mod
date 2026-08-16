@@ -33,8 +33,8 @@
     "route": [
       { "name": "沙门村-村口", "kind": "shrine" },
       { "name": "浪里个波", "kind": "boss", "optional": true },
-      { "name": "地狼", "kind": "boss" },
-      { "name": "沙国王/沙二郎", "kind": "boss" },
+      { "name": "沙国王/沙二郎", "kind": "boss", "note": "先打沙国王父子（村门未开时地狼进不去），打完回头再导航地狼（路线反用，2026-08-17）" },
+      { "name": "地狼", "kind": "boss", "note": "沙门村大院子里，村门初到关闭需绕右侧进入；打完沙国王父子后从另一侧反用路线可到" },
       { "name": "沙门村-不济谷", "kind": "shrine" },
       { "name": "沙大郎", "kind": "boss", "note": "身后佛墙有飞龙鳞片，引他撞墙或用幽魂精魄砸开" },
       { "name": "卧虎寺-寺门", "kind": "shrine" },
