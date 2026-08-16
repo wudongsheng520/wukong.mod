@@ -474,6 +474,32 @@ internal static class RouteFollower
         }
     }
 
+    static long _lastClearPromptMs;
+
+    /// <summary>清空用户路线缓存（2026-08-17，Ctrl+K）：双按确认防误触（5 秒内再按才清）。
+    /// 只清用户录的路线（Ctrl+S / Ctrl+R），内置固定路线（bundled-paths.json）保留。</summary>
+    public static void ClearPathCachePrompt()
+    {
+        lock (Lock)
+        {
+            long now = Environment.TickCount;
+            if (now - _lastClearPromptMs < 5000)
+            {
+                _lastClearPromptMs = 0;
+                int n = _pathCache.Count;
+                _pathCache.Clear();
+                SavePathCache(force: true);
+                A11yLog.Info($"[路线跟随] 清空路径缓存: {n} 条");
+                A11yTolk.Speak($"已清空{n}条路线缓存", interrupt: true);
+            }
+            else
+            {
+                _lastClearPromptMs = now;
+                A11yTolk.Speak($"再按一次Ctrl加K确认清空路线缓存，当前共{_pathCache.Count}条", interrupt: true);
+            }
+        }
+    }
+
     /// <summary>缓存路径（2026-08-13）：NavMesh 寻路成功的路径自动缓存，反向复用解决 NavMesh 缺口。
     /// 实测背景：白雾泽→广谋可走（玩家实测到达），广谋→白雾泽 NavMesh 断 36m——反向复用即可。
     /// 仅跟随线程访问（ComputeRoute 单线程），无需加锁。</summary>
