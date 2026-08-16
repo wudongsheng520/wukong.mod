@@ -24,7 +24,8 @@ namespace WkAccess.BM.Navigation;
 /// 2026-08-16（第二章复杂地形实测）：方向词/进度方向改看"路径前方 10 米"视线点（AimIndex，
 ///   45°+ 急弯视线截止）——路径本身绕墙走，看远点=提前拐弯，不再顶墙磨墙。
 /// 自动转向（右十字长按开关）：导航中镜头自动朝视线点方向转（100°/s 上限、120ms 一步），
-///   玩家只管推左摇杆直走；推右摇杆临时接管、松手恢复；转向期间方向词静音、进度 100m 一报。
+///   玩家只管推左摇杆直走；推右摇杆直接退出自动转向（2026-08-16 实测：临时让位体验不好，改退出）；
+///   转向期间方向词静音、进度 100m 一报。
 /// </summary>
 internal static class RouteFollower
 {
@@ -71,7 +72,6 @@ internal static class RouteFollower
     const int AutoSteerTickMs = 120;          // 自动转向步进间隔（镜头平滑 8Hz）
     const double AutoSteerDegPerSec = 100.0;  // 最大转向速度（度/秒，防晕）
     const double AutoSteerDeadZoneDeg = 1.0;  // 误差 <1° 不转（防抖动）
-    const int AutoSteerStickThreshold = 8000; // 右摇杆接管阈值（推右摇杆=玩家接管，松手恢复）
     static volatile bool _autoSteer;          // 自动转向开关（跨导航保持，XInputPoller 长按右十字切换）
 
     /// <summary>是否正在跟随中（任务引导等入口防重复触发用）。</summary>
@@ -222,13 +222,16 @@ internal static class RouteFollower
     /// <summary>
     /// 自动转向开关（2026-08-16，右十字长按切换，XInputPoller 游戏线程调用）：
     /// 开启后导航中镜头自动朝路径"前方 10 米"视线点方向转，玩家只管推左摇杆直走；
-    /// 推右摇杆临时接管、松手恢复。开关跨导航保持；无导航时开启仅提示、导航开始后生效。
+    /// 推右摇杆直接退出（右十字长按可重开）。开关跨导航保持；无导航时开启仅提示、导航开始后生效。
     /// </summary>
     public static void ToggleAutoSteer()
     {
         _autoSteer = !_autoSteer;
         if (_autoSteer)
+        {
+            XInputPoller.ConsumeMoveStickTouched();   // 清掉开启前的旧拨杆（防一开就误退出，2026-08-16）
             A11yTolk.Speak(_running ? "自动转向开启，只管往前推杆" : "自动转向开启，开始导航后生效", true);
+        }
         else
             A11yTolk.Speak("自动转向关闭", true);
         A11yLog.Info($"[路线跟随] 自动转向: {(_autoSteer ? "开" : "关")}");
@@ -937,7 +940,8 @@ internal static class RouteFollower
     /// <summary>
     /// 自动转向单步（跟随线程调用，内部切游戏线程，2026-08-16）：
     /// 把镜头控制旋转的 yaw 朝路径"前方 10 米"视线点方向转，每步最多 AutoSteerDegPerSec×步进间隔，
-    /// 误差 <1° 不转（防抖动）。守卫：菜单打开/输入页面/教学图/非游戏内/右摇杆被推（玩家接管）时不动。
+    /// 误差 <1° 不转（防抖动）。守卫：菜单打开/输入页面/教学图/非游戏内时不动；
+    /// 右摇杆被推（玩家接管）→ 直接退出自动转向（右十字长按可重开）。
     /// 只改 yaw：保留玩家自己调的俯仰。控制旋转直接决定移动方向，不吃视觉镜头平滑——
     /// 走路方向即时精确，视觉镜头由游戏自行平滑。
     /// </summary>
@@ -950,13 +954,21 @@ internal static class RouteFollower
                 try
                 {
                     if (!_autoSteer || !_running) return;
-                    if (!GameState.IsInGame) return;
-                    if (NavMenu.CurrentMode == NavMenu.Mode.Selecting) return;
-                    if (GameState.IsTutorialMap) return;
-                    if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
-                    // 右摇杆被推 = 玩家接管镜头：本步让位，松手恢复
-                    if (Math.Abs(XInputPoller.MoveStickRX) > AutoSteerStickThreshold ||
-                        Math.Abs(XInputPoller.MoveStickRY) > AutoSteerStickThreshold) return;
+                    if (!GameState.IsInGame || NavMenu.CurrentMode == NavMenu.Mode.Selecting ||
+                        GameState.IsTutorialMap || EnvironmentScanSpeaker.IsInputPageBlocked())
+                    {
+                        XInputPoller.ConsumeMoveStickTouched();   // 转向停摆期间的拨杆不算（防恢复后误退出）
+                        return;
+                    }
+                    // 右摇杆被推 = 玩家接管：直接退出自动转向（2026-08-16 实测：临时让位体验不好，改退出；
+                    // 锁存检测保证快速拨杆不漏，右十字长按可重开）
+                    if (XInputPoller.ConsumeMoveStickTouched())
+                    {
+                        _autoSteer = false;
+                        A11yTolk.Speak("自动转向退出", true);
+                        A11yLog.Info("[路线跟随] 右摇杆接管，自动转向退出");
+                        return;
+                    }
 
                     var player = WkUtils.GetControlledPawn();
                     if (player == null || player.IsDestroyed) return;
