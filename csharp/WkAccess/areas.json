@@ -267,6 +267,8 @@
       },
       {"name": "隐藏·沙瀑入口（需飞龙鳞片）","category": "start","x": -124996,"y": -35646,"z": 9441
       },
+      {"name": "小骊龙","category": "boss","x": -124996,"y": -35646,"z": 9441
+      },
       {"name": "梭罗琼芽","category": "jiushi","x": -40111,"y": -20081,"z": 1815
       },
       {"name": "漱玉花","category": "yaocai","x": -49180,"y": 17637,"z": -1440
@@ -306,6 +308,8 @@
       {"name": "小活师","category": "cailiao","x": -58214,"y": -30494,"z": -1659
       },
       {"name": "宝箱","category": "baoxiang","x": -25304,"y": -9334,"z": 4452
+      },
+      {"name": "疯虎","category": "toumu","x": -35698,"y": -38123,"z": 1746
       },
       {"name": "疯虎","category": "toumu","x": 128408,"y": -16931,"z": 4475
       },
@@ -463,8 +467,6 @@
       },
       {"name": "玲珑内丹","category": "baoxiang","x": -89681,"y": -43733,"z": 4354
       },
-      {"name": "疯虎","category": "toumu","x": -35698,"y": -38123,"z": 1746
-      },
       {"name": "灵蕴","category": "lingyun","x": -37590,"y": -15205,"z": 1948
       },
       {"name": "单向路","category": "start","x": -116447,"y": -1748,"z": 5295
@@ -507,6 +509,8 @@
   },
   {"id": 2500,"map": 25,"code": "HFM_DuJiaoXian_Persist_C_0","name": "斯哈里国","image": "map-25-shlg.webp","range_x": [-25000, 55000],"range_y": [-30000, 50000],"range_z": [-999999, 999999],"points": [
       {"name": "斯哈里国沙门界","category": "teleport","x": 43541,"y": 30784,"z": 279
+      },
+      {"name": "斯哈里国沙门关","category": "teleport","x": 42991,"y": 29736,"z": 210
       },
       {"name": "斯哈里国","category": "teleport","x": 25320,"y": 12920,"z": -161
       },
