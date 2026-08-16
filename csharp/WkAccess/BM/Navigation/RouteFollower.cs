@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Threading;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.A11yMod;
 
 namespace WkAccess.BM.Navigation;
 
@@ -21,9 +22,9 @@ namespace WkAccess.BM.Navigation;
 ///   起步播报目标名+全长+方向；弯道提前 15m 播报左转/右转（15-30° 小弯到点播"稍左/稍右"）；
 ///   每 50m 播报剩余距离；偏离路线 >40m 自动重规划；到达 <8m 播报完成。轮询 600ms。
 /// 2026-08-16（第二章复杂地形实测）：方向词/进度方向改看"路径前方 10 米"视线点（AimIndex，
-///   45°+ 急弯视线截止）——路径本身绕墙走，看远点=提前拐弯，不再顶墙磨墙；
-///   贴墙检测：摇杆推着 2 秒沿路径无推进且前方方向要求拐弯 → 播"贴墙了，路线往X绕，边往X转边走"
-///   （头对头顶墙时改看路径第一个 >30° 弯道拐向；纯位置+路径几何，不碰会崩的探墙接口 GSPathFind）。
+///   45°+ 急弯视线截止）——路径本身绕墙走，看远点=提前拐弯，不再顶墙磨墙。
+/// 自动转向（右十字长按开关）：导航中镜头自动朝视线点方向转（100°/s 上限、120ms 一步），
+///   玩家只管推左摇杆直走；推右摇杆临时接管、松手恢复；转向期间方向词静音、进度 100m 一报。
 /// </summary>
 internal static class RouteFollower
 {
@@ -60,20 +61,18 @@ internal static class RouteFollower
     const float EndReplanProgressCm = 500f; // 续航重规划后终点需比旧终点前进 5m 才算有进展（2026-08-15）
 
     // ── 2026-08-16 第二章复杂地形绕墙引导 ──
-    const float AimLookaheadCm = 1000f;    // 方向词看路径前方 10 米（提前绕墙）
+    const float AimLookaheadCm = 1000f;    // 方向词/自动转向看路径前方 10 米（提前绕墙）
     const double AimSharpDeg = 45.0;       // 前方 45°+ 急弯视线截止（急弯交弯道播报，防回头弯横跳）
     const double TurnSlightDeg = 15.0;     // 15-30° 小弯也播（"稍左/稍右"，仅到点档）
     const int SlightTurnGapMs = 4000;      // 小弯到点播报最小间隔（密集弧线防刷屏）
-    const int StickPushThreshold = 15000;  // 左摇杆推杆判定（贴墙检测）
-    const int StuckHoldMs = 2000;          // 推杆后沿路径无推进判定贴墙（2026-08-16 实测：4.5s 太晚，改 2s）
-    const int StuckHintCooldownMs = 10000; // 贴墙提醒冷却（2026-08-16 实测：20s 太长，改 10s）
-    const float StuckMoveCm = 100f;        // 位置推进 >1m 且路径进度有推进才视为在移动
-    const float StuckWalkCm = 50f;         // 路径进度（walked）推进阈值（沿墙横蹭不算前进）
     static long _lastSlightTick;           // 上次"稍左/稍右"播报时间
-    static FVector _lastMovePos;           // 贴墙检测：最近一次明显移动的位置
-    static float _lastWalked;              // 贴墙检测：最近一次明显移动的路径进度（新路径重规划时复位）
-    static long _lastMoveTick;             // 贴墙检测：最近一次明显移动的时间
-    static long _lastStuckHintTick;        // 贴墙提醒冷却计时
+
+    // ── 2026-08-16 自动转向（右十字长按开关）──
+    const int AutoSteerTickMs = 120;          // 自动转向步进间隔（镜头平滑 8Hz）
+    const double AutoSteerDegPerSec = 100.0;  // 最大转向速度（度/秒，防晕）
+    const double AutoSteerDeadZoneDeg = 1.0;  // 误差 <1° 不转（防抖动）
+    const int AutoSteerStickThreshold = 8000; // 右摇杆接管阈值（推右摇杆=玩家接管，松手恢复）
+    static volatile bool _autoSteer;          // 自动转向开关（跨导航保持，XInputPoller 长按右十字切换）
 
     /// <summary>是否正在跟随中（任务引导等入口防重复触发用）。</summary>
     public static bool IsFollowing => _running;
@@ -93,6 +92,11 @@ internal static class RouteFollower
             if (!_running || _path.Count < 2)
             {
                 A11yTolk.Speak("未在导航中", true);
+                return;
+            }
+            if (_autoSteer)
+            {
+                A11yTolk.Speak("自动转向中，方向由模组控制", true);
                 return;
             }
             FVector pos = default;
@@ -215,6 +219,21 @@ internal static class RouteFollower
         }
     }
 
+    /// <summary>
+    /// 自动转向开关（2026-08-16，右十字长按切换，XInputPoller 游戏线程调用）：
+    /// 开启后导航中镜头自动朝路径"前方 10 米"视线点方向转，玩家只管推左摇杆直走；
+    /// 推右摇杆临时接管、松手恢复。开关跨导航保持；无导航时开启仅提示、导航开始后生效。
+    /// </summary>
+    public static void ToggleAutoSteer()
+    {
+        _autoSteer = !_autoSteer;
+        if (_autoSteer)
+            A11yTolk.Speak(_running ? "自动转向开启，只管往前推杆" : "自动转向开启，开始导航后生效", true);
+        else
+            A11yTolk.Speak("自动转向关闭", true);
+        A11yLog.Info($"[路线跟随] 自动转向: {(_autoSteer ? "开" : "关")}");
+    }
+
     /// <summary>停止路线跟随（mod 卸载/重载时调用，防止线程残留继续播报）。</summary>
     public static void Stop()
     {
@@ -248,12 +267,7 @@ internal static class RouteFollower
                 lock (Lock) _running = false;
                 return;
             }
-            // 贴墙检测状态复位（2026-08-16）：新导航从当前时刻起算"推杆不动"时长
-            _lastSlightTick = 0;
-            _lastStuckHintTick = 0;
-            _lastMoveTick = Environment.TickCount;
-            _lastMovePos = origin;
-            _lastWalked = 0f;
+            _lastSlightTick = 0;   // 小弯播报间隔复位（2026-08-16）
 
             // 2) 首次寻路（NavMesh 实时寻路）
             if (!ComputeRoute(origin))
@@ -270,8 +284,16 @@ internal static class RouteFollower
                 _lastProgressM = (int)(_totalCm / (ProgressStepM * 100f)) * ProgressStepM;
                 double yaw0 = 0;
                 FThreading.RunOnGameThread(() => yaw0 = PathGuidance.GetPlayerYaw());
-                string word0 = AimWord(origin, yaw0, 0);
-                A11yTolk.Speak($"前往{_targetName}，全长{_totalCm / 100f:F0}米，{word0}直行", interrupt: false);
+                if (_autoSteer)
+                {
+                    // 自动转向开启（2026-08-16）：方向词静音，起步只说目标+全长+操作提示
+                    A11yTolk.Speak($"前往{_targetName}，全长{_totalCm / 100f:F0}米，自动转向，推杆直走", interrupt: false);
+                }
+                else
+                {
+                    string word0 = AimWord(origin, yaw0, 0);
+                    A11yTolk.Speak($"前往{_targetName}，全长{_totalCm / 100f:F0}米，{word0}直行", interrupt: false);
+                }
             }
             _startTick = Environment.TickCount;
 
@@ -309,7 +331,6 @@ internal static class RouteFollower
                         near = NearestIndex(pos);
                         walked = _cumCm[near];
                         remaining = _totalCm - walked;
-                        _lastWalked = walked;   // 新路径：贴墙检测进度基准复位（2026-08-16）
                     }
                     else
                     {
@@ -350,7 +371,6 @@ internal static class RouteFollower
                         near = NearestIndex(pos);
                         walked = _cumCm[near];
                         remaining = _totalCm - walked;
-                        _lastWalked = walked;   // 新路径：贴墙检测进度基准复位（2026-08-16）
                         float newEndGap = _path.Count > 0 ? DistanceCm(_path[_path.Count - 1], goalV) : float.MaxValue;
                         if (newEndGap < oldEndGap - EndReplanProgressCm)
                             _endReplanCount = 0;   // 有进展：清零，允许下次截断再续航
@@ -385,56 +405,14 @@ internal static class RouteFollower
                         break;
                     }
                     _endReplanCount = 0;   // 偏离重规划=全新路线，截断续航计数清零
-                    _lastWalked = _cumCm[NearestIndex(pos)];   // 新路径：贴墙检测进度基准复位（2026-08-16）
                     Thread.Sleep(2000);
                     continue;
                 }
                 _offRouteCount = 0;
 
-                // 贴墙检测（2026-08-16 第二章复杂地形）：摇杆持续推着但"沿路径无推进" → 贴墙/卡障碍，
-                // 用路径前方 10 米视线点方向喊往哪边绕；头对头顶墙（视线点直指墙根）时改看路径上
-                // 第一个 >30° 弯道的拐向。纯位置+路径几何，不碰探墙接口（GSPathFind 会崩）。
-                if (Math.Abs(XInputPoller.MoveStickLX) > StickPushThreshold ||
-                    Math.Abs(XInputPoller.MoveStickLY) > StickPushThreshold)
-                {
-                    // 沿路径有真实推进（位置动且路径进度动）才算在走；贴墙横蹭/顶墙不动都不重置计时
-                    if (DistanceCm(pos, _lastMovePos) > StuckMoveCm && walked - _lastWalked > StuckWalkCm)
-                    {
-                        _lastMovePos = pos;
-                        _lastWalked = walked;
-                        _lastMoveTick = Environment.TickCount;
-                    }
-                    else if (Environment.TickCount - _lastMoveTick > StuckHoldMs &&
-                             Environment.TickCount - _lastStuckHintTick > StuckHintCooldownMs)
-                    {
-                        int aim = AimIndex(near, walked, pos);
-                        double aimAng = AimAngle(aim, near, pos);
-                        double rel = NormalizeDeg(aimAng - yaw);
-                        if (Math.Abs(rel) < 25)
-                        {
-                            // 头对头顶墙：视线点被急弯截止、直指墙根——改用路径上第一个 >30° 弯道的拐向
-                            double side = 0;
-                            for (int i = Math.Max(near, 1); i < _path.Count - 1; i++)
-                            {
-                                double delta = NormalizeDeg(SegAngle(i) - SegAngle(i - 1));
-                                if (Math.Abs(delta) > 30.0) { side = delta; break; }
-                            }
-                            if (Math.Abs(side) > 1.0) rel = side > 0 ? 90 : -90;
-                        }
-                        // 方向词要求拐弯（25-115°）才提醒；直路推着不动=站着发呆，不打扰
-                        if (Math.Abs(rel) >= 25 && Math.Abs(rel) <= 115)
-                        {
-                            _lastStuckHintTick = Environment.TickCount;
-                            string side = rel > 0 ? "右" : "左";
-                            A11yTolk.Speak($"贴墙了，路线往{side}绕，边往{side}转边走", true);
-                            A11yLog.Warning($"[路线跟随] 贴墙提醒: 路线相对朝向 {rel:F0}° 往{side}绕");
-                        }
-                    }
-                }
-                else
-                {
-                    _lastMoveTick = Environment.TickCount;   // 摇杆松开：贴墙计时清零（站着听播报不误报）
-                }
+                // 自动转向（2026-08-16）：镜头朝路径"前方 10 米"视线点转，玩家只管推杆直走；
+                // 推右摇杆临时接管（AutoSteerTick 内守卫）。
+                if (_autoSteer) AutoSteerTick();
 
                 // 弯道/进度播报（起步播报已在寻路后立即执行）
                 // 同轮不互掐（2026-08-10 修复）：弯道指令时效性最强，
@@ -442,7 +420,7 @@ internal static class RouteFollower
                 if (!AnnounceTurn(near, walked, remaining))
                     AnnounceProgress(remaining, pos, yaw, near);
 
-                Thread.Sleep(600);
+                Thread.Sleep(_autoSteer ? AutoSteerTickMs : 600);
             }
         }
         catch (Exception ex)
@@ -887,6 +865,7 @@ internal static class RouteFollower
     /// </summary>
     static bool AnnounceTurn(int near, float walked, float remaining)
     {
+        if (_autoSteer) return false;   // 自动转向中方向词静音（镜头自己转，2026-08-16）
         if (Environment.TickCount - _startTick < 3000) return false;
         for (int i = Math.Max(near, 1); i < _path.Count - 1; i++)
         {
@@ -940,17 +919,69 @@ internal static class RouteFollower
         return false;
     }
 
-    /// <summary>进度播报：每 50m 报剩余距离 + 当前方向（看前方 10 米视线点，2026-08-16）。</summary>
+    /// <summary>进度播报：每 50m 报剩余距离 + 当前方向（看前方 10 米视线点，2026-08-16）；
+    /// 自动转向中稀疏到每 100m（镜头自己转，少说话）。</summary>
     static void AnnounceProgress(float remaining, FVector pos, double yaw, int near)
     {
-        int bucket = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
-        if (bucket < _lastProgressM - ProgressStepM + 1 && bucket > 0)
+        int stepM = _autoSteer ? 100 : ProgressStepM;
+        int bucket = (int)(remaining / (stepM * 100f)) * stepM;
+        if (bucket < _lastProgressM - stepM + 1 && bucket > 0)
         {
             _lastProgressM = bucket;
             string word = AimWord(pos, yaw, near);
             A11yTolk.Speak($"剩余{bucket}米，{word}", true);
             A11yLog.Info($"[路线跟随] 进度: 剩余{bucket}m");
         }
+    }
+
+    /// <summary>
+    /// 自动转向单步（跟随线程调用，内部切游戏线程，2026-08-16）：
+    /// 把镜头控制旋转的 yaw 朝路径"前方 10 米"视线点方向转，每步最多 AutoSteerDegPerSec×步进间隔，
+    /// 误差 <1° 不转（防抖动）。守卫：菜单打开/输入页面/教学图/非游戏内/右摇杆被推（玩家接管）时不动。
+    /// 只改 yaw：保留玩家自己调的俯仰。控制旋转直接决定移动方向，不吃视觉镜头平滑——
+    /// 走路方向即时精确，视觉镜头由游戏自行平滑。
+    /// </summary>
+    static void AutoSteerTick()
+    {
+        try
+        {
+            FThreading.RunOnGameThread(() =>
+            {
+                try
+                {
+                    if (!_autoSteer || !_running) return;
+                    if (!GameState.IsInGame) return;
+                    if (NavMenu.CurrentMode == NavMenu.Mode.Selecting) return;
+                    if (GameState.IsTutorialMap) return;
+                    if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
+                    // 右摇杆被推 = 玩家接管镜头：本步让位，松手恢复
+                    if (Math.Abs(XInputPoller.MoveStickRX) > AutoSteerStickThreshold ||
+                        Math.Abs(XInputPoller.MoveStickRY) > AutoSteerStickThreshold) return;
+
+                    var player = WkUtils.GetControlledPawn();
+                    if (player == null || player.IsDestroyed) return;
+                    var pos = player.GetActorLocation();
+
+                    int near = NearestIndex(pos);
+                    int aim = AimIndex(near, _cumCm[near], pos);
+                    double target = AimAngle(aim, near, pos);
+
+                    var controller = UGSE_EngineFuncLib.GetFirstLocalPlayerController(WkUtils.GetWorld());
+                    if (controller == null) return;
+                    var rot = controller.GetControlRotation();
+                    double delta = NormalizeDeg(target - rot.Yaw);
+                    if (Math.Abs(delta) < AutoSteerDeadZoneDeg) return;
+                    double step = AutoSteerDegPerSec * (AutoSteerTickMs / 1000.0);
+                    double newYaw = rot.Yaw + Math.Max(-step, Math.Min(step, delta));
+                    controller.SetControlRotation(new FRotator(rot.Pitch, newYaw, rot.Roll));
+                }
+                catch (Exception ex)
+                {
+                    A11yLog.Warning($"[路线跟随] 自动转向异常: {ex.Message}");
+                }
+            });
+        }
+        catch { }
     }
 
     /// <summary>

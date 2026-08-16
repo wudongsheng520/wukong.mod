@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
@@ -41,17 +41,19 @@ public static class XInputPoller
     static bool _ltLongFired;
     static long _upDownAt;
     static bool _upLongFired;
+    static long _rightDownAt;        // 右十字长按：自动转向开关（2026-08-16）
+    static bool _rightLongFired;
     /// <summary>LT+任意键两键组合（定身术 LT+X、法术/技能 LT+方向/A/B/Y 等）：LT 与任一组合键同时按住期间 mod 全部静默透传，避免播报干扰战斗。</summary>
     static bool _ltCombo;
     /// <summary>上一帧组合键位掩码（dpUp=1/dpDown=2/dpLeft=4/dpRight=8/A=0x10/B=0x20/X=0x40/Y=0x80）。</summary>
     static ushort _comboPrevMask;
     /// <summary>锁定目标巡检节拍（每 15 帧 ≈500ms 查四个锁定槽：死亡/被交互自动解锁）。</summary>
     static int _pollTick;
-    /// <summary>左摇杆 X/Y（-32768..32767，2026-08-16）：导航贴墙检测用——摇杆推着但位置不动=贴墙。
-    /// 跨线程 volatile 短整型读（导航跟随线程），写入只在轮询线程。</summary>
-    static volatile short _moveLX, _moveLY;
-    public static short MoveStickLX => _moveLX;
-    public static short MoveStickLY => _moveLY;
+    /// <summary>右摇杆 X/Y（-32768..32767，2026-08-16）：自动转向"玩家接管"检测——推右摇杆=玩家接管镜头，
+    /// 自动转向本步让位、松手恢复。跨线程 volatile 短整型读（导航跟随线程），写入只在轮询线程。</summary>
+    static volatile short _moveRX, _moveRY;
+    public static short MoveStickRX => _moveRX;
+    public static short MoveStickRY => _moveRY;
 
     public static void Start()
     {
@@ -92,9 +94,9 @@ public static class XInputPoller
             {
                 if (XInputGetState(0, out var st) == 0)
                 {
-                    // 左摇杆快照（2026-08-16）：导航贴墙检测读这个判断"推着杆却走不动"
-                    _moveLX = st.Gamepad.sThumbLX;
-                    _moveLY = st.Gamepad.sThumbLY;
+                    // 右摇杆快照（2026-08-16）：自动转向读这个判断"玩家推右摇杆接管"
+                    _moveRX = st.Gamepad.sThumbRX;
+                    _moveRY = st.Gamepad.sThumbRY;
 
                     // 输入型页面（菜单/背包/设置等）打开时：不拦截任何按键，全部透传给游戏
                     bool inputBlocked = EnvironmentScanSpeaker.IsInputPageBlocked();
@@ -117,6 +119,7 @@ public static class XInputPoller
                     bool dpDown = (st.Gamepad.wButtons & BTN_DPAD_DOWN) != 0;
                     bool dpLeft = (st.Gamepad.wButtons & BTN_DPAD_LEFT) != 0;
                     bool dpRight = (st.Gamepad.wButtons & BTN_DPAD_RIGHT) != 0;
+                    bool dpRightWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_RIGHT) != 0;
                     bool btnA = (st.Gamepad.wButtons & BTN_A) != 0;
                     bool btnB = (st.Gamepad.wButtons & BTN_B) != 0;
                     bool btnY = (st.Gamepad.wButtons & BTN_Y) != 0;
@@ -138,6 +141,7 @@ public static class XInputPoller
                         if (dpDown) _downDownAt = Environment.TickCount;
                         if (dpLeft) _leftDownAt = Environment.TickCount;
                         if (dpUp) _upDownAt = Environment.TickCount;
+                        if (dpRight) _rightDownAt = Environment.TickCount;
                         if (ltDown) _ltDownAt = Environment.TickCount;
                     }
 
@@ -231,6 +235,23 @@ public static class XInputPoller
                             FThreading.RunOnGameThread(NavMenu.OnShortPress);
                         }
                         _leftLongFired = false;
+                    }
+
+                    // 右十字：长按 = 自动转向开关（2026-08-16）；短按无动作（预留）。
+                    if (dpRight && !dpRightWas)
+                    {
+                        _rightDownAt = Environment.TickCount;
+                        _rightLongFired = false;
+                    }
+                    if (dpRight && !_rightLongFired && !_ltCombo && !inputBlocked && NavMenu.CurrentMode != NavMenu.Mode.Selecting && Environment.TickCount - _rightDownAt >= LONG_PRESS_MS)
+                    {
+                        _rightLongFired = true;
+                        A11yLog.Debug("[XInputPoller] 右十字长按（自动转向开关）");
+                        FThreading.RunOnGameThread(RouteFollower.ToggleAutoSteer);
+                    }
+                    if (!dpRight && dpRightWas)
+                    {
+                        _rightLongFired = false;
                     }
 
                     // 上键：长按 = 剧情路线菜单（NavMenu 内处理锁定/解锁）；短按 = 跟随中方向引导。
@@ -348,8 +369,8 @@ public static class XInputPoller
                 }
                 else
                 {
-                    _moveLX = 0;   // 手柄断开/未接：摇杆清零，防旧值误触发贴墙检测（2026-08-16）
-                    _moveLY = 0;
+                    _moveRX = 0;   // 手柄断开/未接：摇杆清零，防旧值误触发接管检测（2026-08-16）
+                    _moveRY = 0;
                 }
             }
             catch (Exception ex)
