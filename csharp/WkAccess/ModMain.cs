@@ -73,6 +73,9 @@ public sealed class WkAccess : ICSharpMod
         RouteFollower.LoadPathCache();
         // 内置固定路线（2026-08-16）：随 mod 打包，清理/重装不丢（白雾泽↔广谋反向复用）
         RouteFollower.LoadBundledPaths();
+        // 跳点标记（2026-08-17）：Ctrl+M 落标记（如墙缝"向前跳跃"），跨会话保留
+        RouteMarks.Load();
+        RouteRecorder.SetAlive();   // 手动路线录制线程存活标志（热重载复位，2026-08-17）
 
         SceneMonitor.Start();
         PageHintDetector.OnPageEnter += OnPageHintEnter;
@@ -210,6 +213,7 @@ public sealed class WkAccess : ICSharpMod
         ChapterAwardAnnouncer.Stop();   // 通关结算/章节奖励页播报（2026-08-14）
         LearnLegacyTalentAnnouncer.Stop();   // 根器页播报（2026-08-15）
         RouteFollower.Stop();   // 关键：mod 重载时必须停路线跟随线程，否则残留线程继续播报偏离循环
+        RouteRecorder.Stop();   // 手动路线录制线程（2026-08-17）
         RebirthPointLibrary.Save(force: true);   // 原生坐标库落盘（2026-08-13）
 
         A11yLog.Deinit();

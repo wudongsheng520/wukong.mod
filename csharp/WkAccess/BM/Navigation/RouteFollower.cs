@@ -46,10 +46,6 @@ internal static class RouteFollower
     static int _endReplanCount;             // 截断续航次数（2026-08-15：防自动续航死循环）
     static volatile bool _needReplan;       // 目标切换旗子：跟随线程下一轮用新目标重新寻路
     static object? _owner;                  // 导航发起者（NavMenu 锁槽引用）：解锁时只停自己发起的导航
-    // 实际足迹采样（2026-08-17 足迹缓存）：导航中每步 >2m 记一点，成功到达才入库——
-    // 墙缝/捷径等 NavMesh 不认的路口，走过一次就能原路回放（黑盒小地图"足迹"思路）。
-    static List<FVector> _walkRecord = new();
-    static bool _recordActive;              // 本轮导航是否在录（跟随线程内读写）
 
     const float TurnAheadCm = 1500f;    // 弯道提前 15m 播报
     const float TurnNowCm = 300f;       // 弯道到点 3m 内播"左转/右转"
@@ -186,7 +182,6 @@ internal static class RouteFollower
             _endReachedSpoken = false;
             _endReplanCount = 0;
             _needReplan = false;
-            _recordActive = false;   // 新一轮导航：足迹从头录（跟随线程首次采样时清列表）
             _thread = new Thread(FollowMain) { IsBackground = true, Name = "RouteFollow" };
             _thread.Start();
         }
@@ -283,21 +278,8 @@ internal static class RouteFollower
                 });
                 if (_path.Count == 0) break;
 
-                // 实际足迹采样（2026-08-17）：每步距上一点 >2m 记一点，成功到达才入库。
-                // 只在跟随线程读写，无竞态。
-                if (!_recordActive)
-                {
-                    _recordActive = true;
-                    _walkRecord.Clear();
-                }
-                if (hasPos)
-                {
-                    if (_walkRecord.Count == 0)
-                        _walkRecord.Add(pos);
-                    else if (DistanceCm(pos, _walkRecord[_walkRecord.Count - 1]) > 200f)
-                        _walkRecord.Add(pos);
-                    if (_walkRecord.Count > 600) _walkRecord.RemoveAt(0);   // 防无限增长（约 1.2km 上限）
-                }
+                // 跳点标记提醒（2026-08-17）：附近有用户标记（如墙缝"向前跳跃"）→ 播报提示。
+                if (hasPos) RouteMarks.CheckNearby(pos);
 
                 int near = NearestIndex(pos);
                 float walked = _cumCm[near];
@@ -328,8 +310,6 @@ internal static class RouteFollower
                 float goalDist = DistanceCm(pos, new FVector(_goalX, _goalY, _goalZ));
                 if (goalDist < ArriveCm)
                 {
-                    // 2026-08-17 足迹缓存：走通了才入库（墙缝/捷径等 NavMesh 不认的路口走过一次就能原路回放）
-                    TrySaveWalkRecord();
                     // 排队式播报：不掐断"已抵达剧情点/已击败"等打勾播报（2026-08-09 吞播报修复）
                     A11yTolk.Speak($"已到达{_targetName}", interrupt: false);
                     A11yLog.Warning("[路线跟随] 已到达");
@@ -429,47 +409,68 @@ internal static class RouteFollower
                 _running = false;
                 _owner = null;   // 导航结束：发起者解除绑定
                 _backupGoal = null;   // 备用坐标一次性（2026-08-14）
-                _recordActive = false;   // 足迹录制随导航结束（2026-08-17）
             }
         }
     }
 
-    /// <summary>足迹入库（2026-08-17）：导航成功到达目标时调用（跟随线程）。
-    /// 只记"走通"的路线：≥3 个采样点、全程 ≥30m、终点贴目标；同图同起点/终点去重。</summary>
-    static void TrySaveWalkRecord()
+    /// <summary>手动录制路线入库（2026-08-17，Ctrl+R 录制开关停止时调用，游戏线程）：
+    /// 校验长度/断点（>100m 视为传送），同图同起点/终点去重，写入路径缓存。</summary>
+    public static void AddWalkedPath(List<FVector> points)
     {
-        try
+        lock (Lock)
         {
-            if (_walkRecord.Count < 3) return;
-            var from = _walkRecord[0];
-            var to = _walkRecord[_walkRecord.Count - 1];
-            float len = 0;
-            for (int i = 1; i < _walkRecord.Count; i++)
-                len += DistanceCm(_walkRecord[i - 1], _walkRecord[i]);
-            if (len < 3000f) return;   // 30m 内的短途没有缓存价值
-            if (DistanceCm(to, new FVector(_goalX, _goalY, _goalZ)) > ArriveCm + 200f) return;   // 终点必须贴目标
+            try
+            {
+                if (points == null || points.Count < 3)
+                {
+                    A11yTolk.Speak("记录太短，未保存", interrupt: true);
+                    return;
+                }
+                var from = points[0];
+                var to = points[points.Count - 1];
+                float len = 0;
+                for (int i = 1; i < points.Count; i++)
+                {
+                    float seg = DistanceCm(points[i - 1], points[i]);
+                    if (seg > 10000f)   // 相邻采样点 >100m = 传送断点，路线不可用
+                    {
+                        A11yTolk.Speak("路线中有传送断点，未保存", interrupt: true);
+                        return;
+                    }
+                    len += seg;
+                }
+                if (len < 3000f)   // 30m 内的短途没有缓存价值
+                {
+                    A11yTolk.Speak("记录太短，未保存", interrupt: true);
+                    return;
+                }
 
-            // 去重：起点/终点与缓存路径两端 50m 内命中即视为已记（口径与 TryCacheRoute 一致）
-            foreach (var cp in _pathCache)
-            {
-                if (cp.Map != GameState.CurrentMapName) continue;
-                if (DistanceCm(from, cp.From) < CacheMatchCm && DistanceCm(to, cp.To) < CacheMatchCm) return;
+                // 去重：起点/终点与缓存路径两端 50m 内命中即视为已记（口径与 TryCacheRoute 一致）
+                foreach (var cp in _pathCache)
+                {
+                    if (cp.Map != GameState.CurrentMapName) continue;
+                    if (DistanceCm(from, cp.From) < CacheMatchCm && DistanceCm(to, cp.To) < CacheMatchCm)
+                    {
+                        A11yTolk.Speak("这条路线已经记录过了", interrupt: true);
+                        return;
+                    }
+                }
+                if (_pathCache.Count >= CacheMax) _pathCache.RemoveAt(0);
+                _pathCache.Add(new CachedPath
+                {
+                    Map = GameState.CurrentMapName,
+                    From = from,
+                    To = to,
+                    Points = new List<FVector>(points),
+                });
+                SavePathCache(force: true);
+                A11yLog.Info($"[路线跟随] 手动足迹入库: ({from.X:F0},{from.Y:F0})->({to.X:F0},{to.Y:F0}) {points.Count}点 {len / 100f:F0}m");
+                A11yTolk.Speak($"路线已记录，共{points.Count}个点{len / 100f:F0}米", interrupt: true);
             }
-            if (_pathCache.Count >= CacheMax) _pathCache.RemoveAt(0);
-            _pathCache.Add(new CachedPath
+            catch (Exception ex)
             {
-                Map = GameState.CurrentMapName,
-                From = from,
-                To = to,
-                Points = new List<FVector>(_walkRecord),
-            });
-            SavePathCache(force: true);
-            A11yLog.Info($"[路线跟随] 足迹入库: ({from.X:F0},{from.Y:F0})->({to.X:F0},{to.Y:F0}) {_walkRecord.Count}点 {len / 100f:F0}m");
-            A11yTolk.Speak("这条路线已记住，下次直接走老路", interrupt: false);
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[路线跟随] 足迹入库失败: {ex.Message}");
+                A11yLog.Warning($"[路线跟随] 手动足迹入库失败: {ex.Message}");
+            }
         }
     }
 

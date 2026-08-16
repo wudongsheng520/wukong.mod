@@ -30,9 +30,17 @@ internal static class KeyBindings
         // 再按关闭恢复正常。默认关闭。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.I, ToggleInvisible);
 
-        // Ctrl+S → 手动记录当前导航路线（2026-08-13）：导航中按一下，把这条路线存进缓存
+        // Ctrl+S → 手动记录当前导航路径（2026-08-13）：导航中按一下，把这条路线存进缓存
         // （NavMesh 断口/绕远时反向复用）。自动记录已移除（重规划会产生大量重复路径）。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.S, RouteFollower.SaveCurrentPath);
+
+        // Ctrl+R → 手动路线录制开关（2026-08-17 用户要求）：按一下开始记录实际走过的位置
+        // （每 500ms 采一点），再按一下停止并入库——录不录、录哪段全由玩家决定。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.R, RouteRecorder.Toggle);
+
+        // Ctrl+M → 在当前位置落一个"跳点"标记（2026-08-17 用户要求）：导航靠近 10m 内
+        // 自动播报"前方标记：向前跳跃"（墙缝需跳过去等纯视觉路口，给盲人玩家留提示）。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.M, () => RouteMarks.AddCurrent("向前跳跃"));
 
         // Y（手柄）→ 朗读当前聚焦背包物品的描述（2026-08-14 实测：RegisterGamePadBind 有效，
         // 保持加载器绑定通道；勿改 XInputPoller 双通道——会双播报）
