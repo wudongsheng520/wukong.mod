@@ -164,7 +164,7 @@ public static class XInputPoller
                         _ltLongFired = false;
                     }
 
-                    // 下十字：长按锁定怪物（仅追踪播报，不导航——稳定版行为，2026-08-11 恢复），短按怪物扫描（菜单模式下短按下=下移选择）
+                    // 下十字：长按锁定怪物并导航（2026-08-17 起，原仅追踪播报），短按怪物扫描（菜单模式下短按下=下移选择）
                     bool dpDownWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_DOWN) != 0;
                     if (dpDown && !dpDownWas)
                     {
