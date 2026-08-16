@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Threading;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
@@ -18,8 +18,12 @@ namespace WkAccess.BM.Navigation;
 ///   修复①：弯道播报越过已播弯道后继续扫描下一弯；修复②：方向引导按路径进度
 ///   取"玩家前方"段的走向（不再用最近顶点，弯心不再横跳）。
 /// 流程：玩家位置 → 锁定目标 → 实时路径 → 跟随播报：
-///   起步播报目标名+全长+方向；弯道提前 15m 播报左转/右转；每 50m 播报剩余距离；
-///   偏离路线 >40m 自动重规划；到达 <8m 播报完成。轮询 600ms。
+///   起步播报目标名+全长+方向；弯道提前 15m 播报左转/右转（15-30° 小弯到点播"稍左/稍右"）；
+///   每 50m 播报剩余距离；偏离路线 >40m 自动重规划；到达 <8m 播报完成。轮询 600ms。
+/// 2026-08-16（第二章复杂地形实测）：方向词/进度方向改看"路径前方 10 米"视线点（AimIndex，
+///   45°+ 急弯视线截止）——路径本身绕墙走，看远点=提前拐弯，不再顶墙磨墙；
+///   贴墙检测：摇杆推着 4.5 秒位置不动且前方方向要求拐弯 → 播"贴墙了，路线往X绕，边往X转边走"
+///   （纯位置+路径几何，不碰会崩的探墙接口 GSPathFind）。
 /// </summary>
 internal static class RouteFollower
 {
@@ -55,6 +59,20 @@ internal static class RouteFollower
     const int MaxEndReplans = 3;        // 截断续航最多重规划次数（2026-08-15）
     const float EndReplanProgressCm = 500f; // 续航重规划后终点需比旧终点前进 5m 才算有进展（2026-08-15）
 
+    // ── 2026-08-16 第二章复杂地形绕墙引导 ──
+    const float AimLookaheadCm = 1000f;    // 方向词看路径前方 10 米（提前绕墙）
+    const double AimSharpDeg = 45.0;       // 前方 45°+ 急弯视线截止（急弯交弯道播报，防回头弯横跳）
+    const double TurnSlightDeg = 15.0;     // 15-30° 小弯也播（"稍左/稍右"，仅到点档）
+    const int SlightTurnGapMs = 4000;      // 小弯到点播报最小间隔（密集弧线防刷屏）
+    const int StickPushThreshold = 15000;  // 左摇杆推杆判定（贴墙检测）
+    const int StuckHoldMs = 4500;          // 推杆后位置不动判定贴墙
+    const int StuckHintCooldownMs = 20000; // 贴墙提醒冷却
+    const float StuckMoveCm = 100f;        // 位置推进 >1m 视为在移动
+    static long _lastSlightTick;           // 上次"稍左/稍右"播报时间
+    static FVector _lastMovePos;           // 贴墙检测：最近一次明显移动的位置
+    static long _lastMoveTick;             // 贴墙检测：最近一次明显移动的时间
+    static long _lastStuckHintTick;        // 贴墙提醒冷却计时
+
     /// <summary>是否正在跟随中（任务引导等入口防重复触发用）。</summary>
     public static bool IsFollowing => _running;
 
@@ -87,17 +105,15 @@ internal static class RouteFollower
                 }
             });
             int near = NearestIndex(pos);
-            // 2026-08-12（实测日志定位）：按路径进度取"玩家前方"的第一段——急弯/回头弯处
-            // 去/回两段重叠，最近顶点会随玩家一两步走动在段间翻转（方向正确→走反了→循环）。
-            // 以"已走过的路径长度"为准：最近顶点已走过的段不算数，取还没走到的下一段方向。
-            float walkedEst = _cumCm[near];
-            int seg = near;
-            while (seg < _path.Count - 2 && _cumCm[seg + 1] < walkedEst + 50f) seg++;
-            double segAng = SegAngle(seg);
-            double rel = NormalizeDeg(segAng - yaw);   // 路线相对相机：正=路线在相机顺时针方向（右侧），应向右转
+            // 2026-08-16（第二章复杂地形）：方向词看路径"前方 10 米"视线点（AimIndex）——
+            // 路径本身绕墙走，看远点=提前拐弯，墙根前不再报"直行"让盲人顶墙磨墙。
+            // 45°+ 急弯视线截止：回头弯前方向不横跳（2026-08-12 修复保持），急弯交弯道两级播报。
+            int aim = AimIndex(near, _cumCm[near], pos);
+            double aimAng = AimAngle(aim, near, pos);
+            double rel = NormalizeDeg(aimAng - yaw);   // 路线相对相机：正=路线在相机顺时针方向（右侧），应向右转
 
             string word = HeadingToWord(rel);
-            A11yLog.Info($"[路线跟随] 朝向引导: 路线角={segAng:F0}° 相机={yaw:F0}° 相对={rel:F0}° -> {word}");
+            A11yLog.Info($"[路线跟随] 朝向引导: 前方10米角={aimAng:F0}° 相机={yaw:F0}° 相对={rel:F0}° -> {word}");
             A11yTolk.Speak(word, true);
         }
         catch (Exception ex)
@@ -230,6 +246,11 @@ internal static class RouteFollower
                 lock (Lock) _running = false;
                 return;
             }
+            // 贴墙检测状态复位（2026-08-16）：新导航从当前时刻起算"推杆不动"时长
+            _lastSlightTick = 0;
+            _lastStuckHintTick = 0;
+            _lastMoveTick = Environment.TickCount;
+            _lastMovePos = origin;
 
             // 2) 首次寻路（NavMesh 实时寻路）
             if (!ComputeRoute(origin))
@@ -246,8 +267,7 @@ internal static class RouteFollower
                 _lastProgressM = (int)(_totalCm / (ProgressStepM * 100f)) * ProgressStepM;
                 double yaw0 = 0;
                 FThreading.RunOnGameThread(() => yaw0 = PathGuidance.GetPlayerYaw());
-                int seg0 = 0;
-                string word0 = SegWord(seg0, yaw0);
+                string word0 = AimWord(origin, yaw0, 0);
                 A11yTolk.Speak($"前往{_targetName}，全长{_totalCm / 100f:F0}米，{word0}直行", interrupt: false);
             }
             _startTick = Environment.TickCount;
@@ -365,11 +385,42 @@ internal static class RouteFollower
                 }
                 _offRouteCount = 0;
 
+                // 贴墙检测（2026-08-16 第二章复杂地形）：摇杆持续推着但位置几乎不动 → 贴墙/卡障碍，
+                // 用路径前方 10 米视线点方向喊往哪边绕。纯位置+路径几何，不碰探墙接口（GSPathFind 会崩）。
+                if (Math.Abs(XInputPoller.MoveStickLX) > StickPushThreshold ||
+                    Math.Abs(XInputPoller.MoveStickLY) > StickPushThreshold)
+                {
+                    if (DistanceCm(pos, _lastMovePos) > StuckMoveCm)
+                    {
+                        _lastMovePos = pos;
+                        _lastMoveTick = Environment.TickCount;
+                    }
+                    else if (Environment.TickCount - _lastMoveTick > StuckHoldMs &&
+                             Environment.TickCount - _lastStuckHintTick > StuckHintCooldownMs)
+                    {
+                        int aim = AimIndex(near, walked, pos);
+                        double aimAng = AimAngle(aim, near, pos);
+                        double rel = NormalizeDeg(aimAng - yaw);
+                        // 方向词要求拐弯（25-115°）才提醒；直路推着不动=站着发呆，不打扰
+                        if (Math.Abs(rel) >= 25 && Math.Abs(rel) <= 115)
+                        {
+                            _lastStuckHintTick = Environment.TickCount;
+                            string side = rel > 0 ? "右" : "左";
+                            A11yTolk.Speak($"贴墙了，路线往{side}绕，边往{side}转边走", true);
+                            A11yLog.Warning($"[路线跟随] 贴墙提醒: 路线相对朝向 {rel:F0}° 往{side}绕");
+                        }
+                    }
+                }
+                else
+                {
+                    _lastMoveTick = Environment.TickCount;   // 摇杆松开：贴墙计时清零（站着听播报不误报）
+                }
+
                 // 弯道/进度播报（起步播报已在寻路后立即执行）
                 // 同轮不互掐（2026-08-10 修复）：弯道指令时效性最强，
                 // 本轮播过弯道则跳过进度播报，否则两个打断式连发会互吞
                 if (!AnnounceTurn(near, walked, remaining))
-                    AnnounceProgress(remaining, yaw, near);
+                    AnnounceProgress(remaining, pos, yaw, near);
 
                 Thread.Sleep(600);
             }
@@ -808,8 +859,9 @@ internal static class RouteFollower
     }
 
     /// <summary>
-    /// 弯道播报（两级）：从当前位置向后找第一个方向变化 &gt;30° 的弯道——
-    /// ①距弯道 15m 内播"前方X米左转/右转"（每弯道一次）；②进入 3m 内播"左转/右转"（到点提醒，每弯道一次）。
+    /// 弯道播报（两级）：从当前位置向后找第一个方向变化 &gt;15° 的弯道（2026-08-16 起小弯也算）——
+    /// ①急弯（&gt;30°）距弯道 15m 内播"前方X米左转/右转"（每弯道一次）；②进入 3m 内播"左转/右转"（到点提醒，每弯道一次）。
+    /// 小弯（15-30°）仅到点播"稍左/稍右"，且 4 秒间隔防密集弧线刷屏。
     /// 起步后 3 秒内静默（防"前方X米转弯"掐断起步播报；600ms 轮询会自然补报）。
     /// 返回 true = 本轮已发出弯道播报（调用方应跳过同轮进度播报，防两个打断式互吞，2026-08-10）。
     /// </summary>
@@ -821,7 +873,8 @@ internal static class RouteFollower
             double d0 = SegAngle(i - 1);
             double d1 = SegAngle(i);
             double delta = NormalizeDeg(d1 - d0);
-            if (Math.Abs(delta) > 30.0)
+            double absDelta = Math.Abs(delta);
+            if (absDelta > TurnSlightDeg)
             {
                 float turnDist = _cumCm[i] - walked;
                 // 2026-08-12（实测日志定位）：弯道已在身后（turnDist<0）时原逻辑直接 return false——
@@ -833,20 +886,26 @@ internal static class RouteFollower
                 // 下一轮已越过变负数 → "到点左转/右转"永远丢失。0m 也按到点播。
                 if (turnDist < TurnAheadCm)
                 {
-                    // delta>0 = 路径顺时针偏转 = 向右转（与 yaw 顺时针坐标系一致）
-                    string dir = delta > 0 ? "右转" : "左转";
+                    // delta>0 = 路径顺时针偏转 = 向右转（与 yaw 顺时针坐标系一致）。
+                    // 15-30° 小弯（2026-08-16 第二章绕墙弧线）播"稍左/稍右"，仅到点档——
+                    // 无提前档，防止绕墙连续弧线段连发刷屏。
+                    bool sharp = absDelta > 30.0;
+                    string dir = sharp ? (delta > 0 ? "右转" : "左转")
+                                       : (delta > 0 ? "稍右" : "稍左");
                     if (turnDist < TurnNowCm)
                     {
-                        // ② 到点：3m 内播"左转/右转"（每弯道一次，防重复）
-                        if (_lastAnnouncedTurnNow != i)
+                        // ② 到点：3m 内播（每弯道一次，防重复）；小弯加时间间隔防密集弧线刷屏
+                        if (_lastAnnouncedTurnNow != i &&
+                            (sharp || Environment.TickCount - _lastSlightTick > SlightTurnGapMs))
                         {
                             _lastAnnouncedTurnNow = i;
+                            if (!sharp) _lastSlightTick = Environment.TickCount;
                             A11yTolk.Speak(dir, true);
                             A11yLog.Info($"[路线跟随] 弯道到点: 点{i} {dir} 距离={turnDist / 100f:F1}m");
                             return true;
                         }
                     }
-                    else if (_lastAnnouncedTurn != i)
+                    else if (sharp && _lastAnnouncedTurn != i)
                     {
                         // ① 提前：15m 内播"前方X米左转/右转"
                         _lastAnnouncedTurn = i;
@@ -861,25 +920,53 @@ internal static class RouteFollower
         return false;
     }
 
-    /// <summary>进度播报：每 50m 报剩余距离 + 当前方向。</summary>
-    static void AnnounceProgress(float remaining, double yaw, int near)
+    /// <summary>进度播报：每 50m 报剩余距离 + 当前方向（看前方 10 米视线点，2026-08-16）。</summary>
+    static void AnnounceProgress(float remaining, FVector pos, double yaw, int near)
     {
         int bucket = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
         if (bucket < _lastProgressM - ProgressStepM + 1 && bucket > 0)
         {
             _lastProgressM = bucket;
-            string word = SegWord(near, yaw);
+            string word = AimWord(pos, yaw, near);
             A11yTolk.Speak($"剩余{bucket}米，{word}", true);
             A11yLog.Info($"[路线跟随] 进度: 剩余{bucket}m");
         }
     }
 
-    /// <summary>当前段方向词（相对玩家朝向）。rel 归一化到 0..360（AzimuthToWord 期望顺时针 0..360）。</summary>
-    static string SegWord(int seg, double yaw)
+    /// <summary>
+    /// 方向引导的"视线点"（2026-08-16）：从最近路径点沿路径往前找 10 米内的最远点，
+    /// 遇到 45°+ 急弯（含回头弯）视线截止在弯前——急弯交给弯道两级播报，
+    /// 避免回头弯处方向词在去/回两段间横跳（2026-08-12 修复的延续）。
+    /// </summary>
+    static int AimIndex(int near, float walked, FVector pos)
     {
-        double ang = SegAngle(seg);
-        double rel = NormalizeDeg(ang - yaw);
-        rel = ((rel % 360) + 360) % 360;
+        int idx = near;
+        while (idx < _path.Count - 1 && _cumCm[idx + 1] - walked <= AimLookaheadCm)
+        {
+            if (idx + 1 <= _path.Count - 2)
+            {
+                double d0 = SegAngle(idx);
+                double d1 = SegAngle(idx + 1);
+                if (Math.Abs(NormalizeDeg(d1 - d0)) > AimSharpDeg) break;
+            }
+            idx++;
+        }
+        return idx;
+    }
+
+    /// <summary>视线点方向角（0=世界正北，顺时针）。视线点=玩家自己（急弯前/路径尽头）时退回脚下段方向。</summary>
+    static double AimAngle(int aim, int near, FVector pos)
+    {
+        if (aim == near) return SegAngle(near);
+        return Math.Atan2(_path[aim].Y - pos.Y, _path[aim].X - pos.X) * 180.0 / Math.PI;
+    }
+
+    /// <summary>前方视线点相对玩家朝向的方向词（8 方位，进度/起步播报用）。</summary>
+    static string AimWord(FVector pos, double yaw, int near)
+    {
+        int aim = AimIndex(near, _cumCm[near], pos);
+        double ang = AimAngle(aim, near, pos);
+        double rel = ((NormalizeDeg(ang - yaw) % 360) + 360) % 360;
         return EnvironmentScanner.AzimuthToWord(rel);
     }
 

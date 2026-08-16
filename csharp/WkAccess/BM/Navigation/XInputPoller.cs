@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Threading;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
@@ -47,6 +47,11 @@ public static class XInputPoller
     static ushort _comboPrevMask;
     /// <summary>锁定目标巡检节拍（每 15 帧 ≈500ms 查四个锁定槽：死亡/被交互自动解锁）。</summary>
     static int _pollTick;
+    /// <summary>左摇杆 X/Y（-32768..32767，2026-08-16）：导航贴墙检测用——摇杆推着但位置不动=贴墙。
+    /// 跨线程 volatile 短整型读（导航跟随线程），写入只在轮询线程。</summary>
+    static volatile short _moveLX, _moveLY;
+    public static short MoveStickLX => _moveLX;
+    public static short MoveStickLY => _moveLY;
 
     public static void Start()
     {
@@ -87,6 +92,10 @@ public static class XInputPoller
             {
                 if (XInputGetState(0, out var st) == 0)
                 {
+                    // 左摇杆快照（2026-08-16）：导航贴墙检测读这个判断"推着杆却走不动"
+                    _moveLX = st.Gamepad.sThumbLX;
+                    _moveLY = st.Gamepad.sThumbLY;
+
                     // 输入型页面（菜单/背包/设置等）打开时：不拦截任何按键，全部透传给游戏
                     bool inputBlocked = EnvironmentScanSpeaker.IsInputPageBlocked();
 
@@ -336,6 +345,11 @@ public static class XInputPoller
 
                     prev = st;
                     hasPrev = true;
+                }
+                else
+                {
+                    _moveLX = 0;   // 手柄断开/未接：摇杆清零，防旧值误触发贴墙检测（2026-08-16）
+                    _moveLY = 0;
                 }
             }
             catch (Exception ex)
