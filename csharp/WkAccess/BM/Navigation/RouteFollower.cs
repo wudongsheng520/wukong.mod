@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Threading;
+using UnrealEngine.NavigationSystem;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 
@@ -406,6 +407,7 @@ internal static class RouteFollower
     const int CacheMax = 50;          // 缓存上限（防无限增长）
     const float CacheMatchCm = 5000f; // 起点/终点匹配半径 50m（2026-08-16：30→50，覆盖广谋Boss场地离NavMesh端点约37m的断口）
     const float TruncatedCm = 2500f;  // 路径终点离目标 >25m 视为截断（探针实测缺口 36-69m）
+    const float SnapExtentCm = 10000f; // 目标吸附搜索范围（100m 盒内找最近导航地面，2026-08-17）
 
     /// <summary>缓存持久化路径（maps/path-cache.json，5 秒防抖；跨会话保留已验证可走路线）。</summary>
     static string CachePathFile => Path.Combine(
@@ -536,6 +538,16 @@ internal static class RouteFollower
                 usedCache = true;
                 A11yLog.Warning($"[路线跟随] NavMesh 无路径，用缓存路线");
             }
+            else if (TrySnapGoal(origin, goal, out var snapPath, out var snapPt))
+            {
+                // 2026-08-17：目标在导航网格外 → 吸附到最近导航地面再寻路（目标切到吸附点，到达判定跟随）
+                float snapOff = DistanceCm(goal, snapPt);
+                newPath = snapPath;
+                _goalX = snapPt.X; _goalY = snapPt.Y; _goalZ = snapPt.Z;
+                goal = snapPt;
+                A11yLog.Warning($"[路线跟随] 目标吸附寻路成功（偏移{snapOff / 100f:F0}m），目标切到吸附点");
+                A11yTolk.Speak("目标不可达，已吸附到最近的可行走位置", false);
+            }
             else if (TryBackupGoal(origin, ref goal, out var bkPath))
             {
                 // 2026-08-14：主坐标（Boss 实测活动区，水面/崖下）NavMesh 不可达时，
@@ -553,7 +565,8 @@ internal static class RouteFollower
         }
         else
         {
-            // NavMesh 有路径但截断（终点离目标 >25m）→ 查缓存，命中则替换
+            // NavMesh 有路径但截断（终点离目标 >25m）→ 查缓存，命中则替换；
+            // 无缓存则试目标吸附（2026-08-17：吸附点=最近导航地面，路径终点必然更接近目标）
             float endGap = DistanceCm(newPath[newPath.Count - 1], goal);
             if (endGap > TruncatedCm)
             {
@@ -562,6 +575,22 @@ internal static class RouteFollower
                     A11yLog.Warning($"[路线跟随] NavMesh 路径截断(终点距目标{endGap / 100f:F0}m)，用缓存路线替换");
                     newPath = cachePath;
                     usedCache = true;
+                }
+                else if (TrySnapGoal(origin, goal, out var snapPath, out var snapPt))
+                {
+                    // goal 仍为原目标：吸附路径终点必然更接近原目标（吸附点=最近导航地面），
+                    // 仍加 2m 保险比较防误伤（吸附到别的导航孤岛等情况）
+                    float newEndGap = DistanceCm(snapPath[snapPath.Count - 1], goal);
+                    if (newEndGap < endGap - 200)
+                    {
+                        float snapOff = DistanceCm(goal, snapPt);
+                        newPath = snapPath;
+                        _goalX = snapPt.X; _goalY = snapPt.Y; _goalZ = snapPt.Z;
+                        A11yLog.Warning($"[路线跟随] 截断路径改吸附路径（终点距目标 {endGap / 100f:F0}m -> {newEndGap / 100f:F0}m，吸附偏移{snapOff / 100f:F0}m）");
+                        A11yTolk.Speak("目标不可达，已吸附到最近的可行走位置", false);
+                    }
+                    else
+                        A11yLog.Info("[路线跟随] 吸附路径未优于截断路径，保留原路径");
                 }
             }
         }
@@ -725,6 +754,48 @@ internal static class RouteFollower
         if (best == null || best.Count < 2) return false;
         path = best;
         return true;
+    }
+
+    /// <summary>目标吸附重试（2026-08-17）：主寻路失败/截断时，把目标吸附到最近导航地面再寻路——
+    /// 治"目标在导航网格外（水里/洞里/台上）→ 路线半路断头"（体检实测：第二章多数长路线
+    /// IsPartial=路径不完整，终点停在目标前 35m~500m）。不改 _goal，吸附点由 out 参数交回，
+    /// 由调用方决定是否切换目标。返回 true = 吸附寻路成功。</summary>
+    static bool TrySnapGoal(FVector origin, FVector goal, out List<FVector> path, out FVector snapPoint)
+    {
+        path = new List<FVector>();
+        snapPoint = goal;
+        try
+        {
+            FVector proj = default;
+            bool ok = false;
+            FThreading.RunOnGameThread(() =>
+            {
+                var world = WkUtils.GetWorld();
+                if (world == null) return;
+                try
+                {
+                    ok = UNavigationSystemV1_CsExtensions.ProjectPointToNavigation(world, goal, out proj, null, null,
+                        new FVector(SnapExtentCm, SnapExtentCm, SnapExtentCm));
+                }
+                catch (Exception ex)
+                {
+                    A11yLog.Warning($"[路线跟随] 目标吸附异常: {ex.Message}");
+                }
+            });
+            if (!ok) return false;
+            float snapOffsetCm = DistanceCm(goal, proj);
+            if (snapOffsetCm < 200) return false;   // 目标本就在导航网格上：吸了等于没吸
+            var retry = ComputePathOnly(origin, proj, out _);
+            if (retry == null || retry.Count < 2) return false;
+            snapPoint = proj;
+            path = retry;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[路线跟随] 目标吸附重试异常: {ex.Message}");
+            return false;
+        }
     }
 
     /// <summary>
