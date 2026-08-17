@@ -69,14 +69,10 @@ public sealed class WkAccess : ICSharpMod
         StoryData.TryLoad();
         // 原生坐标库（2026-08-13）：跨场景土地庙坐标，替代 areas.json 社区数据兜底
         RebirthPointLibrary.TryLoad();
-        // 路径缓存（2026-08-13）：已验证可走路线跨会话保留（NavMesh 缺口反向复用）
-        RouteFollower.LoadPathCache();
-        // 内置固定路线（2026-08-16）：随 mod 打包，清理/重装不丢（白雾泽↔广谋反向复用）
+        // 内置固定路线（2026-08-16）：随 mod 打包，清理/重装不丢（白雾泽↔广谋、沙国王→地狼）
         RouteFollower.LoadBundledPaths();
-        // 跳点标记（2026-08-17）：Ctrl+M 落标记（如墙缝"向前跳跃"），跨会话保留
-        RouteMarks.Load();
-        RouteMarks.LoadBundled();   // 内置固定标记（随 mod 发布，重装不丢；同位置去重）
-        RouteRecorder.SetAlive();   // 手动路线录制线程存活标志（热重载复位，2026-08-17）
+        // 内置固定标记（2026-08-17）：墙缝跳点提醒等随 mod 发布，重装/换机不丢
+        RouteMarks.LoadBundled();
 
         SceneMonitor.Start();
         PageHintDetector.OnPageEnter += OnPageHintEnter;
@@ -214,7 +210,6 @@ public sealed class WkAccess : ICSharpMod
         ChapterAwardAnnouncer.Stop();   // 通关结算/章节奖励页播报（2026-08-14）
         LearnLegacyTalentAnnouncer.Stop();   // 根器页播报（2026-08-15）
         RouteFollower.Stop();   // 关键：mod 重载时必须停路线跟随线程，否则残留线程继续播报偏离循环
-        RouteRecorder.Stop();   // 手动路线录制线程（2026-08-17）
         RebirthPointLibrary.Save(force: true);   // 原生坐标库落盘（2026-08-13）
 
         A11yLog.Deinit();
