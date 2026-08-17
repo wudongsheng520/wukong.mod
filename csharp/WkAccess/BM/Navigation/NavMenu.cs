@@ -40,9 +40,6 @@ public static class NavMenu
                 catch { }
             });
         };
-        // 断头找缝（2026-08-17）：导航路径到头仍离目标远 → 找"朝目标方向"的缝/门/洞入口，
-        // 找到 → 锁定并切换导航（返回 true，RouteFollower 不再播兜底提示）。
-        RouteFollower.RouteTruncated += OnRouteTruncated;
     }
 
     public class NavPoint
@@ -406,83 +403,7 @@ public static class NavMenu
         RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, _interactLock);
     }
 
-    // ── 断头找缝（2026-08-17）────────────────────────
-
-    /// <summary>RouteFollower.RouteTruncated 回调（跟随线程）：切回游戏线程执行扫描与锁定。</summary>
-    static bool OnRouteTruncated(FVector playerPos, FVector goalPos)
-    {
-        bool handled = false;
-        FThreading.RunOnGameThread(() =>
-        {
-            try
-            {
-                handled = TryLockPassage(playerPos, goalPos);
-            }
-            catch (Exception ex)
-            {
-                A11yLog.Warning($"[NavMenu] 断头找缝异常: {ex.Message}");
-            }
-        });
-        return handled;
-    }
-
-    /// <summary>断头处找入口：缝/门/洞需在"玩家→目标"路径上（比玩家更接近目标）且距玩家 >5m。
-    /// 评分 = 距玩家 + 距目标×0.5，取最优；目标 25m 内（近在眼前）不找缝。返回是否已锁定接管。</summary>
-    static bool TryLockPassage(FVector playerPos, FVector goalPos)
-    {
-        if (TutorialBlocked()) return false;
-        if (CurrentMode == Mode.Selecting) return false;   // 菜单中不抢导航
-        double playerToGoal = Math.Sqrt(
-            (goalPos.X - playerPos.X) * (goalPos.X - playerPos.X) +
-            (goalPos.Y - playerPos.Y) * (goalPos.Y - playerPos.Y)) / 100.0;
-        if (playerToGoal <= 25.0) return false;   // 目标就在眼前：正常走，不找缝
-
-        var passages = EnvironmentScanner.ScanPassages(400.0);
-        if (passages.Count == 0) return false;
-
-        ScanTarget? best = null;
-        double bestScore = double.MaxValue;
-        foreach (var p in passages)
-        {
-            if (p.Distance < 5.0) continue;   // 已在脚下：不是要找的
-            double toGoal = Math.Sqrt(
-                (goalPos.X - p.Position.X) * (goalPos.X - p.Position.X) +
-                (goalPos.Y - p.Position.Y) * (goalPos.Y - p.Position.Y)) / 100.0;
-            if (toGoal >= playerToGoal) continue;   // 缝不比玩家更接近目标 = 不在路上
-            double score = p.Distance + toGoal * 0.5;   // 近 + 朝目标优先
-            if (score < bestScore) { bestScore = score; best = p; }
-        }
-        if (best == null) return false;
-
-        LockPassage(best);
-        return true;
-    }
-
-    /// <summary>锁定入口并切换导航（断头找缝用）：走交互锁槽（LT 长按解锁，同 LockInteract）。</summary>
-    static void LockPassage(ScanTarget t)
-    {
-        if (t.Actor != null && t.Actor.IsDestroyed) return;
-        _interactLock = new NavPoint
-        {
-            Name = t.Name,
-            X = t.Position.X, Y = t.Position.Y, Z = t.Position.Z,
-            Actor = t.Actor,
-        };
-        // 记录锁定时的交互计数：钻入后计数变化 → 自动解锁
-        try
-        {
-            var idata = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(t.Actor);
-            if (idata != null) _interactLock.InteractCounterAtLock = idata.InteractCounter;
-        }
-        catch { }
-        var dir = EnvironmentScanner.AzimuthToWord(t.Azimuth);
-        Speak($"路线已断，发现入口：{t.Name}，{dir}{t.Distance:F0}米，已切换导航");
-        A11yLog.Info($"[NavMenu] 断头找缝锁定: {t.Name} ({t.Distance:F0}m {dir})");
-        StealNavigation(_interactLock);   // 导航归别人 → 撕旧票（锁与导航一一对应）
-        RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, _interactLock);
-    }
-
-    /// <summary>锁定目标主动巡检（XInputPoller 周期性调用，游戏线程）：四个锁定槽各自检查死亡/被交互 → 自动解锁。</summary>
+    
     public static void PollLockedTarget()
     {
         try
