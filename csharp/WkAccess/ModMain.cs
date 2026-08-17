@@ -75,6 +75,7 @@ public sealed class WkAccess : ICSharpMod
         RouteFollower.LoadBundledPaths();
         // 跳点标记（2026-08-17）：Ctrl+M 落标记（如墙缝"向前跳跃"），跨会话保留
         RouteMarks.Load();
+        RouteMarks.LoadBundled();   // 内置固定标记（随 mod 发布，重装不丢；同位置去重）
         RouteRecorder.SetAlive();   // 手动路线录制线程存活标志（热重载复位，2026-08-17）
 
         SceneMonitor.Start();

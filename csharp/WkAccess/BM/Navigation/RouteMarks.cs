@@ -22,19 +22,61 @@ public static class RouteMarks
 
     static readonly List<Mark> _marks = new();
     static bool _loaded;
+    static bool _bundledLoaded;
 
     static string MarksFile => Path.Combine(
         AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "maps", "marks.json");
+    /// <summary>内置固定标记（2026-08-17）：随 mod 打包（bundled-marks.json），重装/换机不丢。
+    /// 与用户标记（Ctrl+M → marks.json）同格式，加载时按"同图 5m 内"去重，防双播。</summary>
+    static string BundledMarksFile => Path.Combine(
+        AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "bundled-marks.json");
 
     /// <summary>mod 初始化时加载历史标记（2026-08-17）。</summary>
     public static void Load()
     {
         if (_loaded) return;
         _loaded = true;
+        _marks.AddRange(ParseFile(MarksFile));
+        if (_marks.Count > 0) A11yLog.Info($"[路线标记] 加载标记: {_marks.Count} 个");
+    }
+
+    /// <summary>加载内置固定标记（2026-08-17）：随 mod 发布，所有玩家默认生效。
+    /// 用户已自己标过（同图 5m 内）则跳过，防靠近时双播。</summary>
+    public static void LoadBundled()
+    {
+        if (_bundledLoaded) return;
+        _bundledLoaded = true;
         try
         {
-            if (!File.Exists(MarksFile)) return;
-            var text = File.ReadAllText(MarksFile, System.Text.Encoding.UTF8);
+            var bundled = ParseFile(BundledMarksFile);
+            int added = 0;
+            foreach (var bm in bundled)
+            {
+                bool dup = false;
+                foreach (var m in _marks)
+                {
+                    if (m.Map != bm.Map) continue;
+                    double dx = m.X - bm.X, dy = m.Y - bm.Y;
+                    if (System.Math.Sqrt(dx * dx + dy * dy) / 100.0 < 5.0) { dup = true; break; }
+                }
+                if (!dup) { _marks.Add(bm); added++; }
+            }
+            if (added > 0) A11yLog.Info($"[路线标记] 内置标记加载: {added} 个");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[路线标记] 内置标记加载失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>解析标记文件（marks.json / bundled-marks.json 同格式）。</summary>
+    static List<Mark> ParseFile(string filePath)
+    {
+        var result = new List<Mark>();
+        try
+        {
+            if (!File.Exists(filePath)) return result;
+            var text = File.ReadAllText(filePath, System.Text.Encoding.UTF8);
             var p = new AreasData.JsonParser(text);
             var arr = p.ParseArray();
             foreach (var obj in arr)
@@ -54,14 +96,14 @@ public static class RouteMarks
                     }
                 }
                 if (map == "") continue;
-                _marks.Add(new Mark { Map = map, X = x, Y = y, Z = z, Note = note });
+                result.Add(new Mark { Map = map, X = x, Y = y, Z = z, Note = note });
             }
-            if (_marks.Count > 0) A11yLog.Info($"[路线标记] 加载标记: {_marks.Count} 个");
         }
         catch (Exception ex)
         {
-            A11yLog.Warning($"[路线标记] 加载失败: {ex.Message}");
+            A11yLog.Warning($"[路线标记] 解析失败: {filePath}: {ex.Message}");
         }
+        return result;
     }
 
     /// <summary>Ctrl+M：在当前位置落一个标记（游戏线程）。note 缺省"向前跳跃"。</summary>

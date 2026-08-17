@@ -68,6 +68,8 @@
         <None Include="story.json" CopyToOutputDirectory="PreserveNewest" />
         <!-- 内置固定路线（已验证可走路线，随 mod 打包，清理/重装不丢） -->
         <None Include="bundled-paths.json" CopyToOutputDirectory="PreserveNewest" />
+        <!-- 内置固定标记（如墙缝跳点提醒，随 mod 打包，重装/换机不丢） -->
+        <None Include="bundled-marks.json" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
     <ItemGroup>
@@ -117,6 +119,8 @@
         <Copy SourceFiles="$(OutputPath)\story.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
         <!-- 内置固定路线 -->
         <Copy SourceFiles="$(OutputPath)\bundled-paths.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+        <!-- 内置固定标记 -->
+        <Copy SourceFiles="$(OutputPath)\bundled-marks.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
         <Message Text="Copied DLL + NAudio + hrtf -&gt; $(ModFolder)" Importance="High" />
     </Target>
 
