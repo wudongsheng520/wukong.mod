@@ -198,18 +198,13 @@ public static class EnvironmentScanner
         return field?.GetValue(page) as IDictionary;
     }
 
-    // ── 入口雷达（右键短按，2026-08-17）────────────────────────
-    // 全图枚举交互物，过滤"缝/钻/洞/门"入口关键词，不限 60m（找远处墙缝/大门）。
-    // 解决"绕墙找不到该钻的缝"：播报方位距离 + LT 长按锁定导航；断头自动找缝见 NavMenu.OnRouteTruncated。
-
-    static List<ScanTarget> _lastPassages = new();
-    static int _passagePtr;
+    // ── 入口扫描（断头找缝用，2026-08-17）────────────────────────
+    // 导航路线断头时枚举交互物，过滤"缝/钻/洞/门"入口关键词，近→远（见 NavMenu.OnRouteTruncated）。
 
     /// <summary>入口扫描（缝/钻/洞/门），近→远。</summary>
     public static List<ScanTarget> ScanPassages(double maxDistM = 400.0)
     {
-        _lastPassages = CollectPassages(maxDistM);
-        return _lastPassages;
+        return CollectPassages(maxDistM);
     }
 
     static List<ScanTarget> CollectPassages(double maxDistM)
@@ -289,16 +284,7 @@ public static class EnvironmentScanner
         return name.Contains("缝") || name.Contains("钻") || name.Contains("洞") || name.Contains("门");
     }
 
-    /// <summary>入口指针步进（右键连按循环多个），记录 LastSpokenInteract 供 LT 长按锁定。</summary>
-    public static ScanTarget? NextPassageTarget()
-    {
-        if (_lastPassages.Count == 0) return null;
-        _passagePtr %= _lastPassages.Count;   // 防越界（扫描数量变化时指针可能超界）
-        var t = _lastPassages[_passagePtr];
-        _passagePtr = (_passagePtr + 1) % _lastPassages.Count;
-        LastSpokenInteract = t;   // 记录本次播报目标（长按 LT 锁定用）
-        return t;
-    }
+    
 
     /// <summary>
     /// 采集物掉落物品名（2026-08-06 反编译确认，采集前解析）：

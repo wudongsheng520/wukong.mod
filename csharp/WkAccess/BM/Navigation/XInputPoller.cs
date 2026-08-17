@@ -224,17 +224,7 @@ public static class XInputPoller
                         _leftLongFired = false;
                     }
 
-                    // 右键：入口雷达（2026-08-17）——扫"缝/钻/洞/门"入口报方位距离（LT 长按锁定导航）。
-                    // 守卫与左键短按一致；无长按语义（不与任何组合键冲突，右键只在 LT 组合里参与）。
-                    bool dpRightWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_RIGHT) != 0;
-                    if (!dpRight && dpRightWas)
-                    {
-                        if (!_ltCombo && !inputBlocked && NavMenu.CurrentMode != NavMenu.Mode.Selecting && !PlayerAttrMenu.IsOpen)
-                        {
-                            A11yLog.Debug("[XInputPoller] 右键短按（入口雷达）");
-                            FThreading.RunOnGameThread(EnvironmentScanSpeaker.OnPassageScanKey);
-                        }
-                    }
+                    
 
                     // 上键：长按 = 剧情路线菜单（NavMenu 内处理锁定/解锁）；短按 = 跟随中方向引导。
                     // 守卫：输入型页面（背包/菜单等）打开时不响应，按键透传给游戏。

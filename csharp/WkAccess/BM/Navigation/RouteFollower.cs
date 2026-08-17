@@ -135,7 +135,7 @@ internal static class RouteFollower
     /// <summary>到达目标时触发（跟随线程，参数=目标名）。NavMenu 订阅后自动解锁锁定槽。</summary>
     public static event Action<string>? Arrived;
 
-    /// <summary>路线截断事件（2026-08-17 入口雷达）：路径到头（续航重规划耗尽）且距目标仍远时触发，
+    /// <summary>路线截断事件（2026-08-17 断头找缝）：路径到头（续航重规划耗尽）且距目标仍远时触发，
     /// 参数（玩家位置, 目标位置）。返回 true = 订阅者已接管（NavMenu 锁定墙缝/门并切换导航），
     /// 不再播"已到路线尽头"兜底提示。跟随线程触发。</summary>
     public static event Func<FVector, FVector, bool>? RouteTruncated;
@@ -348,7 +348,7 @@ internal static class RouteFollower
                     else if (!_endReachedSpoken)
                     {
                         _endReachedSpoken = true;
-                        // 2026-08-17 入口雷达：断头处若"朝目标方向"有缝/门/洞入口，NavMenu 会锁定并接管导航；
+                        // 2026-08-17：断头处若"朝目标方向"有缝/门/洞入口，NavMenu 会锁定并接管导航；
                         // 接管成功（返回 true）→ 不播"继续朝提示方向走"兜底（防止与入口导航起步播报互掐）。
                         bool handled = false;
                         try

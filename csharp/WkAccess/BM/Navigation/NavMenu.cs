@@ -40,7 +40,7 @@ public static class NavMenu
                 catch { }
             });
         };
-        // 断头找缝（2026-08-17 入口雷达）：导航路径到头仍离目标远 → 找"朝目标方向"的缝/门/洞入口，
+        // 断头找缝（2026-08-17）：导航路径到头仍离目标远 → 找"朝目标方向"的缝/门/洞入口，
         // 找到 → 锁定并切换导航（返回 true，RouteFollower 不再播兜底提示）。
         RouteFollower.RouteTruncated += OnRouteTruncated;
     }
@@ -406,7 +406,7 @@ public static class NavMenu
         RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, _interactLock);
     }
 
-    // ── 断头找缝（2026-08-17 入口雷达）────────────────────────
+    // ── 断头找缝（2026-08-17）────────────────────────
 
     /// <summary>RouteFollower.RouteTruncated 回调（跟随线程）：切回游戏线程执行扫描与锁定。</summary>
     static bool OnRouteTruncated(FVector playerPos, FVector goalPos)
