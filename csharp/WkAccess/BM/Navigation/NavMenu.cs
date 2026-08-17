@@ -163,7 +163,7 @@ public static class NavMenu
         sb.Append("第").Append(_sel + 1).Append("站，共").Append(_menuCount).Append("站，").Append(st.Name);
         sb.Append('，').Append(st.Kind == "boss" ? "Boss" : "土地庙");
         if (st.Optional) sb.Append("，可打可不打");
-        if (st.Hidden) sb.Append('，').Append(string.IsNullOrEmpty(st.Note) ? "隐藏站" : st.Note);
+        if (st.Hidden) sb.Append("，隐藏站");
         if (st.Final) sb.Append("，最后一站");
 
         if (playerPos != null)
@@ -187,6 +187,8 @@ public static class NavMenu
             }
             catch { }
         }
+        // 备注（2026-08-18：所有站有 note 都播，放方位距离之后；"隐藏站"提示已在上方类型后）
+        if (!string.IsNullOrEmpty(st.Note)) sb.Append('，').Append(st.Note);
         return sb.ToString();
     }
 
@@ -250,9 +252,11 @@ public static class NavMenu
         sb.Append("已锁定，").Append(st.Name).Append('，').Append(dir)
           .Append('，').Append((int)System.Math.Round(dist)).Append('米');
         if (st.Optional) sb.Append("，可打可不打");
-        if (st.Hidden) sb.Append('，').Append(string.IsNullOrEmpty(st.Note) ? "隐藏站" : st.Note);
+        if (st.Hidden) sb.Append("，隐藏站");
         if (st.Final) sb.Append("，最后一站");
         if (res.CoordsFallback) sb.Append("，坐标可能不准");
+        // 备注（与菜单播报一致：有 note 就播，2026-08-18）
+        if (!string.IsNullOrEmpty(st.Note)) sb.Append('，').Append(st.Note);
         Speak(sb.ToString());
 
         // 近距（<100m）HRTF 方位"叮"
