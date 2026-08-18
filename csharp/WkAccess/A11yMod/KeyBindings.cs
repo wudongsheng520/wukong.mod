@@ -46,6 +46,10 @@ internal static class KeyBindings
         // 只删 Ctrl+M 加的 / maps/marks.json 存的用户标记，内置固定标记（bundled）永不动。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.N, RouteMarks.DeleteNearestPrompt);
 
+        // Ctrl+T → 传送到预置点（2026-08-18 用户要求：卧虎寺主线走不通，先传过去往回走逆推路线）。
+        // 当前预置：卧虎寺-寺门（黄风岭 HFM02）。同图坐标有效。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.T, TeleportHelper.TeleportToPreset);
+
         // Ctrl+K → 清空用户路线缓存（2026-08-17 用户要求）：双按确认（5 秒内），
         // 只清 Ctrl+S/Ctrl+R 录的用户路线，内置固定路线保留。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.K, RouteFollower.ClearPathCachePrompt);
