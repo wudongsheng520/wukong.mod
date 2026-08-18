@@ -30,7 +30,7 @@ public class ScanTarget
 /// </summary>
 public static class EnvironmentScanner
 {
-    public const double ScanRadius = 60.0;   // 交互物扫描半径（米）
+    public const double ScanRadius = 100.0;   // 交互物扫描半径（米），2026-08-18 用户要求 60→100
     public const double EnemyScanRadius = 60.0;   // 怪物扫描半径（米）
     public const int MaxTargets = 8;         // 单轮播报上限
 
