@@ -1053,6 +1053,9 @@ internal static class RouteFollower
             {
                 bestLen = len;
                 best = new List<FVector>(cp.Points);
+                // 2026-08-19 修复（回归）：a428009 加提示点时误删了反转——反向导航从此拿到
+                // 正向存储路径，终点/方向全错（实测日志"路线角=-66°"背对目标）。恢复反转。
+                if (reverse) best.Reverse();
                 bestReverse = reverse;
             }
         }
@@ -1074,13 +1077,30 @@ internal static class RouteFollower
             float d0 = DistanceCm(cp.Points[0], bestReverse ? best[best.Count - 1] : best[0]);
             if (d0 > 100f) continue;
             var h = new List<string>();
+            // 先解析全部提示（索引,文本）
+            var parsed = new List<(int idx, string txt)>();
             foreach (var hint in cp.Hints)
             {
                 int idx = Num(hint.Split(':')[0]) is long l ? (int)l : 0;
                 string txt = hint.Contains(':') ? hint.Substring(hint.IndexOf(':') + 1) : hint;
                 if (idx < 0 || idx >= cp.Points.Count) continue;
-                int newIdx = reverse ? (cp.Points.Count - 1 - idx) : idx;
-                h.Add($"{newIdx}:{txt}");
+                parsed.Add((idx, txt));
+            }
+            if (!reverse)
+            {
+                foreach (var p in parsed) h.Add($"{p.idx}:{p.txt}");
+            }
+            else
+            {
+                // 反向：物理端口索引镜像（Count-1-idx），且文本按相遇顺序交换——
+                // "此处钻入"这类提示随行走方向绑定端口，反向时先到的原"钻出"口才是钻入口
+                // （实测盲走：若不交换，反向先喊"已钻出"，玩家在入口被误导）。
+                for (int j = 0; j < parsed.Count; j++)
+                {
+                    int src = parsed.Count - 1 - j;
+                    int newIdx = cp.Points.Count - 1 - parsed[src].idx;
+                    h.Add($"{newIdx}:{parsed[j].txt}");
+                }
             }
             hints = h;
             break;
