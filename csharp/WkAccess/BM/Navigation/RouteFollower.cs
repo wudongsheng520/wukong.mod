@@ -200,7 +200,10 @@ internal static class RouteFollower
         }
     }
 
-    /// <summary>停止路线跟随（mod 卸载/重载时调用，防止线程残留继续播报）。</summary>
+    /// <summary>停止路线跟随（mod 卸载/重载时调用，防止线程残留继续播报）。
+    /// 2026-08-18：热重载后需重新从磁盘加载缓存（static 标志不随重载复位，
+    /// 否则 LoadPathCache 直接 return 永不重新加载——组合路线被跳过）。
+    /// SavePathCache 兜底在复位标志之前执行（否则被 _cacheLoadFailed 拦）。</summary>
     public static void Stop()
     {
         lock (Lock)
@@ -212,6 +215,11 @@ internal static class RouteFollower
             _backupGoal = null;   // 备用坐标一次性（2026-08-14）
         }
         SavePathCache(force: true);   // 缓存落盘兜底（2026-08-13）
+        _cacheLoaded = false;
+        _cacheLoadFailed = false;
+        _bundledLoaded = false;
+        _pathCache.Clear();
+        _bundledPaths.Clear();
     }
 
     static void FollowMain()
