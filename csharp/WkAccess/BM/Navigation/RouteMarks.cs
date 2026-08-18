@@ -17,8 +17,17 @@ public static class RouteMarks
         public string Map = "";
         public float X, Y, Z;
         public string Note = "";
+        public int Kind;              // 0=普通跳点，1=窄段起点，2=窄段终点（2026-08-19）
         public bool IsBundled;        // 内置固定标记（bundled-marks.json，随 mod 发布）——删除时永不触碰
         public bool NearSpoken;   // 本次靠近是否已报（离开 25m 后复位）
+    }
+
+    /// <summary>窄段标记引用（RouteFollower 读用，2026-08-19）：起点/终点标记的世界坐标。</summary>
+    public readonly struct NarrowMarkRef
+    {
+        public readonly FVector Pos;
+        public readonly bool IsStart;
+        public NarrowMarkRef(FVector pos, bool isStart) { Pos = pos; IsStart = isStart; }
     }
 
     static readonly List<Mark> _marks = new();
@@ -85,19 +94,21 @@ public static class RouteMarks
                 if (obj is not Dictionary<string, object> od) continue;
                 string map = "", note = "";
                 float x = 0, y = 0, z = 0;
+                int kind = 0;
                 foreach (var kv in od)
                 {
                     switch (kv.Key)
                     {
                         case "map": map = kv.Value as string ?? ""; break;
                         case "note": note = kv.Value as string ?? ""; break;
+                        case "kind": kind = (int)Num(kv.Value); break;
                         case "x": x = (float)Num(kv.Value); break;
                         case "y": y = (float)Num(kv.Value); break;
                         case "z": z = (float)Num(kv.Value); break;
                     }
                 }
                 if (map == "") continue;
-                result.Add(new Mark { Map = map, X = x, Y = y, Z = z, Note = note, IsBundled = isBundled });
+                result.Add(new Mark { Map = map, X = x, Y = y, Z = z, Note = note, Kind = kind, IsBundled = isBundled });
             }
         }
         catch (Exception ex)
@@ -112,25 +123,7 @@ public static class RouteMarks
     {
         try
         {
-            bool inGame = false;
-            FThreading.RunOnGameThread(() => inGame = GameState.IsInGame);
-            if (!inGame)
-            {
-                A11yTolk.Speak("请进入游戏后再标记", interrupt: true);
-                return;
-            }
-            FVector pos = default;
-            bool has = false;
-            FThreading.RunOnGameThread(() =>
-            {
-                var pawn = WkUtils.GetControlledPawn();
-                if (pawn != null && !pawn.IsDestroyed)
-                {
-                    pos = pawn.GetActorLocation();
-                    has = true;
-                }
-            });
-            if (!has)
+            if (!TryGetCurrentPos(out var pos))
             {
                 A11yTolk.Speak("无法获取当前位置", interrupt: true);
                 return;
@@ -143,6 +136,76 @@ public static class RouteMarks
         catch (Exception ex)
         {
             A11yLog.Error($"[路线标记] 标记异常: {ex.Message}");
+        }
+    }
+
+    static bool _narrowNextIsStart = true;   // Ctrl+B 交替：起点→终点→起点…
+
+    /// <summary>Ctrl+B：在当前位置落一个"窄段"端点标记（2026-08-19）。
+    /// 交替模式：按一次 = 窄段起点，再按 = 终点，再按又起点（多段可连续录）。
+    /// 导航时 RouteFollower 在起终两点之间的路线段进入"居中引导"（窄桥防掉）。
+    /// 持久化 kind 字段；删除走 Ctrl+N（最近一个用户标记）。</summary>
+    public static void AddNarrow()
+    {
+        try
+        {
+            if (!TryGetCurrentPos(out var pos))
+            {
+                A11yTolk.Speak("无法获取当前位置", interrupt: true);
+                return;
+            }
+            bool isStart = _narrowNextIsStart;
+            _narrowNextIsStart = !isStart;   // 下次反着来
+            int kind = isStart ? 1 : 2;
+            string note = isStart ? "窄段起点" : "窄段终点";
+            _marks.Add(new Mark { Map = GameState.CurrentMapName, X = pos.X, Y = pos.Y, Z = pos.Z, Note = note, Kind = kind, IsBundled = false });
+            Save();
+            A11yLog.Info($"[路线标记] 窄段{note}: ({pos.X:F0},{pos.Y:F0},{pos.Z:F0})");
+            A11yTolk.Speak($"已标记：{note}", interrupt: true);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[路线标记] 窄段标记异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>取游戏线程内当前位置（in-game 校验 + pawn 坐标）。</summary>
+    static bool TryGetCurrentPos(out FVector pos)
+    {
+        pos = default;
+        bool inGame = false;
+        FThreading.RunOnGameThread(() => inGame = GameState.IsInGame);
+        if (!inGame)
+        {
+            A11yTolk.Speak("请进入游戏后再标记", interrupt: true);
+            return false;
+        }
+        bool has = false;
+        FVector got = default;
+        FThreading.RunOnGameThread(() =>
+        {
+            var pawn = WkUtils.GetControlledPawn();
+            if (pawn != null && !pawn.IsDestroyed)
+            {
+                got = pawn.GetActorLocation();
+                has = true;
+            }
+        });
+        pos = got;
+        return has;
+    }
+
+    /// <summary>收集当前地图所有用户"窄段"端点标记（起点 kind=1 / 终点 kind=2），
+    /// RouteFollower 用它算导航路线上的窄段区间（2026-08-19）。内置 bundled 不含窄段。</summary>
+    public static void CollectNarrowMarks(List<NarrowMarkRef> dst)
+    {
+        if (dst == null) return;
+        foreach (var m in _marks)
+        {
+            if (m.IsBundled) continue;
+            if (m.Map != GameState.CurrentMapName) continue;
+            if (m.Kind != 1 && m.Kind != 2) continue;
+            dst.Add(new NarrowMarkRef(new FVector(m.X, m.Y, m.Z), m.Kind == 1));
         }
     }
 
@@ -197,7 +260,8 @@ public static class RouteMarks
                   .Append(m.X.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append(",\"y\":")
                   .Append(m.Y.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append(",\"z\":")
                   .Append(m.Z.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append(",\"note\":\"")
-                  .Append(m.Note).Append("\"}");
+                  .Append(m.Note).Append("\",\"kind\":")
+                  .Append(m.Kind).Append("}");
             }
             sb.Append("\n]\n");
             var dir = Path.GetDirectoryName(MarksFile);

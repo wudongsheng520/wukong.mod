@@ -50,6 +50,12 @@ internal static class RouteFollower
     static int _lastHintSpoken;             // 已播报到的提示索引（去重）
     static List<string>? _lastCacheHints;   // TryCacheRoute 命中路线的提示点（等待 ComputeRoute 消费）
 
+    // 窄段居中引导（2026-08-19，用户需求：独木桥/黑路防掉）
+    static List<(int start, int end)> _narrowZones = new();  // 导航路线上的窄段索引区间（按寻路顺序）
+    static int _narrowActiveZone = -1;      // 当前所在窄段索引，-1=不在窄段
+    static int _narrowApproachedZone = -2;  // 已播"即将进入窄段"的区段索引
+    static int _lastNarrowSide = 0;         // 横向纠偏去重（1=右回正, -1=左回正, 0=已回中）
+
     const float TurnAheadCm = 1500f;    // 弯道提前 15m 播报
     const float TurnNowCm = 300f;       // 弯道到点 3m 内播"左转/右转"
     const float OffRouteCm = 4000f;     // 偏离 40m 重规划
@@ -220,6 +226,16 @@ internal static class RouteFollower
         _bundledLoaded = false;
         _pathCache.Clear();
         _bundledPaths.Clear();
+        // 窄段居中状态复位（2026-08-19：热重载后避免残留滴答/区间）
+        try
+        {
+            SpatialBeep.Stop();
+            _narrowZones.Clear();
+            _narrowActiveZone = -1;
+            _narrowApproachedZone = -2;
+            _lastNarrowSide = 0;
+        }
+        catch { }
     }
 
     static void FollowMain()
@@ -294,6 +310,10 @@ internal static class RouteFollower
                 float walked = _cumCm[near];
                 float remaining = _totalCm - walked;
                 bool replanned = false;
+
+                // 窄段居中引导（2026-08-19）：在窄段区间内用空间滴答对中线 + 紧纠偏，
+                // 返回是否正在窄段内（在窄段内抑制转弯/进度播报，避免和居中指令抢话）。
+                bool inNarrow = NarrowGuidance(near, walked, pos, yaw, hasPos);
 
                 // 目标切换旗子：用新目标重新寻路（2026-08-09 切换目标修复）
                 if (_needReplan)
@@ -387,10 +407,16 @@ internal static class RouteFollower
                 // 弯道/进度播报（起步播报已在寻路后立即执行）
                 // 同轮不互掐（2026-08-10 修复）：弯道指令时效性最强，
                 // 本轮播过弯道则跳过进度播报，否则两个打断式连发会互吞
-                if (!AnnounceTurn(near, walked, remaining))
-                    AnnounceProgress(remaining, yaw, near);
+                // 2026-08-19：窄段内不播弯道/进度——居中滴答优先级最高，抢话会让盲人抓不住中线
+                if (!inNarrow)
+                {
+                    if (!AnnounceTurn(near, walked, remaining))
+                        AnnounceProgress(remaining, yaw, near);
+                }
 
-                Thread.Sleep(600);
+                // 窄段内加快节拍：居中滴答要更密的反馈（正常 600ms → 窄段 300ms）
+                if (inNarrow) Thread.Sleep(300);
+                else Thread.Sleep(600);
             }
         }
         catch (Exception ex)
@@ -405,6 +431,15 @@ internal static class RouteFollower
                 _owner = null;   // 导航结束：发起者解除绑定
                 _backupGoal = null;   // 备用坐标一次性（2026-08-14）
             }
+            // 导航结束：关闭窄段居中滴答、复位窄段状态（2026-08-19）
+            try
+            {
+                SpatialBeep.Stop();
+                _narrowActiveZone = -1;
+                _narrowApproachedZone = -2;
+                _lastNarrowSide = 0;
+            }
+            catch { }
         }
     }
 
@@ -909,6 +944,7 @@ internal static class RouteFollower
         _lastAnnouncedTurnNow = -1;
         _lastProgressM = 9999;
         A11yLog.Warning($"[路线跟随] 寻路模式={mode} 全长={total / 100f:F0}m 路径点={_path.Count}");
+        UpdateNarrowZones();   // 路线变了 → 重算窄段区间（2026-08-19）
         return true;
     }
 
@@ -1336,5 +1372,172 @@ internal static class RouteFollower
     {
         float dx = a.X - b.X, dy = a.Y - b.Y;
         return (float)Math.Sqrt(dx * dx + dy * dy);
+    }
+
+    /// <summary>窄段区间计算（2026-08-19）：把本图用户"窄段起/终"标记投影到当前导航路线上，
+    /// 在路线上的相邻投影索引成对组成窄段区间（按寻路顺序，起终方向自适应——反向导航也能算对）。
+    /// 标记离路线 >30m 视为不在本路线上，忽略。路线每次重算（初/重规划）都会刷新。</summary>
+    static void UpdateNarrowZones()
+    {
+        _narrowZones.Clear();
+        _narrowActiveZone = -1;
+        _narrowApproachedZone = -2;
+        _lastNarrowSide = 0;
+        try
+        {
+            if (_path.Count < 4 || GameState.CurrentMapName == "") return;
+            var marks = new List<RouteMarks.NarrowMarkRef>();
+            RouteMarks.CollectNarrowMarks(marks);
+            if (marks.Count < 2) return;
+
+            // 每个标记投影到路线上最近点（记录距离+索引）
+            var proj = new List<(float dist, int idx)>();
+            foreach (var m in marks)
+            {
+                int idx = NearestIndex(m.Pos);
+                float d = DistanceCm(_path[idx], m.Pos) / 100.0f;
+                if (d < 30f) proj.Add((d, idx));
+            }
+            if (proj.Count < 2) return;
+            proj.Sort((a, b) => a.idx.CompareTo(b.idx));
+
+            // 相邻投影成对成区段（起→终 或 终→起都能配对；起终由用户先打起点后打终点，
+            // 反向导航时两者索引顺序仍相邻——按邻对组合即可，不依赖起终语义）
+            for (int i = 0; i + 1 < proj.Count; i += 2)
+            {
+                int a = proj[i].idx, b = proj[i + 1].idx;
+                if (a > b) { int t = a; a = b; b = t; }
+                if (b - a >= 2)
+                    _narrowZones.Add((a, b));
+            }
+            if (_narrowZones.Count > 0)
+                A11yLog.Info($"[路线跟随] 窄段区间: {_narrowZones.Count} 段 (路线点 {string.Join(" / ", _narrowZones.Select(z => $"{z.start}-{z.end}"))})");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[路线跟随] 窄段区间计算异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>窄段居中引导（2026-08-19，跟随线程每轮调用）：
+    /// ① 接近下一窄段 20m 内播报一次"前方X米进入窄段"；
+    /// ② 在窄段内播放空间滴答指向"前方 4m 的路线中线点"（你偏左，滴答就在右耳→主动回中），
+    ///    偏角 &gt;20° 播"往左/右回正"（回中后复位可重播）；③ 离开窄段播"已通过窄段"。
+    /// 返回 true = 当前在窄段内（调用方抑制常规转弯/进度播报、加快节拍）。</summary>
+    static bool NarrowGuidance(int near, float walked, FVector pos, double yaw, bool hasPos)
+    {
+        try
+        {
+            if (_narrowZones.Count == 0) return false;
+
+            // 当前所在窄段
+            int active = -1;
+            for (int i = 0; i < _narrowZones.Count; i++)
+            {
+                if (near >= _narrowZones[i].start && near <= _narrowZones[i].end) { active = i; break; }
+            }
+
+            // 接近预告（只照顾"前方最近一段"）
+            if (active < 0)
+            {
+                for (int i = 0; i < _narrowZones.Count; i++)
+                {
+                    if (_narrowZones[i].start > near && _narrowZones[i].start < _path.Count)
+                    {
+                        float dist = _cumCm[_narrowZones[i].start] - walked;
+                        if (dist > 0 && dist <= 2000f && _narrowApproachedZone != i)
+                        {
+                            _narrowApproachedZone = i;
+                            A11yTolk.Speak($"前方{dist / 100f:F0}米进入窄段，请放慢脚步", interrupt: true);
+                            A11yLog.Info($"[路线跟随] 窄段接近提醒: 前方{dist / 100f:F0}m");
+                        }
+                        break;
+                    }
+                }
+            }
+
+            // 不在窄段
+            if (active < 0)
+            {
+                // 刚从窄段出来 → 播报通过（关闭滴答）
+                if (_narrowActiveZone >= 0)
+                {
+                    _narrowActiveZone = -1;
+                    _lastNarrowSide = 0;
+                    try { SpatialBeep.Stop(); } catch { }
+                    A11yTolk.Speak("已通过窄段", interrupt: false);
+                    A11yLog.Info("[路线跟随] 已通过窄段");
+                }
+                return false;
+            }
+
+            // 首次进入窄段
+            if (_narrowActiveZone != active)
+            {
+                _narrowActiveZone = active;
+                A11yLog.Info($"[路线跟随] 进入窄段 {active} (路线点 {_narrowZones[active].start}-{_narrowZones[active].end})");
+            }
+
+            // 居中滴答 + 横向纠偏（游戏线程取玩家坐标 / 重算方位）
+            if (hasPos && SpatialBeep.IsReady)
+            {
+                double az = 0;
+                bool got = false;
+                FThreading.RunOnGameThread(() =>
+                {
+                    var ahead = PointAlongPath(walked + 400f, out bool ok);
+                    if (ok)
+                    {
+                        az = EnvironmentScanner.RecalcAzimuth(ahead);
+                        got = true;
+                    }
+                });
+                if (got)
+                {
+                    if (az > 180) az -= 360;   // 0..360 → -180..180（偏右正/偏左负）
+                    try { SpatialBeep.Play(az, 4); } catch { }
+                    int side = az > 20 ? 1 : (az < -20 ? -1 : 0);
+                    if (side != 0)
+                    {
+                        if (_lastNarrowSide != side)
+                        {
+                            _lastNarrowSide = side;
+                            string w = side > 0 ? "往右回正" : "往左回正";
+                            A11yTolk.Speak(w, interrupt: true);
+                            A11yLog.Info($"[路线跟随] 窄段纠偏(偏角{az:F0}°): {w}");
+                        }
+                    }
+                    else if (_lastNarrowSide != 0)
+                    {
+                        _lastNarrowSide = 0;   // 回中复位，下次偏出可重播
+                    }
+                }
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[路线跟随] 窄段引导异常: {ex.Message}");
+            return _narrowActiveZone >= 0;
+        }
+    }
+
+    /// <summary>沿路线取离起点累计距离 targetCm 处的插值点（世界坐标）。ok=false 表示超长失败。</summary>
+    static FVector PointAlongPath(float targetCm, out bool ok)
+    {
+        ok = false;
+        if (_path.Count < 2) return default;
+        int i = 0;
+        while (i < _path.Count - 2 && _cumCm[i + 1] < targetCm) i++;
+        if (i >= _path.Count - 1) return _path[_path.Count - 1];   // 已到尾点，直接返回（不置 ok）
+        float a = _cumCm[i], b = _cumCm[i + 1];
+        float t = (b > a) ? (targetCm - a) / (b - a) : 0f;
+        if (t < 0) t = 0;
+        if (t > 1) t = 1;
+        ok = true;
+        return new FVector(
+            _path[i].X + (_path[i + 1].X - _path[i].X) * t,
+            _path[i].Y + (_path[i + 1].Y - _path[i].Y) * t,
+            _path[i].Z + (_path[i + 1].Z - _path[i].Z) * t);
     }
 }
