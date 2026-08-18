@@ -634,14 +634,16 @@ internal static class RouteFollower
                 Points = combined,
                 Hints = hints,
             };
-            // 去重：与现有组合路线同起点/终点则不重复存
-            foreach (var cp in _pathCache)
+            // 去重：与现有组合路线同起点/终点则删旧重建（2026-08-18 优化后重拼用：
+            // 旧组合路线由旧逻辑生成可能带接缝回头路，重拼时覆盖而非报"已存在"）
+            for (int i = _pathCache.Count - 1; i >= 0; i--)
             {
+                var cp = _pathCache[i];
                 if (cp.Hints == null) continue;
                 if (DistanceCm(combo.From, cp.From) < CacheMatchCm && DistanceCm(combo.To, cp.To) < CacheMatchCm)
                 {
-                    A11yTolk.Speak("组合路线已经存在", interrupt: true);
-                    return false;
+                    _pathCache.RemoveAt(i);
+                    A11yLog.Info("[路线跟随] 旧组合路线已移除，重建");
                 }
             }
             if (_pathCache.Count >= CacheMax) _pathCache.RemoveAt(0);
