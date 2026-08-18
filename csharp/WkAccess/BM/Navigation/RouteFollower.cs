@@ -690,9 +690,12 @@ internal static class RouteFollower
         AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "bundled-paths.json");
     static long _lastCacheSaveMs;
     static bool _cacheLoaded;
+    static bool _cacheLoadFailed;   // 加载失败标记（2026-08-18）：阻止后续 Save 用空/坏内存覆盖磁盘好数据
     static bool _bundledLoaded;
 
-    /// <summary>mod 启动时加载历史缓存（2026-08-13：重启游戏后仍可用已验证路线）。</summary>
+    /// <summary>mod 启动时加载历史缓存（2026-08-13：重启游戏后仍可用已验证路线）。
+    /// 2026-08-18 保护：加载失败（文件损坏）时置 _cacheLoadFailed，SavePathCache 会拒绝落盘，
+    /// 防止"读坏→内存空→Save 覆盖"循环把用户录的路线冲掉。</summary>
     public static void LoadPathCache()
     {
         if (_cacheLoaded) return;
@@ -705,7 +708,8 @@ internal static class RouteFollower
         }
         catch (Exception ex)
         {
-            A11yLog.Warning($"[路线跟随] 路径缓存加载失败: {ex.Message}");
+            _cacheLoadFailed = true;
+            A11yLog.Warning($"[路线跟随] 路径缓存加载失败（已禁止覆盖保存）: {ex.Message}");
         }
     }
 
@@ -939,9 +943,15 @@ internal static class RouteFollower
         }
     }
 
-    /// <summary>缓存落盘（防抖；mod 卸载时 force=true 兜底保存）。</summary>
+    /// <summary>缓存落盘（防抖；mod 卸载时 force=true 兜底保存）。
+    /// 2026-08-18 保护：加载失败（_cacheLoadFailed）时不落盘，防"空/坏内存覆盖磁盘好数据"。</summary>
     public static void SavePathCache(bool force = false)
     {
+        if (_cacheLoadFailed)
+        {
+            if (force) A11yLog.Warning("[路线跟随] 缓存加载失败，已跳过保存（保护磁盘数据）");
+            return;
+        }
         long now = Environment.TickCount;
         if (!force && now - _lastCacheSaveMs < 5000) return;
         _lastCacheSaveMs = now;
