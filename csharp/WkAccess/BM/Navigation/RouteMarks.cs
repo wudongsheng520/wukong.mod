@@ -139,10 +139,10 @@ public static class RouteMarks
         }
     }
 
-    static bool _narrowNextIsStart = true;   // Ctrl+B 交替：起点→终点→起点…
-
     /// <summary>Ctrl+B：在当前位置落一个"窄段"端点标记（2026-08-19）。
     /// 交替模式：按一次 = 窄段起点，再按 = 终点，再按又起点（多段可连续录）。
+    /// 起/终以"磁盘上最后一条窄段标记"来决定——跨热重载/重启也不串
+    /// （实测：static 开关随 mod 重载复位，两次按下都落成"起点"，改从列表推导）。
     /// 导航时 RouteFollower 在起终两点之间的路线段进入"居中引导"（窄桥防掉）。
     /// 持久化 kind 字段；删除走 Ctrl+N（最近一个用户标记）。</summary>
     public static void AddNarrow()
@@ -154,8 +154,15 @@ public static class RouteMarks
                 A11yTolk.Speak("无法获取当前位置", interrupt: true);
                 return;
             }
-            bool isStart = _narrowNextIsStart;
-            _narrowNextIsStart = !isStart;   // 下次反着来
+            // 最后一条窄段标记是什么 → 本次反着来（持久化推导，抗重载）
+            bool isStart = true;
+            for (int i = _marks.Count - 1; i >= 0; i--)
+            {
+                var m = _marks[i];
+                if (m.IsBundled || (m.Kind != 1 && m.Kind != 2)) continue;
+                isStart = m.Kind != 1;   // 最后是起点→本次终点；最后是终点→本次起点
+                break;
+            }
             int kind = isStart ? 1 : 2;
             string note = isStart ? "窄段起点" : "窄段终点";
             _marks.Add(new Mark { Map = GameState.CurrentMapName, X = pos.X, Y = pos.Y, Z = pos.Z, Note = note, Kind = kind, IsBundled = false });
