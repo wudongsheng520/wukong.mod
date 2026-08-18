@@ -988,7 +988,9 @@ internal static class RouteFollower
                       .Append(",\"y\":").Append(pt.Y.ToString("F0", System.Globalization.CultureInfo.InvariantCulture))
                       .Append(",\"z\":").Append(pt.Z.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append('}');
                 }
-                sb.Append("]}");
+                sb.Append("]");
+                // 2026-08-18 修复：hints 必须写进路线对象内部，紧跟在 points 之后，最后才关对象。
+                // 旧代码先写 "}" 把对象关了，hints 挂到顶层数组外面 → 整个文件变坏 JSON（实测"数组预期逗号,位置1711"）。
                 if (cp.Hints != null && cp.Hints.Count > 0)
                 {
                     sb.Append(",\"hints\":[");
@@ -999,6 +1001,7 @@ internal static class RouteFollower
                     }
                     sb.Append(']');
                 }
+                sb.Append('}');
             }
             sb.Append("\n]\n");
             var dir = Path.GetDirectoryName(CachePathFile);
