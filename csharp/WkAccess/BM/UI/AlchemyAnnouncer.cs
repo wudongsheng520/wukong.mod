@@ -174,19 +174,28 @@ public static class AlchemyAnnouncer
                 return;
             }
 
-            // ── 列表态：药方切换（RecipeId 变化）静默——格子名由聚焦链路播，
-            //    不重复播（2026-08-18）。仅维护状态，供 Y 键 / 子页判断使用。 ──
+            // ── 列表态：格子播报统一由本轮询负责（2026-08-18 对齐商店模式）──
+            // 聚焦链路已跳过炼丹格子（BUI_Button patch，防双播）；这里播：
+            // 可炼 = "药方名"；灰色 = "药方名，不可炼制"（权威 CalCanRefiningNum==0，
+            // 细分原因：材料不足/灵蕴不足/携带上限，ShowWarningTips 同源数据链路）。
             var rd = ds.GetType().GetField("RecipeDetail", _flags)?.GetValue(ds);
             int recipeId = ReadBiPropInt(ReadField(rd, "RecipeId")) ?? 0;
             if (_lastRecipeId < 0)
             {
                 _lastRecipeId = recipeId;
-                return;
+                return;   // 打开瞬间：页面名"炼丹"已播，格子不抢播
             }
-            if (recipeId != _lastRecipeId)
+            if (recipeId != _lastRecipeId && recipeId > 0)
             {
                 _lastRecipeId = recipeId;
-                A11yLog.Debug($"[Alchemy] 药方切换: {recipeId}（静默，格子名走聚焦链路）");
+                var name = ResolveMedicineName(recipeId);
+                if (!string.IsNullOrEmpty(name))
+                {
+                    var hint = ReadLockHint(recipeId);
+                    var text = hint == null ? name : $"{name}，{hint}";
+                    A11yLog.Info($"[Alchemy] 格子: {text} (recipeId={recipeId} 可炼数={CalcCanRefiningNum(recipeId)})");
+                    OnAnnounce?.Invoke(text!);
+                }
             }
         }
         catch (Exception ex)
@@ -347,6 +356,10 @@ public static class AlchemyAnnouncer
             }
             if (!string.IsNullOrEmpty(moneyText2)) parts.Add(moneyText2!);
 
+            // 灰色（不可炼制）提示（2026-08-18）：CalCanRefiningNum 权威判定 + 细分原因
+            var lockHint = ReadLockHint(recipeId);
+            if (lockHint != null) parts.Add(lockHint!);
+
             return parts.Count > 0 ? parts : null;
         }
         catch { return null; }
@@ -459,6 +472,77 @@ public static class AlchemyAnnouncer
             return parts.Count > 0 ? "需要：" + string.Join("，", parts) : null;
         }
         catch { return null; }
+    }
+
+    /// <summary>
+    /// 当前药方是否灰色（不可炼制）及原因（2026-08-18 反编译实锤）：
+    /// 权威判定 = PlayerBag.CalCanRefiningNum(recipeId)（UIAlchemy.OnUpdateItemStat 用它驱动
+    /// BUI_Button.SwitchButtonStat，ButtonStat.Lock=灰）。返回 0 = 不可炼制。
+    /// 细分原因（ShowWarningTips 同源数据链路）：
+    /// - 材料不足：CalcRecipeCostItem 材料需要数 &gt; 持有数
+    /// - 灵蕴不足：CostMoney &gt; 持有灵蕴（MoneyType.Spirit=1）
+    /// - 无法炼制：以上都够但仍不可炼（如目标携带上限满，CarryMax 链路）
+    /// null = 可炼制。
+    /// </summary>
+    static string? ReadLockHint(int recipeId)
+    {
+        try
+        {
+            if (CalcCanRefiningNum(recipeId) > 0) return null;
+
+            // 细分原因（游戏自身判定链路，不自行猜测）
+            var recipe = GameDBRuntime.GetItemRecipeDesc(recipeId);
+            if (recipe == null) return "不可炼制";
+            var bag = GSG.GamePlayer?.BagHelper;
+
+            // 材料不足：CalcRecipeCostItem(recipeId, 1) → 每项需要的 Id+Num vs 持有
+            var costItems = GameDBRuntime.CalcRecipeCostItem(recipeId, 1);
+            if (costItems != null)
+            {
+                foreach (var c in costItems)
+                {
+                    if (c == null) continue;
+                    int id = GetFieldInt(c, "id_");
+                    int num = GetFieldInt(c, "num_");
+                    long own = bag == null ? 0 : bag.GetBagItemNum(id);
+                    if (id > 0 && num > 0 && own < num) return "材料不足，不可炼制";
+                }
+            }
+
+            // 灵蕴不足：ItemRecipeDesc.CostMoney vs 持有灵蕴
+            int costMoney = GetFieldInt(recipe, "costMoney_");
+            if (costMoney > 0)
+            {
+                long ownMoney = bag == null ? 0 : bag.GetBagMoneyNum(ResB1.MoneyType.Spirit);
+                if (ownMoney < costMoney) return "灵蕴不足，不可炼制";
+            }
+
+            return "不可炼制";
+        }
+        catch { return "不可炼制"; }
+    }
+
+    /// <summary>可炼制数量：GSG.GamePlayer.BagHelper.CalCanRefiningNum(recipeId)。
+    /// 0 = 不可炼制（灰色）。异常/无玩家时返回 0。</summary>
+    static int CalcCanRefiningNum(int recipeId)
+    {
+        try
+        {
+            var bag = GSG.GamePlayer?.BagHelper;
+            if (bag == null || recipeId <= 0) return 0;
+            return bag.CalCanRefiningNum(recipeId);
+        }
+        catch { return 0; }
+    }
+
+    static int GetFieldInt(object? obj, string name)
+    {
+        try
+        {
+            var v = ReadField(obj, name);
+            return v is int i ? i : 0;
+        }
+        catch { return 0; }
     }
 
     /// <summary>成品药 ID：ItemRecipeDesc.TargetItem（ItemOne：id_ 裸字段）。</summary>
