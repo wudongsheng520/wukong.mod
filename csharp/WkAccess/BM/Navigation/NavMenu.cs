@@ -16,8 +16,11 @@ namespace WkAccess.BM.Navigation;
 /// </summary>
 public static class NavMenu
 {
-    /// <summary>模式机：Selecting = 剧情路线菜单（长按上键打开）。</summary>
-    public enum Mode { Idle, Selecting }
+    /// <summary>
+    /// 模式机：Selecting = 剧情路线菜单（长按上键打开）；
+    /// TeleportConfirm = 传送确认（剧情菜单选定某站后双击上键进入，左右切确认/取消，A键定）。
+    /// </summary>
+    public enum Mode { Idle, Selecting, TeleportConfirm }
 
     public static Mode CurrentMode { get; private set; } = Mode.Idle;
 
@@ -56,6 +59,10 @@ public static class NavMenu
     static int _lastMenuIndex;                   // 会话内记住上次选中的站（菜单定位用，非进度记录）
     static StoryData.StoryChapter? _menuChapter; // 当前菜单的章节表
 
+    // ── 传送确认状态（2026-08-18）──
+    /// <summary>传送确认当前选中的选项：true=确认，false=取消（左右键切换）。</summary>
+    static bool _teleportChoice;
+
     // ── 四个独立锁定槽（互不冲突：长按哪里锁定，就长按哪里解锁）──
     static NavPoint? _landmarkLock;   // 左键：坐标（土地庙/打坐等）
     static NavPoint? _enemyLock;      // 下键：怪物/Boss（2026-08-17 起锁定即导航，同建筑/交互槽）
@@ -92,10 +99,17 @@ public static class NavMenu
     }
 
     /// <summary>长按上光标（只管剧情锁+菜单）：菜单中→退出；剧情已锁定→解锁（仅当导航由剧情锁发起才停）；
-    /// Idle→呼出剧情路线菜单。不碰建筑/怪物/交互锁。</summary>
+    /// Idle→呼出剧情路线菜单。不碰建筑/怪物/交互锁。2026-08-18：传送确认态长按上键→回剧情菜单（再长按退出）。</summary>
     public static void OnUpLongPress()
     {
         if (TutorialBlocked()) return;
+        if (CurrentMode == Mode.TeleportConfirm)
+        {
+            A11yLog.Info("[NavMenu] 传送确认长按上键：回剧情菜单");
+            ExitTeleportConfirm();
+            Speak("已取消传送");
+            return;
+        }
         if (CurrentMode == Mode.Selecting)
         {
             Exit("退出导航");
@@ -277,13 +291,133 @@ public static class NavMenu
         if (!string.IsNullOrEmpty(msg)) Speak(msg);
     }
 
+    /// <summary>退出传送确认态（回到剧情菜单 selecting，保留当前选站）。</summary>
+    static void ExitTeleportConfirm()
+    {
+        if (CurrentMode != Mode.TeleportConfirm) return;
+        CurrentMode = Mode.Selecting;
+        A11yLog.Info("[NavMenu] 退出传送确认，回剧情菜单");
+    }
+
+    // ── 传送确认（2026-08-18）：剧情菜单选定站后单击右键进入 ──
+
+    /// <summary>
+    /// 传送确认入口（单击右十字，2026-08-18 用户定稿——原双击上键改为单击右键）：
+    /// 从剧情菜单进入"是否传送到XX"确认态。
+    /// 守护：仅 Selecting 态可用；当前站解析出实时实体（Actor!=null）= 同图才可传，否则提示走过去。
+    /// </summary>
+    public static void OnTeleportRequest()
+    {
+        if (CurrentMode != Mode.Selecting || _menuCount == 0 || _menuChapter == null) return;
+        var st = _menuChapter.Route[_sel];
+        var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
+        StoryData.StationResolve? res = null;
+        if (playerPos != null)
+        {
+            try { res = StoryData.ResolveStation(st, playerPos.Value.X, playerPos.Value.Y, playerPos.Value.Z); }
+            catch { }
+        }
+        if (res == null || playerPos == null)
+        {
+            A11yLog.Warning($"[NavMenu] 传送：剧情点未匹配: {st.Name}");
+            Speak($"未找到{st.Name}，走到附近再试");
+            return;
+        }
+        // 同图判定：实时实体在当前世界 = 可瞬移；只有坐标无实体（跨图/目标未加载）= 不瞬移
+        if (res.Actor == null)
+        {
+            A11yLog.Info($"[NavMenu] 传送：{st.Name} 无实时实体（跨图/未加载），不瞬移");
+            Speak($"{st.Name}不在当前地图，传送不了，走过去吧");
+            return;
+        }
+        A11yLog.Info($"[NavMenu] 传送确认: {st.Name}");
+        _teleportChoice = true;
+        CurrentMode = Mode.TeleportConfirm;
+        Speak($"是否传送至{_menuChapter.Route[_sel].Name}？左右键选择确认或取消，按A键确定");
+    }
+
+    /// <summary>左右键切换传送确认/取消（任一方向都在两选项间来回切，简单直接）。</summary>
+    public static void OnTeleportChoiceToggle()
+    {
+        if (CurrentMode != Mode.TeleportConfirm) return;
+        _teleportChoice = !_teleportChoice;
+        Speak(_teleportChoice ? "确认" : "取消");
+        A11yLog.Debug($"[NavMenu] 传送确认切换: {(_teleportChoice ? "确认" : "取消")}");
+    }
+
+    /// <summary>A 键：确认当前传送选项（确认→执行传送；取消→回剧情菜单）。</summary>
+    public static void OnTeleportConfirm()
+    {
+        if (CurrentMode != Mode.TeleportConfirm || _menuCount == 0 || _menuChapter == null) return;
+        CurrentMode = Mode.Idle;   // 先离态，防确认期间多次触发
+        var st = _menuChapter.Route[_sel];
+        var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
+        StoryData.StationResolve? res = null;
+        if (playerPos != null)
+        {
+            try { res = StoryData.ResolveStation(st, playerPos.Value.X, playerPos.Value.Y, playerPos.Value.Z); }
+            catch { }
+        }
+        if (!_teleportChoice)
+        {
+            A11yLog.Info("[NavMenu] 传送取消（回剧情菜单）");
+            _teleportChoice = true;   // 复位默认选项
+            ExitTeleportConfirm();
+            Speak("已取消");
+            return;
+        }
+        if (res == null || playerPos == null || res.Actor == null)
+        {
+            A11yLog.Warning($"[NavMenu] 传送执行失败（解析不到/跨图）: {st.Name}");
+            Exit("该站传送不了，走过去吧");
+            return;
+        }
+        A11yLog.Info($"[NavMenu] 传送执行: {st.Name}");
+        TeleportHelper.StartTeleport(st.Name, res.Pos.X, res.Pos.Y, res.Pos.Z);
+    }
+
+    /// <summary>
+    /// 传送完成回调（TeleportHelper 调用）：解除导航/解锁 + 退出全部菜单态。
+    /// 用户已确认"传送到坐标点后导航自动解除"——传送完不管有没有正在导航都停掉、四个锁槽解锁。
+    /// </summary>
+    public static void OnTeleportArrived()
+    {
+        try
+        {
+            A11yLog.Info("[NavMenu] 传送完成：解除导航");
+            RouteFollower.StopIfOwner(_landmarkLock);
+            RouteFollower.StopIfOwner(_enemyLock);
+            RouteFollower.StopIfOwner(_interactLock);
+            RouteFollower.StopIfOwner(_storyLock);
+            _landmarkLock = null;
+            _enemyLock = null;
+            _interactLock = null;
+            _storyLock = null;
+            CurrentMode = Mode.Idle;
+            _menuCount = 0;
+            _menuChapter = null;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[NavMenu] 传送完成清理异常: {ex.Message}");
+        }
+    }
+
     /// <summary>输入型页面打开时自动退出剧情菜单（剧情菜单只能在战斗主界面使用，2026-08-11）。
-    /// 场景：呼出菜单后开背包/修行页，菜单若不退出，上下键会继续翻站。</summary>
+    /// 场景：呼出菜单后开背包/修行页，菜单若不退出，上下键会继续翻站。
+    /// 2026-08-18：传送确认态同样退出（确认状态回到空闲，防误触发）。</summary>
     public static void ExitMenuOnUiOpen()
     {
-        if (CurrentMode != Mode.Selecting) return;
-        A11yLog.Info("[NavMenu] 输入型页面打开，剧情菜单自动退出");
-        Exit("");
+        if (CurrentMode == Mode.Selecting)
+        {
+            A11yLog.Info("[NavMenu] 输入型页面打开，剧情菜单自动退出");
+            Exit("");
+        }
+        else if (CurrentMode == Mode.TeleportConfirm)
+        {
+            A11yLog.Info("[NavMenu] 输入型页面打开，传送确认自动退出");
+            Exit("已取消");
+        }
     }
 
     /// <summary>锁定刚播报的建筑（长按左十字）。</summary>

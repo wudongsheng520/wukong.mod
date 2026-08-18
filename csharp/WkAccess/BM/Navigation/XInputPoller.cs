@@ -180,7 +180,7 @@ public static class XInputPoller
                     }
                     if (!dpDown && dpDownWas)
                     {
-                        // 下键短按分发：剧情菜单 → 下一站；怪物已锁定 → 播报锁定目标；Idle → 怪物循环扫描
+                        // 下键短按分发：剧情菜单 → 下一站；传送确认中 → 忽略（防翻站）；怪物已锁定 → 播报锁定目标；Idle → 怪物循环扫描
                         // 属性菜单打开时下键只属于属性菜单（松开沿不扫怪，2026-08-11 修复双触发）
                         if (!_ltCombo && !_downLongFired && !PlayerAttrMenu.IsOpen)
                         {
@@ -188,11 +188,11 @@ public static class XInputPoller
                             {
                                 FThreading.RunOnGameThread(NavMenu.OnDown);
                             }
-                            else if (NavMenu.IsEnemyLocked && !inputBlocked)
+                            else if (NavMenu.CurrentMode != NavMenu.Mode.TeleportConfirm && NavMenu.IsEnemyLocked && !inputBlocked)
                             {
                                 FThreading.RunOnGameThread(NavMenu.SpeakEnemyLocked);
                             }
-                            else if (!inputBlocked)
+                            else if (!inputBlocked && NavMenu.CurrentMode != NavMenu.Mode.TeleportConfirm)
                             {
                                 A11yLog.Debug($"[XInputPoller] 下十字触发 (buttons=0x{st.Gamepad.wButtons:X4})");
                                 FThreading.RunOnGameThread(EnvironmentScanSpeaker.OnEnemyScanKey);
@@ -201,14 +201,15 @@ public static class XInputPoller
                         _downLongFired = false;
                     }
 
-                    // 左十字：长按锁定建筑并导航，短按扫建筑（锁定与否都可扫）
+                    // 左十字：长按锁定建筑并导航，短按扫建筑（锁定与否都可扫）；传送确认中左短按=切"取消"、长按忽略
                     bool dpLeftWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_LEFT) != 0;
                     if (dpLeft && !dpLeftWas)
                     {
                         _leftDownAt = Environment.TickCount;
                         _leftLongFired = false;
                     }
-                    if (dpLeft && !_leftLongFired && !_ltCombo && !inputBlocked && NavMenu.CurrentMode != NavMenu.Mode.Selecting && Environment.TickCount - _leftDownAt >= LONG_PRESS_MS)
+                    if (dpLeft && !_leftLongFired && !_ltCombo && !inputBlocked && NavMenu.CurrentMode != NavMenu.Mode.Selecting
+                        && NavMenu.CurrentMode != NavMenu.Mode.TeleportConfirm && Environment.TickCount - _leftDownAt >= LONG_PRESS_MS)
                     {
                         _leftLongFired = true;
                         A11yLog.Debug("[XInputPoller] 左十字长按（建筑锁定）");
@@ -218,10 +219,40 @@ public static class XInputPoller
                     {
                         if (!_ltCombo && !_leftLongFired && !inputBlocked)
                         {
-                            A11yLog.Debug("[XInputPoller] 左十字短按");
-                            FThreading.RunOnGameThread(NavMenu.OnShortPress);
+                            if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
+                            {
+                                A11yLog.Debug("[XInputPoller] 左十字短按（传送确认切换）");
+                                FThreading.RunOnGameThread(NavMenu.OnTeleportChoiceToggle);
+                            }
+                            else
+                            {
+                                A11yLog.Debug("[XInputPoller] 左十字短按");
+                                FThreading.RunOnGameThread(NavMenu.OnShortPress);
+                            }
                         }
                         _leftLongFired = false;
+                    }
+
+                    // 右十字：仅剧情菜单中"传送确认"——短按选中当前站并询问是否传送（2026-08-18 用户定稿：
+                    // 原双击上键改单击右键，其余照旧）。Selecting → 触发传送确认；TeleportConfirm → 切"确认"。
+                    // 守卫：输入型页面/教学/传送确认长按忽略；战斗/地图中右键无绑定，静默透传游戏。
+                    {
+                        bool dpRightWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_RIGHT) != 0;
+                        if (!dpRight && dpRightWas)
+                        {
+                            if (!_ltCombo && !inputBlocked && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen &&
+                                NavMenu.CurrentMode == NavMenu.Mode.Selecting)
+                            {
+                                A11yLog.Debug("[XInputPoller] 右十字短按（传送确认入口）");
+                                FThreading.RunOnGameThread(NavMenu.OnTeleportRequest);
+                            }
+                            else if (!_ltCombo && !inputBlocked && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen &&
+                                     NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
+                            {
+                                A11yLog.Debug("[XInputPoller] 右十字短按（传送确认切换）");
+                                FThreading.RunOnGameThread(NavMenu.OnTeleportChoiceToggle);
+                            }
+                        }
                     }
 
                     
@@ -259,7 +290,7 @@ public static class XInputPoller
                     }
                     if (!dpUp && dpUpWas)
                     {
-                        // 上键短按分发：剧情菜单 → 上一站；导航中 → 方向引导；无导航静默
+                        // 上键短按分发：剧情菜单 → 上一站；传送确认中 → 忽略（防翻站干扰确认）；导航中 → 方向引导；无导航静默
                         // （探墙已按用户要求移除，2026-08-10；属性菜单打开时上键只属于属性菜单）
                         if (!_ltCombo && !_upLongFired && !inputBlocked && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen)
                         {
@@ -267,7 +298,7 @@ public static class XInputPoller
                             {
                                 FThreading.RunOnGameThread(NavMenu.OnUp);
                             }
-                            else if (RouteFollower.IsFollowing)
+                            else if (NavMenu.CurrentMode != NavMenu.Mode.TeleportConfirm && RouteFollower.IsFollowing)
                             {
                                 A11yLog.Debug("[XInputPoller] 上键短按（导航朝向引导）");
                                 FThreading.RunOnGameThread(RouteFollower.SpeakHeadingGuide);
@@ -276,13 +307,15 @@ public static class XInputPoller
                         _upLongFired = false;
                     }
 
-                    // A 键：仅剧情菜单确认（进度提示系统已移除，2026-08-10）
+                    // A 键：剧情菜单确认锁定导航；传送确认确认最终选择（2026-08-18）
                     {
                         bool btnAWas = hasPrev && (prev.Gamepad.wButtons & BTN_A) != 0;
-                        if (btnA && !btnAWas && !_ltCombo && !inputBlocked && !GameState.IsTutorialMap &&
-                            NavMenu.CurrentMode == NavMenu.Mode.Selecting)
+                        if (btnA && !btnAWas && !_ltCombo && !inputBlocked && !GameState.IsTutorialMap)
                         {
-                            FThreading.RunOnGameThread(NavMenu.OnConfirm);
+                            if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
+                                FThreading.RunOnGameThread(NavMenu.OnConfirm);
+                            else if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
+                                FThreading.RunOnGameThread(NavMenu.OnTeleportConfirm);
                         }
                     }
 
@@ -296,9 +329,9 @@ public static class XInputPoller
                         {
                             A11yLog.Debug("[XInputPoller] X 键忽略: LT 组合键");
                         }
-                        else if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
+                        else if (NavMenu.CurrentMode == NavMenu.Mode.Selecting || NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
                         {
-                            A11yLog.Debug("[XInputPoller] X 键忽略: 剧情菜单打开");
+                            A11yLog.Debug("[XInputPoller] X 键忽略: 剧情菜单/传送确认打开");
                         }
                         else if (inputBlocked)
                         {

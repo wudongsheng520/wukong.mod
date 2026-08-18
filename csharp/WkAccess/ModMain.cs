@@ -78,6 +78,7 @@ public sealed class WkAccess : ICSharpMod
         RouteMarks.Load();
         RouteMarks.LoadBundled();   // 内置固定标记（随 mod 发布，重装不丢；同位置去重）
         RouteRecorder.SetAlive();   // 手动路线录制线程存活标志（热重载复位，2026-08-17）
+        TeleportHelper.SetAlive();  // 传送延迟任务存活标志（热重载复位，2026-08-18）
 
         SceneMonitor.Start();
         PageHintDetector.OnPageEnter += OnPageHintEnter;
@@ -220,6 +221,7 @@ public sealed class WkAccess : ICSharpMod
         LearnLegacyTalentAnnouncer.Stop();   // 根器页播报（2026-08-15）
         RouteFollower.Stop();   // 关键：mod 重载时必须停路线跟随线程，否则残留线程继续播报偏离循环
         RouteRecorder.Stop();   // 手动路线录制线程（2026-08-17）
+        TeleportHelper.Stop();  // 传送延迟任务存活标志关闭（2026-08-18）
         RebirthPointLibrary.Save(force: true);   // 原生坐标库落盘（2026-08-13）
 
         A11yLog.Deinit();
