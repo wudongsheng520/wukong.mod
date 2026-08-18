@@ -208,7 +208,6 @@ internal static class RouteFollower
             _owner = null;
             _backupGoal = null;   // 备用坐标一次性（2026-08-14）
         }
-        SavePathCache(force: true);   // 缓存落盘兜底（2026-08-13）
     }
 
     static void FollowMain()
@@ -394,96 +393,8 @@ internal static class RouteFollower
         }
     }
 
-    /// <summary>手动录制路线入库（2026-08-17，Ctrl+R 录制开关停止时调用，游戏线程）：
-    /// 校验长度/断点（>100m 视为传送），同图同起点/终点去重，写入路径缓存。</summary>
-    public static void AddWalkedPath(List<FVector> points)
-    {
-        lock (Lock)
-        {
-            try
-            {
-                if (points == null || points.Count < 3)
-                {
-                    A11yTolk.Speak("记录太短，未保存", interrupt: true);
-                    return;
-                }
-                var from = points[0];
-                var to = points[points.Count - 1];
-                float len = 0;
-                for (int i = 1; i < points.Count; i++)
-                {
-                    float seg = DistanceCm(points[i - 1], points[i]);
-                    if (seg > 10000f)   // 相邻采样点 >100m = 传送断点，路线不可用
-                    {
-                        A11yTolk.Speak("路线中有传送断点，未保存", interrupt: true);
-                        return;
-                    }
-                    len += seg;
-                }
-                if (len < 3000f)   // 30m 内的短途没有缓存价值
-                {
-                    A11yTolk.Speak("记录太短，未保存", interrupt: true);
-                    return;
-                }
-
-                // 去重：起点/终点与缓存路径两端 50m 内命中即视为已记（口径与 TryCacheRoute 一致）
-                foreach (var cp in _pathCache)
-                {
-                    if (cp.Map != GameState.CurrentMapName) continue;
-                    if (DistanceCm(from, cp.From) < CacheMatchCm && DistanceCm(to, cp.To) < CacheMatchCm)
-                    {
-                        A11yTolk.Speak("这条路线已经记录过了", interrupt: true);
-                        return;
-                    }
-                }
-                if (_pathCache.Count >= CacheMax) _pathCache.RemoveAt(0);
-                _pathCache.Add(new CachedPath
-                {
-                    Map = GameState.CurrentMapName,
-                    From = from,
-                    To = to,
-                    Points = new List<FVector>(points),
-                });
-                SavePathCache(force: true);
-                A11yLog.Info($"[路线跟随] 手动足迹入库: ({from.X:F0},{from.Y:F0})->({to.X:F0},{to.Y:F0}) {points.Count}点 {len / 100f:F0}m");
-                A11yTolk.Speak($"路线已记录，共{points.Count}个点{len / 100f:F0}米", interrupt: true);
-            }
-            catch (Exception ex)
-            {
-                A11yLog.Warning($"[路线跟随] 手动足迹入库失败: {ex.Message}");
-            }
-        }
-    }
-
-    static long _lastClearPromptMs;
-
-    /// <summary>清空用户路线缓存（2026-08-17，Ctrl+K）：双按确认防误触（5 秒内再按才清）。
-    /// 只清用户录的路线（Ctrl+S / Ctrl+R），内置固定路线（bundled-paths.json）保留。</summary>
-    public static void ClearPathCachePrompt()
-    {
-        lock (Lock)
-        {
-            long now = Environment.TickCount;
-            if (now - _lastClearPromptMs < 5000)
-            {
-                _lastClearPromptMs = 0;
-                int n = _pathCache.Count;
-                _pathCache.Clear();
-                SavePathCache(force: true);
-                A11yLog.Info($"[路线跟随] 清空路径缓存: {n} 条");
-                A11yTolk.Speak($"已清空{n}条路线缓存", interrupt: true);
-            }
-            else
-            {
-                _lastClearPromptMs = now;
-                A11yTolk.Speak($"再按一次Ctrl加K确认清空路线缓存，当前共{_pathCache.Count}条", interrupt: true);
-            }
-        }
-    }
-
-    /// <summary>缓存路径（2026-08-13）：NavMesh 寻路成功的路径自动缓存，反向复用解决 NavMesh 缺口。
-    /// 实测背景：白雾泽→广谋可走（玩家实测到达），广谋→白雾泽 NavMesh 断 36m——反向复用即可。
-    /// 仅跟随线程访问（ComputeRoute 单线程），无需加锁。</summary>
+    /// <summary>内置固定路线（2026-08-16）：随 mod 打包的已验证可走路线，反向复用解决 NavMesh 缺口
+    /// （白雾泽↔广谋、沙国王→地狼）。仅跟随线程访问（ComputeRoute 单线程），无需加锁。</summary>
     class CachedPath
     {
         public string Map = "";
@@ -492,42 +403,17 @@ internal static class RouteFollower
         public List<FVector> Points = new();
     }
 
-    static readonly List<CachedPath> _pathCache = new();
-    /// <summary>内置固定路线（2026-08-16）：随 mod 打包，清理/重装不丢。与运行时缓存分开存放，不参与落盘。</summary>
     static readonly List<CachedPath> _bundledPaths = new();
-    const int CacheMax = 50;          // 缓存上限（防无限增长）
     const float CacheMatchCm = 5000f; // 起点/终点匹配半径 50m（2026-08-16：30→50，覆盖广谋Boss场地离NavMesh端点约37m的断口）
     const float TruncatedCm = 2500f;  // 路径终点离目标 >25m 视为截断（探针实测缺口 36-69m）
 
-    /// <summary>缓存持久化路径（maps/path-cache.json，5 秒防抖；跨会话保留已验证可走路线）。</summary>
-    static string CachePathFile => Path.Combine(
-        AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "maps", "path-cache.json");
-    /// <summary>内置路线文件（bundled-paths.json，随 mod 打包，与 path-cache.json 同格式）。</summary>
+    /// <summary>内置路线文件（bundled-paths.json，随 mod 打包）。</summary>
     static string BundledPathFile => Path.Combine(
         AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "bundled-paths.json");
-    static long _lastCacheSaveMs;
-    static bool _cacheLoaded;
     static bool _bundledLoaded;
 
-    /// <summary>mod 启动时加载历史缓存（2026-08-13：重启游戏后仍可用已验证路线）。</summary>
-    public static void LoadPathCache()
-    {
-        if (_cacheLoaded) return;
-        _cacheLoaded = true;
-        try
-        {
-            var loaded = ParsePathFile(CachePathFile);
-            _pathCache.AddRange(loaded);
-            if (loaded.Count > 0) A11yLog.Info($"[路线跟随] 路径缓存加载: {loaded.Count} 条");
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[路线跟随] 路径缓存加载失败: {ex.Message}");
-        }
-    }
-
-    /// <summary>加载内置固定路线（2026-08-16）：随 mod 打包的已验证路线（如白雾泽↔广谋反向复用），
-    /// 清理/重装/重开新档都不丢。与用户运行时缓存（Ctrl+S）分开存放，不参与落盘，防污染用户缓存。</summary>
+    /// <summary>加载内置固定路线（2026-08-16）：随 mod 打包的已验证路线（白雾泽↔广谋、沙国王→地狼），
+    /// 清理/重装/重开新档都不丢。</summary>
     public static void LoadBundledPaths()
     {
         if (_bundledLoaded) return;
@@ -544,7 +430,7 @@ internal static class RouteFollower
         }
     }
 
-    /// <summary>解析路径文件（path-cache.json / bundled-paths.json 同格式）→ CachedPath 列表。</summary>
+    /// <summary>解析路线文件（bundled-paths.json）→ CachedPath 列表。</summary>
     static List<CachedPath> ParsePathFile(string filePath)
     {
         var result = new List<CachedPath>();
@@ -611,7 +497,7 @@ internal static class RouteFollower
     }
 
     /// <summary>
-    /// 计算路线：优先 NavMesh 实时寻路（FindPathToLocation），失败或截断时查路径缓存（2026-08-13），
+    /// 计算路线：优先 NavMesh 实时寻路（FindPathToLocation），失败或截断时查内置路线（2026-08-16），
     /// 返回 false = 无路径。
     /// </summary>
     static bool ComputeRoute(FVector origin)
@@ -621,12 +507,12 @@ internal static class RouteFollower
         bool usedCache = false;
         if (newPath == null || newPath.Count < 2)
         {
-            // NavMesh 失败 → 路径缓存兜底（反向复用已验证可走路径）
+            // NavMesh 失败 → 内置路线兜底（反向复用已验证可走路径）
             if (TryCacheRoute(origin, goal, out var cachePath))
             {
                 newPath = cachePath;
                 usedCache = true;
-                A11yLog.Warning($"[路线跟随] NavMesh 无路径，用缓存路线");
+                A11yLog.Warning($"[路线跟随] NavMesh 无路径，用内置路线");
             }
             else if (TryBackupGoal(origin, ref goal, out var bkPath))
             {
@@ -639,7 +525,7 @@ internal static class RouteFollower
             {
                 // 排队式（2026-08-10 修复）：打断式会掐掉刚播的"已锁定，XX，方位，距离"尾句
                 SpeakNoPath(origin, goal);
-                A11yLog.Warning($"[路线跟随] 无路径（NavMesh 寻路失败，且无缓存路线/备用坐标）");
+                A11yLog.Warning($"[路线跟随] 无路径（NavMesh 寻路失败，且无内置路线/备用坐标）");
                 return false;
             }
         }
@@ -651,7 +537,7 @@ internal static class RouteFollower
             {
                 if (TryCacheRoute(origin, goal, out var cachePath))
                 {
-                    A11yLog.Warning($"[路线跟随] NavMesh 路径截断(终点距目标{endGap / 100f:F0}m)，用缓存路线替换");
+                    A11yLog.Warning($"[路线跟随] NavMesh 路径截断(终点距目标{endGap / 100f:F0}m)，用内置路线替换");
                     newPath = cachePath;
                     usedCache = true;
                 }
@@ -660,8 +546,8 @@ internal static class RouteFollower
         if (usedCache)
         {
             // 语音确认（2026-08-13）：排队式不掐起步播报
-            A11yTolk.Speak("沿上次走过的路线", interrupt: false);
-            // 缓存路径起点可能离玩家 40m+（如广谋→白雾泽反向：路径起点在玩家 45m 外）——
+            A11yTolk.Speak("沿内置路线行走", interrupt: false);
+            // 内置路线起点可能离玩家 40m+（如广谋→白雾泽反向：路径起点在玩家 45m 外）——
             // 直接判偏离会误报"离路线太远"停止。把玩家当前位置拼为虚拟起点（限 80m），
             // 第一段直线引导进入路线，导航从脚下开始（2026-08-13）。
             try
@@ -670,7 +556,7 @@ internal static class RouteFollower
                 if (startGap > 2500 && startGap <= 8000)
                 {
                     newPath.Insert(0, origin);
-                    A11yLog.Warning($"[路线跟随] 缓存路径起点距玩家 {startGap / 100f:F0}m，虚拟起点拼接");
+                    A11yLog.Warning($"[路线跟随] 内置路线起点距玩家 {startGap / 100f:F0}m，虚拟起点拼接");
                     A11yTolk.Speak($"前方{startGap / 100f:F0}米直走，进入路线", interrupt: false);
                 }
             }
@@ -695,90 +581,6 @@ internal static class RouteFollower
         return true;
     }
 
-    /// <summary>
-    /// 手动记录当前导航路径到缓存（2026-08-13，Ctrl+S）：自动记录已按用户要求移除——
-    /// 重规划/测试会产生大量重复路径占满缓存（实测 13 条里 9 条垃圾）。只记玩家确认有价值的路线。
-    /// 去重：起点/终点 30m 内已有同向路径则不重复存。
-    /// </summary>
-    public static void SaveCurrentPath()
-    {
-        lock (Lock)
-        {
-            if (!_running || _path.Count < 3)
-            {
-                A11yTolk.Speak("没有可保存的路线，请先导航一次", interrupt: true);
-                return;
-            }
-            var from = _path[0];
-            var to = _path[_path.Count - 1];
-            foreach (var cp in _pathCache)
-            {
-                if (cp.Map != GameState.CurrentMapName) continue;
-                if (DistanceCm(from, cp.From) < CacheMatchCm && DistanceCm(to, cp.To) < CacheMatchCm)
-                {
-                    A11yTolk.Speak("这条路线已经记录过了", interrupt: true);
-                    return;
-                }
-            }
-            if (_pathCache.Count >= CacheMax) _pathCache.RemoveAt(0);
-            _pathCache.Add(new CachedPath
-            {
-                Map = GameState.CurrentMapName,
-                From = from,
-                To = to,
-                Points = new List<FVector>(_path),
-            });
-            SavePathCache(force: true);
-            A11yTolk.Speak($"路线已记录，共{_path.Count}个点", interrupt: true);
-            A11yLog.Info($"[路线跟随] 手动记录路线: ({from.X:F0},{from.Y:F0})->({to.X:F0},{to.Y:F0})");
-        }
-    }
-
-    /// <summary>缓存落盘（防抖；mod 卸载时 force=true 兜底保存）。</summary>
-    public static void SavePathCache(bool force = false)
-    {
-        long now = Environment.TickCount;
-        if (!force && now - _lastCacheSaveMs < 5000) return;
-        _lastCacheSaveMs = now;
-        try
-        {
-            var sb = new System.Text.StringBuilder();
-            sb.Append("[\n");
-            bool first = true;
-            foreach (var cp in _pathCache)
-            {
-                if (!first) sb.Append(",\n");
-                first = false;
-                sb.Append("  {\"map\":\"").Append(cp.Map).Append("\",\"from\":{\"x\":")
-                  .Append(cp.From.X.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append(",\"y\":")
-                  .Append(cp.From.Y.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append(",\"z\":")
-                  .Append(cp.From.Z.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append("},\"to\":{\"x\":")
-                  .Append(cp.To.X.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append(",\"y\":")
-                  .Append(cp.To.Y.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append(",\"z\":")
-                  .Append(cp.To.Z.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append("},\"points\":[");
-                bool firstPt = true;
-                foreach (var pt in cp.Points)
-                {
-                    if (!firstPt) sb.Append(',');
-                    firstPt = false;
-                    sb.Append("{\"x\":").Append(pt.X.ToString("F0", System.Globalization.CultureInfo.InvariantCulture))
-                      .Append(",\"y\":").Append(pt.Y.ToString("F0", System.Globalization.CultureInfo.InvariantCulture))
-                      .Append(",\"z\":").Append(pt.Z.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append('}');
-                }
-                sb.Append("]}");
-            }
-            sb.Append("\n]\n");
-            var dir = Path.GetDirectoryName(CachePathFile);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            File.WriteAllText(CachePathFile, sb.ToString(), System.Text.Encoding.UTF8);
-            A11yLog.Debug($"[路线跟随] 路径缓存已保存: {_pathCache.Count} 条");
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[路线跟随] 路径缓存保存失败: {ex.Message}");
-        }
-    }
-
     static long Num(object v)
     {
         if (v is long l) return l;
@@ -787,14 +589,14 @@ internal static class RouteFollower
         return 0;
     }
 
-    /// <summary>路径缓存匹配（2026-08-13）：起点/终点与缓存路径两端 50m 内命中即复用（正向/反向）。
-    /// 同时查运行时缓存（Ctrl+S）与内置固定路线（bundled-paths.json）。多条命中取最短。返回 false = 无匹配。</summary>
+    /// <summary>内置路线匹配（2026-08-16）：起点/终点与内置路线两端 50m 内命中即复用（正向/反向）。
+    /// 多条命中取最短。返回 false = 无匹配。</summary>
     static bool TryCacheRoute(FVector origin, FVector goal, out List<FVector> path)
     {
         path = new List<FVector>();
         List<FVector>? best = null;
         double bestLen = double.MaxValue;
-        foreach (var cp in _pathCache.Concat(_bundledPaths))
+        foreach (var cp in _bundledPaths)
         {
             if (cp.Map != GameState.CurrentMapName) continue;
             bool reverse;
