@@ -565,60 +565,57 @@ internal static class RouteFollower
                 if (d < bestD) { bestD = d; cutIdx = i; }
             }
 
-            var combined = new List<FVector>();
-            var hints = new List<string>();
-            // 路线1 截段（起点→拐点）
-            for (int i = 0; i <= cutIdx; i++) combined.Add(r1.Points[i]);
+            // ── 分段去重 + 拼接（2026-08-18 重写）──
+            //   seg1 = 路线1 截段（起点→拐点A，段内去重）
+            //   seg2 = 路线2（拐点A→缝口A，段内去重）
+            //   seg3 = 路线3（缝口B→目标，段内去重）
+            // 段与段之间绝不合并：缝口A（seg2末尾）与 缝口B（seg3开头）是钻缝跳跃边界，
+            // 必须保留各自坐标，否则提示索引会挤到同一点（实测 bug：hints 4,4）。
+            // 拼接顺序 = seg1 末接 seg2 首（A点顺接） + seg2 末接 seg3 首（钻缝跳跃）。
 
-            // 确保路线2 起点接上（若截断终点与 pivota 距离 >8m，插入 pivota）
-            if (combined.Count > 0)
+            // 段内去重：相邻 <20m 视为噪声，只保留更前一个（保首保尾）。
+            List<FVector> DedupSeg(IEnumerable<FVector> src)
             {
-                double gap = DistanceCm(combined[combined.Count - 1], r2.Points[0]);
-                if (gap > 800f) combined.Add(r2.Points[0]);
-            }
-
-            // 路线2 全段（路线1截断终点 → 缝口A）
-            int hintBase2 = combined.Count;
-            for (int i = 0; i < r2.Points.Count; i++) combined.Add(r2.Points[i]);
-            // 缝口A 处提示（路线2 终点 = 钻缝前）
-            hints.Add($"{hintBase2 + r2.Points.Count - 1}:此处钻入黄风庙双向石缝，钻出后继续");
-
-            // 路线3 全段（缝口B → 目标）。缝口A→缝口B 是钻缝跳跃，不连续；
-            // 直接接路线3 起点（缝口B 坐标），玩家钻出后即在该点附近继续。
-            int hintBase3 = combined.Count;
-            for (int i = 0; i < r3.Points.Count; i++) combined.Add(r3.Points[i]);
-            // 缝口B 处提示（钻出后确认）
-            hints.Add($"{hintBase3}:已钻出石缝，继续前进");
-
-            // ── 冗余点合并（2026-08-18 优化）：接缝处路线1截断点与路线2起点可能
-            //    相距 <20m 却都保留，形成小折返回头路（实测：-52668→-53193→-52668 7m 折返）。
-            //    合并相邻 <20m 的点（保留首个），并同步把 hints 的旧索引映射到新索引。 ──
-            var merged = new List<FVector>();
-            var oldToNew = new int[combined.Count];
-            for (int i = 0; i < combined.Count; i++)
-            {
-                if (i > 0 && DistanceCm(merged[merged.Count - 1], combined[i]) < 2000f)
+                var r = new List<FVector>();
+                var arr = src.ToList();
+                for (int i = 0; i < arr.Count; i++)
                 {
-                    // 与上一个保留点 <20m → 丢弃，索引指向新保留点
-                    oldToNew[i] = merged.Count - 1;
-                    continue;
+                    if (r.Count > 0 && i < arr.Count - 1
+                        && DistanceCm(r[r.Count - 1], arr[i]) < 2000f)
+                        continue;   // 段内中间点 <20m → 丢弃（保尾：末点总是保留）
+                    r.Add(arr[i]);
                 }
-                oldToNew[i] = merged.Count;
-                merged.Add(combined[i]);
+                return r;
             }
-            combined = merged;
-            // 重算 hints 索引
-            for (int i = 0; i < hints.Count; i++)
+
+            var seg1 = DedupSeg(r1.Points.Take(cutIdx + 1));
+            var seg2 = DedupSeg(r2.Points);
+            var seg3 = DedupSeg(r3.Points);
+            var hints = new List<string>();   // 组合路线钻缝提示点（"索引:文本"）
+            if (seg1.Count < 2 || seg2.Count < 2 || seg3.Count < 2)
             {
-                var hint = hints[i];
-                int sep = hint.IndexOf(':');
-                if (sep <= 0) continue;
-                if (int.TryParse(hint.Substring(0, sep), out int oldIdx))
-                {
-                    if (oldIdx >= 0 && oldIdx < oldToNew.Length)
-                        hints[i] = $"{oldToNew[oldIdx]}:{hint.Substring(sep + 1)}";
-                }
+                A11yTolk.Speak("三段路线去过重后过短，无法拼接", interrupt: true);
+                return false;
             }
+
+            var combined = new List<FVector>(seg1);
+
+            // 顺接：段1末(A) 与 段2首(A') 若离 >8m 补插 A'（保证路径连续）
+            double gap12 = DistanceCm(combined[combined.Count - 1], seg2[0]);
+            if (gap12 > 800f && DistanceCm(combined[combined.Count - 1], seg2[0]) > 10000f)
+                combined.Add(seg2[0]);   // 真分离才插（>100m），8-100m 属正常相邻不必插
+
+            // 缝合口A：段2 全部接上，末尾即钻缝前提示
+            int hintIdxA = combined.Count + seg2.Count - 1;
+            combined.AddRange(seg2);
+            hints.Add($"{hintIdxA}:此处钻入黄风庙双向石缝，钻出后继续");
+
+            // 钻缝跳跃：缝口A（段2末）→ 缝口B（段3首）不连续，直接接段3，
+            // 玩家钻出后落在缝口B 附近继续。段3首 = 钻出后提示。
+            int hintIdxB = combined.Count;
+            combined.AddRange(seg3);
+            hints.Add($"{hintIdxB}:已钻出石缝，继续前进");
+
 
             if (combined.Count < 3)
             {
