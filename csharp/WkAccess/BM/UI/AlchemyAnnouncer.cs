@@ -103,6 +103,29 @@ public static class AlchemyAnnouncer
         _confirmNotReady = 0;
         A11yLog.Info("[Alchemy] 炼丹页监听启动");
         OnAnnounce?.Invoke("炼丹");
+
+        // 高频轮询 Timer（2026-08-18 修复）：此前漏建 Timer，仅靠 SceneMonitor 的
+        // 2 秒兜底 Poll —— 用户调数量后播报延迟 2 秒（日志 08:33:15→19→21 间隔实锤）。
+        // 对齐 ShopAnnouncer 确认子页模式：50ms 投递游戏线程，数量变化即时播报。
+        if (_timer == null)
+        {
+            _timer = new System.Threading.Timer(_ =>
+            {
+                try
+                {
+                    FThreading.RunOnGameThread(() =>
+                    {
+                        if (!_active) return;
+                        var topPage = GSG.UIMgr?.GetStackTopUIPage();
+                        if (topPage == null) { StopListening(); return; }
+                        var cn = topPage.GetType().Name;
+                        if (cn != "UIMedicineRecipe" && cn != "UIAlchemy") { StopListening(); return; }
+                        PollOnce(topPage);
+                    });
+                }
+                catch { }
+            }, null, PollIntervalMs, PollIntervalMs);
+        }
     }
 
     /// <summary>打开后首个格子聚焦是否吞掉（true=吞）：页面名"炼丹"播报期间，
