@@ -1,0 +1,516 @@
+using WkAccess.A11y;
+using WkAccess.A11y.UE;
+
+namespace WkAccess.BM.UI;
+
+/// <summary>
+/// 炼丹页朗读（2026-08-18 反编译 B1UI_GSE.Script.dll 实锤）：
+/// - EnPageID.MedicineRecipe=43 → UIMedicineRecipe（药方格子页 / 从土地庙进入炼丹）
+/// - EnPageID.Alchemy=44 → UIAlchemy（炼丹主页 / 药方页点格子后进入，含确认子页）
+///
+/// 结构：
+/// - 两个页面 DataStore 不同（DSMedicineRecipe / DSAlchemy），但共用同型字段：
+///   - RecipeDetail（DSRecipeDetail）：RecipeId（= 当前选中药方 ID，选中格子即设置）/
+///     MaterialList（GSUIBiList&lt;DSCostItem&gt;：材料，含 ItemId/CostNum/OwnNum/IsEnough）/
+///     MoneyCostItem（DSCostItem：灵蕴，含 OwnNum/IsEnough）——文档记载的权威"灰显"判定源
+///   - TargetRecipeItem（DSMedicineSecConfirm 继承 DSSecConfirm）：确认子页
+///     - ItemId（当前选中）/ QuantitySelector（DSQuanController：Num 数量/MaxNum 上限）/
+///       MoneyCostItem（灵蕴 RealCostNum=总费用）/ CostItems（材料清单）
+///     - 子页显示信号：CanSetNum=true → QuantitySelector.SetVisable（OnChangeCanSetNum 实锤）
+/// - 药方数据表 ItemRecipeDesc（ResB1，GetItemRecipeDesc 查）：TargetItem（成品药 Id+Num）/
+///   MaterialList（材料 Id+Num）/ CostMoney（灵蕴）/ SuccessRate（成功率）/ KeyItemId
+/// - 格子名由聚焦提取链路播（用户实测可读），本类不重复播格子；
+///   只负责：打开报"炼丹"、Y 键详情（成品名+品质+描述+材料+灵蕴）、确认子页播报。
+/// </summary>
+public static class AlchemyAnnouncer
+{
+    /// <summary>炼丹播报触发（A11yMod 层订阅朗读）。</summary>
+    public static event Action<string>? OnAnnounce;
+
+    static bool _active;
+    static bool _firstFocusPending;   // 打开后首个格子聚焦待吞（防打断页面名"炼丹"）
+    static int _lastRecipeId = -1;    // 当前药方 ID（-1=未初始化）
+    static int _lastConfirmItemId;    // 确认子页当前物品 ID（0=子页未开）
+    static int _lastConfirmNum;       // 确认子页当前数量（0=未就绪）
+    static int _pollTick;
+    static System.Threading.Timer? _timer;
+    const int PollIntervalMs = 50;
+
+    static readonly System.Reflection.BindingFlags _flags =
+        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+        | System.Reflection.BindingFlags.Instance;
+
+    /// <summary>页面激活通知（SceneMonitor.OnEvtUIActived 调用）。</summary>
+    public static void NotifyPageActivated(EnPageID pageId)
+    {
+        if (pageId == EnPageID.MedicineRecipe || pageId == EnPageID.Alchemy) TryStart();
+        else if (_active) StopListening();
+    }
+
+    /// <summary>停止监听并释放定时器（mod 重载/卸载时调用）。</summary>
+    public static void Stop()
+    {
+        _active = false;
+        try { _timer?.Dispose(); } catch { }
+        _timer = null;
+    }
+
+    static void StopListening()
+    {
+        _active = false;
+        try { _timer?.Dispose(); } catch { }
+        _timer = null;
+    }
+
+    /// <summary>外部轮询（SceneMonitor.OnTick 兜底调用，热重载后事件通道缺失时补启动）。</summary>
+    public static void Poll()
+    {
+        try
+        {
+            var topPage = GSG.UIMgr?.GetStackTopUIPage();
+            if (topPage == null)
+            {
+                if (_active) StopListening();
+                return;
+            }
+
+            bool isAlchemy = topPage.GetType().Name == "UIMedicineRecipe"
+                          || topPage.GetType().Name == "UIAlchemy";
+            if (!_active && isAlchemy) TryStart();
+            if (!_active) return;
+
+            if (!isAlchemy)
+            {
+                StopListening();
+                return;
+            }
+
+            PollOnce(topPage);
+        }
+        catch { }
+    }
+
+    static void TryStart()
+    {
+        if (_active) return;
+        _active = true;
+        _firstFocusPending = true;
+        _lastRecipeId = -1;
+        _lastConfirmItemId = 0;
+        _lastConfirmNum = 0;
+        A11yLog.Info("[Alchemy] 炼丹页监听启动");
+        OnAnnounce?.Invoke("炼丹");
+    }
+
+    /// <summary>打开后首个格子聚焦是否吞掉（true=吞）：页面名"炼丹"播报期间，
+    /// 首个格子的聚焦朗读（interrupt:true）会打断页面名，故吞掉首个、仅后续导航播格子名。
+    /// BagTabAnnouncer 在炼丹页守卫里调用（2026-08-18）。</summary>
+    public static bool EatFirstFocus()
+    {
+        if (!_firstFocusPending) return false;
+        _firstFocusPending = false;
+        return true;
+    }
+
+    /// <summary>独立高频轮询体（定时器线程 → 游戏线程）。</summary>
+    static void PollOnce(GSUIPage topPage)
+    {
+        try
+        {
+            if (Environment.TickCount - _pollTick < PollIntervalMs) return;
+            _pollTick = Environment.TickCount;
+
+            var ds = topPage.GetType().GetField("DataStore", _flags)?.GetValue(topPage);
+            if (ds == null) return;
+
+            // ── 确认子页（选中药方后点进：数量+材料+灵蕴）──
+            // 子页打开信号 = 页面实例 BIMedicineSecConfirm 控件可见（read 可见性，
+            // 与 SliderPageDetector 读 BrightnessCanvas 同法；不猜 CanSetNum——
+            // 它由 ShowOne+ItemId 计算，列表态可能也 true，2026-08-18 反编译实锤）。
+            // ItemId 选中即设（DoASetTargetRecipe → SetItemId），仅作内容标识。
+            var secWidget = topPage.GetType().GetField("BIMedicineSecConfirm", _flags)?.GetValue(topPage) as UWidget;
+            bool confirmOpen = secWidget != null && secWidget.IsValidLowLevel() && secWidget.IsVisible();
+            var confirm = ds.GetType().GetField("TargetRecipeItem", _flags)?.GetValue(ds);
+            int confirmItemId = confirm == null ? 0 : (ReadBiPropInt(ReadField(confirm, "ItemId")) ?? 0);
+
+            if (confirmOpen && confirmItemId > 0 && confirm != null)
+            {
+                PollConfirmOnce(confirm, confirmItemId);
+                return;
+            }
+            // 子页关闭：复位
+            if (_lastConfirmItemId > 0)
+            {
+                _lastConfirmItemId = 0;
+                _lastConfirmNum = 0;
+                return;
+            }
+
+            // ── 列表态：药方切换（RecipeId 变化）静默——格子名由聚焦链路播，
+            //    不重复播（2026-08-18）。仅维护状态，供 Y 键 / 子页判断使用。 ──
+            var rd = ds.GetType().GetField("RecipeDetail", _flags)?.GetValue(ds);
+            int recipeId = ReadBiPropInt(ReadField(rd, "RecipeId")) ?? 0;
+            if (_lastRecipeId < 0)
+            {
+                _lastRecipeId = recipeId;
+                return;
+            }
+            if (recipeId != _lastRecipeId)
+            {
+                _lastRecipeId = recipeId;
+                A11yLog.Debug($"[Alchemy] 药方切换: {recipeId}（静默，格子名走聚焦链路）");
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[Alchemy] 轮询异常: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>确认子页播报：进入子页 / 数量变化 / 药方变化 时读 数量+上限+材料+灵蕴。</summary>
+    static void PollConfirmOnce(object confirm, int itemId)
+    {
+        try
+        {
+            // 数量选择器：DSQuanController（Num=当前数量 / MaxNum=上限）
+            var qs = ReadField(confirm, "QuantitySelector");
+            int num = ReadBiPropInt(ReadField(qs, "Num")) ?? 0;
+            int max = ReadBiPropInt(ReadField(qs, "MaxNum")) ?? 0;
+
+            bool opened = _lastConfirmItemId <= 0;
+            bool changed = itemId != _lastConfirmItemId || num != _lastConfirmNum;
+            _lastConfirmItemId = itemId;
+            _lastConfirmNum = num;
+
+            if (!opened && !changed) return;
+            // 打开瞬间数据可能未就绪（数量尚未初始化）：等第一帧数据齐再播
+            if (opened && num <= 0 && itemId > 0) return;
+
+            var name = ResolveMedicineName(itemId);
+            if (string.IsNullOrEmpty(name)) return;
+
+            var parts = new List<string> { $"炼制{name}" };
+            if (num > 0)
+                parts.Add(max > 0 ? $"数量{num}，最多{max}" : $"数量{num}");
+
+            // 材料（CostItems：GSUIBiList&lt;DSCostItem&gt;，ItemId/CostNum/OwnNum/IsEnough）
+            var costText = ReadCostTexts(confirm);
+            if (!string.IsNullOrEmpty(costText)) parts.Add(costText!);
+            // 灵蕴（MoneyCostItem：RealCostNum=总费用 / OwnNum=持有 / IsEnough）
+            var moneyText = ReadMoneyText(confirm);
+            if (!string.IsNullOrEmpty(moneyText)) parts.Add(moneyText!);
+
+            if (parts.Count > 0)
+            {
+                var text = string.Join("。", parts);
+                A11yLog.Info($"[Alchemy] 确认子页: {text} (itemId={itemId} num={num} max={max})");
+                OnAnnounce?.Invoke(text);
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[Alchemy] 确认子页读取异常: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>Y 键：当前选中药方/炼丹综合描述（成品名/品质/描述/材料/灵蕴/成功率）。</summary>
+    public static string? GetCurrentDescription()
+    {
+        try
+        {
+            var topPage = GSG.UIMgr?.GetStackTopUIPage();
+            if (topPage == null) return null;
+            var cn = topPage.GetType().Name;
+            if (cn != "UIMedicineRecipe" && cn != "UIAlchemy") return null;
+            A11yLog.Info($"[Alchemy] Y键详情请求: {cn}");
+
+            var ds = topPage.GetType().GetField("DataStore", _flags)?.GetValue(topPage);
+            if (ds == null) return null;
+
+            // 确认子页打开时：读子页（数量+材料+灵蕴），与轮询播报同内容
+            // （信号同轮询：BIMedicineSecConfirm 控件可见）
+            var secWidget = topPage.GetType().GetField("BIMedicineSecConfirm", _flags)?.GetValue(topPage) as UWidget;
+            bool confirmOpen = secWidget != null && secWidget.IsValidLowLevel() && secWidget.IsVisible();
+            var confirm = confirmOpen ? ds.GetType().GetField("TargetRecipeItem", _flags)?.GetValue(ds) : null;
+            int confirmItemId = confirm == null ? 0 : (ReadBiPropInt(ReadField(confirm, "ItemId")) ?? 0);
+            if (confirmOpen && confirmItemId > 0)
+            {
+                var name = ResolveMedicineName(confirmItemId);
+                if (string.IsNullOrEmpty(name)) return null;
+                var qs = ReadField(confirm, "QuantitySelector");
+                int num = ReadBiPropInt(ReadField(qs, "Num")) ?? 0;
+                int max = ReadBiPropInt(ReadField(qs, "MaxNum")) ?? 0;
+                var parts = new List<string> { name! };
+                if (num > 0)
+                    parts.Add(max > 0 ? $"数量{num}，最多{max}" : $"数量{num}");
+                var costText = ReadCostTexts(confirm);
+                if (!string.IsNullOrEmpty(costText)) parts.Add(costText!);
+                var moneyText = ReadMoneyText(confirm);
+                if (!string.IsNullOrEmpty(moneyText)) parts.Add(moneyText!);
+                return string.Join("。", parts);
+            }
+
+            // 列表态：RecipeDetail → 药方数据表（成品名/品质/描述/材料/灵蕴/成功率）
+            var rd = ds.GetType().GetField("RecipeDetail", _flags)?.GetValue(ds);
+            int recipeId = ReadBiPropInt(ReadField(rd, "RecipeId")) ?? 0;
+            if (recipeId <= 0) return null;
+
+            var recipe = GameDBRuntime.GetItemRecipeDesc(recipeId);
+            if (recipe == null) return null;
+
+            var parts2 = new List<string>();
+
+            // 成品药（ItemRecipeDesc.TargetItem → ItemDesc：Name/Quality/EffectDesc）
+            int targetId = ReadTargetItemId(recipe);
+            var target = targetId > 0 ? GameDBRuntime.GetItemDesc(targetId) : null;
+            var name2 = targetId > 0 ? BagItemTracker.ResolveItemName(targetId) : null;
+            if (!string.IsNullOrEmpty(name2)) parts2.Add(name2!);
+
+            var tier = ResolveItemTier(target);
+            if (!string.IsNullOrEmpty(tier)) parts2.Add(tier!);
+
+            var desc = target != null
+                ? B1WidgetResolvers.CleanEquipName(target.EffectDesc)
+                : null;
+            if (!string.IsNullOrEmpty(desc)) parts2.Add(desc!);
+
+            // 成功率（successRate_ 裸字段）
+            int rate = ReadFieldInt(recipe, "successRate_");
+            if (rate > 0 && rate < 100) parts2.Add($"成功率{rate}%");
+
+            // 材料（优先 RecipeDetail.MaterialList 实时数据：持有/不足；兜底数据表 MaterialList）
+            var matText = ReadRecipeMaterials(rd) ?? ReadTableMaterials(recipe);
+            if (!string.IsNullOrEmpty(matText)) parts2.Add(matText!);
+
+            // 灵蕴（RecipeDetail.MoneyCostItem 实时；兜底 CostMoney）
+            var moneyText2 = ReadMoneyText(rd);
+            if (string.IsNullOrEmpty(moneyText2))
+            {
+                int costMoney = ReadFieldInt(recipe, "costMoney_");
+                if (costMoney > 0) moneyText2 = $"灵蕴{costMoney}";
+            }
+            if (!string.IsNullOrEmpty(moneyText2)) parts2.Add(moneyText2!);
+
+            if (parts2.Count == 0) return null;
+            var text = string.Join("。", parts2);
+            A11yLog.Info($"[Alchemy] Y键详情: {text} (recipeId={recipeId} targetId={targetId})");
+            return text;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[Alchemy] Y键详情异常: {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>材料文本（确认子页 CostItems / RecipeDetail.MaterialList 通用）：
+    /// "需要：甘草2个（已有4，不足），灵蕴300（已有200，不足）"。</summary>
+    static string? ReadCostTexts(object? holder)
+    {
+        try
+        {
+            var list = ReadField(holder, "CostItems");
+            var valueList = list?.GetType().GetProperty("ValueList")?.GetValue(list) as System.Collections.IList;
+            if (valueList == null || valueList.Count == 0)
+            {
+                // 兜底：DSRecipeDetail.MaterialList（GSUIBiList 同构）
+                list = ReadField(holder, "MaterialList");
+                valueList = list?.GetType().GetProperty("ValueList")?.GetValue(list) as System.Collections.IList;
+            }
+            if (valueList == null || valueList.Count == 0) return null;
+
+            var parts = new List<string>();
+            foreach (var c in valueList)
+            {
+                if (c == null) continue;
+                if (!ReadBoolProp(ReadField(c, "CanVisable"))) continue;   // 跳过隐藏条目
+                int itemId = ReadBiPropInt(ReadField(c, "ItemId")) ?? 0;
+                int cost = ReadBiPropInt(ReadField(c, "CostNum")) ?? 0;
+                int own = ReadBiPropInt(ReadField(c, "OwnNum")) ?? 0;
+                if (itemId <= 0 || cost <= 0) continue;
+                var matName = itemId == 1002 ? "灵蕴" : BagItemTracker.ResolveItemName(itemId);
+                if (string.IsNullOrEmpty(matName)) continue;
+                var s = own > 0 ? $"{matName}{cost}个（已有{own}）" : $"{matName}{cost}个";
+                if (!ReadBoolProp(ReadField(c, "IsEnough"))) s += "，不足";
+                parts.Add(s);
+            }
+            return parts.Count > 0 ? "需要：" + string.Join("，", parts) : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>灵蕴文本（MoneyCostItem：CostNum/RealCostNum=需求，OwnNum=持有，IsEnough）。
+    /// OCR 实机（2026-08-18）：确认子页显示"消耗：1(4)"——材料消耗与持有。</summary>
+    static string? ReadMoneyText(object? holder)
+    {
+        try
+        {
+            var money = ReadField(holder, "MoneyCostItem");
+            if (money == null) return null;
+            int cost = ReadBiPropInt(ReadField(money, "RealCostNum")) ?? 0;
+            if (cost <= 0) cost = ReadBiPropInt(ReadField(money, "CostNum")) ?? 0;
+            int own = ReadBiPropInt(ReadField(money, "OwnNum")) ?? 0;
+            if (cost <= 0 && own <= 0) return null;
+            var s = cost > 0 ? $"灵蕴{cost}" : "灵蕴";
+            if (own > 0) s += $"（已有{own}）";
+            if (!ReadBoolProp(ReadField(money, "IsEnough"))) s += "，不足";
+            return s;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>RecipeDetail.MaterialList 材料文本（实时持有数/不足，2026-08-18 权威判定源）。</summary>
+    static string? ReadRecipeMaterials(object? rd)
+    {
+        try
+        {
+            var list = ReadField(rd, "MaterialList");
+            var valueList = list?.GetType().GetProperty("ValueList")?.GetValue(list) as System.Collections.IList;
+            if (valueList == null || valueList.Count == 0) return null;
+
+            var parts = new List<string>();
+            foreach (var c in valueList)
+            {
+                if (c == null) continue;
+                if (!ReadBoolProp(ReadField(c, "CanVisable"))) continue;   // 跳过隐藏条目（复用条目）
+                int itemId = ReadBiPropInt(ReadField(c, "ItemId")) ?? 0;
+                int cost = ReadBiPropInt(ReadField(c, "CostNum")) ?? 0;
+                int own = ReadBiPropInt(ReadField(c, "OwnNum")) ?? 0;
+                if (itemId <= 0 || cost <= 0) continue;
+                var matName = itemId == 1002 ? "灵蕴" : BagItemTracker.ResolveItemName(itemId);
+                if (string.IsNullOrEmpty(matName)) continue;
+                var s = own > 0 ? $"{matName}{cost}个（已有{own}）" : $"{matName}{cost}个";
+                if (!ReadBoolProp(ReadField(c, "IsEnough"))) s += "，不足";
+                parts.Add(s);
+            }
+            return parts.Count > 0 ? "需要：" + string.Join("，", parts) : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>药方数据表材料兜底（ItemRecipeDesc.MaterialList：ItemOne Id+Num 裸字段）。</summary>
+    static string? ReadTableMaterials(object? recipe)
+    {
+        try
+        {
+            var list = ReadField(recipe, "materialList_") as System.Collections.IList;
+            if (list == null || list.Count == 0) return null;
+            var parts = new List<string>();
+            foreach (var c in list)
+            {
+                if (c == null) continue;
+                int id = ReadFieldInt(c, "id_");
+                int num = ReadFieldInt(c, "num_");
+                if (id <= 0 || num <= 0) continue;
+                var matName = id == 1002 ? "灵蕴" : BagItemTracker.ResolveItemName(id);
+                if (string.IsNullOrEmpty(matName)) continue;
+                parts.Add($"{matName}{num}个");
+            }
+            return parts.Count > 0 ? "需要：" + string.Join("，", parts) : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>成品药 ID：ItemRecipeDesc.TargetItem（ItemOne：id_ 裸字段）。</summary>
+    static int ReadTargetItemId(object recipe)
+    {
+        var t = ReadField(recipe, "targetItem_");
+        return ReadFieldInt(t, "id_");
+    }
+
+    /// <summary>成品药名：药方 ID → GetItemRecipeDesc → TargetItem → GetItemDesc.Name。
+    /// UI 详情报标题的同一数据链路（VIRecipeDetail.OnChangeTargetRecipeItem 实锤）。
+    /// 药方 ID（ItemRecipeDesc 表 id）≠ 物品 ID，必须先解药方表；表查不到再直接当物品名试。</summary>
+    static string? ResolveMedicineName(int itemId)
+    {
+        try
+        {
+            if (itemId <= 0) return null;
+            var recipe = GameDBRuntime.GetItemRecipeDesc(itemId);
+            if (recipe != null)
+            {
+                int targetId = ReadTargetItemId(recipe);
+                if (targetId > 0)
+                {
+                    var n = BagItemTracker.ResolveItemName(targetId);
+                    if (!string.IsNullOrEmpty(n)) return n;
+                }
+            }
+            // 兜底：直接当物品 ID 试（部分场景药方 ID=物品 ID）
+            return BagItemTracker.ResolveItemName(itemId);
+        }
+        catch { return null; }
+    }
+
+    /// <summary>ItemDesc → 品质中文（与 NpcInteractAnnouncer.ResolveItemTier 同款映射）。</summary>
+    static string? ResolveItemTier(object? item)
+    {
+        try
+        {
+            if (item == null) return null;
+            var q = Convert.ToInt32(item.GetType().GetProperty("Quality")?.GetValue(item));
+            return q switch
+            {
+                1 => "凡品",
+                2 => "良品",
+                3 => "上品",
+                4 => "特品",
+                5 => "仙品",
+                6 => "神珍",
+                _ => null,
+            };
+        }
+        catch { return null; }
+    }
+
+    // ── 反射工具 ──
+
+    static object? ReadField(object? obj, string name)
+    {
+        try { return obj?.GetType().GetField(name, _flags)?.GetValue(obj); }
+        catch { return null; }
+    }
+
+    static int ReadFieldInt(object? obj, string name)
+    {
+        try
+        {
+            var v = ReadField(obj, name);
+            return v is int i ? i : 0;
+        }
+        catch { return 0; }
+    }
+
+    static bool ReadBoolProp(object? prop)
+    {
+        if (prop == null) return false;
+        try
+        {
+            var v = prop.GetType().GetProperty("Value")?.GetValue(prop);
+            if (v is bool b) return b;
+            return ReadBiPropInt(prop) == 1;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>GSUIBiProp`1 包装取值（Value 属性 → MValue 字段；bool/int 通用）。</summary>
+    static int? ReadBiPropInt(object? prop)
+    {
+        if (prop == null) return null;
+        try
+        {
+            object? v = null;
+            var p = prop.GetType().GetProperty("Value");
+            if (p != null) { try { v = p.GetValue(prop); } catch { } }
+            if (v == null)
+            {
+                var f = prop.GetType().GetField("MValue", _flags);
+                if (f != null) { try { v = f.GetValue(prop); } catch { } }
+            }
+            if (v is int i) return i;
+            if (v is bool b) return b ? 1 : 0;
+            return null;
+        }
+        catch { return null; }
+    }
+}

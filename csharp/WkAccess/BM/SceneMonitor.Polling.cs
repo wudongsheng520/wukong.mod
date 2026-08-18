@@ -72,6 +72,9 @@ public static partial class SceneMonitor
         // 土地庙炼精=精魂强化页朗读（热重载兜底，2026-08-16）
         SoulSkillStrengthAnnouncer.Poll();
 
+        // 炼丹-药方/炼丹主页朗读（热重载兜底，2026-08-18）
+        AlchemyAnnouncer.Poll();
+
         // 通关结算/章节奖励页朗读（热重载兜底，2026-08-14）
         ChapterAwardAnnouncer.Poll();
 

@@ -199,6 +199,19 @@ internal static class KeyBindings
                 return;
             }
 
+            // 炼丹-药方页 / 炼丹主页（UIMedicineRecipe/UIMedicineRecipe=43/UIAlchemy=44，2026-08-18 适配）：
+            // Y 键读"成品名/品质/描述/材料/灵蕴/成功率"（列表态）或"数量/材料/灵蕴"（确认子页态）。
+            // 注意：此行在背包守卫之前，炼丹页不必进背包页列表。
+            if (GameState.IsPageOpen((int)EnPageID.MedicineRecipe) || GameState.IsPageOpen((int)EnPageID.Alchemy))
+            {
+                var alchemyDesc = AlchemyAnnouncer.GetCurrentDescription();
+                if (!string.IsNullOrEmpty(alchemyDesc))
+                    A11yTolk.Speak(alchemyDesc!, interrupt: true);
+                else
+                    A11yTolk.Speak("当前没有可读的丹方详情", interrupt: true);
+                return;
+            }
+
             // 土地庙炼精=精魂强化页（SoulSkillStrength）：Y 键读详情+数据表综合描述
             // （名字/类型/等级/神力消耗/效果/升级效果/材料，2026-08-16）
             if (GameState.IsPageOpen((int)EnPageID.SoulSkillStrength))

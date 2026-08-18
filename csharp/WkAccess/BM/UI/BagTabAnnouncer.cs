@@ -37,9 +37,26 @@ public static class BagTabAnnouncer
             // 2026-08-16 再修：土地庙炼精=精魂强化页（SoulSkillStrength）格子复用
             // BI_EquipItem 系类名 → 同被误判"披挂"（用户实测：进炼精页播报"披挂"），
             // 炼精页无背包分类概念，格子朗读走聚焦提取链路（精魄名），Y 键走 SoulSkillStrengthAnnouncer。
+            // 2026-08-18 再修：炼丹页（MedicineRecipe=43 药方格子 / Alchemy=44 炼丹主页）格子
+            // 复用 BI_InventoryItem 系类名 → 同被误判"行囊"（用户实测：进炼丹页播"行囊"，
+            // 且 43/44 不在 IsAnyBagPageOpen → CheckLeaved 每 33ms 清 _currentTab → 每移一格
+            // 重播"行囊"）。炼丹页无背包分类概念，格子朗读走聚焦提取链路（药方名），
+            // Y 键走 AlchemyAnnouncer。打开瞬间的首个格子聚焦要吞掉——否则会打断页面名
+            // "炼丹"播报（首个聚焦 interrupt:true 覆盖页面名，2026-08-18）。
             if (GameState.IsPageOpen((int)EnPageID.SoulSkillCollect)
                 || GameState.IsPageOpen((int)EnPageID.SoakingMain))
                 return false;
+
+            // 炼精页：格子聚焦走正常提取链路（精魄名），但打开瞬间的首个聚焦要吞掉——
+            // 否则会打断页面名"精魂强化"播报（首个聚焦 interrupt:true 覆盖页面名）。
+            if (GameState.IsPageOpen((int)EnPageID.SoulSkillStrength))
+                return SoulSkillStrengthAnnouncer.EatFirstFocus();
+
+            // 炼丹页：同炼精页策略——格子朗读走聚焦提取链路（药方名），
+            // 打开瞬间的首个聚焦吞掉防打断页面名"炼丹"（2026-08-18）。
+            if (GameState.IsPageOpen((int)EnPageID.MedicineRecipe)
+                || GameState.IsPageOpen((int)EnPageID.Alchemy))
+                return AlchemyAnnouncer.EatFirstFocus();
 
             // 炼精页：格子聚焦走正常提取链路（精魄名），但打开瞬间的首个聚焦要吞掉——
             // 否则会打断页面名"精魂强化"播报（首个聚焦 interrupt:true 覆盖页面名）。
