@@ -26,11 +26,46 @@ public static class MapBoundsProvider
     static double _buildingRadius = DefaultBuildingRadius;
     static bool _resolved;
     static int _lastAttemptMs;
+    static double _boundW, _boundH, _boundOx, _boundOy;   // 当前地图边界框（成功解析后缓存，判"点是否在当前图"用，2026-08-18）
 
     /// <summary>左键短按（建筑扫描）探测半径（米）。</summary>
     public static double BuildingScanRadius
     {
         get { EnsureResolved(); return _buildingRadius; }
+    }
+
+    /// <summary>
+    /// 目标坐标是否落在当前地图边界框内（2026-08-18，传送同图判定用）：
+    /// 落在框内 = 同图（无论该站有无实时实体，都能瞬移）；框外 = 跨图（不瞬移）。
+    /// 边界框来自游戏地图资产（DA_MapArea_Base），解析失败则回退则按玩家距离判断——
+    /// 千级米内视为同图（跨图坐标通常远在万级米外）。
+    /// </summary>
+    public static bool IsPointInCurrentMap(FVector pos)
+    {
+        EnsureResolved();
+        if (_resolved)
+        {
+            try
+            {
+                double halfW = _boundW / 2.0, halfH = _boundH / 2.0;
+                double ox = _boundOx, oy = _boundOy;
+                double margin = 20000;   // 容差 200m（与 PlayerInside 一致）
+                return pos.X >= ox - halfW - margin && pos.X <= ox + halfW + margin &&
+                       pos.Y >= oy - halfH - margin && pos.Y <= oy + halfH + margin;
+            }
+            catch { }
+        }
+        // 边界框缺失（资产未加载/解析失败）：按玩家距离保守判断——3km 内视为同图，更远不传
+        try
+        {
+            var pawn = WkUtils.GetControlledPawn();
+            if (pawn == null || pawn.IsDestroyed) return true;
+            var p = pawn.GetActorLocation();
+            double dx = p.X - pos.X, dy = p.Y - pos.Y;
+            double distM = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
+            return distM <= 3000;
+        }
+        catch { return true; }
     }
 
     static void EnsureResolved()
@@ -78,6 +113,8 @@ public static class MapBoundsProvider
 
                 double diagM = System.Math.Sqrt(wCm * wCm + hCm * hCm) / 100.0;
                 _buildingRadius = Clamp(diagM * BuildingRadiusRatio, BuildingRadiusMin, BuildingRadiusMax);
+                // 缓存边界框（判"点是否在当前图"用，2026-08-18）
+                _boundW = wCm; _boundH = hCm; _boundOx = data.OriginPos.X; _boundOy = data.OriginPos.Y;
                 A11yLog.Warning($"[MapBounds] levelId={levelId} 资产ID={id} 地图={wCm / 100.0:F0}x{hCm / 100.0:F0}米 对角线={diagM:F0}米 → 建筑扫描={_buildingRadius:F0}米");
                 return true;
             }

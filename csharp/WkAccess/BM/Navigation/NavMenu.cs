@@ -323,10 +323,12 @@ public static class NavMenu
             Speak($"未找到{st.Name}，走到附近再试");
             return;
         }
-        // 同图判定：实时实体在当前世界 = 可瞬移；只有坐标无实体（跨图/目标未加载）= 不瞬移
-        if (res.Actor == null)
+        // 同图判定（2026-08-18 修复）：看目标坐标是否落在当前地图边界框内，而非"有无实时实体"。
+        // Boss 打过/未加载时没有活实体，但坐标（首见位置/areas.json）仍在当前图内 → 照样可瞬移；
+        // 坐标在框外（跨图/未游览）→ 不瞬移（跨图硬传会掉虚空）。
+        if (!MapBoundsProvider.IsPointInCurrentMap(res.Pos))
         {
-            A11yLog.Info($"[NavMenu] 传送：{st.Name} 无实时实体（跨图/未加载），不瞬移");
+            A11yLog.Info($"[NavMenu] 传送：{st.Name} 坐标在当前地图框外（跨图），不瞬移");
             Speak($"{st.Name}不在当前地图，传送不了，走过去吧");
             return;
         }
@@ -366,7 +368,8 @@ public static class NavMenu
             Speak("已取消");
             return;
         }
-        if (res == null || playerPos == null || res.Actor == null)
+        // 二次校验（2026-08-18）：坐标在当前地图框内才放行（同图判定与入口一致；跨图=不瞬移）
+        if (res == null || playerPos == null || !MapBoundsProvider.IsPointInCurrentMap(res.Pos))
         {
             A11yLog.Warning($"[NavMenu] 传送执行失败（解析不到/跨图）: {st.Name}");
             Exit("该站传送不了，走过去吧");
