@@ -17,6 +17,7 @@ public static class RouteMarks
         public string Map = "";
         public float X, Y, Z;
         public string Note = "";
+        public bool IsBundled;        // 内置固定标记（bundled-marks.json，随 mod 发布）——删除时永不触碰
         public bool NearSpoken;   // 本次靠近是否已报（离开 25m 后复位）
     }
 
@@ -31,16 +32,16 @@ public static class RouteMarks
     static string BundledMarksFile => Path.Combine(
         AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "bundled-marks.json");
 
-    /// <summary>mod 初始化时加载历史标记（2026-08-17）。</summary>
+    /// <summary>mod 初始化时加载历史标记（2026-08-17）。用户标记（Ctrl+M → maps/marks.json）可删。</summary>
     public static void Load()
     {
         if (_loaded) return;
         _loaded = true;
-        _marks.AddRange(ParseFile(MarksFile));
+        _marks.AddRange(ParseFile(MarksFile, isBundled: false));
         if (_marks.Count > 0) A11yLog.Info($"[路线标记] 加载标记: {_marks.Count} 个");
     }
 
-    /// <summary>加载内置固定标记（2026-08-17）：随 mod 发布，所有玩家默认生效。
+    /// <summary>加载内置固定标记（2026-08-17）：随 mod 发布，所有玩家默认生效，删除时永不触碰。
     /// 用户已自己标过（同图 5m 内）则跳过，防靠近时双播。</summary>
     public static void LoadBundled()
     {
@@ -48,7 +49,7 @@ public static class RouteMarks
         _bundledLoaded = true;
         try
         {
-            var bundled = ParseFile(BundledMarksFile);
+            var bundled = ParseFile(BundledMarksFile, isBundled: true);
             int added = 0;
             foreach (var bm in bundled)
             {
@@ -70,7 +71,7 @@ public static class RouteMarks
     }
 
     /// <summary>解析标记文件（marks.json / bundled-marks.json 同格式）。</summary>
-    static List<Mark> ParseFile(string filePath)
+    static List<Mark> ParseFile(string filePath, bool isBundled)
     {
         var result = new List<Mark>();
         try
@@ -96,7 +97,7 @@ public static class RouteMarks
                     }
                 }
                 if (map == "") continue;
-                result.Add(new Mark { Map = map, X = x, Y = y, Z = z, Note = note });
+                result.Add(new Mark { Map = map, X = x, Y = y, Z = z, Note = note, IsBundled = isBundled });
             }
         }
         catch (Exception ex)
@@ -134,7 +135,7 @@ public static class RouteMarks
                 A11yTolk.Speak("无法获取当前位置", interrupt: true);
                 return;
             }
-            _marks.Add(new Mark { Map = GameState.CurrentMapName, X = pos.X, Y = pos.Y, Z = pos.Z, Note = note });
+            _marks.Add(new Mark { Map = GameState.CurrentMapName, X = pos.X, Y = pos.Y, Z = pos.Z, Note = note, IsBundled = false });
             Save();
             A11yLog.Info($"[路线标记] 新标记: ({pos.X:F0},{pos.Y:F0},{pos.Z:F0}) {note}");
             A11yTolk.Speak($"已标记：{note}", interrupt: true);
@@ -177,7 +178,9 @@ public static class RouteMarks
         }
     }
 
-    /// <summary>标记落盘（maps/marks.json，同 path-cache.json 目录）。</summary>
+    /// <summary>标记落盘（maps/marks.json，同 path-cache.json 目录）。
+    /// 2026-08-18：只写用户标记（Ctrl+M / 从 marks.json 加载），内置 bundled 标记
+    /// 不重复落盘（它们本就随 mod 发布在 bundled-marks.json）。</summary>
     static void Save()
     {
         try
@@ -187,6 +190,7 @@ public static class RouteMarks
             bool first = true;
             foreach (var m in _marks)
             {
+                if (m.IsBundled) continue;   // 内置不写用户文件（2026-08-18 防误删后仍残留）
                 if (!first) sb.Append(",\n");
                 first = false;
                 sb.Append("  {\"map\":\"").Append(m.Map).Append("\",\"x\":")
@@ -204,6 +208,131 @@ public static class RouteMarks
         {
             A11yLog.Warning($"[路线标记] 保存失败: {ex.Message}");
         }
+    }
+
+    /// <summary>Ctrl+N：删除当前最近的用户标记（2026-08-18 用户要求——误标错点可手动清除）。
+    /// 双按确认防误删（5 秒内再按才删，同 Ctrl+K 清缓存模式）。只删用户标记（Ctrl+M 加的或
+    /// maps/marks.json 里存的），内置 bundled 标记永不触碰。删除落盘。</summary>
+    static long _lastDeletePromptMs;
+    public static void DeleteNearestPrompt()
+    {
+        try
+        {
+            long now = Environment.TickCount;
+            if (now - _lastDeletePromptMs < 5000)
+            {
+                // 5 秒内再按 → 确认删除
+                _lastDeletePromptMs = 0;
+                if (DeleteNearest())
+                    A11yLog.Info("[路线标记] 已删除最近的用户标记");
+                return;   // 播报已在 DeleteNearest 内完成
+            }
+            _lastDeletePromptMs = now;
+
+            // 第一次按：报最近用户标记 + 距离，提醒再按确认
+            if (!GetNearestUserMark(out _, out _, out float distM))
+            {
+                A11yTolk.Speak("当前地图没有可删除的用户标记", interrupt: true);
+                return;
+            }
+            A11yTolk.Speak($"最近的用户标记距离{distM:F0}米，再按一次删除", interrupt: true);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[路线标记] 删除标记异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>删除当前地图上离玩家最近的一个用户标记（内置 bundled 不上榜、不删除）。
+    /// 返回是否删成；播报删除结果。</summary>
+    static bool DeleteNearest()
+    {
+        try
+        {
+            FVector pos = default;
+            bool has = false;
+            FThreading.RunOnGameThread(() =>
+            {
+                var pawn = WkUtils.GetControlledPawn();
+                if (pawn != null && !pawn.IsDestroyed)
+                {
+                    pos = pawn.GetActorLocation();
+                    has = true;
+                }
+            });
+            if (!has)
+            {
+                A11yTolk.Speak("无法获取当前位置", interrupt: true);
+                return false;
+            }
+
+            Mark? nearest = null;
+            double nearestD = double.MaxValue;
+            foreach (var m in _marks)
+            {
+                if (m.IsBundled) continue;          // 内置永不动
+                if (m.Map != GameState.CurrentMapName) continue;
+                double dx = m.X - pos.X, dy = m.Y - pos.Y;
+                double d = System.Math.Sqrt(dx * dx + dy * dy);
+                if (d < nearestD) { nearestD = d; nearest = m; }
+            }
+            if (nearest == null)
+            {
+                A11yTolk.Speak("当前地图没有可删除的用户标记", interrupt: true);
+                return false;
+            }
+
+            _marks.Remove(nearest);
+            Save();
+            double distM = nearestD / 100.0;
+            A11yTolk.Speak($"已删除标记：{nearest.Note}，距离{distM:F0}米", interrupt: true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[路线标记] 删除标记异常: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>当前地图距玩家最近用户标记的水平距离（米）。false = 无可删用户标记。</summary>
+    static bool GetNearestUserMark(out string note, out double distM, out float speakM)
+    {
+        note = "";
+        distM = 0;
+        speakM = 0;
+        try
+        {
+            FVector pos = default;
+            bool has = false;
+            FThreading.RunOnGameThread(() =>
+            {
+                var pawn = WkUtils.GetControlledPawn();
+                if (pawn != null && !pawn.IsDestroyed)
+                {
+                    pos = pawn.GetActorLocation();
+                    has = true;
+                }
+            });
+            if (!has) return false;
+
+            double nearestD = double.MaxValue;
+            string? nearestNote = null;
+            foreach (var m in _marks)
+            {
+                if (m.IsBundled) continue;
+                if (m.Map != GameState.CurrentMapName) continue;
+                double dx = m.X - pos.X, dy = m.Y - pos.Y;
+                double d = System.Math.Sqrt(dx * dx + dy * dy);
+                if (d < nearestD) { nearestD = d; nearestNote = m.Note; }
+            }
+            if (nearestNote == null) return false;
+            note = nearestNote;
+            distM = nearestD / 100.0;
+            speakM = (float)distM;
+            return true;
+        }
+        catch { return false; }
     }
 
     static long Num(object v)
