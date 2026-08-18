@@ -590,6 +590,36 @@ internal static class RouteFollower
             // 缝口B 处提示（钻出后确认）
             hints.Add($"{hintBase3}:已钻出石缝，继续前进");
 
+            // ── 冗余点合并（2026-08-18 优化）：接缝处路线1截断点与路线2起点可能
+            //    相距 <20m 却都保留，形成小折返回头路（实测：-52668→-53193→-52668 7m 折返）。
+            //    合并相邻 <20m 的点（保留首个），并同步把 hints 的旧索引映射到新索引。 ──
+            var merged = new List<FVector>();
+            var oldToNew = new int[combined.Count];
+            for (int i = 0; i < combined.Count; i++)
+            {
+                if (i > 0 && DistanceCm(merged[merged.Count - 1], combined[i]) < 2000f)
+                {
+                    // 与上一个保留点 <20m → 丢弃，索引指向新保留点
+                    oldToNew[i] = merged.Count - 1;
+                    continue;
+                }
+                oldToNew[i] = merged.Count;
+                merged.Add(combined[i]);
+            }
+            combined = merged;
+            // 重算 hints 索引
+            for (int i = 0; i < hints.Count; i++)
+            {
+                var hint = hints[i];
+                int sep = hint.IndexOf(':');
+                if (sep <= 0) continue;
+                if (int.TryParse(hint.Substring(0, sep), out int oldIdx))
+                {
+                    if (oldIdx >= 0 && oldIdx < oldToNew.Length)
+                        hints[i] = $"{oldToNew[oldIdx]}:{hint.Substring(sep + 1)}";
+                }
+            }
+
             if (combined.Count < 3)
             {
                 A11yTolk.Speak("拼接结果过短，未保存", interrupt: true);
