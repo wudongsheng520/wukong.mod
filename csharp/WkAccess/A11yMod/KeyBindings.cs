@@ -50,6 +50,11 @@ internal static class KeyBindings
         // 当前预置：卧虎寺-寺门（黄风岭 HFM02）。同图坐标有效。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.T, TeleportHelper.TeleportToPreset);
 
+        // Ctrl+P → 拼接组合路线（2026-08-18 用户要求：卧虎寺↔沙大狼隔黄风庙双向石缝，
+        // NavMesh 不认石缝导航断）。配合三段 Ctrl+S（起→目标 / 半路停点→石缝口 / 缝口→目标）
+        // 双按确认后拼成一条带钻缝提示的组合路线存进缓存，导航命中后自动整段走。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.P, RouteFollower.ComposeFromCachePrompt);
+
         // Ctrl+K → 清空用户路线缓存（2026-08-17 用户要求）：双按确认（5 秒内），
         // 只清 Ctrl+S/Ctrl+R 录的用户路线，内置固定路线保留。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.K, RouteFollower.ClearPathCachePrompt);

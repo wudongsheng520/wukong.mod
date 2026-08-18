@@ -46,6 +46,9 @@ internal static class RouteFollower
     static int _endReplanCount;             // 截断续航次数（2026-08-15：防自动续航死循环）
     static volatile bool _needReplan;       // 目标切换旗子：跟随线程下一轮用新目标重新寻路
     static object? _owner;                  // 导航发起者（NavMenu 锁槽引用）：解锁时只停自己发起的导航
+    static List<string>? _pathHints;        // 当前路线的提示点（组合路线专用，"索引:文本"，2026-08-18）
+    static int _lastHintSpoken;             // 已播报到的提示索引（去重）
+    static List<string>? _lastCacheHints;   // TryCacheRoute 命中路线的提示点（等待 ComputeRoute 消费）
 
     const float TurnAheadCm = 1500f;    // 弯道提前 15m 播报
     const float TurnNowCm = 300f;       // 弯道到点 3m 内播"左转/右转"
@@ -276,6 +279,9 @@ internal static class RouteFollower
                 // 跳点标记提醒（2026-08-17）：附近有用户标记（如墙缝"向前跳跃"）→ 播报提示。
                 if (hasPos) RouteMarks.CheckNearby(pos);
 
+                // 组合路线提示点（2026-08-18）：走到提示索引附近（20m）→ 播报一次（如"此处钻缝"）
+                CheckPathHints(pos, hasPos);
+
                 int near = NearestIndex(pos);
                 float walked = _cumCm[near];
                 float remaining = _totalCm - walked;
@@ -457,8 +463,10 @@ internal static class RouteFollower
 
     static long _lastClearPromptMs;
 
-    /// <summary>清空用户路线缓存（2026-08-17，Ctrl+K）：双按确认防误触（5 秒内再按才清）。
-    /// 只清用户录的路线（Ctrl+S / Ctrl+R），内置固定路线（bundled-paths.json）保留。</summary>
+    /// <summary>
+    /// 清空用户路线缓存（2026-08-17，Ctrl+K）：双按确认防误触（5 秒内再按才清）。
+    /// 只清用户录的路线（Ctrl+S / Ctrl+R），内置固定路线（bundled-paths.json）保留。
+    /// </summary>
     public static void ClearPathCachePrompt()
     {
         lock (Lock)
@@ -481,6 +489,148 @@ internal static class RouteFollower
         }
     }
 
+    static long _lastComposePromptMs;
+
+    /// <summary>
+    /// 拼接组合路线（2026-08-18，Ctrl+P，用户要求：卧虎寺↔沙大狼 隔黄风庙双向石缝，
+    /// NavMesh 不认石缝导致导航断）。
+    ///
+    /// 用法（用户先录三段 Ctrl+S，按顺序）：
+    ///   路线1 = 起点→目标（如卧虎寺→沙大狼，后半段导航会断，但前半段可用）
+    ///   路线2 = 半路停点 A→石缝口（AI 断一截，交互扫到石缝走过去）
+    ///   路线3 = 石缝另一侧→目标（沙大狼）
+    /// 3 = 倒数第 3/2/1 条入库路线（Ctrl+S 顺序追加，最后三段即这三段）。
+    ///
+    /// 拼接规则：
+    ///   1. 顺接：路线2 起点在路线1 路径上的最接近点 → 路线1 截到该点为止
+    ///   2. 缝口：路线2 终点（缝口A）与路线3 起点（缝口B）不连续，视为"钻缝跳跃"——
+    ///      在路线2 终点处加提示"此处钻入黄风庙双向石缝，钻出后继续"（跟随走到附近播报）
+    ///   3. 组合 = 路线1截段 + 路线2 + 路线3，From=路线1起点，To=路线3终点
+    ///
+    /// 双按确认防误拼（5 秒内再按才拼）。拼接结果存进 _pathCache（用户可 Ctrl+K 清掉）。
+    /// </summary>
+    public static void ComposeFromCachePrompt()
+    {
+        lock (Lock)
+        {
+            long now = Environment.TickCount;
+            if (now - _lastComposePromptMs < 5000)
+            {
+                _lastComposePromptMs = 0;
+                if (ComposeFromCache())
+                    A11yLog.Info("[路线跟随] 组合路线拼接完成");
+                return;
+            }
+            _lastComposePromptMs = now;
+            int n = _pathCache.Count;
+            A11yTolk.Speak($"再按一次Ctrl加P执行路线拼接，当前缓存的路线共{n}条", interrupt: true);
+        }
+    }
+
+    /// <summary>执行拼接（返回成功与否；播报结果）。只拼同图最后三段，规则见 ComposeFromCachePrompt 注释。</summary>
+    static bool ComposeFromCache()
+    {
+        try
+        {
+            // 取同图最后三条入库路线（用户 Ctrl+S 顺序追加，末尾即最近）
+            var recents = new List<CachedPath>();
+            for (int i = _pathCache.Count - 1; i >= 0 && recents.Count < 3; i--)
+            {
+                if (_pathCache[i].Map != GameState.CurrentMapName) continue;
+                recents.Add(_pathCache[i]);
+            }
+            if (recents.Count < 3)
+            {
+                A11yTolk.Speak("拼接需要三段路线，当前不足，请先按顺序录三段", interrupt: true);
+                return false;
+            }
+            // 按用户操作顺序：recents[2]=路线1  recents[1]=路线2  recents[0]=路线3
+            var r1 = recents[2];
+            var r2 = recents[1];
+            var r3 = recents[0];
+            if (r1.Points.Count < 3 || r2.Points.Count < 3 || r3.Points.Count < 3)
+            {
+                A11yTolk.Speak("三段路线中有过短，无法拼接", interrupt: true);
+                return false;
+            }
+
+            // ── 规则1：路线2 起点在路线1 路径上的投影 → 截断路线1 到该点为止 ──
+            var pivot = r2.From;
+            int cutIdx = 0;
+            double bestD = double.MaxValue;
+            for (int i = 0; i < r1.Points.Count; i++)
+            {
+                double dx = r1.Points[i].X - pivot.X, dy = r1.Points[i].Y - pivot.Y;
+                double d = dx * dx + dy * dy;
+                if (d < bestD) { bestD = d; cutIdx = i; }
+            }
+
+            var combined = new List<FVector>();
+            var hints = new List<string>();
+            // 路线1 截段（起点→拐点）
+            for (int i = 0; i <= cutIdx; i++) combined.Add(r1.Points[i]);
+
+            // 确保路线2 起点接上（若截断终点与 pivota 距离 >8m，插入 pivota）
+            if (combined.Count > 0)
+            {
+                double gap = DistanceCm(combined[combined.Count - 1], r2.Points[0]);
+                if (gap > 800f) combined.Add(r2.Points[0]);
+            }
+
+            // 路线2 全段（路线1截断终点 → 缝口A）
+            int hintBase2 = combined.Count;
+            for (int i = 0; i < r2.Points.Count; i++) combined.Add(r2.Points[i]);
+            // 缝口A 处提示（路线2 终点 = 钻缝前）
+            hints.Add($"{hintBase2 + r2.Points.Count - 1}:此处钻入黄风庙双向石缝，钻出后继续");
+
+            // 路线3 全段（缝口B → 目标）。缝口A→缝口B 是钻缝跳跃，不连续；
+            // 直接接路线3 起点（缝口B 坐标），玩家钻出后即在该点附近继续。
+            int hintBase3 = combined.Count;
+            for (int i = 0; i < r3.Points.Count; i++) combined.Add(r3.Points[i]);
+            // 缝口B 处提示（钻出后确认）
+            hints.Add($"{hintBase3}:已钻出石缝，继续前进");
+
+            if (combined.Count < 3)
+            {
+                A11yTolk.Speak("拼接结果过短，未保存", interrupt: true);
+                return false;
+            }
+
+            var combo = new CachedPath
+            {
+                Map = GameState.CurrentMapName,
+                From = r1.From,
+                To = r3.To,
+                Points = combined,
+                Hints = hints,
+            };
+            // 去重：与现有组合路线同起点/终点则不重复存
+            foreach (var cp in _pathCache)
+            {
+                if (cp.Hints == null) continue;
+                if (DistanceCm(combo.From, cp.From) < CacheMatchCm && DistanceCm(combo.To, cp.To) < CacheMatchCm)
+                {
+                    A11yTolk.Speak("组合路线已经存在", interrupt: true);
+                    return false;
+                }
+            }
+            if (_pathCache.Count >= CacheMax) _pathCache.RemoveAt(0);
+            _pathCache.Add(combo);
+            SavePathCache(force: true);
+            float len = 0;
+            for (int i = 1; i < combined.Count; i++) len += DistanceCm(combined[i - 1], combined[i]);
+            A11yLog.Info($"[路线跟随] 组合路线入库: {combo.From.X:F0},{combo.From.Y:F0} -> {combo.To.X:F0},{combo.To.Y:F0} {combined.Count}点 {len / 100f:F0}m");
+            A11yTolk.Speak($"组合路线已保存，共{combined.Count}个点，约{len / 100f:F0}米，含钻缝提示", interrupt: true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[路线跟随] 拼接异常: {ex.GetType().Name}: {ex.Message}");
+            A11yTolk.Speak("拼接失败", interrupt: true);
+            return false;
+        }
+    }
+
     /// <summary>缓存路径（2026-08-13）：NavMesh 寻路成功的路径自动缓存，反向复用解决 NavMesh 缺口。
     /// 实测背景：白雾泽→广谋可走（玩家实测到达），广谋→白雾泽 NavMesh 断 36m——反向复用即可。
     /// 仅跟随线程访问（ComputeRoute 单线程），无需加锁。</summary>
@@ -490,6 +640,10 @@ internal static class RouteFollower
         public FVector From;
         public FVector To;
         public List<FVector> Points = new();
+        /// <summary>路径提示点（2026-08-18，Ctrl+P 组合路线用）："路径点索引:播报文本"。
+        /// 如缝口 A 处 "12:此处钻入黄风庙双向石缝"——跟随走到该索引附近播报一次。
+        /// 普通路线（Ctrl+S / bundled）为 null，完全不影响现有逻辑。</summary>
+        public List<string>? Hints;
     }
 
     static readonly List<CachedPath> _pathCache = new();
@@ -605,7 +759,18 @@ internal static class RouteFollower
                 }
             }
             if (map == "" || pts == null || pts.Count < 3) continue;
-            result.Add(new CachedPath { Map = map, From = from, To = to, Points = pts });
+            // 可选提示点（2026-08-18，组合路线用）
+            List<string>? hints = null;
+            if (od.TryGetValue("hints", out var hintsVal) && hintsVal is List<object> hintList)
+            {
+                hints = new List<string>();
+                foreach (var hv in hintList)
+                {
+                    if (hv is string hs && !string.IsNullOrEmpty(hs)) hints.Add(hs);
+                }
+                if (hints.Count == 0) hints = null;
+            }
+            result.Add(new CachedPath { Map = map, From = from, To = to, Points = pts, Hints = hints });
         }
         return result;
     }
@@ -622,11 +787,12 @@ internal static class RouteFollower
         if (newPath == null || newPath.Count < 2)
         {
             // NavMesh 失败 → 路径缓存兜底（反向复用已验证可走路径）
-            if (TryCacheRoute(origin, goal, out var cachePath))
+            if (TryCacheRoute(origin, goal, out var cachePath, out var cacheHints))
             {
                 newPath = cachePath;
+                _lastCacheHints = cacheHints;
                 usedCache = true;
-                A11yLog.Warning($"[路线跟随] NavMesh 无路径，用缓存路线");
+                A11yLog.Warning($"[路线跟随] NavMesh 无路径，用缓存路线{(cacheHints != null ? "(组合路线)" : "")}");
             }
             else if (TryBackupGoal(origin, ref goal, out var bkPath))
             {
@@ -649,10 +815,11 @@ internal static class RouteFollower
             float endGap = DistanceCm(newPath[newPath.Count - 1], goal);
             if (endGap > TruncatedCm)
             {
-                if (TryCacheRoute(origin, goal, out var cachePath))
+                if (TryCacheRoute(origin, goal, out var cachePath, out var cacheHints))
                 {
-                    A11yLog.Warning($"[路线跟随] NavMesh 路径截断(终点距目标{endGap / 100f:F0}m)，用缓存路线替换");
+                    A11yLog.Warning($"[路线跟随] NavMesh 路径截断(终点距目标{endGap / 100f:F0}m)，用缓存路线替换{(cacheHints != null ? "(组合路线)" : "")}");
                     newPath = cachePath;
+                    _lastCacheHints = cacheHints;
                     usedCache = true;
                 }
             }
@@ -679,6 +846,15 @@ internal static class RouteFollower
 
         // 建累计距离
         _path = newPath;
+        // 提示点：仅缓存路径带 hints 时保留（组合路线专用，2026-08-18）；
+        // NavMesh 实时 / 备用坐标路径无 hints，清空防残留。
+        _pathHints = null;
+        if (usedCache && _lastCacheHints != null)
+        {
+            _pathHints = _lastCacheHints;
+            _lastCacheHints = null;
+        }
+        _lastHintSpoken = -1;
         _cumCm = new List<float> { 0f };
         float total = 0;
         for (int i = 1; i < _path.Count; i++)
@@ -766,6 +942,16 @@ internal static class RouteFollower
                       .Append(",\"z\":").Append(pt.Z.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append('}');
                 }
                 sb.Append("]}");
+                if (cp.Hints != null && cp.Hints.Count > 0)
+                {
+                    sb.Append(",\"hints\":[");
+                    for (int i = 0; i < cp.Hints.Count; i++)
+                    {
+                        if (i > 0) sb.Append(',');
+                        sb.Append('"').Append(cp.Hints[i]).Append('"');
+                    }
+                    sb.Append(']');
+                }
             }
             sb.Append("\n]\n");
             var dir = Path.GetDirectoryName(CachePathFile);
@@ -788,12 +974,15 @@ internal static class RouteFollower
     }
 
     /// <summary>路径缓存匹配（2026-08-13）：起点/终点与缓存路径两端 50m 内命中即复用（正向/反向）。
-    /// 同时查运行时缓存（Ctrl+S）与内置固定路线（bundled-paths.json）。多条命中取最短。返回 false = 无匹配。</summary>
-    static bool TryCacheRoute(FVector origin, FVector goal, out List<FVector> path)
+    /// 同时查运行时缓存（Ctrl+S）与内置固定路线（bundled-paths.json）。多条命中取最短。返回 false = 无匹配。
+    /// 2026-08-18：命中路线的提示点（组合路线）经 out hints 带出。反向时提示索引需逆序换算。</summary>
+    static bool TryCacheRoute(FVector origin, FVector goal, out List<FVector> path, out List<string>? hints)
     {
         path = new List<FVector>();
+        hints = null;
         List<FVector>? best = null;
         double bestLen = double.MaxValue;
+        bool bestReverse = false;
         foreach (var cp in _pathCache.Concat(_bundledPaths))
         {
             if (cp.Map != GameState.CurrentMapName) continue;
@@ -811,11 +1000,38 @@ internal static class RouteFollower
             {
                 bestLen = len;
                 best = new List<FVector>(cp.Points);
-                if (reverse) best.Reverse();
+                bestReverse = reverse;
             }
         }
         if (best == null || best.Count < 2) return false;
         path = best;
+        // 带出提示点：反向拼接时把"段内索引"映射到反转后的新索引
+        foreach (var cp in _pathCache.Concat(_bundledPaths))
+        {
+            if (cp.Map != GameState.CurrentMapName || cp.Hints == null || cp.Hints.Count == 0) continue;
+            bool reverse;
+            if (DistanceCm(origin, cp.From) <= CacheMatchCm && DistanceCm(goal, cp.To) <= CacheMatchCm)
+                reverse = false;
+            else if (DistanceCm(origin, cp.To) <= CacheMatchCm && DistanceCm(goal, cp.From) <= CacheMatchCm)
+                reverse = true;
+            else
+                continue;
+            if (cp.Points.Count != best.Count) continue;
+            // 确认是同一路径（比较首点）
+            float d0 = DistanceCm(cp.Points[0], bestReverse ? best[best.Count - 1] : best[0]);
+            if (d0 > 100f) continue;
+            var h = new List<string>();
+            foreach (var hint in cp.Hints)
+            {
+                int idx = Num(hint.Split(':')[0]) is long l ? (int)l : 0;
+                string txt = hint.Contains(':') ? hint.Substring(hint.IndexOf(':') + 1) : hint;
+                if (idx < 0 || idx >= cp.Points.Count) continue;
+                int newIdx = reverse ? (cp.Points.Count - 1 - idx) : idx;
+                h.Add($"{newIdx}:{txt}");
+            }
+            hints = h;
+            break;
+        }
         return true;
     }
 
@@ -1004,6 +1220,43 @@ internal static class RouteFollower
             if (d < bestD) { bestD = d; best = i; }
         }
         return best;
+    }
+
+    /// <summary>组合路线提示点播放（2026-08-18，Ctrl+P 拼缝路线用）：
+    /// 走到提示索引附近（20m）播报一次；全部提示点都离开 30m 后复位（走过头返回可重播，防错过）。
+    /// 如"此处钻入黄风庙双向石缝，钻出后继续"。</summary>
+    static void CheckPathHints(FVector pos, bool hasPos)
+    {
+        try
+        {
+            if (!hasPos || _pathHints == null || _path.Count < 2) return;
+
+            bool anyNear = false;
+            for (int i = 0; i < _pathHints.Count; i++)
+            {
+                var hint = _pathHints[i];
+                if (string.IsNullOrEmpty(hint)) continue;
+                int sep = hint.IndexOf(':');
+                if (sep <= 0) continue;
+                if (!int.TryParse(hint.Substring(0, sep), out int idx)) continue;
+                if (idx < 0 || idx >= _path.Count) continue;
+                double dx = _path[idx].X - pos.X, dy = _path[idx].Y - pos.Y;
+                double distM = Math.Sqrt(dx * dx + dy * dy) / 100.0;
+                if (distM <= 25.0) anyNear = true;
+                if (distM > 20.0) continue;
+                if (_lastHintSpoken == i) continue;   // 该提示未离开再去重窗口前不重复
+                _lastHintSpoken = i;
+                string txt = hint.Substring(sep + 1);
+                A11yLog.Info($"[路线跟随] 组合提示({idx}): {txt}");
+                A11yTolk.Speak(txt, interrupt: true);
+            }
+            // 全部提示都远离（>25m）→ 复位去重，下次靠近可重播
+            if (!anyNear) _lastHintSpoken = -1;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[路线跟随] 组合提示异常: {ex.GetType().Name}: {ex.Message}");
+        }
     }
 
     static float DistanceCm(FVector a, FVector b)
