@@ -202,7 +202,8 @@ public static class RouteMarks
             sb.Append("\n]\n");
             var dir = Path.GetDirectoryName(MarksFile);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            File.WriteAllText(MarksFile, sb.ToString(), System.Text.Encoding.UTF8);
+            // 2026-08-18：无 BOM UTF8（带 BOM 会被 JsonParser 解析失败，已加 BOM 跳过兜底）
+            File.WriteAllText(MarksFile, sb.ToString(), new System.Text.UTF8Encoding(false));
         }
         catch (Exception ex)
         {

@@ -127,7 +127,7 @@ public static class RebirthPointLibrary
                   .Append(pos.Z.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append('}');
             }
             sb.Append("\n]\n");
-            File.WriteAllText(DataPath, sb.ToString(), System.Text.Encoding.UTF8);
+            File.WriteAllText(DataPath, sb.ToString(), new System.Text.UTF8Encoding(false));   // 无 BOM（2026-08-18）
             A11yLog.Debug($"[RebirthPointLibrary] 原生坐标已保存: {_byId.Count} 庙 + {_bossPos.Count} Boss");
         }
         catch (Exception ex)

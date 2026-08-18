@@ -1003,7 +1003,10 @@ internal static class RouteFollower
             sb.Append("\n]\n");
             var dir = Path.GetDirectoryName(CachePathFile);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            File.WriteAllText(CachePathFile, sb.ToString(), System.Text.Encoding.UTF8);
+            // 2026-08-18：用无 BOM 的 UTF8 写（带 BOM 会被 JsonParser 解析失败——已加 BOM 跳过兜底，
+            // 但写入侧不留 BOM 更干净）
+            var noBom = new System.Text.UTF8Encoding(false);
+            File.WriteAllText(CachePathFile, sb.ToString(), noBom);
             A11yLog.Debug($"[路线跟随] 路径缓存已保存: {_pathCache.Count} 条");
         }
         catch (Exception ex)
