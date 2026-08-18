@@ -270,7 +270,7 @@ public static class AreasData
         readonly string _s;
         int _i;
 
-        public JsonParser(string s) { _s = s; if (_s.Length > 0 && _s[0] == '\uFEFF') _i = 1; }   // 跳过 UTF-8 BOM（2026-08-18）
+        public JsonParser(string s) { _s = s; }
 
         public List<object> ParseArray()
         {

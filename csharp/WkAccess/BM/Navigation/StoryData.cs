@@ -155,7 +155,7 @@ public static class StoryData
               .Append(kv.Value.Z.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append('}');
         }
         sb.Append("\n]\n");
-        File.WriteAllText(CoordsPath, sb.ToString(), new System.Text.UTF8Encoding(false));   // 无 BOM（2026-08-18）
+        File.WriteAllText(CoordsPath, sb.ToString(), System.Text.Encoding.UTF8);
         A11yLog.Debug($"[StoryData] 校准坐标已保存: {_knownPos.Count} 个站点");
     }
 
