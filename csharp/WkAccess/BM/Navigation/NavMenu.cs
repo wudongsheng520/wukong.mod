@@ -18,7 +18,7 @@ public static class NavMenu
 {
     /// <summary>
     /// 模式机：Selecting = 剧情路线菜单（长按上键打开）；
-    /// TeleportConfirm = 传送确认（剧情菜单选定某站后双击上键进入，左右切确认/取消，A键定）。
+    /// TeleportConfirm = 传送确认（剧情菜单选定某站后单击右键进入，左右切确认/取消，A键定）。
     /// </summary>
     public enum Mode { Idle, Selecting, TeleportConfirm }
 
@@ -351,7 +351,6 @@ public static class NavMenu
     public static void OnTeleportConfirm()
     {
         if (CurrentMode != Mode.TeleportConfirm || _menuCount == 0 || _menuChapter == null) return;
-        CurrentMode = Mode.Idle;   // 先离态，防确认期间多次触发
         var st = _menuChapter.Route[_sel];
         var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
         StoryData.StationResolve? res = null;
@@ -362,12 +361,16 @@ public static class NavMenu
         }
         if (!_teleportChoice)
         {
+            // 取消：回剧情菜单（保留 _menuCount/_menuChapter 和当前选中站）。
+            // 2026-08-19 修复：原来先置 Mode=Idle → ExitTeleportConfirm 的守卫提前返回，
+            // 导致菜单直接消失要重新呼出（用户实测反馈），这里改为直接回 Selecting。
             A11yLog.Info("[NavMenu] 传送取消（回剧情菜单）");
             _teleportChoice = true;   // 复位默认选项
-            ExitTeleportConfirm();
+            CurrentMode = Mode.Selecting;
             Speak("已取消");
             return;
         }
+        CurrentMode = Mode.Idle;   // 确认传送：先离态，防确认期间多次触发
         // 二次校验（2026-08-18）：坐标在当前地图框内才放行（同图判定与入口一致；跨图=不瞬移）
         if (res == null || playerPos == null || !MapBoundsProvider.IsPointInCurrentMap(res.Pos))
         {
