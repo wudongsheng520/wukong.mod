@@ -68,12 +68,15 @@ public static class QuestGuideAnnouncer
             // 仅任务清单（Task）；Normal 教学提示由 PopupSpeaker、Pause 弹窗由 GuidePopboxSpeaker 负责
             if (group == null || group.GuideGroupType != EGuideGroupType.Task) return;
 
-            lock (_gate)
+            // 完成：直接清出缓存（不播报，见文件头说明）
+            if (isFinish)
             {
-                if (isFinish) { _activeNodes.Remove(guideId); return; }
-                if (!_activeNodes.Add(guideId)) return;
+                lock (_gate) _activeNodes.Remove(guideId);
+                return;
             }
 
+            // 先解析文本再入缓存：表未就绪（node=null）时不缓存，Poll 稍后重试——
+            // 反了会导致节点被缓存却从未播报（2026-08-21 修复）
             var node = GameDBRuntime.GetGuideNodeDesc(guideId);
             if (node == null) return;
             var title = Clean(node.GuideTitle);
@@ -82,6 +85,11 @@ public static class QuestGuideAnnouncer
             if (!string.IsNullOrEmpty(title)) parts.Add(title);
             if (!string.IsNullOrEmpty(desc) && desc != title) parts.Add(desc);
             if (parts.Count == 0) return;
+
+            lock (_gate)
+            {
+                if (!_activeNodes.Add(guideId)) return;
+            }
 
             var text = $"任务目标：{string.Join("。", parts)}";
             A11yLog.Info($"[QuestGuide] 节点 {guideId} 进入清单: {text}");
