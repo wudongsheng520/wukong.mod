@@ -57,9 +57,6 @@ public static partial class SceneMonitor
         // 弹窗引导自动朗读（热重载兜底，2026-08-10）
         GuidePopboxSpeaker.Poll();
 
-        // 任务引导清单播报（任务目标/全部完成，2026-08-19）
-        QuestGuideAnnouncer.Poll();
-
         // 教学/技能习得弹窗朗读（热重载兜底，2026-08-10）
         PopupSpeaker.Poll();
 

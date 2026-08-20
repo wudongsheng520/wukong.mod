@@ -18,10 +18,6 @@ internal static class KeyBindings
         // F1 → 语音播报当前场景
         Utils.RegisterKeyBind(Key.F1, PageSpeaker.DescribeCurrentUI);
 
-        // F2 → 播报当前任务目标清单（2026-08-21 新增）：盲人玩家随时询问"现在该干什么"；
-        // 也是任务引导播报的排查通道（自动播报没触发时按 F2 核对清单内容）
-        Utils.RegisterKeyBind(Key.F2, SpeakCurrentQuestChecklist);
-
         // Ctrl+D → 秒怪开关（2026-08-11 用户需求）：开启后命中即秒（小怪/Boss/精英），
         // 跑图不被战斗耽误；再按关闭恢复正常游戏（不跳剧情）。默认关闭。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D, ToggleOneHitKill);
@@ -44,22 +40,6 @@ internal static class KeyBindings
         // 注意：LT（交互物扫描）/ 下十字（怪物扫描）改由 XInputPoller 轮询处理
         // （加载器手柄绑定对模拟扳机键触发不灵敏，轮询更即时）
         // 2026-08-11：F7（系统路线导航）已按用户要求整体移除——与锁槽导航重复，多余。
-    }
-
-    /// <summary>F2：播报当前任务目标清单（自动播报排查通道）。</summary>
-    static void SpeakCurrentQuestChecklist()
-    {
-        try
-        {
-            var text = QuestGuideAnnouncer.BuildCurrentChecklistText();
-            var speak = string.IsNullOrEmpty(text) ? "当前没有任务目标" : text!;
-            A11yLog.Info($"[F2任务清单] {speak}");
-            A11yTolk.Speak(speak, interrupt: true);
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Error($"[F2任务清单] 异常: {ex.Message}");
-        }
     }
 
     /// <summary>秒怪开关切换（Ctrl+D）：开启/关闭时播报状态。</summary>

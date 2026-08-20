@@ -21,8 +21,7 @@ public static class PopupSpeaker
         EnPageID.MDropMain,       // 16 掉落主界面（开宝箱/采集获得物品时激活）
         EnPageID.Award,           // 42 获得/奖励展示（与 MDropMain 成对激活）
         EnPageID.DropSpecial,     // 17 特殊掉落/习得展示（定身法教学弹窗）
-        // 注意：GuideNormal(65) 已于 2026-08-21 移交 QuestGuideAnnouncer——
-        // 引导组激活事件读表播报"提示：…"，比本类读控件树可靠（此处读树路径从未成功朗读过）。
+        EnPageID.GuideNormal,     // 65 普通引导
         EnPageID.CommTipsBlock,   // 40 阻塞式通用提示
         EnPageID.SimpleTips,      // 50 简单提示
     };

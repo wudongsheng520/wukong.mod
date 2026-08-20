@@ -21,8 +21,7 @@ public static partial class SceneMonitor
         EnPageID.Death, EnPageID.Name, EnPageID.RoleMain, EnPageID.Background,
         EnPageID.EquipMain, EnPageID.BagMain, EnPageID.BlackOut, EnPageID.Confirm,
         EnPageID.TalentMain, EnPageID.MapTips, EnPageID.Setting, EnPageID.TravelNotesMain,
-        EnPageID.GuidePopbox, EnPageID.GuideNormal, EnPageID.GuideQuest, // 引导系页面（65/66，2026-08-19 登记防未知页面日志刷屏）
-        EnPageID.ShrineMain, EnPageID.EditionAward, EnPageID.LearnTalent,
+        EnPageID.GuidePopbox, EnPageID.ShrineMain, EnPageID.EditionAward, EnPageID.LearnTalent,
         EnPageID.Shop, EnPageID.EquipShop,   // 土地庙商店/装备商店（2026-08-11 适配）
         EnPageID.SoulSkillCollect,           // 土地庙拾遗=精魂收集（2026-08-13 适配）
         EnPageID.NpcInteract,                // 申猴菜单（2026-08-13 适配）
