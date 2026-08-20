@@ -142,6 +142,42 @@ public static class QuestGuideAnnouncer
         }
     }
 
+    /// <summary>按需组装当前任务清单文本（F2 键用）：从战斗数据读当前清单节点，
+    /// 组装"当前任务目标：A。下一目标：B……"。也是测试排查通道——
+    /// 自动播报没触发时按 F2 核对清单里到底有什么。返回 null = 当前没有任务目标。</summary>
+    public static string? BuildCurrentChecklistText()
+    {
+        try
+        {
+            var data = GetPlayerGuideData();
+            if (data == null || data.CheckListNodeGuideList == null) return null;
+
+            var parts = new List<string>();
+            foreach (var id in data.CheckListNodeGuideList)
+            {
+                try
+                {
+                    var group = GameDBRuntime.GetGuideGroupDescByNodeId(id);
+                    if (group == null || group.GuideGroupType != EGuideGroupType.Task) continue;
+                    var node = GameDBRuntime.GetGuideNodeDesc(id);
+                    if (node == null) continue;
+                    var title = Clean(node.GuideTitle);
+                    var desc = Clean(node.GuideDesc);
+                    var item = title;
+                    if (!string.IsNullOrEmpty(desc) && desc != title) item += "。" + desc;
+                    if (!string.IsNullOrEmpty(item)) parts.Add(item);
+                }
+                catch { }
+            }
+            if (parts.Count == 0) return null;
+            return "当前任务目标：" + string.Join("。下一目标：", parts);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     /// <summary>任务组完成确认：死亡回退也会把组移出进行列表（ProceedGroupGuideList），
     /// 只有进入 FinishedGroupGuideList 才是真实完成——flush 时（450ms 后）在游戏线程复查。</summary>
     static void QueueGroupFinish(int groupId)
