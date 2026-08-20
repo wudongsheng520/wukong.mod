@@ -844,7 +844,7 @@ public static class NpcInteractAnnouncer
     /// <summary>物品品质 → 中文（2026-08-14 反编译实锤：VIMatDetail.OnChangeItemId 用
     /// GSB1UIUtil.GetUIWordDescFText(505 + ItemDesc.Quality) 设置 TxtTier；ResB1.ItemQuality：
     /// Init=0 / Grey=1 凡品 / Green=2 良品 / Blue=3 上品 / Purple=4 特品 / Orange=5 仙品 / Red=6 神珍）。</summary>
-    static string? ResolveItemTier(int itemId)
+    internal static string? ResolveItemTier(int itemId)
     {
         try
         {

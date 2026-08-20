@@ -840,12 +840,19 @@ public static class BagItemTracker
 
     /// <summary>按装备 ID 查描述：基础属性数值始终优先，文字描述跟在后面
     /// （2026-08-12 需求：柳木棍无描述也要播报攻击力；2026-08-13 修正：有描述时属性也要读，
-    /// 格式如"攻击 30。防御 6。{效果描述}"）。</summary>
+    /// 格式如"攻击 30。防御 6。{效果描述}"）。
+    /// 2026-08-20：法宝（辟火罩等）优先走三表拼装（品阶/元气消耗/属性/激活/携带/背景故事）。</summary>
     public static string? ResolveEquipDescription(int equipId)
     {
         try
         {
             if (equipId <= 0) return null;
+            // 法宝分支：法宝属性表（EquipFaBaoAttrDesc）命中即走法宝专用拼装
+            // （反编译实锤：披挂页法宝详情 = 物品表 + 法宝属性表 + 装备表三源，同一 ID 三表通用）
+            var faBao = GameDBRuntime.GetEquipFaBaoAttrDesc(equipId);
+            if (faBao != null)
+                return ResolveFaBaoDescription(equipId, faBao);
+
             var desc = GameDBRuntime.GetEquipDesc(equipId);
             var parts = new List<string>();
             // 1) 基础属性数值（始终优先，游戏 UI 详情同款链路）
@@ -858,6 +865,102 @@ public static class BagItemTracker
             var effectDesc = B1WidgetResolvers.CleanEquipName(desc?.EquipEffectDesc);
             if (!string.IsNullOrEmpty(effectDesc)) parts.Add(effectDesc!);
             return parts.Count > 0 ? string.Join("。", parts) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 法宝详情拼装（2026-08-20 游戏 UI 反编译实锤，披挂页 BI_TreasureDetail 同款数据源）：
+    /// 品阶 = ItemDesc.Quality（GetUIWordDescFText(505+Quality) 链路，复用 NpcInteractAnnouncer.ResolveItemTier）；
+    /// 元气消耗 = EquipFaBaoAttrDesc.CastEnergy 比 BGWUIConfigDataAsset.CastEnergyLevel 阈值（与游戏同源资产）；
+    /// 属性 = EquipDesc.AttrEffectId（原有 BuildEquipAttrText）；
+    /// 激活效果 = ItemDesc.EffectDesc（VITreasureDetail.TxtActiveDesc）；
+    /// 携带效果 = EquipFaBaoAttrDesc.CarryEffectDesc（最多 3 行，VITreasureDesc.TxtSuitDesc）；
+    /// 背景故事 = ItemDesc.BriefDesc（VIItemStory.TxtStory，放最后）。
+    /// </summary>
+    static string? ResolveFaBaoDescription(int faBaoId, ResB1.EquipFaBaoAttrDesc faBao)
+    {
+        try
+        {
+            var parts = new List<string>();
+
+            // 1) 品阶
+            var tier = NpcInteractAnnouncer.ResolveItemTier(faBaoId);
+            if (!string.IsNullOrEmpty(tier)) parts.Add(tier!);
+
+            // 2) 元气消耗（高/中/低；阈值资产读不到则跳过该行，宁缺毋滥）
+            var energy = ResolveFaBaoEnergyLevel(faBao.CastEnergy);
+            if (!string.IsNullOrEmpty(energy)) parts.Add(energy!);
+
+            // 3) 基础属性（现有链路，如"火焚耐性 30"）
+            var equip = GameDBRuntime.GetEquipDesc(faBaoId);
+            if (equip != null && equip.AttrEffectId > 0)
+            {
+                var attr = BuildEquipAttrText(equip.AttrEffectId);
+                if (!string.IsNullOrEmpty(attr)) parts.Add(attr!);
+            }
+
+            // 4) 激活效果 + 背景故事（物品表，背景故事最后再加）
+            string? story = null;
+            var item = GameDBRuntime.GetItemDesc(faBaoId);
+            if (item != null)
+            {
+                var active = B1WidgetResolvers.CleanEquipName(item.EffectDesc);
+                if (!string.IsNullOrEmpty(active)) parts.Add($"激活效果：{active}");
+                story = B1WidgetResolvers.CleanEquipName(item.BriefDesc);
+            }
+
+            // 5) 携带效果（法宝属性表，最多 3 行；第一行带标签，后续行直接读，同游戏排版）
+            int carryIdx = 0;
+            foreach (var raw in faBao.CarryEffectDesc)
+            {
+                var line = B1WidgetResolvers.CleanEquipName(raw);
+                if (string.IsNullOrEmpty(line)) continue;
+                parts.Add(carryIdx == 0 ? $"携带效果：{line}" : line!);
+                carryIdx++;
+                if (carryIdx >= 3) break;
+            }
+
+            // 6) 背景故事放最后
+            if (!string.IsNullOrEmpty(story)) parts.Add($"背景故事：{story}");
+
+            return parts.Count > 0 ? string.Join("。", parts) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 法宝"元气消耗"分级（2026-08-20 反编译实锤，与游戏 DSRZDDetail.GetEnergyLevel 同款算法）：
+    /// 阈值 = BGWUIConfigDataAsset.CastEnergyLevel（UE 数据资产，float 数组，降序 [高阈值, 中阈值]，只取前两个）；
+    /// CastEnergy ≥ 第 1 个 → 高；≥ 第 2 个 → 中；否则 低（游戏 UI 词条 1439/1438/1437 同义）。
+    /// 资产或上下文读不到时返回 null（调用方跳过该行，不瞎报）。
+    /// </summary>
+    static string? ResolveFaBaoEnergyLevel(float castEnergy)
+    {
+        try
+        {
+            var cfg = b1.BGW.BGW_PreloadAssetMgr.Get(GSG.Context)?.UIConfigDataAsset;
+            var levels = cfg?.CastEnergyLevel.ToList();
+            if (levels == null || levels.Count == 0) return null;
+
+            int level = 0;
+            int num = 2;
+            for (int i = 0; i < levels.Count && i < num; i++)
+            {
+                if (castEnergy >= levels[i]) { level = num - i; break; }
+            }
+            return level switch
+            {
+                2 => "元气消耗：高",
+                1 => "元气消耗：中",
+                _ => "元气消耗：低",
+            };
         }
         catch
         {
