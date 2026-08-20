@@ -46,6 +46,18 @@ public static class QuestGuideAnnouncer
     static MethodInfo? _getBattleData1;
     static MethodInfo? _getBattleData2;
 
+    // ── 诊断状态（2026-08-21 桃儿坡首测无播报后加）：全量记录引导事件与三清单内容，
+    //    事件按"节点id+状态"去重防刷屏；数据不可达按 30s 节流 ──
+
+    /// <summary>事件日志去重（会话内每个"节点id+状态"只打一次）。</summary>
+    static readonly HashSet<string> _loggedEvents = new();
+
+    /// <summary>数据不可达诊断节流（30s）。</summary>
+    static long _lastDiagTick;
+
+    /// <summary>上次记录的三清单快照（内容变化才打）。</summary>
+    static string _lastListSnapshot = "";
+
     public static void SetAlive() => _alive = true;
 
     public static void Stop()
@@ -58,15 +70,25 @@ public static class QuestGuideAnnouncer
         }
     }
 
-    /// <summary>引导节点状态变化（补丁入口）：新增=播报，完成=清缓存。</summary>
+    /// <summary>引导节点状态变化（补丁入口）：新增=播报，完成=清缓存。全部事件先落日志（去重）。</summary>
     public static void OnNodeState(int guideId, bool isFinish)
     {
         if (!_alive) return;
         try
         {
             var group = GameDBRuntime.GetGuideGroupDescByNodeId(guideId);
+            if (group == null)
+            {
+                LogEventOnce($"n{guideId}:{isFinish}:nogroup",
+                    $"[QuestGuide] 节点事件 guideId={guideId} finish={isFinish} → 表里查不到该节点/所属组");
+                return;
+            }
+            var gtype = group.GuideGroupType;
+            LogEventOnce($"n{guideId}:{isFinish}",
+                $"[QuestGuide] 节点事件 guideId={guideId} finish={isFinish} 组={group.ID} 类型={gtype}");
+
             // 仅任务清单（Task）；Normal 教学提示由 PopupSpeaker、Pause 弹窗由 GuidePopboxSpeaker 负责
-            if (group == null || group.GuideGroupType != EGuideGroupType.Task) return;
+            if (gtype != EGuideGroupType.Task) return;
 
             // 完成：直接清出缓存（不播报，见文件头说明）
             if (isFinish)
@@ -104,11 +126,20 @@ public static class QuestGuideAnnouncer
     /// <summary>引导组状态变化（补丁入口）：任务组完成 → 延迟确认播报（见 QueueGroupFinish）。</summary>
     public static void OnGroupState(int groupId, bool isFinish)
     {
-        if (!_alive || !isFinish) return;
+        if (!_alive) return;
         try
         {
             var group = GameDBRuntime.GetGuideGroupDesc(groupId);
-            if (group == null || group.GuideGroupType != EGuideGroupType.Task) return;
+            if (group == null)
+            {
+                LogEventOnce($"g{groupId}:{isFinish}:nogroup",
+                    $"[QuestGuide] 组事件 groupId={groupId} finish={isFinish} → 表里查不到该组");
+                return;
+            }
+            LogEventOnce($"g{groupId}:{isFinish}",
+                $"[QuestGuide] 组事件 groupId={groupId} finish={isFinish} 类型={group.GuideGroupType}");
+
+            if (!isFinish || group.GuideGroupType != EGuideGroupType.Task) return;
             QueueGroupFinish(groupId);
         }
         catch (Exception ex)
@@ -140,7 +171,27 @@ public static class QuestGuideAnnouncer
             }
 
             var data = GetPlayerGuideData();
-            if (data == null || data.CheckListNodeGuideList == null) return;
+            if (data == null)
+            {
+                DiagThrottled("[QuestGuide] Poll 战斗数据不可达（B1GSUIActorMgr/反射/invoke 失败）——若补丁通道也始终无事件，说明游戏未派发引导更新");
+                return;
+            }
+
+            // 三清单快照：内容变化才打（每次引导推进都会变），桃儿坡排查关键证据
+            try
+            {
+                var snap = $"check=[{SnapIds(data.CheckListNodeGuideList)}] " +
+                           $"proceed=[{SnapIds(data.ProceedGroupGuideList)}] " +
+                           $"finished=[{SnapIds(data.FinishedGroupGuideList)}]";
+                if (snap != _lastListSnapshot)
+                {
+                    _lastListSnapshot = snap;
+                    A11yLog.Info($"[QuestGuide] 三清单快照: {snap}");
+                }
+            }
+            catch { }
+
+            if (data.CheckListNodeGuideList == null) return;
             foreach (var id in data.CheckListNodeGuideList)
                 OnNodeState(id, isFinish: false);
         }
@@ -233,6 +284,39 @@ public static class QuestGuideAnnouncer
         return null;
     }
 
+    /// <summary>事件日志去重：会话内每个事件键只打一次。</summary>
+    internal static void LogEventOnce(string key, string message)
+    {
+        lock (_gate)
+        {
+            if (!_loggedEvents.Add(key)) return;
+        }
+        A11yLog.Info(message);
+    }
+
+    /// <summary>诊断节流（30s 内同类只打一次）。</summary>
+    static void DiagThrottled(string message)
+    {
+        var now = Environment.TickCount;
+        if (now - _lastDiagTick < 30000) return;
+        _lastDiagTick = now;
+        A11yLog.Warning(message);
+    }
+
+    /// <summary>清单 → "1,2,3" 诊断串（不可枚举/异常 → "?" / "null"）。</summary>
+    static string SnapIds(object? list)
+    {
+        try
+        {
+            if (list is not System.Collections.IEnumerable e) return "null";
+            return string.Join(",", e.Cast<int>());
+        }
+        catch
+        {
+            return "?";
+        }
+    }
+
     /// <summary>450ms 合批：同帧连续播报合并为一条，避免 interrupt 打断前一条只剩最后一句。</summary>
     static void Queue(Func<string?> textBuilder)
     {
@@ -304,9 +388,13 @@ public static class QuestGuideAnnouncer
 [HarmonyPatch(typeof(GenAGuide), nameof(GenAGuide.UpdateNodeGuideState))]
 static class H_GuideNodeState
 {
-    static void Postfix(int NewGuideID, bool NewIsFinish)
+    static void Postfix(int NewGuideID, bool NewIsFinish, string Source)
     {
-        try { QuestGuideAnnouncer.OnNodeState(NewGuideID, NewIsFinish); }
+        try
+        {
+            QuestGuideAnnouncer.LogEventOnce($"src-node:{Source}", $"[QuestGuide] 节点事件来源: {Source}");
+            QuestGuideAnnouncer.OnNodeState(NewGuideID, NewIsFinish);
+        }
         catch (Exception ex) { A11yLog.Error($"[H_GuideNodeState] 异常: {ex.Message}"); }
     }
 }
@@ -314,9 +402,13 @@ static class H_GuideNodeState
 [HarmonyPatch(typeof(GenAGuide), nameof(GenAGuide.UpdateGroupGuideState))]
 static class H_GuideGroupState
 {
-    static void Postfix(int NewGroupID, bool NewIsFinish)
+    static void Postfix(int NewGroupID, bool NewIsFinish, string Source)
     {
-        try { QuestGuideAnnouncer.OnGroupState(NewGroupID, NewIsFinish); }
+        try
+        {
+            QuestGuideAnnouncer.LogEventOnce($"src-group:{Source}", $"[QuestGuide] 组事件来源: {Source}");
+            QuestGuideAnnouncer.OnGroupState(NewGroupID, NewIsFinish);
+        }
         catch (Exception ex) { A11yLog.Error($"[H_GuideGroupState] 异常: {ex.Message}"); }
     }
 }

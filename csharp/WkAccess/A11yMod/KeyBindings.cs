@@ -52,7 +52,9 @@ internal static class KeyBindings
         try
         {
             var text = QuestGuideAnnouncer.BuildCurrentChecklistText();
-            A11yTolk.Speak(string.IsNullOrEmpty(text) ? "当前没有任务目标" : text!, interrupt: true);
+            var speak = string.IsNullOrEmpty(text) ? "当前没有任务目标" : text!;
+            A11yLog.Info($"[F2任务清单] {speak}");
+            A11yTolk.Speak(speak, interrupt: true);
         }
         catch (Exception ex)
         {
