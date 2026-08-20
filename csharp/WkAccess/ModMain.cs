@@ -25,6 +25,7 @@ public sealed class WkAccess : ICSharpMod
     static Action<string>? _onAlchemyAnnounce;
     static Action<string>? _onChapterAwardAnnounce;
     static Action<string>? _onLearnLegacyAnnounce;
+    static Action<string>? _onQuestGuideAnnounce;
 
     /// <summary>mod 生命周期标志（2026-08-11）：DeInit 置 false，延迟播报任务（学习页详情等）
     /// 据此放弃执行，防 mod 卸载/重载后残留任务开口。</summary>
@@ -101,6 +102,9 @@ public sealed class WkAccess : ICSharpMod
         ChapterAwardAnnouncer.OnAnnounce += _onChapterAwardAnnounce;
         _onLearnLegacyAnnounce = (text) => A11yTolk.Speak(text, true);
         LearnLegacyTalentAnnouncer.OnAnnounce += _onLearnLegacyAnnounce;
+        _onQuestGuideAnnounce = (text) => A11yTolk.Speak(text, true);
+        QuestGuideAnnouncer.OnAnnounce += _onQuestGuideAnnounce;
+        QuestGuideAnnouncer.SetAlive();   // 任务引导清单播报（2026-08-19）
         InteractMonitor.Start();
         InteractSpeaker.Init();
         UIFocusBuffer.Init();
@@ -196,6 +200,8 @@ public sealed class WkAccess : ICSharpMod
         if (_onAlchemyAnnounce != null) AlchemyAnnouncer.OnAnnounce -= _onAlchemyAnnounce;
         if (_onChapterAwardAnnounce != null) ChapterAwardAnnouncer.OnAnnounce -= _onChapterAwardAnnounce;
         if (_onLearnLegacyAnnounce != null) LearnLegacyTalentAnnouncer.OnAnnounce -= _onLearnLegacyAnnounce;
+        if (_onQuestGuideAnnounce != null) QuestGuideAnnouncer.OnAnnounce -= _onQuestGuideAnnounce;
+        QuestGuideAnnouncer.Stop();   // 任务引导清单播报（2026-08-19）
 
         _harmony.UnpatchAll();
         InteractMonitor.Stop();

@@ -1,0 +1,278 @@
+using System.Reflection;
+using System.Threading.Tasks;
+using WkAccess.A11y;
+
+namespace WkAccess.BM.UI;
+
+/// <summary>
+/// 任务引导清单播报（2026-08-19 新增）：
+/// 游戏在 HUD 上用「引导系统」提示玩家当前目标/下一步该干什么。
+/// EGuideGroupType.Task → 屏幕任务清单（UIGuideQuest/页面66，如"锁定目标/切换锁定目标/
+/// 施放技能/饮用葫芦"教学清单；击杀狼妖后清单推进的下一步也走这里）。
+/// 全部 HUD 引导更新汇聚到 GenAGuide 两个静态方法：
+///   战斗数据 CheckListNodeGuideList/ProceedGroupGuideList 增删
+///   → UIManaged.OnGuideNodeAdd/Remove → GenAGuide 派发 → DSGuide → UIGuideQuest 显示。
+/// 本组件用 Harmony 补丁挂在这两个汇聚点，从表数据（GameDBRuntime.GetGuideNodeDesc）组装
+/// 标题+描述朗读（富文本标签清理）——比读控件树更可靠（节点内容晚绑定/多条目同屏）。
+/// 播报策略：
+///   · 节点进入清单 → 播报"任务目标：标题。描述"（组激活时整组节点同帧入清单 → 450ms 合批成一条）
+///   · 节点完成 → 不播报（死亡回退也触发移除事件，播"已完成"会误报；回退后节点重入清单自动重播）
+///   · 任务组全部完成 → 延迟确认播报"全部任务目标完成"（战斗数据 FinishedGroupGuideList
+///     已收录该组才算真实完成；死亡回退仅移出进行列表 → 静默）
+///   · 离开游戏场景/切换关卡 → 清空激活缓存，新关卡目标重建时重新播报（盲人玩家重新获得方向感）
+/// 兜底：SceneMonitor.OnTick 每 2s 轮询当前清单补播（热重载/漏事件）。
+/// 与 PopupSpeaker/GuidePopboxSpeaker 分工：Normal 教学提示条（页面65）由 PopupSpeaker 负责、
+/// Pause 弹窗（页面67）由 GuidePopboxSpeaker 负责——本组件仅处理 Task 组，避免重复朗读。
+/// </summary>
+public static class QuestGuideAnnouncer
+{
+    /// <summary>合成播报文本后回调（ModMain 订阅 → A11yTolk.Speak）。</summary>
+    public static event Action<string>? OnAnnounce;
+
+    static readonly object _gate = new object();
+
+    /// <summary>当前已播报的清单节点（在屏）。完成/移除时清出；回退/换关卡后重入清单会重新播报。</summary>
+    static readonly HashSet<int> _activeNodes = new();
+
+    /// <summary>待合批的播报文本构造器（flush 时在游戏线程求值，保证战斗数据新鲜）。</summary>
+    static List<Func<string?>> _pending = new();
+
+    static volatile bool _alive;
+
+    /// <summary>上次轮询所在关卡（关卡变化 → 清激活缓存，新关卡目标重建时重播）。</summary>
+    static int _lastLevelId = int.MinValue;
+
+    /// <summary>GetBattleData 反射缓存（兼容 1 参/2 参两版重载，防运行时 DLL 版本差异）。</summary>
+    static MethodInfo? _getBattleData1;
+    static MethodInfo? _getBattleData2;
+
+    public static void SetAlive() => _alive = true;
+
+    public static void Stop()
+    {
+        _alive = false;
+        lock (_gate)
+        {
+            _activeNodes.Clear();
+            _pending.Clear();
+        }
+    }
+
+    /// <summary>引导节点状态变化（补丁入口）：新增=播报，完成=清缓存。</summary>
+    public static void OnNodeState(int guideId, bool isFinish)
+    {
+        if (!_alive) return;
+        try
+        {
+            var group = GameDBRuntime.GetGuideGroupDescByNodeId(guideId);
+            // 仅任务清单（Task）；Normal 教学提示由 PopupSpeaker、Pause 弹窗由 GuidePopboxSpeaker 负责
+            if (group == null || group.GuideGroupType != EGuideGroupType.Task) return;
+
+            lock (_gate)
+            {
+                if (isFinish) { _activeNodes.Remove(guideId); return; }
+                if (!_activeNodes.Add(guideId)) return;
+            }
+
+            var node = GameDBRuntime.GetGuideNodeDesc(guideId);
+            if (node == null) return;
+            var title = Clean(node.GuideTitle);
+            var desc = Clean(node.GuideDesc);
+            var parts = new List<string>();
+            if (!string.IsNullOrEmpty(title)) parts.Add(title);
+            if (!string.IsNullOrEmpty(desc) && desc != title) parts.Add(desc);
+            if (parts.Count == 0) return;
+
+            var text = $"任务目标：{string.Join("。", parts)}";
+            A11yLog.Info($"[QuestGuide] 节点 {guideId} 进入清单: {text}");
+            Queue(() => text);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[QuestGuide] OnNodeState 异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>引导组状态变化（补丁入口）：任务组完成 → 延迟确认播报（见 QueueGroupFinish）。</summary>
+    public static void OnGroupState(int groupId, bool isFinish)
+    {
+        if (!_alive || !isFinish) return;
+        try
+        {
+            var group = GameDBRuntime.GetGuideGroupDesc(groupId);
+            if (group == null || group.GuideGroupType != EGuideGroupType.Task) return;
+            QueueGroupFinish(groupId);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[QuestGuide] OnGroupState 异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>轮询兜底（SceneMonitor.OnTick 调用，2s 周期）：
+    /// 1) 不在游戏内 → 清空激活缓存（传送/回主菜单后清单重建会重播）；
+    /// 2) 关卡变化 → 清空激活缓存（新关卡目标重建时重播）；
+    /// 3) 在游戏内 → 对当前清单节点补播（热重载后已在清单的节点没有新增事件）。</summary>
+    public static void Poll()
+    {
+        if (!_alive) return;
+        try
+        {
+            if (GameState.CurrentScene != GameState.GameScene.InGame)
+            {
+                lock (_gate) _activeNodes.Clear();
+                return;
+            }
+
+            var levelId = GameState.CurrentLevelId;
+            if (levelId != _lastLevelId)
+            {
+                _lastLevelId = levelId;
+                lock (_gate) _activeNodes.Clear();
+            }
+
+            var data = GetPlayerGuideData();
+            if (data == null || data.CheckListNodeGuideList == null) return;
+            foreach (var id in data.CheckListNodeGuideList)
+                OnNodeState(id, isFinish: false);
+        }
+        catch
+        {
+            // 战斗数据暂不可用：静默（补丁通道仍在工作）
+        }
+    }
+
+    /// <summary>任务组完成确认：死亡回退也会把组移出进行列表（ProceedGroupGuideList），
+    /// 只有进入 FinishedGroupGuideList 才是真实完成——flush 时（450ms 后）在游戏线程复查。</summary>
+    static void QueueGroupFinish(int groupId)
+    {
+        Queue(() =>
+        {
+            try
+            {
+                var data = GetPlayerGuideData();
+                var finished = data?.FinishedGroupGuideList;
+                if (finished != null && finished.Contains(groupId))
+                {
+                    A11yLog.Info($"[QuestGuide] 任务组 {groupId} 全部完成");
+                    return "全部任务目标完成";
+                }
+            }
+            catch { }
+            return null;
+        });
+    }
+
+    /// <summary>读取引导战斗数据。运行时 BtlSvr.Main 的 GetBattleData 存在 1 参/2 参两版重载
+    /// （UI 代码调用 1 参、参考 DLL 仅见 2 参）——反射探测兼容，避免 MissingMethodException。</summary>
+    static DS_IBGC_PlayerGuideData? GetPlayerGuideData()
+    {
+        try
+        {
+            var mgr = B1GSUIActorMgr.Get(GSG.Context);
+            if (mgr == null) return null;
+
+            if (_getBattleData1 == null && _getBattleData2 == null)
+            {
+                _getBattleData1 = typeof(B1GSUIActorMgr).GetMethod("GetBattleData", new[] { typeof(B1ActorTag) });
+                _getBattleData2 = typeof(B1GSUIActorMgr).GetMethod("GetBattleData", new[] { typeof(B1ActorTag), typeof(bool) });
+            }
+
+            if (_getBattleData1 != null)
+                return _getBattleData1.MakeGenericMethod(typeof(DS_IBGC_PlayerGuideData))
+                    .Invoke(mgr, new object[] { B1ActorTag.GameState }) as DS_IBGC_PlayerGuideData;
+            if (_getBattleData2 != null)
+                return _getBattleData2.MakeGenericMethod(typeof(DS_IBGC_PlayerGuideData))
+                    .Invoke(mgr, new object[] { B1ActorTag.GameState, true }) as DS_IBGC_PlayerGuideData;
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>450ms 合批：同帧连续播报合并为一条，避免 interrupt 打断前一条只剩最后一句。</summary>
+    static void Queue(Func<string?> textBuilder)
+    {
+        bool first;
+        lock (_gate)
+        {
+            first = _pending.Count == 0;
+            _pending.Add(textBuilder);
+        }
+        if (!first) return;
+
+        Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(450);
+                List<Func<string?>> batch;
+                lock (_gate)
+                {
+                    batch = _pending;
+                    _pending = new List<Func<string?>>();
+                }
+                FThreading.RunOnGameThread(() => Flush(batch));
+            }
+            catch (Exception ex)
+            {
+                A11yLog.Error($"[QuestGuide] 合批调度异常: {ex.Message}");
+            }
+        });
+    }
+
+    static void Flush(List<Func<string?>> batch)
+    {
+        if (!_alive) return;
+        try
+        {
+            var parts = new List<string>();
+            var seen = new HashSet<string>();
+            foreach (var builder in batch)
+            {
+                string? text = null;
+                try { text = builder(); } catch { }
+                if (string.IsNullOrEmpty(text) || !seen.Add(text!)) continue;
+                parts.Add(text!.TrimEnd('。'));
+            }
+            if (parts.Count == 0) return;
+            var joined = string.Join("。", parts);
+            A11yLog.Info($"[QuestGuide] 播报: {joined}");
+            OnAnnounce?.Invoke(joined);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[QuestGuide] Flush 异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>清理富文本标签（&lt;IA&gt;按键图标等）与动作名泄漏（与 GuidePopboxSpeaker 同款）。</summary>
+    static string Clean(string s)
+    {
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"</?[A-Za-z0-9_]*>", "");
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"\bB\d+[A-Za-z0-9]*\b", "");
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"\s+", " ").Trim();
+        return s;
+    }
+}
+
+// ── Harmony 补丁：挂在游戏 HUD 引导更新的唯一汇聚点 ──
+
+[HarmonyPatch(typeof(GenAGuide), nameof(GenAGuide.UpdateNodeGuideState))]
+static class H_GuideNodeState
+{
+    static void Postfix(int NewGuideID, bool NewIsFinish)
+    {
+        try { QuestGuideAnnouncer.OnNodeState(NewGuideID, NewIsFinish); }
+        catch (Exception ex) { A11yLog.Error($"[H_GuideNodeState] 异常: {ex.Message}"); }
+    }
+}
+
+[HarmonyPatch(typeof(GenAGuide), nameof(GenAGuide.UpdateGroupGuideState))]
+static class H_GuideGroupState
+{
+    static void Postfix(int NewGroupID, bool NewIsFinish)
+    {
+        try { QuestGuideAnnouncer.OnGroupState(NewGroupID, NewIsFinish); }
+        catch (Exception ex) { A11yLog.Error($"[H_GuideGroupState] 异常: {ex.Message}"); }
+    }
+}
