@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Threading.Tasks;
+using b1.Localization;
 using WkAccess.A11y;
 
 namespace WkAccess.BM.UI;
@@ -103,8 +104,10 @@ public static class QuestGuideAnnouncer
             // 反了会导致节点被缓存却从未播报（2026-08-21 修复）
             var node = GameDBRuntime.GetGuideNodeDesc(guideId);
             if (node == null) return;
-            var title = Clean(node.GuideTitle);
-            var desc = Clean(node.GuideDesc);
+            // 2026-08-21 修复：表里存的是本地化键（如 FUStGuideNodeDesc.101701.GuideTitle），
+            // 必须走游戏同款 ToFText/ToFTextRemoveRichDynamic 解析成中文，否则播出一串键名
+            var title = Clean(node.GuideTitle.ToFText().ToString());
+            var desc = Clean(node.GuideDesc.ToFTextRemoveRichDynamic().ToString());
             var parts = new List<string>();
             if (!string.IsNullOrEmpty(title)) parts.Add(title);
             if (!string.IsNullOrEmpty(desc) && desc != title) parts.Add(desc);
@@ -233,8 +236,8 @@ public static class QuestGuideAnnouncer
                     if (group == null || group.GuideGroupType != EGuideGroupType.Task) continue;
                     var node = GameDBRuntime.GetGuideNodeDesc(id);
                     if (node == null) continue;
-                    var title = Clean(node.GuideTitle);
-                    var desc = Clean(node.GuideDesc);
+                    var title = Clean(node.GuideTitle.ToFText().ToString());
+                    var desc = Clean(node.GuideDesc.ToFTextRemoveRichDynamic().ToString());
                     var item = title;
                     if (!string.IsNullOrEmpty(desc) && desc != title) item += "。" + desc;
                     if (!string.IsNullOrEmpty(item)) parts.Add(item);
@@ -265,8 +268,8 @@ public static class QuestGuideAnnouncer
                     {
                         if (!_activeNodes.Add(nodeId)) continue;   // 防重
                     }
-                    var title = Clean(node.GuideTitle);
-                    var desc = Clean(node.GuideDesc);
+                    var title = Clean(node.GuideTitle.ToFText().ToString());
+                    var desc = Clean(node.GuideDesc.ToFTextRemoveRichDynamic().ToString());
                     var parts = new List<string>();
                     if (!string.IsNullOrEmpty(title)) parts.Add(title);
                     if (!string.IsNullOrEmpty(desc) && desc != title) parts.Add(desc);
