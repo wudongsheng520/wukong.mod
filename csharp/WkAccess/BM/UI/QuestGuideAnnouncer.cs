@@ -5,24 +5,26 @@ using WkAccess.A11y;
 namespace WkAccess.BM.UI;
 
 /// <summary>
-/// 任务引导清单播报（2026-08-19 新增）：
+/// 任务引导清单播报（2026-08-19 新增，2026-08-21 前山实测扩到教学提示条）：
 /// 游戏在 HUD 上用「引导系统」提示玩家当前目标/下一步该干什么。
 /// EGuideGroupType.Task → 屏幕任务清单（UIGuideQuest/页面66，如"锁定目标/切换锁定目标/
-/// 施放技能/饮用葫芦"教学清单；击杀狼妖后清单推进的下一步也走这里）。
+/// 施放技能/饮用葫芦"教学清单；节点经 CheckListNodeGuideList 增删，走节点事件）。
+/// EGuideGroupType.Normal → 教学提示条（UIGuideNormal/页面65，如到达苍狼林前山的提示，
+/// 实测：不产生节点事件，仅组激活≈12s 后自动完成 → 从组激活事件读表播报"提示：…"）。
 /// 全部 HUD 引导更新汇聚到 GenAGuide 两个静态方法：
 ///   战斗数据 CheckListNodeGuideList/ProceedGroupGuideList 增删
 ///   → UIManaged.OnGuideNodeAdd/Remove → GenAGuide 派发 → DSGuide → UIGuideQuest 显示。
 /// 本组件用 Harmony 补丁挂在这两个汇聚点，从表数据（GameDBRuntime.GetGuideNodeDesc）组装
 /// 标题+描述朗读（富文本标签清理）——比读控件树更可靠（节点内容晚绑定/多条目同屏）。
 /// 播报策略：
-///   · 节点进入清单 → 播报"任务目标：标题。描述"（组激活时整组节点同帧入清单 → 450ms 合批成一条）
-///   · 节点完成 → 不播报（死亡回退也触发移除事件，播"已完成"会误报；回退后节点重入清单自动重播）
+///   · Task 节点进入清单 → 播报"任务目标：标题。描述"（组激活时整组节点同帧入清单 → 450ms 合批成一条）
+///   · Normal 组激活 → 播报"提示：标题。描述"（2026-08-21 起，接管页面65；PopupSpeaker 已移除该页）
+///   · 节点/组完成 → 不播报（死亡回退也触发移除事件，播"已完成"会误报；回退后重入清单自动重播）
 ///   · 任务组全部完成 → 延迟确认播报"全部任务目标完成"（战斗数据 FinishedGroupGuideList
 ///     已收录该组才算真实完成；死亡回退仅移出进行列表 → 静默）
 ///   · 离开游戏场景/切换关卡 → 清空激活缓存，新关卡目标重建时重新播报（盲人玩家重新获得方向感）
 /// 兜底：SceneMonitor.OnTick 每 2s 轮询当前清单补播（热重载/漏事件）。
-/// 与 PopupSpeaker/GuidePopboxSpeaker 分工：Normal 教学提示条（页面65）由 PopupSpeaker 负责、
-/// Pause 弹窗（页面67）由 GuidePopboxSpeaker 负责——本组件仅处理 Task 组，避免重复朗读。
+/// 与 GuidePopboxSpeaker 分工：Pause 弹窗（页面67）由其负责——本组件不处理，避免重复朗读。
 /// </summary>
 public static class QuestGuideAnnouncer
 {
@@ -139,8 +141,19 @@ public static class QuestGuideAnnouncer
             LogEventOnce($"g{groupId}:{isFinish}",
                 $"[QuestGuide] 组事件 groupId={groupId} finish={isFinish} 类型={group.GuideGroupType}");
 
-            if (!isFinish || group.GuideGroupType != EGuideGroupType.Task) return;
-            QueueGroupFinish(groupId);
+            switch (group.GuideGroupType)
+            {
+                case EGuideGroupType.Task:
+                    if (isFinish) QueueGroupFinish(groupId);
+                    break;
+                case EGuideGroupType.Normal:
+                    // 教学提示条（2026-08-21 前山实测：Normal 组激活≈12s 后自动完成，
+                    // 不产生节点事件，只能从组激活事件读表播报）
+                    if (isFinish) RemoveGroupFromCache(group);
+                    else AnnounceGroupNodes(group, "提示");
+                    break;
+                // Pause 带图弹窗由 GuidePopboxSpeaker 负责，Always 由专属 UI 负责
+            }
         }
         catch (Exception ex)
         {
@@ -235,6 +248,53 @@ public static class QuestGuideAnnouncer
         {
             return null;
         }
+    }
+
+    /// <summary>教学提示条（Normal 组）：组激活时把表内全部节点组装成"提示：标题。描述"播报。</summary>
+    static void AnnounceGroupNodes(FUStGuideGroupDesc group, string prefix)
+    {
+        try
+        {
+            foreach (var nodeId in group.GuideId)
+            {
+                try
+                {
+                    var node = GameDBRuntime.GetGuideNodeDesc(nodeId);
+                    if (node == null) continue;
+                    lock (_gate)
+                    {
+                        if (!_activeNodes.Add(nodeId)) continue;   // 防重
+                    }
+                    var title = Clean(node.GuideTitle);
+                    var desc = Clean(node.GuideDesc);
+                    var parts = new List<string>();
+                    if (!string.IsNullOrEmpty(title)) parts.Add(title);
+                    if (!string.IsNullOrEmpty(desc) && desc != title) parts.Add(desc);
+                    if (parts.Count == 0) continue;
+                    var text = $"{prefix}：{string.Join("。", parts)}";
+                    A11yLog.Info($"[QuestGuide] 组 {group.ID} 节点 {nodeId} 提示条: {text}");
+                    Queue(() => text);
+                }
+                catch { }
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[QuestGuide] AnnounceGroupNodes 异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>Normal 组完成：把组内节点清出缓存（死亡回退后重激活会重播）。</summary>
+    static void RemoveGroupFromCache(FUStGuideGroupDesc group)
+    {
+        try
+        {
+            lock (_gate)
+            {
+                foreach (var nodeId in group.GuideId) _activeNodes.Remove(nodeId);
+            }
+        }
+        catch { }
     }
 
     /// <summary>任务组完成确认：死亡回退也会把组移出进行列表（ProceedGroupGuideList），
