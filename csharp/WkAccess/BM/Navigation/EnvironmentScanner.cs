@@ -40,7 +40,7 @@ public static class EnvironmentScanner
     static List<ScanTarget> _lastInteract = new();
     static List<ScanTarget> _lastEnemies = new();
 
-    /// <summary>最近一次 LT 短按播报的交互物目标（长按 LT 锁定用）。</summary>
+    /// <summary>最近一次右键短按播报的交互物目标（长按右键锁定用）。</summary>
     public static ScanTarget? LastSpokenInteract { get; private set; }
     /// <summary>最近一次下十字短按播报的怪物/Boss 目标（长按下十字锁定用）。</summary>
     public static ScanTarget? LastSpokenEnemy { get; private set; }
@@ -62,7 +62,7 @@ public static class EnvironmentScanner
         { EInteractType.Cricket,          "蟋蟀" },
     };
 
-    // ── 交互物扫描（LT 键）──────────────────────────────────────
+    // ── 交互物扫描（右键）──────────────────────────────────────
 
     /// <summary>扫描并排序交互物（近→远）。每次按键重扫。</summary>
     public static List<ScanTarget> ScanInteractables()
@@ -483,7 +483,7 @@ public static class EnvironmentScanner
         _interactPtr %= _lastInteract.Count;   // 防越界（扫描数量变化时指针可能超界）
         var t = _lastInteract[_interactPtr];
         _interactPtr = (_interactPtr + 1) % _lastInteract.Count;
-        LastSpokenInteract = t;   // 记录本次播报目标（长按 LT 锁定用）
+        LastSpokenInteract = t;   // 记录本次播报目标（长按右键锁定用）
         return t;
     }
 

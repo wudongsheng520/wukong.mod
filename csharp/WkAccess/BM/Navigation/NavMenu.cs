@@ -10,7 +10,7 @@ namespace WkAccess.BM.Navigation;
 /// 长按上键 → 弹出剧情路线菜单：当前章节全部站点按主线顺序列出（第X站/共Y站/类型/标记/方位距离），
 /// 上下键翻站，A 键锁定并自动导航，再长按上键退出。
 /// 不做任何进度记录/死亡判定（血条"死"信号不可靠，玩家自己掌握进度，乱跳站自行承担路线断裂）。
-/// 四个独立锁定槽（左键建筑/下键怪物/LT 交互/上键剧情），互不读写：
+/// 四个独立锁定槽（左键建筑/下键怪物/右键交互/上键剧情），互不读写：
 /// 长按哪个键锁定，就只有长按同一个键才能解锁；解锁只停自己发起的导航（RouteFollower.StopIfOwner）。
 /// 剧情菜单（Selecting）打开期间：只有上/下键挑选、A 键确认、上键长按退出有效，其余按键全部忽略。
 /// </summary>
@@ -66,7 +66,7 @@ public static class NavMenu
     // ── 四个独立锁定槽（互不冲突：长按哪里锁定，就长按哪里解锁）──
     static NavPoint? _landmarkLock;   // 左键：坐标（土地庙/打坐等）
     static NavPoint? _enemyLock;      // 下键：怪物/Boss（2026-08-17 起锁定即导航，同建筑/交互槽）
-    static NavPoint? _interactLock;   // LT：交互物
+    static NavPoint? _interactLock;   // 右键：交互物（原 LT，2026-08-21 迁移）
     static NavPoint? _storyLock;      // 上键：剧情菜单 A 确认的剧情站（2026-08-10 独立槽，不再复用建筑槽）
 
     public static bool IsEnemyLocked => _enemyLock != null;
@@ -425,7 +425,7 @@ public static class NavMenu
     }
 
     /// <summary>Boss 战开始时释放导航资源（BossBattleGate 调用，2026-08-21）：
-    /// 退出剧情菜单/传送确认，松开建筑锁（左）、交互锁（LT）、剧情锁（上）及其发起的导航，
+    /// 退出剧情菜单/传送确认，松开建筑锁（左）、交互锁（右键）、剧情锁（上）及其发起的导航，
     /// 保留怪物锁（下键）——Boss 战中下键扫描/锁定导航继续可用，其余四键已静默，不释放会卡锁。</summary>
     public static void ReleaseForBossBattle()
     {
@@ -493,7 +493,7 @@ public static class NavMenu
         LockEnemy();
     }
 
-    /// <summary>长按 LT（只管交互锁）：菜单中→忽略；交互物已锁定→解锁（仅当导航由交互锁发起才停）；否则锁定刚播报的交互物。</summary>
+    /// <summary>长按右十字（只管交互锁）：菜单中→忽略；交互物已锁定→解锁（仅当导航由交互锁发起才停）；否则锁定刚播报的交互物。</summary>
     public static void OnInteractLongPress()
     {
         if (TutorialBlocked()) return;
@@ -539,7 +539,7 @@ public static class NavMenu
         RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, _enemyLock);
     }
 
-    /// <summary>锁定刚播报的交互物（长按 LT）。</summary>
+    /// <summary>锁定刚播报的交互物（长按右十字）。</summary>
     static void LockInteract()
     {
         var t = EnvironmentScanner.LastSpokenInteract;
@@ -569,7 +569,7 @@ public static class NavMenu
         catch { }
         A11yLog.Debug($"[NavMenu] 锁定交互物: {_interactLock.Name} (InteractCounter={_interactLock.InteractCounterAtLock})");
         Speak("已锁定");
-        // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长），owner=交互锁（只有 LT 长按能停）
+        // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长），owner=交互锁（只有右键长按能停）
         StealNavigation(_interactLock);   // 导航归别人 → 撕旧票（锁与导航一一对应）
         RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, _interactLock);
     }
@@ -603,10 +603,10 @@ public static class NavMenu
             }
             // 2026-08-10：不再用血条"死"做自动解锁——该信号不可靠（玩家死亡重置/战前状态都会标"死"，
             // 实测广智战前即标死，会导致锁定被 500ms 自动解除）。玩家自己掌握进度。
-            // 仅交互物槽保留"被交互/被捡走"判定（LT 锁定，拾取类物品用）。
+            // 仅交互物槽保留"被交互/被捡走"判定（右键锁定，拾取类物品用）。
             if (kind == "交互物")
             {
-                // "被交互/被捡走"判定只对 LT 交互物槽生效（2026-08-09 修复：
+                // "被交互/被捡走"判定只对右键交互物槽生效（2026-08-09 修复：
                 // 土地庙/Boss 槽误套用会因无交互数据组件被 0.5 秒自动解锁）
                 var idata = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
                 bool interacted = false;
@@ -682,7 +682,7 @@ public static class NavMenu
         EnvironmentScanSpeaker.OnBuildingScanKey();
     }
 
-    /// <summary>锁定中短按 LT：导航由交互锁发起 → 路线偏移引导；否则（锁在但导航被别人切走/无导航）→ 播报锁定目标方位。</summary>
+    /// <summary>锁定中短按右键：导航由交互锁发起 → 路线偏移引导；否则（锁在但导航被别人切走/无导航）→ 播报锁定目标方位。</summary>
     public static void SpeakInteractLocked()
     {
         if (_interactLock != null && RouteFollower.CurrentOwner == _interactLock)

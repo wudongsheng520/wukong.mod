@@ -8,7 +8,7 @@ using WkAccess.BM.Navigation;
 namespace WkAccess.A11yMod;
 
 /// <summary>
-/// 环境扫描播报编排：LT=交互物循环，下十字=怪物/Boss 循环。
+/// 环境扫描播报编排：右键=交互物循环，下十字=怪物/Boss 循环。
 /// 每次按键：重扫 → 播当前指针目标（HRTF 方位"叮" → 停顿 → TTS 名字）→ 指针步进（循环）。
 /// 叮响期间每帧重算方位角（玩家转视角声音跟着动 = 转向确认）。
 /// </summary>
@@ -28,10 +28,10 @@ public static class EnvironmentScanSpeaker
     /// <summary>mod 初始化时调用（ModMain.Init）——热重载程序集复用静态字段，必须复位。</summary>
     public static void SetAlive() => _alive = true;
 
-    /// <summary>LT：交互物循环。</summary>
+    /// <summary>右键：交互物循环。</summary>
     public static void OnInteractScanKey()
     {
-        A11yLog.Debug("[EnvScan] LT 按键触发");
+        A11yLog.Debug("[EnvScan] 右键按键触发");
         if (!CanScan()) return;
         try
         {

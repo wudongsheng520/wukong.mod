@@ -11,10 +11,13 @@ namespace WkAccess.BM.Navigation;
 
 /// <summary>
 /// 手柄输入轮询：直接读 XInput（绕开加载器手柄绑定的触发阈值，响应更即时）。
-/// LT（模拟扳机，轻按即触发）→ 交互物扫描；下十字 → 怪物扫描；左十字 → 地标扫描；上键长按 → 剧情导航菜单。
+/// 右十字 → 交互物扫描/锁定导航；下十字 → 怪物扫描；左十字 → 地标扫描；上键长按 → 剧情导航菜单。
 /// 四套按键互不冲突（2026-08-10 定稿）：长按哪个键锁定/开导航，就只有长按同一个键才能解锁/取消，
 /// 解锁只停自己发起的导航（owner 判定，见 NavMenu/RouteFollower）；菜单打开期间非菜单键全部忽略（NavMenu 守卫）。
-/// LT+任意键两键组合（定身术 LT+X、法术/技能 LT+方向/A/B/Y 等）：同时按住期间 mod 全部静默透传（战斗零干扰）。
+/// 右十字三功能分模式（2026-08-21 起）：Idle=短按扫描/长按锁定解锁；Selecting=传送询问；TeleportConfirm=切选项。
+/// LT 已无独立 mod 功能（2026-08-21 交互物扫描/导航迁至右十字，LT 留给战斗组合键），
+/// 只保留组合静默：LT+任意键两键组合（定身术 LT+X、法术/技能 LT+方向/A/B/Y 等）
+/// 同时按住期间 mod 全部静默透传（战斗零干扰）。
 /// 教学序章地图（MGD）：X 状态查询静默（扫描由 EnvScan/NavMenu 守卫拦截）。
 /// 边缘检测：仅按下沿触发一次，避免连发。
 /// </summary>
@@ -29,7 +32,7 @@ public static class XInputPoller
     const ushort BTN_B = 0x2000;
     const ushort BTN_X = 0x4000;
     const ushort BTN_Y = 0x8000;
-    const byte LT_THRESHOLD = 40;   // 0-255，轻按即触发
+    const byte LT_THRESHOLD = 40;   // 0-255，轻按即触发（仅组合静默判定用）
     const long LONG_PRESS_MS = 500;   // 长按阈值（打开/退出导航菜单、锁定）
 
     static volatile Thread? _thread;
@@ -38,11 +41,12 @@ public static class XInputPoller
     static bool _leftLongFired;
     static long _downDownAt;
     static bool _downLongFired;
-    static long _ltDownAt;
-    static bool _ltLongFired;
+    static long _rightDownAt;
+    static bool _rightLongFired;
     static long _upDownAt;
     static bool _upLongFired;
-    /// <summary>LT+任意键两键组合（定身术 LT+X、法术/技能 LT+方向/A/B/Y 等）：LT 与任一组合键同时按住期间 mod 全部静默透传，避免播报干扰战斗。</summary>
+    /// <summary>LT+任意键两键组合（定身术 LT+X、法术/技能 LT+方向/A/B/Y 等）：LT 与任一组合键同时按住期间 mod 全部静默透传，避免播报干扰战斗。
+    /// 2026-08-21：LT 本身的 mod 功能（交互物扫描/锁定导航）已迁到右十字，LT 只保留这个组合静默判定。</summary>
     static bool _ltCombo;
     /// <summary>上一帧组合键位掩码（dpUp=1/dpDown=2/dpLeft=4/dpRight=8/A=0x10/B=0x20/X=0x40/Y=0x80）。</summary>
     static ushort _comboPrevMask;
@@ -96,8 +100,8 @@ public static class XInputPoller
                         FThreading.RunOnGameThread(NavMenu.ExitMenuOnUiOpen);
 
                     // ── 按键状态 ──
-                    // LT：长按锁定交互物并导航，短按交互物扫描（菜单中短按忽略）。
-                    // LT+任意键两键组合（定身术 LT+X、法术/技能 LT+方向/A/B/Y 等）：
+                    // LT：mod 已无独立功能（交互物扫描/导航迁至右十字），只参与组合静默判定——
+                    // LT+任意键两键组合（定身术 LT+X、法术/技能 LT+方向/A/B/Y 等）
                     // 同时按住期间 mod 全部静默（长按/短按/扫描/菜单/状态查询都不触发）。
                     bool ltDown = st.Gamepad.bLeftTrigger >= LT_THRESHOLD;
                     bool ltWas = hasPrev && prev.Gamepad.bLeftTrigger >= LT_THRESHOLD;
@@ -129,46 +133,14 @@ public static class XInputPoller
                     {
                         if (dpDown) _downDownAt = Environment.TickCount;
                         if (dpLeft) _leftDownAt = Environment.TickCount;
+                        if (dpRight) _rightDownAt = Environment.TickCount;
                         if (dpUp) _upDownAt = Environment.TickCount;
-                        if (ltDown) _ltDownAt = Environment.TickCount;
                     }
 
-                    if (ltDown && !ltWas)
-                    {
-                        _ltDownAt = Environment.TickCount;
-                        _ltLongFired = false;
-                    }
-                    // ── Boss 战闸门（2026-08-21）：Boss 战进行中 左/上/右/LT 全部静默透传，
-                    // 只保留下键（怪物扫描 + 锁定导航）与 X 键（战斗状态查询）。
+                    // ── Boss 战闸门（2026-08-21）：Boss 战进行中 左/上/右 全部静默透传
+                    // （右键的交互物扫描/锁定与传送菜单同门禁），只保留下键（怪物扫描 + 锁定导航）与 X 键（战斗状态查询）。
                     // 进入时 NavMenu.ReleaseForBossBattle 已清掉菜单与非下键锁。
                     bool bossGate = BossBattleGate.IsActive;
-
-                    if (ltDown && !_ltLongFired && !_ltCombo && !inputBlocked && !bossGate && Environment.TickCount - _ltDownAt >= LONG_PRESS_MS)
-                    {
-                        _ltLongFired = true;
-                        A11yLog.Debug("[XInputPoller] LT 长按（交互物菜单）");
-                        FThreading.RunOnGameThread(NavMenu.OnInteractLongPress);
-                    }
-                    if (!ltDown && ltWas)
-                    {
-                        // LT 短按分发：剧情菜单打开中不参与；交互物已锁定 → 播报锁定目标导航；Idle → 交互物循环扫描
-                        if (!_ltCombo && !_ltLongFired && !bossGate)
-                        {
-                            if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
-                            {
-                                // 剧情菜单打开中，LT 不参与
-                            }
-                            else if (NavMenu.IsInteractLocked && !inputBlocked)
-                            {
-                                FThreading.RunOnGameThread(NavMenu.SpeakInteractLocked);
-                            }
-                            else if (!inputBlocked)
-                            {
-                                FThreading.RunOnGameThread(EnvironmentScanSpeaker.OnInteractScanKey);
-                            }
-                        }
-                        _ltLongFired = false;
-                    }
 
                     // 下十字：长按锁定怪物并导航（2026-08-17 起，原仅追踪播报），短按怪物扫描（菜单模式下短按下=下移选择）
                     bool dpDownWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_DOWN) != 0;
@@ -239,25 +211,53 @@ public static class XInputPoller
                         _leftLongFired = false;
                     }
 
-                    // 右十字：仅剧情菜单中"传送确认"——短按选中当前站并询问是否传送（2026-08-18 用户定稿：
-                    // 原双击上键改单击右键，其余照旧）。Selecting → 触发传送确认；TeleportConfirm → 切"确认"。
-                    // 守卫：输入型页面/教学/传送确认长按忽略；战斗/地图中右键无绑定，静默透传游戏。
+                    // 右十字三功能分模式（2026-08-21 定稿）：
+                    //   ① Idle：短按=交互物扫描（已锁定交互物→播报锁定目标导航）；长按=锁定/解锁交互物导航（承接原 LT）。
+                    //   ② Selecting（剧情菜单）：短按选中当前站并询问是否传送（2026-08-18 定稿：原双击上键改单击右键）；
+                    //   ③ TeleportConfirm：短按切"确认"。
+                    // 长按只在 Idle 生效（菜单/传送确认中不触发锁定）——模块间按 NavMenu 模式分流，互不冲突。
+                    // 守卫：输入型页面/教学/Boss 战/属性菜单忽略；战斗/地图中右键不再空置。
                     {
                         bool dpRightWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_RIGHT) != 0;
+                        if (dpRight && !dpRightWas)
+                        {
+                            _rightDownAt = Environment.TickCount;
+                            _rightLongFired = false;
+                        }
+                        if (dpRight && !_rightLongFired && !_ltCombo && !inputBlocked && !bossGate && !GameState.IsTutorialMap
+                            && !PlayerAttrMenu.IsOpen && NavMenu.CurrentMode == NavMenu.Mode.Idle
+                            && Environment.TickCount - _rightDownAt >= LONG_PRESS_MS)
+                        {
+                            _rightLongFired = true;
+                            A11yLog.Debug("[XInputPoller] 右十字长按（交互物锁定/解锁）");
+                            FThreading.RunOnGameThread(NavMenu.OnInteractLongPress);
+                        }
                         if (!dpRight && dpRightWas)
                         {
-                            if (!_ltCombo && !inputBlocked && !bossGate && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen &&
-                                NavMenu.CurrentMode == NavMenu.Mode.Selecting)
+                            if (!_ltCombo && !_rightLongFired && !inputBlocked && !bossGate && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen)
                             {
-                                A11yLog.Debug("[XInputPoller] 右十字短按（传送确认入口）");
-                                FThreading.RunOnGameThread(NavMenu.OnTeleportRequest);
+                                if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
+                                {
+                                    A11yLog.Debug("[XInputPoller] 右十字短按（传送确认入口）");
+                                    FThreading.RunOnGameThread(NavMenu.OnTeleportRequest);
+                                }
+                                else if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
+                                {
+                                    A11yLog.Debug("[XInputPoller] 右十字短按（传送确认切换）");
+                                    FThreading.RunOnGameThread(NavMenu.OnTeleportChoiceToggle);
+                                }
+                                else if (NavMenu.IsInteractLocked)
+                                {
+                                    A11yLog.Debug("[XInputPoller] 右十字短按（交互物锁定播报）");
+                                    FThreading.RunOnGameThread(NavMenu.SpeakInteractLocked);
+                                }
+                                else
+                                {
+                                    A11yLog.Debug("[XInputPoller] 右十字短按（交互物扫描）");
+                                    FThreading.RunOnGameThread(EnvironmentScanSpeaker.OnInteractScanKey);
+                                }
                             }
-                            else if (!_ltCombo && !inputBlocked && !bossGate && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen &&
-                                     NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
-                            {
-                                A11yLog.Debug("[XInputPoller] 右十字短按（传送确认切换）");
-                                FThreading.RunOnGameThread(NavMenu.OnTeleportChoiceToggle);
-                            }
+                            _rightLongFired = false;
                         }
                     }
 

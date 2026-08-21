@@ -37,7 +37,7 @@ internal static class KeyBindings
         // 保持加载器绑定通道；勿改 XInputPoller 双通道——会双播报）
         Utils.RegisterGamePadBind(GamePadButton.Y, SpeakCurrentItemDescription);
 
-        // 注意：LT（交互物扫描）/ 下十字（怪物扫描）改由 XInputPoller 轮询处理
+        // 注意：右键（交互物扫描）/ 下十字（怪物扫描）改由 XInputPoller 轮询处理
         // （加载器手柄绑定对模拟扳机键触发不灵敏，轮询更即时）
         // 2026-08-11：F7（系统路线导航）已按用户要求整体移除——与锁槽导航重复，多余。
     }

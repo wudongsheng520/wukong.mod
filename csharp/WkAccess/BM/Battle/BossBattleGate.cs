@@ -5,7 +5,8 @@ using WkAccess.BM.Navigation;
 namespace WkAccess.BM.Battle;
 
 /// <summary>
-/// Boss 战闸门（2026-08-21 用户需求）：Boss 战进行中禁用 左/上/右/LT 四个辅助键，
+/// Boss 战闸门（2026-08-21 用户需求）：Boss 战进行中禁用 左/上/右 三个辅助键
+/// （LT 已无 mod 绑定——2026-08-21 交互物扫描/导航迁至右键，一并纳入右键门禁），
 /// 只保留下键（怪物扫描 + 锁定导航），避免战斗按键误触发辅助播报。
 ///
 /// 检测信号（游戏官方口径，反编译实锤）：
@@ -108,14 +109,14 @@ public static class BossBattleGate
         _prevActive = IsActive = active;
         if (active)
         {
-            A11yLog.Info("[BossBattleGate] ⚔️ 进入 Boss 战：禁用 左/上/右/LT 辅助键（下键保留）");
-            // 开战瞬间清理：退出剧情菜单/传送确认、松开建筑/交互/剧情锁（左/LT/上 发起的导航），
+            A11yLog.Info("[BossBattleGate] ⚔️ 进入 Boss 战：禁用 左/上/右 辅助键（下键保留）");
+            // 开战瞬间清理：退出剧情菜单/传送确认、松开建筑/交互/剧情锁（左/右/上 发起的导航），
             // 只留下键的怪物锁——避免"锁着东西却没按键能解锁"的卡死。
             NavMenu.ReleaseForBossBattle();
         }
         else
         {
-            A11yLog.Info("[BossBattleGate] 🕊️ Boss 战结束：恢复 左/上/右/LT 辅助键");
+            A11yLog.Info("[BossBattleGate] 🕊️ Boss 战结束：恢复 左/上/右 辅助键");
         }
     }
 }
