@@ -24,7 +24,7 @@
 
 安装参考:
 
-- B1CSharpLoader: [**00WkAccess安装说明.txt**](csharp/WkAccess-MOD/00WkAccess安装说明.txt)
+- B1CSharpLoader: 见 [Releases](https://github.com/wuyu890chat/wukong.mod/releases) 中最新稳定版压缩包内的《安装说明.txt》
 - UE4SS: [**00安装说明.txt**](ue4ss/release/00安装说明.txt)
 
 

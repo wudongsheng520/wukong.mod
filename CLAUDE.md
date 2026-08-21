@@ -45,7 +45,6 @@ Root/
 │   │   ├── BM/                  # 游戏数据层（场景/交互/UI 解析）
 │   │   ├── ModMain.cs           # Mod 入口 + 生命周期
 │   │   └── BuildInfo.cs / GlobalUsings.cs
-│   └── WkAccess-MOD/            # 游戏部署文件
 │
 ├── 📦 Pak 部分 (pak/)
 │   ├── b1/                      # UE 测试工程
