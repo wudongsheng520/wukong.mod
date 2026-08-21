@@ -4,6 +4,7 @@ using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
 using WkAccess.BM;
+using WkAccess.BM.Battle;
 using WkAccess.BM.UI;
 
 namespace WkAccess.BM.Navigation;
@@ -137,7 +138,12 @@ public static class XInputPoller
                         _ltDownAt = Environment.TickCount;
                         _ltLongFired = false;
                     }
-                    if (ltDown && !_ltLongFired && !_ltCombo && !inputBlocked && Environment.TickCount - _ltDownAt >= LONG_PRESS_MS)
+                    // ── Boss 战闸门（2026-08-21）：Boss 战进行中 左/上/右/LT 全部静默透传，
+                    // 只保留下键（怪物扫描 + 锁定导航）与 X 键（战斗状态查询）。
+                    // 进入时 NavMenu.ReleaseForBossBattle 已清掉菜单与非下键锁。
+                    bool bossGate = BossBattleGate.IsActive;
+
+                    if (ltDown && !_ltLongFired && !_ltCombo && !inputBlocked && !bossGate && Environment.TickCount - _ltDownAt >= LONG_PRESS_MS)
                     {
                         _ltLongFired = true;
                         A11yLog.Debug("[XInputPoller] LT 长按（交互物菜单）");
@@ -146,7 +152,7 @@ public static class XInputPoller
                     if (!ltDown && ltWas)
                     {
                         // LT 短按分发：剧情菜单打开中不参与；交互物已锁定 → 播报锁定目标导航；Idle → 交互物循环扫描
-                        if (!_ltCombo && !_ltLongFired)
+                        if (!_ltCombo && !_ltLongFired && !bossGate)
                         {
                             if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
                             {
@@ -208,7 +214,7 @@ public static class XInputPoller
                         _leftDownAt = Environment.TickCount;
                         _leftLongFired = false;
                     }
-                    if (dpLeft && !_leftLongFired && !_ltCombo && !inputBlocked && NavMenu.CurrentMode != NavMenu.Mode.Selecting
+                    if (dpLeft && !_leftLongFired && !_ltCombo && !inputBlocked && !bossGate && NavMenu.CurrentMode != NavMenu.Mode.Selecting
                         && NavMenu.CurrentMode != NavMenu.Mode.TeleportConfirm && Environment.TickCount - _leftDownAt >= LONG_PRESS_MS)
                     {
                         _leftLongFired = true;
@@ -217,7 +223,7 @@ public static class XInputPoller
                     }
                     if (!dpLeft && dpLeftWas)
                     {
-                        if (!_ltCombo && !_leftLongFired && !inputBlocked)
+                        if (!_ltCombo && !_leftLongFired && !inputBlocked && !bossGate)
                         {
                             if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
                             {
@@ -240,13 +246,13 @@ public static class XInputPoller
                         bool dpRightWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_RIGHT) != 0;
                         if (!dpRight && dpRightWas)
                         {
-                            if (!_ltCombo && !inputBlocked && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen &&
+                            if (!_ltCombo && !inputBlocked && !bossGate && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen &&
                                 NavMenu.CurrentMode == NavMenu.Mode.Selecting)
                             {
                                 A11yLog.Debug("[XInputPoller] 右十字短按（传送确认入口）");
                                 FThreading.RunOnGameThread(NavMenu.OnTeleportRequest);
                             }
-                            else if (!_ltCombo && !inputBlocked && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen &&
+                            else if (!_ltCombo && !inputBlocked && !bossGate && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen &&
                                      NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
                             {
                                 A11yLog.Debug("[XInputPoller] 右十字短按（传送确认切换）");
@@ -282,7 +288,7 @@ public static class XInputPoller
                         _upDownAt = Environment.TickCount;
                         _upLongFired = false;
                     }
-                    if (dpUp && !_upLongFired && !_ltCombo && !inputBlocked && !PlayerAttrMenu.IsOpen && Environment.TickCount - _upDownAt >= LONG_PRESS_MS)
+                    if (dpUp && !_upLongFired && !_ltCombo && !inputBlocked && !bossGate && !PlayerAttrMenu.IsOpen && Environment.TickCount - _upDownAt >= LONG_PRESS_MS)
                     {
                         _upLongFired = true;
                         A11yLog.Debug("[XInputPoller] 上键长按（剧情导航）");
@@ -292,7 +298,7 @@ public static class XInputPoller
                     {
                         // 上键短按分发：剧情菜单 → 上一站；传送确认中 → 忽略（防翻站干扰确认）；导航中 → 方向引导；无导航静默
                         // （探墙已按用户要求移除，2026-08-10；属性菜单打开时上键只属于属性菜单）
-                        if (!_ltCombo && !_upLongFired && !inputBlocked && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen)
+                        if (!_ltCombo && !_upLongFired && !inputBlocked && !bossGate && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen)
                         {
                             if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
                             {

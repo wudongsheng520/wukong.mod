@@ -424,6 +424,35 @@ public static class NavMenu
         }
     }
 
+    /// <summary>Boss 战开始时释放导航资源（BossBattleGate 调用，2026-08-21）：
+    /// 退出剧情菜单/传送确认，松开建筑锁（左）、交互锁（LT）、剧情锁（上）及其发起的导航，
+    /// 保留怪物锁（下键）——Boss 战中下键扫描/锁定导航继续可用，其余四键已静默，不释放会卡锁。</summary>
+    public static void ReleaseForBossBattle()
+    {
+        if (CurrentMode != Mode.Idle)
+        {
+            A11yLog.Info("[NavMenu] Boss 战开始：剧情菜单/传送确认自动退出");
+            CurrentMode = Mode.Idle;
+            _menuCount = 0;
+            _menuChapter = null;
+        }
+        if (_landmarkLock != null)
+        {
+            RouteFollower.StopIfOwner(_landmarkLock);
+            _landmarkLock = null;
+        }
+        if (_interactLock != null)
+        {
+            RouteFollower.StopIfOwner(_interactLock);
+            _interactLock = null;
+        }
+        if (_storyLock != null)
+        {
+            RouteFollower.StopIfOwner(_storyLock);
+            _storyLock = null;
+        }
+    }
+
     /// <summary>锁定刚播报的建筑（长按左十字）。</summary>
     static void LockBuilding()
     {
