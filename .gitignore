@@ -36,3 +36,6 @@ tools/soundtest2/thirdparty/MITfull/*
 !tools/soundtest2/thirdparty/MITfull/elev0/
 
 release/
+
+# runtime 挂钩/语音 DLL 需随仓库存档（构建部署和打包用）
+!csharp/WkAccess/runtime/*.dll
