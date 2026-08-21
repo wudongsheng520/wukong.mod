@@ -15,9 +15,18 @@ public static class InteractTracker
 
     /// <summary>由 Tick 补丁每帧更新全量交互列表。
     /// 2026-08-11 回退：原"变化检测"优化用反射调 Actor() 解析 actor，反射失败 → 列表永久为空 →
-    /// X 键交互守卫失效（土地庙前按 X 仍播血量，用户实锤）。功能优先，恢复无条件重建 + 编译期调用。</summary>
+    /// X 键交互守卫失效（土地庙前按 X 仍播血量，用户实锤）。功能优先，恢复无条件重建 + 编译期调用。
+    /// 2026-08-21 性能优化：改为 100ms 重建一次（时间节流，不碰数据来源与判定逻辑）。
+    /// 原每帧无条件重建是 mod 最大常驻开销（60Hz × 字典清空重填 + 每交互物 ECS 查询 +
+    /// 托管包装分配）；附近交互列表变化很慢，100ms 延迟对 X 键守卫/扫描完全不可感知。</summary>
+    static long _lastRebuildMs;
+    const int REBUILD_INTERVAL_MS = 100;
+
     public static void UpdateFrom(EntitySharedRefList? list)
     {
+        var now = Environment.TickCount;
+        if (now - _lastRebuildMs < REBUILD_INTERVAL_MS) return;
+        _lastRebuildMs = now;
         lock (_interactables)
         {
             _interactables.Clear();

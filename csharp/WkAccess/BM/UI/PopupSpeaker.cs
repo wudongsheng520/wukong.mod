@@ -81,6 +81,11 @@ public static class PopupSpeaker
     static long _lastFullPollTick;      // 全量 TryAnnounce 节流（200ms）
     static long _lastDsBindCheckTick;   // DropSpecial 视图绑定快检节流（100ms）
     static long _lastDropNameDiagTick;  // 掉落条目读不出名的诊断日志节流（5s，2026-08-12）
+    /// <summary>空闲降频（2026-08-21 性能优化）：连续 10 次（2 秒）没找到弹窗 → 定时器
+    /// 从 200ms 降到 1s；一旦出现弹窗立即切回 200ms。FindPopupPage 每次都要遍历所有
+    /// 显示中的页面，空闲时纯属白干；有弹窗时的内容 diff 节奏完全不变。</summary>
+    static bool _slowMode;
+    static int _emptyMissCount;
     /// <summary>掉落组已播物品键集合（2026-08-12 修复重复播报）：宝箱多物品分槽位逐个展示，
     /// 槽位播完（HideComplete）退场时剩余组合文本变短，原全文 diff 误判"内容变化"→ 重复朗读
     /// 剩余物品（实测：开宝箱播"碎金片×2。精石×3"后 5s 又播"精石×3"）。键 = "槽位索引|物品文本"：
@@ -93,6 +98,8 @@ public static class PopupSpeaker
     {
         if (_pollTimerRunning) return;
         _pollTimerRunning = true;
+        _slowMode = false;      // 热重载复位空闲降频状态（2026-08-21）
+        _emptyMissCount = 0;
         _pollTimer = new System.Threading.Timer(_ =>
         {
             try
@@ -125,8 +132,12 @@ public static class PopupSpeaker
         if (page == null)
         {
             _lastSeenText = null;   // 无弹窗 → 复位（下次内容出现重新朗读）
+            // 空闲降频（2026-08-21）：连续 10 次（约 2 秒）没弹窗 → 轮询降到 1 秒
+            if (!_slowMode && ++_emptyMissCount >= 10) SetPollInterval(1000);
             return;
         }
+        _emptyMissCount = 0;
+        if (_slowMode) SetPollInterval(200);   // 有弹窗 → 立即切回 200ms
         if (page.GetType().Name == "UIDropSpecial"
             && Environment.TickCount - _lastDsBindCheckTick >= 100)
         {
@@ -142,6 +153,14 @@ public static class PopupSpeaker
             _lastFullPollTick = Environment.TickCount;
             TryAnnounce();
         }
+    }
+
+    /// <summary>切换高频轮询间隔（游戏线程调用）。</summary>
+    static void SetPollInterval(int ms)
+    {
+        _slowMode = ms >= 1000;
+        try { _pollTimer?.Change(ms, ms); } catch { }
+        A11yLog.Debug($"[Popup] 轮询间隔切换 → {ms}ms ({(ms >= 1000 ? "空闲降频" : "活跃检测")})");
     }
 
     /// <summary>UIDropSpecial 视图绑定检测：视图字段 TxtName 从占位（"名字名字"）变为真实

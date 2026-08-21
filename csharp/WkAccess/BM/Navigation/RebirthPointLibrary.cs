@@ -12,8 +12,9 @@ namespace WkAccess.BM.Navigation;
 /// ConfigID + BUC_RebirthPointData.RebirthPointRebirthTrans（游戏原生精确坐标）入库。
 /// 持久化 game-coords.json（跨会话累积）：剧情导航站点解析（StoryData）兜底链第 2 层，
 /// 取代 areas.json 社区坐标（实测偏差 30-40 米）。
-/// 收集走 SceneMonitor.OnTick（游戏线程、2 秒节流），查询经 StoryData.ResolveStation（游戏线程）——
-/// 本类全部方法仅游戏线程使用，无需加锁。
+/// 收集（2026-08-21 优化）：土地庙静态，走"进图/传送落地事件即时收集 + 60 秒兜底"
+/// （SceneMonitor 地图事件 → NotifySceneReady；OnTick → PollCollect）；Boss/精英首见位置
+/// 20 秒定期收集。全部方法仅游戏线程使用，无需加锁。
 /// </summary>
 public static class RebirthPointLibrary
 {
@@ -138,15 +139,19 @@ public static class RebirthPointLibrary
 
     // ── 收集（游戏线程调用，2 秒节流）──
 
-    /// <summary>SceneMonitor.OnTick 钩子：游戏线程、低频，收集当前场景土地庙坐标。</summary>
+    /// <summary>SceneMonitor.OnTick 钩子：低频兜底（2026-08-21 优化：原每 2 秒全图扫一遍
+    /// 土地庙——庙是静态物体不会挪窝，纯属白干，是 mod 第二大常驻开销。改为：进图/传送落地
+    /// 事件即时收集（NotifySceneReady）+ 60 秒兜底；Boss 首见位置仍 20 秒定期收集
+    /// （Boss 会活动，首见位置要趁早记，20 秒足够在开打前入库）。</summary>
     public static void PollCollect()
     {
         long now = Environment.TickCount;
-        if (now - _lastCollectMs < 2000) return;
+        TryCollectBosses(now);
+        if (now - _lastCollectMs < 60000) return;
         _lastCollectMs = now;
         try
         {
-            Collect();
+            CollectShrines();
         }
         catch (Exception ex)
         {
@@ -154,7 +159,23 @@ public static class RebirthPointLibrary
         }
     }
 
-    static void Collect()
+    /// <summary>进图/传送落地即时收集（SceneMonitor 地图事件调用，2026-08-21）：
+    /// 重置 60 秒兜底计时并立刻扫当前场景土地庙；Boss 首见位置也顺带补一次。</summary>
+    public static void NotifySceneReady()
+    {
+        _lastCollectMs = Environment.TickCount;
+        try
+        {
+            CollectShrines();
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[RebirthPointLibrary] 场景就绪收集异常: {ex.Message}");
+        }
+        TryCollectBosses(Environment.TickCount);
+    }
+
+    static void CollectShrines()
     {
         bool changed = false;
 
@@ -226,32 +247,42 @@ public static class RebirthPointLibrary
         }
 
         if (changed) Save();
+    }
 
-        // ③ Boss/精英首见位置收集（2026-08-13）：见过即入库（首见位置≈出生点附近），
-        //    独立 10 秒节流（名字解析开销比土地庙大；只记首见，不追踪移动）
-        long bossNow = Environment.TickCount;
-        if (bossNow - _lastBossCollectMs < 10000) return;
-        _lastBossCollectMs = bossNow;
-        bool bossChanged = false;
-        foreach (var actor in WorldEntityScanner.GetEnemyActors())
+    /// <summary>Boss/精英首见位置收集（独立于土地庙：20 秒节流，SceneMonitor.OnTick 驱动）。
+    /// 2026-08-21：从 CollectShrines 拆出——土地庙改事件驱动后，Boss 收集仍需低频常驻
+    /// （Boss 可能在中途剧情后刷新，没有地图事件可挂）。</summary>
+    static void TryCollectBosses(long now)
+    {
+        if (now - _lastBossCollectMs < 20000) return;
+        _lastBossCollectMs = now;
+        try
         {
-            if (actor == null || actor.IsDestroyed) continue;
-            try
+            bool bossChanged = false;
+            foreach (var actor in WorldEntityScanner.GetEnemyActors())
             {
-                var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
-                if (bar == null) continue;
-                if (bar.BarType != BtlShare.EBGUBloodBarType.BossBar &&
-                    bar.BarType != BtlShare.EBGUBloodBarType.EliteBar) continue;
-                var nm = AreasData.NormalizeName(EnemyTracker.ResolveEnemyName(actor));
-                if (nm == "") continue;
-                if (_bossPos.ContainsKey(nm)) continue;   // 只记首见
-                _bossPos[nm] = actor.GetActorLocation();
-                bossChanged = true;
-                A11yLog.Debug($"[RebirthPointLibrary] 记录Boss首见位置: {nm}");
+                if (actor == null || actor.IsDestroyed) continue;
+                try
+                {
+                    var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
+                    if (bar == null) continue;
+                    if (bar.BarType != BtlShare.EBGUBloodBarType.BossBar &&
+                        bar.BarType != BtlShare.EBGUBloodBarType.EliteBar) continue;
+                    var nm = AreasData.NormalizeName(EnemyTracker.ResolveEnemyName(actor));
+                    if (nm == "") continue;
+                    if (_bossPos.ContainsKey(nm)) continue;   // 只记首见
+                    _bossPos[nm] = actor.GetActorLocation();
+                    bossChanged = true;
+                    A11yLog.Debug($"[RebirthPointLibrary] 记录Boss首见位置: {nm}");
+                }
+                catch { }
             }
-            catch { }
+            if (bossChanged) Save();
         }
-        if (bossChanged) Save();
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[RebirthPointLibrary] Boss 收集异常: {ex.Message}");
+        }
     }
 
     static string ResolveName(int id)

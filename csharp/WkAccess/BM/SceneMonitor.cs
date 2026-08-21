@@ -177,16 +177,25 @@ public static partial class SceneMonitor
     }
 
     static void OnEvtPostLoadMapWithWorld()
-        => A11yLog.Debug("[SceneMonitor] ✅ PostLoadMapWithWorld — 世界加载完成");
+    {
+        A11yLog.Debug("[SceneMonitor] ✅ PostLoadMapWithWorld — 世界加载完成");
+        RebirthPointLibrary.NotifySceneReady();   // 进图即收集土地庙（2026-08-21 性能优化：不再每 2 秒全图扫）
+    }
 
     static void OnEvtSeamlessTravelStart(string travelUrl)
         => A11yLog.Debug($"[SceneMonitor] 🔄 SeamlessTravelStart: {travelUrl}");
 
     static void OnEvtPostSeamlessTravel()
-        => A11yLog.Debug("[SceneMonitor] ✅ PostSeamlessTravel — 无缝过渡完成");
+    {
+        A11yLog.Debug("[SceneMonitor] ✅ PostSeamlessTravel — 无缝过渡完成");
+        RebirthPointLibrary.NotifySceneReady();   // 无缝过渡落地后重扫土地庙（2026-08-21）
+    }
 
     static void OnEvtOpenLevelFinished()
-        => A11yLog.Debug("[SceneMonitor] ✅ OpenLevelFinished");
+    {
+        A11yLog.Debug("[SceneMonitor] ✅ OpenLevelFinished");
+        RebirthPointLibrary.NotifySceneReady();   // OpenLevel 完成后重扫土地庙（2026-08-21）
+    }
 
     static void OnEvtLeavingMap()
         => A11yLog.Debug("[SceneMonitor] 👋 LeavingMap");
@@ -204,7 +213,10 @@ public static partial class SceneMonitor
         => A11yLog.Debug("[SceneMonitor] 👣 LoadingStepFinish");
 
     static void OnEvtTeleportFinished()
-        => A11yLog.Debug("[SceneMonitor] ⚡ TeleportFinished");
+    {
+        A11yLog.Debug("[SceneMonitor] ⚡ TeleportFinished");
+        RebirthPointLibrary.NotifySceneReady();   // 传送落地后重扫土地庙（2026-08-21）
+    }
 
     static void OnEvtPlayerPostLogin()
         => A11yLog.Debug("[SceneMonitor] 🧑 PlayerPostLogin");
