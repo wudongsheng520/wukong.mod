@@ -34,3 +34,5 @@ tools/**/obj/
 # HRTF 数据只需水平面（elev0，编译用），其余仰角是实验数据
 tools/soundtest2/thirdparty/MITfull/*
 !tools/soundtest2/thirdparty/MITfull/elev0/
+
+release/
