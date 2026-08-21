@@ -5,9 +5,10 @@ using WkAccess.BM.Navigation;
 namespace WkAccess.BM.Battle;
 
 /// <summary>
-/// Boss 战闸门（2026-08-21 用户需求）：Boss 战进行中禁用 左/上/右 三个辅助键
-/// （LT 已无 mod 绑定——2026-08-21 交互物扫描/导航迁至右键，一并纳入右键门禁），
+/// Boss 战闸门（2026-08-21 用户需求）：Boss 战进行中禁用 左/上/右 三个辅助键，
 /// 只保留下键（怪物扫描 + 锁定导航），避免战斗按键误触发辅助播报。
+/// （LT 已无 mod 绑定——2026-08-21 交互物扫描/导航迁至右键，Boss 战中不涉及 LT；
+///   LT+任意键组合静默是 XInputPoller 的独立机制，与 Boss 战无关，全天候生效。）
 ///
 /// 检测信号（游戏官方口径，反编译实锤）：
 ///   BUC_UnitBarInfoData.PlayerInBossBattle —— 游戏每帧把玩家数据里的"是否 Boss 战"
