@@ -104,8 +104,10 @@
     <Target Name="CopyToModsFolder" AfterTargets="Build" Condition="Exists('$(GameFolder)')">
         <MakeDir Directories="$(ModFolder)" Condition="!Exists('$(ModFolder)')" />
         <Copy SourceFiles="$(OutputPath)\$(AssemblyName).dll" DestinationFolder="$(ModFolder)" />
-        <!-- NAudio 依赖 DLL（加载器从 mod 目录解析） -->
-        <Copy SourceFiles="$(OutputPath)\NAudio.Core.dll;$(OutputPath)\NAudio.Wasapi.dll;$(OutputPath)\NAudio.WinMM.dll;$(OutputPath)\NAudio.Midi.dll;$(OutputPath)\NAudio.Asio.dll;$(OutputPath)\NAudio.dll"
+        <!-- NAudio 依赖 DLL（加载器从 mod 目录解析）。
+             2026-08-21：剔除 Asio/Midi——代码零引用（只用 WaveOutEvent → WinMM/Wasapi/Core），
+             发布包白占 ~80KB。 -->
+        <Copy SourceFiles="$(OutputPath)\NAudio.Core.dll;$(OutputPath)\NAudio.Wasapi.dll;$(OutputPath)\NAudio.WinMM.dll;$(OutputPath)\NAudio.dll"
               DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
         <!-- HRTF 数据 -->
         <MakeDir Directories="$(ModFolder)\hrtf" Condition="!Exists('$(ModFolder)\hrtf')" />
