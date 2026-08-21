@@ -424,10 +424,11 @@ public static class NavMenu
         }
     }
 
-    /// <summary>Boss 战开始时释放导航资源（BossBattleGate 调用，2026-08-21）：
+    /// <summary>战斗开始时释放导航资源（CombatGate 调用，2026-08-21）：
     /// 退出剧情菜单/传送确认，松开建筑锁（左）、交互锁（右键）、剧情锁（上）及其发起的导航，
-    /// 保留怪物锁（下键）——Boss 战中下键扫描/锁定导航继续可用，其余四键已静默，不释放会卡锁。</summary>
-    public static void ReleaseForBossBattle()
+    /// 保留怪物锁（下键）——战斗中下键扫描/锁定导航继续可用，其余三键已静默，不释放会卡锁。
+    /// 顺带停掉进行中的导航语音（弯道/偏离播报），保持战斗安静。</summary>
+    public static void ReleaseForCombat()
     {
         if (CurrentMode != Mode.Idle)
         {

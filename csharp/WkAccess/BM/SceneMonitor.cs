@@ -170,7 +170,7 @@ public static partial class SceneMonitor
 
     static void OnEvtPreLoadMap(string mapName)
     {
-        BossBattleGate.Reset();   // Boss 战闸门跨图复位（2026-08-21）：防标志残留导致按键长期禁用
+        CombatGate.Reset();   // 战斗闸门跨图复位（2026-08-21）：防交战标志残留导致按键长期禁用
         GameState.SetMapName(mapName);
         A11yLog.Debug($"[SceneMonitor] 📍 PreLoadMap: {mapName}");
         UpdateScene(GameState.GameScene.Loading);

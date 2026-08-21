@@ -108,8 +108,8 @@ public static partial class SceneMonitor
             A11yLog.Warning($"[SceneMonitor] BattleDamageMonitor 初始化失败: {ex.Message}");
         }
 
-        // Boss 战闸门轮询（2026-08-21）：内部 1 秒节流，Boss 战中禁用 左/上/右 辅助键
-        BossBattleGate.Poll();
+        // 战斗闸门轮询（2026-08-21）：内部 1 秒节流，战斗（Boss/头目/小怪）中禁用 左/上/右 辅助键
+        CombatGate.Poll();
 
         if (!_eventsSubscribed)
         {
