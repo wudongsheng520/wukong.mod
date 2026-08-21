@@ -789,22 +789,10 @@ public static class NavMenu
         double dx = tx - playerPos.X;
         double dy = ty - playerPos.Y;
         double az = System.Math.Atan2(dy, dx) * 180.0 / System.Math.PI;
-        double yaw = GetPlayerYaw();
+        double yaw = PathGuidance.GetPlayerYaw();   // 统一方向基准（2026-08-21 合并三处重复实现）
         double rel = az - yaw;
         rel = ((rel % 360) + 360) % 360;
         return rel;
-    }
-
-    static double GetPlayerYaw()
-    {
-        try
-        {
-            var world = WkUtils.GetWorld();
-            var controller = UGSE_EngineFuncLib.GetFirstLocalPlayerController(world);
-            if (controller == null) return 0;
-            return controller.GetControlRotation().Yaw;
-        }
-        catch { return 0; }
     }
 
     static void Speak(string text)

@@ -704,22 +704,9 @@ public static class EnvironmentScanner
         // UE：+X=前 +Y=右 → atan2(dy,dx) 逆时针为正，0=正前
         double az = Math.Atan2(dy, dx) * 180.0 / Math.PI;
         // 减去玩家朝向 yaw（UE yaw 顺时针为正，0=+X 前）
-        double yaw = GetPlayerYaw();
+        double yaw = PathGuidance.GetPlayerYaw();
         double rel = az - yaw;
         rel = ((rel % 360) + 360) % 360;
         return rel;
-    }
-
-    /// <summary>玩家控制旋转的 Yaw（度）。</summary>
-    static double GetPlayerYaw()
-    {
-        try
-        {
-            var world = WkUtils.GetWorld();
-            var controller = UGSE_EngineFuncLib.GetFirstLocalPlayerController(world);
-            if (controller == null) return 0;
-            return controller.GetControlRotation().Yaw;
-        }
-        catch { return 0; }
     }
 }
