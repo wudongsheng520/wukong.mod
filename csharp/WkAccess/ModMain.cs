@@ -52,6 +52,7 @@ public sealed class WkAccess : ICSharpMod
     public void Init()
     {
         A11yLog.Info($"{ModNameFull} Init() Start:");
+        ConsoleHider.HideIfPresent();   // 玩家体验：默认藏掉加载器的黑色控制台窗口（日志照写文件，2026-08-21）
         DebugCommands.PrintModBuildInfo();
         _alive = true;   // 热重载复位生命周期标志
 
