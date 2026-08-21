@@ -103,6 +103,15 @@
 
     <Target Name="CopyToModsFolder" AfterTargets="Build" Condition="Exists('$(GameFolder)')">
         <MakeDir Directories="$(ModFolder)" Condition="!Exists('$(ModFolder)')" />
+        <!-- 游戏 bin64 根目录运行时挂钩（2026-08-22 修复"开箱即用"）： -->
+        <!-- version.dll = 加载器注入钩子（游戏更新会清空 bin64 非游戏文件，丢了它 mod 根本不加载）； -->
+        <!-- Tolk 四件套 = 语音引擎（Tolk 内部 LoadLibrary 按进程目录搜索，必须放 bin64 根；缺了没声音）。 -->
+        <!-- 源头在 runtime\ 目录（已随仓库存档），每次构建自动补齐。 -->
+        <ItemGroup>
+            <RuntimeHooks Include="runtime\*.dll" />
+        </ItemGroup>
+        <Copy SourceFiles="@(RuntimeHooks)" DestinationFolder="$(GameFolder)\b1\Binaries\Win64" SkipUnchangedFiles="true" />
+        <Message Text="Copied runtime hooks (version.dll + Tolk stack) -&gt; $(GameFolder)\b1\Binaries\Win64" Importance="High" />
         <Copy SourceFiles="$(OutputPath)\$(AssemblyName).dll" DestinationFolder="$(ModFolder)" />
         <!-- NAudio 依赖 DLL（加载器从 mod 目录解析）。
              2026-08-21：剔除 Asio/Midi——代码零引用（只用 WaveOutEvent → WinMM/Wasapi/Core），
