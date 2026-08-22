@@ -94,10 +94,11 @@ public static class AttackAlertMonitor
     static readonly Dictionary<long, long> _lastHitTick = new();
     // 每攻击者上一次命中的技能（"这招有后续段"学习用）
     static readonly Dictionary<long, string> _lastHitSkill = new();
-    // 有后续段的技能集合：命中后补"继续躲"铃（广智实测：连招第二段/延迟第二波曾静音拍脸）
+    // 有后续段的技能集合 + 段间隔学习：命中后按"段间隔-提前量"补"继续躲"铃
     static readonly HashSet<string> _skillHasFollowup = new();
+    static readonly Dictionary<string, float> _skillGap = new();   // 技能 → 两次命中间隔 EMA
     const int COMBO_FOLLOW_WINDOW_MS = 2500;   // 命中后 2.5s 内的再命中 → 记"上一招有后续段"
-    const int FOLLOWUP_BELL_DELAY_MS = 900;    // 有后续段的招：命中后 900ms 补一发"继续躲"铃
+    const int FOLLOWUP_MIN_DELAY_MS = 300;     // 补铃最早延迟（避免贴着第一段命中响）
 
     // 补铃计划（命中后延时"继续躲"铃，Tick 到点触发）
     sealed class FollowupBell
@@ -137,7 +138,7 @@ public static class AttackAlertMonitor
     const int PENDING_TTL_MS = 8000;          // 起手 8 秒无结果 → 丢弃
     const int HIT_WINDOW_MS = 5000;           // 命中与起手的最大间隔
     const int WARN_HIT_WINDOW_MS = 800;       // 命中与预警的最大间隔（配对锚点）
-    const int COMBO_HIT_MS = 600;             // 同怪连续命中间隔（连招延续判定）
+    const int COMBO_HIT_MS = 1000;            // 同怪连续命中间隔（连招延续判定）
     const int LEARN_MIN_MS = 300;             // 学习样本下限（过滤异常快）
     const int LEARN_MAX_MS = 4000;            // 学习样本上限（过滤异常慢）
     const int SAVE_DEBOUNCE_MS = 5000;        // 学习库落盘防抖
@@ -181,6 +182,7 @@ public static class AttackAlertMonitor
         _lastHitTick.Clear();
         _lastHitSkill.Clear();
         _skillHasFollowup.Clear();
+        _skillGap.Clear();
         _lastBellPerUnit.Clear();
         try { _schedTimer?.Dispose(); } catch { }
         _schedTimer = null;
@@ -483,6 +485,8 @@ public static class AttackAlertMonitor
                 bool hasRecent = _pending.Any(x => x.Key == sub.Key && now - x.TCast <= PENDING_TTL_MS);
                 if (hasRecent)
                 {
+                    // 已有按"段间隔-提前量"调度的补铃 → 本段预警静默（预警只提前 150~300ms 反应不及，补铃更准）
+                    if (HasPendingFollowup(sub.Key)) { A11yLog.Debug($"[AttackAlert] 预警让位补铃 {sub.Name} t={now}"); return; }
                     if (PassUnitBellSpacing(sub.Key)) FireWarnDodge(sub.Key, sub.Actor, sub.Name, -1);
                     else A11yLog.Debug($"[AttackAlert] 预警叠音跳过 {sub.Name} t={now}");
                 }
@@ -495,7 +499,9 @@ public static class AttackAlertMonitor
 
             if (matched.TWarn >= 0)
             {
-                // 该攻击已有一段预警：后续段预警 → 每段都响（同怪间距闸防叠音）
+                // 该攻击已有一段预警：后续段预警 → 每段都响（同怪间距闸防叠音）；
+                // 有更准的补铃挂起时让位静默
+                if (HasPendingFollowup(sub.Key)) return;
                 if (PassUnitBellSpacing(sub.Key)) FireWarnDodge(sub.Key, sub.Actor, sub.Name, matched.Skill);
                 return;
             }
@@ -526,9 +532,10 @@ public static class AttackAlertMonitor
             if (player == null || player.IsDestroyed) return;
             if (!ReferenceEquals(victim, player)) return;   // 只关心玩家受击
 
-            // 非怪物本体的伤害源（烧伤/毒区/环境等）不配对、不响铃，日志降级——
-            // 2026-08-22 广智实测：火焚 51 跳"伤害=9"刷屏且不可闪避
-            if (!(attacker is BGUCharacterCS))
+            // 非战斗单位的伤害源（烧伤/毒区/环境等）不配对、不响铃，日志降级——
+            // 2026-08-22 广智实测：火焚"伤害=9"每 1.5s 一跳刷屏且不可闪避；
+            // 火区 actor 也是 BGUCharacterCS 子类（类型过滤无效），改用"无血条数据=非战斗单位"判定
+            if (BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(attacker) == null)
             {
                 A11yLog.Debug($"[AttackAlert] 🔥环境伤害 t={Environment.TickCount} 伤害={dmg}");
                 return;
@@ -560,20 +567,31 @@ public static class AttackAlertMonitor
                 p.Consumed = true;
                 // 已被打中 → 未响的铃作废（响铃无意义）
                 if (p.BeepKind == 0) p.BeepKind = 9;
-                // 这招历史上有后续段 → 命中后 900ms 补一发"继续躲"铃（覆盖无预警的连招段/延迟第二波）
+                // 学过"这招有后续段" → 按已学的段间隔，在下一段命中前 LEAD_MS 补"继续躲"铃
+                // （实测段间隔中位约 950ms：命中后 +250ms 响 → 下段前 700ms，可反应；
+                // 原固定 +900ms 离下段只剩几十毫秒，来不及）
                 var skillKey = TimingKeyOf(attacker, p.Skill);
-                if (_skillHasFollowup.Contains(skillKey))
-                    ScheduleFollowupBell(key, p.Actor, p.Name, now + FOLLOWUP_BELL_DELAY_MS);
+                bool scheduled = false;
+                if (_skillGap.TryGetValue(skillKey, out var gapMs) && gapMs > 0)
+                {
+                    long delay = (long)Math.Max(FOLLOWUP_MIN_DELAY_MS, gapMs - LEAD_MS);
+                    ScheduleFollowupBell(key, p.Actor, p.Name, now + delay);
+                    scheduled = true;
+                }
                 _lastHitSkill[key] = skillKey;
-                A11yLog.Info($"[AttackAlert] 💥命中 t={now} {p.Name} 技能={p.Skill} 伤害={dmg} 起手→命中={now - p.TCast}ms{(p.TWarn >= 0 ? $" 预警→命中={now - p.TWarn}ms" : "")}{( _skillHasFollowup.Contains(skillKey) ? " 已补继续躲铃" : "")}");
+                A11yLog.Info($"[AttackAlert] 💥命中 t={now} {p.Name} 技能={p.Skill} 伤害={dmg} 起手→命中={now - p.TCast}ms{(p.TWarn >= 0 ? $" 预警→命中={now - p.TWarn}ms" : "")}{(scheduled ? $" 已按段间隔{gapMs:F0}ms补继续躲铃" : "")}");
             }
             else
             {
-                // 无挂起命中：若紧跟上次命中（2.5s 内）→ 上一招有后续段，记住它
+                // 无挂起命中：若紧跟上次命中（2.5s 内）→ 上一招有后续段，学下段间隔
                 if (hadRecentHit && _lastHitSkill.TryGetValue(key, out var prevSkill) && !string.IsNullOrEmpty(prevSkill))
                 {
-                    if (_skillHasFollowup.Add(prevSkill))
-                        A11yLog.Info($"[AttackAlert] 🧬学习到后续段: {EnemyTracker.ResolveEnemyName(attacker)} 技能={prevSkill}（以后该招命中后补继续躲铃）");
+                    long gap = now - lastHit;
+                    if (!_skillGap.TryGetValue(prevSkill, out var g)) g = gap;
+                    else g = g * 0.6f + gap * 0.4f;   // EMA α=0.4
+                    _skillGap[prevSkill] = g;
+                    _skillHasFollowup.Add(prevSkill);
+                    A11yLog.Info($"[AttackAlert] 🧬学习后续段: {EnemyTracker.ResolveEnemyName(attacker)} 技能={prevSkill} 段间隔={gap}ms（均值{g:F0}ms，以后按此提前{LEAD_MS}ms补铃）");
                 }
                 A11yLog.Info($"[AttackAlert] 💥命中(无挂起) t={now} {EnemyTracker.ResolveEnemyName(attacker)} 伤害={dmg} 连招延续={isComboContinuation}");
             }
@@ -752,6 +770,15 @@ public static class AttackAlertMonitor
         if (_lastBellPerUnit.TryGetValue(key, out var lb) && Environment.TickCount - lb < UNIT_BELL_SPACING_MS)
             return false;
         return true;
+    }
+
+    /// <summary>该攻击者是否有未到点的"继续躲"补铃（有则连招段预警让位静默）。</summary>
+    static bool HasPendingFollowup(long key)
+    {
+        var now = Environment.TickCount;
+        foreach (var f in _followups)
+            if (f.Key == key && f.FireAt > now) return true;
+        return false;
     }
 
     /// <summary>全局响铃闸：350ms 内只放一声，返回 false = 本次被吞。</summary>
