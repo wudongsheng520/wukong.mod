@@ -93,6 +93,7 @@ public static class AttackAlertMonitor
     }
     static readonly Dictionary<string, TimingEntry> _timings = new();
     static bool _timingsLoaded;
+    static bool _timingsDirty;    // 有新学习未落盘（脏标记，防重载风暴重复写盘）
     static long _lastSaveMs;
 
     // ── 调度定时器 ──
@@ -623,6 +624,9 @@ public static class AttackAlertMonitor
 
     static void SaveTimingsNow()
     {
+        // 脏标记（2026-08-22）：无新学习就不写盘——连按 Ctrl+F5 重载时 Stop 反复调用，
+        // 避免每次都重写一遍没变化的 attack-timings.json
+        if (!_timingsDirty) return;
         try
         {
             var sb = new System.Text.StringBuilder();
@@ -633,6 +637,7 @@ public static class AttackAlertMonitor
                   .AppendLine("}");
             }
             File.WriteAllText(TimingsPath, sb.ToString(), System.Text.Encoding.UTF8);
+            _timingsDirty = false;
             _lastSaveMs = Environment.TickCount;
         }
         catch (Exception ex)
@@ -674,6 +679,7 @@ public static class AttackAlertMonitor
 
             e.Ms = e.N == 0 ? delta : e.Ms * 0.65f + delta * 0.35f;
             e.N++;
+            _timingsDirty = true;
             A11yLog.Info($"[AttackAlert] 📈学习 {p.Name} 技能={p.Skill} 起手→命中={delta}ms（累计{e.N}次，均值{e.Ms:F0}ms）");
             SaveTimingsSoon();
         }

@@ -31,6 +31,9 @@ public static class SpatialBeep
     /// <summary>初始化：加载 HRIR + 生成"叮"。dataDir = mod 目录（含 hrtf/ 子目录）。</summary>
     public static bool TryInit(string dataDir)
     {
+        // 热重载守卫（2026-08-22）：静态字段跨重载保留——HRIR/音色已加载就跳过，
+        // 避免连按 Ctrl+F5 时反复读 144 个 wav 并重建音频设备（连按几次就重建几次，易引发设备抖动）
+        if (IsReady) return true;
         try
         {
             var dir = Path.Combine(dataDir, HRTF_DIR);
