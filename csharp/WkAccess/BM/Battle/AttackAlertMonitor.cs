@@ -8,28 +8,30 @@ using WkAccess.BM.Navigation;
 namespace WkAccess.BM.Battle;
 
 /// <summary>
-/// 攻击预警提示音（Phase 1 · 响铃版 + 学习器）。
+/// 攻击预警提示音（响铃版 + 学习器）。
 ///
 /// 信号（Phase 0 探针实锤，全部客户端触发）：
 ///   1) 全局 Evt_BGW_UnitCastSkillSuccess(attacker, skillId) —— 怪物起手放技能
 ///   2) 单位级 Evt_AttackWarnningCheckBegin/End —— 游戏自带攻击预警（红光）开始/结束
 ///   3) 全局 Evt_BGW_BeHurt —— 命中时刻（学习器数据源）
-///   4) 全局 Evt_BGW_OnSkillValidAttackFrameEnded —— 攻击判定结束（取消落空的挂起铃）
+///   4) 全局 Evt_BGW_OnSkillValidAttackFrameEnded —— 攻击判定结束（仅日志，不再取消挂起铃：
+///      多段攻击每段间都会触发它，取消会误杀下一段的铃）
 ///
 /// 时序方案（探针结论：预警窗口太短 16~266ms，盲人反应需 300~500ms，不能直接当提示音）：
 ///   - 学习器：按（怪物ResID/类名 + 技能ID）记录"起手→命中"实测时长（EMA α=0.35，离群拒绝），
-///     持久化 attack-timings.json（JSONL，防抖 5s 落盘 + Stop 强制保存）。
-///   - 起手事件（锁定目标=玩家）：有学习数据 → 命中前 LEAD_MS 响"躲"音（高频短促）；
-///     无数据 → 起手立即响"注意"音（低频，宁早勿晚兜底）。
-///   - 预警事件：只做标记；若该攻击没有挂起记录（订阅后第一招等）→ 立即响"注意"音。
-///   - 命中事件：学习并作废该攻击未响的铃（已被打中，铃无意义）；连招多段只学第一段。
-///   - 攻击帧结束：作废该攻击者所有未响的挂起铃（落空/被断）。
+///     ≥1 样本即用，持久化 attack-timings.json（JSONL，防抖 5s 落盘 + 脏标记防重写）。
+///   - 起手事件（锁定目标=玩家）：有学习数据 → 命中前 LEAD_MS 响"躲"音；
+///     无数据 → 按距离预估默认提前量（远程更久），预警事件可改期到预警时刻（更准）。
+///   - 预警事件：命中配对锚点（预警后 0~800ms 的命中=同一招）；连招后续段预警静默（一次起手一声）；
+///     无挂起记录的预警（起手被过滤/订阅后第一招）直接响"躲"音兜底。
+///   - 命中事件：学习并作废该攻击未响的铃；连招延续（600ms 内同怪再中）不再学习。
 ///
 /// 单位级订阅防抖（探针发现：血条状态闪烁会导致枚举忽有忽无、反复退订重订）：
-///   起手事件回调里对攻击者按需订阅 + 周期扫描补充 + 连续 UNSUB_GRACE 次缺席才退订。
+///   起手事件回调里对攻击者按需订阅 + 周期扫描补充 + 连续缺席且近 60 秒无战斗活动才退订
+///   （Boss 战保活，防漏预警）。
 ///
 /// 响铃调度：50ms 周期定时器（线程池）→ 全部状态操作回游戏线程，无锁。
-/// 多攻击者：350ms 内到点的铃合并（SpatialBeep 单声道，最紧急优先）。
+/// 多攻击者：350ms 响铃闸统一挡（SpatialBeep 单声道，最紧急优先）。
 /// </summary>
 public static class AttackAlertMonitor
 {
@@ -71,7 +73,7 @@ public static class AttackAlertMonitor
         public long TCast;        // 起手 tick
         public long TWarn = -1;   // 预警 tick（-1 = 该攻击无预警事件）
         public long BeepAt = -1;  // 计划响铃 tick
-        public int BeepKind;      // 0=未响 1=注意 2=躲 9=已作废
+        public int BeepKind;      // 0=未响 2=已响 9=已作废
         public bool Learned;      // 是否用学习数据调度
         public bool Consumed;     // 已处理第一次命中（连招后续段不再学习）
     }
@@ -313,23 +315,17 @@ public static class AttackAlertMonitor
             var name = EnemyTracker.ResolveEnemyName(actor);
             var idKey = TimingKeyOf(actor, skillId);
 
-            // 每攻击者最多挂起 MAX_PENDING_PER_UNIT 条（连招各段可分别配对）；
-            // 超出时挤掉最旧、未响的（已响/已消费的也一并清理）
-            var mine = _pending.Where(x => x.Key == key).ToList();
-            int active = mine.Count(x => !x.Consumed && x.BeepKind == 0);
-            if (active >= MAX_PENDING_PER_UNIT)
-            {
-                var oldest = mine.Where(x => !x.Consumed && x.BeepKind == 0).OrderBy(x => x.TCast).FirstOrDefault();
-                if (oldest != null) _pending.Remove(oldest);
-            }
+            // 清理该攻击者已完成使命的挂起（已命中消费的），并限制未响挂起数量（连招各段可分别配对）
             for (int i = _pending.Count - 1; i >= 0; i--)
             {
-                var q = _pending[i];
-                if (q.Key == key && (q.Consumed || q.BeepKind != 0))
-                {
-                    long age = Environment.TickCount - q.TCast;
-                    if (age > PENDING_TTL_MS || q.Consumed) _pending.RemoveAt(i);   // 已完成使命的顺手清掉
-                }
+                if (_pending[i].Key == key && _pending[i].Consumed) _pending.RemoveAt(i);
+            }
+            var mine = _pending.Where(x => x.Key == key).ToList();
+            int active = mine.Count(x => x.BeepKind == 0);
+            if (active >= MAX_PENDING_PER_UNIT)
+            {
+                var oldest = mine.Where(x => x.BeepKind == 0).OrderBy(x => x.TCast).FirstOrDefault();
+                if (oldest != null) _pending.Remove(oldest);
             }
 
             var p = new PendingAttack
@@ -561,7 +557,7 @@ public static class AttackAlertMonitor
         }
     }
 
-    /// <summary>预警时刻的"躲"音（无数据攻击的第二声 / 预警无挂起记录的兜底）。</summary>
+    /// <summary>预警时刻的"躲"音（无数据攻击取消默认铃改期 / 无挂起记录的兜底）。</summary>
     static void FireWarnDodge(AActor? actor, string name, int skill)
     {
         try

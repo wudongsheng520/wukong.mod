@@ -20,7 +20,6 @@ public static class SpatialBeep
     // ── 状态 ──
     static float[][][] _hrirs;        // [azIdx][ear(0=L,1=R)][512]
     static float[] _ping;             // 生成的"叮"（mono，导航/扫描用）
-    static float[] _pingAttention;    // 攻击预警"注意"音（低频，起手/无学习数据兜底）
     static float[] _pingDodge;        // 攻击预警"躲"音（高频短促，命中前 lead 时刻响）
     static WaveOutEvent? _player;
     static SpatialPingProvider? _provider;
@@ -39,8 +38,7 @@ public static class SpatialBeep
             var dir = Path.Combine(dataDir, HRTF_DIR);
             _hrirs = LoadHrirs(dir);
             _ping = MakeTone(new double[] { 880, 1760, 2640, 3520 }, new double[] { 1.0, 0.5, 0.3, 0.2 }, 0.4);
-            // 攻击预警音色（2026-08-22）：注意=低频慢衰减"警觉"；躲=高频短促"现在按"。
-            _pingAttention = MakeTone(new double[] { 392, 784 }, new double[] { 1.0, 0.45 }, 0.5, decay: 4.0);
+            // 攻击预警音色（2026-08-22）：躲=高频短促"现在按"。
             _pingDodge = MakeTone(new double[] { 1318, 2637, 3951 }, new double[] { 1.0, 0.55, 0.3 }, 0.18);
             // 热重载防泄漏：替换设备前先释放旧设备
             lock (_lock)
@@ -63,13 +61,6 @@ public static class SpatialBeep
     public static void Play(double azimuthDeg, double distMeters)
     {
         PlayCore(_ping, azimuthDeg, distMeters, 0.15);
-    }
-
-    /// <summary>攻击预警"注意"音（怪物起手、无学习数据兜底）：低频，从攻击者方向传来。</summary>
-    public static void PlayAttention(double azimuthDeg, double distMeters)
-    {
-        if (_pingAttention == null) return;
-        PlayCore(_pingAttention, azimuthDeg, distMeters, 0.2);
     }
 
     /// <summary>攻击预警"躲"音（学习数据调度，命中前 lead 时刻）：高频短促，从攻击者方向传来。</summary>
