@@ -55,7 +55,8 @@ public static class AttackAlertMonitor
         public Del_AttackWarnningCheckBegin? OnBegin;
         public Del_AttackWarnningCheckEnd? OnEnd;
         public string Name = "?";
-        public int MissCount;   // 连续缺席计数（防抖退订）
+        public int MissCount;      // 连续缺席计数（防抖退订）
+        public long LastActivity;   // 最近一次起手/预警/命中时刻（战斗中不退订）
     }
     static readonly Dictionary<long, UnitSub> _unitSubs = new();
     static long _lastUnitScanMs;
@@ -99,6 +100,7 @@ public static class AttackAlertMonitor
 
     const int UNIT_SCAN_INTERVAL_MS = 3000;   // 订阅扫描节流
     const int UNSUB_GRACE = 3;                // 连续 3 次扫描缺席才退订
+    const int UNIT_INACTIVE_MS = 60000;       // 近 60 秒无战斗活动才允许退订（Boss 战保活）
     const int PENDING_TTL_MS = 8000;          // 起手 8 秒无结果 → 丢弃
     const int HIT_WINDOW_MS = 5000;           // 命中与起手的最大间隔
     const int WARN_HIT_WINDOW_MS = 800;       // 命中与预警的最大间隔（配对锚点）
@@ -213,8 +215,18 @@ public static class AttackAlertMonitor
                 kv.Value.MissCount = 0;
                 continue;
             }
-            if (++kv.Value.MissCount >= UNSUB_GRACE) UnsubscribeUnit(kv.Key);
+            // 连续缺席 UNSUB_GRACE 次 + 近 60 秒无战斗活动才退订
+            // （2026-08-22：Boss 战时血条状态会闪烁导致枚举忽有忽无，活跃单位绝不退订，防漏预警）
+            if (++kv.Value.MissCount >= UNSUB_GRACE &&
+                now - kv.Value.LastActivity > UNIT_INACTIVE_MS)
+                UnsubscribeUnit(kv.Key);
         }
+    }
+
+    /// <summary>记录单位战斗活动（起手/预警/命中时调用，游戏线程）。</summary>
+    static void TouchActivity(long key)
+    {
+        if (_unitSubs.TryGetValue(key, out var sub)) sub.LastActivity = Environment.TickCount;
     }
 
     static void SubscribeUnit(AActor actor, long key)
@@ -238,7 +250,9 @@ public static class AttackAlertMonitor
                 col.Evt_AttackWarnningCheckEnd += sub.OnEnd;
             }
             _unitSubs[key] = sub;
-            A11yLog.Debug($"[AttackAlert] 📡 订阅单位: {sub.Name}（预警集合 {(col != null ? "就绪" : "无")}）");
+            // Boss/头目订阅变更记 Info（诊断漏响用）；小怪 Debug 防刷屏
+            if (IsBigUnit(actor)) A11yLog.Info($"[AttackAlert] 📡 订阅单位: {sub.Name}（预警集合 {(col != null ? "就绪" : "无")}）");
+            else A11yLog.Debug($"[AttackAlert] 📡 订阅单位: {sub.Name}（预警集合 {(col != null ? "就绪" : "无")}）");
         }
         catch (Exception ex)
         {
@@ -262,6 +276,19 @@ public static class AttackAlertMonitor
         A11yLog.Debug($"[AttackAlert] 📴 退订单位: {sub.Name}");
     }
 
+    /// <summary>是否 Boss/头目级单位（血条类型 BossBar/EliteBar；订阅变更日志分级用）。</summary>
+    static bool IsBigUnit(AActor actor)
+    {
+        try
+        {
+            var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
+            if (bar == null) return false;
+            return bar.BarType == BtlShare.EBGUBloodBarType.BossBar ||
+                   bar.BarType == BtlShare.EBGUBloodBarType.EliteBar;
+        }
+        catch { return false; }
+    }
+
     // ════════════════ 事件回调（游戏线程） ════════════════
 
     static void OnUnitCastSkill(AActor actor, int skillId)
@@ -280,6 +307,7 @@ public static class AttackAlertMonitor
             long key = KeyOf(actor);
             if (key == 0) return;
             EnsureUnitSubscribed(actor, key);
+            TouchActivity(key);
 
             var name = EnemyTracker.ResolveEnemyName(actor);
             var idKey = TimingKeyOf(actor, skillId);
@@ -322,13 +350,16 @@ public static class AttackAlertMonitor
             }
             else
             {
-                // 无数据：起手即响"注意"音（宁早勿晚兜底）；预警事件会补一发"躲"音（见 OnWarnBegin）
-                p.BeepAt = p.TCast;
+                // 无数据：按距离预估默认提前量（远程箭矢飞得慢 → 更长的默认）。
+                // 若该招有预警事件，OnWarnBegin 会取消默认铃、改在预警时刻响（更准）。
+                double dist = DistanceToPlayerM(actor);
+                long defaultMs = dist > 12.0 ? 1900 : 1200;
+                p.BeepAt = p.TCast + Math.Max(0, defaultMs - LEAD_MS);
                 p.Learned = false;
             }
 
             _pending.Add(p);
-            A11yLog.Debug($"[AttackAlert] 🔥起手 {name} 技能={skillId} → {(p.Learned ? $"命中前{LEAD_MS}ms 响躲音（学习 {e.Ms:F0}ms）" : "立即响注意音（无数据）")}");
+            A11yLog.Info($"[AttackAlert] 🔥起手 t={Environment.TickCount} {name} 技能={skillId} → {(p.Learned ? $"命中前{LEAD_MS}ms 响躲铃（学习 {e.Ms:F0}ms）" : "默认提前响（预警可改期）")}");
         }
         catch (Exception ex)
         {
@@ -342,29 +373,41 @@ public static class AttackAlertMonitor
         {
             if (!GameState.IsInGame) return;
             var now = Environment.TickCount;
+            TouchActivity(sub.Key);
 
-            // 标记该单位最近一条未标记预警的挂起攻击（连招各段各自配对）
+            // 找该单位最近一条未消费、起手时间合理的挂起攻击
             PendingAttack? matched = null;
             for (int i = _pending.Count - 1; i >= 0; i--)
             {
-                if (_pending[i].Key != sub.Key || _pending[i].TWarn >= 0) continue;
-                _pending[i].TWarn = now;
-                matched = _pending[i];
+                var cand = _pending[i];
+                if (cand.Key != sub.Key || cand.Consumed) continue;
+                long age = now - cand.TCast;
+                if (age < 250 || age > 4000) continue;   // 预警应落在起手后 0.25~4s
+                matched = cand;
                 break;
             }
 
             if (matched == null)
             {
-                // 无挂起记录（订阅后第一招/起手被过滤）→ 立即响"躲"音兜底（预警→命中很短，能响就响）
-                FireWarnDodge(sub.Actor, sub.Name, -1);
+                // 完全无挂起（起手被过滤/订阅后第一招）才响兜底；
+                // 有挂起但都被消费/超窗 = 连招后续段预警 → 静默（一次起手只响一声）
+                bool hasRecent = _pending.Any(x => x.Key == sub.Key && now - x.TCast <= 4000);
+                if (!hasRecent) FireWarnDodge(sub.Actor, sub.Name, -1);
+                else A11yLog.Info($"[AttackAlert] 预警(连招段)静默 {sub.Name} t={now}");
                 return;
             }
 
-            // 无学习数据的攻击：起手"注意"音已响过 → 预警时刻补一发"躲"音（命中临近的第二声）
-            if (!matched.Learned && matched.BeepKind == 1)
+            if (matched.TWarn >= 0) return;    // 该攻击已有预警标记（后续段预警）→ 静默
+
+            matched.TWarn = now;
+            if (matched.Learned) return;       // 学习调度中，预警不插手
+
+            // 无数据攻击：默认铃还没响 → 取消默认、改在预警时刻响（更准）；
+            // 默认铃已响过 → 本次攻击已有铃声，不再补
+            if (matched.BeepKind == 0)
             {
+                matched.BeepKind = 9;   // 作废默认铃
                 FireWarnDodge(sub.Actor, sub.Name, matched.Skill);
-                matched.BeepKind = 2;
             }
         }
         catch (Exception ex)
@@ -384,6 +427,7 @@ public static class AttackAlertMonitor
 
             long key = KeyOf(attacker);
             if (key == 0) return;
+            TouchActivity(key);
             var now = Environment.TickCount;
             bool isComboContinuation = false;
             if (_lastHitTick.TryGetValue(key, out var lastHit) && now - lastHit < COMBO_HIT_MS)
@@ -407,11 +451,11 @@ public static class AttackAlertMonitor
                 p.Consumed = true;
                 // 已被打中 → 未响的铃作废（响铃无意义）
                 if (p.BeepKind == 0) p.BeepKind = 9;
-                A11yLog.Debug($"[AttackAlert] 💥命中 {p.Name} 技能={p.Skill} 伤害={dmg} 起手→命中={now - p.TCast}ms{(p.TWarn >= 0 ? $" 预警→命中={now - p.TWarn}ms" : "")}");
+                A11yLog.Info($"[AttackAlert] 💥命中 t={now} {p.Name} 技能={p.Skill} 伤害={dmg} 起手→命中={now - p.TCast}ms{(p.TWarn >= 0 ? $" 预警→命中={now - p.TWarn}ms" : "")}");
             }
             else
             {
-                A11yLog.Debug($"[AttackAlert] 💥命中(无挂起) {EnemyTracker.ResolveEnemyName(attacker)} 伤害={dmg} 连招延续={isComboContinuation}");
+                A11yLog.Info($"[AttackAlert] 💥命中(无挂起) t={now} {EnemyTracker.ResolveEnemyName(attacker)} 伤害={dmg} 连招延续={isComboContinuation}");
             }
         }
         catch (Exception ex)
@@ -429,14 +473,12 @@ public static class AttackAlertMonitor
             if (player == null || ReferenceEquals(attacker, player)) return;
             long key = KeyOf(attacker);
             if (key == 0) return;
+            TouchActivity(key);
 
-            // 攻击判定结束：还没响的挂起铃作废（攻击落空/被断）
-            for (int i = 0; i < _pending.Count; i++)
-            {
-                var p = _pending[i];
-                if (p.Key == key && p.BeepKind == 0) p.BeepKind = 9;
-            }
-            A11yLog.Debug($"[AttackAlert] 🔚攻击帧结束 {EnemyTracker.ResolveEnemyName(attacker)} 技能={skillId}");
+            // 注意（2026-08-22 修复）：不再在此取消挂起铃——幽魂多段攻击每段之间都会触发
+            // "攻击帧结束"，取消会误杀下一段的精准铃（用户实测"部分出招没提示音"）。
+            // 落空攻击的挂起铃由 8 秒过期清理兜底。
+            A11yLog.Info($"[AttackAlert] 🔚攻击帧结束 t={Environment.TickCount} {EnemyTracker.ResolveEnemyName(attacker)} 技能={skillId}");
         }
         catch { }
     }
@@ -490,8 +532,8 @@ public static class AttackAlertMonitor
     /// <summary>响一个挂起攻击的铃（游戏线程）。</summary>
     static void FireBeep(PendingAttack p)
     {
-        p.BeepKind = p.Learned ? 2 : 1;
-        var kind = p.BeepKind;
+        // 统一响"躲"音（2026-08-22 用户定稿：低沉的"注意"音无意义，全部用明亮音色）
+        p.BeepKind = 2;
         try
         {
             // 守卫：攻击者活着、仍锁定玩家、无输入型 UI
@@ -507,17 +549,10 @@ public static class AttackAlertMonitor
             double az = EnvironmentScanner.RecalcAzimuth(ap);
             double dist = DistanceToPlayerM(p.Actor);
 
-            if (SpatialBeep.IsReady)
-            {
-                if (kind == 2) SpatialBeep.PlayDodge(az, dist);
-                else SpatialBeep.PlayAttention(az, dist);
-            }
-            else
-            {
-                // HRTF 未就绪 → TTS 兜底
-                A11yTolk.Speak(kind == 2 ? "躲" : "注意", interrupt: true);
-            }
-            A11yLog.Info($"[AttackAlert] 🔊{(kind == 2 ? "躲" : "注意")}铃 {p.Name} 技能={p.Skill} 距离={dist:F1}m 学习={(p.Learned ? "是" : "否")}");
+            if (SpatialBeep.IsReady) SpatialBeep.PlayDodge(az, dist);
+            else A11yTolk.Speak("躲", interrupt: true);   // HRTF 未就绪 → TTS 兜底
+
+            A11yLog.Info($"[AttackAlert] 🔊躲铃 {p.Name} 技能={p.Skill} 距离={dist:F1}m 学习={(p.Learned ? "是" : "否")}");
         }
         catch (Exception ex)
         {
