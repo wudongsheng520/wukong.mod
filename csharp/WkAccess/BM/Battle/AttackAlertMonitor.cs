@@ -97,8 +97,6 @@ public static class AttackAlertMonitor
     static readonly Dictionary<long, long> _lastHitTick = new();
     // 每攻击者上一次命中的技能（"这招有后续段"学习用）
     static readonly Dictionary<long, string> _lastHitSkill = new();
-    // 有后续段的技能集合 + 段间隔学习：命中后按"段间隔-提前量"补"继续躲"铃
-    static readonly HashSet<string> _skillHasFollowup = new();
     // 技能 → 段间隔学习（均值 + 最近样本队列；补铃按最近样本最短值调度，宁早勿晚）
     sealed class GapInfo
     {
@@ -193,7 +191,6 @@ public static class AttackAlertMonitor
         _followups.Clear();
         _lastHitTick.Clear();
         _lastHitSkill.Clear();
-        _skillHasFollowup.Clear();
         _skillGap.Clear();
         _lastBellPerUnit.Clear();
         try { _schedTimer?.Dispose(); } catch { }
@@ -597,7 +594,6 @@ public static class AttackAlertMonitor
                     g.Ema = g.Recent.Count == 0 ? gap : g.Ema * 0.6f + gap * 0.4f;   // EMA α=0.4
                     g.Recent.Enqueue(gap);
                     if (g.Recent.Count > GapInfo.KEEP) g.Recent.Dequeue();
-                    _skillHasFollowup.Add(prevSkill);
                     A11yLog.Info($"[AttackAlert] 🧬学习后续段: {EnemyTracker.ResolveEnemyName(attacker)} 技能={prevSkill} 段间隔={gap}ms（均值{g.Ema:F0}ms，最近最短{g.Recent.Min():F0}ms，按最短提前{LEAD_MS}ms补铃）");
                 }
                 A11yLog.Info($"[AttackAlert] 💥命中(无挂起) t={now} {EnemyTracker.ResolveEnemyName(attacker)} 伤害={dmg} 连招延续={isComboContinuation}");
