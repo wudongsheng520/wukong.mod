@@ -20,11 +20,14 @@ namespace WkAccess.BM.Battle;
 /// 时序方案（探针结论：预警窗口太短 16~266ms，盲人反应需 300~500ms，不能直接当提示音）：
 ///   - 学习器：按（怪物ResID/类名 + 技能ID）记录"起手→命中"实测时长（EMA α=0.35，离群拒绝），
 ///     ≥1 样本即用，持久化 attack-timings.json（JSONL，防抖 5s 落盘 + 脏标记防重写）。
+///     样本窗口 300ms~8s（2026-08-23 放宽上限：广智蓄力招 4296ms 此前被 4s 上限拒收）。
 ///   - 起手事件（锁定目标=玩家）：有学习数据 → 命中前 LEAD_MS 响"躲"音；
 ///     无数据 → 按距离预估默认提前量（远程更久），预警事件可改期到预警时刻（更准）。
-///   - 预警事件：命中配对锚点（预警后 0~800ms 的命中=同一招）；连招后续段预警静默（一次起手一声）；
-///     无挂起记录的预警（起手被过滤/订阅后第一招）直接响"躲"音兜底。
-///   - 命中事件：学习并作废该攻击未响的铃；连招延续（600ms 内同怪再中）不再学习。
+///   - 预警事件：命中配对锚点（预警后 0~800ms 的命中=同一招）；
+///     去重（2026-08-23）：同一怪 1.5s 内已响过铃 → 红光晚铃不补第二声（实测 214 声预警铃里
+///     211 声是同一招的重复第二声）；没响过铃的（没学过的招/首遇）仍响"躲"音兜底，保证不闷声打人。
+///   - 命中事件：学习并作废该攻击未响的铃；连招延续（1s 内同怪再中）不再学习；
+///     段间隔学习（2026-08-23）：窗口 2.5s→6s 覆盖起手后 5~6s 落下的延迟段，补铃按最近样本最短调度。
 ///
 /// 单位级订阅防抖（探针发现：血条状态闪烁会导致枚举忽有忽无、反复退订重订）：
 ///   起手事件回调里对攻击者按需订阅 + 周期扫描补充 + 连续缺席且近 60 秒无战斗活动才退订
@@ -87,7 +90,7 @@ public static class AttackAlertMonitor
         public bool Consumed;     // 已处理第一次命中（连招后续段不再学习）
     }
     static readonly List<PendingAttack> _pending = new();
-    const int MAX_PENDING_PER_UNIT = 3;       // 每攻击者挂起上限（连招多段）
+    const int MAX_PENDING_PER_UNIT = 4;       // 每攻击者挂起上限（2026-08-23：长蓄力招最长 8s，防 3 条上限挤掉未命中的招）
 
     // 连招延续判定：同一攻击者 1000ms 内连续命中 = 同一招的后续段（不再学习）
     // （2026-08-22 广智实测：连招两段间隔约 900ms）
@@ -96,8 +99,17 @@ public static class AttackAlertMonitor
     static readonly Dictionary<long, string> _lastHitSkill = new();
     // 有后续段的技能集合 + 段间隔学习：命中后按"段间隔-提前量"补"继续躲"铃
     static readonly HashSet<string> _skillHasFollowup = new();
-    static readonly Dictionary<string, float> _skillGap = new();   // 技能 → 两次命中间隔 EMA
-    const int COMBO_FOLLOW_WINDOW_MS = 2500;   // 命中后 2.5s 内的再命中 → 记"上一招有后续段"
+    // 技能 → 段间隔学习（均值 + 最近样本队列；补铃按最近样本最短值调度，宁早勿晚）
+    sealed class GapInfo
+    {
+        public float Ema;                              // EMA 均值（日志参考）
+        public readonly Queue<float> Recent = new();   // 最近 KEEP 个实测样本（补铃取最小值）
+        public const int KEEP = 5;
+    }
+    static readonly Dictionary<string, GapInfo> _skillGap = new();
+    // 命中后 6s 内的再命中 → 记"上一招有后续段"
+    // （2026-08-23 广智实测：起手后 5.3s/6s 才落下的延迟段此前被 2.5s 窗口漏学，只有 130ms 晚预警铃）
+    const int COMBO_FOLLOW_WINDOW_MS = 6000;
     const int FOLLOWUP_MIN_DELAY_MS = 300;     // 补铃最早延迟（避免贴着第一段命中响）
 
     // 补铃计划（命中后延时"继续躲"铃，Tick 到点触发）
@@ -114,9 +126,9 @@ public static class AttackAlertMonitor
     // 全局响铃闸：350ms 内只响一声（SpatialBeep 单声道；连招多段/多怪合并）
     static long _lastBellMs;
     const int BELL_GATE_MS = 350;
-    // 同怪铃间距闸：连招逐段预警每段都响，但同一怪 250ms 内不重复（防单段多预警叠音）
+    // 同怪最近响铃时刻：预警铃去重用（同一招已响过铃 → 红光晚铃不补第二声）
     static readonly Dictionary<long, long> _lastBellPerUnit = new();
-    const int UNIT_BELL_SPACING_MS = 250;
+    const int WARN_SUPPRESS_AFTER_BELL_MS = 1500;   // 同怪 1.5s 内响过铃 → 预警铃让位（2026-08-23）
 
     // ── 学习库：resId/类名_技能ID → 起手→命中毫秒 ────────
     sealed class TimingEntry
@@ -136,11 +148,11 @@ public static class AttackAlertMonitor
     const int UNSUB_GRACE = 3;                // 连续 3 次扫描缺席才退订
     const int UNIT_INACTIVE_MS = 60000;       // 近 60 秒无战斗活动才允许退订（Boss 战保活）
     const int PENDING_TTL_MS = 8000;          // 起手 8 秒无结果 → 丢弃
-    const int HIT_WINDOW_MS = 5000;           // 命中与起手的最大间隔
+    const int HIT_WINDOW_MS = 8000;           // 命中与起手的最大间隔（2026-08-23：长蓄力招首段可晚至 6s）
     const int WARN_HIT_WINDOW_MS = 800;       // 命中与预警的最大间隔（配对锚点）
     const int COMBO_HIT_MS = 1000;            // 同怪连续命中间隔（连招延续判定）
     const int LEARN_MIN_MS = 300;             // 学习样本下限（过滤异常快）
-    const int LEARN_MAX_MS = 4000;            // 学习样本上限（过滤异常慢）
+    const int LEARN_MAX_MS = 8000;            // 学习样本上限（2026-08-23：广智蓄力招 4296ms 此前被 4s 上限拒收）
     const int SAVE_DEBOUNCE_MS = 5000;        // 学习库落盘防抖
 
     // ════════════════ 生命周期 ════════════════
@@ -472,7 +484,7 @@ public static class AttackAlertMonitor
                 var cand = _pending[i];
                 if (cand.Key != sub.Key || cand.Consumed) continue;
                 long age = now - cand.TCast;
-                if (age < 250 || age > 4000) continue;   // 预警应落在起手后 0.25~4s
+                if (age < 250 || age > 8000) continue;   // 预警应落在起手后 0.25~8s（2026-08-23：长蓄力招放宽）
                 matched = cand;
                 break;
             }
@@ -480,29 +492,21 @@ public static class AttackAlertMonitor
             if (matched == null)
             {
                 // 无未消费挂起 = 连招后续段 / 已消费攻击的预警。
-                // 2026-08-22 用户实测定稿：连招每一段都要响（原静默导致"躲掉第一下、第二下没声音拍脸"，占实打一半）；
-                // 同怪 250ms 间距闸防单段多预警叠音。完全无挂起（起手被过滤/订阅后第一招）同样兜底响。
-                bool hasRecent = _pending.Any(x => x.Key == sub.Key && now - x.TCast <= PENDING_TTL_MS);
-                if (hasRecent)
-                {
-                    // 已有按"段间隔-提前量"调度的补铃 → 本段预警静默（预警只提前 150~300ms 反应不及，补铃更准）
-                    if (HasPendingFollowup(sub.Key)) { A11yLog.Debug($"[AttackAlert] 预警让位补铃 {sub.Name} t={now}"); return; }
-                    if (PassUnitBellSpacing(sub.Key)) FireWarnDodge(sub.Key, sub.Actor, sub.Name, -1);
-                    else A11yLog.Debug($"[AttackAlert] 预警叠音跳过 {sub.Name} t={now}");
-                }
-                else
-                {
-                    FireWarnDodge(sub.Key, sub.Actor, sub.Name, -1);
-                }
+                // 2026-08-23 去重定稿：同一怪 1.5s 内已响过铃（起手铃/补铃已覆盖本招）→ 红光晚铃不补第二声
+                // （实测 214 声预警铃里 211 声是同一招的重复第二声，84 次命中前 <200ms 听到的正是它）；
+                // 没响过铃的（没学过的招/首遇）保留预警铃兜底，保证不闷声打人。
+                if (HasPendingFollowup(sub.Key)) { A11yLog.Debug($"[AttackAlert] 预警让位补铃 {sub.Name} t={now}"); return; }
+                if (HasBellRecently(sub.Key)) { A11yLog.Debug($"[AttackAlert] 预警铃去重 {sub.Name} t={now}"); return; }
+                FireWarnDodge(sub.Key, sub.Actor, sub.Name, -1);
                 return;
             }
 
             if (matched.TWarn >= 0)
             {
-                // 该攻击已有一段预警：后续段预警 → 每段都响（同怪间距闸防叠音）；
-                // 有更准的补铃挂起时让位静默
+                // 该攻击已有一段预警：后续段预警 → 有补铃挂起或近期已响过铃时让位静默
                 if (HasPendingFollowup(sub.Key)) return;
-                if (PassUnitBellSpacing(sub.Key)) FireWarnDodge(sub.Key, sub.Actor, sub.Name, matched.Skill);
+                if (HasBellRecently(sub.Key)) { A11yLog.Debug($"[AttackAlert] 预警铃去重 {sub.Name} t={now}"); return; }
+                FireWarnDodge(sub.Key, sub.Actor, sub.Name, matched.Skill);
                 return;
             }
 
@@ -534,8 +538,8 @@ public static class AttackAlertMonitor
 
             // 非战斗单位的伤害源（烧伤/毒区/环境等）不配对、不响铃，日志降级——
             // 2026-08-22 广智实测：火焚"伤害=9"每 1.5s 一跳刷屏且不可闪避；
-            // 火区 actor 也是 BGUCharacterCS 子类（类型过滤无效），改用"无血条数据=非战斗单位"判定
-            if (BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(attacker) == null)
+            // 2026-08-23：火区 actor 也有血条数据（血条判定拦不住）→ 伤害恰好=9 一并按环境处理
+            if (dmg == 9f || BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(attacker) == null)
             {
                 A11yLog.Debug($"[AttackAlert] 🔥环境伤害 t={Environment.TickCount} 伤害={dmg}");
                 return;
@@ -567,19 +571,21 @@ public static class AttackAlertMonitor
                 p.Consumed = true;
                 // 已被打中 → 未响的铃作废（响铃无意义）
                 if (p.BeepKind == 0) p.BeepKind = 9;
-                // 学过"这招有后续段" → 按已学的段间隔，在下一段命中前 LEAD_MS 补"继续躲"铃
-                // （实测段间隔中位约 950ms：命中后 +250ms 响 → 下段前 700ms，可反应；
-                // 原固定 +900ms 离下段只剩几十毫秒，来不及）
+                // 学过"这招有后续段" → 按最近样本最短的段间隔，在下一段命中前 LEAD_MS 补"继续躲"铃
+                // （2026-08-23：段间隔时快时慢（如 101104 的 937/1503ms 双节奏），平均值两头都错；
+                // 改为按最短补铃——快节奏正好提前 700ms，慢节奏铃早一点，宁可早不可晚）
                 var skillKey = TimingKeyOf(attacker, p.Skill);
                 bool scheduled = false;
-                if (_skillGap.TryGetValue(skillKey, out var gapMs) && gapMs > 0)
+                float minGap = 0;
+                if (_skillGap.TryGetValue(skillKey, out var gapInfo) && gapInfo.Recent.Count > 0)
                 {
-                    long delay = (long)Math.Max(FOLLOWUP_MIN_DELAY_MS, gapMs - LEAD_MS);
+                    minGap = gapInfo.Recent.Min();
+                    long delay = (long)Math.Max(FOLLOWUP_MIN_DELAY_MS, minGap - LEAD_MS);
                     ScheduleFollowupBell(key, p.Actor, p.Name, now + delay);
                     scheduled = true;
                 }
                 _lastHitSkill[key] = skillKey;
-                A11yLog.Info($"[AttackAlert] 💥命中 t={now} {p.Name} 技能={p.Skill} 伤害={dmg} 起手→命中={now - p.TCast}ms{(p.TWarn >= 0 ? $" 预警→命中={now - p.TWarn}ms" : "")}{(scheduled ? $" 已按段间隔{gapMs:F0}ms补继续躲铃" : "")}");
+                A11yLog.Info($"[AttackAlert] 💥命中 t={now} {p.Name} 技能={p.Skill} 伤害={dmg} 起手→命中={now - p.TCast}ms{(p.TWarn >= 0 ? $" 预警→命中={now - p.TWarn}ms" : "")}{(scheduled ? $" 已按最短段间隔{minGap:F0}ms补继续躲铃" : "")}");
             }
             else
             {
@@ -587,11 +593,12 @@ public static class AttackAlertMonitor
                 if (hadRecentHit && _lastHitSkill.TryGetValue(key, out var prevSkill) && !string.IsNullOrEmpty(prevSkill))
                 {
                     long gap = now - lastHit;
-                    if (!_skillGap.TryGetValue(prevSkill, out var g)) g = gap;
-                    else g = g * 0.6f + gap * 0.4f;   // EMA α=0.4
-                    _skillGap[prevSkill] = g;
+                    if (!_skillGap.TryGetValue(prevSkill, out var g)) { g = new GapInfo(); _skillGap[prevSkill] = g; }
+                    g.Ema = g.Recent.Count == 0 ? gap : g.Ema * 0.6f + gap * 0.4f;   // EMA α=0.4
+                    g.Recent.Enqueue(gap);
+                    if (g.Recent.Count > GapInfo.KEEP) g.Recent.Dequeue();
                     _skillHasFollowup.Add(prevSkill);
-                    A11yLog.Info($"[AttackAlert] 🧬学习后续段: {EnemyTracker.ResolveEnemyName(attacker)} 技能={prevSkill} 段间隔={gap}ms（均值{g:F0}ms，以后按此提前{LEAD_MS}ms补铃）");
+                    A11yLog.Info($"[AttackAlert] 🧬学习后续段: {EnemyTracker.ResolveEnemyName(attacker)} 技能={prevSkill} 段间隔={gap}ms（均值{g.Ema:F0}ms，最近最短{g.Recent.Min():F0}ms，按最短提前{LEAD_MS}ms补铃）");
                 }
                 A11yLog.Info($"[AttackAlert] 💥命中(无挂起) t={now} {EnemyTracker.ResolveEnemyName(attacker)} 伤害={dmg} 连招延续={isComboContinuation}");
             }
@@ -764,12 +771,11 @@ public static class AttackAlertMonitor
         catch { }
     }
 
-    /// <summary>同怪铃间距闸：同一攻击者 minMs 内已响过 → false（连招逐段预警防叠音）。</summary>
-    static bool PassUnitBellSpacing(long key)
+    /// <summary>同一怪最近 WARN_SUPPRESS_AFTER_BELL_MS 内响过铃 → true（红光晚铃去重）。</summary>
+    static bool HasBellRecently(long key)
     {
-        if (_lastBellPerUnit.TryGetValue(key, out var lb) && Environment.TickCount - lb < UNIT_BELL_SPACING_MS)
-            return false;
-        return true;
+        return _lastBellPerUnit.TryGetValue(key, out var lb) &&
+               Environment.TickCount - lb < WARN_SUPPRESS_AFTER_BELL_MS;
     }
 
     /// <summary>该攻击者是否有未到点的"继续躲"补铃（有则连招段预警让位静默）。</summary>
