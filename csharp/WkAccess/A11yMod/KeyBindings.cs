@@ -30,6 +30,9 @@ internal static class KeyBindings
         // 再按关闭恢复正常。默认关闭。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.I, ToggleInvisible);
 
+        // Ctrl+G → 攻击预警提示音开关（2026-08-22）：怪物/Boss 攻击前响铃提醒闪避。默认开启。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.G, ToggleAttackAlert);
+
         // 2026-08-19 稳定版：Ctrl+S/R/M/K（手动记录/录制/标记/清缓存）为开发工具，正式版移除。
         // 路线与跳点提示已全部烘入内置（bundled-paths.json / bundled-marks.json），随包发布。
 
@@ -91,6 +94,22 @@ internal static class KeyBindings
         catch (Exception ex)
         {
             A11yLog.Error($"[ToggleLockHp] 异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>攻击预警提示音开关切换（Ctrl+G）：开启/关闭时播报状态。</summary>
+    static void ToggleAttackAlert()
+    {
+        try
+        {
+            AttackAlertMonitor.Enabled = !AttackAlertMonitor.Enabled;
+            var text = AttackAlertMonitor.Enabled ? "攻击预警提示音已开启" : "攻击预警提示音已关闭";
+            A11yLog.Info($"[AttackAlert] {text}");
+            A11yTolk.Speak(text, interrupt: true);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[ToggleAttackAlert] 异常: {ex.Message}");
         }
     }
 

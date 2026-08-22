@@ -20,6 +20,8 @@ public static class SpatialBeep
     // ── 状态 ──
     static float[][][] _hrirs;        // [azIdx][ear(0=L,1=R)][512]
     static float[] _ping;             // 生成的"叮"（mono，导航/扫描用）
+    static float[] _pingAttention;    // 攻击预警"注意"音（低频，起手/无学习数据兜底）
+    static float[] _pingDodge;        // 攻击预警"躲"音（高频短促，命中前 lead 时刻响）
     static WaveOutEvent? _player;
     static SpatialPingProvider? _provider;
     static readonly object _lock = new object();
@@ -34,6 +36,9 @@ public static class SpatialBeep
             var dir = Path.Combine(dataDir, HRTF_DIR);
             _hrirs = LoadHrirs(dir);
             _ping = MakeTone(new double[] { 880, 1760, 2640, 3520 }, new double[] { 1.0, 0.5, 0.3, 0.2 }, 0.4);
+            // 攻击预警音色（2026-08-22）：注意=低频慢衰减"警觉"；躲=高频短促"现在按"。
+            _pingAttention = MakeTone(new double[] { 392, 784 }, new double[] { 1.0, 0.45 }, 0.5, decay: 4.0);
+            _pingDodge = MakeTone(new double[] { 1318, 2637, 3951 }, new double[] { 1.0, 0.55, 0.3 }, 0.18);
             // 热重载防泄漏：替换设备前先释放旧设备
             lock (_lock)
             {
@@ -55,6 +60,20 @@ public static class SpatialBeep
     public static void Play(double azimuthDeg, double distMeters)
     {
         PlayCore(_ping, azimuthDeg, distMeters, 0.15);
+    }
+
+    /// <summary>攻击预警"注意"音（怪物起手、无学习数据兜底）：低频，从攻击者方向传来。</summary>
+    public static void PlayAttention(double azimuthDeg, double distMeters)
+    {
+        if (_pingAttention == null) return;
+        PlayCore(_pingAttention, azimuthDeg, distMeters, 0.2);
+    }
+
+    /// <summary>攻击预警"躲"音（学习数据调度，命中前 lead 时刻）：高频短促，从攻击者方向传来。</summary>
+    public static void PlayDodge(double azimuthDeg, double distMeters)
+    {
+        if (_pingDodge == null) return;
+        PlayCore(_pingDodge, azimuthDeg, distMeters, 0.2);
     }
 
     static void PlayCore(float[] ping, double azimuthDeg, double distMeters, double gainMin)
@@ -121,15 +140,16 @@ public static class SpatialBeep
         return samples;
     }
 
-    /// <summary>生成"叮"：880Hz 基频 + 谐波（钟声音色，HRTF 频谱线索保留），指数衰减。</summary>
-    static float[] MakeTone(double[] freqs, double[] amps, double dur)
+    /// <summary>生成"叮"：880Hz 基频 + 谐波（钟声音色，HRTF 频谱线索保留），指数衰减。
+    /// decay 控制衰减速度（默认 9.0/s：0.4s 后基本静音；预警"注意"音用 4.0 留更长尾音）。</summary>
+    static float[] MakeTone(double[] freqs, double[] amps, double dur, double decay = 9.0)
     {
         int n = (int)(SR * dur);
         var ping = new float[n];
         for (int i = 0; i < n; i++)
         {
             double t = (double)i / SR;
-            double env = Math.Min(t / 0.003, 1.0) * Math.Exp(-t * 9.0);
+            double env = Math.Min(t / 0.003, 1.0) * Math.Exp(-t * decay);
             double s = 0;
             for (int k = 0; k < freqs.Length; k++)
                 s += Math.Sin(2 * Math.PI * freqs[k] * t) * amps[k];
