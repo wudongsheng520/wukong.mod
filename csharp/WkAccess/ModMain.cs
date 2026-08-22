@@ -200,6 +200,7 @@ public sealed class WkAccess : ICSharpMod
         _harmony.UnpatchAll();
         InteractMonitor.Stop();
         BattleDamageMonitor.Stop();
+        AttackAlertMonitor.Stop();   // 攻击预警信号探针（Phase 0）：退订全局+单位级事件
         InvisibleMonitor.Stop();   // 无限隐身轮询（2026-08-16）：停轮询并移除隐身状态
         BattleSpeaker.Stop();
         SceneMonitor.Stop();

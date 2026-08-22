@@ -108,6 +108,17 @@ public static partial class SceneMonitor
             A11yLog.Warning($"[SceneMonitor] BattleDamageMonitor 初始化失败: {ex.Message}");
         }
 
+        // 攻击预警信号探针（Phase 0：全局起手/命中 + 单位级预警事件订阅，纯日志）
+        try
+        {
+            var world = WkUtils.GetWorld();
+            if (world != null) AttackAlertMonitor.TryInit(world);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SceneMonitor] AttackAlertMonitor 初始化失败: {ex.Message}");
+        }
+
         // 战斗闸门轮询（2026-08-21）：内部 1 秒节流，战斗（Boss/头目/小怪）中禁用 左/上/右 辅助键
         CombatGate.Poll();
 
