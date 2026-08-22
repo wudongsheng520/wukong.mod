@@ -46,7 +46,14 @@ public static class AttackAlertMonitor
     static BGW_EventCollection.Del_BGW_UnitCastSkillSuccess? _onCast;
     static Del_Void_ActorActorFloat? _onHurt;
     static Del_BGW_OnSkillValidAttackFrameEnded? _onFrameEnd;
+    static b1.EventDelDefine.Del_Void? _onPreciseDodge;   // 完美闪避（客户端触发待验证，能响就记）
     static bool _globalSubscribed;
+
+    // ── 玩家闪避订阅（玩家自己的 BUS 事件集合；观察"铃→闪避→命中"时间线用）────────
+    static BUS_GSEventCollection? _playerBus;
+    static long _playerBusKey;          // 玩家 actor 原生指针（换 pawn 时重订阅）
+    static b1.EventDelDefine.Del_Void? _onPlayerDodge;    // Evt_CastDodgeSkillSuccess：闪避技施放成功
+    static b1.EventDelDefine.Del_Void_Int? _onPlayerRoll; // Evt_InputRoll：闪避输入
 
     // ── 单位级预警订阅簿（key = actor.Address 原生指针）────────
     sealed class UnitSub
@@ -121,6 +128,7 @@ public static class AttackAlertMonitor
         {
             EnsureTimingsLoaded();
             SubscribeGlobal(context);
+            SubscribePlayer();
             RefreshUnitSubs();
             StartScheduler();
         }
@@ -150,10 +158,12 @@ public static class AttackAlertMonitor
         try { _schedTimer?.Dispose(); } catch { }
         _schedTimer = null;
         SaveTimingsNow();
+        UnsubscribePlayer();
         _global = null;
         _onCast = null;
         _onHurt = null;
         _onFrameEnd = null;
+        _onPreciseDodge = null;
         _globalSubscribed = false;
         _lastUnitScanMs = 0;
     }
@@ -170,16 +180,66 @@ public static class AttackAlertMonitor
             _onCast = OnUnitCastSkill;
             _onHurt = OnBeHurt;
             _onFrameEnd = OnAttackFrameEnd;
+            _onPreciseDodge = () => A11yLog.Info($"[AttackAlert] ✨完美闪避 t={Environment.TickCount}");
             _global.Evt_BGW_UnitCastSkillSuccess += _onCast;
             _global.Evt_BGW_BeHurt += _onHurt;
             _global.Evt_BGW_OnSkillValidAttackFrameEnded += _onFrameEnd;
+            _global.Evt_BBC_OnPreciseDodgeSuccess += _onPreciseDodge;
             _globalSubscribed = true;
-            A11yLog.Info("[AttackAlert] ✅ 全局事件订阅完成（起手/命中/攻击帧结束）");
+            A11yLog.Info("[AttackAlert] ✅ 全局事件订阅完成（起手/命中/攻击帧结束/完美闪避）");
         }
         catch (Exception ex)
         {
             A11yLog.Warning($"[AttackAlert] 全局订阅失败: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// 订阅玩家自己的闪避事件（纯日志，观察"铃→闪避→命中"时间线，2026-08-22 用户锁血实测需求）。
+    /// 玩家换 pawn（死亡复活等）时自动重订阅。
+    /// </summary>
+    static void SubscribePlayer()
+    {
+        try
+        {
+            var player = WkUtils.GetControlledPawn();
+            if (player == null || player.IsDestroyed) return;
+            long key = KeyOf(player);
+            if (key == 0) return;
+            if (_playerBus != null && _playerBusKey == key) return;   // 已订阅同一 pawn
+
+            UnsubscribePlayer();   // 换 pawn：退旧订新
+            var col = BUS_EventCollectionCS.Get(player);
+            if (col == null) return;
+            _playerBus = col;
+            _playerBusKey = key;
+            _onPlayerDodge = () => A11yLog.Info($"[AttackAlert] 🤸闪避 t={Environment.TickCount}");
+            _onPlayerRoll = (i) => A11yLog.Info($"[AttackAlert] 🎮闪避输入 t={Environment.TickCount} 参数={i}");
+            col.Evt_CastDodgeSkillSuccess += _onPlayerDodge;
+            col.Evt_InputRoll += _onPlayerRoll;
+            A11yLog.Info("[AttackAlert] ✅ 玩家闪避事件订阅完成（闪避施放/闪避输入）");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[AttackAlert] 玩家闪避订阅失败: {ex.Message}");
+        }
+    }
+
+    static void UnsubscribePlayer()
+    {
+        try
+        {
+            if (_playerBus != null)
+            {
+                if (_onPlayerDodge != null) _playerBus.Evt_CastDodgeSkillSuccess -= _onPlayerDodge;
+                if (_onPlayerRoll != null) _playerBus.Evt_InputRoll -= _onPlayerRoll;
+            }
+        }
+        catch { }
+        _playerBus = null;
+        _playerBusKey = 0;
+        _onPlayerDodge = null;
+        _onPlayerRoll = null;
     }
 
     /// <summary>按需订阅（起手事件回调里调用，锁定目标的攻击者立刻挂上预警事件）。</summary>
