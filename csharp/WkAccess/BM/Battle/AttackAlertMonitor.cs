@@ -1085,12 +1085,13 @@ public static class AttackAlertMonitor
         _segmentsLoaded = true;
         try
         {
-            // 内置快照打底（随 mod 打包，重装/换机/云端恢复）+ 本机学习覆盖/补全（2026-08-25）
-            LoadSegmentsFile(BundledSegmentsPath, overwrite: false);
-            LoadSegmentsFile(SegmentsPath, overwrite: true);
+            // 2026-08-25：内置文件即实时库——先读旧版本机文件补缺（历史兼容），
+            // 再读内置文件覆盖（最新，mod 保存时直接写它）。重装/换机靠仓库快照恢复。
+            LoadSegmentsFile(SegmentsPath, overwrite: false);
+            LoadSegmentsFile(BundledSegmentsPath, overwrite: true);
             foreach (var kv in _segments) kv.Value.Sort((a, b) => a.BeginMs.CompareTo(b.BeginMs));
             if (_segments.Count > 0)
-                A11yLog.Info($"[AttackAlert] 📐 招式表加载: {_segments.Count} 条（内置+本机）");
+                A11yLog.Info($"[AttackAlert] 📐 招式表加载: {_segments.Count} 条（内置实时库）");
         }
         catch (Exception ex)
         {
@@ -1141,6 +1142,8 @@ public static class AttackAlertMonitor
         if (!_segmentsDirty) return;
         try
         {
+            // 2026-08-25：直接写内置文件（mod 目录里的 attack-movesets.bundled.json）——
+            // 学完立即固化为内置数据，热加载/重装/换机都不丢；仓库同步只需把这个文件提交上去。
             var sb = new System.Text.StringBuilder();
             foreach (var kv in _segments)
             {
@@ -1148,7 +1151,7 @@ public static class AttackAlertMonitor
                   .Append("\",\"s\":\"").Append(string.Join(",", kv.Value.Select(x => x.BeginMs + ":" + (int)Math.Round(x.LagMs))))
                   .AppendLine("\"}");
             }
-            File.WriteAllText(SegmentsPath, sb.ToString(), System.Text.Encoding.UTF8);
+            File.WriteAllText(BundledSegmentsPath, sb.ToString(), System.Text.Encoding.UTF8);
             _segmentsDirty = false;
             _lastSaveMs = Environment.TickCount;
         }
