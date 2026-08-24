@@ -14,9 +14,11 @@ namespace WkAccess.BM.Navigation;
 /// 右十字 → 交互物扫描/锁定导航；下十字 → 怪物扫描；左十字 → 地标扫描；上键长按 → 剧情导航菜单。
 /// 四套按键互不冲突（2026-08-10 定稿）：长按哪个键锁定/开导航，就只有长按同一个键才能解锁/取消，
 /// 解锁只停自己发起的导航（owner 判定，见 NavMenu/RouteFollower）；菜单打开期间非菜单键全部忽略（NavMenu 守卫）。
-/// 右十字分模式（2026-08-21 起，2026-08-23 增锁定点传送；08.22.4 增战斗窄例外）：
-/// Idle=无锁短按扫描/已锁短按传送询问/长按锁定解锁；Selecting=剧情站传送询问；TeleportConfirm=切选项；
-/// 战斗窄例外（08.22.4）：战斗中已锁怪物时短按右键只开放"怪物传送询问"，其余依旧静默。
+/// 双击传送定稿（08.22.5，用户"每键只管自己的传送"）：左/右/下三键松开沿判定双击（两次松开间隔 ≤400ms），
+/// 双击对应键只弹"自己锁定的目标"的传送询问（左=建筑锁/右=交互锁/下=怪物锁，NavMenu.OnXxxTeleportRequest）；
+/// 无对应锁时双击=两次扫描，静默不打扰。短按一律=扫描（08-21 原契约，锁定/导航中照常扫）；
+/// 战斗中左/上/右全部静默透传（08.22.4 战斗窄例外已删除），下键战斗全家桶照常（扫描/锁定/双击传送）。
+/// 右十字分模式：Selecting=剧情站传送询问；TeleportConfirm=切选项；Idle 短按=交互物扫描/双击=交互锁传送询问。
 /// LT 已无独立 mod 功能（2026-08-21 交互物扫描/导航迁至右十字，LT 留给战斗组合键），
 /// 只保留组合静默：LT+任意键两键组合（定身术 LT+X、法术/技能 LT+方向/A/B/Y 等）
 /// 同时按住期间 mod 全部静默透传（战斗零干扰）。
@@ -36,15 +38,19 @@ public static class XInputPoller
     const ushort BTN_Y = 0x8000;
     const byte LT_THRESHOLD = 40;   // 0-255，轻按即触发（仅组合静默判定用）
     const long LONG_PRESS_MS = 500;   // 长按阈值（打开/退出导航菜单、锁定）
+    const long DOUBLE_PRESS_MS = 400;   // 双击阈值（两次松开间隔 ≤400ms=双击：对应锁的传送询问，08.22.5）
 
     static volatile Thread? _thread;
     static volatile bool _running;
     static long _leftDownAt;
     static bool _leftLongFired;
+    static long _leftReleasedAt;   // 左键最近一次有效松开时刻（双击判定用，08.22.5）
     static long _downDownAt;
     static bool _downLongFired;
+    static long _downReleasedAt;   // 下键最近一次有效松开时刻（双击判定用，08.22.5）
     static long _rightDownAt;
     static bool _rightLongFired;
+    static long _rightReleasedAt;   // 右键最近一次有效松开时刻（双击判定用，08.22.5）
     static long _upDownAt;
     static bool _upLongFired;
     /// <summary>LT+任意键两键组合（定身术 LT+X、法术/技能 LT+方向/A/B/Y 等）：LT 与任一组合键同时按住期间 mod 全部静默透传，避免播报干扰战斗。
@@ -141,11 +147,11 @@ public static class XInputPoller
 
                     // ── 战斗闸门（2026-08-21，同日扩展覆盖小怪战）：战斗中（Boss/头目/小怪）
                     // 左/上/右 全部静默透传（右键的交互物扫描/锁定与传送菜单同门禁），
-                    // 只保留下键（怪物扫描 + 锁定导航）与 X 键（战斗状态查询）。
+                    // 只保留下键（怪物扫描 + 锁定导航 + 双击传送）与 X 键（战斗状态查询）。
                     // 进入时 NavMenu.OnCombatStarted 只退菜单；锁与导航保留，由 RouteFollower
                     // 看到本闸自行暂停静音，脱战自动续上（2026-08-22 用户需求）。
-                    // 08.22.4 窄例外（用户需求：战斗中想闪现到远处锁定怪）：已锁怪物时右键短按
-                    // 只开放"怪物传送询问"，不扫不菜单；无怪物锁时右键依旧全静默。
+                    // 08.22.5：08.22.4 战斗窄例外（战中锁怪→右键短按=怪物传送询问）已删除——
+                    // 战斗中下键本就不静默，锁怪后直接双击下键弹怪物传送询问，战里战外同一套规矩。
                     bool combatGate = CombatGate.IsActive;
 
                     // 下十字：长按锁定怪物并导航（2026-08-17 起，原仅追踪播报），短按怪物扫描（菜单模式下短按下=下移选择）
@@ -165,13 +171,29 @@ public static class XInputPoller
                     }
                     if (!dpDown && dpDownWas)
                     {
-                        // 下键短按分发：剧情菜单 → 下一站；传送确认中 → 忽略（防翻站）；怪物已锁定 → 播报锁定目标；Idle → 怪物循环扫描
+                        // 下键松开沿分发（08.22.5 增双击）：Idle+已锁怪物+两次松开间隔≤400ms → 怪物传送询问；
+                        // 否则单击：剧情菜单 → 下一站；传送确认中 → 忽略（防翻站）；怪物已锁定 → 播报锁定目标；Idle → 怪物循环扫描
                         // 属性菜单打开时下键只属于属性菜单（松开沿不扫怪，2026-08-11 修复双触发）
+                        // 战斗下键不静默（08-21 定稿）→ 双击判定同战斗外，战里战外同一套传送规矩
+                        long nowRel = Environment.TickCount;
+                        bool downDouble = !_ltCombo && !_downLongFired && !inputBlocked && !PlayerAttrMenu.IsOpen
+                                          && NavMenu.CurrentMode == NavMenu.Mode.Idle && NavMenu.IsEnemyLocked
+                                          && _downReleasedAt != 0 && nowRel - _downReleasedAt <= DOUBLE_PRESS_MS;
+                        // 长按/组合/输入页/菜单/属性页里的松开不参与双击计时（防跨场景误判：长按锁定后紧接单击）
+                        if (_downLongFired || _ltCombo || inputBlocked || PlayerAttrMenu.IsOpen || NavMenu.CurrentMode != NavMenu.Mode.Idle)
+                            _downReleasedAt = 0;
+                        else
+                            _downReleasedAt = nowRel;
                         if (!_ltCombo && !_downLongFired && !PlayerAttrMenu.IsOpen)
                         {
                             if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
                             {
                                 FThreading.RunOnGameThread(NavMenu.OnDown);
+                            }
+                            else if (downDouble)
+                            {
+                                A11yLog.Debug("[XInputPoller] 下十字双击（怪物传送询问）");
+                                FThreading.RunOnGameThread(NavMenu.OnEnemyTeleportRequest);
                             }
                             else if (NavMenu.CurrentMode != NavMenu.Mode.TeleportConfirm && NavMenu.IsEnemyLocked && !inputBlocked)
                             {
@@ -202,12 +224,28 @@ public static class XInputPoller
                     }
                     if (!dpLeft && dpLeftWas)
                     {
+                        // 左键松开沿分发（08.22.5 增双击）：Idle+已锁建筑+两次松开间隔≤400ms → 建筑传送询问；
+                        // 否则单击：传送确认中左短按=切"取消"；Selecting=重播当前站；其余=建筑扫描（锁定与否都可扫）
+                        long nowRelL = Environment.TickCount;
+                        bool leftDouble = !_ltCombo && !_leftLongFired && !inputBlocked && !combatGate
+                                          && NavMenu.CurrentMode == NavMenu.Mode.Idle && NavMenu.IsLandmarkLocked
+                                          && _leftReleasedAt != 0 && nowRelL - _leftReleasedAt <= DOUBLE_PRESS_MS;
+                        // 长按/组合/输入页/战斗/菜单里的松开不参与双击计时（防跨场景误判：长按锁定后紧接单击）
+                        if (_leftLongFired || _ltCombo || inputBlocked || combatGate || NavMenu.CurrentMode != NavMenu.Mode.Idle)
+                            _leftReleasedAt = 0;
+                        else
+                            _leftReleasedAt = nowRelL;
                         if (!_ltCombo && !_leftLongFired && !inputBlocked && !combatGate)
                         {
                             if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
                             {
                                 A11yLog.Debug("[XInputPoller] 左十字短按（传送确认切换）");
                                 FThreading.RunOnGameThread(NavMenu.OnTeleportChoiceToggle);
+                            }
+                            else if (leftDouble)
+                            {
+                                A11yLog.Debug("[XInputPoller] 左十字双击（建筑传送询问）");
+                                FThreading.RunOnGameThread(NavMenu.OnLandmarkTeleportRequest);
                             }
                             else
                             {
@@ -218,15 +256,15 @@ public static class XInputPoller
                         _leftLongFired = false;
                     }
 
-                    // 右十字分模式（2026-08-21 定稿，2026-08-23 改）：
-                    //   ① Idle：无任意锁定时 短按=交互物扫描；有任意锁定（建筑/怪物/交互物/剧情）时
-                    //      短按=锁定点传送询问（2026-08-23 用户需求，原"已锁定交互物播报目标"让位，
-                    //      导航方向引导统一走短按上键）；长按=锁定/解锁交互物导航（承接原 LT）。
-                    //   ② Selecting（剧情菜单）：短按选中当前站并询问是否传送（2026-08-18 定稿：原双击上键改单击右键）；
-                    //   ③ TeleportConfirm：短按切"确认/取消"。
+                    // 右十字分模式（2026-08-21 定稿，2026-08-23 增锁定点传送，08.22.5 改双击+恢复扫描）：
+                    //   ① Idle：单击=交互物扫描（08-21 原契约恢复，锁定/导航中照扫；2026-08-23 的
+                    //      "已锁即弹传送询问"作废）；双击+已锁交互物=交互锁传送询问（08.22.5 用户定稿）；
+                    //      长按=锁定/解锁交互物导航（承接原 LT，始终不变）。
+                    //   ② Selecting（剧情菜单）：单击选中当前站并询问是否传送（2026-08-18 定稿：原双击上键改单击右键）；
+                    //   ③ TeleportConfirm：单击切"确认/取消"。
                     // 长按只在 Idle 生效（菜单/传送确认中不触发锁定）——模块间按 NavMenu 模式分流，互不冲突。
-                    // 守卫：输入型页面/教学/Boss 战/属性菜单忽略；战斗/地图中右键不再空置。
-                    // 08.22.4 战斗窄例外：战斗中已锁怪物 → 短按右键仅开放"怪物传送询问"（见分支内 rightCombatTeleport）。
+                    // 守卫：输入型页面/教学/Boss 战/属性菜单忽略；战斗中右键全静默
+                    // （08.22.4 战斗窄例外已删，传送怪物走双击下键，下键战斗本就不静默）。
                     {
                         bool dpRightWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_RIGHT) != 0;
                         if (dpRight && !dpRightWas)
@@ -244,9 +282,24 @@ public static class XInputPoller
                         }
                         if (!dpRight && dpRightWas)
                         {
-                            // 08.22.4 战斗窄例外：战斗中已锁怪物 → 短按右键只放行"怪物传送询问"（其余仍静默）
-                            bool rightCombatTeleport = combatGate && NavMenu.IsEnemyLocked;
-                            if (!_ltCombo && !_rightLongFired && !inputBlocked && (!combatGate || rightCombatTeleport)
+                            // 右键松开沿分发（08.22.5 用户定稿"每键只管自己的传送"）：
+                            // 战斗/输入型页面/教学/属性菜单全静默（08.22.4 战斗窄例外已删除——战斗中
+                            // 右键不再有任何口子，传送怪物走双击下键，下键战斗本就不静默）；
+                            // Selecting=剧情站传送确认入口；TeleportConfirm=切"确认/取消"；
+                            // Idle 单击=交互物扫描（08-21 原契约恢复，锁定/导航中照扫）；
+                            // Idle 双击+已锁交互物=交互锁传送询问（锁空时双击=两次扫描，静默不打扰）。
+                            long nowRelR = Environment.TickCount;
+                            bool rightDouble = !_ltCombo && !_rightLongFired && !inputBlocked && !combatGate
+                                               && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen
+                                               && NavMenu.CurrentMode == NavMenu.Mode.Idle && NavMenu.IsInteractLocked
+                                               && _rightReleasedAt != 0 && nowRelR - _rightReleasedAt <= DOUBLE_PRESS_MS;
+                            // 长按/组合/输入页/战斗/教学/属性/菜单里的松开不参与双击计时（防跨场景误判）
+                            if (_rightLongFired || _ltCombo || inputBlocked || combatGate || GameState.IsTutorialMap
+                                || PlayerAttrMenu.IsOpen || NavMenu.CurrentMode != NavMenu.Mode.Idle)
+                                _rightReleasedAt = 0;
+                            else
+                                _rightReleasedAt = nowRelR;
+                            if (!_ltCombo && !_rightLongFired && !inputBlocked && !combatGate
                                 && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen)
                             {
                                 if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
@@ -259,16 +312,10 @@ public static class XInputPoller
                                     A11yLog.Debug("[XInputPoller] 右十字短按（传送确认切换）");
                                     FThreading.RunOnGameThread(NavMenu.OnTeleportChoiceToggle);
                                 }
-                                else if (rightCombatTeleport)
+                                else if (rightDouble)
                                 {
-                                    // 战斗中：只认怪物锁（不弹土地庙/交互物/剧情，防战中误传走人）
-                                    A11yLog.Debug("[XInputPoller] 右十字短按（战斗中怪物传送询问）");
-                                    FThreading.RunOnGameThread(NavMenu.OnEnemyTeleportRequest);
-                                }
-                                else if (NavMenu.IsAnyLockActive)
-                                {
-                                    A11yLog.Debug("[XInputPoller] 右十字短按（锁定点传送询问）");
-                                    FThreading.RunOnGameThread(NavMenu.OnLockTeleportRequest);
+                                    A11yLog.Debug("[XInputPoller] 右十字双击（交互锁传送询问）");
+                                    FThreading.RunOnGameThread(NavMenu.OnInteractTeleportRequest);
                                 }
                                 else
                                 {

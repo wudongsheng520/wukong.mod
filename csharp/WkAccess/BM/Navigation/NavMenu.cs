@@ -13,16 +13,17 @@ namespace WkAccess.BM.Navigation;
 /// 四个独立锁定槽（左键建筑/下键怪物/右键交互/上键剧情），互不读写：
 /// 长按哪个键锁定，就只有长按同一个键才能解锁；解锁只停自己发起的导航（RouteFollower.StopIfOwner）。
 /// 剧情菜单（Selecting）打开期间：只有上/下键挑选、A 键确认、上键长按退出有效，其余按键全部忽略。
-/// 传送确认（TeleportConfirm）两来源（2026-08-23）：剧情菜单选定站（菜单传送）+ 任意锁定点短按右键
-/// （锁定点传送，_teleportPending 非空=锁定点来源）；左右键切确认/取消，A 键定，长按上键退出，
+/// 传送确认（TeleportConfirm）两来源（2026-08-23；08.22.5 入口改双击）：剧情菜单选定站（菜单传送）
+/// + 锁定点双击对应键（左=建筑锁/右=交互锁/下=怪物锁，_teleportPending 非空=锁定点来源）；
+/// 左右键切确认/取消，A 键定，长按上键退出，
 /// 传送完成自动解除导航与四个锁定槽（OnTeleportArrived）。
 /// </summary>
 public static class NavMenu
 {
     /// <summary>
     /// 模式机：Selecting = 剧情路线菜单（长按上键打开）；
-    /// TeleportConfirm = 传送确认（两来源，2026-08-23：剧情菜单选定某站后单击右键进入；
-    /// 或任意锁定点锁定中短按右键进入——_teleportPending 非空即锁定点来源，左右切确认/取消，A键定）。
+    /// TeleportConfirm = 传送确认（两来源，2026-08-23；08.22.5 入口改双击：剧情菜单选定某站后单击右键进入；
+    /// 或锁定点双击对应键进入——左=建筑锁/右=交互锁/下=怪物锁，_teleportPending 非空即锁定点来源，左右切确认/取消，A键定）。
     /// </summary>
     public enum Mode { Idle, Selecting, TeleportConfirm }
 
@@ -79,9 +80,11 @@ public static class NavMenu
 
     public static bool IsEnemyLocked => _enemyLock != null;
 
-    /// <summary>是否已有任意锁定槽非空（锁定点传送询问入口判断用，2026-08-23）。</summary>
-    public static bool IsAnyLockActive =>
-        _landmarkLock != null || _enemyLock != null || _interactLock != null || _storyLock != null;
+    /// <summary>是否已锁定建筑（左键双击传送询问入口判断用，08.22.5）。</summary>
+    public static bool IsLandmarkLocked => _landmarkLock != null;
+
+    /// <summary>是否已锁定交互物（右键双击传送询问入口判断用，08.22.5）。</summary>
+    public static bool IsInteractLocked => _interactLock != null;
 
     // ── XInputPoller 事件入口（均已在游戏线程）─────────────────
 
@@ -324,7 +327,7 @@ public static class NavMenu
 
     /// <summary>
     /// 剧情菜单传送确认入口（单击右十字，2026-08-18 用户定稿——原双击上键改为单击右键）：
-    /// 从剧情菜单进入"是否传送到XX"确认态；锁定点传送走 OnLockTeleportRequest（2026-08-23）。
+    /// 从剧情菜单进入"是否传送到XX"确认态；锁定点传送走三键双击入口（2026-08-23 起，08.22.5 改双击）。
     /// 守护：仅 Selecting 态可用；坐标需落在当前地图框内（MapBoundsProvider，2026-08-18 修复）。
     /// </summary>
     public static void OnTeleportRequest()
@@ -459,26 +462,52 @@ public static class NavMenu
         TeleportHelper.StartTeleport(st.Name, res.Pos.X, res.Pos.Y, res.Pos.Z);
     }
 
-    // ── 锁定点传送询问（2026-08-23 用户需求）──
+    // ── 锁定点传送询问（2026-08-23 用户需求；08.22.5 改入口：三键双击各管各的锁）──
 
     /// <summary>
-    /// 锁定点传送询问入口（短按右十字，2026-08-23 用户需求）：
-    /// 任意锁定槽非空（建筑/怪物/交互物/剧情）时短按右键 → 进入传送确认态，
-    /// 问"是否传送到该锁定点"，左右切确认/取消、A键定、长按上键取消（与剧情菜单传送同款）。
-    /// 守护：仅 Idle 态可进入；动态目标（怪物/Boss）已死/已消失不给传；
+    /// 建筑锁传送询问入口（双击左十字，08.22.5 用户定稿"每键只管自己的传送"）：
+    /// 只认建筑锁（_landmarkLock）；锁空/非空闲态忽略（锁空时双击=两次扫描，静默不打扰）。
+    /// 进入传送确认态后左右切确认/取消、A键定、长按上键退出（与剧情菜单传送同款）。
+    /// 守护：仅 Idle 态可进入；动态目标已死/已消失不给传；
     /// 坐标必须落在当前地图框内（沿用 IsPointInCurrentMap，跨图不瞬移）。
     /// </summary>
-    public static void OnLockTeleportRequest()
+    public static void OnLandmarkTeleportRequest()
     {
         if (TutorialBlocked()) return;
         if (CurrentMode != Mode.Idle) return;   // 菜单/传送确认中装聋
-        RequestLockTeleport(PickTeleportTarget());
+        if (_landmarkLock == null)
+        {
+            A11yLog.Debug("[NavMenu] 双击左键：建筑锁已空，忽略（当两次扫描）");
+            return;
+        }
+        A11yLog.Debug("[NavMenu] 建筑锁传送询问");
+        RequestLockTeleport(_landmarkLock);
     }
 
     /// <summary>
-    /// 战斗中怪物传送询问入口（短按右十字，08.22.4 用户需求"战斗窄例外"）：
-    /// 战斗闸门下右键其余功能全部静默，只有"已锁怪物 → 短按右键"单开这一个入口，
-    /// 且只认怪物锁（绝不弹土地庙/交互物/剧情，防战斗中误传走人）。
+    /// 交互物锁传送询问入口（双击右十字，08.22.5 用户定稿"每键只管自己的传送"）：
+    /// 只认交互物锁（_interactLock）；锁空/非空闲态忽略（锁空时双击=两次扫描，静默不打扰）。
+    /// 进入传送确认态后左右切确认/取消、A键定、长按上键退出（与剧情菜单传送同款）。
+    /// 守护：仅 Idle 态可进入；动态目标已死/已消失不给传；
+    /// 坐标必须落在当前地图框内（沿用 IsPointInCurrentMap，跨图不瞬移）。
+    /// </summary>
+    public static void OnInteractTeleportRequest()
+    {
+        if (TutorialBlocked()) return;
+        if (CurrentMode != Mode.Idle) return;   // 菜单/传送确认中装聋
+        if (_interactLock == null)
+        {
+            A11yLog.Debug("[NavMenu] 双击右键：交互物锁已空，忽略（当两次扫描）");
+            return;
+        }
+        A11yLog.Debug("[NavMenu] 交互物锁传送询问");
+        RequestLockTeleport(_interactLock);
+    }
+
+    /// <summary>
+    /// 怪物锁传送询问入口（双击下十字，08.22.5 用户定稿"每键只管自己的传送"；
+    /// 原 08.22.4"战斗窄例外"右十字入口已删除——战斗中下键本就活着，统一用双击下键）。
+    /// 只认怪物锁（_enemyLock）；锁空/非空闲态忽略（锁空时双击=两次扫描，静默不打扰）。
     /// 传送目标取怪物实时位置；确认后直接闪现到怪身边继续战斗。
     /// </summary>
     public static void OnEnemyTeleportRequest()
@@ -487,10 +516,10 @@ public static class NavMenu
         if (CurrentMode != Mode.Idle) return;
         if (_enemyLock == null)
         {
-            A11yLog.Debug("[NavMenu] 战斗中怪物传送：怪物锁已空，忽略");
+            A11yLog.Debug("[NavMenu] 双击下键：怪物锁已空，忽略（当两次扫描）");
             return;
         }
-        A11yLog.Debug("[NavMenu] 战斗破例：怪物传送询问");
+        A11yLog.Debug("[NavMenu] 怪物传送询问");
         RequestLockTeleport(_enemyLock);
     }
 
@@ -538,18 +567,6 @@ public static class NavMenu
         CurrentMode = Mode.TeleportConfirm;
         A11yLog.Info($"[NavMenu] 锁定点传送确认: {target.Name} ({(target.Actor != null ? "实时目标" : "静态坐标")})");
         Speak($"是否传送至{target.Name}？左右键选择确认或取消，按A键确定");
-    }
-
-    /// <summary>挑选传送询问的目标（2026-08-23）：优先当前导航发起者（玩家正在导航的锁定点）；
-    /// 无导航时按 建筑→怪物→交互→剧情 顺序取第一个非空锁定槽（多锁并存时确定性取用）。</summary>
-    static NavPoint? PickTeleportTarget()
-    {
-        var owner = RouteFollower.CurrentOwner as NavPoint;
-        if (owner != null) return owner;
-        if (_landmarkLock != null) return _landmarkLock;
-        if (_enemyLock != null) return _enemyLock;
-        if (_interactLock != null) return _interactLock;
-        return _storyLock;
     }
 
     /// <summary>
@@ -852,8 +869,9 @@ public static class NavMenu
         else
             SpeakTarget(_enemyLock);
     }
-    // （2026-08-23）SpeakInteractLocked 已移除：锁定中短按右键改为"锁定点传送询问"
-    // （XInputPoller → OnLockTeleportRequest），导航方向引导统一走短按上键，不再需要右键播报分支。
+    // （2026-08-23）SpeakInteractLocked 已移除；08.22.5 定稿：锁定中短按右键恢复"交互物扫描"
+    // （08-21 原契约），锁定点传送询问改双击对应键（XInputPoller → OnInteractTeleportRequest 等），
+    // 导航方向引导统一走短按上键，不再需要右键播报分支。
 
     /// <summary>导航播报：锁定目标的方向/距离/血量（近距 HRTF 叮）。各锁定槽短按各自键调用。</summary>
     static void SpeakTarget(NavPoint? target)
