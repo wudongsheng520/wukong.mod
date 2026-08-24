@@ -13,12 +13,16 @@ namespace WkAccess.BM.Navigation;
 /// 四个独立锁定槽（左键建筑/下键怪物/右键交互/上键剧情），互不读写：
 /// 长按哪个键锁定，就只有长按同一个键才能解锁；解锁只停自己发起的导航（RouteFollower.StopIfOwner）。
 /// 剧情菜单（Selecting）打开期间：只有上/下键挑选、A 键确认、上键长按退出有效，其余按键全部忽略。
+/// 传送确认（TeleportConfirm）两来源（2026-08-23）：剧情菜单选定站（菜单传送）+ 任意锁定点短按右键
+/// （锁定点传送，_teleportPending 非空=锁定点来源）；左右键切确认/取消，A 键定，长按上键退出，
+/// 传送完成自动解除导航与四个锁定槽（OnTeleportArrived）。
 /// </summary>
 public static class NavMenu
 {
     /// <summary>
     /// 模式机：Selecting = 剧情路线菜单（长按上键打开）；
-    /// TeleportConfirm = 传送确认（剧情菜单选定某站后单击右键进入，左右切确认/取消，A键定）。
+    /// TeleportConfirm = 传送确认（两来源，2026-08-23：剧情菜单选定某站后单击右键进入；
+    /// 或任意锁定点锁定中短按右键进入——_teleportPending 非空即锁定点来源，左右切确认/取消，A键定）。
     /// </summary>
     public enum Mode { Idle, Selecting, TeleportConfirm }
 
@@ -59,9 +63,13 @@ public static class NavMenu
     static int _lastMenuIndex;                   // 会话内记住上次选中的站（菜单定位用，非进度记录）
     static StoryData.StoryChapter? _menuChapter; // 当前菜单的章节表
 
-    // ── 传送确认状态（2026-08-18）──
+    // ── 传送确认状态（2026-08-18；锁定点来源 2026-08-23）──
     /// <summary>传送确认当前选中的选项：true=确认，false=取消（左右键切换）。</summary>
     static bool _teleportChoice;
+    /// <summary>待传送的锁定目标（2026-08-23）：非 null = 传送确认来自"锁定点短按右键"（锁定点传送；
+    /// 剧情来源时此值为 null，走 _menuChapter/_sel）。所有退出确认的路径（A键/长按上/开背包/战斗开始）
+    /// 都必须清空，防止下次剧情传送误判来源。</summary>
+    static NavPoint? _teleportPending;
 
     // ── 四个独立锁定槽（互不冲突：长按哪里锁定，就长按哪里解锁）──
     static NavPoint? _landmarkLock;   // 左键：坐标（土地庙/打坐等）
@@ -70,7 +78,10 @@ public static class NavMenu
     static NavPoint? _storyLock;      // 上键：剧情菜单 A 确认的剧情站（2026-08-10 独立槽，不再复用建筑槽）
 
     public static bool IsEnemyLocked => _enemyLock != null;
-    public static bool IsInteractLocked => _interactLock != null;
+
+    /// <summary>是否已有任意锁定槽非空（锁定点传送询问入口判断用，2026-08-23）。</summary>
+    public static bool IsAnyLockActive =>
+        _landmarkLock != null || _enemyLock != null || _interactLock != null || _storyLock != null;
 
     // ── XInputPoller 事件入口（均已在游戏线程）─────────────────
 
@@ -82,12 +93,12 @@ public static class NavMenu
         return true;
     }
 
-    /// <summary>长按左光标（只管建筑锁）：菜单中→忽略（菜单只有上键长按能退出）；
+    /// <summary>长按左光标（只管建筑锁）：菜单/传送确认中→忽略（菜单只有上键长按能退出）；
     /// 建筑已锁定→解锁（仅当导航由建筑锁发起才停，不误伤别人导航）；否则锁定刚播报的建筑（土地庙/打坐点）。</summary>
     public static void OnLeftLongPress()
     {
         if (TutorialBlocked()) return;
-        if (CurrentMode == Mode.Selecting) return;   // 菜单中装聋：不退出菜单、不锁建筑
+        if (CurrentMode != Mode.Idle) return;   // 仅空闲态可锁定（Selecting/TeleportConfirm 装聋，2026-08-23 防传送确认中误触发）
         if (_landmarkLock != null)
         {
             RouteFollower.StopIfOwner(_landmarkLock);
@@ -99,7 +110,8 @@ public static class NavMenu
     }
 
     /// <summary>长按上光标（只管剧情锁+菜单）：菜单中→退出；剧情已锁定→解锁（仅当导航由剧情锁发起才停）；
-    /// Idle→呼出剧情路线菜单。不碰建筑/怪物/交互锁。2026-08-18：传送确认态长按上键→回剧情菜单（再长按退出）。</summary>
+    /// Idle→呼出剧情路线菜单。不碰建筑/怪物/交互锁。2026-08-18/08-23：传送确认态长按上键→按来源退回
+    /// （剧情来源回剧情菜单，锁定点来源回空闲并保留导航），再长按上键退出。</summary>
     public static void OnUpLongPress()
     {
         if (TutorialBlocked()) return;
@@ -280,29 +292,40 @@ public static class NavMenu
         RouteFollower.StartFollowTo(st.Name, res.Pos.X, res.Pos.Y, res.Pos.Z, _storyLock, res.BackupPos);
     }
 
-    /// <summary>退出菜单（可带提示语）。</summary>
+    /// <summary>退出菜单（可带提示语）。也清空锁定点传送目标（2026-08-23：开背包等公共清理路径）。</summary>
     static void Exit(string msg)
     {
         CurrentMode = Mode.Idle;
         _menuCount = 0;
         _menuChapter = null;
+        _teleportPending = null;
         if (!string.IsNullOrEmpty(msg)) Speak(msg);
     }
 
-    /// <summary>退出传送确认态（回到剧情菜单 selecting，保留当前选站）。</summary>
+    /// <summary>退出传送确认态（按来源分流，2026-08-23）：锁定点来源 → 回空闲（Idle），锁定与导航全部保留；
+    /// 剧情菜单来源 → 回剧情菜单（Selecting，保留当前选站）。</summary>
     static void ExitTeleportConfirm()
     {
         if (CurrentMode != Mode.TeleportConfirm) return;
-        CurrentMode = Mode.Selecting;
-        A11yLog.Info("[NavMenu] 退出传送确认，回剧情菜单");
+        if (_teleportPending != null)
+        {
+            _teleportPending = null;
+            CurrentMode = Mode.Idle;
+            A11yLog.Info("[NavMenu] 锁定点传送退出确认，回空闲（导航保留）");
+        }
+        else
+        {
+            CurrentMode = Mode.Selecting;
+            A11yLog.Info("[NavMenu] 退出传送确认，回剧情菜单");
+        }
     }
 
-    // ── 传送确认（2026-08-18）：剧情菜单选定站后单击右键进入 ──
+    // ── 传送确认（2026-08-18 剧情菜单来源；2026-08-23 增锁定点来源）──
 
     /// <summary>
-    /// 传送确认入口（单击右十字，2026-08-18 用户定稿——原双击上键改为单击右键）：
-    /// 从剧情菜单进入"是否传送到XX"确认态。
-    /// 守护：仅 Selecting 态可用；当前站解析出实时实体（Actor!=null）= 同图才可传，否则提示走过去。
+    /// 剧情菜单传送确认入口（单击右十字，2026-08-18 用户定稿——原双击上键改为单击右键）：
+    /// 从剧情菜单进入"是否传送到XX"确认态；锁定点传送走 OnLockTeleportRequest（2026-08-23）。
+    /// 守护：仅 Selecting 态可用；坐标需落在当前地图框内（MapBoundsProvider，2026-08-18 修复）。
     /// </summary>
     public static void OnTeleportRequest()
     {
@@ -345,10 +368,66 @@ public static class NavMenu
         A11yLog.Debug($"[NavMenu] 传送确认切换: {(_teleportChoice ? "确认" : "取消")}");
     }
 
-    /// <summary>A 键：确认当前传送选项（确认→执行传送；取消→回剧情菜单）。</summary>
+    /// <summary>A 键：确认当前传送选项（确认→执行传送；取消→按来源退回）。
+    /// 2026-08-23：锁定点来源（_teleportPending 非空）取消回空闲且导航保留、确认传送到锁定目标
+    /// （动态目标取确认时刻实时位置 + 存活二次校验 + 同图二次校验）；剧情菜单来源逻辑不变。</summary>
     public static void OnTeleportConfirm()
     {
-        if (CurrentMode != Mode.TeleportConfirm || _menuCount == 0 || _menuChapter == null) return;
+        if (CurrentMode != Mode.TeleportConfirm) return;
+
+        // ── 锁定点传送来源（2026-08-23 用户需求）──
+        var pending = _teleportPending;
+        if (pending != null)
+        {
+            _teleportPending = null;   // 先清：确认态必定退出（无论取消/确认/失败）
+            if (!_teleportChoice)
+            {
+                // 取消：回空闲，锁定与导航全部保留（只有传送完成才解除导航）
+                A11yLog.Info("[NavMenu] 锁定点传送取消（回空闲，导航保留）");
+                _teleportChoice = true;   // 复位默认选项
+                CurrentMode = Mode.Idle;
+                Speak("已取消");
+                return;
+            }
+            CurrentMode = Mode.Idle;   // 确认传送：先离态，防确认期间多次触发
+            var playerPosNow = WkUtils.GetControlledPawn()?.GetActorLocation();
+            if (playerPosNow == null)
+            {
+                Exit("无法获取玩家位置");
+                return;
+            }
+            // 目标坐标：动态目标（怪物/Boss）取确认时刻的实时位置（不传锁定时旧坐标，2026-08-23）
+            float tx = pending.X, ty = pending.Y, tz = pending.Z;
+            if (pending.Actor != null)
+            {
+                if (pending.Actor.IsDestroyed)
+                {
+                    Speak("目标已消失，传送不了");
+                    return;
+                }
+                var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(pending.Actor);
+                if (bar != null && bar.IsDead)
+                {
+                    Speak("目标已被击败，传送不了");
+                    return;
+                }
+                var p = pending.Actor.GetActorLocation();
+                tx = p.X; ty = p.Y; tz = p.Z;
+            }
+            // 二次校验（与入口一致）：坐标在当前地图框内才放行（2026-08-18 同图规则）
+            if (!MapBoundsProvider.IsPointInCurrentMap(new FVector(tx, ty, tz)))
+            {
+                A11yLog.Warning($"[NavMenu] 锁定点传送执行失败（跨图）: {pending.Name}");
+                Exit($"{pending.Name}传送不了，走过去吧");
+                return;
+            }
+            A11yLog.Info($"[NavMenu] 锁定点传送执行: {pending.Name} ({(pending.Actor != null ? "实时目标" : "静态坐标")})");
+            TeleportHelper.StartTeleport(pending.Name, tx, ty, tz);
+            return;
+        }
+
+        // ── 剧情菜单来源（原逻辑不变）──
+        if (_menuCount == 0 || _menuChapter == null) return;
         var st = _menuChapter.Route[_sel];
         var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
         StoryData.StationResolve? res = null;
@@ -380,6 +459,75 @@ public static class NavMenu
         TeleportHelper.StartTeleport(st.Name, res.Pos.X, res.Pos.Y, res.Pos.Z);
     }
 
+    // ── 锁定点传送询问（2026-08-23 用户需求）──
+
+    /// <summary>
+    /// 锁定点传送询问入口（短按右十字，2026-08-23 用户需求）：
+    /// 任意锁定槽非空（建筑/怪物/交互物/剧情）时短按右键 → 进入传送确认态，
+    /// 问"是否传送到该锁定点"，左右切确认/取消、A键定、长按上键取消（与剧情菜单传送同款）。
+    /// 守护：仅 Idle 态可进入；动态目标（怪物/Boss）已死/已消失不给传；
+    /// 坐标必须落在当前地图框内（沿用 IsPointInCurrentMap，跨图不瞬移）。
+    /// </summary>
+    public static void OnLockTeleportRequest()
+    {
+        if (TutorialBlocked()) return;
+        if (CurrentMode != Mode.Idle) return;   // 菜单/传送确认中装聋
+        var target = PickTeleportTarget();
+        if (target == null) return;
+        // 动态目标存活校验（已死/已消失不给传；槽位清理由 PollLockedTarget 巡检负责）
+        if (target.Actor != null)
+        {
+            if (target.Actor.IsDestroyed)
+            {
+                Speak("目标已消失，传送不了");
+                return;
+            }
+            var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(target.Actor);
+            if (bar != null && bar.IsDead)
+            {
+                Speak("目标已被击败，传送不了");
+                return;
+            }
+        }
+        var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
+        if (playerPos == null)
+        {
+            Speak("无法获取玩家位置");
+            return;
+        }
+        // 目标坐标：动态目标取当前实时位置（同 SpeakTarget 惯例，怪跑了不传旧坐标）
+        float tx = target.X, ty = target.Y, tz = target.Z;
+        if (target.Actor != null && !target.Actor.IsDestroyed)
+        {
+            var p = target.Actor.GetActorLocation();
+            tx = p.X; ty = p.Y; tz = p.Z;
+        }
+        // 同图判定（与剧情传送入口一致，2026-08-18 规则）：框外=跨图不瞬移
+        if (!MapBoundsProvider.IsPointInCurrentMap(new FVector(tx, ty, tz)))
+        {
+            A11yLog.Info($"[NavMenu] 锁定点传送：{target.Name} 坐标在当前地图框外（跨图），不瞬移");
+            Speak($"{target.Name}不在当前地图，传送不了");
+            return;
+        }
+        _teleportPending = target;
+        _teleportChoice = true;
+        CurrentMode = Mode.TeleportConfirm;
+        A11yLog.Info($"[NavMenu] 锁定点传送确认: {target.Name} ({(target.Actor != null ? "实时目标" : "静态坐标")})");
+        Speak($"是否传送至{target.Name}？左右键选择确认或取消，按A键确定");
+    }
+
+    /// <summary>挑选传送询问的目标（2026-08-23）：优先当前导航发起者（玩家正在导航的锁定点）；
+    /// 无导航时按 建筑→怪物→交互→剧情 顺序取第一个非空锁定槽（多锁并存时确定性取用）。</summary>
+    static NavPoint? PickTeleportTarget()
+    {
+        var owner = RouteFollower.CurrentOwner as NavPoint;
+        if (owner != null) return owner;
+        if (_landmarkLock != null) return _landmarkLock;
+        if (_enemyLock != null) return _enemyLock;
+        if (_interactLock != null) return _interactLock;
+        return _storyLock;
+    }
+
     /// <summary>
     /// 传送完成回调（TeleportHelper 调用）：解除导航/解锁 + 退出全部菜单态。
     /// 用户已确认"传送到坐标点后导航自动解除"——传送完不管有没有正在导航都停掉、四个锁槽解锁。
@@ -397,6 +545,7 @@ public static class NavMenu
             _enemyLock = null;
             _interactLock = null;
             _storyLock = null;
+            _teleportPending = null;   // 2026-08-23：锁定点传送目标一并清空
             CurrentMode = Mode.Idle;
             _menuCount = 0;
             _menuChapter = null;
@@ -437,6 +586,7 @@ public static class NavMenu
             CurrentMode = Mode.Idle;
             _menuCount = 0;
             _menuChapter = null;
+            _teleportPending = null;   // 2026-08-23：锁定点传送目标一并清空
         }
     }
 
@@ -464,12 +614,12 @@ public static class NavMenu
         RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, _landmarkLock);
     }
 
-    /// <summary>长按下光标（只管怪物锁）：菜单中→忽略；怪物已锁定→解锁（仅当导航由怪物锁发起才停）；
+    /// <summary>长按下光标（只管怪物锁）：菜单/传送确认中→忽略；怪物已锁定→解锁（仅当导航由怪物锁发起才停）；
     /// 否则锁定刚播报的怪物/Boss 并立即导航（2026-08-17 用户要求：怪物锁由仅追踪播报改为锁定即导航）。</summary>
     public static void OnDownLongPress()
     {
         if (TutorialBlocked()) return;
-        if (CurrentMode == Mode.Selecting) return;   // 菜单中装聋
+        if (CurrentMode != Mode.Idle) return;   // 仅空闲态可锁定（Selecting/TeleportConfirm 装聋，2026-08-23 补防传送确认中误锁怪）
         if (_enemyLock != null)
         {
             RouteFollower.StopIfOwner(_enemyLock);   // 解锁只停自己发起的导航（2026-08-17）
@@ -480,11 +630,11 @@ public static class NavMenu
         LockEnemy();
     }
 
-    /// <summary>长按右十字（只管交互锁）：菜单中→忽略；交互物已锁定→解锁（仅当导航由交互锁发起才停）；否则锁定刚播报的交互物。</summary>
+    /// <summary>长按右十字（只管交互锁）：菜单/传送确认中→忽略；交互物已锁定→解锁（仅当导航由交互锁发起才停）；否则锁定刚播报的交互物。</summary>
     public static void OnInteractLongPress()
     {
         if (TutorialBlocked()) return;
-        if (CurrentMode == Mode.Selecting) return;   // 菜单中装聋
+        if (CurrentMode != Mode.Idle) return;   // 仅空闲态可锁定（Selecting/TeleportConfirm 装聋，2026-08-23 防传送确认中误触发）
         if (_interactLock != null)
         {
             RouteFollower.StopIfOwner(_interactLock);
@@ -669,15 +819,6 @@ public static class NavMenu
         EnvironmentScanSpeaker.OnBuildingScanKey();
     }
 
-    /// <summary>锁定中短按右键：导航由交互锁发起 → 路线偏移引导；否则（锁在但导航被别人切走/无导航）→ 播报锁定目标方位。</summary>
-    public static void SpeakInteractLocked()
-    {
-        if (_interactLock != null && RouteFollower.CurrentOwner == _interactLock)
-            RouteFollower.SpeakHeadingGuide();
-        else
-            SpeakTarget(_interactLock);
-    }
-
     /// <summary>锁定中短按下键（2026-08-17 怪物锁改导航后，与交互锁同款）：
     /// 导航由怪物锁发起 → 路线方向引导；否则（锁在但导航被切走/无导航）→ 播报锁定目标方位血量。</summary>
     public static void SpeakEnemyLocked()
@@ -687,6 +828,8 @@ public static class NavMenu
         else
             SpeakTarget(_enemyLock);
     }
+    // （2026-08-23）SpeakInteractLocked 已移除：锁定中短按右键改为"锁定点传送询问"
+    // （XInputPoller → OnLockTeleportRequest），导航方向引导统一走短按上键，不再需要右键播报分支。
 
     /// <summary>导航播报：锁定目标的方向/距离/血量（近距 HRTF 叮）。各锁定槽短按各自键调用。</summary>
     static void SpeakTarget(NavPoint? target)

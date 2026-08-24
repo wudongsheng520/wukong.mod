@@ -14,7 +14,8 @@ namespace WkAccess.BM.Navigation;
 /// 右十字 → 交互物扫描/锁定导航；下十字 → 怪物扫描；左十字 → 地标扫描；上键长按 → 剧情导航菜单。
 /// 四套按键互不冲突（2026-08-10 定稿）：长按哪个键锁定/开导航，就只有长按同一个键才能解锁/取消，
 /// 解锁只停自己发起的导航（owner 判定，见 NavMenu/RouteFollower）；菜单打开期间非菜单键全部忽略（NavMenu 守卫）。
-/// 右十字三功能分模式（2026-08-21 起）：Idle=短按扫描/长按锁定解锁；Selecting=传送询问；TeleportConfirm=切选项。
+/// 右十字分模式（2026-08-21 起，2026-08-23 增锁定点传送）：Idle=无锁短按扫描/
+/// 已锁短按传送询问/长按锁定解锁；Selecting=剧情站传送询问；TeleportConfirm=切选项。
 /// LT 已无独立 mod 功能（2026-08-21 交互物扫描/导航迁至右十字，LT 留给战斗组合键），
 /// 只保留组合静默：LT+任意键两键组合（定身术 LT+X、法术/技能 LT+方向/A/B/Y 等）
 /// 同时按住期间 mod 全部静默透传（战斗零干扰）。
@@ -152,6 +153,7 @@ public static class XInputPoller
                         _downLongFired = false;
                     }
                     if (dpDown && !_downLongFired && !_ltCombo && !inputBlocked && NavMenu.CurrentMode != NavMenu.Mode.Selecting
+                        && NavMenu.CurrentMode != NavMenu.Mode.TeleportConfirm   // 2026-08-23：传送确认中不锁怪（补防，对齐左/右长按防护）
                         && !PlayerAttrMenu.IsOpen && Environment.TickCount - _downDownAt >= LONG_PRESS_MS)
                     {
                         _downLongFired = true;
@@ -213,10 +215,12 @@ public static class XInputPoller
                         _leftLongFired = false;
                     }
 
-                    // 右十字三功能分模式（2026-08-21 定稿）：
-                    //   ① Idle：短按=交互物扫描（已锁定交互物→播报锁定目标导航）；长按=锁定/解锁交互物导航（承接原 LT）。
+                    // 右十字分模式（2026-08-21 定稿，2026-08-23 改）：
+                    //   ① Idle：无任意锁定时 短按=交互物扫描；有任意锁定（建筑/怪物/交互物/剧情）时
+                    //      短按=锁定点传送询问（2026-08-23 用户需求，原"已锁定交互物播报目标"让位，
+                    //      导航方向引导统一走短按上键）；长按=锁定/解锁交互物导航（承接原 LT）。
                     //   ② Selecting（剧情菜单）：短按选中当前站并询问是否传送（2026-08-18 定稿：原双击上键改单击右键）；
-                    //   ③ TeleportConfirm：短按切"确认"。
+                    //   ③ TeleportConfirm：短按切"确认/取消"。
                     // 长按只在 Idle 生效（菜单/传送确认中不触发锁定）——模块间按 NavMenu 模式分流，互不冲突。
                     // 守卫：输入型页面/教学/Boss 战/属性菜单忽略；战斗/地图中右键不再空置。
                     {
@@ -248,10 +252,10 @@ public static class XInputPoller
                                     A11yLog.Debug("[XInputPoller] 右十字短按（传送确认切换）");
                                     FThreading.RunOnGameThread(NavMenu.OnTeleportChoiceToggle);
                                 }
-                                else if (NavMenu.IsInteractLocked)
+                                else if (NavMenu.IsAnyLockActive)
                                 {
-                                    A11yLog.Debug("[XInputPoller] 右十字短按（交互物锁定播报）");
-                                    FThreading.RunOnGameThread(NavMenu.SpeakInteractLocked);
+                                    A11yLog.Debug("[XInputPoller] 右十字短按（锁定点传送询问）");
+                                    FThreading.RunOnGameThread(NavMenu.OnLockTeleportRequest);
                                 }
                                 else
                                 {
