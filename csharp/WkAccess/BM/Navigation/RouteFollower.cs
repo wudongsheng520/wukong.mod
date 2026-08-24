@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Threading;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.BM.Battle;
 
 namespace WkAccess.BM.Navigation;
 
@@ -20,6 +21,8 @@ namespace WkAccess.BM.Navigation;
 /// 流程：玩家位置 → 锁定目标 → 实时路径 → 跟随播报：
 ///   起步播报目标名+全长+方向；弯道提前 15m 播报左转/右转；每 50m 播报剩余距离；
 ///   偏离路线 >40m 自动重规划；到达 <8m 播报完成。轮询 600ms。
+/// 2026-08-22：战斗闸门——跟随循环看到 CombatGate.IsActive 即整轮静默（线程保活不杀），
+///   脱战自动续上；进战斗不再解锁/停导航（NavMenu.OnCombatStarted 只退菜单）。
 /// </summary>
 internal static class RouteFollower
 {
@@ -257,6 +260,16 @@ internal static class RouteFollower
             // 线程"才继续跑，否则安静退出，杜绝双线程双播报/双解锁。
             while (!_stop && ReferenceEquals(Thread.CurrentThread, _thread))
             {
+                // 战斗闸门（2026-08-22 用户需求）：战斗中导航保持存活但整轮静默——
+                // 不读坐标、不播报（弯道/进度/标记/偏离全静音）、不重规划、不判到达，
+                // 线程纯睡眠等脱战（CombatGate 3 秒粘滞）；脱战后下一轮按正常逻辑原样恢复，
+                // 无需重新呼菜单。由来：原进战斗即解锁+停导航，打完小怪要重新导航，跑图效率低。
+                // 同时也防战斗闪避乱跑被连判 3 次"离路线太远"误停（偏离计数随轮次一起暂停）。
+                if (CombatGate.IsActive)
+                {
+                    Thread.Sleep(600);
+                    continue;
+                }
                 FVector pos = default;
                 double yaw = 0;
                 bool hasPos = false;

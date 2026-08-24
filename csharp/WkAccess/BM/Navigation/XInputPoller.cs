@@ -140,7 +140,8 @@ public static class XInputPoller
                     // ── 战斗闸门（2026-08-21，同日扩展覆盖小怪战）：战斗中（Boss/头目/小怪）
                     // 左/上/右 全部静默透传（右键的交互物扫描/锁定与传送菜单同门禁），
                     // 只保留下键（怪物扫描 + 锁定导航）与 X 键（战斗状态查询）。
-                    // 进入时 NavMenu.ReleaseForCombat 已清掉菜单与非下键锁。
+                    // 进入时 NavMenu.OnCombatStarted 只退菜单；锁与导航保留，由 RouteFollower
+                    // 看到本闸自行暂停静音，脱战自动续上（2026-08-22 用户需求）。
                     bool combatGate = CombatGate.IsActive;
 
                     // 下十字：长按锁定怪物并导航（2026-08-17 起，原仅追踪播报），短按怪物扫描（菜单模式下短按下=下移选择）

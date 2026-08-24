@@ -21,6 +21,8 @@ namespace WkAccess.BM.Battle;
 ///   EnemyBar 小怪）带真 = 普通交战。
 ///
 /// 3 秒粘滞：脱战/仇恨丢失短暂抖动不误恢复按键（Boss 转阶段、小怪拉脱都覆盖）。
+/// 2026-08-22：进入战斗不再终止导航——NavMenu 只退菜单（OnCombatStarted），
+/// RouteFollower 跟随循环看到本闸自行整轮静默（线程保活），脱战自动续上。
 /// 游戏线程轮询（SceneMonitor.OnTick 驱动，内部 1 秒节流）；IsActive 为 volatile，
 /// XInputPoller 轮询线程只读。进入/退出只写日志不播报——战斗正是要安静的时候。
 /// </summary>
@@ -112,7 +114,7 @@ public static class CombatGate
         return CombatKind.None;
     }
 
-    /// <summary>闸门状态切换（只写日志，不播报——战斗中保持安静）。进入时释放导航资源。</summary>
+    /// <summary>闸门状态切换（只写日志，不播报——战斗中保持安静）。进入时退菜单，导航保留自行暂停。</summary>
     static void SetActive(bool active, CombatKind kind)
     {
         if (active == _prevActive) return;
@@ -122,9 +124,10 @@ public static class CombatGate
             A11yLog.Info(kind == CombatKind.Boss
                 ? "[CombatGate] ⚔️ 进入 Boss 战：禁用 左/上/右 辅助键（下键保留）"
                 : "[CombatGate] ⚔️ 进入战斗（小怪）：禁用 左/上/右 辅助键（下键保留）");
-            // 开战瞬间清理：退出剧情菜单/传送确认、松开建筑/交互/剧情锁（左/右/上 发起的导航），
-            // 只留下键的怪物锁——避免"锁着东西却没按键能解锁"的卡死，同时停掉导航语音保持战斗安静。
-            NavMenu.ReleaseForCombat();
+            // 开战瞬间：退出剧情菜单/传送确认（左/上/右 已静默，菜单留着也无法操作）。
+            // 四个锁槽与导航全部保留（2026-08-22 改版）——RouteFollower 跟随循环检测本闸
+            // 自行整轮静默（线程保活），脱战（3 秒粘滞）后自动续上，无需重新呼菜单。
+            NavMenu.OnCombatStarted();
         }
         else
         {

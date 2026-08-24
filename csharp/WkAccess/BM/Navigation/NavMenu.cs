@@ -424,33 +424,19 @@ public static class NavMenu
         }
     }
 
-    /// <summary>战斗开始时释放导航资源（CombatGate 调用，2026-08-21）：
-    /// 退出剧情菜单/传送确认，松开建筑锁（左）、交互锁（右键）、剧情锁（上）及其发起的导航，
-    /// 保留怪物锁（下键）——战斗中下键扫描/锁定导航继续可用，其余三键已静默，不释放会卡锁。
-    /// 顺带停掉进行中的导航语音（弯道/偏离播报），保持战斗安静。</summary>
-    public static void ReleaseForCombat()
+    /// <summary>战斗开始（CombatGate 调用；2026-08-21 初版会解锁+停导航，2026-08-22 改版）：
+    /// 只退出剧情菜单/传送确认——战斗中左/上/右 已静默，菜单留着也无法操作，不退出会卡在菜单里。
+    /// 四个锁定槽及其发起的导航全部保留：导航由 RouteFollower 看到 CombatGate 自行暂停静音（保活），
+    /// 脱战（3 秒粘滞）后自动续上，无需重新呼菜单（2026-08-22 用户需求：
+    /// 跑图导航遇到小怪，打完还要重新呼菜单导航，太降效率）。下键怪物锁本就全程可用，不受影响。</summary>
+    public static void OnCombatStarted()
     {
         if (CurrentMode != Mode.Idle)
         {
-            A11yLog.Info("[NavMenu] Boss 战开始：剧情菜单/传送确认自动退出");
+            A11yLog.Info("[NavMenu] 战斗开始：剧情菜单/传送确认自动退出（导航保留）");
             CurrentMode = Mode.Idle;
             _menuCount = 0;
             _menuChapter = null;
-        }
-        if (_landmarkLock != null)
-        {
-            RouteFollower.StopIfOwner(_landmarkLock);
-            _landmarkLock = null;
-        }
-        if (_interactLock != null)
-        {
-            RouteFollower.StopIfOwner(_interactLock);
-            _interactLock = null;
-        }
-        if (_storyLock != null)
-        {
-            RouteFollower.StopIfOwner(_storyLock);
-            _storyLock = null;
         }
     }
 
