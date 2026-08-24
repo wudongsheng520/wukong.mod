@@ -14,8 +14,9 @@ namespace WkAccess.BM.Navigation;
 /// 右十字 → 交互物扫描/锁定导航；下十字 → 怪物扫描；左十字 → 地标扫描；上键长按 → 剧情导航菜单。
 /// 四套按键互不冲突（2026-08-10 定稿）：长按哪个键锁定/开导航，就只有长按同一个键才能解锁/取消，
 /// 解锁只停自己发起的导航（owner 判定，见 NavMenu/RouteFollower）；菜单打开期间非菜单键全部忽略（NavMenu 守卫）。
-/// 右十字分模式（2026-08-21 起，2026-08-23 增锁定点传送）：Idle=无锁短按扫描/
-/// 已锁短按传送询问/长按锁定解锁；Selecting=剧情站传送询问；TeleportConfirm=切选项。
+/// 右十字分模式（2026-08-21 起，2026-08-23 增锁定点传送；08.22.4 增战斗窄例外）：
+/// Idle=无锁短按扫描/已锁短按传送询问/长按锁定解锁；Selecting=剧情站传送询问；TeleportConfirm=切选项；
+/// 战斗窄例外（08.22.4）：战斗中已锁怪物时短按右键只开放"怪物传送询问"，其余依旧静默。
 /// LT 已无独立 mod 功能（2026-08-21 交互物扫描/导航迁至右十字，LT 留给战斗组合键），
 /// 只保留组合静默：LT+任意键两键组合（定身术 LT+X、法术/技能 LT+方向/A/B/Y 等）
 /// 同时按住期间 mod 全部静默透传（战斗零干扰）。
@@ -143,6 +144,8 @@ public static class XInputPoller
                     // 只保留下键（怪物扫描 + 锁定导航）与 X 键（战斗状态查询）。
                     // 进入时 NavMenu.OnCombatStarted 只退菜单；锁与导航保留，由 RouteFollower
                     // 看到本闸自行暂停静音，脱战自动续上（2026-08-22 用户需求）。
+                    // 08.22.4 窄例外（用户需求：战斗中想闪现到远处锁定怪）：已锁怪物时右键短按
+                    // 只开放"怪物传送询问"，不扫不菜单；无怪物锁时右键依旧全静默。
                     bool combatGate = CombatGate.IsActive;
 
                     // 下十字：长按锁定怪物并导航（2026-08-17 起，原仅追踪播报），短按怪物扫描（菜单模式下短按下=下移选择）
@@ -223,6 +226,7 @@ public static class XInputPoller
                     //   ③ TeleportConfirm：短按切"确认/取消"。
                     // 长按只在 Idle 生效（菜单/传送确认中不触发锁定）——模块间按 NavMenu 模式分流，互不冲突。
                     // 守卫：输入型页面/教学/Boss 战/属性菜单忽略；战斗/地图中右键不再空置。
+                    // 08.22.4 战斗窄例外：战斗中已锁怪物 → 短按右键仅开放"怪物传送询问"（见分支内 rightCombatTeleport）。
                     {
                         bool dpRightWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_RIGHT) != 0;
                         if (dpRight && !dpRightWas)
@@ -240,7 +244,10 @@ public static class XInputPoller
                         }
                         if (!dpRight && dpRightWas)
                         {
-                            if (!_ltCombo && !_rightLongFired && !inputBlocked && !combatGate && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen)
+                            // 08.22.4 战斗窄例外：战斗中已锁怪物 → 短按右键只放行"怪物传送询问"（其余仍静默）
+                            bool rightCombatTeleport = combatGate && NavMenu.IsEnemyLocked;
+                            if (!_ltCombo && !_rightLongFired && !inputBlocked && (!combatGate || rightCombatTeleport)
+                                && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen)
                             {
                                 if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
                                 {
@@ -251,6 +258,12 @@ public static class XInputPoller
                                 {
                                     A11yLog.Debug("[XInputPoller] 右十字短按（传送确认切换）");
                                     FThreading.RunOnGameThread(NavMenu.OnTeleportChoiceToggle);
+                                }
+                                else if (rightCombatTeleport)
+                                {
+                                    // 战斗中：只认怪物锁（不弹土地庙/交互物/剧情，防战中误传走人）
+                                    A11yLog.Debug("[XInputPoller] 右十字短按（战斗中怪物传送询问）");
+                                    FThreading.RunOnGameThread(NavMenu.OnEnemyTeleportRequest);
                                 }
                                 else if (NavMenu.IsAnyLockActive)
                                 {

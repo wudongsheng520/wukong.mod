@@ -472,7 +472,31 @@ public static class NavMenu
     {
         if (TutorialBlocked()) return;
         if (CurrentMode != Mode.Idle) return;   // 菜单/传送确认中装聋
-        var target = PickTeleportTarget();
+        RequestLockTeleport(PickTeleportTarget());
+    }
+
+    /// <summary>
+    /// 战斗中怪物传送询问入口（短按右十字，08.22.4 用户需求"战斗窄例外"）：
+    /// 战斗闸门下右键其余功能全部静默，只有"已锁怪物 → 短按右键"单开这一个入口，
+    /// 且只认怪物锁（绝不弹土地庙/交互物/剧情，防战斗中误传走人）。
+    /// 传送目标取怪物实时位置；确认后直接闪现到怪身边继续战斗。
+    /// </summary>
+    public static void OnEnemyTeleportRequest()
+    {
+        if (TutorialBlocked()) return;
+        if (CurrentMode != Mode.Idle) return;
+        if (_enemyLock == null)
+        {
+            A11yLog.Debug("[NavMenu] 战斗中怪物传送：怪物锁已空，忽略");
+            return;
+        }
+        A11yLog.Debug("[NavMenu] 战斗破例：怪物传送询问");
+        RequestLockTeleport(_enemyLock);
+    }
+
+    /// <summary>传送询问共用逻辑（2026-08-23 初版，08.22.4 抽取复用）：存活校验 → 实时坐标 → 同图判定 → 进入传送确认态。</summary>
+    static void RequestLockTeleport(NavPoint? target)
+    {
         if (target == null) return;
         // 动态目标存活校验（已死/已消失不给传；槽位清理由 PollLockedTarget 巡检负责）
         if (target.Actor != null)
