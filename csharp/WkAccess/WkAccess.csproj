@@ -70,6 +70,8 @@
         <None Include="bundled-paths.json" CopyToOutputDirectory="PreserveNewest" />
         <!-- 内置固定标记（如墙缝跳点提醒，随 mod 打包，重装/换机不丢） -->
         <None Include="bundled-marks.json" CopyToOutputDirectory="PreserveNewest" />
+        <!-- 内置招式表（攻击预警分段数据快照，随 mod 打包；重装/换机/云端恢复学习成果） -->
+        <None Include="attack-movesets.bundled.json" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
     <ItemGroup>
@@ -132,6 +134,8 @@
         <Copy SourceFiles="$(OutputPath)\bundled-paths.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
         <!-- 内置固定标记 -->
         <Copy SourceFiles="$(OutputPath)\bundled-marks.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+        <!-- 内置招式表 -->
+        <Copy SourceFiles="$(OutputPath)\attack-movesets.bundled.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
         <Message Text="Copied DLL + NAudio + hrtf -&gt; $(ModFolder)" Importance="High" />
     </Target>
 
