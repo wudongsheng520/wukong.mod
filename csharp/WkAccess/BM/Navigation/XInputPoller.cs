@@ -152,7 +152,11 @@ public static class XInputPoller
                     // 看到本闸自行暂停静音，脱战自动续上（2026-08-22 用户需求）。
                     // 08.22.5：08.22.4 战斗窄例外（战中锁怪→右键短按=怪物传送询问）已删除——
                     // 战斗中下键本就不静默，锁怪后直接双击下键弹怪物传送询问，战里战外同一套规矩。
+                    // 08.22.6（用户实测修正）：战斗中传送询问框打开时，左右键（切确认/取消）与
+                    // 长按上键（退出）临时解禁——mod 自己的菜单打开时菜单键归 mod（同剧情菜单契约），
+                    // 框一关（确认/取消/退出任一）立即恢复战斗静默；解禁期间左右键只切选项、不扫描。
                     bool combatGate = CombatGate.IsActive;
+                    bool combatConfirmOpen = combatGate && NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm;
 
                     // 下十字：长按锁定怪物并导航（2026-08-17 起，原仅追踪播报），短按怪物扫描（菜单模式下短按下=下移选择）
                     bool dpDownWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_DOWN) != 0;
@@ -226,6 +230,7 @@ public static class XInputPoller
                     {
                         // 左键松开沿分发（08.22.5 增双击）：Idle+已锁建筑+两次松开间隔≤400ms → 建筑传送询问；
                         // 否则单击：传送确认中左短按=切"取消"；Selecting=重播当前站；其余=建筑扫描（锁定与否都可扫）
+                        // 08.22.6：战斗中传送询问框打开时左键解禁（只切选项，框关闭即恢复静默）
                         long nowRelL = Environment.TickCount;
                         bool leftDouble = !_ltCombo && !_leftLongFired && !inputBlocked && !combatGate
                                           && NavMenu.CurrentMode == NavMenu.Mode.Idle && NavMenu.IsLandmarkLocked
@@ -235,7 +240,7 @@ public static class XInputPoller
                             _leftReleasedAt = 0;
                         else
                             _leftReleasedAt = nowRelL;
-                        if (!_ltCombo && !_leftLongFired && !inputBlocked && !combatGate)
+                        if (!_ltCombo && !_leftLongFired && !inputBlocked && (!combatGate || combatConfirmOpen))
                         {
                             if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
                             {
@@ -285,6 +290,7 @@ public static class XInputPoller
                             // 右键松开沿分发（08.22.5 用户定稿"每键只管自己的传送"）：
                             // 战斗/输入型页面/教学/属性菜单全静默（08.22.4 战斗窄例外已删除——战斗中
                             // 右键不再有任何口子，传送怪物走双击下键，下键战斗本就不静默）；
+                            // 08.22.6：战斗中传送询问框打开时右键解禁（只切选项，框关闭即恢复静默）；
                             // Selecting=剧情站传送确认入口；TeleportConfirm=切"确认/取消"；
                             // Idle 单击=交互物扫描（08-21 原契约恢复，锁定/导航中照扫）；
                             // Idle 双击+已锁交互物=交互锁传送询问（锁空时双击=两次扫描，静默不打扰）。
@@ -299,7 +305,7 @@ public static class XInputPoller
                                 _rightReleasedAt = 0;
                             else
                                 _rightReleasedAt = nowRelR;
-                            if (!_ltCombo && !_rightLongFired && !inputBlocked && !combatGate
+                            if (!_ltCombo && !_rightLongFired && !inputBlocked && (!combatGate || combatConfirmOpen)
                                 && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen)
                             {
                                 if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
@@ -354,7 +360,9 @@ public static class XInputPoller
                         _upDownAt = Environment.TickCount;
                         _upLongFired = false;
                     }
-                    if (dpUp && !_upLongFired && !_ltCombo && !inputBlocked && !combatGate && !PlayerAttrMenu.IsOpen && Environment.TickCount - _upDownAt >= LONG_PRESS_MS)
+                    // 上键长按（2026-08-22 起带战斗守卫：战斗中静默；08.22.6：传送询问框打开时解禁=退出确认框）
+                    if (dpUp && !_upLongFired && !_ltCombo && !inputBlocked && (!combatGate || combatConfirmOpen)
+                        && !PlayerAttrMenu.IsOpen && Environment.TickCount - _upDownAt >= LONG_PRESS_MS)
                     {
                         _upLongFired = true;
                         A11yLog.Debug("[XInputPoller] 上键长按（剧情导航）");
