@@ -163,6 +163,7 @@ public static class AttackAlertMonitor
         public string CastKey = ""; // 再锚定分组键："动画名#起手tick"（兜底用 "动画名#b桶"）
         public float Pos;           // 目标判定框位置（动画秒；对账匹配用）
         public long FireAt;         // 计划响铃 tick（动画钟读不到时的墙钟兜底）
+        public int LeadMs;          // 提前量（骨架铃 600 / 预警兜底铃 400，2026-08-26）
         public long FiredAt = -1;   // 实际响铃 tick（-1=未响；对账起点）
         public int MismatchTicks;   // 连续检测到"当前 montage 已换"的次数（≥3 撤铃，2026-08-26）
     }
@@ -182,6 +183,11 @@ public static class AttackAlertMonitor
     // 弹波时刻表（2026-08-26）：动画名 → 波生成时刻(秒)。波 = BANS_GSSpawnBullets，
     // 每段判定框后 34~150ms 生成，是独立伤害源（实测波可飞约 2.9s 命中 25m 外玩家）。
     static readonly Dictionary<string, List<float>> _waves = new();
+    // 预警时刻表（2026-08-26）：动画名 → 官方红圈预警时刻(秒)。BANS_GSAttackWarnning。
+    // 黑风大王等 Boss 攻击动画无 BANS_GSSweepCheck，物理招全靠它兜底：
+    // 实测预警→判定框仅 ~100ms（给明眼玩家的最后闪红），盲人铃需提前 WARN_LEAD_MS 响。
+    static readonly Dictionary<string, List<List<float>>> _warnings = new();   // 动画名 → 变体(官方预警时刻秒)列表
+    const int WARN_LEAD_MS = 400;   // 预警兜底铃：预警时刻前 400ms 响（≈判定框前 500ms，落在已验证 500~700ms 区间）
     // 波提醒状态：(动画#起手#波时刻) 已响集合 + 同怪波音最小间隔
     static readonly HashSet<string> _waveCued = new();
     static readonly Dictionary<long, long> _lastWaveTick = new();
@@ -272,6 +278,7 @@ public static class AttackAlertMonitor
             EnsureTimingsLoaded();
             EnsureSegmentsLoaded();
             EnsureWavesLoaded();
+            EnsureWarningsLoaded();
             if (ProbeEnabled)
                 A11yLog.Info($"[AttackAlert] 🧪 招式测绘探针已开启（含原生判定框/精确闪避窗口，t={Environment.TickCount}）");
             SubscribeGlobal(context);
@@ -1400,7 +1407,7 @@ public static class AttackAlertMonitor
                                 continue;
                             }
                             b.MismatchTicks = 0;
-                            if (pos >= b.Pos - SKELETON_LEAD_MS / 1000f)
+                            if (pos >= b.Pos - b.LeadMs / 1000f)
                             {
                                 _skeletonBells.RemoveAt(i);
                                 if (FireSkeletonBell(b)) RecordSkeletonFired(b, now);   // 真响了的铃才进对账
@@ -1530,9 +1537,17 @@ public static class AttackAlertMonitor
         try
         {
             if (skill <= 0 || myPos <= 0.05f || string.IsNullOrEmpty(animName)) return;
-            if (_skeletons.Count == 0) return;
-            if (!_skeletons.TryGetValue(animName!, out var variants) || variants.Count == 0) return;
-            var positions = variants[0];   // 按动画名索引：一个动画一条判定框时间线（已 250ms 合并）
+            if (_skeletons.Count == 0 && _warnings.Count == 0) return;
+            bool warnFallback = false;
+            if (!_skeletons.TryGetValue(animName!, out var variants) || variants.Count == 0)
+            {
+                // 无判定框数据 → 官方预警时刻兜底（黑风大王等攻击动画不带 BANS_GSSweepCheck，2026-08-26）
+                if (!_warnings.TryGetValue(animName!, out var wVariants) || wVariants.Count == 0) return;
+                variants = wVariants;
+                warnFallback = true;
+            }
+            var positions = variants[0];   // 按动画名索引：一个动画一条时间线（已 250ms 合并）
+            int leadMs = warnFallback ? WARN_LEAD_MS : SKELETON_LEAD_MS;
             long castTick = 0;
             for (int i = _pending.Count - 1; i >= 0; i--)
             {
@@ -1549,7 +1564,7 @@ public static class AttackAlertMonitor
             {
                 var b = _skeletonBells[i];
                 if (b.Key != sub.Key || b.CastKey != castKey) continue;
-                long newAt = now + (long)((b.Pos - myPos) * 1000.0) - SKELETON_LEAD_MS;
+                long newAt = now + (long)((b.Pos - myPos) * 1000.0) - b.LeadMs;
                 _skeletonBells.RemoveAt(i);
                 if (newAt - now < 250) { dropped++; continue; }   // 段已被锚点越过：撤排不重排
                 long drift = Math.Abs(newAt - b.FireAt);
@@ -1562,14 +1577,14 @@ public static class AttackAlertMonitor
             {
                 double dtMs = (p - myPos) * 1000.0;
                 if (dtMs < 300) continue;                       // 本段/太近 → 现有机制负责
-                long wall = now + (long)dtMs - SKELETON_LEAD_MS;
+                long wall = now + (long)dtMs - leadMs;
                 if (wall - now < 250) continue;                 // 来不及 → 宁缺
-                _skeletonBells.Add(new SkeletonBell { Key = sub.Key, Actor = sub.Actor, Name = sub.Name, Skill = skill, Cast = castTick, CastKey = castKey, Pos = p, FireAt = wall });
+                _skeletonBells.Add(new SkeletonBell { Key = sub.Key, Actor = sub.Actor, Name = sub.Name, Skill = skill, Cast = castTick, CastKey = castKey, Pos = p, FireAt = wall, LeadMs = leadMs });
                 fired++;
                 if (fired >= MAX_SKELETON_BELLS_PER_CAST) break;
             }
             if (fired > 0)
-                A11yLog.Info($"[AttackAlert] 🗂骨架排铃 {sub.Name} 技能={skill} 动画={animName} 锚={myPos:F2}s → 后续{fired}段（提前{SKELETON_LEAD_MS}ms）");
+                A11yLog.Info($"[AttackAlert] {(warnFallback ? "🚨预警兜底排铃" : "🗂骨架排铃")} {sub.Name} 技能={skill} 动画={animName} 锚={myPos:F2}s → 后续{fired}段（提前{leadMs}ms）");
             else if (replaced > 0 || dropped > 0)
                 A11yLog.Info($"[AttackAlert] 📐骨架再锚 {sub.Name} 技能={skill} 动画={animName} 锚={myPos:F2}s → 重排{replaced}段 撤排{dropped}段{(maxDrift > 40 ? $" 最大漂移±{maxDrift}ms（变速校正）" : "")}");
         }
@@ -2218,6 +2233,42 @@ public static class AttackAlertMonitor
         catch (Exception ex)
         {
             A11yLog.Warning($"[AttackAlert] 弹波表加载失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>预警时刻表加载（2026-08-26）：attack-warnings.bundled.json，
+    /// JSONL {"k":"动画名","v":"t1:t2:..."}，v=官方红圈预警时刻(动画秒，250ms 合并)。</summary>
+    static void EnsureWarningsLoaded()
+    {
+        try
+        {
+            var path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "attack-warnings.bundled.json");
+            if (!File.Exists(path)) { A11yLog.Info("[AttackAlert] 🚨 预警表: 无文件（跳过）"); return; }
+            foreach (var line in File.ReadAllLines(path, System.Text.Encoding.UTF8))
+            {
+                if (string.IsNullOrWhiteSpace(line) || !line.TrimStart().StartsWith("{")) continue;
+                string? k = ExtractStr(line, "\"k\":");
+                string? v = ExtractStr(line, "\"v\":");
+                if (string.IsNullOrEmpty(k) || string.IsNullOrEmpty(v)) continue;
+                // 受击/死亡动画过滤（与骨架表同口径）
+                if (k!.IndexOf("_bh_", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    k.IndexOf("_die_", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                var lst = new List<float>();
+                foreach (var p in v!.Split(':'))
+                    if (float.TryParse(p, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var f) && f > 0.05f)
+                        lst.Add(f);
+                if (lst.Count == 0) continue;
+                // 同名多行(补丁重复挂载)取最全一条（与骨架表同构：变体列表）
+                var variants = new List<List<float>> { lst };
+                if (!_warnings.TryGetValue(k!, out var existing) || existing[0].Count < variants[0].Count)
+                    _warnings[k!] = variants;
+            }
+            if (_warnings.Count > 0)
+                A11yLog.Info($"[AttackAlert] 🚨 预警表: {_warnings.Count} 条已载入");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[AttackAlert] 预警表加载失败: {ex.Message}");
         }
     }
 
