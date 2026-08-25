@@ -19,7 +19,12 @@ namespace WkAccess.BM.Battle;
 ///   - 学习器：按（怪物ResID/类名 + 技能ID）记录"起手→命中"实测时长（EMA α=0.35，离群拒绝），
 ///     ≥1 样本即用，持久化 attack-timings.json（JSONL，防抖 5s 落盘 + 脏标记防重写）。
 ///     样本窗口 300ms~8s（2026-08-23 放宽上限：广智蓄力招 4296ms 此前被 4s 上限拒收）。
-///   - 起手事件（锁定目标=玩家）：有学习数据 → 命中前 LEAD_MS 响"躲"音；
+///   - 招式表（2026-08-25 重构：预警锚点制）：按 (技能 + 动画判定时间 NotifyBegin 聚类) 分段，
+///     每段学两个实测时长：WarnMs="起手→本段预警"、HitLag="预警→命中"。
+///     幽魂实测：起手事件相对动画起点漂移 -450~-1950ms（同一技能两个变体还不一样），
+///     动画时间只作身份，调度一律用 WarnMs——起手只排"最早实测段"一声铃，其余段挂起休眠，
+///     第一段预警到达确认本场漂移后按绝对时间补排/作废（命中已过的段不响废铃）。
+///   - 起手事件（锁定目标=玩家）：有招式表 → 上表驱动；无表但有学习数据 → 命中前 LEAD_MS 响"躲"音；
 ///     无数据 → 按距离预估默认提前量（远程更久），预警事件可改期到预警时刻（更准）。
 ///   - 预警事件：命中配对锚点（预警后 0~800ms 的命中=同一招）；
 ///     去重（2026-08-23）：同一怪 1.5s 内已响过铃 → 红光晚铃不补第二声（实测 214 声预警铃里
@@ -84,9 +89,10 @@ public static class AttackAlertMonitor
         public AActor? Actor;     // 响铃时算方位（可能已销毁 → 空判）
         public string Name = "?";
         public int Skill = -1;
-        public int Notify = -1;   // 招式表段落编号（-1 = 非分段的旧式挂起；仅日志，跨遭遇不稳定）
-        public int BeginMs;       // 段落判定在动画内的时间（毫秒，分段响铃调度用）
-        public float LagMs;       // 该段扫击延迟 EMA（命中 ≈ 起手 + BeginMs + LagMs）
+        public int Notify = -1;   // 招式表段落编号（仅日志；跨遭遇不稳定）
+        public int BeginMs;       // 段落 AnimBegin（身份标识；>0 = 招式表分段挂起）
+        public float WarnMs;      // 该段"起手→预警"EMA（响铃调度主锚点）
+        public float HitLag;      // 该段"预警→命中"EMA（命中配对/补排用）
         public long TCast;        // 起手 tick
         public long TWarn = -1;   // 预警 tick（-1 = 该攻击无预警事件）
         public long BeepAt = -1;  // 计划响铃 tick
@@ -144,15 +150,19 @@ public static class AttackAlertMonitor
     static bool _timingsDirty;    // 有新学习未落盘（脏标记，防重载风暴重复写盘）
     static long _lastSaveMs;
 
-    // ── 招式表（2026-08-25 学习积累）：技能 → 预警段落序列 ────────
-    // 实测：每个攻击段落有固定编号 + 动画内判定时间 NotifyBegin（毫秒级稳定），
-    // 但编号每次遭遇会变（实例句柄）→ 身份一律按"段内时间"去重匹配，编号只作日志。
-    // LagMs = 该段"判定开始→实际命中"的扫击延迟（按段 EMA 学习，稳定 ±数十毫秒）。
+    // ── 招式表（2026-08-25 学习积累；2026-08-25 重构：预警锚点制）────────
+    // 实测：每个攻击段落有固定动画内判定时间 NotifyBegin（毫秒级稳定，跨遭遇不变），
+    // 但"起手事件"与动画起点的偏移会漂（幽魂 102425 实测 -450~-1950ms 两个变体，广智 ≈0），
+    // 所以调度不用动画时间，改学"起手→本段预警"实测时长 WarnMs（按段 EMA）。
+    // HitLag = 该段"预警→实际命中"扫击延迟（按段 EMA，实测 125~220ms）。
+    // 身份按 AnimBegin（NotifyBegin 聚类）匹配；Notify 编号跨遭遇会变，只作日志。
     sealed class SegmentInfo
     {
         public int Notify = -1;   // 预警通知编号（仅日志；跨遭遇不稳定）
-        public int BeginMs;       // 动画内判定开始时间（毫秒）
-        public float LagMs;       // 扫击延迟 EMA（命中时刻 ≈ 起手 + BeginMs + LagMs）
+        public int AnimBegin;     // 动画内判定开始时间（毫秒，身份标识）
+        public float WarnMs;      // 起手→本段预警 EMA（调度主锚点；初值=AnimBegin 兼容旧表）
+        public float HitLag;      // 预警→命中扫击延迟 EMA（初值=旧 LagMs 钳制）
+        public int N;             // 预警实测次数（0=无实测，仅动画时间先验）
     }
     static readonly Dictionary<string, List<SegmentInfo>> _segments = new();
     static bool _segmentsLoaded;
@@ -473,28 +483,69 @@ public static class AttackAlertMonitor
             }
             catch { }
 
-            // 招式表驱动（2026-08-25）：每个段落一个铃（起手 + 段内时间 - LEAD_MS），
-            // 多段连招逐段精准响，不再依赖"起手→命中"学习（那学的是"你被第几段打中"）。
+            // 招式表驱动（2026-08-25 重构：预警锚点制）。
+            // 幽魂实测：同一技能"起手事件"相对动画起点的漂移可达 -450~-1950ms（两个变体还不一样），
+            // 按动画时间排铃 = 命中后 1~2 秒才响的废铃。因此：
+            //   - 全表无实测段（旧表迁移 N=0）→ 旧行为：每段按动画时间排铃（兼容广智）；
+            //   - 有实测段 → 起手只排"最早实测段"一声铃，其余段挂起休眠，
+            //     待第一段预警到达确认本场漂移后按绝对时间补排/作废（防多变体技能起手连响 4~8 声）。
             if (_segments.TryGetValue(idKey, out var segs) && segs.Count > 0)
             {
                 var nowCast = Environment.TickCount;
+                // 先全部挂起休眠（预警确认漂移/变体后再补排）
+                var added = new List<PendingAttack>();
                 foreach (var s in segs)
                 {
-                    _pending.Add(new PendingAttack
+                    var pa = new PendingAttack
                     {
                         Key = key,
                         Actor = actor,
                         Name = name,
                         Skill = skillId,
                         Notify = s.Notify,
-                        BeginMs = s.BeginMs,
-                        LagMs = s.LagMs,
+                        BeginMs = s.AnimBegin,
+                        WarnMs = s.WarnMs,
+                        HitLag = s.HitLag,
                         TCast = nowCast,
-                        BeepAt = nowCast + Math.Max(1, s.BeginMs + (int)Math.Round(s.LagMs) - LEAD_MS),
+                        BeepAt = -1,   // 休眠挂起，预警后补排
                         Learned = true,
-                    });
+                    };
+                    added.Add(pa);
+                    _pending.Add(pa);
                 }
-                A11yLog.Info($"[AttackAlert] 🔥起手 t={nowCast} {name} 技能={skillId} 距离={dist:F1}m{hpTxt} → 招式表分段响铃 {segs.Count} 段（{string.Join("/", segs.Select(x => x.BeginMs))}ms）");
+
+                bool anyObserved = segs.Any(x => x.N > 0);
+                long earliest = long.MaxValue;
+                int scheduled = 0;
+                if (anyObserved)
+                {
+                    // 2026-08-25 重构：起手只唤醒"最早实测段"一声铃。
+                    // 幽魂实测同一技能两个变体首段预警时刻接近（~+780/+830ms），这一声对哪个变体
+                    // 都≈命中前 700ms；其余段等第一段预警确认后补排/作废（防多变体起手连响 4~8 声假铃）。
+                    PendingAttack? first = null;
+                    for (int i = 0; i < added.Count; i++)
+                    {
+                        var s = segs[i];
+                        if (s.N <= 0) continue;
+                        long beepAt = nowCast + Math.Max(1, (int)Math.Round(s.WarnMs + s.HitLag) - LEAD_MS);
+                        if (beepAt < nowCast + 50) continue;   // 命中已过/临头：无效晚铃不排
+                        if (beepAt < earliest) { earliest = beepAt; first = added[i]; }
+                    }
+                    if (first != null) { first.BeepAt = earliest; scheduled = 1; }
+                }
+                else
+                {
+                    // 旧表迁移（无实测段）→ 旧行为：每段按动画时间排铃（广智兼容）
+                    for (int i = 0; i < added.Count; i++)
+                    {
+                        long beepAt = nowCast + Math.Max(1, (int)Math.Round(segs[i].WarnMs + segs[i].HitLag) - LEAD_MS);
+                        if (beepAt < nowCast + 50) continue;
+                        added[i].BeepAt = beepAt;
+                        scheduled++;
+                        if (beepAt < earliest) earliest = beepAt;
+                    }
+                }
+                A11yLog.Info($"[AttackAlert] 🔥起手 t={nowCast} {name} 技能={skillId} 距离={dist:F1}m{hpTxt} → 招式表 {segs.Count} 段（实测{segs.Count(x => x.N > 0)}）排铃{scheduled}个{(earliest < long.MaxValue ? $" 首铃+{earliest - nowCast}ms" : " 待预警补排")}");
                 return;
             }
 
@@ -535,40 +586,52 @@ public static class AttackAlertMonitor
             TouchActivity(sub.Key);
             ProbeLogWarn(sub, duration, fromId, groupId, notifyId, weaponIdx, shapes, offset, filter, hitLv, dir, anim, notifyBeginTime);
 
-            // 招式表积累（2026-08-25）：把本预警段落的编号+时间并入该技能招式表
-            RecordSegment(sub, notifyId, notifyBeginTime);
+            // 本预警所属起手（该单位最近一条未消费挂起；招式表学习/校时都要用它）
+            int skillHint = -1;
+            long castTick = 0;
+            for (int i = _pending.Count - 1; i >= 0; i--)
+            {
+                var cand = _pending[i];
+                if (cand.Key != sub.Key || cand.Consumed) continue;
+                if (now - cand.TCast >= 0 && now - cand.TCast <= HIT_WINDOW_MS) { skillHint = cand.Skill; castTick = cand.TCast; break; }
+            }
 
-            // 招式表段落配对：按"段内时间"匹配本段挂起（编号跨遭遇会变，2026-08-25 起不再按编号），
-            // 记预警锚点 + 校时，预警本身不补铃
-            if (notifyId > 0)
+            // 招式表积累：按 NotifyBegin 聚类归档 AnimBegin 身份，并学习"起手→本段预警"实测时长
+            RecordSegment(sub, notifyId, notifyBeginTime, skillHint, castTick);
+
+            // 招式表段落配对（2026-08-25 重构）：按【动画时间身份】匹配本段挂起（NotifyBegin 聚类 ±120ms），
+            // 只认同技能同起手（防跨招串段——旧"±400ms 时间近邻"实测会串到相邻段/上一招）。
+            // 匹配成功后：记预警锚点 + 全场漂移校正（漂移 = 预警实测 − 起手 − 表内 WarnMs，
+            // 幽魂实测可达 -1950ms），其余未响段按【绝对时间】补排；命中已过的段作废。
+            if (notifyId > 0 && skillHint >= 0)
             {
                 PendingAttack? byNotify = null;
+                int ms = (int)Math.Round(notifyBeginTime * 1000);
                 for (int i = _pending.Count - 1; i >= 0; i--)
                 {
                     var cand = _pending[i];
-                    if (cand.Key != sub.Key || cand.Consumed || cand.Notify < 0) continue;
-                    long age = now - cand.TCast;
-                    if (age < 0 || age > HIT_WINDOW_MS) continue;
-                    if (Math.Abs(age - cand.BeginMs) <= 400) { byNotify = cand; break; }   // 时间身份匹配
+                    if (cand.Key != sub.Key || cand.Consumed || cand.BeginMs <= 0) continue;
+                    if (cand.Skill != skillHint || cand.TCast != castTick) continue;
+                    if (Math.Abs(ms - cand.BeginMs) <= 120) { byNotify = cand; break; }
                 }
                 if (byNotify != null)
                 {
                     byNotify.TWarn = now;
-                    // 实测"起手→本段判定"与表值的偏移（动画启动延迟/播放漂移），
-                    // 其余未响段落的铃按【绝对时间】重排（替换式，防漂移累加——2026-08-25 修复）
-                    long lag = now - (byNotify.TCast + byNotify.BeginMs);
-                    if (lag > -600 && lag < 1500 && Math.Abs(lag) > 40)
+                    long drift = now - (byNotify.TCast + (long)Math.Round(byNotify.WarnMs));
+                    if (Math.Abs(drift) <= 3000)
                     {
-                        // 其余未响段落的铃按【绝对时间】重排（替换式，防漂移累加——2026-08-25 修复）：
-                        // 命中_i ≈ 起手 + BeginMs_i + 当前漂移(lag) + (扫击_i − 扫击_当前段)
+                        int resched = 0, cancelled = 0;
                         for (int i = _pending.Count - 1; i >= 0; i--)
                         {
                             var cand = _pending[i];
-                            if (cand.Key != sub.Key || cand.Consumed || cand.Notify < 0 || cand.BeepKind != 0) continue;
-                            if (ReferenceEquals(cand, byNotify)) continue;
-                            cand.BeepAt = cand.TCast + cand.BeginMs + lag + (int)Math.Round(cand.LagMs - byNotify.LagMs) - LEAD_MS;
+                            if (cand.Key != sub.Key || cand.Consumed || cand.BeginMs <= 0 || cand.BeepKind != 0) continue;
+                            if (cand.Skill != skillHint || cand.TCast != castTick) continue;
+                            long realHit = cand.TCast + (long)Math.Round(cand.WarnMs) + drift + (long)Math.Round(cand.HitLag);
+                            if (realHit <= now - 100) { cand.BeepKind = 9; cancelled++; }        // 命中确定已发生：废铃
+                            else { cand.BeepAt = Math.Max(now + 1, realHit - LEAD_MS); resched++; }   // 立即响（提前量不足也响，宁早勿静）
                         }
-                        A11yLog.Info($"[AttackAlert] 📐分段校时 {sub.Name} Begin={byNotify.BeginMs}ms 偏移={lag}ms（该攻击其余段铃重排）");
+                        if (Math.Abs(drift) > 40 || cancelled > 0)
+                            A11yLog.Info($"[AttackAlert] 📐分段校时 {sub.Name} 技能={skillHint} Anim={byNotify.BeginMs}ms 漂移={drift}ms（补排{resched} 作废{cancelled}）");
                     }
                     return;
                 }
@@ -762,21 +825,20 @@ public static class AttackAlertMonitor
             var cands = _pending.Where(x => x.Key == key && !x.Consumed &&
                                             now - x.TCast >= 0 && now - x.TCast <= HIT_WINDOW_MS).ToList();
 
-            // 配对优先级①（分段）：按"最近预期命中时刻"认段（2026-08-25 修复：预警锚点窗口 800ms
-            //   宽于段间距 700~850ms，命中会串到下一段 → 扫击延迟学错段。
-            //   预期 = 起手 + BeginMs + LagMs；误差窗 1000ms 内取最近者）
+            // 配对优先级①（分段）：按"最近预期命中时刻"认段（2026-08-25 重构：
+            //   预期 = 起手 + WarnMs + HitLag；误差窗 1000ms 内取最近者）
             PendingAttack? p = null;
             long bestD = long.MaxValue;
             foreach (var c in cands)
             {
-                if (c.Notify < 0) continue;
-                long d = Math.Abs(now - (c.TCast + c.BeginMs + (long)Math.Round(c.LagMs)));
+                if (c.BeginMs <= 0) continue;
+                long d = Math.Abs(now - (c.TCast + (long)Math.Round(c.WarnMs) + (long)Math.Round(c.HitLag)));
                 if (d < bestD) { bestD = d; p = c; }
             }
             if (bestD > 1000) p = null;
             // ② 非分段：命中紧跟预警（0~800ms）→ 该预警所属攻击（最可靠锚点）
             if (p == null)
-                p = cands.Where(x => x.Notify < 0 && x.TWarn >= 0 && now - x.TWarn >= 0 && now - x.TWarn <= WARN_HIT_WINDOW_MS)
+                p = cands.Where(x => x.BeginMs <= 0 && x.TWarn >= 0 && now - x.TWarn >= 0 && now - x.TWarn <= WARN_HIT_WINDOW_MS)
                          .OrderBy(x => now - x.TWarn).FirstOrDefault();
             // ③ 无锚点且不是连招延续 → 最近起手
             if (p == null && !isComboContinuation)
@@ -784,11 +846,11 @@ public static class AttackAlertMonitor
 
             if (p != null)
             {
-                bool isSegment = p.Notify >= 0;   // 招式表分段（2026-08-25）
+                bool isSegment = p.BeginMs > 0;   // 招式表分段（2026-08-25 起以 AnimBegin 身份判定，不再依赖编号）
                 // 分段攻击不学"起手→命中"——打中哪段取决于玩家躲没躲过前面的段，学来无意义；
-                // 改学该段的"扫击延迟"（命中 ≈ 起手 + BeginMs + LagMs，按段 EMA）
+                // 改学该段"预警→命中"扫击延迟（按段 EMA，预警锚点配对）
                 if (!isSegment) LearnTiming(attacker, p, now);
-                else LearnSegmentLag(attacker, p, now);
+                else LearnHitLag(attacker, p, now);
                 p.Consumed = true;
                 // 已被打中 → 未响的铃作废（响铃无意义）；其余段落的铃保留（每段各响各的）
                 if (p.BeepKind == 0) p.BeepKind = 9;
@@ -807,7 +869,7 @@ public static class AttackAlertMonitor
                     scheduled = true;
                 }
                 _lastHitSkill[key] = skillKey;
-                A11yLog.Info($"[AttackAlert] 💥命中 t={now} {p.Name} 技能={p.Skill}{(isSegment ? $" 段Notify={p.Notify}(表{p.BeginMs}ms)" : "")} 伤害={dmg} 起手→命中={now - p.TCast}ms{(p.TWarn >= 0 ? $" 预警→命中={now - p.TWarn}ms" : "")}{(scheduled ? $" 已按最短段间隔{minGap:F0}ms补继续躲铃" : "")}");
+                A11yLog.Info($"[AttackAlert] 💥命中 t={now} {p.Name} 技能={p.Skill}{(isSegment ? $" 段Anim={p.BeginMs}ms" : "")} 伤害={dmg} 起手→命中={now - p.TCast}ms{(p.TWarn >= 0 ? $" 预警→命中={now - p.TWarn}ms" : "")}{(scheduled ? $" 已按最短段间隔{minGap:F0}ms补继续躲铃" : "")}");
             }
             else
             {
@@ -918,7 +980,7 @@ public static class AttackAlertMonitor
             if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
             if (!PassBellGate())
             {
-                A11yLog.Debug($"[AttackAlert] 🔇吞铃 {f.Name}（继续躲铃，350ms闸）");
+                A11yLog.Info($"[AttackAlert] 🔇吞铃 {f.Name}（继续躲铃，350ms闸）");
                 return;
             }
             var ap = f.Actor.GetActorLocation();
@@ -959,7 +1021,7 @@ public static class AttackAlertMonitor
             if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
             if (!PassBellGate())
             {
-                A11yLog.Debug($"[AttackAlert] 🔇吞铃 {p.Name} 技能={p.Skill}{(p.Notify >= 0 ? $" 段Notify={p.Notify}(表{p.BeginMs}ms)" : "")}（350ms闸）");
+                A11yLog.Info($"[AttackAlert] 🔇吞铃 {p.Name} 技能={p.Skill}{(p.BeginMs > 0 ? $" 段Anim={p.BeginMs}ms" : "")}（350ms闸）");
                 return;   // 350ms 内已响过 → 吞掉
             }
 
@@ -971,7 +1033,7 @@ public static class AttackAlertMonitor
             else A11yTolk.Speak("躲", interrupt: true);   // HRTF 未就绪 → TTS 兜底
 
             _lastBellPerUnit[p.Key] = Environment.TickCount;   // 记每单位响铃时刻（连招段间距闸用）
-            A11yLog.Info($"[AttackAlert] 🔊躲铃 {p.Name} 技能={p.Skill}{(p.Notify >= 0 ? $" 段Notify={p.Notify}(表{p.BeginMs}ms)" : "")} 距离={dist:F1}m 学习={(p.Learned ? "是" : "否")}");
+            A11yLog.Info($"[AttackAlert] 🔊躲铃 {p.Name} 技能={p.Skill}{(p.BeginMs > 0 ? $" 段Anim={p.BeginMs}ms" : "")} 距离={dist:F1}m 学习={(p.Learned ? "是" : "否")}");
         }
         catch (Exception ex)
         {
@@ -989,7 +1051,7 @@ public static class AttackAlertMonitor
             if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
             if (!PassBellGate())
             {
-                A11yLog.Debug($"[AttackAlert] 🔇吞铃 {name} 技能={skill}（预警铃，350ms闸）");
+                A11yLog.Info($"[AttackAlert] 🔇吞铃 {name} 技能={skill}（预警铃，350ms闸）");
                 return;
             }
             var ap = actor.GetActorLocation();
@@ -1039,38 +1101,38 @@ public static class AttackAlertMonitor
     static string BundledSegmentsPath =>
         Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "attack-movesets.bundled.json");
 
-    /// <summary>招式表积累：把预警段落的 (编号, 段内时间) 并入该技能的招式表（2026-08-25）。
-    /// 身份按"段内时间"去重（编号跨遭遇会变，2026-08-25 实测实锤），编号仅作日志。</summary>
-    static void RecordSegment(UnitSub sub, int notifyId, float notifyBeginTime)
+    /// <summary>招式表积累（2026-08-25 重构）：按 NotifyBegin 聚类归档段的 AnimBegin 身份，
+    /// 并学习"起手→本段预警"实测时长 WarnMs（EMA α=0.35，离群 ±2500ms 拒收）。
+    /// N 记录实测次数——幽魂实测：起手事件与动画起点漂移可达 2 秒，动画时间只作身份不作调度。</summary>
+    static void RecordSegment(UnitSub sub, int notifyId, float notifyBeginTime, int skillHint, long castTick)
     {
         try
         {
             if (notifyId <= 0 || notifyBeginTime <= 0) return;
             if (sub.Actor == null || sub.Actor.IsDestroyed) return;
-            // 该单位最近一条未消费挂起攻击的技能ID（招式表按技能归档）
-            var now = Environment.TickCount;
-            int skillHint = -1;
-            for (int i = _pending.Count - 1; i >= 0; i--)
-            {
-                var cand = _pending[i];
-                if (cand.Key != sub.Key || cand.Consumed) continue;
-                if (now - cand.TCast >= 0 && now - cand.TCast <= HIT_WINDOW_MS) { skillHint = cand.Skill; break; }
-            }
             if (skillHint < 0) return;
+            var now = Environment.TickCount;
+            long warnAge = now - castTick;   // 起手→本段预警实测（调度主锚点）
+            if (warnAge < 0 || warnAge > HIT_WINDOW_MS) return;
             var key = TimingKeyOf(sub.Actor, skillHint);
             if (!_segments.TryGetValue(key, out var list)) { list = new List<SegmentInfo>(); _segments[key] = list; }
             int ms = (int)Math.Round(notifyBeginTime * 1000);
-            var existing = list.FirstOrDefault(x => Math.Abs(x.BeginMs - ms) <= 120);
+            var existing = list.FirstOrDefault(x => Math.Abs(x.AnimBegin - ms) <= 120);
             if (existing != null)
             {
-                existing.BeginMs = (existing.BeginMs + ms) / 2;   // 重复观察取平均（防抖）
+                existing.AnimBegin = (existing.AnimBegin + ms) / 2;   // 身份聚类取平均（防抖）
+                if (existing.N == 0 || Math.Abs(warnAge - existing.WarnMs) <= 2500)
+                    existing.WarnMs = existing.N == 0 ? warnAge : existing.WarnMs * 0.65f + warnAge * 0.35f;   // EMA α=0.35
+                existing.N++;
                 existing.Notify = notifyId;                       // 编号换新（仅日志）
+                _segmentsDirty = true;
+                SaveSegmentsSoon();
                 return;
             }
-            list.Add(new SegmentInfo { Notify = notifyId, BeginMs = ms });
-            list.Sort((a, b) => a.BeginMs.CompareTo(b.BeginMs));
+            list.Add(new SegmentInfo { Notify = notifyId, AnimBegin = ms, WarnMs = warnAge, N = 1 });
+            list.Sort((a, b) => a.AnimBegin.CompareTo(b.AnimBegin));
             _segmentsDirty = true;
-            A11yLog.Info($"[AttackAlert] 📐招式表+1: {key} Begin={ms}ms（共{list.Count}段）");
+            A11yLog.Info($"[AttackAlert] 📐招式表+1: {key} Anim={ms}ms 起手→预警={warnAge}ms（共{list.Count}段）");
             SaveSegmentsSoon();
         }
         catch (Exception ex)
@@ -1079,27 +1141,28 @@ public static class AttackAlertMonitor
         }
     }
 
-    /// <summary>段级扫击延迟学习（2026-08-25）：命中时刻 ≈ 起手 + BeginMs + LagMs，
-    /// 实测 101101 第一段 = 起手+4343ms 稳定 ±20ms → 按段学延迟后铃可精确到 ±100ms。</summary>
-    static void LearnSegmentLag(AActor attacker, PendingAttack p, long hitTick)
+    /// <summary>段级扫击延迟学习（2026-08-25 重构）：学习"预警→命中"实测延迟 HitLag（EMA α=0.35），
+    /// 样本 = 命中 tick − 本段预警 tick（预警锚点配对；幽魂实测稳定 125~220ms）。</summary>
+    static void LearnHitLag(AActor attacker, PendingAttack p, long hitTick)
     {
         try
         {
-            float lag = (hitTick - p.TCast) - p.BeginMs;
-            if (lag < -400 || lag > 1500) return;   // 异常样本拒收
+            if (p.TWarn < 0) return;                       // 无预警锚点的命中不学（无法分辨段）
+            float lag = hitTick - p.TWarn;
+            if (lag < 50 || lag > 800) return;             // 异常样本拒收
             var key = TimingKeyOf(attacker, p.Skill);
             if (!_segments.TryGetValue(key, out var list)) return;
-            var seg = list.FirstOrDefault(x => Math.Abs(x.BeginMs - p.BeginMs) <= 120);
+            var seg = list.FirstOrDefault(x => Math.Abs(x.AnimBegin - p.BeginMs) <= 120);
             if (seg == null) return;
             // 离群护栏（2026-08-25）：已有 EMA 时，偏差超 700ms 的样本拒收（防串段样本污染）
-            if (seg.LagMs > 0 && Math.Abs(lag - seg.LagMs) > 700)
+            if (seg.HitLag > 0 && Math.Abs(lag - seg.HitLag) > 700)
             {
-                A11yLog.Debug($"[AttackAlert] 段延迟样本离群丢弃: {key} 段{p.BeginMs}ms {lag:F0}ms（EMA {seg.LagMs:F0}ms）");
+                A11yLog.Debug($"[AttackAlert] 段延迟样本离群丢弃: {key} 段{p.BeginMs}ms {lag:F0}ms（EMA {seg.HitLag:F0}ms）");
                 return;
             }
-            seg.LagMs = seg.LagMs <= 0 ? lag : seg.LagMs * 0.65f + lag * 0.35f;   // EMA α=0.35
+            seg.HitLag = seg.HitLag <= 0 ? lag : seg.HitLag * 0.65f + lag * 0.35f;   // EMA α=0.35
             _segmentsDirty = true;
-            A11yLog.Info($"[AttackAlert] 📐段延迟学习 {key} 段{p.BeginMs}ms 扫击延迟={lag:F0}ms（EMA {seg.LagMs:F0}ms）");
+            A11yLog.Info($"[AttackAlert] 📐段延迟学习 {key} 段{seg.AnimBegin}ms 预警→命中={lag:F0}ms（EMA {seg.HitLag:F0}ms）");
             SaveSegmentsSoon();
         }
         catch (Exception ex)
@@ -1118,7 +1181,7 @@ public static class AttackAlertMonitor
             // 再读内置文件覆盖（最新，mod 保存时直接写它）。重装/换机靠仓库快照恢复。
             LoadSegmentsFile(SegmentsPath, overwrite: false);
             LoadSegmentsFile(BundledSegmentsPath, overwrite: true);
-            foreach (var kv in _segments) kv.Value.Sort((a, b) => a.BeginMs.CompareTo(b.BeginMs));
+            foreach (var kv in _segments) kv.Value.Sort((a, b) => a.AnimBegin.CompareTo(b.AnimBegin));
             if (_segments.Count > 0)
                 A11yLog.Info($"[AttackAlert] 📐 招式表加载: {_segments.Count} 条（内置实时库）");
         }
@@ -1129,8 +1192,8 @@ public static class AttackAlertMonitor
     }
 
     /// <summary>招式表文件解析合并：overwrite=false 只补缺（内置快照打底），true 覆盖同段（本机学习更新）。
-    /// JSONL：{"k":"resId_skillId","s":"4183:160,4777:250"}（BeginMs:LagMs）；
-    /// 兼容旧格式 "47299:1001"（Notify:BeginMs，首段数字>10000 判定）。</summary>
+    /// JSONL v3：{"k":"resId_skillId","s":"anim:warn:hitlag:n,..."}（AnimBegin:WarnMs:HitLag:N）；
+    /// 兼容 v2 "begin:lag"（warn=begin，hitlag 钳制 0~350）与旧 "notify:begin"（首数字>10000）。</summary>
     static void LoadSegmentsFile(string path, bool overwrite)
     {
         if (!File.Exists(path)) return;
@@ -1144,24 +1207,41 @@ public static class AttackAlertMonitor
             foreach (var part in s!.Split(','))
             {
                 var kv = part.Split(':');
-                if (kv.Length == 2 && int.TryParse(kv[0], out var a) && int.TryParse(kv[1], out var b))
+                if (kv.Length < 2 || !int.TryParse(kv[0], out var a)) continue;
+                int anim, warn, hit = 0, n = 0;
+                if (a > 10000)
                 {
-                    int begin, lag = 0;
-                    if (a > 10000) { begin = b; }          // 旧格式 notify:begin
-                    else { begin = a; lag = b; }           // 新格式 begin:lag
-                    if (begin <= 0) continue;
-                    var existing = list.FirstOrDefault(x => Math.Abs(x.BeginMs - begin) <= 120);
-                    if (existing != null)
-                    {
-                        if (overwrite)
-                        {
-                            existing.BeginMs = (existing.BeginMs + begin) / 2;
-                            if (lag != 0) existing.LagMs = lag;   // 本机更新的延迟覆盖内置快照
-                        }
-                        continue;
-                    }
-                    list.Add(new SegmentInfo { Notify = -1, BeginMs = begin, LagMs = lag });
+                    // 旧旧格式 notify:begin → 动画时间即调度时间（漂移≈0 时代）
+                    if (!int.TryParse(kv[1], out var b0) || b0 <= 0) continue;
+                    anim = warn = b0;
                 }
+                else if (kv.Length >= 3 && int.TryParse(kv[2], out var h2) && int.TryParse(kv[1], out var w1))
+                {
+                    // v3：anim:warn:hitlag[:n]
+                    anim = a; warn = w1; hit = h2;
+                    if (kv.Length >= 4 && int.TryParse(kv[3], out var n1)) n = n1;
+                }
+                else if (int.TryParse(kv[1], out var b1))
+                {
+                    // v2：begin:lag → warn=begin，hitlag=lag 钳制 0~350（负值/超大值为旧漂移污染）
+                    anim = warn = a;
+                    hit = Math.Max(0, Math.Min(350, b1));
+                }
+                else continue;
+                if (anim <= 0 || warn <= 0) continue;
+                var existing = list.FirstOrDefault(x => Math.Abs(x.AnimBegin - anim) <= 120);
+                if (existing != null)
+                {
+                    if (overwrite)
+                    {
+                        existing.AnimBegin = (existing.AnimBegin + anim) / 2;
+                        existing.WarnMs = warn;
+                        existing.HitLag = hit;
+                        existing.N = n;
+                    }
+                    continue;
+                }
+                list.Add(new SegmentInfo { Notify = -1, AnimBegin = anim, WarnMs = warn, HitLag = hit, N = n });
             }
         }
     }
@@ -1173,11 +1253,13 @@ public static class AttackAlertMonitor
         {
             // 2026-08-25：直接写内置文件（mod 目录里的 attack-movesets.bundled.json）——
             // 学完立即固化为内置数据，热加载/重装/换机都不丢；仓库同步只需把这个文件提交上去。
+            // v3 四元组 AnimBegin:WarnMs:HitLag:N（N=预警实测次数，起手调度按"实测段"精选）。
             var sb = new System.Text.StringBuilder();
             foreach (var kv in _segments)
             {
                 sb.Append("{\"k\":\"").Append(kv.Key)
-                  .Append("\",\"s\":\"").Append(string.Join(",", kv.Value.Select(x => x.BeginMs + ":" + (int)Math.Round(x.LagMs))))
+                  .Append("\",\"s\":\"").Append(string.Join(",", kv.Value.Select(x =>
+                      x.AnimBegin + ":" + (int)Math.Round(x.WarnMs) + ":" + (int)Math.Round(x.HitLag) + ":" + x.N)))
                   .AppendLine("\"}");
             }
             File.WriteAllText(BundledSegmentsPath, sb.ToString(), System.Text.Encoding.UTF8);
