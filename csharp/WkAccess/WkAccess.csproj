@@ -72,6 +72,8 @@
         <None Include="bundled-marks.json" CopyToOutputDirectory="PreserveNewest" />
         <!-- 内置招式表（攻击预警分段数据快照，随 mod 打包；重装/换机/云端恢复学习成果） -->
         <None Include="attack-movesets.bundled.json" CopyToOutputDirectory="PreserveNewest" />
+        <!-- 官方骨架表（2026-08-25：从游戏 pak 解出的 Boss 判定框时间骨架，静态数据，构建时总是覆盖） -->
+        <None Include="attack-skeletons.bundled.json" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
     <ItemGroup>
@@ -138,6 +140,8 @@
              每次构建都覆盖会抹掉刚学会的数据——2026-08-25 修；仓库同步走 tools\sync-movesets.ps1） -->
         <Copy SourceFiles="$(OutputPath)\attack-movesets.bundled.json" DestinationFolder="$(ModFolder)"
               Condition="!Exists('$(ModFolder)\attack-movesets.bundled.json')" />
+        <!-- 官方骨架表：静态数据，每次构建覆盖 -->
+        <Copy SourceFiles="$(OutputPath)\attack-skeletons.bundled.json" DestinationFolder="$(ModFolder)" />
         <Message Text="Copied DLL + NAudio + hrtf -&gt; $(ModFolder)" Importance="High" />
     </Target>
 
