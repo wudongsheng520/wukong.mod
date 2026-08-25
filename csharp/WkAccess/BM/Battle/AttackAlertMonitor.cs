@@ -1124,6 +1124,12 @@ public static class AttackAlertMonitor
         }
     }
 
+    // 未知掉血探针（2026-08-26 用户确认：幽魂冲击波伤害无播报）——50ms 循环采样玩家血量，
+    // 掉血且近 350ms 无受击事件 → 打日志抓"隐形伤害"的确切时刻/量值
+    static float _probeHp = -1f;
+    static long _probeLastHitTick = long.MinValue;
+    static int _probeTick;
+
     static void OnBeHurt(AActor victim, AActor attacker, float dmg)
     {
         try
@@ -1132,13 +1138,17 @@ public static class AttackAlertMonitor
             var player = WkUtils.GetControlledPawn();
             if (player == null || player.IsDestroyed) return;
             if (!ReferenceEquals(victim, player)) return;   // 只关心玩家受击
+            _probeLastHitTick = Environment.TickCount;
 
-            // 非战斗单位的伤害源（烧伤/毒区/环境等）不配对、不响铃，日志降级——
+            // 非战斗单位的伤害源（烧伤/毒区/环境/无血条弹波等）不配对、不响铃——
             // 2026-08-22 广智实测：火焚"伤害=9"每 1.5s 一跳刷屏且不可闪避；
-            // 2026-08-23：火区 actor 也有血条数据（血条判定拦不住）→ 伤害恰好=9 一并按环境处理
+            // 2026-08-23：火区 actor 也有血条数据（血条判定拦不住）→ 伤害恰好=9 一并按环境处理。
+            // 2026-08-26：无血条攻击者日志明示（幽魂冲击波子弹无血条,疑似被这条静默了）
             if (dmg == 9f || BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(attacker) == null)
             {
-                A11yLog.Debug($"[AttackAlert] 🔥环境伤害 t={Environment.TickCount} 伤害={dmg}");
+                string aname = "?";
+                try { aname = attacker.GetName(); } catch { }
+                A11yLog.Info($"[AttackAlert] 👻未知来源受击 t={Environment.TickCount} 伤害={dmg:F0} 攻击者={aname}（无血条/疑似弹波，不响铃）");
                 return;
             }
 
@@ -1271,6 +1281,29 @@ public static class AttackAlertMonitor
                 _followups.Clear();
                 _skeletonBells.Clear();
                 return;
+            }
+
+            // 未知掉血探针（2026-08-26）：每 10 tick（≈500ms）采样玩家血量；
+            // 掉血 ≥30 且近 350ms 无受击事件 → 捕获"隐形伤害"（幽魂冲击波等无来源伤害）
+            if ((++_probeTick % 10) == 0)
+            {
+                try
+                {
+                    var pplayer = WkUtils.GetControlledPawn();
+                    if (pplayer != null && !pplayer.IsDestroyed && GameState.IsInGame)
+                    {
+                        float hp = BGUFunctionLibraryCS.GetAttrValue(pplayer, EBGUAttrFloat.Hp);
+                        if (_probeHp >= 0 && _probeHp - hp >= 30f)
+                        {
+                            long probeNow = Environment.TickCount;
+                            long sinceHit = _probeLastHitTick > 0 ? probeNow - _probeLastHitTick : long.MaxValue;
+                            if (sinceHit > 350)
+                                A11yLog.Info($"[AttackAlert] ⚠️掉血探针 HP -{(_probeHp - hp):F0} → {hp:F0}（距上次受击事件 {sinceHit}ms）");
+                        }
+                        _probeHp = hp;
+                    }
+                }
+                catch { }
             }
             var now = Environment.TickCount;
 
