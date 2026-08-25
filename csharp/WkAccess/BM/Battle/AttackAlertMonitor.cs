@@ -147,8 +147,10 @@ public static class AttackAlertMonitor
 
     // 官方骨架铃（2026-08-25：从游戏 pak 解出的判定框时间骨架。"后续该躲段"在事件对齐后提前响，
     // 专治"连招第3+段没声"。骨架 = 该招各变体的判定框位置(动画秒)，事件给出现场对齐锚点后推算其余段时刻）
-    // 2026-08-26 改两处：①每次预警/判定框事件都再锚定重排未响铃（治中途变速 BANS_GSSetAMSpeedRate
-    // 造成的墙钟漂移）；②按每招响铃上限挡超长招（幽魂 30_1 一条 96 个判定点，此前会被排满连环铃）。
+    // 2026-08-26 改三处：①每次预警/判定框事件都再锚定重排未响铃（治中途变速 BANS_GSSetAMSpeedRate
+    // 造成的墙钟漂移）；②独立响铃预算：每招最多真响 5 声、与普通铃分账、被闸吞的不烧预算
+    // （战测修复：此前与普通铃共用 3 声预算，Fast_32 五段连招后三段全静默挨打）；
+    // ③每次起手最多排 4 个骨架铃（幽魂 30_1 一条 96 个判定点，不排满）。
     sealed class SkeletonBell
     {
         public long Key;
@@ -177,6 +179,10 @@ public static class AttackAlertMonitor
     const int WARN_SUPPRESS_AFTER_BELL_MS = 1500;   // 同怪 1.5s 内响过铃 → 预警铃让位（2026-08-23）
     // 每招响铃计数：(unitKey, castTick) → 已响次数（一次起手最多 MAX_BELLS_PER_CAST 声，防连环铃）
     static readonly Dictionary<long, (long Cast, int Count)> _bellsPerCast = new();
+    // 骨架铃独立响铃计数（2026-08-26 战测修复：骨架铃与普通铃共用 3 声预算会把连招第3+段吞光——
+    // 幽魂 Fast_32 五段连招实测预算被吞铃烧掉后 3.47/4.43/5.77 三段全静默挨打；分开计数 + 只算真响）
+    static readonly Dictionary<long, (long Cast, int Count)> _skeletonRingsPerCast = new();
+    const int MAX_SKELETON_RING_PER_CAST = 5;    // 骨架铃每招最多真响 5 声（超长招 30_1 也不会连环）
 
     // ── 学习库：resId/类名_技能ID → 起手→命中毫秒 ────────
     sealed class TimingEntry
@@ -280,6 +286,7 @@ public static class AttackAlertMonitor
         _skillGap.Clear();
         _lastBellPerUnit.Clear();
         _bellsPerCast.Clear();
+        _skeletonRingsPerCast.Clear();
         try { _schedTimer?.Dispose(); } catch { }
         _schedTimer = null;
         SaveTimingsNow();
@@ -1465,11 +1472,6 @@ public static class AttackAlertMonitor
             var target = BGUFunctionLibraryCS.GetUnitLockTargetActor(b.Actor);
             if (target != null && !ReferenceEquals(target, player)) return false;   // 目标换人 → 不响
             if (EnvironmentScanSpeaker.IsInputPageBlocked()) return false;
-            if (!PassCastBellCap(b.Key, b.Cast))
-            {
-                A11yLog.Info($"[AttackAlert] 🔇吞铃 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s（骨架铃，本招已达{MAX_BELLS_PER_CAST}声上限）");
-                return false;
-            }
             if (HasBellWithin(b.Key, MIN_UNIT_BELL_GAP_MS))
             {
                 A11yLog.Info($"[AttackAlert] 🔇吞铃 {b.Name} 技能={b.Skill}（骨架铃，同怪{MIN_UNIT_BELL_GAP_MS}ms闸）");
@@ -1478,6 +1480,12 @@ public static class AttackAlertMonitor
             if (!PassBellGate())
             {
                 A11yLog.Info($"[AttackAlert] 🔇吞铃 {b.Name} 技能={b.Skill}（骨架铃，350ms闸）");
+                return false;
+            }
+            // 骨架铃独立预算 + 只算真响（2026-08-26 战测：与普通铃共预算、吞铃烧预算 → 连招第3+段全静默挨打）
+            if (!PassSkeletonCastCap(b.Key, b.Cast))
+            {
+                A11yLog.Info($"[AttackAlert] 🔇吞铃 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s（骨架铃，本招已达{MAX_SKELETON_RING_PER_CAST}声上限）");
                 return false;
             }
             var ap = b.Actor.GetActorLocation();
@@ -1551,11 +1559,6 @@ public static class AttackAlertMonitor
             var target = BGUFunctionLibraryCS.GetUnitLockTargetActor(p.Actor);
             if (target != null && !ReferenceEquals(target, player)) return;   // 目标换人 → 不响
             if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
-            if (!PassCastBellCap(p.Key, p.TCast))
-            {
-                A11yLog.Info($"[AttackAlert] 🔇吞铃 {p.Name} 技能={p.Skill}{(p.BeginMs > 0 ? $" 段Anim={p.BeginMs}ms" : "")}（本招已达{MAX_BELLS_PER_CAST}声上限）");
-                return;   // 一次起手最多 2 声，防幽魂式密集连招连环铃
-            }
             if (HasBellWithin(p.Key, MIN_UNIT_BELL_GAP_MS))
             {
                 A11yLog.Info($"[AttackAlert] 🔇吞铃 {p.Name} 技能={p.Skill}{(p.BeginMs > 0 ? $" 段Anim={p.BeginMs}ms" : "")}（同怪{MIN_UNIT_BELL_GAP_MS}ms闸）");
@@ -1565,6 +1568,12 @@ public static class AttackAlertMonitor
             {
                 A11yLog.Info($"[AttackAlert] 🔇吞铃 {p.Name} 技能={p.Skill}{(p.BeginMs > 0 ? $" 段Anim={p.BeginMs}ms" : "")}（350ms闸）");
                 return;   // 350ms 内已响过 → 吞掉
+            }
+            // 每招响铃上限放最后：被闸吞掉的铃不烧预算（2026-08-26 战测：吞铃烧预算导致连招后续段全静默）
+            if (!PassCastBellCap(p.Key, p.TCast))
+            {
+                A11yLog.Info($"[AttackAlert] 🔇吞铃 {p.Name} 技能={p.Skill}{(p.BeginMs > 0 ? $" 段Anim={p.BeginMs}ms" : "")}（本招已达{MAX_BELLS_PER_CAST}声上限）");
+                return;   // 一次起手最多 3 声，防幽魂式密集连招连环铃
             }
 
             var ap = p.Actor.GetActorLocation();
@@ -1876,7 +1885,8 @@ public static class AttackAlertMonitor
     }
 
     /// <summary>每招响铃计数闸：同一攻击者同一次起手最多 MAX_BELLS_PER_CAST 声（返回 false = 吞）。
-    /// 2026-08-25 用户反馈"叮叮叮太吵"：幽魂 8 段连招此前每段都排铃，改为每招最多 2 声。</summary>
+    /// 2026-08-25 用户反馈"叮叮叮太吵"：幽魂 8 段连招此前每段都排铃，改为每招最多 2 声。
+    /// 2026-08-26：只算真响——调用点移到同怪闸/全局闸之后，被闸吞掉的铃不再烧预算。</summary>
     static bool PassCastBellCap(long key, long castTick)
     {
         if (_bellsPerCast.TryGetValue(key, out var e) && e.Cast == castTick)
@@ -1886,6 +1896,20 @@ public static class AttackAlertMonitor
             return true;
         }
         _bellsPerCast[key] = (castTick, 1);
+        return true;
+    }
+
+    /// <summary>骨架铃独立响铃计数闸（2026-08-26 战测）：同一攻击者同一次起手最多 MAX_SKELETON_RING_PER_CAST 声，
+    /// 与普通铃分账——普通铃 3 声预算被第一段占掉后，连招后续段的骨架铃仍能响（Fast_32 五段连招实测）。</summary>
+    static bool PassSkeletonCastCap(long key, long castTick)
+    {
+        if (_skeletonRingsPerCast.TryGetValue(key, out var e) && e.Cast == castTick)
+        {
+            if (e.Count >= MAX_SKELETON_RING_PER_CAST) return false;
+            _skeletonRingsPerCast[key] = (castTick, e.Count + 1);
+            return true;
+        }
+        _skeletonRingsPerCast[key] = (castTick, 1);
         return true;
     }
 
