@@ -151,6 +151,8 @@ public static class AttackAlertMonitor
     // 同怪最近响铃时刻：预警铃去重用（同一招已响过铃 → 红光晚铃不补第二声）
     static readonly Dictionary<long, long> _lastBellPerUnit = new();
     const int WARN_SUPPRESS_AFTER_BELL_MS = 1500;   // 同怪 1.5s 内响过铃 → 预警铃让位（2026-08-23）
+    // 每招响铃计数：(unitKey, castTick) → 已响次数（一次起手最多 MAX_BELLS_PER_CAST 声，防连环铃）
+    static readonly Dictionary<long, (long Cast, int Count)> _bellsPerCast = new();
 
     // ── 学习库：resId/类名_技能ID → 起手→命中毫秒 ────────
     sealed class TimingEntry
@@ -196,10 +198,10 @@ public static class AttackAlertMonitor
     const int HIT_WINDOW_MS = 8000;           // 命中与起手的最大间隔（2026-08-23：长蓄力招首段可晚至 6s）
     const int WARN_HIT_WINDOW_MS = 800;       // 命中与预警的最大间隔（配对锚点）
     const int DEFAULT_SWEEP_HIT_LAG_MS = 300; // 判定框开启→命中 默认值（无实测样本时；实测 EMA 覆盖）
-    const int SWEEP_RECUE_MS = 500;           // 未知/新段判定框铃的再提醒窗口（上一声铃 500ms 内的判定框不补响）
-    const int PRECISE_RECUE_MS = 500;         // 精确闪避窗口铃的同怪去重窗口
     const int PRECISE_LEAD_MS = 650;          // 精确闪避窗口前多少毫秒响铃（用户实测反应中位 600ms，留余量）
-    const int MIN_UNIT_BELL_GAP_MS = 600;     // 同怪两铃最小间隔（密集连招合并——2026-08-25 用户反馈"叮叮叮太吵"）
+    const int MIN_UNIT_BELL_GAP_MS = 900;     // 同怪两铃最小间隔（2026-08-25 用户反馈"叮叮叮太吵"：600→900）
+    const int MAX_BELLS_PER_CAST = 2;         // 一次起手最多响 2 声（首段 + 一个后续段；其余段让位，防连环铃）
+    const int FALLBACK_QUIET_MS = 1500;       // 兜底铃（判定框/窗口/红光）需同怪静默 1.5s 才许响（防"每个信号都播报"）
     const int COMBO_HIT_MS = 1000;            // 同怪连续命中间隔（连招延续判定）
     const int LEARN_MIN_MS = 300;             // 学习样本下限（过滤异常快）
     const int LEARN_MAX_MS = 8000;            // 学习样本上限（2026-08-23：广智蓄力招 4296ms 此前被 4s 上限拒收）
@@ -248,6 +250,7 @@ public static class AttackAlertMonitor
         _lastHitSkill.Clear();
         _skillGap.Clear();
         _lastBellPerUnit.Clear();
+        _bellsPerCast.Clear();
         try { _schedTimer?.Dispose(); } catch { }
         _schedTimer = null;
         SaveTimingsNow();
@@ -966,8 +969,8 @@ public static class AttackAlertMonitor
                 }
             }
 
-            // 未收录的技能/新段：判定框时刻兜底铃（有已排的铃将响 / 500ms 内已响过 → 静默，防叮叮叮）
-            if (HasBellComing(sub.Key) || HasBellWithin(sub.Key, SWEEP_RECUE_MS)) return;
+            // 未收录的技能/新段：判定框时刻兜底铃（有已排的铃将响 / 同怪 1.5s 内响过 → 静默，防叮叮叮）
+            if (HasBellComing(sub.Key) || HasBellWithin(sub.Key, FALLBACK_QUIET_MS)) return;
 
             PendingAttack? latest = null;
             for (int i = _pending.Count - 1; i >= 0; i--)
@@ -1071,8 +1074,8 @@ public static class AttackAlertMonitor
                 }
             }
 
-            // 未收录段/技能：兜底铃（有已排的铃将响 / 500ms 内响过 → 静默，防叮叮叮）
-            if (HasBellComing(key) || HasBellWithin(key, PRECISE_RECUE_MS)) return;
+            // 未收录段/技能：兜底铃（有已排的铃将响 / 同怪 1.5s 内响过 → 静默，防叮叮叮）
+            if (HasBellComing(key) || HasBellWithin(key, FALLBACK_QUIET_MS)) return;
             FireWarnDodge(key, attacker, sub.Name, skillHint, "精确闪避窗口");
         }
         catch (Exception ex)
@@ -1318,6 +1321,11 @@ public static class AttackAlertMonitor
             var target = BGUFunctionLibraryCS.GetUnitLockTargetActor(p.Actor);
             if (target != null && !ReferenceEquals(target, player)) return;   // 目标换人 → 不响
             if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
+            if (!PassCastBellCap(p.Key, p.TCast))
+            {
+                A11yLog.Info($"[AttackAlert] 🔇吞铃 {p.Name} 技能={p.Skill}{(p.BeginMs > 0 ? $" 段Anim={p.BeginMs}ms" : "")}（本招已达{MAX_BELLS_PER_CAST}声上限）");
+                return;   // 一次起手最多 2 声，防幽魂式密集连招连环铃
+            }
             if (HasBellWithin(p.Key, MIN_UNIT_BELL_GAP_MS))
             {
                 A11yLog.Info($"[AttackAlert] 🔇吞铃 {p.Name} 技能={p.Skill}{(p.BeginMs > 0 ? $" 段Anim={p.BeginMs}ms" : "")}（同怪{MIN_UNIT_BELL_GAP_MS}ms闸）");
@@ -1622,6 +1630,20 @@ public static class AttackAlertMonitor
         var (anchor, lag) = AnchorOf(p);
         if (anchor <= 0) return long.MinValue;
         return p.TCast + (long)Math.Round(anchor) + drift + (long)Math.Round(lag) - LEAD_MS;
+    }
+
+    /// <summary>每招响铃计数闸：同一攻击者同一次起手最多 MAX_BELLS_PER_CAST 声（返回 false = 吞）。
+    /// 2026-08-25 用户反馈"叮叮叮太吵"：幽魂 8 段连招此前每段都排铃，改为每招最多 2 声。</summary>
+    static bool PassCastBellCap(long key, long castTick)
+    {
+        if (_bellsPerCast.TryGetValue(key, out var e) && e.Cast == castTick)
+        {
+            if (e.Count >= MAX_BELLS_PER_CAST) return false;
+            _bellsPerCast[key] = (castTick, e.Count + 1);
+            return true;
+        }
+        _bellsPerCast[key] = (castTick, 1);
+        return true;
     }
 
     /// <summary>该攻击者是否有已排期未响的铃（有 → 兜底铃让位，防"每个信号都播报"的叮叮叮）。</summary>
