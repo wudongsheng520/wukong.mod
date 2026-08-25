@@ -969,9 +969,9 @@ public static class AttackAlertMonitor
                 }
             }
 
-            // 未收录的技能/新段：判定框时刻兜底铃（有已排的铃将响 / 同怪 1.5s 内响过 → 静默，防叮叮叮）
-            if (HasBellComing(sub.Key) || HasBellWithin(sub.Key, FALLBACK_QUIET_MS)) return;
-
+            // 未收录的技能/新段：取消"判定框时刻"的零提前量兜底铃（2026-08-25 用户定调：
+            // 判定框开启已离命中只剩 30~280ms，响了根本来不及按 = 纯噪音）。只响"该闪前一声"的准铃。
+            // 这里仅负责：把未学习的默认铃作废（不按不可靠的起手瞎倒推），等该段积累锚点后由调度器提前响。
             PendingAttack? latest = null;
             for (int i = _pending.Count - 1; i >= 0; i--)
             {
@@ -980,8 +980,8 @@ public static class AttackAlertMonitor
                 if (now - cand.TCast >= 0 && now - cand.TCast <= HIT_WINDOW_MS) { latest = cand; break; }
             }
             if (latest != null && !latest.Learned && latest.BeepKind == 0)
-                latest.BeepKind = 9;   // 未学习默认铃还没响 → 作废，改在判定框时刻响（更准）
-            FireWarnDodge(sub.Key, sub.Actor, sub.Name, skillHint, "判定框开启");
+                latest.BeepKind = 9;   // 未学习默认铃作废 → 等锚点积累后再响（宁缺毋滥，不响错的）
+            A11yLog.Debug($"[AttackAlert] 判定框段静默 {sub.Name} 技能={skillHint}（零提前量兜底取消，等锚点）");
         }
         catch (Exception ex)
         {
@@ -1074,9 +1074,10 @@ public static class AttackAlertMonitor
                 }
             }
 
-            // 未收录段/技能：兜底铃（有已排的铃将响 / 同怪 1.5s 内响过 → 静默，防叮叮叮）
-            if (HasBellComing(key) || HasBellWithin(key, FALLBACK_QUIET_MS)) return;
-            FireWarnDodge(key, attacker, sub.Name, skillHint, "精确闪避窗口");
+            // 未收录段/技能：取消"精确闪避窗口"零提前量兜底铃（2026-08-25 用户定调：
+            // 窗口事件 = "现在闪！"零提前量，响了来不及按 = 纯噪音）。已记住的段由调度器在窗口前
+            // PRECISE_LEAD_MS 提前响；没记住的段安静，等记忆积累（宁缺毋滥，不响错的）。
+            A11yLog.Debug($"[AttackAlert] 窗口段静默 {sub.Name} 技能={skillHint}（零提前量兜底取消，等锚点）");
         }
         catch (Exception ex)
         {
