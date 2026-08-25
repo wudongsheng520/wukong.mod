@@ -215,7 +215,7 @@ public static class AttackAlertMonitor
     const int PRECISE_LEAD_MS = 780;          // 精确闪避窗口前响铃（2026-08-25 数据：650 时"按完翻滚落点"常差半拍到受击，上调给足反应+翻滚余量）
     const int MAX_ACTIONABLE_LEAD_MS = 900;   // 太早刹车：到点要响时距其"预测命中"还 >900ms → 延后，宁晚一档不乱早一档（治幽魂电波/早铃）
     const int PRECISE_HIT_LAG_MS = 250;       // 精确闪避窗口→命中落点 估计滞后（预测命中算提前量用）
-    const int SKELETON_LEAD_MS = 800;         // 骨架铃：命中前 800ms 响（用户实测反应平均 548ms + 翻滚无敌帧余量）
+    const int SKELETON_LEAD_MS = 600;         // 骨架铃：命中前 ~600ms 响（2026-08-26 战测：800 时落到"滚完攻击才到"的前摇尴尬区,改 600 让 540ms 反应+350ms 翻滚正好盖住命中)
     const int MIN_UNIT_BELL_GAP_MS = 900;     // 同怪两铃最小间隔（2026-08-25 用户反馈"叮叮叮太吵"：600→900）
     const int MAX_BELLS_PER_CAST = 3;         // 一次起手最多响 3 声（2026-08-25 数据：3+ 段连招被 2 声上限吞成"没叮声"，放开到 3 仍限流）
     const int FALLBACK_QUIET_MS = 1500;       // 兜底铃（判定框/窗口/红光）需同怪静默 1.5s 才许响（防"每个信号都播报"）
