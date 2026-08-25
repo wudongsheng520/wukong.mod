@@ -669,7 +669,7 @@ public static class AttackAlertMonitor
             RecordSegment(sub, notifyId, notifyBeginTime, skillHint, castTick);
 
             // 官方骨架（2026-08-25）：本事件给出动画内位置 → 提前排响该招后续该躲段
-            ScheduleSkeletonFollowups(sub, skillHint, notifyBeginTime, now);
+            ScheduleSkeletonFollowups(sub, skillHint, AnimNameOf(anim), notifyBeginTime, now);
 
             // 招式表段落配对（2026-08-25 重构）：按【动画时间身份】匹配本段挂起（NotifyBegin 聚类 ±120ms），
             // 只认同技能同起手（防跨招串段——旧"±400ms 时间近邻"实测会串到相邻段/上一招）。
@@ -950,7 +950,7 @@ public static class AttackAlertMonitor
             RecordSweepSegment(sub, notifyId, notifyBeginTime, skillHint, castTick);
 
             // 官方骨架（2026-08-25）：判定框开启事件给位置 → 排该招后续该躲段
-            ScheduleSkeletonFollowups(sub, skillHint, notifyBeginTime, now);
+            ScheduleSkeletonFollowups(sub, skillHint, AnimNameOf(anim), notifyBeginTime, now);
 
             // 招式表段落配对：按动画时间身份（NotifyBegin 聚类 ±120ms，同预警配对口径）匹配本段挂起
             if (notifyId > 0 && skillHint >= 0)
@@ -1073,9 +1073,6 @@ public static class AttackAlertMonitor
 
             // 原生学习：起手→精确闪避窗口（按 MontageTime 聚类身份；见过一次即可提前响铃）
             RecordPreciseSegment(sub, notifyId, montageTime, skillHint, castTick);
-
-            // 官方骨架（2026-08-25）：精闪窗口事件给位置 → 排该招后续该躲段
-            ScheduleSkeletonFollowups(sub, skillHint, montageTime, now);
 
             // 段配对 + 窗口锚点校时（2026-08-25：同预警/判定框校时口径，按绝对时间补排/作废）
             if (notifyId > 0 && skillHint >= 0)
@@ -1369,21 +1366,17 @@ public static class AttackAlertMonitor
         _followups.Add(new FollowupBell { Key = key, Actor = actor, Name = name, FireAt = fireAt });
     }
 
-    /// <summary>官方骨架对齐排铃（2026-08-25）：红光/判定框/精闪窗口任一事件给出"动画内位置"后，
-    /// 用 pak 骨架表把该招后续"该躲段"全部按命中前 SKELETON_LEAD_MS 提前排响——专治"连招第3+段没声"。
-    /// 同起手只排一次（_skeletonPlanned 去重）；无挂起起手的段按 4s 时间桶去重兜底。</summary>
-    static void ScheduleSkeletonFollowups(UnitSub sub, int skill, float myPos, long now)
+    /// <summary>官方骨架对齐排铃（2026-08-25）：红光/判定框事件给出"动画内位置"后，
+    /// 用 pak 骨架表（按动画名索引）把该招后续"该躲段"全部按命中前 SKELETON_LEAD_MS 提前排响——
+    /// 专治"连招第3+段没声"。同起手只排一次（_skeletonPlanned 去重）；无挂起起手的段按 4s 时间桶去重兜底。</summary>
+    static void ScheduleSkeletonFollowups(UnitSub sub, int skill, string? animName, float myPos, long now)
     {
         try
         {
-            if (skill <= 0 || myPos <= 0.05f) return;
+            if (skill <= 0 || myPos <= 0.05f || string.IsNullOrEmpty(animName)) return;
             if (_skeletons.Count == 0) return;
-            var tkey = TimingKeyOf(sub.Actor, skill);
-            if (!_skeletons.TryGetValue(tkey, out var variants)) return;
-            List<float>? chosen = null;
-            foreach (var v in variants)
-                if (v.Any(p => Math.Abs(p - myPos) <= 0.15f)) { chosen = v; break; }
-            if (chosen == null) return;
+            if (!_skeletons.TryGetValue(animName!, out var variants) || variants.Count == 0) return;
+            var positions = variants[0];   // 按动画名索引：一个动画一条判定框时间线（已 250ms 合并）
             long castTick = 0;
             for (int i = _pending.Count - 1; i >= 0; i--)
             {
@@ -1391,11 +1384,11 @@ public static class AttackAlertMonitor
                 if (cand.Key != sub.Key || cand.Consumed) continue;
                 if (now - cand.TCast >= 0 && now - cand.TCast <= HIT_WINDOW_MS) { castTick = cand.TCast; break; }
             }
-            string dk = castTick > 0 ? tkey + "#" + castTick : tkey + "#b" + (now / 4000);
+            string dk = castTick > 0 ? animName + "#" + castTick : animName + "#b" + (now / 4000);
             if (!_skeletonPlanned.Add(dk)) return;
             if (_skeletonPlanned.Count > 300) _skeletonPlanned.Clear();
             int fired = 0;
-            foreach (var p in chosen)
+            foreach (var p in positions)
             {
                 double dtMs = (p - myPos) * 1000.0;
                 if (dtMs < 300) continue;                       // 本段/太近 → 现有机制负责
@@ -1405,9 +1398,16 @@ public static class AttackAlertMonitor
                 fired++;
             }
             if (fired > 0)
-                A11yLog.Info($"[AttackAlert] 🗂骨架排铃 {sub.Name} 技能={skill} 锚={myPos:F2}s → 后续{fired}段（提前{SKELETON_LEAD_MS}ms）");
+                A11yLog.Info($"[AttackAlert] 🗂骨架排铃 {sub.Name} 技能={skill} 动画={animName} 锚={myPos:F2}s → 后续{fired}段（提前{SKELETON_LEAD_MS}ms）");
         }
         catch { }
+    }
+
+    /// <summary>事件动画名（安全取，失败返回空串）。</summary>
+    static string AnimNameOf(UAnimSequenceBase? anim)
+    {
+        if (anim == null) return "";
+        try { return anim.GetName(); } catch { return ""; }
     }
 
     /// <summary>骨架铃到点响（游戏线程）。守卫与普通铃一致；过 350ms 全局闸 + 同怪 900ms 闸（防叮叮叮）。</summary>
@@ -1851,7 +1851,12 @@ public static class AttackAlertMonitor
                             lst.Add(f);
                     if (lst.Count > 0) variants.Add(lst);
                 }
-                if (variants.Count > 0) _skeletons[k!] = variants;
+                if (variants.Count > 0)
+                {
+                    // 同动画多行(补丁重复挂载)取判定框最全的一条,防残缺行覆盖(2026-08-26 修)
+                    if (!_skeletons.TryGetValue(k!, out var existing) || existing[0].Count < variants[0].Count)
+                        _skeletons[k!] = variants;
+                }
             }
             A11yLog.Info($"[AttackAlert] 🗂 官方骨架表: {_skeletons.Count} 条已载入");
         }
