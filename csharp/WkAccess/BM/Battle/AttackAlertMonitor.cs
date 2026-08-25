@@ -198,9 +198,11 @@ public static class AttackAlertMonitor
     const int HIT_WINDOW_MS = 8000;           // 命中与起手的最大间隔（2026-08-23：长蓄力招首段可晚至 6s）
     const int WARN_HIT_WINDOW_MS = 800;       // 命中与预警的最大间隔（配对锚点）
     const int DEFAULT_SWEEP_HIT_LAG_MS = 300; // 判定框开启→命中 默认值（无实测样本时；实测 EMA 覆盖）
-    const int PRECISE_LEAD_MS = 650;          // 精确闪避窗口前多少毫秒响铃（用户实测反应中位 600ms，留余量）
+    const int PRECISE_LEAD_MS = 780;          // 精确闪避窗口前响铃（2026-08-25 数据：650 时"按完翻滚落点"常差半拍到受击，上调给足反应+翻滚余量）
+    const int MAX_ACTIONABLE_LEAD_MS = 900;   // 太早刹车：到点要响时距其"预测命中"还 >900ms → 延后，宁晚一档不乱早一档（治幽魂电波/早铃）
+    const int PRECISE_HIT_LAG_MS = 250;       // 精确闪避窗口→命中落点 估计滞后（预测命中算提前量用）
     const int MIN_UNIT_BELL_GAP_MS = 900;     // 同怪两铃最小间隔（2026-08-25 用户反馈"叮叮叮太吵"：600→900）
-    const int MAX_BELLS_PER_CAST = 2;         // 一次起手最多响 2 声（首段 + 一个后续段；其余段让位，防连环铃）
+    const int MAX_BELLS_PER_CAST = 3;         // 一次起手最多响 3 声（2026-08-25 数据：3+ 段连招被 2 声上限吞成"没叮声"，放开到 3 仍限流）
     const int FALLBACK_QUIET_MS = 1500;       // 兜底铃（判定框/窗口/红光）需同怪静默 1.5s 才许响（防"每个信号都播报"）
     const int COMBO_HIT_MS = 1000;            // 同怪连续命中间隔（连招延续判定）
     const int LEARN_MIN_MS = 300;             // 学习样本下限（过滤异常快）
@@ -1261,6 +1263,15 @@ public static class AttackAlertMonitor
             {
                 var p = _pending[i];
                 if (p.BeepKind != 0 || p.BeepAt < 0 || now < p.BeepAt) continue;
+                // 太早刹车（2026-08-25 幽魂数据）：若这个铃距它"预测命中"还超过 MAX_ACTIONABLE_LEAD_MS，
+                // 说明是电信/电波段靠陈旧锚点排的太早铃（实测早 1.0~3.4s），按"按完翻滚就盖不住"。
+                // → 不响，把时刻推到命中前 ~0.9s 再响；命中已近的（≤0.9s）正常响。
+                long contact = PredictContact(p);
+                if (contact != long.MinValue && now < contact - MAX_ACTIONABLE_LEAD_MS)
+                {
+                    p.BeepAt = Math.Max(now + 50, contact - MAX_ACTIONABLE_LEAD_MS);
+                    continue;
+                }
                 FireBeep(p);
                 break;   // 一轮最多响一声
             }
@@ -1647,6 +1658,19 @@ public static class AttackAlertMonitor
         var (anchor, lag) = AnchorOf(p);
         if (anchor <= 0) return long.MinValue;
         return p.TCast + (long)Math.Round(anchor) + drift + (long)Math.Round(lag) - LEAD_MS;
+    }
+
+    /// <summary>该段"预测命中时刻"（响铃"太早刹车"用）：优先用本场已确认的锚点，否则按表内先验 + 落点滞后估计。
+    /// 无任何锚点返回 long.MinValue（不刹车）。</summary>
+    static long PredictContact(PendingAttack p)
+    {
+        if (p.TPrecise >= 0) return p.TPrecise + PRECISE_HIT_LAG_MS;
+        if (p.TSweep >= 0) return p.TSweep + (long)Math.Round(p.SweepHitLag > 0 ? p.SweepHitLag : DEFAULT_SWEEP_HIT_LAG_MS);
+        if (p.TWarn >= 0) return p.TWarn + (long)Math.Round(p.HitLag);
+        if (p.PreciseMs > 0) return p.TCast + (long)Math.Round(p.PreciseMs) + PRECISE_HIT_LAG_MS;
+        var (anchor, lag) = AnchorOf(p);
+        if (anchor <= 0) return long.MinValue;
+        return p.TCast + (long)Math.Round(anchor) + (long)Math.Round(lag);
     }
 
     /// <summary>每招响铃计数闸：同一攻击者同一次起手最多 MAX_BELLS_PER_CAST 声（返回 false = 吞）。
