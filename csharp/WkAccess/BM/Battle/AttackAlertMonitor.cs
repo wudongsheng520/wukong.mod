@@ -251,6 +251,10 @@ public static class AttackAlertMonitor
     const int LEARN_MIN_MS = 300;             // 学习样本下限（过滤异常快）
     const int LEARN_MAX_MS = 8000;            // 学习样本上限（2026-08-23：广智蓄力招 4296ms 此前被 4s 上限拒收）
     const int SAVE_DEBOUNCE_MS = 5000;        // 学习库落盘防抖
+    // 学习数据版本（2026-08-26）：文件首行 {"meta":"dataver=N"}，版本不符 → 整文件忽略——
+    // 防旧版本代码学出来的脏数据（旧铃规则/幽灵段）在换代码后静默生效。
+    const int DATA_VERSION = 2;
+    const string DATA_HEADER_PREFIX = "{\"meta\":\"dataver=";
 
     // ════════════════ 生命周期 ════════════════
 
@@ -2150,9 +2154,36 @@ public static class AttackAlertMonitor
     /// <summary>招式表文件解析合并：overwrite=false 只补缺（内置快照打底），true 覆盖同段（本机学习更新）。
     /// JSONL v3：{"k":"resId_skillId","s":"anim:warn:hitlag:n,..."}（AnimBegin:WarnMs:HitLag:N）；
     /// 兼容 v2 "begin:lag"（warn=begin，hitlag 钳制 0~350）与旧 "notify:begin"（首数字>10000）。</summary>
+    /// <summary>学习数据版本校验（2026-08-26）：首行须为 {"meta":"dataver=N"} 且 N==DATA_VERSION。
+    /// 无版本头 = DATA_VERSION 引入前的旧数据 → 视为不符。文件不存在视为通过（无旧数据）。</summary>
+    static bool DataVersionOk(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return true;
+            string? first = null;
+            foreach (var line in File.ReadLines(path))
+            {
+                var t = line.TrimStart();
+                if (t.Length > 0) { first = t; break; }
+            }
+            if (first == null || !first.StartsWith(DATA_HEADER_PREFIX, StringComparison.Ordinal)) return false;
+            int i = DATA_HEADER_PREFIX.Length;
+            int j = i;
+            while (j < first.Length && char.IsDigit(first[j])) j++;
+            return int.TryParse(first.Substring(i, j - i), out var v) && v == DATA_VERSION;
+        }
+        catch { return false; }
+    }
+
     static void LoadSegmentsFile(string path, bool overwrite)
     {
         if (!File.Exists(path)) return;
+        if (!DataVersionOk(path))
+        {
+            A11yLog.Info($"[AttackAlert] 📐 招式表版本不符（dataver≠{DATA_VERSION}）→ 旧数据忽略，干净起步");
+            return;
+        }
         foreach (var line in File.ReadAllLines(path, System.Text.Encoding.UTF8))
         {
             if (string.IsNullOrWhiteSpace(line) || !line.TrimStart().StartsWith("{")) continue;
@@ -2223,6 +2254,7 @@ public static class AttackAlertMonitor
             // v5 九元组 AnimBegin:WarnMs:HitLag:N:SweepMs:SweepN:SweepHitLag:PreciseMs:PreciseN
             // （2026-08-25 加判定框锚点三字段 + 精确闪避窗口锚点两字段）。
             var sb = new System.Text.StringBuilder();
+            sb.Append(DATA_HEADER_PREFIX).Append(DATA_VERSION).AppendLine("\"}");   // 版本头（2026-08-26 防旧数据残留）
             foreach (var kv in _segments)
             {
                 sb.Append("{\"k\":\"").Append(kv.Key)
@@ -2256,6 +2288,11 @@ public static class AttackAlertMonitor
         {
             var path = TimingsPath;
             if (!File.Exists(path)) return;
+            if (!DataVersionOk(path))
+            {
+                A11yLog.Info($"[AttackAlert] 📚 学习库版本不符（dataver≠{DATA_VERSION}）→ 旧数据忽略，干净起步");
+                return;
+            }
             // JSONL：{"k":"resId_skillId","n":3,"ms":975}
             foreach (var line in File.ReadAllLines(path, System.Text.Encoding.UTF8))
             {
@@ -2284,6 +2321,7 @@ public static class AttackAlertMonitor
         try
         {
             var sb = new System.Text.StringBuilder();
+            sb.Append(DATA_HEADER_PREFIX).Append(DATA_VERSION).AppendLine("\"}");   // 版本头（2026-08-26 防旧数据残留）
             foreach (var kv in _timings)
             {
                 sb.Append("{\"k\":\"").Append(kv.Key).Append("\",\"n\":").Append(kv.Value.N)
