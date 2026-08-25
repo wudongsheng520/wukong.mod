@@ -926,8 +926,6 @@ public static class AttackAlertMonitor
     /// <summary>响一个挂起攻击的铃（游戏线程）。</summary>
     static void FireBeep(PendingAttack p)
     {
-        // 统一响"躲"音（2026-08-22 用户定稿：低沉的"注意"音无意义，全部用明亮音色）
-        p.BeepKind = 2;
         try
         {
             // 守卫：攻击者活着、仍锁定玩家、无输入型 UI
@@ -937,7 +935,14 @@ public static class AttackAlertMonitor
             var target = BGUFunctionLibraryCS.GetUnitLockTargetActor(p.Actor);
             if (target != null && !ReferenceEquals(target, player)) return;   // 目标换人 → 不响
             if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
-            if (!PassBellGate()) return;   // 350ms 内已响过 → 吞掉
+            if (!PassBellGate())
+            {
+                // 2026-08-25：闸内到期 → 顺延到闸口重试，而不是吞掉——吞掉会永久丢铃
+                // （实测幽魂 102425 七段表连响，把 102421 的两声铃全挤掉，玩家挨打前只剩杂铃）
+                p.BeepAt = _lastBellMs + BELL_GATE_MS;
+                return;   // 不标记已响，下轮再试（命中会作废未响铃，不会误响给已吃的招）
+            }
+            p.BeepKind = 2;   // 统一响"躲"音（2026-08-22 用户定稿：低沉的"注意"音无意义，全部用明亮音色）
 
             var ap = p.Actor.GetActorLocation();
             double az = EnvironmentScanner.RecalcAzimuth(ap);
