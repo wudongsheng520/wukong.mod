@@ -572,6 +572,11 @@ public static class AttackAlertMonitor
             }
             catch { }
 
+            // 起手时探当前 montage（2026-08-26 排查幽魂踩踏/气波技能覆盖缺口：记下这招播的动画名+是否在骨架表）
+            var (castAnim, castPos, castOk) = CurrentMontageOf(actor);
+            if (castOk && castAnim.Length > 0)
+                A11yLog.Info($"[AttackAlert] 🎬起手动画 {name} 技能={skillId} Montage={castAnim} 位置={castPos:F2}s 表内={_skeletons.ContainsKey(castAnim)}");
+
             // 招式表驱动（2026-08-25 重构：预警锚点制）。
             // 幽魂实测：同一技能"起手事件"相对动画起点的漂移可达 -450~-1950ms（两个变体还不一样），
             // 按动画时间排铃 = 命中后 1~2 秒才响的废铃。因此：

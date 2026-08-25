@@ -42,7 +42,8 @@ public static class SpatialBeep
             // 攻击预警音色（2026-08-22）：躲=高频短促"现在按"。
             _pingDodge = MakeTone(new double[] { 1318, 2637, 3951 }, new double[] { 1.0, 0.55, 0.3 }, 0.18);
             // 精确闪避窗口"按!"音（2026-08-26）：更高更短的一"哒"，与提前"躲"音明确区分。
-            _pingNow = MakeTone(new double[] { 2093, 4186 }, new double[] { 1.0, 0.45 }, 0.07, 30.0);
+            // 2026-08-26 战测：0.07s/2093Hz 太短太高，用户听不见——加长到 0.12s、降一档音高。
+            _pingNow = MakeTone(new double[] { 1568, 3136 }, new double[] { 1.0, 0.5 }, 0.12, 22.0);
             // 热重载防泄漏：替换设备前先释放旧设备
             lock (_lock)
             {
