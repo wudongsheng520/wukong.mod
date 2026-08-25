@@ -86,7 +86,6 @@ public static class AttackAlertMonitor
         public string Name = "?";
         public int Skill = -1;
         public int Notify = -1;   // 招式表段落编号（-1 = 非分段的旧式挂起；仅日志，跨遭遇不稳定）
-        public bool IsSegment;    // 招式表分段挂起（热重载后 Notify 归 -1，配对/校时按此判定——2026-08-25 修）
         public int BeginMs;       // 段落判定在动画内的时间（毫秒，分段响铃调度用）
         public float LagMs;       // 该段扫击延迟 EMA（命中 ≈ 起手 + BeginMs + LagMs）
         public long TCast;        // 起手 tick
@@ -169,7 +168,6 @@ public static class AttackAlertMonitor
     const int PENDING_TTL_MS = 8000;          // 起手 8 秒无结果 → 丢弃
     const int HIT_WINDOW_MS = 8000;           // 命中与起手的最大间隔（2026-08-23：长蓄力招首段可晚至 6s）
     const int WARN_HIT_WINDOW_MS = 800;       // 命中与预警的最大间隔（配对锚点）
-    const int SEG_BELL_COALESCE_MS = 550;     // 分段响铃合并窗：预测命中相距 <550ms 的段只响第一声（2026-08-25 防连响成串）
     const int COMBO_HIT_MS = 1000;            // 同怪连续命中间隔（连招延续判定）
     const int LEARN_MIN_MS = 300;             // 学习样本下限（过滤异常快）
     const int LEARN_MAX_MS = 8000;            // 学习样本上限（2026-08-23：广智蓄力招 4296ms 此前被 4s 上限拒收）
@@ -479,17 +477,7 @@ public static class AttackAlertMonitor
             if (_segments.TryGetValue(idKey, out var segs) && segs.Count > 0)
             {
                 var nowCast = Environment.TickCount;
-                // 2026-08-25 响铃合并：按预测命中时刻排序，两段预测命中相距 <550ms 只响第一声——
-                // 双段 400ms 内的连击一声即可覆盖（闪避窗口只有一个），防幽魂 102425 八段表连响成串
-                var kept = new List<SegmentInfo>();
-                foreach (var s in segs.OrderBy(x => x.BeginMs + x.LagMs))
-                {
-                    if (kept.Count > 0 &&
-                        (s.BeginMs + s.LagMs) - (kept[kept.Count - 1].BeginMs + kept[kept.Count - 1].LagMs) < SEG_BELL_COALESCE_MS)
-                        continue;
-                    kept.Add(s);
-                }
-                foreach (var s in kept)
+                foreach (var s in segs)
                 {
                     _pending.Add(new PendingAttack
                     {
@@ -498,7 +486,6 @@ public static class AttackAlertMonitor
                         Name = name,
                         Skill = skillId,
                         Notify = s.Notify,
-                        IsSegment = true,
                         BeginMs = s.BeginMs,
                         LagMs = s.LagMs,
                         TCast = nowCast,
@@ -506,7 +493,7 @@ public static class AttackAlertMonitor
                         Learned = true,
                     });
                 }
-                A11yLog.Info($"[AttackAlert] 🔥起手 t={nowCast} {name} 技能={skillId} 距离={dist:F1}m{hpTxt} → 招式表分段响铃 {kept.Count}/{segs.Count} 段（{string.Join("/", kept.Select(x => x.BeginMs))}ms）");
+                A11yLog.Info($"[AttackAlert] 🔥起手 t={nowCast} {name} 技能={skillId} 距离={dist:F1}m{hpTxt} → 招式表分段响铃 {segs.Count} 段（{string.Join("/", segs.Select(x => x.BeginMs))}ms）");
                 return;
             }
 
@@ -547,6 +534,9 @@ public static class AttackAlertMonitor
             var now = Environment.TickCount;
             TouchActivity(sub.Key);
 
+            // 招式表积累（2026-08-25）：把本预警段落的编号+时间并入该技能招式表
+            RecordSegment(sub, notifyId, notifyBeginTime);
+
             // 招式表段落配对：按"段内时间"匹配本段挂起（编号跨遭遇会变，2026-08-25 起不再按编号），
             // 记预警锚点 + 校时，预警本身不补铃
             if (notifyId > 0)
@@ -555,7 +545,7 @@ public static class AttackAlertMonitor
                 for (int i = _pending.Count - 1; i >= 0; i--)
                 {
                     var cand = _pending[i];
-                    if (cand.Key != sub.Key || cand.Consumed || !cand.IsSegment) continue;
+                    if (cand.Key != sub.Key || cand.Consumed || cand.Notify < 0) continue;
                     long age = now - cand.TCast;
                     if (age < 0 || age > HIT_WINDOW_MS) continue;
                     if (Math.Abs(age - cand.BeginMs) <= 400) { byNotify = cand; break; }   // 时间身份匹配
@@ -573,7 +563,7 @@ public static class AttackAlertMonitor
                         for (int i = _pending.Count - 1; i >= 0; i--)
                         {
                             var cand = _pending[i];
-                            if (cand.Key != sub.Key || cand.Consumed || !cand.IsSegment || cand.BeepKind != 0) continue;
+                            if (cand.Key != sub.Key || cand.Consumed || cand.Notify < 0 || cand.BeepKind != 0) continue;
                             if (ReferenceEquals(cand, byNotify)) continue;
                             cand.BeepAt = cand.TCast + cand.BeginMs + lag + (int)Math.Round(cand.LagMs - byNotify.LagMs) - LEAD_MS;
                         }
@@ -582,10 +572,6 @@ public static class AttackAlertMonitor
                     return;
                 }
             }
-
-            // 招式表积累（2026-08-25 改）：配对没命中的预警才建档——已配对的段早就在表里，
-            // 再按动画时间建档会产生重复段（幽魂 102425 实测同一招两种动画时钟 → 表碎片化 + 多余铃）
-            RecordSegment(sub, notifyId, now);
 
             // 找该单位最近一条未消费、起手时间合理的挂起攻击
             PendingAttack? matched = null;
@@ -765,14 +751,14 @@ public static class AttackAlertMonitor
             long bestD = long.MaxValue;
             foreach (var c in cands)
             {
-                if (!c.IsSegment) continue;
+                if (c.Notify < 0) continue;
                 long d = Math.Abs(now - (c.TCast + c.BeginMs + (long)Math.Round(c.LagMs)));
                 if (d < bestD) { bestD = d; p = c; }
             }
             if (bestD > 1000) p = null;
             // ② 非分段：命中紧跟预警（0~800ms）→ 该预警所属攻击（最可靠锚点）
             if (p == null)
-                p = cands.Where(x => !x.IsSegment && x.TWarn >= 0 && now - x.TWarn >= 0 && now - x.TWarn <= WARN_HIT_WINDOW_MS)
+                p = cands.Where(x => x.Notify < 0 && x.TWarn >= 0 && now - x.TWarn >= 0 && now - x.TWarn <= WARN_HIT_WINDOW_MS)
                          .OrderBy(x => now - x.TWarn).FirstOrDefault();
             // ③ 无锚点且不是连招延续 → 最近起手
             if (p == null && !isComboContinuation)
@@ -780,7 +766,7 @@ public static class AttackAlertMonitor
 
             if (p != null)
             {
-                bool isSegment = p.IsSegment;   // 招式表分段
+                bool isSegment = p.Notify >= 0;   // 招式表分段（2026-08-25）
                 // 分段攻击不学"起手→命中"——打中哪段取决于玩家躲没躲过前面的段，学来无意义；
                 // 改学该段的"扫击延迟"（命中 ≈ 起手 + BeginMs + LagMs，按段 EMA）
                 if (!isSegment) LearnTiming(attacker, p, now);
@@ -939,6 +925,8 @@ public static class AttackAlertMonitor
     /// <summary>响一个挂起攻击的铃（游戏线程）。</summary>
     static void FireBeep(PendingAttack p)
     {
+        // 统一响"躲"音（2026-08-22 用户定稿：低沉的"注意"音无意义，全部用明亮音色）
+        p.BeepKind = 2;
         try
         {
             // 守卫：攻击者活着、仍锁定玩家、无输入型 UI
@@ -948,18 +936,7 @@ public static class AttackAlertMonitor
             var target = BGUFunctionLibraryCS.GetUnitLockTargetActor(p.Actor);
             if (target != null && !ReferenceEquals(target, player)) return;   // 目标换人 → 不响
             if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
-            if (!PassBellGate())
-            {
-                // 2026-08-25：闸内到期 → 顺延到闸口重试，而不是吞掉——吞掉会永久丢铃
-                // （实测幽魂 102425 八段表连响，把 102421 的两声铃全挤掉，玩家挨打前只剩杂铃）。
-                // 但顺延只对"还来得及"的铃：顺延后距预测命中 <300ms 的铃作废（命中在即，响了也来不及）。
-                long deferTo = _lastBellMs + BELL_GATE_MS;
-                long predictedHit = p.TCast + p.BeginMs + (int)Math.Round(p.LagMs);
-                if (deferTo > predictedHit - 300) { p.BeepKind = 2; return; }
-                p.BeepAt = deferTo;
-                return;   // 不标记已响，下轮再试（命中会作废未响铃，不会误响给已吃的招）
-            }
-            p.BeepKind = 2;   // 统一响"躲"音（2026-08-22 用户定稿：低沉的"注意"音无意义，全部用明亮音色）
+            if (!PassBellGate()) return;   // 350ms 内已响过 → 吞掉
 
             var ap = p.Actor.GetActorLocation();
             double az = EnvironmentScanner.RecalcAzimuth(ap);
@@ -1034,36 +1011,26 @@ public static class AttackAlertMonitor
         Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "attack-movesets.bundled.json");
 
     /// <summary>招式表积累：把预警段落的 (编号, 段内时间) 并入该技能的招式表（2026-08-25）。
-    /// 2026-08-25 改：段身份用"起手后实际毫秒"（nowTick−起手），不再用动画内 NotifyBeginTime——
-    /// 幽魂 102425 实测同一招有两种动画时钟（偏移 ~460/~1950ms），按动画时间建档会产生重复段、
-    /// 表碎片化并造成多余铃。编号仅作日志。</summary>
-    static void RecordSegment(UnitSub sub, int notifyId, long nowTick)
+    /// 身份按"段内时间"去重（编号跨遭遇会变，2026-08-25 实测实锤），编号仅作日志。</summary>
+    static void RecordSegment(UnitSub sub, int notifyId, float notifyBeginTime)
     {
         try
         {
-            if (notifyId <= 0) return;
+            if (notifyId <= 0 || notifyBeginTime <= 0) return;
             if (sub.Actor == null || sub.Actor.IsDestroyed) return;
-            // 时间锚：优先未消费挂起（招式表按技能归档），否则取 8s 内最近挂起（连招后续段/已消费攻击的预警）
-            PendingAttack? anchor = null;
+            // 该单位最近一条未消费挂起攻击的技能ID（招式表按技能归档）
+            var now = Environment.TickCount;
+            int skillHint = -1;
             for (int i = _pending.Count - 1; i >= 0; i--)
             {
                 var cand = _pending[i];
                 if (cand.Key != sub.Key || cand.Consumed) continue;
-                if (nowTick - cand.TCast >= 0 && nowTick - cand.TCast <= HIT_WINDOW_MS) { anchor = cand; break; }
+                if (now - cand.TCast >= 0 && now - cand.TCast <= HIT_WINDOW_MS) { skillHint = cand.Skill; break; }
             }
-            if (anchor == null)
-            {
-                for (int i = _pending.Count - 1; i >= 0; i--)
-                {
-                    var cand = _pending[i];
-                    if (cand.Key != sub.Key) continue;
-                    if (nowTick - cand.TCast >= 0 && nowTick - cand.TCast <= HIT_WINDOW_MS) { anchor = cand; break; }
-                }
-            }
-            if (anchor == null) return;   // 无时间锚不建档（如环境/陷阱预警）
-            var key = TimingKeyOf(sub.Actor, anchor.Skill);
+            if (skillHint < 0) return;
+            var key = TimingKeyOf(sub.Actor, skillHint);
             if (!_segments.TryGetValue(key, out var list)) { list = new List<SegmentInfo>(); _segments[key] = list; }
-            int ms = (int)(nowTick - anchor.TCast);
+            int ms = (int)Math.Round(notifyBeginTime * 1000);
             var existing = list.FirstOrDefault(x => Math.Abs(x.BeginMs - ms) <= 120);
             if (existing != null)
             {
