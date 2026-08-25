@@ -147,17 +147,27 @@ public static class AttackAlertMonitor
 
     // 官方骨架铃（2026-08-25：从游戏 pak 解出的判定框时间骨架。"后续该躲段"在事件对齐后提前响，
     // 专治"连招第3+段没声"。骨架 = 该招各变体的判定框位置(动画秒)，事件给出现场对齐锚点后推算其余段时刻）
+    // 2026-08-26 改两处：①每次预警/判定框事件都再锚定重排未响铃（治中途变速 BANS_GSSetAMSpeedRate
+    // 造成的墙钟漂移）；②按每招响铃上限挡超长招（幽魂 30_1 一条 96 个判定点，此前会被排满连环铃）。
     sealed class SkeletonBell
     {
         public long Key;
         public AActor? Actor;
         public string Name = "?";
         public int Skill;
-        public long FireAt;
+        public long Cast;           // 起手 tick（0=时间桶兜底）；响铃时纳入每招响铃上限
+        public string CastKey = ""; // 再锚定分组键："动画名#起手tick"（兜底用 "动画名#b桶"）
+        public float Pos;           // 目标判定框位置（动画秒；对账匹配用）
+        public long FireAt;         // 计划响铃 tick
+        public long FiredAt = -1;   // 实际响铃 tick（-1=未响；对账起点）
     }
     static readonly List<SkeletonBell> _skeletonBells = new();
-    static readonly HashSet<string> _skeletonPlanned = new();   // 每起手每技能只排一次
-    static readonly Dictionary<string, List<List<float>>> _skeletons = new();   // "1024_技能" → 变体(判定框位置秒)列表
+    static readonly List<SkeletonBell> _skeletonFired = new();  // 已响骨架铃记录（对账"铃→判定框"）
+    const int MAX_SKELETON_BELLS_PER_CAST = 4;   // 每次起手最多排 4 个骨架铃（可响上限在响铃时另挡）
+    const int MAX_SKELETON_FIRED = 64;           // 对账记录上限（防超长招撑爆）
+    const int SKELETON_RECON_WINDOW_MS = 3000;   // 已响骨架铃 3s 内无判定框落地 → 提示
+    const float SKELETON_RECON_TOL_S = 0.25f;    // 对账匹配容差（表内 250ms 合并）
+    static readonly Dictionary<string, List<List<float>>> _skeletons = new();   // 动画名 → 变体(判定框位置秒)列表
 
     // 全局响铃闸：350ms 内只响一声（SpatialBeep 单声道；连招多段/多怪合并）
     static long _lastBellMs;
@@ -263,6 +273,8 @@ public static class AttackAlertMonitor
         _unitSubs.Clear();
         _pending.Clear();
         _followups.Clear();
+        _skeletonBells.Clear();
+        _skeletonFired.Clear();
         _lastHitTick.Clear();
         _lastHitSkill.Clear();
         _skillGap.Clear();
@@ -936,6 +948,9 @@ public static class AttackAlertMonitor
             TouchActivity(sub.Key);
             ProbeLogSweep(sub, notifyId, sweepGroupId, fromInstId, protectTime, anim, notifyBeginTime, shapes);
 
+            // 对账：本判定框是否刚被骨架铃预告过 → 记"铃→判定框"实测间隔（验收整条管线）
+            ReconcileSkeletonSweep(sub, AnimNameOf(anim), notifyBeginTime, now);
+
             // 本判定框所属起手（该单位最近一条未消费挂起；学习/校时都要用它）
             int skillHint = -1;
             long castTick = 0;
@@ -1311,14 +1326,17 @@ public static class AttackAlertMonitor
                 FireFollowup(f);
             }
 
-            // 官方骨架铃：到点响（350ms/同怪900ms 闸在 FireSkeletonBell 内统一挡）
+            // 官方骨架铃：到点响（350ms/同怪900ms/每招上限 闸在 FireSkeletonBell 内统一挡）
             for (int i = _skeletonBells.Count - 1; i >= 0; i--)
             {
                 var b = _skeletonBells[i];
                 if (now < b.FireAt) continue;
                 _skeletonBells.RemoveAt(i);
-                FireSkeletonBell(b);
+                if (FireSkeletonBell(b)) RecordSkeletonFired(b, now);   // 真响了的铃才进对账
             }
+
+            // 对账清理：已响骨架铃超窗仍无判定框落地 → 提示（连招打断/分支段未出招都可能，仅观察）
+            PurgeUnmatchedSkeletonFired(now);
         }
         catch (Exception ex)
         {
@@ -1372,7 +1390,10 @@ public static class AttackAlertMonitor
 
     /// <summary>官方骨架对齐排铃（2026-08-25）：红光/判定框事件给出"动画内位置"后，
     /// 用 pak 骨架表（按动画名索引）把该招后续"该躲段"全部按命中前 SKELETON_LEAD_MS 提前排响——
-    /// 专治"连招第3+段没声"。同起手只排一次（_skeletonPlanned 去重）；无挂起起手的段按 4s 时间桶去重兜底。</summary>
+    /// 专治"连招第3+段没声"。
+    /// 2026-08-26 改"每次事件再锚定"：同一 (动画#起手) 的未响铃全部撤下、按新锚点重排，
+    /// 修正中途变速（BANS_GSSetAMSpeedRate/BANS_GSCalcAMScale 实测存在于幽魂通知表）造成的墙钟漂移；
+    /// 每次起手最多排 MAX_SKELETON_BELLS_PER_CAST 个（超长招 30_1 一条 96 个判定点，不排满）。</summary>
     static void ScheduleSkeletonFollowups(UnitSub sub, int skill, string? animName, float myPos, long now)
     {
         try
@@ -1388,9 +1409,23 @@ public static class AttackAlertMonitor
                 if (cand.Key != sub.Key || cand.Consumed) continue;
                 if (now - cand.TCast >= 0 && now - cand.TCast <= HIT_WINDOW_MS) { castTick = cand.TCast; break; }
             }
-            string dk = castTick > 0 ? animName + "#" + castTick : animName + "#b" + (now / 4000);
-            if (!_skeletonPlanned.Add(dk)) return;
-            if (_skeletonPlanned.Count > 300) _skeletonPlanned.Clear();
+            string castKey = castTick > 0 ? animName + "#" + castTick : animName + "#b" + (now / 4000);
+
+            // 再锚定：撤下该 (动画#起手) 全部未响铃（新锚点重排，漂移计入日志供对账）
+            int replaced = 0, dropped = 0;
+            long maxDrift = 0;
+            for (int i = _skeletonBells.Count - 1; i >= 0; i--)
+            {
+                var b = _skeletonBells[i];
+                if (b.Key != sub.Key || b.CastKey != castKey) continue;
+                long newAt = now + (long)((b.Pos - myPos) * 1000.0) - SKELETON_LEAD_MS;
+                _skeletonBells.RemoveAt(i);
+                if (newAt - now < 250) { dropped++; continue; }   // 段已被锚点越过：撤排不重排
+                long drift = Math.Abs(newAt - b.FireAt);
+                if (drift > maxDrift) maxDrift = drift;
+                replaced++;
+            }
+
             int fired = 0;
             foreach (var p in positions)
             {
@@ -1398,11 +1433,14 @@ public static class AttackAlertMonitor
                 if (dtMs < 300) continue;                       // 本段/太近 → 现有机制负责
                 long wall = now + (long)dtMs - SKELETON_LEAD_MS;
                 if (wall - now < 250) continue;                 // 来不及 → 宁缺
-                _skeletonBells.Add(new SkeletonBell { Key = sub.Key, Actor = sub.Actor, Name = sub.Name, Skill = skill, FireAt = wall });
+                _skeletonBells.Add(new SkeletonBell { Key = sub.Key, Actor = sub.Actor, Name = sub.Name, Skill = skill, Cast = castTick, CastKey = castKey, Pos = p, FireAt = wall });
                 fired++;
+                if (fired >= MAX_SKELETON_BELLS_PER_CAST) break;
             }
             if (fired > 0)
                 A11yLog.Info($"[AttackAlert] 🗂骨架排铃 {sub.Name} 技能={skill} 动画={animName} 锚={myPos:F2}s → 后续{fired}段（提前{SKELETON_LEAD_MS}ms）");
+            else if (replaced > 0 || dropped > 0)
+                A11yLog.Info($"[AttackAlert] 📐骨架再锚 {sub.Name} 技能={skill} 动画={animName} 锚={myPos:F2}s → 重排{replaced}段 撤排{dropped}段{(maxDrift > 40 ? $" 最大漂移±{maxDrift}ms（变速校正）" : "")}");
         }
         catch { }
     }
@@ -1414,27 +1452,33 @@ public static class AttackAlertMonitor
         try { return anim.GetName(); } catch { return ""; }
     }
 
-    /// <summary>骨架铃到点响（游戏线程）。守卫与普通铃一致；过 350ms 全局闸 + 同怪 900ms 闸（防叮叮叮）。</summary>
-    static void FireSkeletonBell(SkeletonBell b)
+    /// <summary>骨架铃到点响（游戏线程）。守卫与普通铃一致：每招响铃上限 + 350ms 全局闸 + 同怪 900ms 闸（防叮叮叮）。
+    /// 返回 true=真响了（进对账记录），false=被守卫吞掉。</summary>
+    static bool FireSkeletonBell(SkeletonBell b)
     {
         try
         {
-            if (!Enabled) return;
+            if (!Enabled) return false;
             var player = WkUtils.GetControlledPawn();
-            if (player == null || player.IsDestroyed) return;
-            if (b.Actor == null || b.Actor.IsDestroyed) return;
+            if (player == null || player.IsDestroyed) return false;
+            if (b.Actor == null || b.Actor.IsDestroyed) return false;
             var target = BGUFunctionLibraryCS.GetUnitLockTargetActor(b.Actor);
-            if (target != null && !ReferenceEquals(target, player)) return;   // 目标换人 → 不响
-            if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
+            if (target != null && !ReferenceEquals(target, player)) return false;   // 目标换人 → 不响
+            if (EnvironmentScanSpeaker.IsInputPageBlocked()) return false;
+            if (!PassCastBellCap(b.Key, b.Cast))
+            {
+                A11yLog.Info($"[AttackAlert] 🔇吞铃 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s（骨架铃，本招已达{MAX_BELLS_PER_CAST}声上限）");
+                return false;
+            }
             if (HasBellWithin(b.Key, MIN_UNIT_BELL_GAP_MS))
             {
                 A11yLog.Info($"[AttackAlert] 🔇吞铃 {b.Name} 技能={b.Skill}（骨架铃，同怪{MIN_UNIT_BELL_GAP_MS}ms闸）");
-                return;
+                return false;
             }
             if (!PassBellGate())
             {
                 A11yLog.Info($"[AttackAlert] 🔇吞铃 {b.Name} 技能={b.Skill}（骨架铃，350ms闸）");
-                return;
+                return false;
             }
             var ap = b.Actor.GetActorLocation();
             double az = EnvironmentScanner.RecalcAzimuth(ap);
@@ -1442,9 +1486,55 @@ public static class AttackAlertMonitor
             if (SpatialBeep.IsReady) SpatialBeep.PlayDodge(az, dist);
             else A11yTolk.Speak("躲", interrupt: true);
             _lastBellPerUnit[b.Key] = Environment.TickCount;
-            A11yLog.Info($"[AttackAlert] 🔊骨架铃 {b.Name} 技能={b.Skill} 距离={dist:F1}m（官方骨架）");
+            A11yLog.Info($"[AttackAlert] 🔊骨架铃 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s 距离={dist:F1}m（官方骨架）");
+            return true;
         }
-        catch { }
+        catch { return false; }
+    }
+
+    /// <summary>真响了的骨架铃进对账记录（响铃时刻作起点，等判定框落地测间隔）。</summary>
+    static void RecordSkeletonFired(SkeletonBell b, long now)
+    {
+        b.FiredAt = now;
+        _skeletonFired.Add(b);
+        if (_skeletonFired.Count > MAX_SKELETON_FIRED) _skeletonFired.RemoveAt(0);
+    }
+
+    /// <summary>对账（2026-08-26）：判定框开启事件找最近响过的骨架铃（同动画、位置±250ms、3s 内），
+    /// 记"铃→判定框"实测间隔——骨架表整条管线（解包→查表→锚定→提前量）的验收数据。</summary>
+    static void ReconcileSkeletonSweep(UnitSub sub, string animName, float sweepPos, long now)
+    {
+        if (!ProbeEnabled) return;
+        SkeletonBell? best = null;
+        long bestLag = long.MaxValue;
+        for (int i = _skeletonFired.Count - 1; i >= 0; i--)
+        {
+            var b = _skeletonFired[i];
+            if (b.Key != sub.Key) continue;
+            if (b.CastKey.Length == 0 || !b.CastKey.StartsWith(animName + "#", StringComparison.OrdinalIgnoreCase)) continue;
+            if (Math.Abs(b.Pos - sweepPos) > SKELETON_RECON_TOL_S) continue;
+            long lag = now - b.FiredAt;
+            if (lag < 0 || lag > SKELETON_RECON_WINDOW_MS) continue;
+            if (lag < bestLag) { bestLag = lag; best = b; }
+        }
+        if (best != null)
+        {
+            _skeletonFired.Remove(best);
+            A11yLog.Info($"[AttackAlert] 🔬对账 ✅骨架铃→判定框 {bestLag}ms {sub.Name} 技能={best.Skill} 动画={animName} 位置={sweepPos:F2}s");
+        }
+    }
+
+    /// <summary>对账清理：已响骨架铃超窗仍无判定框落地 → 移除并提示（连招被打断/分支段未出招/误报都可能，仅观察）。</summary>
+    static void PurgeUnmatchedSkeletonFired(long now)
+    {
+        for (int i = _skeletonFired.Count - 1; i >= 0; i--)
+        {
+            var b = _skeletonFired[i];
+            if (now - b.FiredAt <= SKELETON_RECON_WINDOW_MS) continue;
+            _skeletonFired.RemoveAt(i);
+            if (ProbeEnabled)
+                A11yLog.Info($"[AttackAlert] 🔬对账 ⚠️骨架铃无判定框落地 {b.Name} 技能={b.Skill} 动画={b.CastKey.Split('#')[0]} 位置={b.Pos:F2}s");
+        }
     }
 
     /// <summary>响一个挂起攻击的铃（游戏线程）。</summary>
@@ -1840,12 +1930,18 @@ public static class AttackAlertMonitor
         {
             var path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "attack-skeletons.bundled.json");
             if (!File.Exists(path)) { A11yLog.Info("[AttackAlert] 🗂 官方骨架表: 无文件（跳过）"); return; }
+            int skipped = 0;
             foreach (var line in File.ReadAllLines(path, System.Text.Encoding.UTF8))
             {
                 if (string.IsNullOrWhiteSpace(line) || !line.TrimStart().StartsWith("{")) continue;
                 string? k = ExtractStr(line, "\"k\":");
                 string? v = ExtractStr(line, "\"v\":");
                 if (string.IsNullOrEmpty(k) || string.IsNullOrEmpty(v)) continue;
+                // 受击/死亡动画也带判定框模板（_bh_/_die_ 前缀），播放时敌方非攻击状态，
+                // 若被误配会朝"正在挨打的怪"排"躲"铃（2026-08-26 加载时过滤）
+                if (k!.IndexOf("_bh_", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    k.IndexOf("_die_", StringComparison.OrdinalIgnoreCase) >= 0)
+                { skipped++; continue; }
                 var variants = new List<List<float>>();
                 foreach (var varStr in v!.Split('|'))
                 {
@@ -1862,7 +1958,7 @@ public static class AttackAlertMonitor
                         _skeletons[k!] = variants;
                 }
             }
-            A11yLog.Info($"[AttackAlert] 🗂 官方骨架表: {_skeletons.Count} 条已载入");
+            A11yLog.Info($"[AttackAlert] 🗂 官方骨架表: {_skeletons.Count} 条已载入{(skipped > 0 ? $"（过滤受击/死亡动画 {skipped} 条）" : "")}");
         }
         catch (Exception ex)
         {
