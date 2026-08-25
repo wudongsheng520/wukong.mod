@@ -44,11 +44,16 @@ public static class AttackAlertMonitor
     /// 500ms 提前量偏紧（精准铃到命中仅 ~450ms 来不及），上调至 700ms 留出按键+闪避起手余量。</summary>
     public const int LEAD_MS = 700;
 
+    /// <summary>招式测绘探针：把预警事件全部 12 个参数 + 该怪挂起铃决策状态打进日志。
+    /// 2026-08-25 幽魂与广智手感不一致排查：临时重新打开（默认开），采集完本场数据后改回 false。</summary>
+    public static volatile bool ProbeEnabled = true;
+
     // ── 全局订阅（BGW_EventCollection 单例，与 BattleDamageMonitor 同模式）────────
     static BGW_EventCollection? _global;
     static BGW_EventCollection.Del_BGW_UnitCastSkillSuccess? _onCast;
     static Del_Void_ActorActorFloat? _onHurt;
     static b1.EventDelDefine.Del_Void? _onPreciseDodge;   // 完美闪避（客户端触发待验证，能响就记）
+    static b1.EventDelDefine.Del_BGW_OnSkillValidAttackFrameEnded? _onFrameEnd;   // 攻击帧结束（探针时间线）
     static bool _globalSubscribed;
 
     // ── 玩家闪避订阅（玩家自己的 BUS 事件集合；观察"铃→闪避→命中"时间线用）────────
@@ -64,6 +69,7 @@ public static class AttackAlertMonitor
         public AActor Actor = null!;
         public BUS_GSEventCollection? Col;
         public Del_AttackWarnningCheckBegin? OnBegin;
+        public Del_AttackWarnningCheckEnd? OnEnd;   // 预警结束（探针时间线：预警窗口实际长度）
         public string Name = "?";
         public int MissCount;      // 连续缺席计数（防抖退订）
         public long LastActivity;   // 最近一次起手/预警/命中时刻（战斗中不退订）
@@ -175,6 +181,8 @@ public static class AttackAlertMonitor
         {
             EnsureTimingsLoaded();
             EnsureSegmentsLoaded();
+            if (ProbeEnabled)
+                A11yLog.Info($"[AttackAlert] 🧪 招式测绘探针已开启（幽魂 vs 广智排查场，t={Environment.TickCount}）");
             SubscribeGlobal(context);
             SubscribePlayer();
             RefreshUnitSubs();
@@ -195,6 +203,7 @@ public static class AttackAlertMonitor
             {
                 if (_onCast != null) _global.Evt_BGW_UnitCastSkillSuccess -= _onCast;
                 if (_onHurt != null) _global.Evt_BGW_BeHurt -= _onHurt;
+                if (_onFrameEnd != null) _global.Evt_BGW_OnSkillValidAttackFrameEnded -= _onFrameEnd;
             }
         }
         catch { }
@@ -215,6 +224,7 @@ public static class AttackAlertMonitor
         _onCast = null;
         _onHurt = null;
         _onPreciseDodge = null;
+        _onFrameEnd = null;
         _globalSubscribed = false;
         _lastUnitScanMs = 0;
     }
@@ -231,9 +241,11 @@ public static class AttackAlertMonitor
             _onCast = OnUnitCastSkill;
             _onHurt = OnBeHurt;
             _onPreciseDodge = () => A11yLog.Info($"[AttackAlert] ✨完美闪避 t={Environment.TickCount}");
+            _onFrameEnd = OnAttackFrameEnd;
             _global.Evt_BGW_UnitCastSkillSuccess += _onCast;
             _global.Evt_BGW_BeHurt += _onHurt;
             _global.Evt_BBC_OnPreciseDodgeSuccess += _onPreciseDodge;
+            _global.Evt_BGW_OnSkillValidAttackFrameEnded += _onFrameEnd;
             _globalSubscribed = true;
             A11yLog.Info("[AttackAlert] ✅ 全局事件订阅完成（起手/命中/完美闪避）");
         }
@@ -357,7 +369,9 @@ public static class AttackAlertMonitor
             {
                 sub.OnBegin = (fromId, groupId, notifyId, weaponIdx, shapes, offset, filter, hitLv, dir, duration, anim, notifyBeginTime)
                     => OnWarnBegin(sub, duration, fromId, groupId, notifyId, weaponIdx, shapes, offset, filter, hitLv, dir, anim, notifyBeginTime);
+                sub.OnEnd = (fromId, notifyInstId) => ProbeLogWarnEnd(sub, fromId, notifyInstId);
                 col.Evt_AttackWarnningCheckBegin += sub.OnBegin;
+                col.Evt_AttackWarnningCheckEnd += sub.OnEnd;
             }
             _unitSubs[key] = sub;
             // Boss/头目订阅变更记 Info（诊断漏响用）；小怪 Debug 防刷屏
@@ -378,6 +392,7 @@ public static class AttackAlertMonitor
             if (sub.Col != null)
             {
                 if (sub.OnBegin != null) sub.Col.Evt_AttackWarnningCheckBegin -= sub.OnBegin;
+                if (sub.OnEnd != null) sub.Col.Evt_AttackWarnningCheckEnd -= sub.OnEnd;
             }
         }
         catch { }
@@ -518,6 +533,7 @@ public static class AttackAlertMonitor
             if (!GameState.IsInGame) return;
             var now = Environment.TickCount;
             TouchActivity(sub.Key);
+            ProbeLogWarn(sub, duration, fromId, groupId, notifyId, weaponIdx, shapes, offset, filter, hitLv, dir, anim, notifyBeginTime);
 
             // 招式表积累（2026-08-25）：把本预警段落的编号+时间并入该技能招式表
             RecordSegment(sub, notifyId, notifyBeginTime);
@@ -606,6 +622,113 @@ public static class AttackAlertMonitor
         {
             A11yLog.Warning($"[AttackAlert] 预警开始处理异常: {ex.Message}");
         }
+    }
+
+    /// <summary>招式测绘探针（2026-08-25 升级版）：预警事件全部 12 个参数打进日志，
+    /// 并追加该怪当前全部挂起铃的决策状态（技能/段号/段内时间/距响铃剩余/状态/是否消费/预警锚点）。
+    /// 与起手/命中/铃行按时间戳对齐后，可完整复盘"每个预警匹配了哪条挂起、铃何时响、为何吞"。</summary>
+    static void ProbeLogWarn(UnitSub sub, float duration, int fromId, int groupId, int notifyId, int weaponIdx,
+        List<FUStCheckShape> shapes, FVector offset, ESweepCheckHitFilterType filter, int hitLv, EHitActionDir dir,
+        UAnimSequenceBase? anim, float notifyBeginTime)
+    {
+        if (!ProbeEnabled) return;
+        try
+        {
+            var now = Environment.TickCount;
+
+            // 该单位最近一条未消费挂起攻击的技能ID（时间线对齐用；-1 = 无，如连招后续段）
+            int skillHint = -1;
+            for (int i = _pending.Count - 1; i >= 0; i--)
+            {
+                var cand = _pending[i];
+                if (cand.Key != sub.Key || cand.Consumed) continue;
+                if (now - cand.TCast >= 0 && now - cand.TCast <= HIT_WINDOW_MS) { skillHint = cand.Skill; break; }
+            }
+
+            string animName = "null";
+            if (anim != null)
+            {
+                try
+                {
+                    animName = anim.GetName();
+                    if (string.IsNullOrEmpty(animName)) animName = anim.GetType().Name;
+                }
+                catch { animName = anim.GetType().Name; }
+            }
+
+            var c = System.Globalization.CultureInfo.InvariantCulture;
+            var sb = new System.Text.StringBuilder();
+            sb.Append("[AttackAlert] 📐预警参数 ").Append(sub.Name)
+              .Append(" t=").Append(now)
+              .Append(" From=").Append(fromId)
+              .Append(" Group=").Append(groupId)
+              .Append(" Notify=").Append(notifyId)
+              .Append(" Weapon=").Append(weaponIdx)
+              .Append(" Dur=").Append(duration.ToString("F3", c))
+              .Append("s Dir=").Append(dir)
+              .Append(" HitLv=").Append(hitLv)
+              .Append(" Filter=").Append(filter)
+              .Append(" Offset=(").Append(offset.X.ToString("F0", c))
+              .Append(',').Append(offset.Y.ToString("F0", c))
+              .Append(',').Append(offset.Z.ToString("F0", c))
+              .Append(") Anim=").Append(animName)
+              .Append(" NotifyBegin=").Append(notifyBeginTime.ToString("F3", c))
+              .Append(" SkillHint=").Append(skillHint)
+              .Append(" Shapes[");
+            if (shapes != null && shapes.Count > 0)
+            {
+                for (int i = 0; i < shapes.Count; i++)
+                {
+                    if (i > 0) sb.Append(" | ");
+                    var s = shapes[i];
+                    string socket = "?";
+                    try { socket = s.SocketName.ToString(); } catch { }
+                    sb.Append(s.IsCapsuleShape ? "胶囊" : "球")
+                      .Append(" R=").Append(s.Radius.ToString("F0", c))
+                      .Append(" Socket=").Append(socket)
+                      .Append(" Rot=(").Append(s.Rotation.X.ToString("F0", c))
+                      .Append(',').Append(s.Rotation.Y.ToString("F0", c))
+                      .Append(',').Append(s.Rotation.Z.ToString("F0", c))
+                      .Append(") Scale=(").Append(s.Scale.X.ToString("F2", c))
+                      .Append(',').Append(s.Scale.Y.ToString("F2", c))
+                      .Append(',').Append(s.Scale.Z.ToString("F2", c))
+                      .Append(')');
+                }
+            }
+            sb.Append("] Pending=[");
+            bool first = true;
+            for (int i = 0; i < _pending.Count; i++)
+            {
+                var q = _pending[i];
+                if (q.Key != sub.Key) continue;
+                if (!first) sb.Append(" | ");
+                first = false;
+                sb.Append("sk=").Append(q.Skill)
+                  .Append(" n=").Append(q.Notify)
+                  .Append(" b=").Append(q.BeginMs)
+                  .Append(" at=").Append(q.BeepAt - now)
+                  .Append(" kind=").Append(q.BeepKind)
+                  .Append(" cons=").Append(q.Consumed ? 1 : 0)
+                  .Append(" warn=").Append(q.TWarn >= 0 ? (q.TWarn - now).ToString() : "-");
+            }
+            sb.Append(']');
+            A11yLog.Info(sb.ToString());
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[AttackAlert] 预警参数记录异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>招式测绘探针：预警结束事件（From/NotifyInst 与开始行配对，观察预警窗口实际长度）。</summary>
+    static void ProbeLogWarnEnd(UnitSub sub, int fromId, int notifyInstId)
+    {
+        if (!ProbeEnabled) return;
+        try
+        {
+            A11yLog.Info($"[AttackAlert] 📐预警结束 {sub.Name} t={Environment.TickCount} From={fromId} NotifyInst={notifyInstId}");
+        }
+        catch { }
     }
 
     static void OnBeHurt(AActor victim, AActor attacker, float dmg)
@@ -707,6 +830,24 @@ public static class AttackAlertMonitor
         }
     }
 
+    /// <summary>攻击帧结束探针（时间线锚点：区分"招式结束"与"后续段"的边界）。
+    /// 只记日志不动任何状态——2026-08-22 修复：不再在此取消挂起铃（幽魂多段攻击每段之间都触发本事件，
+    /// 取消会误杀下一段的精准铃）；落空攻击的挂起铃由 8 秒过期清理兜底。</summary>
+    static void OnAttackFrameEnd(AActor attacker, int skillId)
+    {
+        try
+        {
+            if (!GameState.IsInGame) return;
+            var player = WkUtils.GetControlledPawn();
+            if (player == null || ReferenceEquals(attacker, player)) return;
+            long key = KeyOf(attacker);
+            if (key == 0) return;
+            TouchActivity(key);
+            A11yLog.Info($"[AttackAlert] 🔚攻击帧结束 t={Environment.TickCount} {EnemyTracker.ResolveEnemyName(attacker)} 技能={skillId}");
+        }
+        catch { }
+    }
+
     // ════════════════ 响铃调度 ════════════════
 
     static void StartScheduler()
@@ -775,7 +916,11 @@ public static class AttackAlertMonitor
             var target = BGUFunctionLibraryCS.GetUnitLockTargetActor(f.Actor);
             if (target != null && !ReferenceEquals(target, player)) return;   // 目标换人 → 不响
             if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
-            if (!PassBellGate()) return;
+            if (!PassBellGate())
+            {
+                A11yLog.Debug($"[AttackAlert] 🔇吞铃 {f.Name}（继续躲铃，350ms闸）");
+                return;
+            }
             var ap = f.Actor.GetActorLocation();
             double az = EnvironmentScanner.RecalcAzimuth(ap);
             double dist = DistanceToPlayerM(f.Actor);
@@ -812,7 +957,11 @@ public static class AttackAlertMonitor
             var target = BGUFunctionLibraryCS.GetUnitLockTargetActor(p.Actor);
             if (target != null && !ReferenceEquals(target, player)) return;   // 目标换人 → 不响
             if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
-            if (!PassBellGate()) return;   // 350ms 内已响过 → 吞掉
+            if (!PassBellGate())
+            {
+                A11yLog.Debug($"[AttackAlert] 🔇吞铃 {p.Name} 技能={p.Skill}{(p.Notify >= 0 ? $" 段Notify={p.Notify}(表{p.BeginMs}ms)" : "")}（350ms闸）");
+                return;   // 350ms 内已响过 → 吞掉
+            }
 
             var ap = p.Actor.GetActorLocation();
             double az = EnvironmentScanner.RecalcAzimuth(ap);
@@ -838,7 +987,11 @@ public static class AttackAlertMonitor
             if (!Enabled) return;
             if (actor == null || actor.IsDestroyed) return;
             if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
-            if (!PassBellGate()) return;
+            if (!PassBellGate())
+            {
+                A11yLog.Debug($"[AttackAlert] 🔇吞铃 {name} 技能={skill}（预警铃，350ms闸）");
+                return;
+            }
             var ap = actor.GetActorLocation();
             double az = EnvironmentScanner.RecalcAzimuth(ap);
             double dist = DistanceToPlayerM(actor);
