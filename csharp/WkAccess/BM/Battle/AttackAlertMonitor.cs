@@ -140,6 +140,7 @@ public static class AttackAlertMonitor
         public long Key;
         public AActor? Actor;
         public string Name = "?";
+        public long Cast;        // 所属起手 tick（同招闸认招用，2026-08-26）
         public long FireAt;
     }
     static readonly List<FollowupBell> _followups = new();
@@ -174,8 +175,10 @@ public static class AttackAlertMonitor
     // 全局响铃闸：350ms 内只响一声（SpatialBeep 单声道；连招多段/多怪合并）
     static long _lastBellMs;
     const int BELL_GATE_MS = 350;
-    // 同怪最近响铃时刻：预警铃去重用（同一招已响过铃 → 红光晚铃不补第二声）
-    static readonly Dictionary<long, long> _lastBellPerUnit = new();
+    // 同怪最近响铃时刻：(cast, tick)——预警铃去重用（同一招已响过铃 → 红光晚铃不补第二声）。
+    // 2026-08-26 闸门"认招不认怪"：换新招后第一声铃不受上一招 900ms 限制
+    // （战测：boss 连发两招，前一招的铃把后一招的铃全吞，后一招挨打没声）。
+    static readonly Dictionary<long, (long Cast, long Tick)> _lastBellPerUnit = new();
     const int WARN_SUPPRESS_AFTER_BELL_MS = 1500;   // 同怪 1.5s 内响过铃 → 预警铃让位（2026-08-23）
     // 每招响铃计数：(unitKey, castTick) → 已响次数（一次起手最多 MAX_BELLS_PER_CAST 声，防连环铃）
     static readonly Dictionary<long, (long Cast, int Count)> _bellsPerCast = new();
@@ -720,7 +723,13 @@ public static class AttackAlertMonitor
                             long realHit = RealHitFor(cand, drift);   // 窗口段用窗口锚点，预警/判定框段用各自锚点（同一时间线漂移）
                             if (realHit == long.MinValue) continue;
                             if (realHit <= now - 100) { cand.BeepKind = 9; cancelled++; }        // 命中确定已发生：废铃
-                            else { cand.BeepAt = Math.Max(now + 1, BellTimeFor(cand, drift)); resched++; }   // 立即响（提前量不足也响，宁早勿静）
+                            else
+                            {
+                                long bt = BellTimeFor(cand, drift);
+                                if (bt == long.MinValue) continue;
+                                if (bt <= now) { cand.BeepKind = 9; cancelled++; }   // 铃点已过：补响=废铃（实测铃→命中 16/31ms 纯噪音，2026-08-26 掐掉）
+                                else { cand.BeepAt = bt; resched++; }
+                            }
                         }
                         if (Math.Abs(drift) > 40 || cancelled > 0)
                             A11yLog.Info($"[AttackAlert] 📐分段校时 {sub.Name} 技能={skillHint} Anim={byNotify.BeginMs}ms 漂移={drift}ms（补排{resched} 作废{cancelled}）");
@@ -749,7 +758,7 @@ public static class AttackAlertMonitor
                 // 没响过铃的（没学过的招/首遇）保留预警铃兜底，保证不闷声打人。
                 if (HasPendingFollowup(sub.Key)) { A11yLog.Info($"[AttackAlert] 🔕预警让位补铃 {sub.Name} t={now}（已排补铃，此段红光不响）"); return; }
                 if (HasBellRecently(sub.Key)) { A11yLog.Info($"[AttackAlert] 🔕预警铃去重 {sub.Name} t={now}（同怪近1.5s已响过，此红光不补）"); return; }
-                FireWarnDodge(sub.Key, sub.Actor, sub.Name, -1);
+                FireWarnDodge(sub.Key, sub.Actor, sub.Name, -1, -1);
                 return;
             }
 
@@ -758,7 +767,7 @@ public static class AttackAlertMonitor
                 // 该攻击已有一段预警：后续段预警 → 有补铃挂起或近期已响过铃时让位静默
                 if (HasPendingFollowup(sub.Key)) { A11yLog.Info($"[AttackAlert] 🔕预警让位补铃 {sub.Name} t={now}（连招后续段，已排补铃不响）"); return; }
                 if (HasBellRecently(sub.Key)) { A11yLog.Info($"[AttackAlert] 🔕预警铃去重 {sub.Name} t={now}（连招后续段，近1.5s已响过不补）"); return; }
-                FireWarnDodge(sub.Key, sub.Actor, sub.Name, matched.Skill);
+                FireWarnDodge(sub.Key, sub.Actor, sub.Name, matched.Skill, matched.TCast);
                 return;
             }
 
@@ -770,7 +779,7 @@ public static class AttackAlertMonitor
             if (matched.BeepKind == 0)
             {
                 matched.BeepKind = 9;   // 作废默认铃
-                FireWarnDodge(sub.Key, sub.Actor, sub.Name, matched.Skill);
+                FireWarnDodge(sub.Key, sub.Actor, sub.Name, matched.Skill, matched.TCast);
             }
         }
         catch (Exception ex)
@@ -1004,7 +1013,13 @@ public static class AttackAlertMonitor
                                 long realHit = RealHitFor(cand, drift);
                                 if (realHit == long.MinValue) continue;
                                 if (realHit <= now - 100) { cand.BeepKind = 9; cancelled++; }   // 命中确定已发生：废铃
-                                else { cand.BeepAt = Math.Max(now + 1, BellTimeFor(cand, drift)); resched++; }
+                                else
+                                {
+                                    long bt = BellTimeFor(cand, drift);
+                                    if (bt == long.MinValue) continue;
+                                    if (bt <= now) { cand.BeepKind = 9; cancelled++; }   // 铃点已过：补响=废铃（实测铃→命中 16/31ms 纯噪音，2026-08-26 掐掉）
+                                    else { cand.BeepAt = bt; resched++; }
+                                }
                             }
                             if (Math.Abs(drift) > 40 || cancelled > 0)
                                 A11yLog.Info($"[AttackAlert] 📐判定框校时 {sub.Name} 技能={skillHint} Anim={byAnim.BeginMs}ms 漂移={drift}ms（补排{resched} 作废{cancelled}）");
@@ -1125,7 +1140,13 @@ public static class AttackAlertMonitor
                                 long realHit = RealHitFor(cand, drift);
                                 if (realHit == long.MinValue) continue;
                                 if (realHit <= now - 100) { cand.BeepKind = 9; cancelled++; }   // 窗口已过：废铃
-                                else { cand.BeepAt = Math.Max(now + 1, BellTimeFor(cand, drift)); resched++; }
+                                else
+                                {
+                                    long bt = BellTimeFor(cand, drift);
+                                    if (bt == long.MinValue) continue;
+                                    if (bt <= now) { cand.BeepKind = 9; cancelled++; }   // 铃点已过：补响=废铃（实测铃→命中 16/31ms 纯噪音，2026-08-26 掐掉）
+                                    else { cand.BeepAt = bt; resched++; }
+                                }
                             }
                             if (Math.Abs(drift) > 40 || cancelled > 0)
                                 A11yLog.Info($"[AttackAlert] 📐窗口校时 {sub.Name} 技能={skillHint} Anim={byAnim.BeginMs}ms 漂移={drift}ms（补排{resched} 作废{cancelled}）");
@@ -1227,7 +1248,7 @@ public static class AttackAlertMonitor
                 {
                     minGap = gapInfo.Recent.Min();
                     long delay = (long)Math.Max(FOLLOWUP_MIN_DELAY_MS, minGap - LEAD_MS);
-                    ScheduleFollowupBell(key, p.Actor, p.Name, now + delay);
+                    ScheduleFollowupBell(key, p.Actor, p.Name, p.TCast, now + delay);
                     scheduled = true;
                 }
                 _lastHitSkill[key] = skillKey;
@@ -1363,7 +1384,7 @@ public static class AttackAlertMonitor
             var target = BGUFunctionLibraryCS.GetUnitLockTargetActor(f.Actor);
             if (target != null && !ReferenceEquals(target, player)) return;   // 目标换人 → 不响
             if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
-            if (HasBellWithin(f.Key, MIN_UNIT_BELL_GAP_MS))
+            if (HasBellWithin(f.Key, f.Cast, MIN_UNIT_BELL_GAP_MS))
             {
                 A11yLog.Info($"[AttackAlert] 🔇吞铃 {f.Name}（继续躲铃，同怪{MIN_UNIT_BELL_GAP_MS}ms闸）");
                 return;
@@ -1378,21 +1399,21 @@ public static class AttackAlertMonitor
             double dist = DistanceToPlayerM(f.Actor);
             if (SpatialBeep.IsReady) SpatialBeep.PlayDodge(az, dist);
             else A11yTolk.Speak("躲", interrupt: true);
-            _lastBellPerUnit[f.Key] = Environment.TickCount;
+            _lastBellPerUnit[f.Key] = (f.Cast, Environment.TickCount);
             A11yLog.Info($"[AttackAlert] 🔊继续躲铃 {f.Name} 距离={dist:F1}m（连招后续段）");
         }
         catch { }
     }
 
     /// <summary>登记补铃计划：攻击者新一轮起手时清掉旧的（防旧计划串场）。</summary>
-    static void ScheduleFollowupBell(long key, AActor? actor, string name, long fireAt)
+    static void ScheduleFollowupBell(long key, AActor? actor, string name, long castTick, long fireAt)
     {
         if (actor == null || actor.IsDestroyed) return;
         // 同攻击者已有未到点的补铃 → 不重复登记
         foreach (var f in _followups)
             if (f.Key == key && f.FireAt > Environment.TickCount) return;
         if (_followups.Count >= MAX_FOLLOWUPS) _followups.RemoveAt(0);
-        _followups.Add(new FollowupBell { Key = key, Actor = actor, Name = name, FireAt = fireAt });
+        _followups.Add(new FollowupBell { Key = key, Actor = actor, Name = name, Cast = castTick, FireAt = fireAt });
     }
 
     /// <summary>官方骨架对齐排铃（2026-08-25）：红光/判定框事件给出"动画内位置"后，
@@ -1472,7 +1493,7 @@ public static class AttackAlertMonitor
             var target = BGUFunctionLibraryCS.GetUnitLockTargetActor(b.Actor);
             if (target != null && !ReferenceEquals(target, player)) return false;   // 目标换人 → 不响
             if (EnvironmentScanSpeaker.IsInputPageBlocked()) return false;
-            if (HasBellWithin(b.Key, MIN_UNIT_BELL_GAP_MS))
+            if (HasBellWithin(b.Key, b.Cast, MIN_UNIT_BELL_GAP_MS))
             {
                 A11yLog.Info($"[AttackAlert] 🔇吞铃 {b.Name} 技能={b.Skill}（骨架铃，同怪{MIN_UNIT_BELL_GAP_MS}ms闸）");
                 return false;
@@ -1493,7 +1514,7 @@ public static class AttackAlertMonitor
             double dist = DistanceToPlayerM(b.Actor);
             if (SpatialBeep.IsReady) SpatialBeep.PlayDodge(az, dist);
             else A11yTolk.Speak("躲", interrupt: true);
-            _lastBellPerUnit[b.Key] = Environment.TickCount;
+            _lastBellPerUnit[b.Key] = (b.Cast, Environment.TickCount);
             A11yLog.Info($"[AttackAlert] 🔊骨架铃 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s 距离={dist:F1}m（官方骨架）");
             return true;
         }
@@ -1559,10 +1580,10 @@ public static class AttackAlertMonitor
             var target = BGUFunctionLibraryCS.GetUnitLockTargetActor(p.Actor);
             if (target != null && !ReferenceEquals(target, player)) return;   // 目标换人 → 不响
             if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
-            if (HasBellWithin(p.Key, MIN_UNIT_BELL_GAP_MS))
+            if (HasBellWithin(p.Key, p.TCast, MIN_UNIT_BELL_GAP_MS))
             {
                 A11yLog.Info($"[AttackAlert] 🔇吞铃 {p.Name} 技能={p.Skill}{(p.BeginMs > 0 ? $" 段Anim={p.BeginMs}ms" : "")}（同怪{MIN_UNIT_BELL_GAP_MS}ms闸）");
-                return;   // 同怪密集连招合并，防叮叮叮
+                return;   // 同招密集连招合并，防叮叮叮（认招不认怪，2026-08-26）
             }
             if (!PassBellGate())
             {
@@ -1583,7 +1604,7 @@ public static class AttackAlertMonitor
             if (SpatialBeep.IsReady) SpatialBeep.PlayDodge(az, dist);
             else A11yTolk.Speak("躲", interrupt: true);   // HRTF 未就绪 → TTS 兜底
 
-            _lastBellPerUnit[p.Key] = Environment.TickCount;   // 记每单位响铃时刻（连招段间距闸用）
+            _lastBellPerUnit[p.Key] = (p.TCast, Environment.TickCount);   // 记每单位响铃时刻（同招段间距闸用）
             A11yLog.Info($"[AttackAlert] 🔊躲铃 {p.Name} 技能={p.Skill}{(p.BeginMs > 0 ? $" 段Anim={p.BeginMs}ms" : "")} 距离={dist:F1}m 学习={(p.Learned ? "是" : "否")}");
         }
         catch (Exception ex)
@@ -1592,15 +1613,16 @@ public static class AttackAlertMonitor
         }
     }
 
-    /// <summary>锚点时刻的"躲"音（无数据攻击取消默认铃改期 / 判定框开启 / 精确闪避窗口 / 连招各段兜底）。</summary>
-    static void FireWarnDodge(long key, AActor? actor, string name, int skill, string why = "预警时刻")
+    /// <summary>锚点时刻的"躲"音（无数据攻击取消默认铃改期 / 判定框开启 / 精确闪避窗口 / 连招各段兜底）。
+    /// castTick ≤ 0 = 无起手兜底铃（不参与同招闸）。</summary>
+    static void FireWarnDodge(long key, AActor? actor, string name, int skill, long castTick, string why = "预警时刻")
     {
         try
         {
             if (!Enabled) return;
             if (actor == null || actor.IsDestroyed) return;
             if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
-            if (HasBellWithin(key, MIN_UNIT_BELL_GAP_MS))
+            if (HasBellWithin(key, castTick, MIN_UNIT_BELL_GAP_MS))
             {
                 A11yLog.Info($"[AttackAlert] 🔇吞铃 {name} 技能={skill}（{why}铃，同怪{MIN_UNIT_BELL_GAP_MS}ms闸）");
                 return;
@@ -1615,7 +1637,7 @@ public static class AttackAlertMonitor
             double dist = DistanceToPlayerM(actor);
             if (SpatialBeep.IsReady) SpatialBeep.PlayDodge(az, dist);
             else A11yTolk.Speak("躲", interrupt: true);
-            _lastBellPerUnit[key] = Environment.TickCount;
+            _lastBellPerUnit[key] = (castTick, Environment.TickCount);
             A11yLog.Info($"[AttackAlert] 🔊躲铃 {name} 技能={skill} 距离={dist:F1}m（{why}）");
         }
         catch { }
@@ -1624,15 +1646,18 @@ public static class AttackAlertMonitor
     /// <summary>同一怪最近 WARN_SUPPRESS_AFTER_BELL_MS 内响过铃 → true（红光晚铃去重）。</summary>
     static bool HasBellRecently(long key)
     {
-        return _lastBellPerUnit.TryGetValue(key, out var lb) &&
-               Environment.TickCount - lb < WARN_SUPPRESS_AFTER_BELL_MS;
+        return _lastBellPerUnit.TryGetValue(key, out var e) &&
+               Environment.TickCount - e.Tick < WARN_SUPPRESS_AFTER_BELL_MS;
     }
 
-    /// <summary>同一怪最近 ms 毫秒内响过铃 → true（判定框兜底铃/精确闪避铃去重用）。</summary>
-    static bool HasBellWithin(long key, int ms)
+    /// <summary>同一次起手（cast 相同）最近 ms 毫秒内响过铃 → true（连招段间距闸）。
+    /// 2026-08-26 认招不认怪：换新招（cast 不同/未知）不压新招的铃——350ms 全局闸仍防叠音。</summary>
+    static bool HasBellWithin(long key, long castTick, int ms)
     {
-        return _lastBellPerUnit.TryGetValue(key, out var lb) &&
-               Environment.TickCount - lb < ms;
+        if (castTick <= 0) return false;   // 无起手的兜底铃不参与同招闸
+        return _lastBellPerUnit.TryGetValue(key, out var e) &&
+               e.Cast == castTick &&
+               Environment.TickCount - e.Tick < ms;
     }
 
     /// <summary>该攻击者是否有未到点的"继续躲"补铃（有则连招段预警让位静默）。</summary>
