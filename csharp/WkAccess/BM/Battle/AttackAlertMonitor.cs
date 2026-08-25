@@ -148,10 +148,12 @@ public static class AttackAlertMonitor
 
     // 官方骨架铃（2026-08-25：从游戏 pak 解出的判定框时间骨架。"后续该躲段"在事件对齐后提前响，
     // 专治"连招第3+段没声"。骨架 = 该招各变体的判定框位置(动画秒)，事件给出现场对齐锚点后推算其余段时刻）
-    // 2026-08-26 改三处：①每次预警/判定框事件都再锚定重排未响铃（治中途变速 BANS_GSSetAMSpeedRate
+    // 2026-08-26 改四处：①每次预警/判定框事件都再锚定重排未响铃（治中途变速 BANS_GSSetAMSpeedRate
     // 造成的墙钟漂移）；②独立响铃预算：每招最多真响 5 声、与普通铃分账、被闸吞的不烧预算
     // （战测修复：此前与普通铃共用 3 声预算，Fast_32 五段连招后三段全静默挨打）；
-    // ③每次起手最多排 4 个骨架铃（幽魂 30_1 一条 96 个判定点，不排满）。
+    // ③每次起手最多排 4 个骨架铃（幽魂 30_1 一条 96 个判定点，不排满）；
+    // ④动画钟轮询（战测铃→判定框漂到 984/1422/2141ms 后根治）：铃改由敌人当前 montage
+    // 实际播放位置触发，墙钟 FireAt 只作读不到动画时的兜底。
     sealed class SkeletonBell
     {
         public long Key;
@@ -161,8 +163,9 @@ public static class AttackAlertMonitor
         public long Cast;           // 起手 tick（0=时间桶兜底）；响铃时纳入每招响铃上限
         public string CastKey = ""; // 再锚定分组键："动画名#起手tick"（兜底用 "动画名#b桶"）
         public float Pos;           // 目标判定框位置（动画秒；对账匹配用）
-        public long FireAt;         // 计划响铃 tick
+        public long FireAt;         // 计划响铃 tick（动画钟读不到时的墙钟兜底）
         public long FiredAt = -1;   // 实际响铃 tick（-1=未响；对账起点）
+        public int MismatchTicks;   // 连续检测到"当前 montage 已换"的次数（≥3 撤铃，2026-08-26）
     }
     static readonly List<SkeletonBell> _skeletonBells = new();
     static readonly List<SkeletonBell> _skeletonFired = new();  // 已响骨架铃记录（对账"铃→判定框"）
@@ -170,6 +173,12 @@ public static class AttackAlertMonitor
     const int MAX_SKELETON_FIRED = 64;           // 对账记录上限（防超长招撑爆）
     const int SKELETON_RECON_WINDOW_MS = 3000;   // 已响骨架铃 3s 内无判定框落地 → 提示
     const float SKELETON_RECON_TOL_S = 0.25f;    // 对账匹配容差（表内 250ms 合并）
+    // 精确闪避窗口"按!"音（2026-08-26 用户提议"同步判定窗口"）：窗口→命中只有 16~266ms 做主铃来不及，
+    // 作"第二反应"音——主铃近期响过（玩家有准备）时补一声，救"主铃被变速骗早"的场。
+    static readonly Dictionary<long, (int Notify, long Tick)> _lastNowCue = new();
+    const int NOW_CUE_AFTER_BELL_WINDOW_MS = 2500;   // 主铃后 2.5s 内的窗口才补"按!"
+    const int NOW_CUE_MIN_GAP_MS = 400;              // 同怪两次"按!"最小间隔
+    const int NOW_CUE_SAME_NOTIFY_MS = 600;          // 同段窗口重复广播去重
     static readonly Dictionary<string, List<List<float>>> _skeletons = new();   // 动画名 → 变体(判定框位置秒)列表
 
     // 全局响铃闸：350ms 内只响一声（SpatialBeep 单声道；连招多段/多怪合并）
@@ -290,6 +299,7 @@ public static class AttackAlertMonitor
         _lastBellPerUnit.Clear();
         _bellsPerCast.Clear();
         _skeletonRingsPerCast.Clear();
+        _lastNowCue.Clear();
         try { _schedTimer?.Dispose(); } catch { }
         _schedTimer = null;
         SaveTimingsNow();
@@ -1082,6 +1092,7 @@ public static class AttackAlertMonitor
             TouchActivity(key);
 
             var now = Environment.TickCount;
+            FireWindowNowCue(sub, attacker, notifyId, now);   // 窗口"按!"音（主铃已响过时补第二反应）
             if (ProbeEnabled)
             {
                 var c = System.Globalization.CultureInfo.InvariantCulture;
@@ -1316,6 +1327,7 @@ public static class AttackAlertMonitor
                 _lastHitTick.Clear();
                 _followups.Clear();
                 _skeletonBells.Clear();
+                _lastNowCue.Clear();
                 return;
             }
 
@@ -1354,13 +1366,74 @@ public static class AttackAlertMonitor
                 FireFollowup(f);
             }
 
-            // 官方骨架铃：到点响（350ms/同怪900ms/每招上限 闸在 FireSkeletonBell 内统一挡）
-            for (int i = _skeletonBells.Count - 1; i >= 0; i--)
+            // 官方骨架铃：到点响（350ms/同怪900ms/每招上限 闸在 FireSkeletonBell 内统一挡）。
+            // 2026-08-26 动画钟：优先按敌人当前 montage 实际播放位置触发（位置≥目标−600ms 即响，
+            // 免疫中途变速的墙钟漂移——战测铃→判定框曾漂到 984/1422/2141ms）；墙钟 FireAt 仅作
+            // "读不到动画"时的兜底。当前 montage 已换成别的 → 本铃所属攻击已结束，撤铃。
+            if (_skeletonBells.Count > 0)
             {
-                var b = _skeletonBells[i];
-                if (now < b.FireAt) continue;
-                _skeletonBells.RemoveAt(i);
-                if (FireSkeletonBell(b)) RecordSkeletonFired(b, now);   // 真响了的铃才进对账
+                var groups = new Dictionary<long, List<SkeletonBell>>();
+                for (int i = 0; i < _skeletonBells.Count; i++)
+                {
+                    var b = _skeletonBells[i];
+                    if (!groups.TryGetValue(b.Key, out var gl)) { gl = new List<SkeletonBell>(); groups[b.Key] = gl; }
+                    gl.Add(b);
+                }
+                foreach (var kv in groups)
+                {
+                    var (animName, pos, ok) = CurrentMontageOf(kv.Value[0].Actor);
+                    if (ok && animName.Length > 0)
+                    {
+                        // 动画钟可用：本组一律按播放位置判定（不走墙钟）
+                        for (int i = _skeletonBells.Count - 1; i >= 0; i--)
+                        {
+                            var b = _skeletonBells[i];
+                            if (b.Key != kv.Key) continue;
+                            bool sameAnim = b.CastKey.Length > 0 &&
+                                b.CastKey.StartsWith(animName + "#", StringComparison.OrdinalIgnoreCase);
+                            if (!sameAnim)
+                            {
+                                // 动画已换：连招被打断/分支段不会落地 → 连续 3 次才撤（防瞬时换动画误撤）
+                                if (++b.MismatchTicks >= 3)
+                                {
+                                    _skeletonBells.RemoveAt(i);
+                                    A11yLog.Debug($"[AttackAlert] ⏱撤骨架铃 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s（动画已切换）");
+                                }
+                                continue;
+                            }
+                            b.MismatchTicks = 0;
+                            if (pos >= b.Pos - SKELETON_LEAD_MS / 1000f)
+                            {
+                                _skeletonBells.RemoveAt(i);
+                                if (FireSkeletonBell(b)) RecordSkeletonFired(b, now);   // 真响了的铃才进对账
+                            }
+                        }
+                        continue;
+                    }
+                    if (ok)
+                    {
+                        // 读到了但当前无 montage 播放：攻击动画已结束 → 未响铃全部撤（同样 3 次防抖）
+                        for (int i = _skeletonBells.Count - 1; i >= 0; i--)
+                        {
+                            var b = _skeletonBells[i];
+                            if (b.Key != kv.Key) continue;
+                            if (++b.MismatchTicks >= 3)
+                            {
+                                _skeletonBells.RemoveAt(i);
+                                A11yLog.Debug($"[AttackAlert] ⏱撤骨架铃 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s（动画已结束）");
+                            }
+                        }
+                        continue;
+                    }
+                    // 动画钟读不到：墙钟兜底（宁早勿静，旧行为）
+                    for (int i = _skeletonBells.Count - 1; i >= 0; i--)
+                    {
+                        var b = _skeletonBells[i];
+                        if (b.Key != kv.Key || now < b.FireAt) continue;
+                        _skeletonBells.RemoveAt(i);
+                        if (FireSkeletonBell(b)) RecordSkeletonFired(b, now);
+                    }
+                }
             }
 
             // 对账清理：已响骨架铃超窗仍无判定框落地 → 提示（连招打断/分支段未出招都可能，仅观察）
@@ -1478,6 +1551,28 @@ public static class AttackAlertMonitor
     {
         if (anim == null) return "";
         try { return anim.GetName(); } catch { return ""; }
+    }
+
+    /// <summary>动画钟（2026-08-26）：读敌人当前正在播放的 montage 名字 + 播放位置（秒）。
+    /// 返回 (名字, 位置, ok)；ok=false = 反射读取失败（墙钟兜底），名字空 = 当前无 montage。</summary>
+    static (string Name, float Pos, bool Ok) CurrentMontageOf(AActor? actor)
+    {
+        try
+        {
+            if (actor == null || actor.IsDestroyed) return ("", 0, true);
+            var mesh = actor.GetComponentByClass<USkeletalMeshComponent>();
+            if (mesh == null) return ("", 0, false);
+            var anim = mesh.GetAnimInstance();
+            if (anim == null) return ("", 0, false);
+            var montage = anim.GetCurrentActiveMontage();
+            if (montage == null) return ("", 0, true);
+            string name;
+            try { name = montage.GetName(); } catch { name = ""; }
+            if (name.Length == 0) return ("", 0, false);
+            float pos = anim.Montage_GetPosition(montage);
+            return (name, pos, true);
+        }
+        catch { return ("", 0, false); }
     }
 
     /// <summary>骨架铃到点响（游戏线程）。守卫与普通铃一致：每招响铃上限 + 350ms 全局闸 + 同怪 900ms 闸（防叮叮叮）。
@@ -1639,6 +1734,38 @@ public static class AttackAlertMonitor
             else A11yTolk.Speak("躲", interrupt: true);
             _lastBellPerUnit[key] = (castTick, Environment.TickCount);
             A11yLog.Info($"[AttackAlert] 🔊躲铃 {name} 技能={skill} 距离={dist:F1}m（{why}）");
+        }
+        catch { }
+    }
+
+    /// <summary>精确闪避窗口"按!"音（2026-08-26 用户提议"同步判定窗口"的落地版）：
+    /// 主铃（躲/骨架）近期响过、玩家有准备时，在窗口时刻补一声极短"哒"——主铃被变速骗早时，
+    /// 玩家滚早了没挨打正悬着心，这声"哒"给第二反应机会。无主铃的窗口不响（16~266ms 来不及，纯惊吓）。</summary>
+    static void FireWindowNowCue(UnitSub sub, AActor attacker, int notifyId, long now)
+    {
+        try
+        {
+            if (!Enabled) return;
+            var player = WkUtils.GetControlledPawn();
+            if (player == null || player.IsDestroyed) return;
+            var target = BGUFunctionLibraryCS.GetUnitLockTargetActor(attacker);
+            if (target != null && !ReferenceEquals(target, player)) return;   // 不是冲玩家 → 不响
+            if (!_lastBellPerUnit.TryGetValue(sub.Key, out var lb) ||
+                now - lb.Tick > NOW_CUE_AFTER_BELL_WINDOW_MS) return;         // 近期无主铃 → 不补
+            if (_lastNowCue.TryGetValue(sub.Key, out var prev))
+            {
+                if (prev.Notify == notifyId && now - prev.Tick < NOW_CUE_SAME_NOTIFY_MS) return;   // 同段窗口重复广播
+                if (now - prev.Tick < NOW_CUE_MIN_GAP_MS) return;                                  // 同怪太密
+            }
+            if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
+            if (!PassBellGate()) return;
+            var ap = attacker.GetActorLocation();
+            double az = EnvironmentScanner.RecalcAzimuth(ap);
+            double dist = DistanceToPlayerM(attacker);
+            if (SpatialBeep.IsReady) SpatialBeep.PlayNow(az, dist);
+            else A11yTolk.Speak("按", interrupt: true);
+            _lastNowCue[sub.Key] = (notifyId, now);
+            A11yLog.Info($"[AttackAlert] 🔔按铃 {sub.Name} 距离={dist:F1}m（精确闪避窗口第二反应）");
         }
         catch { }
     }

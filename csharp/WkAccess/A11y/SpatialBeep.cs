@@ -21,6 +21,7 @@ public static class SpatialBeep
     static float[][][] _hrirs;        // [azIdx][ear(0=L,1=R)][512]
     static float[] _ping;             // 生成的"叮"（mono，导航/扫描用）
     static float[] _pingDodge;        // 攻击预警"躲"音（高频短促，命中前 lead 时刻响）
+    static float[] _pingNow;          // 精确闪避窗口"按!"音（极短高频，2026-08-26）
     static WaveOutEvent? _player;
     static SpatialPingProvider? _provider;
     static readonly object _lock = new object();
@@ -40,6 +41,8 @@ public static class SpatialBeep
             _ping = MakeTone(new double[] { 880, 1760, 2640, 3520 }, new double[] { 1.0, 0.5, 0.3, 0.2 }, 0.4);
             // 攻击预警音色（2026-08-22）：躲=高频短促"现在按"。
             _pingDodge = MakeTone(new double[] { 1318, 2637, 3951 }, new double[] { 1.0, 0.55, 0.3 }, 0.18);
+            // 精确闪避窗口"按!"音（2026-08-26）：更高更短的一"哒"，与提前"躲"音明确区分。
+            _pingNow = MakeTone(new double[] { 2093, 4186 }, new double[] { 1.0, 0.45 }, 0.07, 30.0);
             // 热重载防泄漏：替换设备前先释放旧设备
             lock (_lock)
             {
@@ -68,6 +71,13 @@ public static class SpatialBeep
     {
         if (_pingDodge == null) return;
         PlayCore(_pingDodge, azimuthDeg, distMeters, 0.2);
+    }
+
+    /// <summary>精确闪避窗口"按!"音（2026-08-26）：极短一"哒"，主铃被变速骗早时的第二反应信号。</summary>
+    public static void PlayNow(double azimuthDeg, double distMeters)
+    {
+        if (_pingNow == null) return;
+        PlayCore(_pingNow, azimuthDeg, distMeters, 0.28);
     }
 
     static void PlayCore(float[] ping, double azimuthDeg, double distMeters, double gainMin)
