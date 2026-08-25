@@ -179,6 +179,14 @@ public static class AttackAlertMonitor
     const int NOW_CUE_MIN_GAP_MS = 400;              // 同怪两次"按!"最小间隔
     const int NOW_CUE_SAME_NOTIFY_MS = 600;          // 同段窗口重复广播去重
     static readonly Dictionary<string, List<List<float>>> _skeletons = new();   // 动画名 → 变体(判定框位置秒)列表
+    // 弹波时刻表（2026-08-26）：动画名 → 波生成时刻(秒)。波 = BANS_GSSpawnBullets，
+    // 每段判定框后 34~150ms 生成，是独立伤害源（实测波可飞约 2.9s 命中 25m 外玩家）。
+    static readonly Dictionary<string, List<float>> _waves = new();
+    // 波提醒状态：(动画#起手#波时刻) 已响集合 + 同怪波音最小间隔
+    static readonly HashSet<string> _waveCued = new();
+    static readonly Dictionary<long, long> _lastWaveTick = new();
+    const int WAVE_CUE_MIN_GAP_MS = 600;      // 同怪两道波提示最小间隔（成对波 34ms 只响一声）
+    const int MAX_WAVE_CUED = 400;            // 集合上限防无限涨
 
     // 全局响铃闸：350ms 内只响一声（SpatialBeep 单声道；连招多段/多怪合并）
     static long _lastBellMs;
@@ -263,6 +271,7 @@ public static class AttackAlertMonitor
         {
             EnsureTimingsLoaded();
             EnsureSegmentsLoaded();
+            EnsureWavesLoaded();
             if (ProbeEnabled)
                 A11yLog.Info($"[AttackAlert] 🧪 招式测绘探针已开启（含原生判定框/精确闪避窗口，t={Environment.TickCount}）");
             SubscribeGlobal(context);
@@ -294,6 +303,8 @@ public static class AttackAlertMonitor
         _followups.Clear();
         _skeletonBells.Clear();
         _skeletonFired.Clear();
+        _waveCued.Clear();
+        _lastWaveTick.Clear();
         _lastHitTick.Clear();
         _lastHitSkill.Clear();
         _skillGap.Clear();
@@ -1313,6 +1324,8 @@ public static class AttackAlertMonitor
                 _followups.Clear();
                 _skeletonBells.Clear();
                 _lastNowCue.Clear();
+                _waveCued.Clear();
+                _lastWaveTick.Clear();
                 return;
             }
 
@@ -1417,6 +1430,38 @@ public static class AttackAlertMonitor
                         if (b.Key != kv.Key || now < b.FireAt) continue;
                         _skeletonBells.RemoveAt(i);
                         if (FireSkeletonBell(b)) RecordSkeletonFired(b, now);
+                    }
+                }
+            }
+
+            // 波提醒（2026-08-26）：动画钟轮询——敌人当前 montage 播到表内波生成时刻 → 响低沉"波"音。
+            // 覆盖有未消费挂起的单位（含骨架铃覆盖不到的密集段/纯波招）。
+            if (_waves.Count > 0)
+            {
+                var pollKeys = new HashSet<long>();
+                for (int i = 0; i < _skeletonBells.Count; i++) pollKeys.Add(_skeletonBells[i].Key);
+                for (int i = 0; i < _pending.Count; i++)
+                    if (!_pending[i].Consumed && now - _pending[i].TCast <= HIT_WINDOW_MS) pollKeys.Add(_pending[i].Key);
+                foreach (var key in pollKeys)
+                {
+                    if (!_unitSubs.TryGetValue(key, out var sub)) continue;
+                    var (wAnim, wPos, wOk) = CurrentMontageOf(sub.Actor);
+                    if (!wOk || wAnim.Length == 0 || !_waves.TryGetValue(wAnim, out var waveTimes)) continue;
+                    long castTick = 0; int skill = -1;
+                    for (int i = _pending.Count - 1; i >= 0; i--)
+                    {
+                        var c = _pending[i];
+                        if (c.Key != key || c.Consumed) continue;
+                        if (now - c.TCast >= 0 && now - c.TCast <= HIT_WINDOW_MS) { castTick = c.TCast; skill = c.Skill; break; }
+                    }
+                    if (castTick <= 0) continue;   // 无起手挂起不响波
+                    foreach (var w in waveTimes)
+                    {
+                        if (wPos < w) continue;
+                        string wk = wAnim + "#" + castTick + "#" + w.ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
+                        if (!_waveCued.Add(wk)) continue;
+                        if (_waveCued.Count > MAX_WAVE_CUED) _waveCued.Clear();
+                        FireWaveCue(sub, skill, w, now);
                     }
                 }
             }
@@ -1751,6 +1796,32 @@ public static class AttackAlertMonitor
             else A11yTolk.Speak("按", interrupt: true);
             _lastNowCue[sub.Key] = (notifyId, now);
             A11yLog.Info($"[AttackAlert] 🔔按铃 {sub.Name} 距离={dist:F1}m（精确闪避窗口第二反应）");
+        }
+        catch { }
+    }
+
+    /// <summary>波提醒响铃（2026-08-26）：低沉"波"音 + 日志。守卫：目标锁定玩家、同怪波音 600ms 间隔、全局 350ms 闸。
+    /// 波飞得慢（实测 ~2.9s），波生成即响，玩家有时间移动/再滚。</summary>
+    static void FireWaveCue(UnitSub sub, int skill, float wavePos, long now)
+    {
+        try
+        {
+            if (sub.Actor == null || sub.Actor.IsDestroyed) return;
+            if (!Enabled) return;
+            var player = WkUtils.GetControlledPawn();
+            if (player == null || player.IsDestroyed) return;
+            var target = BGUFunctionLibraryCS.GetUnitLockTargetActor(sub.Actor);
+            if (target != null && !ReferenceEquals(target, player)) return;   // 不是冲玩家 → 不响
+            if (_lastWaveTick.TryGetValue(sub.Key, out var lt) && now - lt < WAVE_CUE_MIN_GAP_MS) return;
+            if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
+            if (!PassBellGate()) return;
+            var ap = sub.Actor.GetActorLocation();
+            double az = EnvironmentScanner.RecalcAzimuth(ap);
+            double dist = DistanceToPlayerM(sub.Actor);
+            if (SpatialBeep.IsReady) SpatialBeep.PlayWave(az, dist);
+            else A11yTolk.Speak("波", interrupt: true);
+            _lastWaveTick[sub.Key] = now;
+            A11yLog.Info($"[AttackAlert] 🌊波 {sub.Name} 技能={skill} 位置={wavePos:F2}s 距离={dist:F1}m（弹波生成）");
         }
         catch { }
     }
@@ -2112,6 +2183,41 @@ public static class AttackAlertMonitor
         catch (Exception ex)
         {
             A11yLog.Warning($"[AttackAlert] 骨架表加载失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>弹波时刻表加载（2026-08-26）：attack-waves.bundled.json，
+    /// JSONL {"k":"动画名","v":"2.072:3.467:..."}，v=波生成时刻(动画秒，60ms 合并成对波)。</summary>
+    static void EnsureWavesLoaded()
+    {
+        try
+        {
+            var path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "attack-waves.bundled.json");
+            if (!File.Exists(path)) { A11yLog.Info("[AttackAlert] 🌊 弹波表: 无文件（跳过）"); return; }
+            foreach (var line in File.ReadAllLines(path, System.Text.Encoding.UTF8))
+            {
+                if (string.IsNullOrWhiteSpace(line) || !line.TrimStart().StartsWith("{")) continue;
+                string? k = ExtractStr(line, "\"k\":");
+                string? v = ExtractStr(line, "\"v\":");
+                if (string.IsNullOrEmpty(k) || string.IsNullOrEmpty(v)) continue;
+                // 受击/死亡动画过滤（与骨架表同口径）
+                if (k!.IndexOf("_bh_", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    k.IndexOf("_die_", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                var lst = new List<float>();
+                foreach (var p in v!.Split(':'))
+                    if (float.TryParse(p, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var f) && f > 0.05f)
+                        lst.Add(f);
+                if (lst.Count == 0) continue;
+                // 同名多行(补丁重复挂载)取最全一条
+                if (!_waves.TryGetValue(k!, out var existing) || existing.Count < lst.Count)
+                    _waves[k!] = lst;
+            }
+            if (_waves.Count > 0)
+                A11yLog.Info($"[AttackAlert] 🌊 弹波表: {_waves.Count} 条已载入");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[AttackAlert] 弹波表加载失败: {ex.Message}");
         }
     }
 

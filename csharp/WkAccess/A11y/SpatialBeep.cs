@@ -22,6 +22,7 @@ public static class SpatialBeep
     static float[] _ping;             // 生成的"叮"（mono，导航/扫描用）
     static float[] _pingDodge;        // 攻击预警"躲"音（高频短促，命中前 lead 时刻响）
     static float[] _pingNow;          // 精确闪避窗口"按!"音（极短高频，2026-08-26）
+    static float[] _pingWave;         // 冲击波"波"音（低沉嗡声，波生成时刻响，2026-08-26）
     static WaveOutEvent? _player;
     static SpatialPingProvider? _provider;
     static readonly object _lock = new object();
@@ -44,6 +45,9 @@ public static class SpatialBeep
             // 精确闪避窗口"按!"音（2026-08-26）：更高更短的一"哒"，与提前"躲"音明确区分。
             // 2026-08-26 战测：0.07s/2093Hz 太短太高，用户听不见——加长到 0.12s、降一档音高。
             _pingNow = MakeTone(new double[] { 1568, 3136 }, new double[] { 1.0, 0.5 }, 0.12, 22.0);
+            // 冲击波"波"音（2026-08-26）：低沉嗡声，与高频"叮/哒"明确区分——波生成时刻响，
+            // 提醒"气波/余波来了，注意移动"，波飞得慢，玩家有时间反应。
+            _pingWave = MakeTone(new double[] { 196, 392 }, new double[] { 1.0, 0.6 }, 0.32, 6.0);
             // 热重载防泄漏：替换设备前先释放旧设备
             lock (_lock)
             {
@@ -79,6 +83,14 @@ public static class SpatialBeep
     {
         if (_pingNow == null) return;
         PlayCore(_pingNow, azimuthDeg, distMeters, 0.28);
+    }
+
+    /// <summary>冲击波"波"音（2026-08-26）：低沉嗡声，波生成时刻响——气波/余波是独立伤害源，
+    /// 与判定框只差 34~150ms，提前响的"叮"覆盖不到它飞行的这几秒。</summary>
+    public static void PlayWave(double azimuthDeg, double distMeters)
+    {
+        if (_pingWave == null) return;
+        PlayCore(_pingWave, azimuthDeg, distMeters, 0.25);
     }
 
     static void PlayCore(float[] ping, double azimuthDeg, double distMeters, double gainMin)
