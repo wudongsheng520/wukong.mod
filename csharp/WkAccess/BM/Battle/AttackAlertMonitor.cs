@@ -13,7 +13,9 @@ namespace WkAccess.BM.Battle;
 /// 信号（全部客户端触发）：
 ///   1) 全局 Evt_BGW_UnitCastSkillSuccess(attacker, skillId) —— 怪物起手放技能
 ///   2) 单位级 Evt_AttackWarnningCheckBegin —— 游戏自带攻击预警（红光）开始
-///   3) 全局 Evt_BGW_BeHurt —— 命中时刻（学习器数据源）
+///   3) 单位级 Evt_SweepCheckBegin/End —— 攻击判定框开启/关闭（每段攻击都有；无红光技能的主锚点，2026-08-25 接入）
+///   4) 单位级 Evt_SweepCheckInPreciseDodgeRange —— 游戏自带精确闪避窗口（未知攻击兜底铃）
+///   5) 全局 Evt_BGW_BeHurt —— 命中时刻（学习器数据源）
 ///
 /// 时序方案（预警窗口太短 16~266ms，盲人反应需 300~500ms，不能直接当提示音）：
 ///   - 学习器：按（怪物ResID/类名 + 技能ID）记录"起手→命中"实测时长（EMA α=0.35，离群拒绝），
@@ -75,6 +77,9 @@ public static class AttackAlertMonitor
         public BUS_GSEventCollection? Col;
         public Del_AttackWarnningCheckBegin? OnBegin;
         public Del_AttackWarnningCheckEnd? OnEnd;   // 预警结束（探针时间线：预警窗口实际长度）
+        public Del_SweepCheckBegin? OnSweepBegin;    // 攻击判定框开启（每段攻击都有；无红光技能主锚点）
+        public Del_SweepCheckEnd? OnSweepEnd;        // 判定框关闭（探针：判定窗口实际长度）
+        public Del_SweepCheckInPreciseDodgeRange? OnPreciseDodge;   // 游戏自带精确闪避窗口（未知攻击兜底铃）
         public string Name = "?";
         public int MissCount;      // 连续缺席计数（防抖退订）
         public long LastActivity;   // 最近一次起手/预警/命中时刻（战斗中不退订）
@@ -95,6 +100,10 @@ public static class AttackAlertMonitor
         public float HitLag;      // 该段"预警→命中"EMA（命中配对/补排用）
         public long TCast;        // 起手 tick
         public long TWarn = -1;   // 预警 tick（-1 = 该攻击无预警事件）
+        public long TSweep = -1;  // 判定框开启 tick（-1 = 尚无；无红光段的命中配对锚点）
+        public float SweepMs;     // 该段"起手→判定框开启"实测最小值（无红光段的调度锚点）
+        public float SweepHitLag; // 该段"判定框开启→命中"EMA（无实测用默认 300ms）
+        public bool Observed;     // 该段有实测锚点（预警 N>0 或判定框 SweepN>0）
         public long BeepAt = -1;  // 计划响铃 tick
         public int BeepKind;      // 0=未响 2=已响 9=已作废
         public bool Learned;      // 是否用学习数据调度
@@ -163,6 +172,9 @@ public static class AttackAlertMonitor
         public float WarnMs;      // 起手→本段预警实测【最小值】（调度主锚点；宁早勿晚，预警后按本场漂移校正）
         public float HitLag;      // 预警→命中扫击延迟 EMA（初值=旧 LagMs 钳制）
         public int N;             // 预警实测次数（0=无实测，仅动画时间先验）
+        public float SweepMs;     // 起手→本段判定框开启实测【最小值】（无红光段的调度锚点，2026-08-25）
+        public float SweepHitLag; // 判定框开启→命中扫击延迟 EMA（无实测用默认 300ms）
+        public int SweepN;        // 判定框实测次数
     }
     static readonly Dictionary<string, List<SegmentInfo>> _segments = new();
     static bool _segmentsLoaded;
@@ -177,6 +189,9 @@ public static class AttackAlertMonitor
     const int PENDING_TTL_MS = 8000;          // 起手 8 秒无结果 → 丢弃
     const int HIT_WINDOW_MS = 8000;           // 命中与起手的最大间隔（2026-08-23：长蓄力招首段可晚至 6s）
     const int WARN_HIT_WINDOW_MS = 800;       // 命中与预警的最大间隔（配对锚点）
+    const int DEFAULT_SWEEP_HIT_LAG_MS = 300; // 判定框开启→命中 默认值（无实测样本时；实测 EMA 覆盖）
+    const int SWEEP_RECUE_MS = 900;           // 未知/新段判定框铃的再提醒窗口（默认铃已响过太久→补响）
+    const int PRECISE_RECUE_MS = 500;         // 精确闪避窗口铃的同怪去重窗口
     const int COMBO_HIT_MS = 1000;            // 同怪连续命中间隔（连招延续判定）
     const int LEARN_MIN_MS = 300;             // 学习样本下限（过滤异常快）
     const int LEARN_MAX_MS = 8000;            // 学习样本上限（2026-08-23：广智蓄力招 4296ms 此前被 4s 上限拒收）
@@ -192,7 +207,7 @@ public static class AttackAlertMonitor
             EnsureTimingsLoaded();
             EnsureSegmentsLoaded();
             if (ProbeEnabled)
-                A11yLog.Info($"[AttackAlert] 🧪 招式测绘探针已开启（幽魂 vs 广智排查场，t={Environment.TickCount}）");
+                A11yLog.Info($"[AttackAlert] 🧪 招式测绘探针已开启（含原生判定框/精确闪避窗口，t={Environment.TickCount}）");
             SubscribeGlobal(context);
             SubscribePlayer();
             RefreshUnitSubs();
@@ -380,8 +395,15 @@ public static class AttackAlertMonitor
                 sub.OnBegin = (fromId, groupId, notifyId, weaponIdx, shapes, offset, filter, hitLv, dir, duration, anim, notifyBeginTime)
                     => OnWarnBegin(sub, duration, fromId, groupId, notifyId, weaponIdx, shapes, offset, filter, hitLv, dir, anim, notifyBeginTime);
                 sub.OnEnd = (fromId, notifyInstId) => ProbeLogWarnEnd(sub, fromId, notifyInstId);
+                sub.OnSweepBegin = (notifyId, weaponIdx, shapes, effectIds, abnormalList, sceneItemEffectIds, hitDestructible, hitAudioId, hitFxWeight, hitCheckConf, canHitBackBullet, protectTime, anim, atkReboundAm, lowAtkRebound, sweepGroupId, fromInstId, effBefore, effAfter, notifyBeginTime)
+                    => OnSweepBegin(sub, notifyId, sweepGroupId, fromInstId, protectTime, anim, notifyBeginTime, shapes);
+                sub.OnSweepEnd = (notifyInstId, fromInstId, notifyEndTime) => ProbeLogSweepEnd(sub, notifyInstId, fromInstId, notifyEndTime);
+                sub.OnPreciseDodge = (attacker, montageId, groupId, notifyId, montageTime) => OnPreciseDodge(sub, attacker, montageId, groupId, notifyId, montageTime);
                 col.Evt_AttackWarnningCheckBegin += sub.OnBegin;
                 col.Evt_AttackWarnningCheckEnd += sub.OnEnd;
+                col.Evt_SweepCheckBegin += sub.OnSweepBegin;
+                col.Evt_SweepCheckEnd += sub.OnSweepEnd;
+                col.Evt_SweepCheckInPreciseDodgeRange += sub.OnPreciseDodge;
             }
             _unitSubs[key] = sub;
             // Boss/头目订阅变更记 Info（诊断漏响用）；小怪 Debug 防刷屏
@@ -403,6 +425,9 @@ public static class AttackAlertMonitor
             {
                 if (sub.OnBegin != null) sub.Col.Evt_AttackWarnningCheckBegin -= sub.OnBegin;
                 if (sub.OnEnd != null) sub.Col.Evt_AttackWarnningCheckEnd -= sub.OnEnd;
+                if (sub.OnSweepBegin != null) sub.Col.Evt_SweepCheckBegin -= sub.OnSweepBegin;
+                if (sub.OnSweepEnd != null) sub.Col.Evt_SweepCheckEnd -= sub.OnSweepEnd;
+                if (sub.OnPreciseDodge != null) sub.Col.Evt_SweepCheckInPreciseDodgeRange -= sub.OnPreciseDodge;
             }
         }
         catch { }
@@ -492,10 +517,16 @@ public static class AttackAlertMonitor
             if (_segments.TryGetValue(idKey, out var segs) && segs.Count > 0)
             {
                 var nowCast = Environment.TickCount;
-                // 先全部挂起休眠（预警确认漂移/变体后再补排）
+                // 先全部挂起休眠（预警/判定框确认漂移/变体后再补排）
                 var added = new List<PendingAttack>();
-                foreach (var s in segs)
+                for (int i = 0; i < segs.Count; i++)
                 {
+                    var s = segs[i];
+                    // 段去重（2026-08-25 原生判定框接入）：纯判定框段若被前方 900ms 内的预警段覆盖
+                    // （同一物理段的预警通知与判定框通知），不单独立铃——调度用预警锚点（更早）。
+                    if (s.SweepN > 0 && s.N == 0 &&
+                        segs.Any(w => w.N > 0 && s.AnimBegin - w.AnimBegin >= 0 && s.AnimBegin - w.AnimBegin <= 900))
+                        continue;
                     var pa = new PendingAttack
                     {
                         Key = key,
@@ -506,30 +537,35 @@ public static class AttackAlertMonitor
                         BeginMs = s.AnimBegin,
                         WarnMs = s.WarnMs,
                         HitLag = s.HitLag,
+                        SweepMs = s.SweepMs,
+                        SweepHitLag = s.SweepHitLag,
+                        Observed = s.N > 0 || s.SweepN > 0,
                         TCast = nowCast,
-                        BeepAt = -1,   // 休眠挂起，预警后补排
+                        BeepAt = -1,   // 休眠挂起，锚点确认后补排
                         Learned = true,
                     };
                     added.Add(pa);
                     _pending.Add(pa);
                 }
 
-                bool anyObserved = segs.Any(x => x.N > 0);
+                bool anyObserved = added.Any(x => x.Observed);
                 long earliest = long.MaxValue;
                 int scheduled = 0;
                 if (anyObserved)
                 {
-                    // 2026-08-25 重构：起手只唤醒"最早实测段"一声铃。
+                    // 2026-08-25 重构 + 2026-08-25 扩展：起手只唤醒"最早实测段"一声铃。
+                    // 实测段 = 预警实测（N>0，锚点 WarnMs+HitLag）或判定框实测（SweepN>0，锚点 SweepMs+SweepHitLag）。
                     // 幽魂实测同一技能两个变体首段预警时刻接近（~+780/+830ms），这一声对哪个变体
-                    // 都≈命中前 700ms；其余段等第一段预警确认后补排/作废（防多变体起手连响 4~8 声假铃）。
+                    // 都≈命中前 700ms；其余段等第一段锚点确认后补排/作废（防多变体起手连响 4~8 声假铃）。
                     PendingAttack? first = null;
-                    for (int i = 0; i < added.Count; i++)
+                    foreach (var pa in added)
                     {
-                        var s = segs[i];
-                        if (s.N <= 0) continue;
-                        long beepAt = nowCast + Math.Max(1, (int)Math.Round(s.WarnMs + s.HitLag) - LEAD_MS);
+                        if (!pa.Observed) continue;
+                        var (anchor, lag) = AnchorOf(pa);
+                        if (anchor <= 0) continue;
+                        long beepAt = nowCast + Math.Max(1, (int)Math.Round(anchor + lag) - LEAD_MS);
                         if (beepAt < nowCast + 50) continue;   // 命中已过/临头：无效晚铃不排
-                        if (beepAt < earliest) { earliest = beepAt; first = added[i]; }
+                        if (beepAt < earliest) { earliest = beepAt; first = pa; }
                     }
                     if (first != null) { first.BeepAt = earliest; scheduled = 1; }
                 }
@@ -538,14 +574,14 @@ public static class AttackAlertMonitor
                     // 旧表迁移（无实测段）→ 旧行为：每段按动画时间排铃（广智兼容）
                     for (int i = 0; i < added.Count; i++)
                     {
-                        long beepAt = nowCast + Math.Max(1, (int)Math.Round(segs[i].WarnMs + segs[i].HitLag) - LEAD_MS);
+                        long beepAt = nowCast + Math.Max(1, (int)Math.Round(added[i].WarnMs + added[i].HitLag) - LEAD_MS);
                         if (beepAt < nowCast + 50) continue;
                         added[i].BeepAt = beepAt;
                         scheduled++;
                         if (beepAt < earliest) earliest = beepAt;
                     }
                 }
-                A11yLog.Info($"[AttackAlert] 🔥起手 t={nowCast} {name} 技能={skillId} 距离={dist:F1}m{hpTxt} → 招式表 {segs.Count} 段（实测{segs.Count(x => x.N > 0)}）排铃{scheduled}个{(earliest < long.MaxValue ? $" 首铃+{earliest - nowCast}ms" : " 待预警补排")}");
+                A11yLog.Info($"[AttackAlert] 🔥起手 t={nowCast} {name} 技能={skillId} 距离={dist:F1}m{hpTxt} → 招式表 {segs.Count} 段（预警实测{segs.Count(x => x.N > 0)} 判定框实测{segs.Count(x => x.SweepN > 0)}）排铃{scheduled}个{(earliest < long.MaxValue ? $" 首铃+{earliest - nowCast}ms" : " 待锚点补排")}");
                 return;
             }
 
@@ -626,7 +662,9 @@ public static class AttackAlertMonitor
                             var cand = _pending[i];
                             if (cand.Key != sub.Key || cand.Consumed || cand.BeginMs <= 0 || cand.BeepKind != 0) continue;
                             if (cand.Skill != skillHint || cand.TCast != castTick) continue;
-                            long realHit = cand.TCast + (long)Math.Round(cand.WarnMs) + drift + (long)Math.Round(cand.HitLag);
+                            var (anchor, lag) = AnchorOf(cand);   // 预警段用 WarnMs+HitLag，纯判定框段用 SweepMs+SweepHitLag（同一时间线漂移）
+                            if (anchor <= 0) continue;
+                            long realHit = cand.TCast + (long)Math.Round(anchor) + drift + (long)Math.Round(lag);
                             if (realHit <= now - 100) { cand.BeepKind = 9; cancelled++; }        // 命中确定已发生：废铃
                             else { cand.BeepAt = Math.Max(now + 1, realHit - LEAD_MS); resched++; }   // 立即响（提前量不足也响，宁早勿静）
                         }
@@ -758,28 +796,83 @@ public static class AttackAlertMonitor
                       .Append(')');
                 }
             }
-            sb.Append("] Pending=[");
-            bool first = true;
-            for (int i = 0; i < _pending.Count; i++)
-            {
-                var q = _pending[i];
-                if (q.Key != sub.Key) continue;
-                if (!first) sb.Append(" | ");
-                first = false;
-                sb.Append("sk=").Append(q.Skill)
-                  .Append(" n=").Append(q.Notify)
-                  .Append(" b=").Append(q.BeginMs)
-                  .Append(" at=").Append(q.BeepAt - now)
-                  .Append(" kind=").Append(q.BeepKind)
-                  .Append(" cons=").Append(q.Consumed ? 1 : 0)
-                  .Append(" warn=").Append(q.TWarn >= 0 ? (q.TWarn - now).ToString() : "-");
-            }
+            sb.Append(" Pending=[");
+            AppendPendingDump(sb, sub.Key, now);
             sb.Append(']');
             A11yLog.Info(sb.ToString());
         }
         catch (Exception ex)
         {
             A11yLog.Warning($"[AttackAlert] 预警参数记录异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>挂起铃决策状态转储（预警/判定框探针共用）：技能/段号/段内时间/距响铃剩余/状态/消费/预警锚点/判定框锚点。</summary>
+    static void AppendPendingDump(System.Text.StringBuilder sb, long key, long now)
+    {
+        bool first = true;
+        for (int i = 0; i < _pending.Count; i++)
+        {
+            var q = _pending[i];
+            if (q.Key != key) continue;
+            if (!first) sb.Append(" | ");
+            first = false;
+            sb.Append("sk=").Append(q.Skill)
+              .Append(" n=").Append(q.Notify)
+              .Append(" b=").Append(q.BeginMs)
+              .Append(" at=").Append(q.BeepAt - now)
+              .Append(" kind=").Append(q.BeepKind)
+              .Append(" cons=").Append(q.Consumed ? 1 : 0)
+              .Append(" warn=").Append(q.TWarn >= 0 ? (q.TWarn - now).ToString() : "-")
+              .Append(" sweep=").Append(q.TSweep >= 0 ? (q.TSweep - now).ToString() : "-");
+        }
+    }
+
+    /// <summary>判定框测绘探针（2026-08-25）：原生判定框参数 + 该怪挂起铃决策状态（与预警探针同款对齐复盘）。</summary>
+    static void ProbeLogSweep(UnitSub sub, int notifyId, int sweepGroupId, int fromInstId, float protectTime,
+        UAnimSequenceBase? anim, float notifyBeginTime, List<FUStCheckShape> shapes)
+    {
+        if (!ProbeEnabled) return;
+        try
+        {
+            var now = Environment.TickCount;
+            int skillHint = -1;
+            for (int i = _pending.Count - 1; i >= 0; i--)
+            {
+                var cand = _pending[i];
+                if (cand.Key != sub.Key || cand.Consumed) continue;
+                if (now - cand.TCast >= 0 && now - cand.TCast <= HIT_WINDOW_MS) { skillHint = cand.Skill; break; }
+            }
+            string animName = "null";
+            if (anim != null)
+            {
+                try
+                {
+                    animName = anim.GetName();
+                    if (string.IsNullOrEmpty(animName)) animName = anim.GetType().Name;
+                }
+                catch { animName = anim.GetType().Name; }
+            }
+            var c = System.Globalization.CultureInfo.InvariantCulture;
+            var sb = new System.Text.StringBuilder();
+            sb.Append("[AttackAlert] 📐判定框参数 ").Append(sub.Name)
+              .Append(" t=").Append(now)
+              .Append(" Notify=").Append(notifyId)
+              .Append(" Group=").Append(sweepGroupId)
+              .Append(" From=").Append(fromInstId)
+              .Append(" Protect=").Append(protectTime.ToString("F3", c))
+              .Append("s Anim=").Append(animName)
+              .Append(" NotifyBegin=").Append(notifyBeginTime.ToString("F3", c))
+              .Append(" SkillHint=").Append(skillHint)
+              .Append(" Shapes=").Append(shapes != null ? shapes.Count : 0)
+              .Append(" Pending=[");
+            AppendPendingDump(sb, sub.Key, now);
+            sb.Append(']');
+            A11yLog.Info(sb.ToString());
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[AttackAlert] 判定框参数记录异常: {ex.Message}");
         }
     }
 
@@ -792,6 +885,137 @@ public static class AttackAlertMonitor
             A11yLog.Info($"[AttackAlert] 📐预警结束 {sub.Name} t={Environment.TickCount} From={fromId} NotifyInst={notifyInstId}");
         }
         catch { }
+    }
+
+    /// <summary>攻击判定框开启（每段攻击都有，2026-08-25 接入——无红光技能的原生主锚点）。
+    /// 1) 探针记录全部关键参数；2) 学习"起手→判定框开启"（RecordSweepSegment，按动画时间聚类）；
+    /// 3) 匹配招式表挂起段 → 纯判定框段做本场漂移校正（其余段按绝对时间补排/作废，同预警校时）；
+    /// 4) 未收录的技能/新段 → 判定框时刻响兜底铃（未学习的默认铃还没响则改期到此，更准）。</summary>
+    static void OnSweepBegin(UnitSub sub, int notifyId, int sweepGroupId, int fromInstId, float protectTime,
+        UAnimSequenceBase? anim, float notifyBeginTime, List<FUStCheckShape> shapes)
+    {
+        try
+        {
+            if (!GameState.IsInGame) return;
+            var now = Environment.TickCount;
+            TouchActivity(sub.Key);
+            ProbeLogSweep(sub, notifyId, sweepGroupId, fromInstId, protectTime, anim, notifyBeginTime, shapes);
+
+            // 本判定框所属起手（该单位最近一条未消费挂起；学习/校时都要用它）
+            int skillHint = -1;
+            long castTick = 0;
+            for (int i = _pending.Count - 1; i >= 0; i--)
+            {
+                var cand = _pending[i];
+                if (cand.Key != sub.Key || cand.Consumed) continue;
+                if (now - cand.TCast >= 0 && now - cand.TCast <= HIT_WINDOW_MS) { skillHint = cand.Skill; castTick = cand.TCast; break; }
+            }
+
+            // 原生学习：起手→本段判定框开启（无红光技能从此不用挨打也能学段）
+            RecordSweepSegment(sub, notifyId, notifyBeginTime, skillHint, castTick);
+
+            // 招式表段落配对：按动画时间身份（NotifyBegin 聚类 ±120ms，同预警配对口径）匹配本段挂起
+            if (notifyId > 0 && skillHint >= 0)
+            {
+                PendingAttack? byAnim = null;
+                int ms = (int)Math.Round(notifyBeginTime * 1000);
+                for (int i = _pending.Count - 1; i >= 0; i--)
+                {
+                    var cand = _pending[i];
+                    if (cand.Key != sub.Key || cand.Consumed || cand.BeginMs <= 0) continue;
+                    if (cand.Skill != skillHint || cand.TCast != castTick) continue;
+                    if (Math.Abs(ms - cand.BeginMs) <= 120) { byAnim = cand; break; }
+                }
+                if (byAnim != null)
+                {
+                    byAnim.TSweep = now;
+                    // 只对"纯判定框段"（无预警锚点）做校时：预警段由 OnWarnBegin 负责（更早），这里只确认
+                    if (byAnim.WarnMs <= 0 && byAnim.SweepMs > 0)
+                    {
+                        long drift = now - (byAnim.TCast + (long)Math.Round(byAnim.SweepMs));
+                        if (Math.Abs(drift) <= 3000)
+                        {
+                            int resched = 0, cancelled = 0;
+                            for (int i = _pending.Count - 1; i >= 0; i--)
+                            {
+                                var cand = _pending[i];
+                                if (cand.Key != sub.Key || cand.Consumed || cand.BeginMs <= 0 || cand.BeepKind != 0) continue;
+                                if (cand.Skill != skillHint || cand.TCast != castTick) continue;
+                                var (anchor, lag) = AnchorOf(cand);
+                                if (anchor <= 0) continue;
+                                long realHit = cand.TCast + (long)Math.Round(anchor) + drift + (long)Math.Round(lag);
+                                if (realHit <= now - 100) { cand.BeepKind = 9; cancelled++; }   // 命中确定已发生：废铃
+                                else { cand.BeepAt = Math.Max(now + 1, realHit - LEAD_MS); resched++; }
+                            }
+                            if (Math.Abs(drift) > 40 || cancelled > 0)
+                                A11yLog.Info($"[AttackAlert] 📐判定框校时 {sub.Name} 技能={skillHint} Anim={byAnim.BeginMs}ms 漂移={drift}ms（补排{resched} 作废{cancelled}）");
+                        }
+                    }
+                    return;
+                }
+            }
+
+            // 未收录的技能/新段：判定框时刻兜底铃（该怪 900ms 内已响过铃则静默——刚响过的铃仍是有效提醒）
+            if (HasBellWithin(sub.Key, SWEEP_RECUE_MS)) return;
+
+            PendingAttack? latest = null;
+            for (int i = _pending.Count - 1; i >= 0; i--)
+            {
+                var cand = _pending[i];
+                if (cand.Key != sub.Key || cand.Consumed) continue;
+                if (now - cand.TCast >= 0 && now - cand.TCast <= HIT_WINDOW_MS) { latest = cand; break; }
+            }
+            if (latest != null && !latest.Learned && latest.BeepKind == 0)
+                latest.BeepKind = 9;   // 未学习默认铃还没响 → 作废，改在判定框时刻响（更准）
+            FireWarnDodge(sub.Key, sub.Actor, sub.Name, skillHint, "判定框开启");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[AttackAlert] 判定框处理异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>判定框关闭（探针时间线：与开启行配对观察判定窗口实际长度，作 SweepHitLag 默认值参考）。</summary>
+    static void ProbeLogSweepEnd(UnitSub sub, int notifyInstId, int fromInstId, float notifyEndTime)
+    {
+        if (!ProbeEnabled) return;
+        try
+        {
+            A11yLog.Info($"[AttackAlert] 📐判定框结束 {sub.Name} t={Environment.TickCount} From={fromInstId} NotifyInst={notifyInstId} NotifyEnd={notifyEndTime.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)}s");
+        }
+        catch { }
+    }
+
+    /// <summary>精确闪避窗口（游戏自带"现在闪正好"信号，2026-08-25 接入）：
+    /// 只给未学习/无挂起记录的攻击兜底响铃（已知段的铃由调度系统负责，防重复）；探针记录全部参数。</summary>
+    static void OnPreciseDodge(UnitSub sub, AActor attacker, int montageId, int groupId, int notifyId, float montageTime)
+    {
+        try
+        {
+            if (!GameState.IsInGame) return;
+            TouchActivity(sub.Key);
+            if (ProbeEnabled)
+                A11yLog.Info($"[AttackAlert] 🎯精确闪避窗口 {sub.Name} t={Environment.TickCount} Montage={montageId} Group={groupId} Notify={notifyId} MontageTime={montageTime.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)}s");
+
+            var now = Environment.TickCount;
+            // 有招式表/学习挂起在管 → 铃由调度系统负责，不重复响
+            for (int i = _pending.Count - 1; i >= 0; i--)
+            {
+                var cand = _pending[i];
+                if (cand.Key != sub.Key || cand.Consumed) continue;
+                if (now - cand.TCast >= 0 && now - cand.TCast <= HIT_WINDOW_MS)
+                {
+                    if (cand.Learned) return;   // 学习/招式表驱动：已有（或将有）铃
+                    break;                      // 未学习攻击：走兜底铃
+                }
+            }
+            if (HasBellWithin(sub.Key, PRECISE_RECUE_MS)) return;
+            FireWarnDodge(sub.Key, attacker, sub.Name, -1, "精确闪避窗口");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[AttackAlert] 精确闪避处理异常: {ex.Message}");
+        }
     }
 
     static void OnBeHurt(AActor victim, AActor attacker, float dmg)
@@ -825,14 +1049,19 @@ public static class AttackAlertMonitor
             var cands = _pending.Where(x => x.Key == key && !x.Consumed &&
                                             now - x.TCast >= 0 && now - x.TCast <= HIT_WINDOW_MS).ToList();
 
-            // 配对优先级①（分段）：按"最近预期命中时刻"认段（2026-08-25 重构：
-            //   预期 = 起手 + WarnMs + HitLag；误差窗 1000ms 内取最近者）
+            // 配对优先级①（分段）：按"最近预期命中时刻"认段（2026-08-25 升级：实测锚点制——
+            //   预警段预期 = 预警实测时刻 + HitLag；纯判定框段预期 = 判定框实测时刻 + SweepHitLag（默认 300）。
+            //   用实测锚点而非表内起手偏移（起手漂移可达 ±2s，表内值配对会漏）；误差窗 1000ms 内取最近者）
             PendingAttack? p = null;
             long bestD = long.MaxValue;
             foreach (var c in cands)
             {
                 if (c.BeginMs <= 0) continue;
-                long d = Math.Abs(now - (c.TCast + (long)Math.Round(c.WarnMs) + (long)Math.Round(c.HitLag)));
+                long expected;
+                if (c.TWarn >= 0) expected = c.TWarn + (long)Math.Round(c.HitLag);
+                else if (c.TSweep >= 0) expected = c.TSweep + (long)Math.Round(c.SweepHitLag > 0 ? c.SweepHitLag : DEFAULT_SWEEP_HIT_LAG_MS);
+                else continue;   // 无任何实测锚点的段不参与（防误配）
+                long d = Math.Abs(now - expected);
                 if (d < bestD) { bestD = d; p = c; }
             }
             if (bestD > 1000) p = null;
@@ -850,7 +1079,8 @@ public static class AttackAlertMonitor
                 // 分段攻击不学"起手→命中"——打中哪段取决于玩家躲没躲过前面的段，学来无意义；
                 // 改学该段"预警→命中"扫击延迟（按段 EMA，预警锚点配对）
                 if (!isSegment) LearnTiming(attacker, p, now);
-                else LearnHitLag(attacker, p, now);
+                else if (p.TWarn >= 0) LearnHitLag(attacker, p, now);
+                else LearnSweepHitLag(attacker, p, now);
                 p.Consumed = true;
                 // 已被打中 → 未响的铃作废（响铃无意义）；其余段落的铃保留（每段各响各的）
                 if (p.BeepKind == 0) p.BeepKind = 9;
@@ -869,7 +1099,7 @@ public static class AttackAlertMonitor
                     scheduled = true;
                 }
                 _lastHitSkill[key] = skillKey;
-                A11yLog.Info($"[AttackAlert] 💥命中 t={now} {p.Name} 技能={p.Skill}{(isSegment ? $" 段Anim={p.BeginMs}ms" : "")} 伤害={dmg} 起手→命中={now - p.TCast}ms{(p.TWarn >= 0 ? $" 预警→命中={now - p.TWarn}ms" : "")}{(scheduled ? $" 已按最短段间隔{minGap:F0}ms补继续躲铃" : "")}");
+                A11yLog.Info($"[AttackAlert] 💥命中 t={now} {p.Name} 技能={p.Skill}{(isSegment ? $" 段Anim={p.BeginMs}ms" : "")} 伤害={dmg} 起手→命中={now - p.TCast}ms{(p.TWarn >= 0 ? $" 预警→命中={now - p.TWarn}ms" : "")}{(p.TSweep >= 0 ? $" 判定框→命中={now - p.TSweep}ms" : "")}{(scheduled ? $" 已按最短段间隔{minGap:F0}ms补继续躲铃" : "")}");
             }
             else
             {
@@ -1041,8 +1271,8 @@ public static class AttackAlertMonitor
         }
     }
 
-    /// <summary>预警时刻的"躲"音（无数据攻击取消默认铃改期 / 连招各段 / 无挂起记录的兜底）。</summary>
-    static void FireWarnDodge(long key, AActor? actor, string name, int skill)
+    /// <summary>锚点时刻的"躲"音（无数据攻击取消默认铃改期 / 判定框开启 / 精确闪避窗口 / 连招各段兜底）。</summary>
+    static void FireWarnDodge(long key, AActor? actor, string name, int skill, string why = "预警时刻")
     {
         try
         {
@@ -1051,7 +1281,7 @@ public static class AttackAlertMonitor
             if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
             if (!PassBellGate())
             {
-                A11yLog.Info($"[AttackAlert] 🔇吞铃 {name} 技能={skill}（预警铃，350ms闸）");
+                A11yLog.Info($"[AttackAlert] 🔇吞铃 {name} 技能={skill}（{why}铃，350ms闸）");
                 return;
             }
             var ap = actor.GetActorLocation();
@@ -1060,7 +1290,7 @@ public static class AttackAlertMonitor
             if (SpatialBeep.IsReady) SpatialBeep.PlayDodge(az, dist);
             else A11yTolk.Speak("躲", interrupt: true);
             _lastBellPerUnit[key] = Environment.TickCount;
-            A11yLog.Info($"[AttackAlert] 🔊躲铃 {name} 技能={skill} 距离={dist:F1}m（预警时刻）");
+            A11yLog.Info($"[AttackAlert] 🔊躲铃 {name} 技能={skill} 距离={dist:F1}m（{why}）");
         }
         catch { }
     }
@@ -1070,6 +1300,13 @@ public static class AttackAlertMonitor
     {
         return _lastBellPerUnit.TryGetValue(key, out var lb) &&
                Environment.TickCount - lb < WARN_SUPPRESS_AFTER_BELL_MS;
+    }
+
+    /// <summary>同一怪最近 ms 毫秒内响过铃 → true（判定框兜底铃/精确闪避铃去重用）。</summary>
+    static bool HasBellWithin(long key, int ms)
+    {
+        return _lastBellPerUnit.TryGetValue(key, out var lb) &&
+               Environment.TickCount - lb < ms;
     }
 
     /// <summary>该攻击者是否有未到点的"继续躲"补铃（有则连招段预警让位静默）。</summary>
@@ -1172,6 +1409,82 @@ public static class AttackAlertMonitor
         }
     }
 
+    /// <summary>原生判定框学习（2026-08-25 接入）：按 NotifyBegin 聚类归档 AnimBegin 身份（与预警同空间），
+    /// 学习"起手→本段判定框开启"实测时长 SweepMs（取最小值，宁早勿晚）。
+    /// 无红光技能第一次见过就能学段，不再依赖"挨打学习"；与预警聚类重合（±120ms）时合并进同一段。</summary>
+    static void RecordSweepSegment(UnitSub sub, int notifyId, float notifyBeginTime, int skillHint, long castTick)
+    {
+        try
+        {
+            if (notifyId <= 0 || notifyBeginTime <= 0) return;
+            if (sub.Actor == null || sub.Actor.IsDestroyed) return;
+            if (skillHint < 0) return;
+            var now = Environment.TickCount;
+            long sweepAge = now - castTick;   // 起手→本段判定框开启实测（调度锚点）
+            if (sweepAge < 0 || sweepAge > HIT_WINDOW_MS) return;
+            var key = TimingKeyOf(sub.Actor, skillHint);
+            if (!_segments.TryGetValue(key, out var list)) { list = new List<SegmentInfo>(); _segments[key] = list; }
+            int ms = (int)Math.Round(notifyBeginTime * 1000);
+            var existing = list.FirstOrDefault(x => Math.Abs(x.AnimBegin - ms) <= 120);
+            if (existing != null)
+            {
+                existing.AnimBegin = (existing.AnimBegin + ms) / 2;   // 身份聚类取平均（防抖）
+                if (existing.SweepN == 0 || sweepAge >= existing.SweepMs - 1500)
+                    existing.SweepMs = existing.SweepN == 0 ? sweepAge : Math.Min(existing.SweepMs, sweepAge);
+                existing.SweepN++;
+                _segmentsDirty = true;
+                SaveSegmentsSoon();
+                return;
+            }
+            list.Add(new SegmentInfo { Notify = notifyId, AnimBegin = ms, SweepMs = sweepAge, SweepN = 1 });
+            list.Sort((a, b) => a.AnimBegin.CompareTo(b.AnimBegin));
+            _segmentsDirty = true;
+            A11yLog.Info($"[AttackAlert] 📐判定框段+1: {key} Anim={ms}ms 起手→判定框={sweepAge}ms（共{list.Count}段）");
+            SaveSegmentsSoon();
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[AttackAlert] 判定框段记录异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>纯判定框段"判定框开启→命中"扫击延迟学习（2026-08-25 接入，与预警版 LearnHitLag 同款 EMA α=0.35 + 离群护栏）。</summary>
+    static void LearnSweepHitLag(AActor attacker, PendingAttack p, long hitTick)
+    {
+        try
+        {
+            if (p.TSweep < 0) return;                      // 无判定框锚点的命中不学
+            float lag = hitTick - p.TSweep;
+            if (lag < 50 || lag > 800) return;             // 异常样本拒收
+            var key = TimingKeyOf(attacker, p.Skill);
+            if (!_segments.TryGetValue(key, out var list)) return;
+            var seg = list.FirstOrDefault(x => Math.Abs(x.AnimBegin - p.BeginMs) <= 120);
+            if (seg == null) return;
+            if (seg.SweepHitLag > 0 && Math.Abs(lag - seg.SweepHitLag) > 700)
+            {
+                A11yLog.Debug($"[AttackAlert] 判定框延迟样本离群丢弃: {key} 段{p.BeginMs}ms {lag:F0}ms（EMA {seg.SweepHitLag:F0}ms）");
+                return;
+            }
+            seg.SweepHitLag = seg.SweepHitLag <= 0 ? lag : seg.SweepHitLag * 0.65f + lag * 0.35f;   // EMA α=0.35
+            _segmentsDirty = true;
+            A11yLog.Info($"[AttackAlert] 📐判定框延迟学习 {key} 段{seg.AnimBegin}ms 判定框→命中={lag:F0}ms（EMA {seg.SweepHitLag:F0}ms）");
+            SaveSegmentsSoon();
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[AttackAlert] 判定框延迟学习异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>挂起段的调度锚点：预警段 = (WarnMs, HitLag)；纯判定框段 = (SweepMs, SweepHitLag/默认300)。
+    /// 两种锚点在同一时间线上（同一漂移），校时/补排/命中配对共用。</summary>
+    static (float Anchor, float Lag) AnchorOf(PendingAttack p)
+    {
+        if (p.WarnMs > 0) return (p.WarnMs, p.HitLag);
+        if (p.SweepMs > 0) return (p.SweepMs, p.SweepHitLag > 0 ? p.SweepHitLag : DEFAULT_SWEEP_HIT_LAG_MS);
+        return (0, 0);
+    }
+
     static void EnsureSegmentsLoaded()
     {
         if (_segmentsLoaded) return;
@@ -1209,7 +1522,7 @@ public static class AttackAlertMonitor
             {
                 var kv = part.Split(':');
                 if (kv.Length < 2 || !int.TryParse(kv[0], out var a)) continue;
-                int anim, warn, hit = 0, n = 0;
+                int anim, warn, hit = 0, n = 0, sweep = 0, sweepN = 0, sweepHitLag = 0;
                 if (a > 10000)
                 {
                     // 旧旧格式 notify:begin → 动画时间即调度时间（漂移≈0 时代）
@@ -1218,9 +1531,11 @@ public static class AttackAlertMonitor
                 }
                 else if (kv.Length >= 3 && int.TryParse(kv[2], out var h2) && int.TryParse(kv[1], out var w1))
                 {
-                    // v3：anim:warn:hitlag[:n]
+                    // v3：anim:warn:hitlag[:n]  /  v4（2026-08-25）：anim:warn:hitlag:n:sweep:sn:shl
                     anim = a; warn = w1; hit = h2;
                     if (kv.Length >= 4 && int.TryParse(kv[3], out var n1)) n = n1;
+                    if (kv.Length >= 7 && int.TryParse(kv[4], out var sw) && int.TryParse(kv[5], out var sn1) && int.TryParse(kv[6], out var shl1))
+                    { sweep = sw; sweepN = sn1; sweepHitLag = shl1; }
                 }
                 else if (int.TryParse(kv[1], out var b1))
                 {
@@ -1229,7 +1544,8 @@ public static class AttackAlertMonitor
                     hit = Math.Max(0, Math.Min(350, b1));
                 }
                 else continue;
-                if (anim <= 0 || warn <= 0) continue;
+                if (anim <= 0) continue;
+                if (warn <= 0 && sweepN <= 0) continue;   // v4 起允许纯判定框段（WarnMs=0，靠 SweepMs 调度）
                 var existing = list.FirstOrDefault(x => Math.Abs(x.AnimBegin - anim) <= 120);
                 if (existing != null)
                 {
@@ -1239,10 +1555,13 @@ public static class AttackAlertMonitor
                         existing.WarnMs = warn;
                         existing.HitLag = hit;
                         existing.N = n;
+                        existing.SweepMs = sweep;
+                        existing.SweepN = sweepN;
+                        existing.SweepHitLag = sweepHitLag;
                     }
                     continue;
                 }
-                list.Add(new SegmentInfo { Notify = -1, AnimBegin = anim, WarnMs = warn, HitLag = hit, N = n });
+                list.Add(new SegmentInfo { Notify = -1, AnimBegin = anim, WarnMs = warn, HitLag = hit, N = n, SweepMs = sweep, SweepN = sweepN, SweepHitLag = sweepHitLag });
             }
         }
     }
@@ -1254,13 +1573,14 @@ public static class AttackAlertMonitor
         {
             // 2026-08-25：直接写内置文件（mod 目录里的 attack-movesets.bundled.json）——
             // 学完立即固化为内置数据，热加载/重装/换机都不丢；仓库同步只需把这个文件提交上去。
-            // v3 四元组 AnimBegin:WarnMs:HitLag:N（N=预警实测次数，起手调度按"实测段"精选）。
+            // v4 七元组 AnimBegin:WarnMs:HitLag:N:SweepMs:SweepN:SweepHitLag（2026-08-25 加判定框锚点三字段）。
             var sb = new System.Text.StringBuilder();
             foreach (var kv in _segments)
             {
                 sb.Append("{\"k\":\"").Append(kv.Key)
                   .Append("\",\"s\":\"").Append(string.Join(",", kv.Value.Select(x =>
-                      x.AnimBegin + ":" + (int)Math.Round(x.WarnMs) + ":" + (int)Math.Round(x.HitLag) + ":" + x.N)))
+                      x.AnimBegin + ":" + (int)Math.Round(x.WarnMs) + ":" + (int)Math.Round(x.HitLag) + ":" + x.N +
+                      ":" + (int)Math.Round(x.SweepMs) + ":" + x.SweepN + ":" + (int)Math.Round(x.SweepHitLag))))
                   .AppendLine("\"}");
             }
             File.WriteAllText(BundledSegmentsPath, sb.ToString(), System.Text.Encoding.UTF8);
