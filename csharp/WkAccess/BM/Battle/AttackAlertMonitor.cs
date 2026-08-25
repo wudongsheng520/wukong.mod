@@ -10,14 +10,12 @@ namespace WkAccess.BM.Battle;
 /// <summary>
 /// 攻击预警提示音（响铃版 + 学习器）。
 ///
-/// 信号（Phase 0 探针实锤，全部客户端触发）：
+/// 信号（全部客户端触发）：
 ///   1) 全局 Evt_BGW_UnitCastSkillSuccess(attacker, skillId) —— 怪物起手放技能
-///   2) 单位级 Evt_AttackWarnningCheckBegin/End —— 游戏自带攻击预警（红光）开始/结束
+///   2) 单位级 Evt_AttackWarnningCheckBegin —— 游戏自带攻击预警（红光）开始
 ///   3) 全局 Evt_BGW_BeHurt —— 命中时刻（学习器数据源）
-///   4) 全局 Evt_BGW_OnSkillValidAttackFrameEnded —— 攻击判定结束（仅日志，不再取消挂起铃：
-///      多段攻击每段间都会触发它，取消会误杀下一段的铃）
 ///
-/// 时序方案（探针结论：预警窗口太短 16~266ms，盲人反应需 300~500ms，不能直接当提示音）：
+/// 时序方案（预警窗口太短 16~266ms，盲人反应需 300~500ms，不能直接当提示音）：
 ///   - 学习器：按（怪物ResID/类名 + 技能ID）记录"起手→命中"实测时长（EMA α=0.35，离群拒绝），
 ///     ≥1 样本即用，持久化 attack-timings.json（JSONL，防抖 5s 落盘 + 脏标记防重写）。
 ///     样本窗口 300ms~8s（2026-08-23 放宽上限：广智蓄力招 4296ms 此前被 4s 上限拒收）。
@@ -29,7 +27,7 @@ namespace WkAccess.BM.Battle;
 ///   - 命中事件：学习并作废该攻击未响的铃；连招延续（1s 内同怪再中）不再学习；
 ///     段间隔学习（2026-08-23）：窗口 2.5s→6s 覆盖起手后 5~6s 落下的延迟段，补铃按最近样本最短调度。
 ///
-/// 单位级订阅防抖（探针发现：血条状态闪烁会导致枚举忽有忽无、反复退订重订）：
+/// 单位级订阅防抖（血条状态闪烁会导致枚举忽有忽无、反复退订重订）：
 ///   起手事件回调里对攻击者按需订阅 + 周期扫描补充 + 连续缺席且近 60 秒无战斗活动才退订
 ///   （Boss 战保活，防漏预警）。
 ///
@@ -41,9 +39,6 @@ public static class AttackAlertMonitor
     // ── 开关与参数 ──
     /// <summary>提示音总开关（Ctrl+G）。默认开启。</summary>
     public static volatile bool Enabled = true;
-    /// <summary>招式测绘探针（2026-08-25）：把预警事件全部 12 个参数打进日志（摸清 Boss 招式表用）。
-    /// 广智招式表已建档完毕，2026-08-25 转 false 减少日志量；新 Boss 需要排查时再打开。</summary>
-    public static bool ProbeEnabled = false;
     /// <summary>提前量：命中前多少毫秒响"躲"音。
     /// 2026-08-22 广智锁血实测：用户铃→按键反应中位约 600ms（范围 494~876ms），
     /// 500ms 提前量偏紧（精准铃到命中仅 ~450ms 来不及），上调至 700ms 留出按键+闪避起手余量。</summary>
@@ -53,7 +48,6 @@ public static class AttackAlertMonitor
     static BGW_EventCollection? _global;
     static BGW_EventCollection.Del_BGW_UnitCastSkillSuccess? _onCast;
     static Del_Void_ActorActorFloat? _onHurt;
-    static Del_BGW_OnSkillValidAttackFrameEnded? _onFrameEnd;
     static b1.EventDelDefine.Del_Void? _onPreciseDodge;   // 完美闪避（客户端触发待验证，能响就记）
     static bool _globalSubscribed;
 
@@ -70,7 +64,6 @@ public static class AttackAlertMonitor
         public AActor Actor = null!;
         public BUS_GSEventCollection? Col;
         public Del_AttackWarnningCheckBegin? OnBegin;
-        public Del_AttackWarnningCheckEnd? OnEnd;
         public string Name = "?";
         public int MissCount;      // 连续缺席计数（防抖退订）
         public long LastActivity;   // 最近一次起手/预警/命中时刻（战斗中不退订）
@@ -145,8 +138,8 @@ public static class AttackAlertMonitor
     static bool _timingsDirty;    // 有新学习未落盘（脏标记，防重载风暴重复写盘）
     static long _lastSaveMs;
 
-    // ── 招式表（2026-08-25 测绘积累）：技能 → 预警段落序列 ────────
-    // 探针实锤：每个攻击段落有固定编号 + 动画内判定时间 NotifyBegin（毫秒级稳定），
+    // ── 招式表（2026-08-25 学习积累）：技能 → 预警段落序列 ────────
+    // 实测：每个攻击段落有固定编号 + 动画内判定时间 NotifyBegin（毫秒级稳定），
     // 但编号每次遭遇会变（实例句柄）→ 身份一律按"段内时间"去重匹配，编号只作日志。
     // LagMs = 该段"判定开始→实际命中"的扫击延迟（按段 EMA 学习，稳定 ±数十毫秒）。
     sealed class SegmentInfo
@@ -202,7 +195,6 @@ public static class AttackAlertMonitor
             {
                 if (_onCast != null) _global.Evt_BGW_UnitCastSkillSuccess -= _onCast;
                 if (_onHurt != null) _global.Evt_BGW_BeHurt -= _onHurt;
-                if (_onFrameEnd != null) _global.Evt_BGW_OnSkillValidAttackFrameEnded -= _onFrameEnd;
             }
         }
         catch { }
@@ -222,7 +214,6 @@ public static class AttackAlertMonitor
         _global = null;
         _onCast = null;
         _onHurt = null;
-        _onFrameEnd = null;
         _onPreciseDodge = null;
         _globalSubscribed = false;
         _lastUnitScanMs = 0;
@@ -239,14 +230,12 @@ public static class AttackAlertMonitor
             if (_global == null) return;
             _onCast = OnUnitCastSkill;
             _onHurt = OnBeHurt;
-            _onFrameEnd = OnAttackFrameEnd;
             _onPreciseDodge = () => A11yLog.Info($"[AttackAlert] ✨完美闪避 t={Environment.TickCount}");
             _global.Evt_BGW_UnitCastSkillSuccess += _onCast;
             _global.Evt_BGW_BeHurt += _onHurt;
-            _global.Evt_BGW_OnSkillValidAttackFrameEnded += _onFrameEnd;
             _global.Evt_BBC_OnPreciseDodgeSuccess += _onPreciseDodge;
             _globalSubscribed = true;
-            A11yLog.Info("[AttackAlert] ✅ 全局事件订阅完成（起手/命中/攻击帧结束/完美闪避）");
+            A11yLog.Info("[AttackAlert] ✅ 全局事件订阅完成（起手/命中/完美闪避）");
         }
         catch (Exception ex)
         {
@@ -368,9 +357,7 @@ public static class AttackAlertMonitor
             {
                 sub.OnBegin = (fromId, groupId, notifyId, weaponIdx, shapes, offset, filter, hitLv, dir, duration, anim, notifyBeginTime)
                     => OnWarnBegin(sub, duration, fromId, groupId, notifyId, weaponIdx, shapes, offset, filter, hitLv, dir, anim, notifyBeginTime);
-                sub.OnEnd = (fromId, notifyInstId) => ProbeLogWarnEnd(sub, fromId, notifyInstId);
                 col.Evt_AttackWarnningCheckBegin += sub.OnBegin;
-                col.Evt_AttackWarnningCheckEnd += sub.OnEnd;
             }
             _unitSubs[key] = sub;
             // Boss/头目订阅变更记 Info（诊断漏响用）；小怪 Debug 防刷屏
@@ -391,7 +378,6 @@ public static class AttackAlertMonitor
             if (sub.Col != null)
             {
                 if (sub.OnBegin != null) sub.Col.Evt_AttackWarnningCheckBegin -= sub.OnBegin;
-                if (sub.OnEnd != null) sub.Col.Evt_AttackWarnningCheckEnd -= sub.OnEnd;
             }
         }
         catch { }
@@ -423,7 +409,7 @@ public static class AttackAlertMonitor
             if (player == null || player.IsDestroyed) return;
             if (ReferenceEquals(actor, player)) return;   // 玩家自己的技能
 
-            // 只关心冲玩家来的攻击（探针实锤：锁定目标判断可靠）
+            // 只关心冲玩家来的攻击（实测：锁定目标判断可靠）
             var target = BGUFunctionLibraryCS.GetUnitLockTargetActor(actor);
             if (target == null || !ReferenceEquals(target, player)) return;
 
@@ -462,7 +448,7 @@ public static class AttackAlertMonitor
             };
 
             double dist = DistanceToPlayerM(actor);
-            // 起手时攻击者血量百分比（招式测绘：Boss 阶段与招式选择的相关性）
+            // 起手时攻击者血量百分比（记入日志：Boss 阶段与招式选择的相关性）
             string hpTxt = "";
             try
             {
@@ -527,7 +513,6 @@ public static class AttackAlertMonitor
         List<FUStCheckShape> shapes, FVector offset, ESweepCheckHitFilterType filter, int hitLv, EHitActionDir dir,
         UAnimSequenceBase? anim, float notifyBeginTime)
     {
-        ProbeLogWarn(sub, duration, fromId, groupId, notifyId, weaponIdx, shapes, offset, filter, hitLv, dir, anim, notifyBeginTime);
         try
         {
             if (!GameState.IsInGame) return;
@@ -621,96 +606,6 @@ public static class AttackAlertMonitor
         {
             A11yLog.Warning($"[AttackAlert] 预警开始处理异常: {ex.Message}");
         }
-    }
-
-    /// <summary>招式测绘探针：预警事件全部 12 个参数打进日志（2026-08-25，摸清 Boss 招式表用）。
-    /// 与起手/命中行按时间戳对齐后，可得每招的：技能ID→预警组/通知编号、判定形状、动画名、时长。</summary>
-    static void ProbeLogWarn(UnitSub sub, float duration, int fromId, int groupId, int notifyId, int weaponIdx,
-        List<FUStCheckShape> shapes, FVector offset, ESweepCheckHitFilterType filter, int hitLv, EHitActionDir dir,
-        UAnimSequenceBase? anim, float notifyBeginTime)
-    {
-        if (!ProbeEnabled) return;
-        try
-        {
-            var now = Environment.TickCount;
-
-            // 该单位最近一条未消费挂起攻击的技能ID（时间线对齐用；-1 = 无，如连招后续段）
-            int skillHint = -1;
-            for (int i = _pending.Count - 1; i >= 0; i--)
-            {
-                var cand = _pending[i];
-                if (cand.Key != sub.Key || cand.Consumed) continue;
-                if (now - cand.TCast >= 0 && now - cand.TCast <= HIT_WINDOW_MS) { skillHint = cand.Skill; break; }
-            }
-
-            string animName = "null";
-            if (anim != null)
-            {
-                try
-                {
-                    animName = anim.GetName();
-                    if (string.IsNullOrEmpty(animName)) animName = anim.GetType().Name;
-                }
-                catch { animName = anim.GetType().Name; }
-            }
-
-            var c = System.Globalization.CultureInfo.InvariantCulture;
-            var sb = new System.Text.StringBuilder();
-            sb.Append("[AttackAlert] 📐预警参数 ").Append(sub.Name)
-              .Append(" t=").Append(now)
-              .Append(" From=").Append(fromId)
-              .Append(" Group=").Append(groupId)
-              .Append(" Notify=").Append(notifyId)
-              .Append(" Weapon=").Append(weaponIdx)
-              .Append(" Dur=").Append(duration.ToString("F3", c))
-              .Append("s Dir=").Append(dir)
-              .Append(" HitLv=").Append(hitLv)
-              .Append(" Filter=").Append(filter)
-              .Append(" Offset=(").Append(offset.X.ToString("F0", c))
-              .Append(',').Append(offset.Y.ToString("F0", c))
-              .Append(',').Append(offset.Z.ToString("F0", c))
-              .Append(") Anim=").Append(animName)
-              .Append(" NotifyBegin=").Append(notifyBeginTime.ToString("F3", c))
-              .Append(" SkillHint=").Append(skillHint)
-              .Append(" Shapes[");
-            if (shapes != null && shapes.Count > 0)
-            {
-                for (int i = 0; i < shapes.Count; i++)
-                {
-                    if (i > 0) sb.Append(" | ");
-                    var s = shapes[i];
-                    string socket = "?";
-                    try { socket = s.SocketName.ToString(); } catch { }
-                    sb.Append(s.IsCapsuleShape ? "胶囊" : "球")
-                      .Append(" R=").Append(s.Radius.ToString("F0", c))
-                      .Append(" Socket=").Append(socket)
-                      .Append(" Rot=(").Append(s.Rotation.X.ToString("F0", c))
-                      .Append(',').Append(s.Rotation.Y.ToString("F0", c))
-                      .Append(',').Append(s.Rotation.Z.ToString("F0", c))
-                      .Append(") Scale=(").Append(s.Scale.X.ToString("F2", c))
-                      .Append(',').Append(s.Scale.Y.ToString("F2", c))
-                      .Append(',').Append(s.Scale.Z.ToString("F2", c))
-                      .Append(')');
-                }
-            }
-            sb.Append(']');
-            A11yLog.Info(sb.ToString());
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[AttackAlert] 预警参数记录异常: {ex.Message}");
-        }
-    }
-
-    /// <summary>招式测绘探针：预警结束事件（From/NotifyInst 与开始行配对，观察预警窗口实际长度）。</summary>
-    static void ProbeLogWarnEnd(UnitSub sub, int fromId, int notifyInstId)
-    {
-        if (!ProbeEnabled) return;
-        try
-        {
-            A11yLog.Info($"[AttackAlert] 📐预警结束 {sub.Name} t={Environment.TickCount} From={fromId} NotifyInst={notifyInstId}");
-        }
-        catch { }
     }
 
     static void OnBeHurt(AActor victim, AActor attacker, float dmg)
@@ -810,25 +705,6 @@ public static class AttackAlertMonitor
         {
             A11yLog.Warning($"[AttackAlert] 命中处理异常: {ex.Message}");
         }
-    }
-
-    static void OnAttackFrameEnd(AActor attacker, int skillId)
-    {
-        try
-        {
-            if (!GameState.IsInGame) return;
-            var player = WkUtils.GetControlledPawn();
-            if (player == null || ReferenceEquals(attacker, player)) return;
-            long key = KeyOf(attacker);
-            if (key == 0) return;
-            TouchActivity(key);
-
-            // 注意（2026-08-22 修复）：不再在此取消挂起铃——幽魂多段攻击每段之间都会触发
-            // "攻击帧结束"，取消会误杀下一段的精准铃（用户实测"部分出招没提示音"）。
-            // 落空攻击的挂起铃由 8 秒过期清理兜底。
-            A11yLog.Info($"[AttackAlert] 🔚攻击帧结束 t={Environment.TickCount} {EnemyTracker.ResolveEnemyName(attacker)} 技能={skillId}");
-        }
-        catch { }
     }
 
     // ════════════════ 响铃调度 ════════════════
