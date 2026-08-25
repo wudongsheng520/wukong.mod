@@ -160,7 +160,7 @@ public static class AttackAlertMonitor
     {
         public int Notify = -1;   // 预警通知编号（仅日志；跨遭遇不稳定）
         public int AnimBegin;     // 动画内判定开始时间（毫秒，身份标识）
-        public float WarnMs;      // 起手→本段预警 EMA（调度主锚点；初值=AnimBegin 兼容旧表）
+        public float WarnMs;      // 起手→本段预警实测【最小值】（调度主锚点；宁早勿晚，预警后按本场漂移校正）
         public float HitLag;      // 预警→命中扫击延迟 EMA（初值=旧 LagMs 钳制）
         public int N;             // 预警实测次数（0=无实测，仅动画时间先验）
     }
@@ -1102,7 +1102,8 @@ public static class AttackAlertMonitor
         Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "attack-movesets.bundled.json");
 
     /// <summary>招式表积累（2026-08-25 重构）：按 NotifyBegin 聚类归档段的 AnimBegin 身份，
-    /// 并学习"起手→本段预警"实测时长 WarnMs（EMA α=0.35，离群 ±2500ms 拒收）。
+    /// 并学习"起手→本段预警"实测时长。WarnMs 取【最小值】（幽魂连招节奏实测 ±400ms 抖动，
+    /// 均值混合会时早时晚；宁早勿晚，预警到达后按本场漂移校正补齐）。离群 -1500ms 拒收。
     /// N 记录实测次数——幽魂实测：起手事件与动画起点漂移可达 2 秒，动画时间只作身份不作调度。</summary>
     static void RecordSegment(UnitSub sub, int notifyId, float notifyBeginTime, int skillHint, long castTick)
     {
@@ -1121,8 +1122,8 @@ public static class AttackAlertMonitor
             if (existing != null)
             {
                 existing.AnimBegin = (existing.AnimBegin + ms) / 2;   // 身份聚类取平均（防抖）
-                if (existing.N == 0 || Math.Abs(warnAge - existing.WarnMs) <= 2500)
-                    existing.WarnMs = existing.N == 0 ? warnAge : existing.WarnMs * 0.65f + warnAge * 0.35f;   // EMA α=0.35
+                if (existing.N == 0 || warnAge >= existing.WarnMs - 1500)
+                    existing.WarnMs = existing.N == 0 ? warnAge : Math.Min(existing.WarnMs, warnAge);   // 取最小值
                 existing.N++;
                 existing.Notify = notifyId;                       // 编号换新（仅日志）
                 _segmentsDirty = true;
