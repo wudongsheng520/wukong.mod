@@ -53,15 +53,14 @@ public static class AttackAlertMonitor
     public const int LEAD_MS = 700;
 
     /// <summary>招式测绘探针：把预警事件全部 12 个参数 + 该怪挂起铃决策状态打进日志。
-    /// 2026-08-25 幽魂与广智手感不一致排查：临时重新打开（默认开），采集完本场数据后改回 false。</summary>
-    public static volatile bool ProbeEnabled = true;
+    /// 2026-08-26 定稿：默认关闭（单铃方案已够用，探针日志极占空间）；排查时改回 true。</summary>
+    public static volatile bool ProbeEnabled = false;
 
     // ── 全局订阅（BGW_EventCollection 单例，与 BattleDamageMonitor 同模式）────────
     static BGW_EventCollection? _global;
     static BGW_EventCollection.Del_BGW_UnitCastSkillSuccess? _onCast;
     static Del_Void_ActorActorFloat? _onHurt;
     static b1.EventDelDefine.Del_Void? _onPreciseDodge;   // 完美闪避（客户端触发待验证，能响就记）
-    static b1.EventDelDefine.Del_BGW_OnSkillValidAttackFrameEnded? _onFrameEnd;   // 攻击帧结束（探针时间线）
     static bool _globalSubscribed;
 
     // ── 玩家闪避订阅（玩家自己的 BUS 事件集合；观察"铃→闪避→命中"时间线用）────────
@@ -246,7 +245,6 @@ public static class AttackAlertMonitor
     const int SKELETON_LEAD_MS = 600;         // 骨架铃：命中前 ~600ms 响（2026-08-26 战测：800 时落到"滚完攻击才到"的前摇尴尬区,改 600 让 540ms 反应+350ms 翻滚正好盖住命中)
     const int MIN_UNIT_BELL_GAP_MS = 900;     // 同怪两铃最小间隔（2026-08-25 用户反馈"叮叮叮太吵"：600→900）
     const int MAX_BELLS_PER_CAST = 3;         // 一次起手最多响 3 声（2026-08-25 数据：3+ 段连招被 2 声上限吞成"没叮声"，放开到 3 仍限流）
-    const int FALLBACK_QUIET_MS = 1500;       // 兜底铃（判定框/窗口/红光）需同怪静默 1.5s 才许响（防"每个信号都播报"）
     const int COMBO_HIT_MS = 1000;            // 同怪连续命中间隔（连招延续判定）
     const int LEARN_MIN_MS = 300;             // 学习样本下限（过滤异常快）
     const int LEARN_MAX_MS = 8000;            // 学习样本上限（2026-08-23：广智蓄力招 4296ms 此前被 4s 上限拒收）
@@ -287,7 +285,6 @@ public static class AttackAlertMonitor
             {
                 if (_onCast != null) _global.Evt_BGW_UnitCastSkillSuccess -= _onCast;
                 if (_onHurt != null) _global.Evt_BGW_BeHurt -= _onHurt;
-                if (_onFrameEnd != null) _global.Evt_BGW_OnSkillValidAttackFrameEnded -= _onFrameEnd;
             }
         }
         catch { }
@@ -313,7 +310,6 @@ public static class AttackAlertMonitor
         _onCast = null;
         _onHurt = null;
         _onPreciseDodge = null;
-        _onFrameEnd = null;
         _globalSubscribed = false;
         _lastUnitScanMs = 0;
     }
@@ -330,11 +326,9 @@ public static class AttackAlertMonitor
             _onCast = OnUnitCastSkill;
             _onHurt = OnBeHurt;
             _onPreciseDodge = () => A11yLog.Info($"[AttackAlert] ✨完美闪避 t={Environment.TickCount}");
-            _onFrameEnd = OnAttackFrameEnd;
             _global.Evt_BGW_UnitCastSkillSuccess += _onCast;
             _global.Evt_BGW_BeHurt += _onHurt;
             _global.Evt_BBC_OnPreciseDodgeSuccess += _onPreciseDodge;
-            _global.Evt_BGW_OnSkillValidAttackFrameEnded += _onFrameEnd;
             _globalSubscribed = true;
             A11yLog.Info("[AttackAlert] ✅ 全局事件订阅完成（起手/命中/完美闪避）");
         }
@@ -1295,24 +1289,6 @@ public static class AttackAlertMonitor
         }
     }
 
-    /// <summary>攻击帧结束探针（时间线锚点：区分"招式结束"与"后续段"的边界）。
-    /// 只记日志不动任何状态——2026-08-22 修复：不再在此取消挂起铃（幽魂多段攻击每段之间都触发本事件，
-    /// 取消会误杀下一段的精准铃）；落空攻击的挂起铃由 8 秒过期清理兜底。</summary>
-    static void OnAttackFrameEnd(AActor attacker, int skillId)
-    {
-        try
-        {
-            if (!GameState.IsInGame) return;
-            var player = WkUtils.GetControlledPawn();
-            if (player == null || ReferenceEquals(attacker, player)) return;
-            long key = KeyOf(attacker);
-            if (key == 0) return;
-            TouchActivity(key);
-            A11yLog.Info($"[AttackAlert] 🔚攻击帧结束 t={Environment.TickCount} {EnemyTracker.ResolveEnemyName(attacker)} 技能={skillId}");
-        }
-        catch { }
-    }
-
     // ════════════════ 响铃调度 ════════════════
 
     static void StartScheduler()
@@ -2072,18 +2048,6 @@ public static class AttackAlertMonitor
         }
         _skeletonRingsPerCast[key] = (castTick, 1);
         return true;
-    }
-
-    /// <summary>该攻击者是否有已排期未响的铃（有 → 兜底铃让位，防"每个信号都播报"的叮叮叮）。</summary>
-    static bool HasBellComing(long key)
-    {
-        var now = Environment.TickCount;
-        for (int i = _pending.Count - 1; i >= 0; i--)
-        {
-            var p = _pending[i];
-            if (p.Key == key && !p.Consumed && p.BeepKind == 0 && p.BeepAt > now) return true;
-        }
-        return false;
     }
 
     static void EnsureSegmentsLoaded()
