@@ -534,9 +534,6 @@ public static class AttackAlertMonitor
             var now = Environment.TickCount;
             TouchActivity(sub.Key);
 
-            // 招式表积累（2026-08-25）：把本预警段落的编号+时间并入该技能招式表
-            RecordSegment(sub, notifyId, notifyBeginTime);
-
             // 招式表段落配对：按"段内时间"匹配本段挂起（编号跨遭遇会变，2026-08-25 起不再按编号），
             // 记预警锚点 + 校时，预警本身不补铃
             if (notifyId > 0)
@@ -572,6 +569,10 @@ public static class AttackAlertMonitor
                     return;
                 }
             }
+
+            // 招式表积累（2026-08-25 改）：配对没命中的预警才建档——已配对的段早就在表里，
+            // 再按动画时间建档会产生重复段（幽魂 102425 实测同一招两种动画时钟 → 表碎片化 + 多余铃）
+            RecordSegment(sub, notifyId, now);
 
             // 找该单位最近一条未消费、起手时间合理的挂起攻击
             PendingAttack? matched = null;
@@ -1011,26 +1012,36 @@ public static class AttackAlertMonitor
         Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "attack-movesets.bundled.json");
 
     /// <summary>招式表积累：把预警段落的 (编号, 段内时间) 并入该技能的招式表（2026-08-25）。
-    /// 身份按"段内时间"去重（编号跨遭遇会变，2026-08-25 实测实锤），编号仅作日志。</summary>
-    static void RecordSegment(UnitSub sub, int notifyId, float notifyBeginTime)
+    /// 2026-08-25 改：段身份用"起手后实际毫秒"（nowTick−起手），不再用动画内 NotifyBeginTime——
+    /// 幽魂 102425 实测同一招有两种动画时钟（偏移 ~460/~1950ms），按动画时间建档会产生重复段、
+    /// 表碎片化并造成多余铃。编号仅作日志。</summary>
+    static void RecordSegment(UnitSub sub, int notifyId, long nowTick)
     {
         try
         {
-            if (notifyId <= 0 || notifyBeginTime <= 0) return;
+            if (notifyId <= 0) return;
             if (sub.Actor == null || sub.Actor.IsDestroyed) return;
-            // 该单位最近一条未消费挂起攻击的技能ID（招式表按技能归档）
-            var now = Environment.TickCount;
-            int skillHint = -1;
+            // 时间锚：优先未消费挂起（招式表按技能归档），否则取 8s 内最近挂起（连招后续段/已消费攻击的预警）
+            PendingAttack? anchor = null;
             for (int i = _pending.Count - 1; i >= 0; i--)
             {
                 var cand = _pending[i];
                 if (cand.Key != sub.Key || cand.Consumed) continue;
-                if (now - cand.TCast >= 0 && now - cand.TCast <= HIT_WINDOW_MS) { skillHint = cand.Skill; break; }
+                if (nowTick - cand.TCast >= 0 && nowTick - cand.TCast <= HIT_WINDOW_MS) { anchor = cand; break; }
             }
-            if (skillHint < 0) return;
-            var key = TimingKeyOf(sub.Actor, skillHint);
+            if (anchor == null)
+            {
+                for (int i = _pending.Count - 1; i >= 0; i--)
+                {
+                    var cand = _pending[i];
+                    if (cand.Key != sub.Key) continue;
+                    if (nowTick - cand.TCast >= 0 && nowTick - cand.TCast <= HIT_WINDOW_MS) { anchor = cand; break; }
+                }
+            }
+            if (anchor == null) return;   // 无时间锚不建档（如环境/陷阱预警）
+            var key = TimingKeyOf(sub.Actor, anchor.Skill);
             if (!_segments.TryGetValue(key, out var list)) { list = new List<SegmentInfo>(); _segments[key] = list; }
-            int ms = (int)Math.Round(notifyBeginTime * 1000);
+            int ms = (int)(nowTick - anchor.TCast);
             var existing = list.FirstOrDefault(x => Math.Abs(x.BeginMs - ms) <= 120);
             if (existing != null)
             {

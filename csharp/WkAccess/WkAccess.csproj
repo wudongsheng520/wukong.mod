@@ -134,8 +134,10 @@
         <Copy SourceFiles="$(OutputPath)\bundled-paths.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
         <!-- 内置固定标记 -->
         <Copy SourceFiles="$(OutputPath)\bundled-marks.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
-        <!-- 内置招式表 -->
-        <Copy SourceFiles="$(OutputPath)\attack-movesets.bundled.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+        <!-- 内置招式表：仅首次部署时播种（游戏运行时直接写这个文件固化学习成果，
+             每次构建都覆盖会抹掉刚学会的数据——2026-08-25 修；仓库同步走 tools\sync-movesets.ps1） -->
+        <Copy SourceFiles="$(OutputPath)\attack-movesets.bundled.json" DestinationFolder="$(ModFolder)"
+              Condition="!Exists('$(ModFolder)\attack-movesets.bundled.json')" />
         <Message Text="Copied DLL + NAudio + hrtf -&gt; $(ModFolder)" Importance="High" />
     </Target>
 
