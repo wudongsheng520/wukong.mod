@@ -190,7 +190,7 @@ public static class AttackAlertMonitor
     const int HIT_WINDOW_MS = 8000;           // 命中与起手的最大间隔（2026-08-23：长蓄力招首段可晚至 6s）
     const int WARN_HIT_WINDOW_MS = 800;       // 命中与预警的最大间隔（配对锚点）
     const int DEFAULT_SWEEP_HIT_LAG_MS = 300; // 判定框开启→命中 默认值（无实测样本时；实测 EMA 覆盖）
-    const int SWEEP_RECUE_MS = 900;           // 未知/新段判定框铃的再提醒窗口（默认铃已响过太久→补响）
+    const int SWEEP_RECUE_MS = 500;           // 未知/新段判定框铃的再提醒窗口（上一声铃 500ms 内的判定框不补响）
     const int PRECISE_RECUE_MS = 500;         // 精确闪避窗口铃的同怪去重窗口
     const int COMBO_HIT_MS = 1000;            // 同怪连续命中间隔（连招延续判定）
     const int LEARN_MIN_MS = 300;             // 学习样本下限（过滤异常快）
@@ -1416,12 +1416,12 @@ public static class AttackAlertMonitor
     {
         try
         {
-            if (notifyId <= 0 || notifyBeginTime <= 0) return;
+            if (notifyId <= 0 || notifyBeginTime < 0.05f) return;   // 无编号/动画起点近 0 的判定框拒收（脏样本）
             if (sub.Actor == null || sub.Actor.IsDestroyed) return;
             if (skillHint < 0) return;
             var now = Environment.TickCount;
             long sweepAge = now - castTick;   // 起手→本段判定框开启实测（调度锚点）
-            if (sweepAge < 0 || sweepAge > HIT_WINDOW_MS) return;
+            if (sweepAge < 0 || sweepAge >= HIT_WINDOW_MS - 200) return;   // 起手 7.8s 后才到的判定框=旧攻击误挂，拒收
             var key = TimingKeyOf(sub.Actor, skillHint);
             if (!_segments.TryGetValue(key, out var list)) { list = new List<SegmentInfo>(); _segments[key] = list; }
             int ms = (int)Math.Round(notifyBeginTime * 1000);
