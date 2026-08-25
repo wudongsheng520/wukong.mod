@@ -708,8 +708,8 @@ public static class AttackAlertMonitor
                 // 2026-08-23 去重定稿：同一怪 1.5s 内已响过铃（起手铃/补铃已覆盖本招）→ 红光晚铃不补第二声
                 // （实测 214 声预警铃里 211 声是同一招的重复第二声，84 次命中前 <200ms 听到的正是它）；
                 // 没响过铃的（没学过的招/首遇）保留预警铃兜底，保证不闷声打人。
-                if (HasPendingFollowup(sub.Key)) { A11yLog.Debug($"[AttackAlert] 预警让位补铃 {sub.Name} t={now}"); return; }
-                if (HasBellRecently(sub.Key)) { A11yLog.Debug($"[AttackAlert] 预警铃去重 {sub.Name} t={now}"); return; }
+                if (HasPendingFollowup(sub.Key)) { A11yLog.Info($"[AttackAlert] 🔕预警让位补铃 {sub.Name} t={now}（已排补铃，此段红光不响）"); return; }
+                if (HasBellRecently(sub.Key)) { A11yLog.Info($"[AttackAlert] 🔕预警铃去重 {sub.Name} t={now}（同怪近1.5s已响过，此红光不补）"); return; }
                 FireWarnDodge(sub.Key, sub.Actor, sub.Name, -1);
                 return;
             }
@@ -717,8 +717,8 @@ public static class AttackAlertMonitor
             if (matched.TWarn >= 0)
             {
                 // 该攻击已有一段预警：后续段预警 → 有补铃挂起或近期已响过铃时让位静默
-                if (HasPendingFollowup(sub.Key)) return;
-                if (HasBellRecently(sub.Key)) { A11yLog.Debug($"[AttackAlert] 预警铃去重 {sub.Name} t={now}"); return; }
+                if (HasPendingFollowup(sub.Key)) { A11yLog.Info($"[AttackAlert] 🔕预警让位补铃 {sub.Name} t={now}（连招后续段，已排补铃不响）"); return; }
+                if (HasBellRecently(sub.Key)) { A11yLog.Info($"[AttackAlert] 🔕预警铃去重 {sub.Name} t={now}（连招后续段，近1.5s已响过不补）"); return; }
                 FireWarnDodge(sub.Key, sub.Actor, sub.Name, matched.Skill);
                 return;
             }
@@ -981,7 +981,10 @@ public static class AttackAlertMonitor
             }
             if (latest != null && !latest.Learned && latest.BeepKind == 0)
                 latest.BeepKind = 9;   // 未学习默认铃作废 → 等锚点积累后再响（宁缺毋滥，不响错的）
-            A11yLog.Debug($"[AttackAlert] 判定框段静默 {sub.Name} 技能={skillHint}（零提前量兜底取消，等锚点）");
+            string ctx = latest != null
+                ? $" 挂起sk={latest.Skill} kind={latest.BeepKind} cons={(latest.Consumed ? 1 : 0)}"
+                : " 无挂起";
+            A11yLog.Info($"[AttackAlert] 🔕判定框静默 {sub.Name} 技能={skillHint}（未配对/未学习段，兜底取消→此段不响，等锚点{ctx}）");
         }
         catch (Exception ex)
         {
@@ -1020,7 +1023,20 @@ public static class AttackAlertMonitor
 
             var now = Environment.TickCount;
             if (ProbeEnabled)
-                A11yLog.Info($"[AttackAlert] 🎯精确闪避窗口 {sub.Name} t={now} Montage={montageId} Group={groupId} Notify={notifyId} MontageTime={montageTime.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)}s");
+            {
+                var c = System.Globalization.CultureInfo.InvariantCulture;
+                var sb = new System.Text.StringBuilder();
+                sb.Append("[AttackAlert] 🎯精确闪避窗口 ").Append(sub.Name)
+                  .Append(" t=").Append(now)
+                  .Append(" Montage=").Append(montageId)
+                  .Append(" Group=").Append(groupId)
+                  .Append(" Notify=").Append(notifyId)
+                  .Append(" MontageTime=").Append(montageTime.ToString("F3", c))
+                  .Append("s Pending=[");
+                AppendPendingDump(sb, key, now);
+                sb.Append(']');
+                A11yLog.Info(sb.ToString());
+            }
 
             // 本窗口所属起手（该单位最近一条未消费挂起）
             int skillHint = -1;
@@ -1077,7 +1093,7 @@ public static class AttackAlertMonitor
             // 未收录段/技能：取消"精确闪避窗口"零提前量兜底铃（2026-08-25 用户定调：
             // 窗口事件 = "现在闪！"零提前量，响了来不及按 = 纯噪音）。已记住的段由调度器在窗口前
             // PRECISE_LEAD_MS 提前响；没记住的段安静，等记忆积累（宁缺毋滥，不响错的）。
-            A11yLog.Debug($"[AttackAlert] 窗口段静默 {sub.Name} 技能={skillHint}（零提前量兜底取消，等锚点）");
+            A11yLog.Info($"[AttackAlert] 🔕窗口静默 {sub.Name} 技能={skillHint}（未收录/未学习段，零提前兜底取消→此窗口不响，等锚点积累）");
         }
         catch (Exception ex)
         {
