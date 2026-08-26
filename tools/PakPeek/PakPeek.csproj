@@ -9,6 +9,15 @@
 
   <ItemGroup>
     <PackageReference Include="CUE4Parse" Version="1.2.2" />
+    <Reference Include="Protobuf.RunTime">
+      <HintPath>..\..\csharp\B1CSharpLoader\GameDll\Protobuf.RunTime.dll</HintPath>
+    </Reference>
+    <Reference Include="Google.Protobuf">
+      <HintPath>..\..\csharp\B1CSharpLoader\GameDll\Google.Protobuf.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Memory">
+      <HintPath>..\..\csharp\B1CSharpLoader\GameDll\System.Memory.dll</HintPath>
+    </Reference>
   </ItemGroup>
 
 </Project>

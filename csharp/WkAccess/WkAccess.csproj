@@ -74,9 +74,7 @@
         <None Include="attack-movesets.bundled.json" CopyToOutputDirectory="PreserveNewest" />
         <!-- 官方骨架表（2026-08-25：从游戏 pak 解出的 Boss 判定框时间骨架，静态数据，构建时总是覆盖） -->
         <None Include="attack-skeletons.bundled.json" CopyToOutputDirectory="PreserveNewest" />
-        <!-- 官方弹波表（2026-08-26：从游戏 pak 解出的 Boss 弹波生成时刻，静态数据，构建时总是覆盖） -->
-        <None Include="attack-waves.bundled.json" CopyToOutputDirectory="PreserveNewest" />
-        <!-- 官方预警表（2026-08-26：从游戏 pak 解出的官方红圈预警时刻，兜底无判定框通知的 Boss 如黑风大王） -->
+        <!-- 官方预警表（2026-08-26：从游戏 pak 解出的官方红圈预警时刻，唯一预警铃的主数据源） -->
         <None Include="attack-warnings.bundled.json" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
@@ -146,8 +144,6 @@
               Condition="!Exists('$(ModFolder)\attack-movesets.bundled.json')" />
         <!-- 官方骨架表：静态数据，每次构建覆盖 -->
         <Copy SourceFiles="$(OutputPath)\attack-skeletons.bundled.json" DestinationFolder="$(ModFolder)" />
-        <!-- 官方弹波表：静态数据，每次构建覆盖 -->
-        <Copy SourceFiles="$(OutputPath)\attack-waves.bundled.json" DestinationFolder="$(ModFolder)" />
         <!-- 官方预警表：静态数据，每次构建覆盖 -->
         <Copy SourceFiles="$(OutputPath)\attack-warnings.bundled.json" DestinationFolder="$(ModFolder)" />
         <Message Text="Copied DLL + NAudio + hrtf -&gt; $(ModFolder)" Importance="High" />

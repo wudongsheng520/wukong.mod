@@ -32,6 +32,8 @@ using CUE4Parse.UE4.Objects.Core.Misc;
 using CUE4Parse.Compression;
 using CUE4Parse.MappingsProvider;
 using CUE4Parse.UE4.Assets.Objects;
+using CUE4Parse.UE4.Assets.Objects.Properties;   // FPropertyTagType（--uprop 用）
+using CUE4Parse.UE4.Objects;
 
 string TagStr(object? tag) { try { return tag?.ToString() ?? "null"; } catch { return "<err>"; } }
 
@@ -120,9 +122,192 @@ bool IsHurtOrDie(string name) =>
     name.IndexOf("_bh_", StringComparison.OrdinalIgnoreCase) >= 0 ||
     name.IndexOf("_die_", StringComparison.OrdinalIgnoreCase) >= 0;
 
+// ---- 通用 PB 表解析: --pblist [名称片段] 列出 ResB1 表类型; --pb <类型名> [行过滤] 解析 .data 文件 ----
+string[] pbAsms = { "Protobuf.RunTime", "GSE.ProtobufDB", "GSE.GSSdk", "GSE.Core", "GSE.GSNet", "GSE.OnlineBase" };
+IEnumerable<Type> PbTypes()
+{
+    var seen = new HashSet<Assembly>();
+    foreach (var an in pbAsms)
+    {
+        try { seen.Add(Assembly.Load(an)); } catch { }
+    }
+    foreach (var a in seen)
+        foreach (var t in a.GetTypes())
+            yield return t;
+}
+int pblIdx = Array.FindIndex(args, a => a == "--pblist");
+if (pblIdx >= 0)
+{
+    string filter = pblIdx + 1 < args.Length && !args[pblIdx + 1].StartsWith("--") ? args[pblIdx + 1] : "";
+    foreach (var t in PbTypes()
+        .Where(t => t.GetProperty("Parser", BindingFlags.Public | BindingFlags.Static) != null
+                 && t.GetProperty("List", BindingFlags.Public | BindingFlags.Instance) != null
+                 && t.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
+        .OrderBy(t => t.FullName))
+        Console.WriteLine("  " + t.FullName);
+    return;
+}
+int pbIdx = Array.FindIndex(args, a => a == "--pb");
+if (pbIdx >= 0 && pbIdx < args.Length - 1)
+{
+    string typeName = args[pbIdx + 1];
+    string? filter = pbIdx + 2 < args.Length && !args[pbIdx + 2].StartsWith("--") ? args[pbIdx + 2] : null;
+    // 支持 <类型名>:<文件名变体>（如 FUStBuffDesc:NoneRuntime/FUStBuffDesc-Talent）解析 pak 内非默认文件名的表
+    string fileVariant = "";
+    if (typeName.Contains(':')) { var sp = typeName.Split(':'); typeName = sp[0]; fileVariant = sp[1]; }
+    var t = PbTypes().FirstOrDefault(t => t.Name == "TB" + typeName
+        && t.GetProperty("Parser", BindingFlags.Public | BindingFlags.Static) != null)
+        ?? PbTypes().FirstOrDefault(t => t.Name == typeName
+        && t.GetProperty("Parser", BindingFlags.Public | BindingFlags.Static) != null);
+    if (t == null) { Console.WriteLine($"类型 {typeName}/TB{typeName} 未找到"); return; }
+    var fname = fileVariant.Length > 0 ? fileVariant.Replace('/', '\\').Split('\\')[^1] : typeName + ".data";
+    var key = all.Keys.FirstOrDefault(k => k.EndsWith("/" + fname, StringComparison.OrdinalIgnoreCase));
+    if (key == null) { Console.WriteLine($"文件不存在: {fname}"); return; }
+    var tmp = Path.Combine(auxDir, fname);
+    try
+    {
+        try { prov.SaveAsset(key, tmp); Console.WriteLine("  读取方式: SaveAsset"); }
+        catch (Exception ex1) { Console.WriteLine("  SaveAsset 失败: " + ex1.Message); File.WriteAllBytes(tmp, all[key].Read()); Console.WriteLine("  读取方式: GameFile.Read"); }
+        var bytes = File.ReadAllBytes(tmp);
+        var parser = t.GetProperty("Parser", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
+        var msg = parser.GetType().GetMethod("ParseFrom", new[] { typeof(byte[]) })!.Invoke(parser, new object[] { bytes })!;
+        var listProp = t.GetProperty("List", BindingFlags.Public | BindingFlags.Instance);
+        Console.WriteLine($"== {typeName} ({tmp}) ==");
+        if (listProp != null && listProp.GetValue(msg) is IEnumerable list)
+        {
+            int shown = 0;
+            foreach (var item in list)
+            {
+                // 游戏定制版 Google.Protobuf 的 ToString 不打印字段 → 反射读公共属性
+                var parts = new List<string>();
+                foreach (var prop in item!.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
+                {
+                    if (prop.GetIndexParameters().Length > 0 || prop.Name is "Parser" or "Descriptor") continue;
+                    object? v;
+                    try { v = prop.GetValue(item); } catch { continue; }
+                    if (v == null) continue;
+                    string vs;
+                    if (v is IEnumerable en && v is not string)
+                    {
+                        var sub = new List<string>();
+                        foreach (var e in en) sub.Add(e?.ToString() ?? "null");
+                        vs = "[" + string.Join(",", sub.Take(20)) + "]";
+                    }
+                    else vs = v.ToString() ?? "";
+                    if (vs.Length > 0) parts.Add(prop.Name + "=" + vs);
+                }
+                var s = string.Join("  ", parts);
+                if (filter != null && !s.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
+                Console.WriteLine("  " + s);
+                if (++shown >= 60) { Console.WriteLine("  ...(截断)"); break; }
+            }
+        }
+        else Console.WriteLine("  " + msg.ToString().Replace("\n", " | "));
+    }
+    catch (Exception ex) { Console.WriteLine($"{typeName} 失败: {ex.Message}"); }
+    return;
+}
+
+// ---- 列目录: --ls <路径片段> 打印 pak 内匹配路径 ----
+int lsIdx = Array.FindIndex(args, a => a == "--ls");
+if (lsIdx >= 0 && lsIdx < args.Length - 1)
+{
+    string sub = args[lsIdx + 1];
+    var hits = all.Keys.Where(p => p.Contains(sub, StringComparison.OrdinalIgnoreCase)).OrderBy(p => p, StringComparer.Ordinal).ToList();
+    Console.WriteLine($"--ls \"{sub}\": {hits.Count} 个文件");
+    foreach (var p in hits) Console.WriteLine("  " + p);
+    return;
+}
+
+// ---- 原始字节抽字符串: --raw <文件名> [片段过滤] ----
+int rawIdx = Array.FindIndex(args, a => a == "--raw");
+if (rawIdx >= 0 && rawIdx < args.Length - 1)
+{
+    string fname = args[rawIdx + 1];
+    string? filter = rawIdx + 2 < args.Length && !args[rawIdx + 2].StartsWith("--") ? args[rawIdx + 2] : null;
+    var key = all.Keys.FirstOrDefault(k => k.EndsWith("/" + fname, StringComparison.OrdinalIgnoreCase));
+    if (key == null) { Console.WriteLine($"文件不存在: {fname}"); return; }
+    var tmp = Path.Combine(auxDir, fname);
+    try { prov.SaveAsset(key, tmp); } catch { File.WriteAllBytes(tmp, all[key].Read()); }
+    var bytes = File.ReadAllBytes(tmp);
+    Console.WriteLine($"== {fname} ({bytes.Length} 字节) ==");
+    var sb = new StringBuilder();
+    var outList = new List<string>();
+    for (int i = 0; i <= bytes.Length; i++)
+    {
+        bool printable = i < bytes.Length && (bytes[i] >= 0x20 && bytes[i] < 0x7F || bytes[i] >= 0x80);
+        if (printable) sb.Append((char)bytes[i]);
+        else if (sb.Length >= 4)
+        {
+            var s = sb.ToString();
+            sb.Clear();
+            if (filter == null || s.Contains(filter, StringComparison.OrdinalIgnoreCase)) outList.Add($"{i - s.Length - 1:X8}  {s}");
+            if (outList.Count >= 200) break;
+        }
+        else sb.Clear();
+    }
+    foreach (var s in outList) Console.WriteLine("  " + s);
+    return;
+}
+
+// ---- 资产属性透视: --uprop <路径片段> 打印匹配的非动画 uasset 顶层属性 ----
+int upIdx = Array.FindIndex(args, a => a == "--uprop");
+if (upIdx >= 0 && upIdx < args.Length - 1)
+{
+    string sub = args[upIdx + 1];
+    var hits = all.Keys
+        .Where(p => p.Contains(sub, StringComparison.OrdinalIgnoreCase)
+                 && p.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase)
+                 && !Path.GetFileName(p).StartsWith("AM_", StringComparison.OrdinalIgnoreCase))
+        .OrderBy(p => p, StringComparer.Ordinal).ToList();
+    Console.WriteLine($"--uprop \"{sub}\": {hits.Count} 个非动画资产");
+    void DumpTag(string indent, string name, FPropertyTagType? tag, int depth)
+    {
+        if (depth > 6) { Console.WriteLine(indent + name + " = <太深>"); return; }
+        switch (tag)
+        {
+            case StructProperty sf:   // 结构体值：Value=FScriptStruct（1.2.2 不暴露内部字段，打摘要）
+                var vs = sf.Value?.ToString() ?? "null";
+                if (vs.Length > 160) vs = vs.Substring(0, 160);
+                Console.WriteLine($"{indent}{name} = {{struct {vs}}}");
+                break;
+            case ArrayProperty arr:   // 数组值：Value=UScriptArray，元素逐个递归
+                Console.WriteLine($"{indent}{name} = [");
+                int n = 0;
+                foreach (var ep in arr.Value.Properties)
+                {
+                    if (++n > 12) { Console.WriteLine($"{indent}  ..."); break; }
+                    DumpTag(indent + "  ", $"[{n}]", ep, depth + 1);
+                }
+                Console.WriteLine($"{indent}]");
+                break;
+            default:
+                var v = tag?.ToString() ?? "null";
+                if (v.Length > 160) v = v.Substring(0, 160);
+                Console.WriteLine($"{indent}{name} = {v}");
+                break;
+        }
+    }
+    foreach (var path in hits.Take(15))
+    {
+        try
+        {
+            var pkg = prov.LoadPackageAsync(path).GetAwaiter().GetResult();
+            Console.WriteLine($"### {path}");
+            foreach (var obj in pkg.GetExports())
+            {
+                Console.WriteLine($"  -- 导出: {obj.Name} ({obj.ExportType})");
+                foreach (var p in obj.Properties)
+                    DumpTag("    ", p.Name.Text, p.Tag, 0);
+            }
+        }
+        catch (Exception ex) { Console.WriteLine($"  {path}: 失败 {(ex.Message.Length > 140 ? ex.Message.Substring(0, 140) : ex.Message)}"); }
+    }
+    return;
+}
+
 // ---- 单怪透视: --dump <名称片段> 打印每个动画的通知名与触发时刻(不写表) ----
-int dumpIdx = Array.FindIndex(args, a => a == "--dump");
-if (dumpIdx >= 0 && dumpIdx < args.Length - 1)
+int dumpIdx = Array.FindIndex(args, a => a == "--dump");if (dumpIdx >= 0 && dumpIdx < args.Length - 1)
 {
     string sub = args[dumpIdx + 1];
     var sel = montages.Where(p => Path.GetFileNameWithoutExtension(p).IndexOf(sub, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
@@ -137,17 +322,23 @@ if (dumpIdx >= 0 && dumpIdx < args.Length - 1)
             var notifies = GetStructArray(obj.Properties.FirstOrDefault(p => p.Name.Text == "Notifies")?.Tag);
             var markers = GetStructArray(obj.Properties.FirstOrDefault(p => p.Name.Text == "BranchingPointMarkers")?.Tag);
             var names = new List<string>();
+            var durations = new List<string>();
             if (notifies != null)
                 foreach (var fb in notifies)
                 {
                     string nm = "?";
+                    string dur = "";
                     if (fb != null)
                         foreach (var tp in fb.Properties)
-                            if (tp.Name.Text == "NotifyName") { nm = TagStr(tp.Tag).Split(' ')[0]; break; }
+                        {
+                            if (tp.Name.Text == "NotifyName") nm = TagStr(tp.Tag).Split(' ')[0];
+                            else if (tp.Name.Text is "Duration" or "EndTriggerTime") dur = TagStr(tp.Tag).Split(' ')[0];
+                        }
                     names.Add(nm);
+                    durations.Add(dur);
                 }
             Console.WriteLine($"### {anim}  (通知 {names.Count} 个)");
-            Console.WriteLine("  NotifyNames: " + string.Join(", ", names.Select((n, i) => $"{i}:{n}")));
+            Console.WriteLine("  NotifyNames: " + string.Join(", ", names.Select((n, i) => $"{i}:{n}" + (durations[i].Length > 0 ? $"[dur:{durations[i]}]" : ""))));
             if (markers != null)
                 foreach (var mb in markers)
                 {
@@ -250,7 +441,7 @@ Parallel.ForEach(montages, options, path =>
             if (mergedWaves.Count == 0 || t - mergedWaves[^1] >= 0.06) mergedWaves.Add(t);
         var mergedWarns = new List<double>();
         foreach (var t in warns.OrderBy(x => x))
-            if (mergedWarns.Count == 0 || t - mergedWarns[^1] >= 0.25) mergedWarns.Add(t);
+            if (mergedWarns.Count == 0 || t - mergedWarns[^1] >= 0.06) mergedWarns.Add(t);   // 60ms：连招逐段红圈(段距 80~150ms)必须分段保留
 
         results.Add((path, anim, ArchetypeOf(path), mergedSweeps, mergedWaves, mergedWarns, true));
     }
