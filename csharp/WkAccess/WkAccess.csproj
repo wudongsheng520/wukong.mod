@@ -76,6 +76,9 @@
         <None Include="attack-skeletons.bundled.json" CopyToOutputDirectory="PreserveNewest" />
         <!-- 官方预警表（2026-08-26：从游戏 pak 解出的官方红圈预警时刻，唯一预警铃的主数据源） -->
         <None Include="attack-warnings.bundled.json" CopyToOutputDirectory="PreserveNewest" />
+        <!-- 官方土地庙坐标表（2026-08-26：从游戏 pak 官方表 TBShrineShowNpcConfigDesc 提取的
+             RebirthPointId→世界坐标，开局即用，未游览过的地图也有坐标；进图后实测坐标自动覆盖） -->
+        <None Include="shrine-coords.bundled.json" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
     <ItemGroup>
@@ -146,6 +149,8 @@
         <Copy SourceFiles="$(OutputPath)\attack-skeletons.bundled.json" DestinationFolder="$(ModFolder)" />
         <!-- 官方预警表：静态数据，每次构建覆盖 -->
         <Copy SourceFiles="$(OutputPath)\attack-warnings.bundled.json" DestinationFolder="$(ModFolder)" />
+        <!-- 官方土地庙坐标表：静态数据，每次构建覆盖 -->
+        <Copy SourceFiles="$(OutputPath)\shrine-coords.bundled.json" DestinationFolder="$(ModFolder)" />
         <Message Text="Copied DLL + NAudio + hrtf -&gt; $(ModFolder)" Importance="High" />
     </Target>
 

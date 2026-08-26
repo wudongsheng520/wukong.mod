@@ -83,10 +83,64 @@ public static class RebirthPointLibrary
                 n++;
             }
             if (n > 0) A11yLog.Info($"[RebirthPointLibrary] 原生坐标加载: {n} 个土地庙");
+            SeedFromOfficialCoords();
         }
         catch (Exception ex)
         {
             A11yLog.Warning($"[RebirthPointLibrary] 加载失败: {ex.Message}");
+        }
+    }
+
+    // ── 官方坐标种子（2026-08-26）：shrine-coords.bundled.json，从游戏 pak 官方表
+    // TBShrineShowNpcConfigDesc 提取的 RebirthPointId→世界坐标（16 个，覆盖 1-5 章）。
+    // 与 story-coords 同哲学：只补空位、不覆盖实测——进过图后场景 actor 的
+    // RebirthPointRebirthTrans（原生精确坐标）自动覆盖，官方值只是"没去过也知道在哪"。
+    // 静态数据每次启动重种，不写持久化（Save 跳过无名条目）。
+    static bool _officialSeeded;
+    static void SeedFromOfficialCoords()
+    {
+        if (_officialSeeded) return;
+        _officialSeeded = true;
+        try
+        {
+            var path = Path.Combine(
+                AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "shrine-coords.bundled.json");
+            if (!File.Exists(path)) return;
+            var text = File.ReadAllText(path, System.Text.Encoding.UTF8);
+            var p = new AreasData.JsonParser(text);
+            var arr = p.ParseArray();
+            int n = 0;
+            foreach (var obj in arr)
+            {
+                if (obj is not Dictionary<string, object> od) continue;
+                int id = 0; double x = 0, y = 0, z = 0;
+                foreach (var kv in od)
+                {
+                    switch (kv.Key)
+                    {
+                        case "k": id = (int)Num(kv.Value); break;
+                        case "v":
+                            var sp = (kv.Value as string ?? "").Split(',');
+                            if (sp.Length >= 3)
+                            {
+                                double.TryParse(sp[0], out x);
+                                double.TryParse(sp[1], out y);
+                                double.TryParse(sp[2], out z);
+                            }
+                            break;
+                    }
+                }
+                if (id <= 0) continue;
+                if (!_byId.TryGetValue(id, out var e)) { e = new Entry(); _byId[id] = e; }
+                if (e.Pos != null) continue;   // 只补空位：实测/历史坐标优先
+                e.Pos = new FVector((float)x, (float)y, (float)z);
+                n++;
+            }
+            if (n > 0) A11yLog.Info($"[RebirthPointLibrary] 官方坐标种子: {n} 个土地庙");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[RebirthPointLibrary] 官方坐标种子失败: {ex.Message}");
         }
     }
 
@@ -105,6 +159,7 @@ public static class RebirthPointLibrary
             {
                 var e = kv.Value;
                 if (e.Pos == null) continue;
+                if (e.Name == "") continue;   // 官方种子条目（无名）不入持久化：每次启动从 bundled 重种
                 if (!first) sb.Append(",\n");
                 first = false;
                 var pos = e.Pos.Value;

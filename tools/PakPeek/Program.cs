@@ -152,6 +152,9 @@ if (pbIdx >= 0 && pbIdx < args.Length - 1)
 {
     string typeName = args[pbIdx + 1];
     string? filter = pbIdx + 2 < args.Length && !args[pbIdx + 2].StartsWith("--") ? args[pbIdx + 2] : null;
+    int maxPbRows = 60;
+    int pbMaxIdx = Array.FindIndex(args, a => a == "--pbMax");
+    if (pbMaxIdx >= 0 && pbMaxIdx < args.Length - 1 && int.TryParse(args[pbMaxIdx + 1], out int m)) maxPbRows = m;
     // 支持 <类型名>:<文件名变体>（如 FUStBuffDesc:NoneRuntime/FUStBuffDesc-Talent）解析 pak 内非默认文件名的表
     string fileVariant = "";
     if (typeName.Contains(':')) { var sp = typeName.Split(':'); typeName = sp[0]; fileVariant = sp[1]; }
@@ -199,7 +202,7 @@ if (pbIdx >= 0 && pbIdx < args.Length - 1)
                 var s = string.Join("  ", parts);
                 if (filter != null && !s.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
                 Console.WriteLine("  " + s);
-                if (++shown >= 60) { Console.WriteLine("  ...(截断)"); break; }
+                if (++shown >= maxPbRows) { Console.WriteLine("  ...(截断)"); break; }
             }
         }
         else Console.WriteLine("  " + msg.ToString().Replace("\n", " | "));
@@ -249,6 +252,7 @@ if (rawIdx >= 0 && rawIdx < args.Length - 1)
     foreach (var s in outList) Console.WriteLine("  " + s);
     return;
 }
+
 
 // ---- 资产属性透视: --uprop <路径片段> 打印匹配的非动画 uasset 顶层属性 ----
 int upIdx = Array.FindIndex(args, a => a == "--uprop");
@@ -305,6 +309,7 @@ if (upIdx >= 0 && upIdx < args.Length - 1)
     }
     return;
 }
+
 
 // ---- 单怪透视: --dump <名称片段> 打印每个动画的通知名与触发时刻(不写表) ----
 int dumpIdx = Array.FindIndex(args, a => a == "--dump");if (dumpIdx >= 0 && dumpIdx < args.Length - 1)
