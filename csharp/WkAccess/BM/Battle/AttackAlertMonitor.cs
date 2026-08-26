@@ -128,6 +128,10 @@ public static class AttackAlertMonitor
         public const int KEEP = 5;
     }
     static readonly Dictionary<string, GapInfo> _skillGap = new();
+    // 技能 → 最近一次"打到玩家的段"的动画位置(秒)（2026-08-27：命中配对学的——
+    // 灵虚子同招起手→命中间隔每次差 ±600ms（变速），墙钟预测全废；
+    // 但打中的那段在动画里的位置是固定的 → 铃改由动画钟在"命中段−提前量"触发，变速免疫）。
+    static readonly Dictionary<string, float> _hitSegAnim = new();
     // 命中后 6s 内的再命中 → 记"上一招有后续段"（仅统计；一铃制下不补铃）
     // （2026-08-23 广智实测：起手后 5.3s/6s 才落下的延迟段此前被 2.5s 窗口漏学）
     const int COMBO_FOLLOW_WINDOW_MS = 6000;
@@ -604,6 +608,16 @@ public static class AttackAlertMonitor
                     };
                     added.Add(pa);
                     _pending.Add(pa);
+                }
+
+                // ⏰动画钟单铃（2026-08-27）：已学到"哪段真的打到我"→ 铃由动画钟在 命中段位置−600ms 触发，
+                // 免疫起手事件漂移与变速（灵虚子同招 ±600ms 实测，墙钟 EMA 追不上）。
+                if (castOk && castAnim.Length > 0 &&
+                    _hitSegAnim.TryGetValue(idKey, out var hitPosS) && hitPosS >= castPos + 0.05f)
+                {
+                    ScheduleSkeletonBellOnce(key, actor, name, skillId, castAnim, castPos, nowCast, hitPosS);
+                    A11yLog.Info($"[AttackAlert] 🔥起手 t={nowCast} {name} 技能={skillId} 距离={dist:F1}m{hpTxt} → 招式表 {segs.Count} 段，动画钟单铃 命中段={hitPosS:F2}s 提前{SKELETON_LEAD_MS}ms");
+                    return;
                 }
 
                 // EMA 接管：有命中学习就按它响（不管段预测）
@@ -1123,6 +1137,9 @@ public static class AttackAlertMonitor
                     else LearnSweepHitLag(attacker, p, now);
                 }
                 p.Consumed = true;
+                // 记住"哪段真的打到我"（动画位置秒）→ 下回起手动画钟单铃用（2026-08-27 变速免疫）
+                if (isSegment && p.BeginMs > 0)
+                    _hitSegAnim[TimingKeyOf(attacker, p.Skill)] = p.BeginMs / 1000f;
                 // 已被打中 → 本招未响的铃作废（响铃无意义）；一铃制下同一次起手只有一声，命中即全清
                 // （2026-08-27：命中可能配对到段落挂起而非铃所在的普通挂起，必须扫同招全部）
                 foreach (var q in _pending)
@@ -1308,9 +1325,11 @@ public static class AttackAlertMonitor
                     {
                         if (wPos < w) continue;
                         string wk = wAnim + "#" + castTick + "#" + w.ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
-                        if (!_waveCued.Add(wk)) continue;
+                        if (_waveCued.Contains(wk)) continue;
                         if (_waveCued.Count > MAX_WAVE_CUED) _waveCued.Clear();
-                        FireWaveCue(sub, skill, w, now);
+                        // 撞车不吞：闸挡了就不记账，下轮到点继续试（2026-08-27 与躲铃撞车同修）
+                        if (FireWaveCue(sub, skill, w, now))
+                            _waveCued.Add(wk);
                     }
                 }
             }
@@ -1326,12 +1345,15 @@ public static class AttackAlertMonitor
 
     /// <summary>单铃（一铃制，2026-08-26）：无学习数据的攻击，按 pak 骨架表（或预警表兜底）
     /// 首段位置排【唯一一声】铃，动画钟触发（位置≥目标−提前量即响），免疫起手事件漂移与中途变速；
-    /// 墙钟 FireAt 仅作读不到动画时的兜底。同一攻击者新起手会先清旧单铃。</summary>
-    static void ScheduleSkeletonBellOnce(long key, AActor? actor, string name, int skill, string animName, float castPos, long castTick)
+    /// 墙钟 FireAt 仅作读不到动画时的兜底。同一攻击者新起手会先清旧单铃。
+    /// 2026-08-27：targetOverride 指定"命中段"动画位置（命中配对学习），变速免疫；转身动画不给铃。</summary>
+    static void ScheduleSkeletonBellOnce(long key, AActor? actor, string name, int skill, string animName, float castPos, long castTick, float? targetOverride = null)
     {
         try
         {
             if (skill <= 0 || string.IsNullOrEmpty(animName) || actor == null || actor.IsDestroyed) return;
+            // 转身动画（Turn_*）不是攻击：不给铃，防骗滚（2026-08-27 灵虚子 102553 实测）
+            if (animName.IndexOf("Turn_", StringComparison.OrdinalIgnoreCase) >= 0) return;
             bool warnFallback = false;
             List<float>? positions = null;
             if (_skeletons.TryGetValue(animName, out var variants) && variants.Count > 0)
@@ -1344,11 +1366,16 @@ public static class AttackAlertMonitor
             }
             if (positions == null || positions.Count == 0) return;
 
-            // 取起手位置之后的首段（跳过头/靠近起手点的段——那是本次事件自身）
+            // 目标段：命中段（调用方指定）优先，否则取起手位置之后的首段
             float target = -1;
-            foreach (var p in positions)
+            if (targetOverride != null && targetOverride.Value >= castPos + 0.05f)
+                target = targetOverride.Value;
+            else
             {
-                if (p >= castPos + 0.05f) { target = p; break; }
+                foreach (var p in positions)
+                {
+                    if (p >= castPos + 0.05f) { target = p; break; }
+                }
             }
             if (target < 0) return;
 
@@ -1366,7 +1393,7 @@ public static class AttackAlertMonitor
                 FireAt = now + (long)((target - castPos) * 1000.0) - leadMs,
                 LeadMs = leadMs,
             });
-            A11yLog.Info($"[AttackAlert] 🦴单铃 {name} 技能={skill} 动画={animName} 首段={target:F2}s 提前{leadMs}ms（{(warnFallback ? "预警表" : "骨架表")}）");
+            A11yLog.Info($"[AttackAlert] 🦴单铃 {name} 技能={skill} 动画={animName} 目标段={target:F2}s 提前{leadMs}ms（{(warnFallback ? "预警表" : "骨架表")}{(targetOverride != null ? "/命中段" : "")}）");
         }
         catch { }
     }
@@ -1420,7 +1447,10 @@ public static class AttackAlertMonitor
             }
             if (!PassBellGate())
             {
-                A11yLog.Info($"[AttackAlert] 🔇吞铃 {b.Name} 技能={b.Skill}（骨架铃，350ms闸）");
+                // 撞车不吞：推迟 120ms 重试（铃已被 Tick 移除，这里加回去；动画钟下轮仍按位置判定）
+                b.FireAt = Environment.TickCount + 120;
+                _skeletonBells.Add(b);
+                A11yLog.Info($"[AttackAlert] 🔇撞车延迟 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s（骨架铃，350ms闸，120ms后重试）");
                 return false;
             }
             // 骨架铃独立预算 + 只算真响（2026-08-26 战测：与普通铃共预算、吞铃烧预算 → 连招第3+段全静默挨打）
@@ -1486,11 +1516,10 @@ public static class AttackAlertMonitor
         }
     }
 
-    /// <summary>响一个挂起攻击的铃（游戏线程）。</summary>
+    /// <summary>响一个挂起攻击的铃（游戏线程）。撞车不吞：350ms 全局闸挡住的是"别的招"的真铃，
+    /// 推迟 120ms 重试（2026-08-27 灵虚子两招铃 53ms 内撞车、后招全程无声实测）。</summary>
     static void FireBeep(PendingAttack p)
     {
-        // 统一响"躲"音（2026-08-22 用户定稿：低沉的"注意"音无意义，全部用明亮音色）
-        p.BeepKind = 2;
         try
         {
             // 守卫：攻击者活着、仍锁定玩家、无输入型 UI
@@ -1507,8 +1536,9 @@ public static class AttackAlertMonitor
             }
             if (!PassBellGate())
             {
-                A11yLog.Info($"[AttackAlert] 🔇吞铃 {p.Name} 技能={p.Skill}{(p.BeginMs > 0 ? $" 段Anim={p.BeginMs}ms" : "")}（350ms闸）");
-                return;   // 350ms 内已响过 → 吞掉
+                p.BeepAt = Environment.TickCount + 120;   // 撞车延迟重试，不吞（一铃制下换招后的第一铃必须响）
+                A11yLog.Info($"[AttackAlert] 🔇撞车延迟 {p.Name} 技能={p.Skill}{(p.BeginMs > 0 ? $" 段Anim={p.BeginMs}ms" : "")}（350ms闸，120ms后重试）");
+                return;
             }
             // 每招响铃上限放最后：被闸吞掉的铃不烧预算（2026-08-26 战测：吞铃烧预算导致连招后续段全静默）
             if (!PassCastBellCap(p.Key, p.TCast))
@@ -1517,6 +1547,7 @@ public static class AttackAlertMonitor
                 return;   // 一次起手最多 3 声，防幽魂式密集连招连环铃
             }
 
+            p.BeepKind = 2;
             var ap = p.Actor.GetActorLocation();
             double az = EnvironmentScanner.RecalcAzimuth(ap);
             double dist = DistanceToPlayerM(p.Actor);
@@ -1534,20 +1565,20 @@ public static class AttackAlertMonitor
     }
 
     /// <summary>波提醒响铃（2026-08-26）：低沉"波"音 + 日志。守卫：目标锁定玩家、同怪波音 600ms 间隔、全局 350ms 闸。
-    /// 波飞得慢（实测 ~2.9s），波生成即响，玩家有时间移动/再滚。</summary>
-    static void FireWaveCue(UnitSub sub, int skill, float wavePos, long now)
+    /// 波飞得慢（实测 ~2.9s），波生成即响，玩家有时间移动/再滚。返回 true=真响了（调用方才记账防重）。</summary>
+    static bool FireWaveCue(UnitSub sub, int skill, float wavePos, long now)
     {
         try
         {
-            if (sub.Actor == null || sub.Actor.IsDestroyed) return;
-            if (!Enabled) return;
+            if (sub.Actor == null || sub.Actor.IsDestroyed) return false;
+            if (!Enabled) return false;
             var player = WkUtils.GetControlledPawn();
-            if (player == null || player.IsDestroyed) return;
+            if (player == null || player.IsDestroyed) return false;
             var target = BGUFunctionLibraryCS.GetUnitLockTargetActor(sub.Actor);
-            if (target != null && !ReferenceEquals(target, player)) return;   // 不是冲玩家 → 不响
-            if (_lastWaveTick.TryGetValue(sub.Key, out var lt) && now - lt < WAVE_CUE_MIN_GAP_MS) return;
-            if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
-            if (!PassBellGate()) return;
+            if (target != null && !ReferenceEquals(target, player)) return false;   // 不是冲玩家 → 不响
+            if (_lastWaveTick.TryGetValue(sub.Key, out var lt) && now - lt < WAVE_CUE_MIN_GAP_MS) return false;
+            if (EnvironmentScanSpeaker.IsInputPageBlocked()) return false;
+            if (!PassBellGate()) return false;   // 撞车：调用方不记账，下轮到点重试
             var ap = sub.Actor.GetActorLocation();
             double az = EnvironmentScanner.RecalcAzimuth(ap);
             double dist = DistanceToPlayerM(sub.Actor);
@@ -1555,8 +1586,9 @@ public static class AttackAlertMonitor
             else A11yTolk.Speak("波", interrupt: true);
             _lastWaveTick[sub.Key] = now;
             A11yLog.Info($"[AttackAlert] 🌊波 {sub.Name} 技能={skill} 位置={wavePos:F2}s 距离={dist:F1}m（弹波生成）");
+            return true;
         }
-        catch { }
+        catch { return false; }
     }
 
     /// <summary>同一次起手（cast 相同）最近 ms 毫秒内响过铃 → true（一铃制下防同招重复铃）。
