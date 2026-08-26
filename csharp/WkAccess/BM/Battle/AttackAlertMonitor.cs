@@ -564,9 +564,11 @@ public static class AttackAlertMonitor
             if (castOk && castAnim.Length > 0)
                 A11yLog.Info($"[AttackAlert] 🎬起手动画 {name} 技能={skillId} Montage={castAnim} 位置={castPos:F2}s 表内={_skeletons.ContainsKey(castAnim)}");
 
-            // 招式表驱动（一铃制 2026-08-26）：起手只唤醒"最早实测段"一声铃，其余段挂起休眠
-            // 只做【学习配对】（OnWarnBegin/OnSweepBegin/OnPreciseWindow 按动画时间身份匹配锚点），
-            // 不再补排/作废——每招只有这一声。
+            // 招式表驱动（一铃制 2026-08-26）：各段挂起休眠只做【学习配对】，
+            // 铃的取时优先级：命中 EMA（起手→命中，地面真值）＞ 最早实测段预测 ＞ 骨架/预警表 ＞ 默认。
+            // 2026-08-27 改 EMA 优先：灵虚子实测招式表墙钟预测受"起手事件漂移/距离错位"毒害——
+            //   102510 预测 +470ms 实际命中 +2484ms（铃早 1.8s，滚完挨打）、102513 预测 +1688 实际 +1657（铃响在命中后）。
+            //   EMA 是唯一衡量"哪一段真的打到我"的数据，有 EMA 就听 EMA。
             if (_segments.TryGetValue(idKey, out var segs) && segs.Count > 0)
             {
                 var nowCast = Environment.TickCount;
@@ -604,16 +606,25 @@ public static class AttackAlertMonitor
                     _pending.Add(pa);
                 }
 
-                bool anyObserved = added.Any(x => x.Observed);
+                // EMA 接管：有命中学习就按它响（不管段预测）
+                if (_timings.TryGetValue(idKey, out var tv) && tv.N >= 1)
+                {
+                    long lead = Math.Max(0, (long)tv.Ms - LEAD_MS);
+                    p.BeepAt = p.TCast + lead;
+                    p.Learned = true;
+                    if (lead <= 0) p.BeepAt = p.TCast + 1;
+                    _pending.Add(p);
+                    A11yLog.Info($"[AttackAlert] 🔥起手 t={nowCast} {name} 技能={skillId} 距离={dist:F1}m{hpTxt} → 招式表 {segs.Count} 段，EMA 接管 首铃+{p.BeepAt - p.TCast}ms（命中均值 {tv.Ms:F0}ms）");
+                    return;
+                }
+
                 long earliest = long.MaxValue;
                 int scheduled = 0;
+                PendingAttack? first = null;
+                bool anyObserved = added.Any(x => x.Observed);
                 if (anyObserved)
                 {
-                    // 一铃制：起手只唤醒"最早实测段"一声铃。
-                    // 实测段 = 预警实测（N>0，锚点 WarnMs+HitLag）或判定框实测（SweepN>0，锚点 SweepMs+SweepHitLag）。
-                    // 幽魂实测同一技能两个变体首段预警时刻接近（~+780/+830ms），这一声对哪个变体
-                    // 都≈命中前 700ms（宁早勿晚，一铃定死）。
-                    PendingAttack? first = null;
+                    // 无 EMA：起手只唤醒"最早实测段"一声铃（宁早勿晚，一铃定死）。
                     foreach (var pa in added)
                     {
                         if (!pa.Observed) continue;
@@ -1102,14 +1113,21 @@ public static class AttackAlertMonitor
             if (p != null)
             {
                 bool isSegment = p.BeginMs > 0;   // 招式表分段（2026-08-25 起以 AnimBegin 身份判定，不再依赖编号）
-                // 分段攻击不学"起手→命中"——打中哪段取决于玩家躲没躲过前面的段，学来无意义；
-                // 改学该段"预警→命中"扫击延迟（按段 EMA，预警锚点配对）
-                if (!isSegment) LearnTiming(attacker, p, now);
-                else if (p.TWarn >= 0) LearnHitLag(attacker, p, now);
-                else LearnSweepHitLag(attacker, p, now);
+                // 一铃制（2026-08-27）：所有命中都学"起手→命中" EMA——响铃主数据，
+                // 段预测（墙钟）受起手漂移/距离错位毒害，EMA 是"哪一段真的打到我"的地面真值。
+                LearnTiming(attacker, p, now);
+                // 段延迟照旧学（无 EMA 时段预测用）
+                if (isSegment)
+                {
+                    if (p.TWarn >= 0) LearnHitLag(attacker, p, now);
+                    else LearnSweepHitLag(attacker, p, now);
+                }
                 p.Consumed = true;
-                // 已被打中 → 未响的铃作废（响铃无意义）；其余段落的铃保留（每段各响各的）
-                if (p.BeepKind == 0) p.BeepKind = 9;
+                // 已被打中 → 本招未响的铃作废（响铃无意义）；一铃制下同一次起手只有一声，命中即全清
+                // （2026-08-27：命中可能配对到段落挂起而非铃所在的普通挂起，必须扫同招全部）
+                foreach (var q in _pending)
+                    if (q.Key == key && q.TCast == p.TCast && q.BeepKind == 0 && q.BeepAt > 0)
+                        q.BeepKind = 9;
                 // 一铃制（2026-08-26）：命中后不再补"继续躲"铃——每招只有起手定的那一声。
                 // 段间隔学习保留（统计用，未来若恢复多铃可复用）。
                 var skillKey = TimingKeyOf(attacker, p.Skill);
@@ -2160,8 +2178,13 @@ public static class AttackAlertMonitor
 
             if (e.N >= 2)
             {
-                // 离群拒绝：与当前均值偏差过大（多段命中误配对/异常延迟）
-                if (delta < e.Ms * 0.6f || delta > e.Ms * 1.5f)
+                // 离群拒绝：与当前均值偏差过大（多段命中误配对/异常延迟）。
+                // 2026-08-27：有招式表段数据的技能放宽窗口（段数多=多段连招/多变体，命中时刻天然分散，
+                // 距离远近也会让不同段接敌——灵虚子实测同一技能 1282~2860ms 都合理）。
+                bool varied = _segments.TryGetValue(idKey, out var segList) && segList.Count > 1;
+                float lo = varied ? 0.45f : 0.6f;
+                float hi = varied ? 2.2f : 1.5f;
+                if (delta < e.Ms * lo || delta > e.Ms * hi)
                 {
                     A11yLog.Debug($"[AttackAlert] 学习样本离群丢弃: {p.Name} 技能={p.Skill} {delta}ms（均值{e.Ms:F0}ms）");
                     return;
