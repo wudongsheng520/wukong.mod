@@ -104,7 +104,7 @@ public static class CombatGate
         //    PlayerInBossBattle 全局同源（任意单位带真即为 Boss 战）；
         //    IsInBattle 不再区分血条类型——任意活怪（含 EnemyBar 小怪）带真即普通交战
         //    （2026-08-21 用户需求：小怪混战同样禁键）。
-        foreach (var actor in WorldEntityScanner.GetEnemyActors())
+        foreach (var actor in WorldEntityScanner.GetEnemyActors(cached: true))
         {
             var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
             if (bar == null) continue;

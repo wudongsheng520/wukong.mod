@@ -271,7 +271,7 @@ public static class RebirthPointLibrary
         }
 
         // ② 当前场景土地庙 actor → 原生坐标（RebirthPointRebirthTrans，游戏数据组件，比 actor 位置更准）
-        foreach (var actor in WorldEntityScanner.GetLandmarkActors())
+        foreach (var actor in WorldEntityScanner.GetLandmarkActors(cached: true))
         {
             if (actor == null || actor.IsDestroyed) continue;
             try
@@ -314,7 +314,7 @@ public static class RebirthPointLibrary
         try
         {
             bool bossChanged = false;
-            foreach (var actor in WorldEntityScanner.GetEnemyActors())
+            foreach (var actor in WorldEntityScanner.GetEnemyActors(cached: true))
             {
                 if (actor == null || actor.IsDestroyed) continue;
                 try

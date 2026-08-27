@@ -172,6 +172,7 @@ public static partial class SceneMonitor
     {
         CombatGate.Reset();   // 战斗闸门跨图复位（2026-08-21）：防交战标志残留导致按键长期禁用
         GameState.SetMapName(mapName);
+        WorldEntityScanner.InvalidateCache();   // 世界枚举场景缓存失效（2026-08-27）
         A11yLog.Debug($"[SceneMonitor] 📍 PreLoadMap: {mapName}");
         UpdateScene(GameState.GameScene.Loading);
     }
@@ -180,6 +181,8 @@ public static partial class SceneMonitor
     {
         A11yLog.Debug("[SceneMonitor] ✅ PostLoadMapWithWorld — 世界加载完成");
         RebirthPointLibrary.NotifySceneReady();   // 进图即收集土地庙（2026-08-21 性能优化：不再每 2 秒全图扫）
+        InvisibleMonitor.ResumeAfterSceneChange();   // 隐身状态过场被清，切场景即时重设（2026-08-27）
+        WorldEntityScanner.InvalidateCache();   // 2026-08-27
     }
 
     static void OnEvtSeamlessTravelStart(string travelUrl)
@@ -189,12 +192,16 @@ public static partial class SceneMonitor
     {
         A11yLog.Debug("[SceneMonitor] ✅ PostSeamlessTravel — 无缝过渡完成");
         RebirthPointLibrary.NotifySceneReady();   // 无缝过渡落地后重扫土地庙（2026-08-21）
+        InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27
+        WorldEntityScanner.InvalidateCache();   // 2026-08-27
     }
 
     static void OnEvtOpenLevelFinished()
     {
         A11yLog.Debug("[SceneMonitor] ✅ OpenLevelFinished");
         RebirthPointLibrary.NotifySceneReady();   // OpenLevel 完成后重扫土地庙（2026-08-21）
+        InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27
+        WorldEntityScanner.InvalidateCache();   // 2026-08-27
     }
 
     static void OnEvtLeavingMap()
@@ -216,6 +223,8 @@ public static partial class SceneMonitor
     {
         A11yLog.Debug("[SceneMonitor] ⚡ TeleportFinished");
         RebirthPointLibrary.NotifySceneReady();   // 传送落地后重扫土地庙（2026-08-21）
+        InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27
+        WorldEntityScanner.InvalidateCache();   // 2026-08-27
     }
 
     static void OnEvtPlayerPostLogin()

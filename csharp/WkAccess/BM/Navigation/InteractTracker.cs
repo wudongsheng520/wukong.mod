@@ -21,12 +21,20 @@ public static class InteractTracker
     /// 托管包装分配）；附近交互列表变化很慢，100ms 延迟对 X 键守卫/扫描完全不可感知。</summary>
     static long _lastRebuildMs;
     const int REBUILD_INTERVAL_MS = 100;
+    /// <summary>上次更新的条目数（2026-08-27 性能优化：交互列表绝大多数帧不变，
+    /// count 相同直接跳过重建——省掉全量 Clear+重填+每交互物 ECS 查询；
+    /// count 变化（拾取/掉落/进出范围）才重建。同进同出的极端情况延迟一个周期更新，
+    /// 100ms 对 X 键守卫/扫描完全不可感知）。</summary>
+    static int _lastCount = -1;
 
     public static void UpdateFrom(EntitySharedRefList? list)
     {
         var now = Environment.TickCount;
         if (now - _lastRebuildMs < REBUILD_INTERVAL_MS) return;
         _lastRebuildMs = now;
+        int count = list?.Count ?? 0;
+        if (count == _lastCount) return;   // 交互列表没变化：跳过重建
+        _lastCount = count;
         lock (_interactables)
         {
             _interactables.Clear();

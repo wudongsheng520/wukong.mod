@@ -29,6 +29,12 @@ public static class EditionAwardSpeaker
 
     static System.Threading.Timer? _timer;
 
+    // 控件引用缓存（2026-08-27 性能优化，老师方案）：页面打开期间控件树稳定，
+    // 控件引用直接缓存，不再每次 tick 全树递归搜索；页面重开/控件失效时重新查找。
+    static GSUIPage? _cachedPage;
+    static UnrealEngine.UMG.UWidget? _nameWidget;
+    static UnrealEngine.UMG.UWidget? _tipsWidget;
+
     /// <summary>页面激活通知（SceneMonitor.OnEvtUIActived 调用）。</summary>
     public static void NotifyPageActivated(EnPageID pageId)
     {
@@ -92,8 +98,15 @@ public static class EditionAwardSpeaker
             if (Environment.TickCount - _pollTick < PollIntervalMs) return;
             _pollTick = Environment.TickCount;
 
-            var name = ReadText(topPage, "TxtItemNameRuby");
-            var tips = ReadText(topPage, "TxtTips");
+            // 页面实例变化（重开）→ 控件缓存失效重查
+            if (!ReferenceEquals(_cachedPage, topPage))
+            {
+                _cachedPage = topPage;
+                _nameWidget = null;
+                _tipsWidget = null;
+            }
+            var name = ReadTextCached(topPage, "TxtItemNameRuby", ref _nameWidget);
+            var tips = ReadTextCached(topPage, "TxtTips", ref _tipsWidget);
             // 兜底：按名找不到时，读树内第一个文本（物品名通常在详情面板最前）
             if (string.IsNullOrEmpty(name))
             {
@@ -114,6 +127,27 @@ public static class EditionAwardSpeaker
             }
         }
         catch { }
+    }
+
+    /// <summary>按名读子控件文本（控件引用缓存：同页面同控件复用引用，不再全树递归；
+    /// 页面切换/控件失效时重查，2026-08-27）。</summary>
+    static string? ReadTextCached(GSUIPage page, string widgetName, ref UnrealEngine.UMG.UWidget? cached)
+    {
+        try
+        {
+            var w = cached;
+            if (w == null || !w.IsValidLowLevel())
+            {
+                var root = page.GetRootBUIWidget() as UnrealEngine.UMG.UUserWidget;
+                if (root == null || !root.IsValidLowLevel()) return null;
+                w = WidgetTreeDumper.FindChildByName(root, widgetName);
+                cached = w;   // 找不到缓存 null（下次重查）
+            }
+            if (w == null || !w.IsValidLowLevel()) return null;
+            // GSScaleText/GSRichScaleText：GetText/Text 属性为空，需读 Content 字段
+            return ReadTextReflect(w);
+        }
+        catch { return null; }
     }
 
     static void TryStart()
@@ -179,32 +213,38 @@ public static class EditionAwardSpeaker
         return null;
     }
 
+    /// <summary>富文本 txt 属性匹配（预编译，2026-08-27）。</summary>
+    static readonly System.Text.RegularExpressions.Regex _richTxtRe =
+        new("txt=\"([^\"]*)\"", System.Text.RegularExpressions.RegexOptions.Compiled);
+    /// <summary>富文本标签剥离（预编译，2026-08-27）。</summary>
+    static readonly System.Text.RegularExpressions.Regex _tagRe =
+        new("<[^>]+>", System.Text.RegularExpressions.RegexOptions.Compiled);
+
     static string? ReadTextReflect(object txt)
     {
         try
         {
-            var m = txt.GetType().GetMethod("GetText", Type.EmptyTypes);
+            var m = ReflectCache.Method(txt.GetType(), "GetText");
             var s = m?.Invoke(txt, null)?.ToString();
             if (!string.IsNullOrEmpty(s)) return s;
 
-            var prop = txt.GetType().GetProperty("Text");
+            var prop = ReflectCache.Prop(txt.GetType(), "Text");
             s = prop?.GetValue(txt)?.ToString();
             if (!string.IsNullOrEmpty(s)) return s;
 
             // GSScaleText/GSRichScaleText：文本在 Content 字段（FText，Content_TextCached）
-            var content = txt.GetType().GetField("Content", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            var cv = content?.GetValue(txt);
+            var cv = ReflectCache.FieldValue(txt, "Content");
             if (cv != null)
             {
                 s = cv.ToString();
                 if (!string.IsNullOrEmpty(s) && s != "None")
                 {
                     // 富文本标记（GSRichScaleText）：<zhy id="ia" txt="实际文本">占位</> → 取 txt 属性值
-                    var m2 = System.Text.RegularExpressions.Regex.Match(s, "txt=\"([^\"]*)\"");
+                    var m2 = _richTxtRe.Match(s);
                     if (m2.Success && !string.IsNullOrEmpty(m2.Groups[1].Value))
                         return m2.Groups[1].Value;
                     // 剥掉所有 <...> 标记
-                    var cleaned = System.Text.RegularExpressions.Regex.Replace(s, "<[^>]+>", "");
+                    var cleaned = _tagRe.Replace(s, "");
                     if (!string.IsNullOrEmpty(cleaned)) return cleaned;
                     return s;
                 }
@@ -212,19 +252,5 @@ public static class EditionAwardSpeaker
         }
         catch { }
         return null;
-    }
-
-    static string? ReadText(GSUIPage page, string widgetName)
-    {
-        try
-        {
-            var root = page.GetRootBUIWidget() as UnrealEngine.UMG.UUserWidget;
-            if (root == null || !root.IsValidLowLevel()) return null;
-            var w = WidgetTreeDumper.FindChildByName(root, widgetName);
-            if (w == null || !w.IsValidLowLevel()) return null;
-            // GSScaleText/GSRichScaleText：GetText/Text 属性为空，需读 Content 字段
-            return ReadTextReflect(w);
-        }
-        catch { return null; }
     }
 }

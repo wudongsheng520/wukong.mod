@@ -25,6 +25,9 @@ public class A11yLog
     private static extern bool SetConsoleOutputCP(uint wCodePageID);
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetConsoleCP(uint wCodePageID);
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetStdHandle(int nStdHandle);
+    const int STD_OUTPUT_HANDLE = -11;
 
     // ── 文件日志状态 ──
     const string DefaultModDir = "\0";           // 哨兵值：表示"使用默认 mod 目录"
@@ -33,6 +36,12 @@ public class A11yLog
     static LogType _fileMinLevel = LogType.Debug;
     static string? _filePath;                    // 当前日志文件路径（周期尺寸检查用）
     static int _linesSinceSizeCheck;
+    /// <summary>500ms 定时冲刷（2026-08-27 性能优化：关 AutoFlush 后批量落盘，替代每行同步 flush）。</summary>
+    static System.Threading.Timer? _flushTimer;
+    /// <summary>是否有可用控制台句柄（GUI 宿主无控制台时 Console 写很慢，直接短路）。</summary>
+    static bool _hasConsole;
+    /// <summary>当前控制台颜色（换色缓存：颜色没变就不调 ForegroundColor/ResetColor，2026-08-27）。</summary>
+    static ConsoleColor? _lastConsoleColor;
 
     #region Public API 公共API
 
@@ -46,7 +55,8 @@ public class A11yLog
     {
         SetConsoleCP(65001);
         SetConsoleOutputCP(65001);
-        Console.OutputEncoding = Encoding.UTF8;
+        try { Console.OutputEncoding = Encoding.UTF8; } catch { }
+        _hasConsole = HasConsoleHandle();
 
         if (string.IsNullOrEmpty(fileLogDir)) return;
         if (fileLogDir == DefaultModDir) fileLogDir = GetDefaultLogDir();
@@ -54,30 +64,69 @@ public class A11yLog
         _fileMinLevel = fileMinLevel;
         var filePath = Path.Combine(fileLogDir, "WkAccess.log");
         _filePath = filePath;
-        Directory.CreateDirectory(fileLogDir);
+        try { Directory.CreateDirectory(fileLogDir); } catch { }
         ManageFileSize(filePath);
 
-        Console.WriteLine($"[A11y] Log file: {filePath}");
+        if (_hasConsole) Console.WriteLine($"[A11y] Log file: {filePath}");
 
         lock (_fileLock)
         {
             _fileWriter = new StreamWriter(filePath, append: true, Encoding.UTF8)
             {
-                AutoFlush = true
+                AutoFlush = false   // 2026-08-27：关自动刷，改 500ms 定时批量落盘（Error 立即刷）
             };
             _fileWriter.WriteLine($"--- Session start @ {DateTime.Now:yyyy-MM-dd HH:mm:ss} ---");
         }
+
+        _flushTimer = new System.Threading.Timer(_ =>
+        {
+            try { Flush(); } catch { }
+        }, null, 500, 500);
+    }
+
+    /// <summary>检测进程是否有可用控制台输出句柄（无效/空句柄 = 无控制台）。</summary>
+    static bool HasConsoleHandle()
+    {
+        try
+        {
+            var h = GetStdHandle(STD_OUTPUT_HANDLE);
+            return h != IntPtr.Zero && h != new IntPtr(-1);
+        }
+        catch { return true; }   // 检测失败保守按有控制台处理
+    }
+
+    /// <summary>运行时切换文件日志级别（排查时开 Debug，平时 Info）。</summary>
+    public static void SetFileLevel(LogType level) => _fileMinLevel = level;
+
+    /// <summary>立即冲刷文件缓冲（定时器/Deinit/Error 路径调用）。</summary>
+    public static void Flush()
+    {
+        try
+        {
+            lock (_fileLock)
+            {
+                try { _fileWriter?.Flush(); } catch { }
+            }
+        }
+        catch { }
     }
 
     /// <summary>关闭文件日志（Mod 卸载时调用）。</summary>
     public static void Deinit()
     {
+        try { _flushTimer?.Dispose(); } catch { }
+        _flushTimer = null;
         lock (_fileLock)
         {
             if (_fileWriter != null)
             {
-                _fileWriter.WriteLine($"--- Session end @ {DateTime.Now:yyyy-MM-dd HH:mm:ss} ---");
-                _fileWriter.Close();
+                try
+                {
+                    _fileWriter.WriteLine($"--- Session end @ {DateTime.Now:yyyy-MM-dd HH:mm:ss} ---");
+                    _fileWriter.Flush();   // 最后一次冲刷（2026-08-27：关 AutoFlush 后必须手动刷）
+                    _fileWriter.Close();
+                }
+                catch { }
                 _fileWriter = null;
             }
         }
@@ -145,10 +194,18 @@ public class A11yLog
 
     static void WriteToConsole(string message, ConsoleColor color)
     {
-        if (string.IsNullOrEmpty(message)) return;
-        Console.ForegroundColor = color;
-        Console.WriteLine(message);
-        Console.ResetColor();
+        if (!_hasConsole || string.IsNullOrEmpty(message)) return;   // 无控制台直接短路（2026-08-27）
+        try
+        {
+            // 换色缓存：颜色没变就不调 ForegroundColor（避免每条 Set/Reset，2026-08-27）
+            if (_lastConsoleColor != color)
+            {
+                Console.ForegroundColor = color;
+                _lastConsoleColor = color;
+            }
+            Console.WriteLine(message);
+        }
+        catch { }   // 控制台异常不影响主流程
     }
 
     #endregion
@@ -160,32 +217,39 @@ public class A11yLog
         if (_fileWriter == null) return;
         if (type > _fileMinLevel) return;
 
-        lock (_fileLock)
+        try
         {
-            _fileWriter?.WriteLine(line);
-
-            // 周期尺寸检查（2026-08-09 修复：原只在启动时裁剪，长会话无限增长）：
-            // 每 200 行看一眼，超限则关闭写入器 → 裁剪 → 重新打开（避免与打开句柄冲突）
-            if (++_linesSinceSizeCheck >= 200 && _filePath != null && _fileWriter != null)
+            lock (_fileLock)
             {
-                _linesSinceSizeCheck = 0;
-                try
+                _fileWriter?.WriteLine(line);
+
+                // Error 立即落盘（关键日志不丢）；其余由 500ms 定时冲刷批量写（2026-08-27）
+                if (type == LogType.Error) _fileWriter?.Flush();
+
+                // 周期尺寸检查（2026-08-09 修复：原只在启动时裁剪，长会话无限增长）：
+                // 每 200 行看一眼，超限则关闭写入器 → 裁剪 → 重新打开（避免与打开句柄冲突）
+                if (++_linesSinceSizeCheck >= 200 && _filePath != null && _fileWriter != null)
                 {
-                    if (new FileInfo(_filePath).Length > MAX_FILE_SIZE)
+                    _linesSinceSizeCheck = 0;
+                    try
                     {
-                        _fileWriter.Close();
-                        _fileWriter = null;
-                        ManageFileSize(_filePath);
-                        _fileWriter = new StreamWriter(_filePath, append: true, Encoding.UTF8) { AutoFlush = true };
-                        _fileWriter.WriteLine($"--- 日志已截断 @ {DateTime.Now:yyyy-MM-dd HH:mm:ss} ---");
+                        if (new FileInfo(_filePath).Length > MAX_FILE_SIZE)
+                        {
+                            _fileWriter.Close();
+                            _fileWriter = null;
+                            ManageFileSize(_filePath);
+                            _fileWriter = new StreamWriter(_filePath, append: true, Encoding.UTF8) { AutoFlush = false };
+                            _fileWriter.WriteLine($"--- 日志已截断 @ {DateTime.Now:yyyy-MM-dd HH:mm:ss} ---");
+                        }
                     }
-                }
-                catch
-                {
-                    // 截断失败不影响主流程（下次检查重试）
+                    catch
+                    {
+                        // 截断失败不影响主流程（下次检查重试）
+                    }
                 }
             }
         }
+        catch { }   // 磁盘异常不影响游戏线程（2026-08-27）
     }
 
     /// <summary>

@@ -38,7 +38,9 @@ public static class BattleDamageMonitor
             _events.Evt_BGW_BeHurt += OnBeHurt;
             _subscribed = true;
 
-            // 锁血轮询兜底定时器（100ms，游戏线程）——事件通道之外的非受击伤害源（坠落/持续掉血等）
+            // 锁血轮询兜底定时器（1000ms，游戏线程）——事件通道之外的非受击伤害源（坠落/持续掉血等）。
+            // 2026-08-27 性能优化（老师方案）：受击来源已由 Evt_BGW_BeHurt 事件通道即时回满，
+            // 轮询只为坠落/持续伤害低频兜底，100ms→1000ms 足够（兜底 1 秒内回满防死亡）。
             if (_lockHpTimer == null)
             {
                 _lockHpTimer = new Timer(_ =>
@@ -49,7 +51,7 @@ public static class BattleDamageMonitor
                         FThreading.RunOnGameThread(PollLockHp);
                     }
                     catch { }
-                }, null, 100, 100);
+                }, null, 1000, 1000);
             }
 
             A11yLog.Debug("[BattleDamageMonitor] ✅ 伤害事件订阅完成");

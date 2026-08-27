@@ -227,7 +227,7 @@ public static class StoryData
                 RecordKnownPos(key, rp);
                 return new StationResolve { Pos = rp, Actor = actor };
             }
-            foreach (var actor in WorldEntityScanner.GetLandmarkActors())
+            foreach (var actor in WorldEntityScanner.GetLandmarkActors(cached: true))
             {
                 if (actor == null || actor.IsDestroyed || !seen.Add(actor)) continue;
                 if (!NameMatch(key, AreasData.NormalizeName(EnvironmentScanner.ResolveBuildingName(actor, EInteractType.RebirthPoint)))) continue;
@@ -267,7 +267,7 @@ public static class StoryData
         // boss：① 最近的 BossBar/EliteBar 存活怪（按名匹配）
         AActor? best = null;
         double bestD = double.MaxValue;
-        foreach (var actor in WorldEntityScanner.GetEnemyActors())
+        foreach (var actor in WorldEntityScanner.GetEnemyActors(cached: true))
         {
             if (actor == null || actor.IsDestroyed) continue;
             var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);

@@ -176,6 +176,8 @@ internal class SpatialPingProvider : ISampleProvider
     int _sampleIdx = 0;
     bool _finished = false;
     int _crossIdx = -1;           // 交叉淡化进度（-1=无切换）
+    // 旧系数双缓冲（2026-08-27：原切换时 Clone 在音频回调内分配数组 → GC 毛刺，
+    // 改预分配 + Array.Copy 原地拷贝，回调零分配）
     float[] _oldL = new float[512], _oldR = new float[512];
     int _pendingAz = -1;
 
@@ -213,8 +215,8 @@ internal class SpatialPingProvider : ISampleProvider
             // 方位切换（交叉淡化 ~10ms = 441 样本）
             if (_pendingAz >= 0 && _pendingAz != _azIdx)
             {
-                _oldL = (float[])_firL.Coeffs.Clone();
-                _oldR = (float[])_firR.Coeffs.Clone();
+                Array.Copy(_firL.Coeffs, _oldL, _firL.Coeffs.Length);   // 预分配原地拷贝（2026-08-27 回调零分配）
+                Array.Copy(_firR.Coeffs, _oldR, _firR.Coeffs.Length);
                 _azIdx = _pendingAz;
                 _firL.SetCoeffs(_hrirs[_azIdx][0]);
                 _firR.SetCoeffs(_hrirs[_azIdx][1]);
@@ -274,7 +276,8 @@ internal class FirFilter
 
     public void SetCoeffs(float[] c)
     {
-        Coeffs = (float[])c.Clone();
+        // 2026-08-27：预分配原地拷贝（原 Clone 在音频回调内分配数组 → GC 毛刺），回调零分配
+        Array.Copy(c, Coeffs, Math.Min(c.Length, Coeffs.Length));
     }
 
     /// <summary>处理一个样本，返回当前输出。</summary>

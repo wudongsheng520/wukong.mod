@@ -20,7 +20,9 @@ public static class InvisibleMonitor
     /// <summary>无限隐身开关（KeyBindings Ctrl+I 切换）。默认关闭。</summary>
     public static bool InvisibleEnabled;
 
-    /// <summary>启动轮询兜底定时器（游戏线程重设隐身状态）。</summary>
+    /// <summary>启动轮询兜底定时器（游戏线程重设隐身状态）。
+    /// 2026-08-27 性能优化（老师方案）：状态被清的时机是过场/切场景，无需 250ms 常驻重设——
+    /// 降到 1s 低频兜底；切场景事件（SceneMonitor 回调）即时重设，恢复延迟无感。</summary>
     public static void TryInit()
     {
         if (_started) return;
@@ -29,12 +31,20 @@ public static class InvisibleMonitor
         {
             try
             {
-                if (!InvisibleEnabled) return;
+                if (!InvisibleEnabled) return;   // 未开启不投递游戏线程（零开销）
                 FThreading.RunOnGameThread(PollInvisible);
             }
             catch { }
-        }, null, 250, 250);
-        A11yLog.Debug("[InvisibleMonitor] ✅ 隐身轮询已启动 (250ms)");
+        }, null, 1000, 1000);
+        A11yLog.Debug("[InvisibleMonitor] ✅ 隐身轮询已启动 (1000ms)");
+    }
+
+    /// <summary>切场景/传送落地后即时重设隐身状态（SceneMonitor 事件回调调用；
+    /// 2026-08-27：状态被清的时机就是切场景，事件驱动替代高频轮询）。</summary>
+    public static void ResumeAfterSceneChange()
+    {
+        if (!InvisibleEnabled) return;
+        try { FThreading.RunOnGameThread(PollInvisible); } catch { }
     }
 
     public static void Stop()

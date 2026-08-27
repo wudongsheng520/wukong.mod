@@ -372,6 +372,8 @@ public static class AttackAlertMonitor
         if (!GameState.IsInGame) return;
 
         List<AActor> enemies;
+        // 强制枚举（默认 cached=false）：本路径是 3s 周期缓存刷新者——战斗订阅要最新，
+        // 顺带把 WorldEntityScanner 的场景缓存刷新到最新，CombatGate/TryCollectBosses/菜单共用（2026-08-27）
         try { enemies = WorldEntityScanner.GetEnemyActors(); }
         catch { return; }
 
@@ -581,20 +583,20 @@ public static class AttackAlertMonitor
                 {
                     // 红圈表/骨架表有数据：排红圈铃（动画钟逐段触发）
                     ScheduleSkeletonBells(key, actor, name, skillId, castAnim, castPos, nowCast);
-                    A11yLog.Info($"[AttackAlert] 🔥起手 t={nowCast} {name} 技能={skillId} 距离={dist:F1}m{hpTxt} → 红圈铃（动画钟 {castAnim} @{castPos:F2}s）");
+                    LogCombatEvent("cast");
                     return;
                 }
                 // 动画不在红圈/骨架表：默认提前量兜底（宁早勿静，同一"躲"铃）
                 long defaultMs = dist > 12.0 ? 1900 : 1200;
                 p.BeepAt = p.TCast + Math.Max(0, defaultMs - LEAD_MS);
                 p.Learned = false;
-                A11yLog.Info($"[AttackAlert] 🔥起手 t={nowCast} {name} 技能={skillId} 距离={dist:F1}m{hpTxt} → 默认提前响（动画不在红圈/骨架表）");
+                LogCombatEvent("cast");
                 return;
             }
             // 动画未开播/读不到：挂 NeedAnimBell，Tick 等开播后按实际位置补排红圈铃（开播后不在表内则静默）
             p.NeedAnimBell = true;
             p.Learned = false;
-            A11yLog.Info($"[AttackAlert] 🔥起手 t={nowCast} {name} 技能={skillId} 距离={dist:F1}m{hpTxt} → 动画未开播，等开播补排红圈铃");
+            LogCombatEvent("cast");
         }
         catch (Exception ex)
         {
@@ -1068,12 +1070,12 @@ public static class AttackAlertMonitor
                     if (q.Key == key && q.TCast == p.TCast && q.BeepKind == 0 && q.BeepAt > 0)
                         q.BeepKind = 9;
                 // 一铃制（2026-08-26）：命中后不再补"继续躲"铃——每招只有起手定的那一声。
-                A11yLog.Info($"[AttackAlert] 💥命中 t={now} {p.Name} 技能={p.Skill}{(isSegment ? $" 段Anim={p.BeginMs}ms" : "")} 伤害={dmg} 起手→命中={now - p.TCast}ms{(p.TWarn >= 0 ? $" 预警→命中={now - p.TWarn}ms" : "")}{(p.TSweep >= 0 ? $" 判定框→命中={now - p.TSweep}ms" : "")}{(p.TPrecise >= 0 ? $" 窗口→命中={now - p.TPrecise}ms" : "")}");
+                LogCombatEvent("hit");
             }
             else
             {
                 // 无挂起命中：仅日志（段间隔学习已随"唯一铃"移除，2026-08-27）
-                A11yLog.Info($"[AttackAlert] 💥命中(无挂起) t={now} {EnemyTracker.ResolveEnemyName(attacker)} 伤害={dmg} 连招延续={isComboContinuation}");
+                LogCombatEvent("hit");
             }
         }
         catch (Exception ex)
@@ -1084,6 +1086,26 @@ public static class AttackAlertMonitor
 
     // ════════════════ 响铃调度 ════════════════
 
+    // ── 战斗事件日志聚合（2026-08-27 性能优化，老师方案）──
+    // 起手/命中/响铃每事件一条 Info 是战斗期磁盘 IO 大头（每秒 10~50 条），
+    // 改 5 秒节流汇总；低频/异常路径（对账/撤铃/完美闪避/未知来源受击）保留完整日志。
+    static long _aggLogMs;
+    static int _aggCast, _aggHit, _aggBeep;
+
+    static void LogCombatEvent(string kind)
+    {
+        if (kind == "hit") _aggHit++;
+        else if (kind == "cast") _aggCast++;
+        else _aggBeep++;
+        var now = Environment.TickCount;
+        if (now - _aggLogMs < 5000) return;
+        _aggLogMs = now;
+        int total = _aggCast + _aggHit + _aggBeep;
+        if (total == 0) return;
+        A11yLog.Info($"[AttackAlert] ⚡5s 战斗事件汇总: 起手 {_aggCast} / 命中 {_aggHit} / 响铃 {_aggBeep}");
+        _aggCast = _aggHit = _aggBeep = 0;
+    }
+
     static void StartScheduler()
     {
         if (_schedTimer != null) return;
@@ -1091,10 +1113,12 @@ public static class AttackAlertMonitor
         {
             try { FThreading.RunOnGameThread(Tick); }
             catch { }
-        }, null, 50, 50);
+        }, null, 100, 100);
     }
 
-    /// <summary>50ms 周期（游戏线程）：过期清理 + 到点响铃（350ms 响铃闸在响铃函数内统一挡）。</summary>
+    /// <summary>100ms 周期（游戏线程）：过期清理 + 到点响铃（350ms 响铃闸在响铃函数内统一挡）。
+    /// 2026-08-27 性能优化（老师方案）：原 50ms 每秒唤醒游戏线程 20 次做全量扫铃，
+    /// 预警语音对 100ms 粒度无感，减半调度开销。</summary>
     static void Tick()
     {
         try
@@ -1289,7 +1313,7 @@ public static class AttackAlertMonitor
                     LeadMs = leadMs,
                 });
             }
-            A11yLog.Info($"[AttackAlert] 🔴红圈铃 {name} 技能={skill} 动画={animName} 原{chosen.Count}段 合{merged.Count}声 [{string.Join("/", merged.Select(x => x.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)))}]s 提前{leadMs}ms（{src}）");
+            LogCombatEvent("beep");   // 红圈铃排铃（聚合，2026-08-27：每铃一条 Info 是战斗期 IO 大头）
         }
         catch { }
     }
@@ -1365,7 +1389,7 @@ public static class AttackAlertMonitor
             if (SpatialBeep.IsReady) SpatialBeep.PlayDodge(az, dist);
             else A11yTolk.Speak("躲", interrupt: true);
             _lastBellPerUnit[b.Key] = (b.Cast, Environment.TickCount);
-            A11yLog.Info($"[AttackAlert] 🔊骨架铃 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s 距离={dist:F1}m（官方骨架）");
+            LogCombatEvent("beep");   // 骨架铃响铃（聚合，2026-08-27：每铃一条 Info 是战斗期 IO 大头）
             return true;
         }
         catch { return false; }

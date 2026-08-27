@@ -35,8 +35,10 @@ public static class AlchemyAnnouncer
     static int _confirmNotReady;      // 子页数据未就绪连续计数（防无限等待）
     static int _pollTick;
     static System.Threading.Timer? _timer;
-    const int PollIntervalMs = 50;
-    const int ConfirmReadyMaxTicks = 6;   // 子页数据就绪等待上限（6×50ms=300ms，超时即播当前值）
+    // 2026-08-27 性能优化（老师方案）：原 50ms 是全代码库最快的轮询，20 次/秒投递游戏线程
+    // 做无缓存反射链；数量变化播报延迟 200ms 无感，降到 200ms 并对列表态提前短路。
+    const int PollIntervalMs = 200;
+    const int ConfirmReadyMaxTicks = 3;   // 子页数据就绪等待上限（3×200ms=600ms，超时即播当前值）
 
     static readonly System.Reflection.BindingFlags _flags =
         System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
@@ -146,7 +148,7 @@ public static class AlchemyAnnouncer
             if (Environment.TickCount - _pollTick < PollIntervalMs) return;
             _pollTick = Environment.TickCount;
 
-            var ds = topPage.GetType().GetField("DataStore", _flags)?.GetValue(topPage);
+            var ds = ReflectCache.FieldValue(topPage, "DataStore");
             if (ds == null) return;
 
             // ── 确认子页（选中药方后点进：数量+材料+灵蕴）──
@@ -157,7 +159,7 @@ public static class AlchemyAnnouncer
             // 也渲染（常驻，仅动画切换形态），导致列表态跳格子误播"炼制X.数量1…"完整
             // 详情、Y 键全被吞进子页分支（用户实测日志实锤：跳格子播详情、Y 键无功效）。
             // ItemId 选中即设（DoASetTargetRecipe → SetItemId），仅作内容标识。
-            var confirm = ds.GetType().GetField("TargetRecipeItem", _flags)?.GetValue(ds);
+            var confirm = ReflectCache.FieldValue(ds, "TargetRecipeItem");
             bool confirmOpen = confirm != null && ReadBoolProp(ReadField(confirm, "CanInput"));
             int confirmItemId = confirm == null ? 0 : (ReadBiPropInt(ReadField(confirm, "ItemId")) ?? 0);
 
@@ -178,7 +180,7 @@ public static class AlchemyAnnouncer
             // 聚焦链路已跳过炼丹格子（BUI_Button patch，防双播）；这里播：
             // 可炼 = "药方名"；灰色 = "药方名，不可炼制"（权威 CalCanRefiningNum==0，
             // 细分原因：材料不足/灵蕴不足/携带上限，ShowWarningTips 同源数据链路）。
-            var rd = ds.GetType().GetField("RecipeDetail", _flags)?.GetValue(ds);
+            var rd = ReflectCache.FieldValue(ds, "RecipeDetail");
             int recipeId = ReadBiPropInt(ReadField(rd, "RecipeId")) ?? 0;
             if (_lastRecipeId < 0)
             {
@@ -267,12 +269,12 @@ public static class AlchemyAnnouncer
             if (cn != "UIMedicineRecipe" && cn != "UIAlchemy") return null;
             A11yLog.Info($"[Alchemy] Y键详情请求: {cn}");
 
-            var ds = topPage.GetType().GetField("DataStore", _flags)?.GetValue(topPage);
+            var ds = ReflectCache.FieldValue(topPage, "DataStore");
             if (ds == null) return null;
 
             // 确认子页打开时：完整详情（名字/品质/功效/材料/灵蕴与列表态同）+ 数量/上限
             // （信号同轮询：TargetRecipeItem.CanInput，2026-08-18 修复）
-            var confirm = ds.GetType().GetField("TargetRecipeItem", _flags)?.GetValue(ds);
+            var confirm = ReflectCache.FieldValue(ds, "TargetRecipeItem");
             bool confirmOpen = confirm != null && ReadBoolProp(ReadField(confirm, "CanInput"));
             int confirmItemId = confirm == null ? 0 : (ReadBiPropInt(ReadField(confirm, "ItemId")) ?? 0);
             if (confirmOpen && confirmItemId > 0)
@@ -310,7 +312,7 @@ public static class AlchemyAnnouncer
     {
         try
         {
-            var rd = ds.GetType().GetField("RecipeDetail", _flags)?.GetValue(ds);
+            var rd = ReflectCache.FieldValue(ds, "RecipeDetail");
             int recipeId = ReadBiPropInt(ReadField(rd, "RecipeId")) ?? 0;
             if (recipeId <= 0) return null;
 
@@ -372,12 +374,12 @@ public static class AlchemyAnnouncer
         try
         {
             var list = ReadField(holder, "CostItems");
-            var valueList = list?.GetType().GetProperty("ValueList")?.GetValue(list) as System.Collections.IList;
+            var valueList = ReflectCache.PropValue(list, "ValueList") as System.Collections.IList;
             if (valueList == null || valueList.Count == 0)
             {
                 // 兜底：DSRecipeDetail.MaterialList（GSUIBiList 同构）
                 list = ReadField(holder, "MaterialList");
-                valueList = list?.GetType().GetProperty("ValueList")?.GetValue(list) as System.Collections.IList;
+                valueList = ReflectCache.PropValue(list, "ValueList") as System.Collections.IList;
             }
             if (valueList == null || valueList.Count == 0) return null;
 
@@ -428,7 +430,7 @@ public static class AlchemyAnnouncer
         try
         {
             var list = ReadField(rd, "MaterialList");
-            var valueList = list?.GetType().GetProperty("ValueList")?.GetValue(list) as System.Collections.IList;
+            var valueList = ReflectCache.PropValue(list, "ValueList") as System.Collections.IList;
             if (valueList == null || valueList.Count == 0) return null;
 
             var parts = new List<string>();
@@ -582,7 +584,7 @@ public static class AlchemyAnnouncer
         try
         {
             if (item == null) return null;
-            var q = Convert.ToInt32(item.GetType().GetProperty("Quality")?.GetValue(item));
+            var q = Convert.ToInt32(ReflectCache.PropValue(item, "Quality"));
             return q switch
             {
                 1 => "凡品",
@@ -600,10 +602,7 @@ public static class AlchemyAnnouncer
     // ── 反射工具 ──
 
     static object? ReadField(object? obj, string name)
-    {
-        try { return obj?.GetType().GetField(name, _flags)?.GetValue(obj); }
-        catch { return null; }
-    }
+        => ReflectCache.FieldValue(obj, name);
 
     static int ReadFieldInt(object? obj, string name)
     {
@@ -620,27 +619,21 @@ public static class AlchemyAnnouncer
         if (prop == null) return false;
         try
         {
-            var v = prop.GetType().GetProperty("Value")?.GetValue(prop);
+            var v = ReflectCache.BiPropValue(prop);
             if (v is bool b) return b;
-            return ReadBiPropInt(prop) == 1;
+            if (v is int i) return i == 1;
         }
         catch { return false; }
+        return false;
     }
 
-    /// <summary>GSUIBiProp`1 包装取值（Value 属性 → MValue 字段；bool/int 通用）。</summary>
+    /// <summary>GSUIBiProp`1 包装取值（Value 属性 → MValue 字段；bool/int 通用，句柄走 ReflectCache）。</summary>
     static int? ReadBiPropInt(object? prop)
     {
         if (prop == null) return null;
         try
         {
-            object? v = null;
-            var p = prop.GetType().GetProperty("Value");
-            if (p != null) { try { v = p.GetValue(prop); } catch { } }
-            if (v == null)
-            {
-                var f = prop.GetType().GetField("MValue", _flags);
-                if (f != null) { try { v = f.GetValue(prop); } catch { } }
-            }
+            var v = ReflectCache.BiPropValue(prop);
             if (v is int i) return i;
             if (v is bool b) return b ? 1 : 0;
             return null;

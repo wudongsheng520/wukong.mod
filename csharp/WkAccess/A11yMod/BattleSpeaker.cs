@@ -43,17 +43,33 @@ public static class BattleSpeaker
 
     /// <summary>玩家被伤害（游戏线程）。玩家受击无 DOT 标志，统一走直接窗口；
     /// 连续同值串（中毒等）由 _playerBurst 接管，避免逐跳刷屏。
-    /// Info 级记录每跳数值与去向（文件日志可见，供诊断中毒 tick 节奏，2026-08-13）。</summary>
+    /// 2026-08-27 性能优化（老师方案）：每跳 Info 是战斗期磁盘 IO 大头，改 5s 节流汇总。</summary>
     public static void OnPlayerDamage(int dmg)
     {
         if (!CanReport()) return;
         if (_playerBurst.Add(dmg))
         {
-            A11yLog.Info($"[BattleSpeaker] 受击吞跳 +{dmg}（连续串）");
+            LogHit(true);
             return;
         }
-        A11yLog.Info($"[BattleSpeaker] 受击事件 {dmg}（普通窗口）");
+        LogHit(false);
         _playerDamage.Add(dmg);
+    }
+
+    // ── 受击事件日志聚合（5 秒节流汇总，2026-08-27）──
+    static long _aggHitLogMs;
+    static int _aggSwallow, _aggNormal;
+
+    static void LogHit(bool swallowed)
+    {
+        if (swallowed) _aggSwallow++; else _aggNormal++;
+        var now = Environment.TickCount;
+        if (now - _aggHitLogMs < 5000) return;
+        _aggHitLogMs = now;
+        int total = _aggSwallow + _aggNormal;
+        if (total == 0) return;
+        A11yLog.Info($"[BattleSpeaker] 5s 受击事件汇总: 普通 {_aggNormal} / 连续串吞跳 {_aggSwallow}");
+        _aggSwallow = _aggNormal = 0;
     }
 
     static bool CanReport()
