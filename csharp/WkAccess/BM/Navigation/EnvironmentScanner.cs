@@ -30,7 +30,7 @@ public class ScanTarget
 /// </summary>
 public static class EnvironmentScanner
 {
-    public const double ScanRadius = 60.0;   // 交互物扫描半径（米）
+    public const double ScanRadius = 100.0;   // 交互物扫描半径（米）
     public const double EnemyScanRadius = 60.0;   // 怪物扫描半径（米）
     public const int MaxTargets = 8;         // 单轮播报上限
 
@@ -83,7 +83,7 @@ public static class EnvironmentScanner
                 return result;
             }
 
-            // 1) 全量：ECS 世界枚举（20 米内所有带交互组件的 actor）
+            // 1) 全量：ECS 世界枚举（所有带交互组件的 actor，无内部距离限制，距离统一按 ScanRadius 过滤）
             var allActors = WorldEntityScanner.GetInteractableActors();
             A11yLog.Debug($"[Scan] ECS 全量交互物: {allActors.Count}");
 
