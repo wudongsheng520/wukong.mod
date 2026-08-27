@@ -33,6 +33,10 @@ internal static class KeyBindings
         // Ctrl+G → 攻击预警提示音开关（2026-08-22）：怪物/Boss 攻击前响铃提醒闪避。默认开启。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.G, ToggleAttackAlert);
 
+        // Ctrl+Z → 打坐奖励探针开关（2026-08-26）：开启后靠近打坐点即全量转储弹窗界面数据
+        // 到日志（查"打坐获得灵光点无播报"用）；再按关闭。默认关闭。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.Z, ToggleMeditationProbe);
+
         // 2026-08-19 稳定版：Ctrl+S/R/M/K（手动记录/录制/标记/清缓存）为开发工具，正式版移除。
         // 路线与跳点提示已全部烘入内置（bundled-paths.json / bundled-marks.json），随包发布。
 
@@ -110,6 +114,24 @@ internal static class KeyBindings
         catch (Exception ex)
         {
             A11yLog.Error($"[ToggleAttackAlert] 异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>打坐奖励探针开关切换（Ctrl+Z）：开启/关闭时播报状态（2026-08-26）。</summary>
+    static void ToggleMeditationProbe()
+    {
+        try
+        {
+            PopupSpeaker.MeditationProbeEnabled = !PopupSpeaker.MeditationProbeEnabled;
+            var text = PopupSpeaker.MeditationProbeEnabled
+                ? "打坐探针已开启，靠近打坐点后开始记录"
+                : "打坐探针已关闭";
+            A11yLog.Info($"[MeditationProbe] {text}");
+            A11yTolk.Speak(text, interrupt: true);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[ToggleMeditationProbe] 异常: {ex.Message}");
         }
     }
 

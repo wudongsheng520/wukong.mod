@@ -193,10 +193,10 @@ if (pbIdx >= 0 && pbIdx < args.Length - 1)
                     if (v is IEnumerable en && v is not string)
                     {
                         var sub = new List<string>();
-                        foreach (var e in en) sub.Add(e?.ToString() ?? "null");
+                        foreach (var e in en) sub.Add(e == null ? "null" : FlattenProto(e));
                         vs = "[" + string.Join(",", sub.Take(20)) + "]";
                     }
-                    else vs = v.ToString() ?? "";
+                    else vs = FlattenProto(v);
                     if (vs.Length > 0) parts.Add(prop.Name + "=" + vs);
                 }
                 var s = string.Join("  ", parts);
@@ -209,6 +209,32 @@ if (pbIdx >= 0 && pbIdx < args.Length - 1)
     }
     catch (Exception ex) { Console.WriteLine($"{typeName} 失败: {ex.Message}"); }
     return;
+}
+
+/// <summary>protobuf 消息值打平：嵌套消息递归打印公共属性（"Id=1,Num=2"），标量原样。</summary>
+static string FlattenProto(object? v)
+{
+    if (v == null) return "";
+    var t = v.GetType();
+    if (t.IsPrimitive || v is string || v is decimal or DateTime or float or double or bool
+        || t.Namespace?.StartsWith("System") == true) return v.ToString() ?? "";
+    var parts = new List<string>();
+    try
+    {
+        foreach (var prop in t.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (prop.GetIndexParameters().Length > 0 || prop.Name is "Parser" or "Descriptor") continue;
+            object? pv;
+            try { pv = prop.GetValue(v); } catch { continue; }
+            if (pv == null) continue;
+            var pvs = pv is IEnumerable en && pv is not string
+                ? "[" + string.Join(",", en.Cast<object?>().Take(20).Select(e => FlattenProto(e))) + "]"
+                : FlattenProto(pv);
+            if (pvs.Length > 0) parts.Add(prop.Name + "=" + pvs);
+        }
+    }
+    catch { }
+    return parts.Count > 0 ? string.Join(",", parts) : (v.ToString() ?? "");
 }
 
 // ---- 列目录: --ls <路径片段> 打印 pak 内匹配路径 ----

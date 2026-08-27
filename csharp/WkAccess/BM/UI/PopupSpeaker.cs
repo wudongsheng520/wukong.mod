@@ -93,6 +93,21 @@ public static class PopupSpeaker
     /// 连续采同种药材场景）；全部槽位清空时集合自然清空。</summary>
     static readonly HashSet<string> _announcedDropKeys = new();
 
+    // ── 打坐奖励探针（2026-08-26：查"打坐获得灵光点无播报"）──
+    // 打坐奖励弹窗（MDropMain/Award/AnimShowBlock 05:54:09 同时激活）物品槽全空、无朗读无警告，
+    // 灵光点（物品1006，ItemType=TalentPoint，PackageType=None）不走物品槽展示。
+    // 探针：Ctrl+Z 开启（默认关）后，靠近打坐点（InteractMonitor 报告）即武装，窗口内每 1s
+    // 把全部显示中页面全量转储到日志（含 AnimShowBlock 等无文本页，定位灵光点显示控件）。
+    // 临时探针，定位后删除。
+    /// <summary>探针总开关（Ctrl+Z 切换，KeyBindings）。关闭时武装/转储全部停摆。</summary>
+    public static bool MeditationProbeEnabled;
+    static bool _meditationArmed;
+    static int _meditationArmedTick;
+    static int _meditationUnitId = -1;
+    static long _lastMeditationDumpTick;
+    const int MeditationArmWindowMs = 300_000;    // 武装窗口：靠近打坐点后 5 分钟（打坐动画+弹窗耗时）
+    const int MeditationDumpIntervalMs = 1000;    // 转储节流（晚绑定数据 1s 内可见）
+
     /// <summary>启动高频轮询（SceneMonitor.Start 调用）。</summary>
     public static void Start()
     {
@@ -128,6 +143,7 @@ public static class PopupSpeaker
     /// ② 全量 TryAnnounce 按 200ms 节流（掉落/教学内容变化检测）。</summary>
     static void FastPoll()
     {
+        MeditationDump();   // 打坐奖励探针（武装中才动作）
         var page = FindPopupPage();
         if (page == null)
         {
@@ -161,6 +177,152 @@ public static class PopupSpeaker
         _slowMode = ms >= 1000;
         try { _pollTimer?.Change(ms, ms); } catch { }
         A11yLog.Debug($"[Popup] 轮询间隔切换 → {ms}ms ({(ms >= 1000 ? "空闲降频" : "活跃检测")})");
+    }
+
+    /// <summary>武装打坐奖励探针（InteractMonitor 靠近打坐点时调用）：
+    /// 之后武装窗口内每 1s 把全部显示中页面全量转储到日志，等用户打坐后读数据定位灵光点显示控件。</summary>
+    public static void ArmMeditationProbe(int unitId)
+    {
+        if (!MeditationProbeEnabled) return;   // 开关关闭不武装（关闭时残留武装在 dump 侧清除）
+        _meditationArmed = true;
+        _meditationArmedTick = Environment.TickCount;
+        _meditationUnitId = unitId;
+        A11yLog.Info($"[Popup][打坐探针] 🎯 武装：打坐点 UnitID={unitId}，{MeditationArmWindowMs / 1000}s 内显示中页面全量转储");
+    }
+
+    /// <summary>探针转储节流体（FastPoll 每 tick 调用）：未武装/超时/节流内直接返回。
+    /// 遍历 GetAllShowingPage 全部页面逐个转储——含 AnimShowBlock 等无文本页（FindPopupPage
+    /// 会跳过它们，灵光点显示控件若藏在其中则探针必须直接遍历）。</summary>
+    static void MeditationDump()
+    {
+        if (!MeditationProbeEnabled)
+        {
+            _meditationArmed = false;   // 开关关闭：清除残留武装，重开从零开始
+            return;
+        }
+        if (!_meditationArmed) return;
+        if (Environment.TickCount - _meditationArmedTick > MeditationArmWindowMs)
+        {
+            _meditationArmed = false;
+            A11yLog.Info("[Popup][打坐探针] ⏹ 武装窗口超时解除");
+            return;
+        }
+        if (Environment.TickCount - _lastMeditationDumpTick < MeditationDumpIntervalMs) return;
+        _lastMeditationDumpTick = Environment.TickCount;
+        try
+        {
+            var mgr = GSG.UIMgr;
+            if (mgr == null) return;
+            var pages = mgr.GetAllShowingPage();
+            if (pages == null) return;
+            foreach (var p in pages)
+            {
+                if (p != null) DumpPopupState(p);
+            }
+        }
+        catch (Exception ex) { A11yLog.Warning($"[Popup][打坐探针] 转储异常: {ex.Message}"); }
+    }
+
+    /// <summary>单页面全量转储：常见文本字段/全字段枚举/掉落槽位/中件/精魄/Award 数据/控件树文本，
+    /// 逐行写日志（不打朗读，不干扰正常播报）。</summary>
+    static void DumpPopupState(GSUIPage page)
+    {
+        var lines = new List<string>();
+        var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags.Instance;
+        try
+        {
+            lines.Add($"  ══ 页面 {page.GetType().Name} (PageID={page.PageID}) ══");
+            foreach (var fn in _fieldNames)
+            {
+                var t = ReadFieldText(page, flags, fn);
+                if (!string.IsNullOrEmpty(t)) lines.Add($"    {fn} = {t}");
+            }
+            foreach (var f in page.GetType().GetFields(flags))
+            {
+                object? v = null;
+                try { v = f.GetValue(page); } catch { continue; }
+                if (v == null) { lines.Add($"    {f.Name} = null"); continue; }
+                var vt = v.GetType();
+                if (v is UnrealEngine.UMG.UTextBlock tb)
+                {
+                    var t = tb.GetText()?.ToString();
+                    if (!string.IsNullOrEmpty(t)) lines.Add($"    {f.Name} (TextBlock) = {t}");
+                    continue;
+                }
+                if (v is UnrealEngine.UMG.UWidget w && w.IsValidLowLevel())
+                {
+                    var t = ReadWidgetText(w);
+                    if (!string.IsNullOrEmpty(t)) lines.Add($"    {f.Name} ({vt.Name}) = {t}");
+                    continue;
+                }
+                if (v is System.Collections.IEnumerable en && v is not string)
+                {
+                    int n = 0;
+                    var items = new List<string>();
+                    foreach (var e in en) { if (++n > 10) break; items.Add(e?.ToString() ?? "null"); }
+                    lines.Add($"    {f.Name} ({vt.Name}) 元素{n} = [{string.Join(", ", items)}]");
+                    continue;
+                }
+                if (vt.IsPrimitive || vt.IsEnum || vt.Namespace?.StartsWith("System") == true)
+                {
+                    var s = v.ToString();
+                    if (!string.IsNullOrEmpty(s) && s.Length <= 120) lines.Add($"    {f.Name} ({vt.Name}) = {s}");
+                    continue;
+                }
+                lines.Add($"    {f.Name} ({vt.Name})");
+            }
+            var list = EnumerateFieldList(page, flags, "DropItemList");
+            lines.Add($"    [DropItemList] 槽位数={list.Count}");
+            for (int i = 0; i < list.Count; i++)
+            {
+                var e = list[i];
+                if (e == null) { lines.Add($"      s{i} = null"); continue; }
+                if (e is not UnrealEngine.UMG.UWidget ew || !ew.IsValidLowLevel())
+                {
+                    lines.Add($"      s{i} 非有效Widget: {e.GetType().Name}");
+                    continue;
+                }
+                var state = ReadFieldText(ew, flags, "ShowState");
+                var isShow = ReadBoolField(ew, flags, "IsShow");
+                int curId = ReadIntField(ew, flags, "CurItemID");
+                var nm = ReadFieldText(ew, flags, "TxtName");
+                var num = ReadFieldText(ew, flags, "TxtNum");
+                float inc = ReadFloatField(ew, flags, "AllIncreaseNum");
+                var cur = ReadField(ew, flags, "CurItemData");
+                int did = 0, dnum = 0;
+                if (cur != null) { did = ReadIntField(cur, flags, "id_"); dnum = ReadIntField(cur, flags, "num_"); }
+                lines.Add($"      s{i} State={state} IsShow={isShow} CurItemID={curId} TxtName={nm} TxtNum={num} Inc={inc} CurItemData(id={did},num={dnum})");
+            }
+            var mid = ReadField(page, flags, "DropMiddleItem");
+            if (mid != null)
+            {
+                var mstate = ReadFieldTextHierarchy(mid, flags, "ShowState");
+                var mcur = ReadField(mid, flags, "CurItemData");
+                int mid_ = 0, mnum_ = 0;
+                if (mcur != null) { mid_ = ReadIntField(mcur, flags, "id_"); mnum_ = ReadIntField(mcur, flags, "num_"); }
+                lines.Add($"    [DropMiddleItem] State={mstate} id={mid_} num={mnum_}");
+            }
+            else lines.Add($"    [DropMiddleItem] = null");
+            var sp = ReadField(page, flags, "SpiritItem");
+            if (sp != null)
+            {
+                lines.Add($"    [SpiritItem] CurItemID={ReadIntField(sp, flags, "CurItemID")} Inc={ReadFloatField(sp, flags, "AllIncreaseNum")}");
+            }
+            else lines.Add($"    [SpiritItem] = null");
+            var award = ReadField(page, flags, "AwardData");
+            if (award != null) lines.Add($"    [AwardData] {award.GetType().Name}");
+            var root = page.GetRootBUIWidget();
+            if (root != null && root.IsValidLowLevel())
+            {
+                var parts = new List<string>();
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                DumpTreeTexts(root, 0, 14, parts, seen);
+                if (parts.Count > 0) lines.Add($"    [控件树文本] {string.Join(" / ", parts.Take(30))}");
+            }
+        }
+        catch (Exception ex) { lines.Add($"    转储异常: {ex.Message}"); }
+        foreach (var ln in lines) A11yLog.Info($"[Popup][打坐探针] {ln}");
     }
 
     /// <summary>UIDropSpecial 视图绑定检测：视图字段 TxtName 从占位（"名字名字"）变为真实
