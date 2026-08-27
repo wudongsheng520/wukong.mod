@@ -42,6 +42,18 @@ public static class SpellBuildAnnouncer
         ["Advanced"] = "棍法",
     };
 
+    // 法术类型 → 手柄键（2026-08-27 反编译实锤：UITalentMain.SpellTypeNavDic 菱形排布
+    // 奇术缺左/身法缺上/毫毛缺下/变身缺右 + Xbox 面键标准 左=X 上=Y 下=A 右=B，
+    // 故 1奇术=X 2身法=Y 3毫毛=A 4变身=B，与 XInputPoller 注释"定身术 LT+X"互证。
+    // 战斗里直接按对应面键即可用这格法术——盲人玩家听完播报即可盲操）
+    static readonly Dictionary<string, string> _typeKeys = new()
+    {
+        ["QiShu"] = "X",
+        ["ShenFa"] = "Y",
+        ["HaoMao"] = "A",
+        ["BianShen"] = "B",
+    };
+
     /// <summary>顶层页面是否修行页（法术整备）。</summary>
     static GSUIPage? GetTopPage()
     {
@@ -236,7 +248,7 @@ public static class SpellBuildAnnouncer
 
     /// <summary>
     /// 槽位图标聚焦文本（BI_SkillIcon_GP_*，父链 SkillIconCon{N}_GP）。
-    /// 输出："奇术，已装备定身法" / "身法，未装备"。
+    /// 输出："奇术，已装备定身法，对应X键" / "身法，未装备，对应Y键"。
     /// </summary>
     public static string? GetSlotText(int slotIndex)
     {
@@ -249,14 +261,17 @@ public static class SpellBuildAnnouncer
             if (slotIndex < 1 || slotIndex > types.Count) return null;
             var typeName = types[slotIndex - 1];
             var cn = ResolveSpellTypeName(typeName);
+            // 键位尾缀（2026-08-27：战斗里直接按对应面键即用这格法术，听完播报即可盲操）
+            var key = _typeKeys.TryGetValue(typeName, out var k) ? k : "";
+            var keyText = key.Length > 0 ? $"，对应{key}键" : "";
             var wearId = GetWearSpellId(typeName);
             if (wearId > 0)
             {
                 var spellName = ResolveSpellName(wearId);
-                if (!string.IsNullOrEmpty(spellName)) return $"{cn}，已装备{spellName}";
-                return $"{cn}，已装备";
+                if (!string.IsNullOrEmpty(spellName)) return $"{cn}，已装备{spellName}{keyText}";
+                return $"{cn}，已装备{keyText}";
             }
-            return $"{cn}，未装备";
+            return $"{cn}，未装备{keyText}";
         }
         catch { return null; }
     }
