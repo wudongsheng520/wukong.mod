@@ -57,4 +57,14 @@ public static class EquipLayout
         var loc = Locate(idx);
         return loc == null ? "" : $"{loc.Value.Row}行{loc.Value.Col}格，共{loc.Value.RowCount}格";
     }
+
+    /// <summary>随身之物槽位 → 手柄方向键（2026-08-27 用户实机确认：披挂页最后一排
+    /// 从左往右 = 上/右/下/左；Position 0~3 即 UI 左→右顺序——HUD 列表
+    /// VIMShortcutItem.InitItemList 按 Position switch 绑定 1~4 号槽实锤）。
+    /// 战斗里按住 LT + 该方向键即直接使用对应格子的物品。</summary>
+    static readonly string[] ShortcutDir = { "上", "右", "下", "左" };
+
+    /// <summary>随身之物 Position → "上/右/下/左"；越界返回 null（调用方省略方向尾缀）。</summary>
+    public static string? ShortcutDirection(int pos)
+        => pos >= 0 && pos < ShortcutDir.Length ? ShortcutDir[pos] : null;
 }

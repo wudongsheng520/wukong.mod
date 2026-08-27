@@ -1076,17 +1076,22 @@ public static class B1WidgetExtractors
                 if (GameState.IsPageOpen((int)EnPageID.EquipMain))
                 {
                     var qidx = 14 + pos;
+                    // 方向键尾缀（2026-08-27 用户实机确认：随身之物从左往右 = 上/右/下/左，
+                    // 战斗里 LT+该方向键直接用这格物品——盲人玩家听完播报即可盲操）
+                    var dirText = EquipLayout.ShortcutDirection(pos) is { } d ? $"，对应{d}键" : "";
                     if (itemName != null)
-                        return $"{EquipLayout.SlotName(qidx)}：{itemName}，{EquipLayout.PositionText(qidx)}";
-                    return $"{EquipLayout.SlotName(qidx)}（空），{EquipLayout.PositionText(qidx)}";
+                        return $"{EquipLayout.SlotName(qidx)}：{itemName}，{EquipLayout.PositionText(qidx)}{dirText}";
+                    return $"{EquipLayout.SlotName(qidx)}（空），{EquipLayout.PositionText(qidx)}{dirText}";
                 }
                 // 行囊页底部随身行（2026-08-27 用户实锤：16 格物品区 4 行 + 底部随身行
-                // = 第 5 行，一行四格，无葫芦）→ "随身物品：避凶药，五行一格，共四格"
+                // = 第 5 行，一行四格，无葫芦）→ "随身物品：避凶药，五行一格，共四格"。
+                // 方向键尾缀：与披挂页同一套 Position 0~3（2026-08-27 用户实机确认左→右上/右/下/左）
                 if (GameState.IsPageOpen((int)EnPageID.BagMain))
                 {
+                    var dirText = EquipLayout.ShortcutDirection(pos) is { } d ? $"，对应{d}键" : "";
                     if (itemName != null)
-                        return $"随身物品：{itemName}，五行{pos + 1}格，共四格";
-                    return $"随身物品（空），五行{pos + 1}格，共四格";
+                        return $"随身物品：{itemName}，五行{pos + 1}格，共四格{dirText}";
+                    return $"随身物品（空），五行{pos + 1}格，共四格{dirText}";
                 }
                 if (itemName != null)
                     return $"{itemName} x{num}";
