@@ -29,9 +29,6 @@ public static class BagItemTracker
     /// <summary>当前聚焦背包物品的 ID（行囊物品/随身之物）</summary>
     public static int CurrentItemId => _currentItemId;
 
-    /// <summary>当前聚焦披挂装备的 ID</summary>
-    public static int CurrentEquipId => _currentEquipId;
-
     /// <summary>当前聚焦精魄的 ID（披挂页精魄槽/更换精魄列表，2026-08-14）</summary>
     public static int CurrentSoulSkillId => _currentSoulSkillId;
 

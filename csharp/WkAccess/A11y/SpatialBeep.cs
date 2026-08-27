@@ -13,7 +13,6 @@ namespace WkAccess.A11y;
 public static class SpatialBeep
 {
     public const int SR = 44100;
-    const int HRIR_LEN = 512;
     const int AZ_COUNT = 72;          // 每 5° 一个
     const string HRTF_DIR = "hrtf";   // 相对 mod 目录
 

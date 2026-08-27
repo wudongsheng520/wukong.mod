@@ -60,7 +60,9 @@ EnableJit=1
 # ④ mod 本体（剔除玩家数据: 日志/坐标缓存）
 $mod = Join-Path $loader 'Mods\WkAccess'
 Copy-Item "$mod\WkAccess.dll", "$mod\NAudio.Core.dll", "$mod\NAudio.Wasapi.dll", "$mod\NAudio.WinMM.dll", `
-          "$mod\NAudio.dll", "$mod\areas.json", "$mod\story.json", "$mod\bundled-paths.json", "$mod\bundled-marks.json" $modDst
+          "$mod\NAudio.dll", "$mod\areas.json", "$mod\story.json", "$mod\bundled-paths.json", "$mod\bundled-marks.json", `
+          "$mod\attack-movesets.bundled.json", "$mod\attack-skeletons.bundled.json", `
+          "$mod\attack-warnings.bundled.json", "$mod\attack-waves.bundled.json", "$mod\shrine-coords.bundled.json" $modDst
 Copy-Item "$mod\hrtf" "$modDst\hrtf" -Recurse
 
 # ⑤ 玩家文档（release\ 下，打包前写好）

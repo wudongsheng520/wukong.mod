@@ -95,9 +95,6 @@ public class A11yLog
         catch { return true; }   // 检测失败保守按有控制台处理
     }
 
-    /// <summary>运行时切换文件日志级别（排查时开 Debug，平时 Info）。</summary>
-    public static void SetFileLevel(LogType level) => _fileMinLevel = level;
-
     /// <summary>立即冲刷文件缓冲（定时器/Deinit/Error 路径调用）。</summary>
     public static void Flush()
     {

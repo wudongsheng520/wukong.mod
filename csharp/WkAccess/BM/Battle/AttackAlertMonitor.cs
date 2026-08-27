@@ -60,7 +60,6 @@ public static class AttackAlertMonitor
     static BGW_EventCollection? _global;
     static BGW_EventCollection.Del_BGW_UnitCastSkillSuccess? _onCast;
     static Del_Void_ActorActorFloat? _onHurt;
-    static b1.EventDelDefine.Del_Void? _onPreciseDodge;   // 完美闪避（客户端触发待验证，能响就记）
     static bool _globalSubscribed;
 
     // ── 玩家闪避订阅（玩家自己的 BUS 事件集合；观察"铃→闪避→命中"时间线用）────────
@@ -282,7 +281,6 @@ public static class AttackAlertMonitor
         _global = null;
         _onCast = null;
         _onHurt = null;
-        _onPreciseDodge = null;
         _globalSubscribed = false;
         _lastUnitScanMs = 0;
     }
@@ -298,10 +296,8 @@ public static class AttackAlertMonitor
             if (_global == null) return;
             _onCast = OnUnitCastSkill;
             _onHurt = OnBeHurt;
-            _onPreciseDodge = () => A11yLog.Info($"[AttackAlert] ✨完美闪避 t={Environment.TickCount}");
             _global.Evt_BGW_UnitCastSkillSuccess += _onCast;
             _global.Evt_BGW_BeHurt += _onHurt;
-            _global.Evt_BBC_OnPreciseDodgeSuccess += _onPreciseDodge;
             _globalSubscribed = true;
             A11yLog.Info("[AttackAlert] ✅ 全局事件订阅完成（起手/命中/完美闪避）");
         }
@@ -536,10 +532,7 @@ public static class AttackAlertMonitor
             }
             catch { }
 
-            // 起手时探当前 montage（2026-08-26 排查幽魂踩踏/气波技能覆盖缺口：记下这招播的动画名+是否在骨架表）
             var (castAnim, castPos, castOk) = CurrentMontageOf(actor);
-            if (castOk && castAnim.Length > 0)
-                A11yLog.Info($"[AttackAlert] 🎬起手动画 {name} 技能={skillId} Montage={castAnim} 位置={castPos:F2}s 表内={_skeletons.ContainsKey(castAnim)}");
 
             // 响铃调度（2026-08-27 用户定稿·唯一预警铃）：起手统一排"红圈铃"——动画钟按播放位置
             // 触发（免疫起手事件漂移/变速），连招每段原生红圈逐段响；学习/招式表只作后台积累。
@@ -1480,7 +1473,6 @@ public static class AttackAlertMonitor
             else A11yTolk.Speak("躲", interrupt: true);   // HRTF 未就绪 → TTS 兜底
 
             _lastBellPerUnit[p.Key] = (p.TCast, Environment.TickCount);   // 记每单位响铃时刻（同招段间距闸用）
-            A11yLog.Info($"[AttackAlert] 🔊躲铃 {p.Name} 技能={p.Skill}{(p.BeginMs > 0 ? $" 段Anim={p.BeginMs}ms" : "")} 距离={dist:F1}m 学习={(p.Learned ? "是" : "否")}");
         }
         catch (Exception ex)
         {
@@ -1580,7 +1572,6 @@ public static class AttackAlertMonitor
             }
             seg.HitLag = seg.HitLag <= 0 ? lag : seg.HitLag * 0.65f + lag * 0.35f;   // EMA α=0.35
             _segmentsDirty = true;
-            A11yLog.Info($"[AttackAlert] 📐段延迟学习 {key} 段{seg.AnimBegin}ms 预警→命中={lag:F0}ms（EMA {seg.HitLag:F0}ms）");
             SaveSegmentsSoon();
         }
         catch (Exception ex)
@@ -1686,7 +1677,6 @@ public static class AttackAlertMonitor
             }
             seg.SweepHitLag = seg.SweepHitLag <= 0 ? lag : seg.SweepHitLag * 0.65f + lag * 0.35f;   // EMA α=0.35
             _segmentsDirty = true;
-            A11yLog.Info($"[AttackAlert] 📐判定框延迟学习 {key} 段{seg.AnimBegin}ms 判定框→命中={lag:F0}ms（EMA {seg.SweepHitLag:F0}ms）");
             SaveSegmentsSoon();
         }
         catch (Exception ex)
@@ -2080,7 +2070,6 @@ public static class AttackAlertMonitor
             {
                 e.Ms = delta; e.N = 1; e.D1 = (float)dist;
                 _timingsDirty = true;
-                A11yLog.Info($"[AttackAlert] 📈学习 {p.Name} 技能={p.Skill} 起手→命中={delta}ms 距离={dist:F0}m（主档首样本）");
                 SaveTimingsSoon();
                 return;
             }
@@ -2102,7 +2091,6 @@ public static class AttackAlertMonitor
                 e.N++;
                 e.D1 = e.D1 <= 0 ? (float)dist : e.D1 * 0.7f + (float)dist * 0.3f;
                 _timingsDirty = true;
-                A11yLog.Info($"[AttackAlert] 📈学习 {p.Name} 技能={p.Skill} 起手→命中={delta}ms（累计{e.N}次，主档{e.Ms:F0}ms）");
                 SaveTimingsSoon();
                 return;
             }
@@ -2115,7 +2103,6 @@ public static class AttackAlertMonitor
                 e.N++;
                 e.D1 = e.D1 <= 0 ? (float)dist : e.D1 * 0.7f + (float)dist * 0.3f;
                 _timingsDirty = true;
-                A11yLog.Info($"[AttackAlert] 📈学习→主档 {p.Name} 技能={p.Skill} {delta}ms（主档{e.Ms:F0}ms/{e.N}次 副档{e.Ms2:F0}ms/{e.N2}次）");
             }
             else
             {
@@ -2123,7 +2110,6 @@ public static class AttackAlertMonitor
                 e.N2++;
                 e.D2 = e.D2 <= 0 ? (float)dist : e.D2 * 0.7f + (float)dist * 0.3f;
                 _timingsDirty = true;
-                A11yLog.Info($"[AttackAlert] 📈学习→副档 {p.Name} 技能={p.Skill} {delta}ms（主档{e.Ms:F0}ms/{e.N}次 副档{e.Ms2:F0}ms/{e.N2}次）");
             }
             SaveTimingsSoon();
         }

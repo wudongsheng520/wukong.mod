@@ -56,7 +56,6 @@ internal static class KeyNameLocale
         { "Icon_Keyboard_F4", "F4键" },
         { "Icon_Keyboard_F5", "F5键" },
         { "Icon_Keyboard_F6", "F6键" },
-        { "Icon_Keyboard_F7", "F7键" },
         { "Icon_Keyboard_F8", "F8键" },
         { "Icon_Keyboard_F9", "F9键" },
         { "Icon_Keyboard_F10", "F10键" },
