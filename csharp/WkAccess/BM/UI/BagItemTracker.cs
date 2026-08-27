@@ -672,12 +672,14 @@ public static class BagItemTracker
         {
             if (itemId <= 0) return null;
 
-            // 方案 1：详情面板文本（最终显示效果）
-            var desc = ReadDetailPanelText("TxtEffectDesc");
+            // 方案 1：详情面板文本（最终显示效果）。面板是富文本控件，GetText 会带
+            // 高亮标签（<ItemDetail_Desc_KW>暴击率</>，2026-08-27 更换随身之物页 Y 键实测），
+            // 需走 CleanRichText 剥标签；行囊页纯文本过一遍无副作用。
+            var desc = B1WidgetResolvers.CleanRichText(ReadDetailPanelText("TxtEffectDesc"));
             if (!string.IsNullOrEmpty(desc)) return desc;
 
             // 方案 2：故事背景文本
-            desc = ReadDetailPanelText("TxtStory");
+            desc = B1WidgetResolvers.CleanRichText(ReadDetailPanelText("TxtStory"));
             if (!string.IsNullOrEmpty(desc)) return desc;
 
             // 方案 3：回退到 GameDB（2026-08-13 修复：避凶药等物品 Desc 为空但
