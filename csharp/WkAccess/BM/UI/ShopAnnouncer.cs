@@ -25,15 +25,11 @@ public static class ShopAnnouncer
     static bool _active;
     static int _lastTabIdx = -1;   // 当前页签索引（-1=未初始化）
     static int _lastItemId = -1;   // 当前商品物品 ID
-    static int _pendingItemId;     // 等待价格稳定的商品 ID（0=无）
-    static int _pendingAt;         // 稳定窗口起点（TickCount）
     static bool _firstItemPending; // 打开/切分类后的首次商品就绪待静默（用户需求：按键才播，2026-08-11）
     static bool _tabConfirmed;     // 打开/重开后的页签是否已确认（防重开瞬间 ActiveIdx 仍为买入）
     static int _tabConfirmAt;      // 页签确认窗口起点
-    const int PollIntervalMs = 30;   // 轮询间隔（2026-08-16：100→30，跳格子延迟感明显，降到 30ms 基本无感）
-    const int PriceSettleMs = 100;   // 价格稳定窗口：光标移动后 ItemId 立即变、价格滞后，
-                                     // 首次遇到该商品时等窗口结束再播报（防"新商品+旧价格"错配）
-                                     // （2026-08-16：150→100，降低首次选中商品延迟，仍留 3 帧以上余量）
+    const int ConfirmPollMs = 200;   // 确认子页面检测轮询间隔（2026-08-27 改造：商品朗读改聚焦
+                                     // 事件驱动后，仅确认页数量/货币仍需低频轮询）
     const int TabSettleMs = 200;     // 页签稳定窗口：切页签=商店页关闭重开，重开瞬间 ActiveIdx
                                      // 先初始化为买入再切目标页签，等窗口结束再播（防"卖出"被吞，2026-08-11）
     static int _pollTick;
@@ -43,7 +39,6 @@ public static class ShopAnnouncer
     static bool _inConfirm;         // 当前是否在确认子页面（ShopType=BuyConfirm/SellConfirm）
     static int _confirmItemId = -1; // 确认页当前商品 ID
     static int _confirmNum = -1;    // 确认页当前数量
-
     static readonly System.Reflection.BindingFlags _flags =
         System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
         | System.Reflection.BindingFlags.Instance;
@@ -103,18 +98,18 @@ public static class ShopAnnouncer
         catch { }
     }
 
-    /// <summary>独立高频轮询体（定时器线程 → 游戏线程）。</summary>
+    /// <summary>低频确认页检测（2026-08-27 改造：商品朗读改聚焦事件驱动后，
+    /// 轮询仅保留确认子页面数量/货币检测——点进商品格子后的 ShopType=BuyConfirm/SellConfirm 无聚焦语义）。</summary>
     static void PollOnce(GSUIPage topPage)
     {
         try
         {
-            if (Environment.TickCount - _pollTick < PollIntervalMs) return;
+            if (Environment.TickCount - _pollTick < ConfirmPollMs) return;
             _pollTick = Environment.TickCount;
 
             var ds = topPage.GetType().GetField("DataStore", _flags)?.GetValue(topPage);
             if (ds == null) return;
 
-            // ── 确认子页面（点进商品格子后，ShopType=BuyConfirm/SellConfirm）：读数量+总货币 ──
             // 2026-08-14 反编译实锤：买入/卖出由 DataStore.ShopType(EShopType) 区分
             // （None=0/Buy=1/Sell=2/BuyConfirm=3/SellConfirm=4），非 SecTabList.ActiveIdx（那是分类）。
             int shopType = ReadShopType(ds);
@@ -127,23 +122,44 @@ public static class ShopAnnouncer
             _inConfirm = false;
             _confirmItemId = -1;
             _confirmNum = -1;
+        }
+        catch { }
+    }
 
-            // ── 页签：ActiveIdx（0=买入 1=卖出）──
+    /// <summary>
+    /// 商店商品格子聚焦入口（BUI_Button.OnAddedToFocusPath patch 调用，2026-08-27 改造：
+    /// 商品朗读从 30ms 轮询改为聚焦事件驱动——反编译实锤：商店格子是 VIItemPanel 管理的
+    /// BUI_Button，聚焦时 InnerActiveItem 同步更新价格，GetIndexForItem(CurEntryItemObj) 是
+    /// 权威索引，与行囊 BagGridLocator 同款）。播报："避凶药，一行一格，共四格，80灵蕴"；
+    /// 空格子"空，X行Y格，共四格"。
+    /// </summary>
+    public static void NotifyCellFocus(UUserWidget cell)
+    {
+        try
+        {
+            var topPage = GSG.UIMgr?.GetStackTopUIPage();
+            if (topPage == null) return;
+            bool isEquipShop = topPage.GetType().Name == "UIEquipShop";
+            if (topPage.GetType().Name != "UIShop" && !isEquipShop) return;
+            if (!_active) TryStart();
+
+            var ds = topPage.GetType().GetField("DataStore", _flags)?.GetValue(topPage);
+            if (ds == null) return;
+            int shopType = ReadShopType(ds);
+            if (shopType == 3 || shopType == 4) return;   // 确认页不播格子
+
+            // 条目对象 → 商品数据（与行囊同款链路：CurEntryItemObj(UserObjectListEntryParams).DataStore）
+            object? entry = null;
+            try { entry = cell.GetType().GetField("CurEntryItemObj", _flags | System.Reflection.BindingFlags.FlattenHierarchy)?.GetValue(cell); } catch { }
+            object? goods = null;
+            try { goods = entry?.GetType().GetField("DataStore", _flags)?.GetValue(entry); } catch { }
+            int itemId = ReadGoodsItemId(goods) ?? 0;
+
+            // 页签：ActiveIdx（实为买入页下分类切换，0=买入 1=卖出）
             var secTabDs = ds.GetType().GetField("SecTabList", _flags)?.GetValue(ds);
             int tabIdx = ReadBiPropInt(secTabDs?.GetType().GetField("ActiveIdx", _flags)?.GetValue(secTabDs)) ?? -1;
 
-            // ── 当前商品：ActiveItem.Value = DSGoodsItem ──
-            var goods = ReadActiveGoods(topPage);
-            int itemId = ReadGoodsItemId(goods) ?? 0;
-
-            // ── 价格：SecConfirm.MoneyCostItem.CostNum（随选中商品更新，滞后于 ItemId）──
-            // 注意：此处不写缓存——价格滞后时会把"新商品+旧价格"写进缓存（Bug 排查 2026-08-11），
-            // 只在稳定窗口到期（价格已跟上）时写入。
-            int price = ReadCostNum(ds) ?? 0;
-
             // ── 打开商店：等页签稳定窗口后一次性播报"商店，灵蕴余额" ──
-            // 注意：不播"买入/卖出"——ActiveIdx 实为买入页下的分类切换（2026-08-11 用户反馈
-            // 实锤：同一商品出现在两侧，真实买卖界面尚未探明），错误命名不如不报。
             if (_lastTabIdx < 0)
             {
                 _lastTabIdx = tabIdx;
@@ -154,108 +170,98 @@ public static class ShopAnnouncer
             }
             if (!_tabConfirmed)
             {
-                // 页签确认窗口未到期：不播任何内容（修复：原 if 未到期时落下去触发商品播报，
-                // 打开商店先报商品再报"商店"，2026-08-11 排查）
+                // 页签确认窗口未到期：不播任何内容（防打开商店先报商品再报"商店"，2026-08-11）
                 if (Environment.TickCount - _tabConfirmAt < TabSettleMs) return;
                 _tabConfirmed = true;
                 _lastTabIdx = tabIdx;
                 _lastItemId = itemId;
-                _firstItemPending = true;   // 打开后的首次商品就绪 = 静默基线（用户需求：按键才播，2026-08-11）
+                _firstItemPending = true;   // 打开后的首次格子聚焦 = 静默基线（用户需求：按键才播，2026-08-11）
                 var own = ReadOwnNum(ds);
                 var openText = own > 0 ? $"商店，灵蕴{own}" : "商店";
-                A11yLog.Info($"[ShopAnnouncer] 商店打开: 商品={itemId} 价格={price} 灵蕴={own}");
+                A11yLog.Info($"[ShopAnnouncer] 商店打开: 商品={itemId} 灵蕴={own}");
                 OnAnnounce?.Invoke(openText);
                 return;
             }
 
-            // ── 分类切换：静默（名称不可靠，误报"买入/卖出"误导，2026-08-11），
-            //    仅重置商品状态，让新分类的首个商品由商品变化检测播报 ──
+            // ── 分类切换：静默（名称不可靠，误报"买入/卖出"误导，2026-08-11），仅重置商品状态 ──
             if (tabIdx != _lastTabIdx)
             {
                 _lastTabIdx = tabIdx;
                 _lastItemId = -1;
-                _pendingItemId = 0;
-                _firstItemPending = true;   // 切分类后首个商品同样走静默基线（按键才播）
+                _firstItemPending = true;
                 A11yLog.Info($"[ShopAnnouncer] 分类切换: idx={tabIdx}（静默）");
                 return;
             }
 
-            // ── 商品变化：只以 ItemId 为触发 ──
-            if (itemId != _lastItemId)
-            {
-                // 2026-08-13：披挂铸造/装备商店（UIEquipShop）切分类后格子聚焦事件延迟
-                // 1-2 秒才触发，期间 Y 键读旧 tracker（分类残留）。商店轮询每 100ms 已读到
-                // 当前选中商品 → 直接同步 tracker，Y 键立即正确。
-                if (itemId > 0 && GameState.IsPageOpen((int)EnPageID.EquipShop))
-                    BagItemTracker.UpdateFromShopGoods(itemId);
+            // 行列：GetIndexForItem(CurEntryItemObj) 权威索引（-1 回退 GetItemAt 遍历）
+            string? posText = null;
+            var pos = GetCellGridPos(topPage, entry);
+            if (pos != null) posText = $"{pos.Value.Row}行{pos.Value.Col}格，共{pos.Value.Cols}格";
 
-                // 2026-08-16：装备商店（披挂铸造）格子名字+不可用状态由这里统一播报——
-                // 聚焦链路已跳过该格子（BI_EquipItem_Forge，见 BUI_Button patch），不报价格
-                // （披挂铸造材料另算，单报灵蕴价会误导），也不设静默基线（与原聚焦链路一致）。
-                if (GameState.IsPageOpen((int)EnPageID.EquipShop))
-                {
-                    _lastItemId = itemId;
-                    _firstItemPending = false;
-                    _pendingItemId = 0;
-                    var forgeName = ResolveGoodsName(itemId);
-                    if (!string.IsNullOrEmpty(forgeName))
-                    {
-                        var forgeHint = ReadBuyHint(goods);
-                        var forgeText = forgeName!;
-                        if (forgeHint != null) forgeText += "，" + forgeHint;
-                        A11yLog.Info($"[ShopAnnouncer] 装备商店格子: {forgeText}");
-                        OnAnnounce?.Invoke(forgeText);
-                    }
-                    return;
-                }
-                // 打开/切分类后的首次就绪（ItemId 从 0 变真实值）：只记基线不播报——
-                // 用户需求"播完货币就安静，按方向键才开口"，数据就绪不算用户操作（2026-08-11）
-                bool silentBaseline = _firstItemPending && _lastItemId <= 0;
-                _firstItemPending = false;
+            // 装备商店（披挂铸造）：格子名+不可用状态，不报价格（材料另算，单报灵蕴价误导），
+            // 不设静默基线（与原聚焦链路一致）
+            if (isEquipShop)
+            {
                 _lastItemId = itemId;
-                if (silentBaseline)
+                _firstItemPending = false;
+                if (itemId > 0) BagItemTracker.UpdateFromShopGoods(itemId);
+                var forgeName = ResolveGoodsName(itemId);
+                if (string.IsNullOrEmpty(forgeName))
                 {
-                    A11yLog.Debug($"[ShopAnnouncer] 商品就绪(静默基线): {itemId}");
-                    return;
-                }
-                // 价格已缓存（同一商品再次选中）→ 立即播报，免等稳定窗口。
-                // 判定"缓存中存在"而非"值>0"（2026-08-11：0 价商品也能命中缓存；
-                // 写入条件仍要求 >0，缓存里只会是正价）
-                if (_priceCache.TryGetValue((tabIdx, itemId), out var cached))
-                {
-                    var name = ResolveItemName(itemId);
-                    if (!string.IsNullOrEmpty(name))
+                    if (itemId <= 0 && posText != null)
                     {
-                        var hint = ReadBuyHint(goods);
-                        var text = $"{name}，{cached}灵蕴";
-                        if (hint != null) text += "，" + hint;
-                        A11yLog.Info($"[ShopAnnouncer] 商品(缓存): {text}");
-                        OnAnnounce?.Invoke(text);
+                        A11yLog.Info($"[ShopAnnouncer] 装备商店空格: {posText}");
+                        OnAnnounce?.Invoke($"空，{posText}");
                     }
                     return;
                 }
-                // 首次遇到 → 启动稳定窗口等价格跟上
-                _pendingItemId = itemId;
-                _pendingAt = Environment.TickCount;
-                A11yLog.Debug($"[ShopAnnouncer] 商品变化: {itemId} (等待价格稳定)");
+                var forgeHint = ReadBuyHint(goods);
+                var forgeText = forgeName!;
+                if (posText != null) forgeText += $"，{posText}";
+                if (forgeHint != null) forgeText += "，" + forgeHint;
+                A11yLog.Info($"[ShopAnnouncer] 装备商店格子: {forgeText}");
+                OnAnnounce?.Invoke(forgeText);
                 return;
             }
 
-            // ── 稳定窗口到期：播报当前商品（此时价格已跟上来，并写入缓存）──
-            if (_pendingItemId > 0 && Environment.TickCount - _pendingAt >= PriceSettleMs)
+            // 打开/切分类后的首次格子聚焦（物品或空格）：只记基线不播报——
+            // 用户需求"播完货币就安静，按方向键才开口"
+            if (_firstItemPending)
             {
-                var name = ResolveItemName(_pendingItemId);
-                if (!string.IsNullOrEmpty(name))
-                {
-                    if (price > 0) _priceCache[(tabIdx, _pendingItemId)] = price;
-                    var hint = ReadBuyHint(goods);
-                    var text = price > 0 ? $"{name}，{price}灵蕴" : name;
-                    if (hint != null) text += "，" + hint;
-                    A11yLog.Info($"[ShopAnnouncer] 商品: {text}");
-                    OnAnnounce?.Invoke(text);
-                }
-                _pendingItemId = 0;
+                _firstItemPending = false;
+                _lastItemId = itemId;
+                A11yLog.Debug($"[ShopAnnouncer] 首格静默基线: {itemId}");
+                return;
             }
+
+            // 空格子 → "空，X行Y格，共四格"
+            if (itemId <= 0)
+            {
+                _lastItemId = 0;
+                if (posText != null)
+                {
+                    A11yLog.Info($"[ShopAnnouncer] 空格: {posText}");
+                    OnAnnounce?.Invoke($"空，{posText}");
+                }
+                return;
+            }
+            if (itemId == _lastItemId) return;   // 同一格子重复聚焦不重播
+
+            _lastItemId = itemId;
+
+            var name = ResolveItemName(itemId);
+            if (string.IsNullOrEmpty(name)) return;
+
+            // 价格：聚焦时 InnerActiveItem 已同步（2026-08-27 反编译实锤），同帧可读，无需稳定窗口
+            int price = ReadCostNum(ds) ?? 0;
+            if (price > 0) _priceCache[(tabIdx, itemId)] = price;
+
+            var hint = ReadBuyHint(goods);
+            var text = price > 0 ? $"{name}，{price}灵蕴" : name;
+            if (posText != null) text += $"，{posText}";
+            if (hint != null) text += "，" + hint;
+            A11yLog.Info($"[ShopAnnouncer] 商品(聚焦): {text}");
+            OnAnnounce?.Invoke(text);
         }
         catch { }
     }
@@ -266,7 +272,6 @@ public static class ShopAnnouncer
         _active = true;
         _lastTabIdx = -1;
         _lastItemId = -1;
-        _pendingItemId = 0;
         _tabConfirmed = false;
         _firstItemPending = false;
         _inConfirm = false;         // 确认页状态复位（商店重开必为列表页）
@@ -290,10 +295,66 @@ public static class ShopAnnouncer
                     });
                 }
                 catch { }
-            }, null, PollIntervalMs, PollIntervalMs);
+            }, null, ConfirmPollMs, ConfirmPollMs);
         }
     }
 
+    /// <summary>当前聚焦格子行列：TileView.GetIndexForItem(条目对象) 权威索引（2026-08-27
+    /// 反编译实锤，游戏自身导航同款；行囊 BagGridLocator 同方案）；返回 -1 时回退
+    /// GetItemAt 遍历引用比对。列数取 GetColumnNum。定位不到返回 null（调用方不加行列）。</summary>
+    static (int Row, int Col, int Cols)? GetCellGridPos(GSUIPage topPage, object? entry)
+    {
+        try
+        {
+            if (entry == null) return null;
+            object? tv = null;
+            foreach (var f in topPage.GetType().GetFields(_flags))
+            {
+                object? v = null;
+                try { v = f.GetValue(topPage); } catch { continue; }
+                if (v == null) continue;
+                if (v.GetType().Name.IndexOf("TileView", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                tv = v;
+                break;
+            }
+            if (tv == null) return null;
+            int? cols = null;
+            var cm = tv.GetType().GetMethod("GetColumnNum", Type.EmptyTypes);
+            if (cm != null) { try { cols = Convert.ToInt32(cm.Invoke(tv, null)); } catch { } }
+            if (!cols.HasValue || cols.Value <= 0) return null;
+            int idx = -1;
+            var bf = _flags | System.Reflection.BindingFlags.FlattenHierarchy;
+            foreach (var m in tv.GetType().GetMethods(bf))
+            {
+                if (m.Name != "GetIndexForItem" || m.GetParameters().Length != 1) continue;
+                try
+                {
+                    var r = m.Invoke(tv, new[] { entry });
+                    if (r is int i && i >= 0) idx = i;
+                }
+                catch { }
+                break;
+            }
+            if (idx < 0)
+            {
+                // 回退：GetItemAt 遍历引用比对（聚焦条目对象在网格里的位置）
+                var giam = tv.GetType().GetMethod("GetItemAt", new[] { typeof(int) });
+                if (giam != null)
+                {
+                    for (int i = 0; i < 16; i++)
+                    {
+                        object? o = null;
+                        try { o = giam.Invoke(tv, new object[] { i }); } catch { break; }
+                        if (ReferenceEquals(o, entry)) { idx = i; break; }
+                    }
+                }
+            }
+            if (idx < 0) return null;
+            return (idx / cols.Value + 1, idx % cols.Value + 1, cols.Value);
+        }
+        catch { }
+        return null;
+    }
     /// <summary>读取当前选中商品数据对象（ItemPanel.DataStore.ActiveItem.Value = DSGoodsItem）。</summary>
     static object? ReadActiveGoods(GSUIPage topPage)
     {

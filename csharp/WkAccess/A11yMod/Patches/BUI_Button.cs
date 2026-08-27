@@ -3,6 +3,7 @@ using WkAccess.A11y.UI;
 using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
 using WkAccess.BM;
+using WkAccess.BM.UI;
 namespace WkAccess.A11yMod.Patches;
 
 [HarmonyPatch(typeof(BUI_Button), "OnAddedToFocusPath_Implementation")]
@@ -16,10 +17,10 @@ static class H_FocusEnter
             if (gsid < 0) return;
             var cn = WkUtils.GetClassName(__instance);
 
-            // 商店商品格子 + 装备商店/披挂铸造格子（2026-08-16）：跳过昂贵的文本提取——
-            // 播报由 ShopAnnouncer 轮询统一负责（商店含价格、披挂铸造含不可用状态），
-            // 聚焦链路不再扒文本；但仍通知 Enqueue，让"背包分类检测"顺带清理
-            // 离开背包页时的 tracker 残留（防 ShopAnnouncer 去重误判）。
+            // 商店商品格子 + 装备商店/披挂铸造格子（2026-08-16 起跳过昂贵文本提取；
+            // 2026-08-27 改造：商品朗读从轮询改为聚焦事件驱动——ShopAnnouncer.NotifyCellFocus
+            // 直接读 CurEntryItemObj → 商品名/价格/行列（GetIndexForItem 权威索引），
+            // 聚焦链路不扒文本防双播；仍通知 Enqueue 让"背包分类检测"清理 tracker 残留）。
             // 炼丹格子（2026-08-18）：43 药方页格子 = BI_InventoryItem 前缀（BagTabAnnouncer 误判
             // "行囊"实锤）、44 炼丹主页格子 = BI_ElixirBtn 前缀（UIAlchemy.InitItem IL 实锤）——
             // 播报由 AlchemyAnnouncer 轮询统一负责（药方名+灰色"不可炼制"状态），
@@ -30,6 +31,8 @@ static class H_FocusEnter
                                     || cn.StartsWith("BI_ElixirBtn", StringComparison.Ordinal));
             var isShopCell = cn.StartsWith("BI_InventoryItem_Shop", StringComparison.Ordinal)
                           || cn.StartsWith("BI_EquipItem_Forge", StringComparison.Ordinal);
+            if (isShopCell)
+                ShopAnnouncer.NotifyCellFocus(__instance as UnrealEngine.UMG.UUserWidget);
             var text = (isShopCell || isAlchemyCell) ? null : UIScreenTextProvider.Extract(__instance as UnrealEngine.UMG.UUserWidget);
             UIFocusTracker.NotifyEnter(gsid, cn, text);
         }
