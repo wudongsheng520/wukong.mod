@@ -67,10 +67,11 @@ public static class InteractMonitor
         if (data.InteractiveUnitID == _lastUnitId) return;
         _lastUnitId = data.InteractiveUnitID;
 
-        // 打坐奖励探针武装（2026-08-26：查"打坐获得灵光点无播报"）——
-        // 靠近打坐点即武装，PopupSpeaker 在窗口内全量转储显示中页面；临时探针，定位后删。
+        // 打坐奖励快照（2026-08-27 方案 A，老师方案）：靠近打坐点即拍快照（经验/等级/灵光点），
+        // PopupSpeaker 检测 DropTalentPointNum 变化后差值播报（旧探针方案已废弃——奖励数据
+        // MeditationDropData 是一帧瞬态，轮询转储永远抓不到，老师反编译实锤）
         if (data.InteractiveUnitCommDesc?.InteractType == EInteractType.MeditationPoint)
-            PopupSpeaker.ArmMeditationProbe(data.InteractiveUnitID);
+            PopupSpeaker.ArmMeditationSnapshot();
 
         var text = BuildSpeakText(data, actor);
         if (!string.IsNullOrEmpty(text))

@@ -93,20 +93,18 @@ public static class PopupSpeaker
     /// 连续采同种药材场景）；全部槽位清空时集合自然清空。</summary>
     static readonly HashSet<string> _announcedDropKeys = new();
 
-    // ── 打坐奖励探针（2026-08-26：查"打坐获得灵光点无播报"）──
-    // 打坐奖励弹窗（MDropMain/Award/AnimShowBlock 05:54:09 同时激活）物品槽全空、无朗读无警告，
-    // 灵光点（物品1006，ItemType=TalentPoint，PackageType=None）不走物品槽展示。
-    // 探针：Ctrl+Z 开启（默认关）后，靠近打坐点（InteractMonitor 报告）即武装，窗口内每 1s
-    // 把全部显示中页面全量转储到日志（含 AnimShowBlock 等无文本页，定位灵光点显示控件）。
-    // 临时探针，定位后删除。
-    /// <summary>探针总开关（Ctrl+Z 切换，KeyBindings）。关闭时武装/转储全部停摆。</summary>
-    public static bool MeditationProbeEnabled;
-    static bool _meditationArmed;
-    static int _meditationArmedTick;
-    static int _meditationUnitId = -1;
-    static long _lastMeditationDumpTick;
-    const int MeditationArmWindowMs = 300_000;    // 武装窗口：靠近打坐点后 5 分钟（打坐动画+弹窗耗时）
-    const int MeditationDumpIntervalMs = 1000;    // 转储节流（晚绑定数据 1s 内可见）
+    // ── 打坐奖励播报（2026-08-27 方案 A，老师改法）──
+    // 背景：打坐奖励（经验/灵光点/等级）是"一帧瞬态"——UIMDropMain.MeditationDropData
+    // 从填值到 Reset 不到一帧（16ms），轮询永远抓不到（实测日志数值全空实锤）；
+    // 初版用 DropTalentPointNum 边缘检测，老师复核发现该字段只设不复位 + 值会重复
+    // （两次打坐都是 +1），重新武装后读遗留值必误触发，第二次打坐必漏——弃用。
+    // 现方案：打坐点报告时拍快照（经验/等级/灵光点）→ 轮询检测"灵光点增加"即触发
+    // （灵光点单调递增、只有打坐/章节结算给，打架/上香不给，信号干净不残留不重复）
+    // → 当前值减快照差值播报（只播实际变化的：经验/灵光点/升级，口径同 ChapterAward）。
+    static bool _medArmed;
+    static long _medArmedAt;
+    static int _medXp, _medLevel, _medTalent;
+    const int MeditationArmWindowMs = 300_000;   // 武装窗口：靠近打坐点后 5 分钟
 
     /// <summary>启动高频轮询（SceneMonitor.Start 调用）。</summary>
     public static void Start()
@@ -143,7 +141,7 @@ public static class PopupSpeaker
     /// ② 全量 TryAnnounce 按 200ms 节流（掉落/教学内容变化检测）。</summary>
     static void FastPoll()
     {
-        MeditationDump();   // 打坐奖励探针（武装中才动作）
+        MeditationCheck();   // 打坐奖励检测（武装中才动作，边缘检测 DropTalentPointNum）
         var page = FindPopupPage();
         if (page == null)
         {
@@ -179,151 +177,80 @@ public static class PopupSpeaker
         A11yLog.Debug($"[Popup] 轮询间隔切换 → {ms}ms ({(ms >= 1000 ? "空闲降频" : "活跃检测")})");
     }
 
-    /// <summary>武装打坐奖励探针（InteractMonitor 靠近打坐点时调用）：
-    /// 之后武装窗口内每 1s 把全部显示中页面全量转储到日志，等用户打坐后读数据定位灵光点显示控件。</summary>
-    public static void ArmMeditationProbe(int unitId)
+    /// <summary>打坐点报告时拍快照（InteractMonitor 调用）：记录当前经验/等级/灵光点。
+    /// 打坐动画期间玩家锁定无其他经验来源，奖励在动画结束后结算，快照必在结算前。
+    /// 2026-08-27 实测修复：打坐动画中交互目标闪动会重复报告（日志实锤 21:33:16/21:33:46
+    /// 两次快照，第二次灵光点已是 1 = 奖励已结算），武装中不覆盖快照，防结算后污染。</summary>
+    public static void ArmMeditationSnapshot()
     {
-        if (!MeditationProbeEnabled) return;   // 开关关闭不武装（关闭时残留武装在 dump 侧清除）
-        _meditationArmed = true;
-        _meditationArmedTick = Environment.TickCount;
-        _meditationUnitId = unitId;
-        A11yLog.Info($"[Popup][打坐探针] 🎯 武装：打坐点 UnitID={unitId}，{MeditationArmWindowMs / 1000}s 内显示中页面全量转储");
+        if (_medArmed) return;   // 武装中不覆盖（防动画中重复报告污染快照）
+        _medXp = ReadXp();
+        _medLevel = ReadLevel();
+        _medTalent = ReadTalentPoint();
+        _medArmed = true;
+        _medArmedAt = Environment.TickCount;
+        A11yLog.Info($"[Meditation] 快照: 经验{_medXp} 等级{_medLevel} 灵光点{_medTalent}");
     }
 
-    /// <summary>探针转储节流体（FastPoll 每 tick 调用）：未武装/超时/节流内直接返回。
-    /// 遍历 GetAllShowingPage 全部页面逐个转储——含 AnimShowBlock 等无文本页（FindPopupPage
-    /// 会跳过它们，灵光点显示控件若藏在其中则探针必须直接遍历）。</summary>
-    static void MeditationDump()
+    /// <summary>打坐奖励检测（FastPoll 每 tick 调用）：武装窗口内检测"灵光点增加"即触发。
+    /// 2026-08-27 老师改法：灵光点单调递增、只有打坐/章节结算给（打架/上香不给），
+    /// 不会残留、不会重复、污染不了；弃用 DropTalentPointNum（只设不复位 + 值重复，
+    /// 重新武装后读遗留值必误触发、第二次打坐必漏——老师反编译实锤）。</summary>
+    static void MeditationCheck()
     {
-        if (!MeditationProbeEnabled)
+        if (!_medArmed) return;
+        if (Environment.TickCount - _medArmedAt > MeditationArmWindowMs)
         {
-            _meditationArmed = false;   // 开关关闭：清除残留武装，重开从零开始
+            _medArmed = false;
             return;
         }
-        if (!_meditationArmed) return;
-        if (Environment.TickCount - _meditationArmedTick > MeditationArmWindowMs)
-        {
-            _meditationArmed = false;
-            A11yLog.Info("[Popup][打坐探针] ⏹ 武装窗口超时解除");
-            return;
-        }
-        if (Environment.TickCount - _lastMeditationDumpTick < MeditationDumpIntervalMs) return;
-        _lastMeditationDumpTick = Environment.TickCount;
         try
         {
-            var mgr = GSG.UIMgr;
-            if (mgr == null) return;
-            var pages = mgr.GetAllShowingPage();
-            if (pages == null) return;
-            foreach (var p in pages)
+            int tpNow = ReadTalentPoint();
+            if (tpNow <= _medTalent) return;   // 灵光点没增加 → 奖励还没到
+            _medArmed = false;                 // 播完，等下次打坐点重新武装
+
+            int xpNow = ReadXp(), levelNow = ReadLevel();
+            int xpDelta = xpNow - _medXp, tpDelta = tpNow - _medTalent, lvDelta = levelNow - _medLevel;
+            var parts = new List<string>();
+            if (xpDelta > 0) parts.Add($"获得经验{xpDelta}");
+            if (tpDelta > 0) parts.Add($"灵光点 +{tpDelta}");
+            if (lvDelta > 0) parts.Add("等级提升");
+            if (parts.Count == 0)
             {
-                if (p != null) DumpPopupState(p);
+                // 异常兜底：灵光点增加但差值全 0（快照时机/读取异常），留日志排查
+                A11yLog.Warning($"[Meditation] 触发但差值全 0: xp {_medXp}→{xpNow} tp {_medTalent}→{tpNow} lv {_medLevel}→{levelNow}");
+                return;
             }
+            var text = string.Join("，", parts);
+            A11yLog.Info($"[Meditation] 打坐奖励: {text}");
+            A11yTolk.Speak(text, interrupt: true);
         }
-        catch (Exception ex) { A11yLog.Warning($"[Popup][打坐探针] 转储异常: {ex.Message}"); }
+        catch { }
+    }
+
+    // ── 玩家属性读取（打坐快照/差值用；读取路径与游戏 UI 同源，反编译实锤 2026-08-27：
+    // GamePlayer.Actor.Progress.XpBind/TalenPointBind、GamePlayer.Base.LevelBind）──
+    static int ReadXp()
+    {
+        try { return GSG.GamePlayer?.Actor?.Progress?.XpBind?.Value ?? 0; }
+        catch { return 0; }
+    }
+
+    static int ReadLevel()
+    {
+        try { return GSG.GamePlayer?.Base?.LevelBind?.Value ?? 0; }
+        catch { return 0; }
+    }
+
+    static int ReadTalentPoint()
+    {
+        try { return GSG.GamePlayer?.Actor?.Progress?.TalenPointBind?.Value ?? 0; }
+        catch { return 0; }
     }
 
     /// <summary>单页面全量转储：常见文本字段/全字段枚举/掉落槽位/中件/精魄/Award 数据/控件树文本，
     /// 逐行写日志（不打朗读，不干扰正常播报）。</summary>
-    static void DumpPopupState(GSUIPage page)
-    {
-        var lines = new List<string>();
-        var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
-                    | System.Reflection.BindingFlags.Instance;
-        try
-        {
-            lines.Add($"  ══ 页面 {page.GetType().Name} (PageID={page.PageID}) ══");
-            foreach (var fn in _fieldNames)
-            {
-                var t = ReadFieldText(page, flags, fn);
-                if (!string.IsNullOrEmpty(t)) lines.Add($"    {fn} = {t}");
-            }
-            foreach (var f in page.GetType().GetFields(flags))
-            {
-                object? v = null;
-                try { v = f.GetValue(page); } catch { continue; }
-                if (v == null) { lines.Add($"    {f.Name} = null"); continue; }
-                var vt = v.GetType();
-                if (v is UnrealEngine.UMG.UTextBlock tb)
-                {
-                    var t = tb.GetText()?.ToString();
-                    if (!string.IsNullOrEmpty(t)) lines.Add($"    {f.Name} (TextBlock) = {t}");
-                    continue;
-                }
-                if (v is UnrealEngine.UMG.UWidget w && w.IsValidLowLevel())
-                {
-                    var t = ReadWidgetText(w);
-                    if (!string.IsNullOrEmpty(t)) lines.Add($"    {f.Name} ({vt.Name}) = {t}");
-                    continue;
-                }
-                if (v is System.Collections.IEnumerable en && v is not string)
-                {
-                    int n = 0;
-                    var items = new List<string>();
-                    foreach (var e in en) { if (++n > 10) break; items.Add(e?.ToString() ?? "null"); }
-                    lines.Add($"    {f.Name} ({vt.Name}) 元素{n} = [{string.Join(", ", items)}]");
-                    continue;
-                }
-                if (vt.IsPrimitive || vt.IsEnum || vt.Namespace?.StartsWith("System") == true)
-                {
-                    var s = v.ToString();
-                    if (!string.IsNullOrEmpty(s) && s.Length <= 120) lines.Add($"    {f.Name} ({vt.Name}) = {s}");
-                    continue;
-                }
-                lines.Add($"    {f.Name} ({vt.Name})");
-            }
-            var list = EnumerateFieldList(page, flags, "DropItemList");
-            lines.Add($"    [DropItemList] 槽位数={list.Count}");
-            for (int i = 0; i < list.Count; i++)
-            {
-                var e = list[i];
-                if (e == null) { lines.Add($"      s{i} = null"); continue; }
-                if (e is not UnrealEngine.UMG.UWidget ew || !ew.IsValidLowLevel())
-                {
-                    lines.Add($"      s{i} 非有效Widget: {e.GetType().Name}");
-                    continue;
-                }
-                var state = ReadFieldText(ew, flags, "ShowState");
-                var isShow = ReadBoolField(ew, flags, "IsShow");
-                int curId = ReadIntField(ew, flags, "CurItemID");
-                var nm = ReadFieldText(ew, flags, "TxtName");
-                var num = ReadFieldText(ew, flags, "TxtNum");
-                float inc = ReadFloatField(ew, flags, "AllIncreaseNum");
-                var cur = ReadField(ew, flags, "CurItemData");
-                int did = 0, dnum = 0;
-                if (cur != null) { did = ReadIntField(cur, flags, "id_"); dnum = ReadIntField(cur, flags, "num_"); }
-                lines.Add($"      s{i} State={state} IsShow={isShow} CurItemID={curId} TxtName={nm} TxtNum={num} Inc={inc} CurItemData(id={did},num={dnum})");
-            }
-            var mid = ReadField(page, flags, "DropMiddleItem");
-            if (mid != null)
-            {
-                var mstate = ReadFieldTextHierarchy(mid, flags, "ShowState");
-                var mcur = ReadField(mid, flags, "CurItemData");
-                int mid_ = 0, mnum_ = 0;
-                if (mcur != null) { mid_ = ReadIntField(mcur, flags, "id_"); mnum_ = ReadIntField(mcur, flags, "num_"); }
-                lines.Add($"    [DropMiddleItem] State={mstate} id={mid_} num={mnum_}");
-            }
-            else lines.Add($"    [DropMiddleItem] = null");
-            var sp = ReadField(page, flags, "SpiritItem");
-            if (sp != null)
-            {
-                lines.Add($"    [SpiritItem] CurItemID={ReadIntField(sp, flags, "CurItemID")} Inc={ReadFloatField(sp, flags, "AllIncreaseNum")}");
-            }
-            else lines.Add($"    [SpiritItem] = null");
-            var award = ReadField(page, flags, "AwardData");
-            if (award != null) lines.Add($"    [AwardData] {award.GetType().Name}");
-            var root = page.GetRootBUIWidget();
-            if (root != null && root.IsValidLowLevel())
-            {
-                var parts = new List<string>();
-                var seen = new HashSet<string>(StringComparer.Ordinal);
-                DumpTreeTexts(root, 0, 14, parts, seen);
-                if (parts.Count > 0) lines.Add($"    [控件树文本] {string.Join(" / ", parts.Take(30))}");
-            }
-        }
-        catch (Exception ex) { lines.Add($"    转储异常: {ex.Message}"); }
-        foreach (var ln in lines) A11yLog.Info($"[Popup][打坐探针] {ln}");
-    }
 
     /// <summary>UIDropSpecial 视图绑定检测：视图字段 TxtName 从占位（"名字名字"）变为真实
     /// 物品名即视为绑定完成（探针实锤：激活瞬间占位，~6s 后绑定；绑定前不朗读防残留垃圾）。
@@ -335,7 +262,7 @@ public static class PopupSpeaker
         {
             var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
                         | System.Reflection.BindingFlags.Instance;
-            var vi = page.GetType().GetField("DropSpecial", flags)?.GetValue(page);
+            var vi = ReflectCache.FieldValue(page, "DropSpecial");
             if (vi == null) return false;
             var vName = ReadFieldText(vi, flags, "TxtName");
             if (string.IsNullOrEmpty(vName) || vName.Contains("名字名字")) return false;
@@ -409,17 +336,32 @@ public static class PopupSpeaker
                 // 4) 兜底：遍历任意弹窗页（常驻页——拾取朗读事件路径兜底）。
                 //    优先 MDropMain：掉落物品数据在它上面（DropItemList），Award 恒空——
                 //    若先命中 Award 则掉落朗读永远读不到（2026-08-12 实测：采集紫芝全程无播报）
+                //    2026-08-27 修复降频失效（老师核实确认的 bug）：MDropMain/Award 恒在显示列表，
+                //    无在用掉落内容时视为无弹窗（continue）→ FindPopupPage 返回 null →
+                //    FastPoll 的"连续 10 次没弹窗 → 降到 1s"（_emptyMissCount）才能真正触发。
                 foreach (var p in pages)
                 {
                     if (p == null) continue;
                     if (_noTextPages.Contains((EnPageID)p.PageID)) continue;
-                    if ((EnPageID)p.PageID == EnPageID.MDropMain && _popupPages.Contains((EnPageID)p.PageID)) return p;
+                    if ((EnPageID)p.PageID == EnPageID.MDropMain && _popupPages.Contains((EnPageID)p.PageID))
+                    {
+                        if (HasActiveDropContent(p)) return p;
+                        continue;   // 常驻页无掉落内容 = 无弹窗（降频可生效）
+                    }
                 }
                 foreach (var p in pages)
                 {
                     if (p == null) continue;
                     if (_noTextPages.Contains((EnPageID)p.PageID)) continue;
-                    if (_popupPages.Contains((EnPageID)p.PageID)) return p;
+                    if (_popupPages.Contains((EnPageID)p.PageID))
+                    {
+                        if (_residentPages.Contains((EnPageID)p.PageID))
+                        {
+                            if (HasActiveDropContent(p)) return p;   // 常驻页有内容才算弹窗（2026-08-27）
+                            continue;
+                        }
+                        return p;
+                    }
                 }
             }
             // 兜底：栈顶（普通弹窗在栈内的情况）
@@ -429,6 +371,34 @@ public static class PopupSpeaker
         }
         catch { }
         return null;
+    }
+
+    /// <summary>常驻掉落页（UIMDropMain/UIAward）是否有在用掉落内容（轻量检查，无副作用）。
+    /// 2026-08-27 降频修复：常驻页恒在显示列表，无内容时视为无弹窗 → FindPopupPage 返回 null
+    /// → FastPoll 的空闲降频（连续 10 次没弹窗降到 1s）才能真正触发。</summary>
+    static bool HasActiveDropContent(GSUIPage page)
+    {
+        try
+        {
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            // 掉落组：任一槽位在用（ShowState=="Show" 或 IsShow）
+            var list = EnumerateFieldList(page, flags, "DropItemList");
+            foreach (var e in list)
+            {
+                if (e is not UnrealEngine.UMG.UWidget ew || !ew.IsValidLowLevel()) continue;
+                if (ReadFieldText(ew, flags, "ShowState") == "Show") return true;
+                if (ReadBoolField(ew, flags, "IsShow")) return true;
+            }
+            // 中件掉落（灵蕴大额/特殊物品）
+            var mid = ReflectCache.FieldValue(page, "DropMiddleItem");
+            if (mid != null && ReadFieldTextHierarchy(mid, flags, "ShowState") == "Show") return true;
+            // 精魄
+            var sp = ReflectCache.FieldValue(page, "SpiritItem");
+            if (sp != null && ReadIntField(sp, flags, "CurItemID") > 0) return true;
+        }
+        catch { }
+        return false;
     }
 
     static void TryAnnounce()
@@ -643,22 +613,19 @@ public static class PopupSpeaker
     static string BuildGainText(string name, int num)
         => num > 1 ? $"获得{name}×{num}" : $"获得{name}";
 
-    /// <summary>反射读字段原始值（不解析文本/不拆 GSUIBiProp）。</summary>
+    /// <summary>反射读字段原始值（不解析文本/不拆 GSUIBiProp；句柄走 ReflectCache 缓存，2026-08-27）。</summary>
     static object? ReadField(object? obj, System.Reflection.BindingFlags flags, string name)
-    {
-        try { return obj?.GetType().GetField(name, flags)?.GetValue(obj); }
-        catch { return null; }
-    }
+        => ReflectCache.FieldValue(obj, name);
 
     /// <summary>沿继承链按字段名读文本（2026-08-14：BI_DropMiddleItemCS.ShowState 声明在基类
-    /// BI_DropAdvanceCS，GetField 默认不搜基类 → 逐层 BaseType 查找）。</summary>
+    /// BI_DropAdvanceCS，GetField 默认不搜基类 → 逐层 BaseType 查找；每层类型走 ReflectCache 缓存）。</summary>
     static string? ReadFieldTextHierarchy(object? obj, System.Reflection.BindingFlags flags, string name)
     {
         try
         {
             for (var t = obj?.GetType(); t != null; t = t.BaseType)
             {
-                var f = t.GetField(name, flags);
+                var f = ReflectCache.Field(t, name);
                 if (f == null) continue;
                 var v = f.GetValue(obj);
                 if (v is UnrealEngine.UMG.UTextBlock tb) return tb.GetText()?.ToString();
@@ -713,15 +680,20 @@ public static class PopupSpeaker
                 if (!string.IsNullOrEmpty(t)) AddPart(parts, seen, t!);
             }
 
-            // 2) 枚举所有 UWidget 字段读文本（跳过已读字段，防装饰文本刷屏限制长度）
-            foreach (var f in topPage.GetType().GetFields(flags))
+            // 2) 枚举所有 UWidget 字段读文本（跳过已读字段，防装饰文本刷屏限制长度；
+            //    字段表按类型缓存，2026-08-27）
+            var allFields = ReflectCache.InstanceFields(topPage.GetType());
+            if (allFields != null)
             {
-                object? v = null;
-                try { v = f.GetValue(topPage); } catch { continue; }
-                if (v is not UnrealEngine.UMG.UWidget w || w == null || !w.IsValidLowLevel()) continue;
-                var t = ReadWidgetText(w);
-                if (string.IsNullOrEmpty(t)) continue;
-                AddPart(parts, seen, t!);
+                foreach (var f in allFields)
+                {
+                    object? v = null;
+                    try { v = f.GetValue(topPage); } catch { continue; }
+                    if (v is not UnrealEngine.UMG.UWidget w || w == null || !w.IsValidLowLevel()) continue;
+                    var t = ReadWidgetText(w);
+                    if (string.IsNullOrEmpty(t)) continue;
+                    AddPart(parts, seen, t!);
+                }
             }
 
             // 2.5) UIDropSpecial 特例：真实文本在视图（DropSpecial 字段 = VIDropSpecial）的字段里——
@@ -734,7 +706,7 @@ public static class PopupSpeaker
             {
                 try
                 {
-                    var vi = topPage.GetType().GetField("DropSpecial", flags)?.GetValue(topPage);
+                    var vi = ReflectCache.FieldValue(topPage, "DropSpecial");
                     if (vi != null)
                     {
                         // 视图字段文本（2026-08-12 实锤：激活瞬间是上一物品残留+占位符，
@@ -765,14 +737,14 @@ public static class PopupSpeaker
             {
                 try
                 {
-                    var refV = topPage.GetType().GetField("GuideItemRef", flags)?.GetValue(topPage);
+                    var refV = ReflectCache.FieldValue(topPage, "GuideItemRef");
                     if (refV is UnrealEngine.UMG.UUserWidget item && item.IsValidLowLevel())
                     {
                         var root = WidgetTreeDumper.GetWidgetTreeRoot(item);
                         if (root != null && root.IsValidLowLevel())
                             DumpTreeTexts(root, 0, 14, parts, seen);
                     }
-                    var dicV = topPage.GetType().GetField("GuideItemDic", flags)?.GetValue(topPage);
+                    var dicV = ReflectCache.FieldValue(topPage, "GuideItemDic");
                     if (dicV is System.Collections.IDictionary dic)
                     {
                         foreach (var v in dic.Values)
@@ -795,7 +767,7 @@ public static class PopupSpeaker
                     {
                         foreach (var pn in new[] { "Values", "Value", "List", "ItemList" })
                         {
-                            var inner = dicV.GetType().GetProperty(pn)?.GetValue(dicV);
+                            var inner = ReflectCache.PropValue(dicV, pn);
                             if (inner is not System.Collections.IEnumerable ien || inner is string) continue;
                             foreach (var e in ien)
                             {
@@ -830,7 +802,7 @@ public static class PopupSpeaker
                 var pageName = topPage.GetType().Name;
                 if (pageName == "UIDropSpecial")
                 {
-                    object? vi = topPage.GetType().GetField("DropSpecial", flags)?.GetValue(topPage);
+                    object? vi = ReflectCache.FieldValue(topPage, "DropSpecial");
 
                     // UIDropSpecial：视图已绑定（真实卡片文本）时跳过数据路径——数据路径拼
                     // "获得XX"与卡片名重复（"获得定身法。定身法…"），绑定后只读卡片文本本身
@@ -883,9 +855,9 @@ public static class PopupSpeaker
                         }
                     }
                     // AwardData.AwardList（GSUIBiProp 包装，值可能是 List）——解包遍历
-                    var award = topPage.GetType().GetField("AwardData", flags)?.GetValue(topPage);
-                    var awardList = award?.GetType().GetField("AwardList", flags)?.GetValue(award);
-                    var awardListVal = awardList?.GetType().GetProperty("Value")?.GetValue(awardList);
+                    var award = ReflectCache.FieldValue(topPage, "AwardData");
+                    var awardList = ReflectCache.FieldValue(award, "AwardList");
+                    var awardListVal = ReflectCache.PropValue(awardList, "Value");
                     if (awardListVal is System.Collections.IEnumerable aen)
                     {
                         foreach (var e in aen)
@@ -963,20 +935,19 @@ public static class PopupSpeaker
         catch { }
     }
 
-    /// <summary>反射读 Int32 字段（含 GSUIBiProp 包装解包）。</summary>
+    /// <summary>反射读 Int32 字段（含 GSUIBiProp 包装解包；句柄走 ReflectCache 缓存，2026-08-27）。</summary>
     static int ReadIntField(object? obj, System.Reflection.BindingFlags flags, string name)
     {
         if (obj == null) return 0;
         try
         {
-            var f = obj.GetType().GetField(name, flags);
-            var v = f?.GetValue(obj);
+            var v = ReflectCache.FieldValue(obj, name);
             if (v is int iv) return iv;
             if (v != null)
             {
-                var p = v.GetType().GetProperty("Value");
-                if (p?.GetValue(v) is int pv) return pv;
-                var m = v.GetType().GetMethod("GetValue", Type.EmptyTypes);
+                var bv = ReflectCache.BiPropValue(v);
+                if (bv is int biv) return biv;
+                var m = ReflectCache.Method(v.GetType(), "GetValue");
                 if (m?.Invoke(v, null) is int mv) return mv;
             }
         }
@@ -990,14 +961,9 @@ public static class PopupSpeaker
         if (obj == null) return false;
         try
         {
-            var f = obj.GetType().GetField(name, flags);
-            var v = f?.GetValue(obj);
+            var v = ReflectCache.FieldValue(obj, name);
             if (v is bool bv) return bv;
-            if (v != null)
-            {
-                var p = v.GetType().GetProperty("Value");
-                if (p?.GetValue(v) is bool pbv) return pbv;
-            }
+            if (v != null && ReflectCache.BiPropValue(v) is bool pbv) return pbv;
         }
         catch { }
         return false;
@@ -1009,27 +975,22 @@ public static class PopupSpeaker
         if (obj == null) return 0;
         try
         {
-            var f = obj.GetType().GetField(name, flags);
-            var v = f?.GetValue(obj);
+            var v = ReflectCache.FieldValue(obj, name);
             if (v is float fv) return fv;
-            if (v != null)
-            {
-                var p = v.GetType().GetProperty("Value");
-                if (p?.GetValue(v) is float pfv) return pfv;
-            }
+            if (v != null && ReflectCache.BiPropValue(v) is float pfv) return pfv;
         }
         catch { }
         return 0;
     }
 
-    /// <summary>枚举对象上的列表字段（字段值可能是 List 或 GSUIBiList 包装）。</summary>
+    /// <summary>枚举对象上的列表字段（字段值可能是 List 或 GSUIBiList 包装；解包句柄走 ReflectCache）。</summary>
     static List<object> EnumerateFieldList(object? obj, System.Reflection.BindingFlags flags, string name)
     {
         var result = new List<object>();
         if (obj == null) return result;
         try
         {
-            var v = obj.GetType().GetField(name, flags)?.GetValue(obj);
+            var v = ReflectCache.FieldValue(obj, name);
             if (v is System.Collections.IEnumerable en && v is not string)
             {
                 foreach (var e in en)
@@ -1043,8 +1004,8 @@ public static class PopupSpeaker
             // 按旧名解包恒空（与葫芦升阶材料"列表空"同根因）。
             if (v != null)
             {
-                var inner = v.GetType().GetProperty("ValueList")?.GetValue(v)
-                            ?? v.GetType().GetField("MValueList", flags)?.GetValue(v);
+                var inner = ReflectCache.PropValue(v, "ValueList")
+                            ?? ReflectCache.FieldValue(v, "MValueList");
                 if (inner is System.Collections.IEnumerable ien0 && inner is not string)
                 {
                     foreach (var e in ien0)
@@ -1055,7 +1016,7 @@ public static class PopupSpeaker
                 }
                 foreach (var pn in new[] { "Value", "List", "ItemList" })
                 {
-                    inner = v.GetType().GetProperty(pn)?.GetValue(v);
+                    inner = ReflectCache.PropValue(v, pn);
                     if (inner is System.Collections.IEnumerable ien && inner is not string)
                     {
                         foreach (var e in ien)
@@ -1075,7 +1036,7 @@ public static class PopupSpeaker
     {
         try
         {
-            var v = page.GetType().GetField(name, flags)?.GetValue(page);
+            var v = ReflectCache.FieldValue(page, name);
             if (v is UnrealEngine.UMG.UTextBlock tb) return tb.GetText()?.ToString();
             if (v is UnrealEngine.UMG.UWidget w && w.IsValidLowLevel()) return ReadWidgetText(w);
             // UE 对象（未读到文本）：ToString 是类名无意义，不返回（2026-08-10 修复：防类名当文本播）
@@ -1095,17 +1056,14 @@ public static class PopupSpeaker
                 var s = tb.GetText()?.ToString();
                 if (!string.IsNullOrEmpty(s) && s != "Text Block") return s;
             }
-            var m = w.GetType().GetMethod("GetText", Type.EmptyTypes);
+            var m = ReflectCache.Method(w.GetType(), "GetText");
             var t = m?.Invoke(w, null)?.ToString();
             if (!string.IsNullOrEmpty(t) && t != "Text Block") return t;
-            var p = w.GetType().GetProperty("Text");
+            var p = ReflectCache.Prop(w.GetType(), "Text");
             t = p?.GetValue(w)?.ToString();
             if (!string.IsNullOrEmpty(t) && t != "Text Block") return t;
             // GSScaleText/GSRichScaleText：GetText/Text 属性为空，内容在 Content 字段
-            var f = w.GetType().GetField("Content",
-                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
-                | System.Reflection.BindingFlags.Instance);
-            var cv = f?.GetValue(w);
+            var cv = ReflectCache.FieldValue(w, "Content");
             t = cv?.ToString();
             if (!string.IsNullOrEmpty(t) && t != "None") return t;
         }
