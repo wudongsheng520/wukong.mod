@@ -174,8 +174,9 @@ public static class ShopAnnouncer
                 if (Environment.TickCount - _tabConfirmAt < TabSettleMs) return;
                 _tabConfirmed = true;
                 _lastTabIdx = tabIdx;
-                _lastItemId = itemId;
-                _firstItemPending = true;   // 打开后的首次格子聚焦 = 静默基线（用户需求：按键才播，2026-08-11）
+                _lastItemId = itemId;   // 基线=当前格：播完"商店，灵蕴"后下一次聚焦即播格子
+                // （2026-08-29 修复：原在此置 _firstItemPending=true，聚焦事件驱动下会多吞一格——
+                // 打开商店的首格聚焦已由 _lastTabIdx<0 分支静默，再开基线则"第二下按键"无播报）
                 var own = ReadOwnNum(ds);
                 var openText = own > 0 ? $"商店，灵蕴{own}" : "商店";
                 A11yLog.Info($"[ShopAnnouncer] 商店打开: 商品={itemId} 灵蕴={own}");
@@ -224,8 +225,9 @@ public static class ShopAnnouncer
                 return;
             }
 
-            // 打开/切分类后的首次格子聚焦（物品或空格）：只记基线不播报——
-            // 用户需求"播完货币就安静，按方向键才开口"
+            // 切分类后的首次格子聚焦（物品或空格）：只记基线不播报——
+            // 用户需求"播完货币就安静，按方向键才开口"；打开商店场景已由
+            // _lastTabIdx<0 / _tabConfirmed 分支承担静默，2026-08-29 起不再走这里
             if (_firstItemPending)
             {
                 _firstItemPending = false;
