@@ -439,11 +439,12 @@ public static class XInputPoller
                     // 双保险（2026-08-11 修复）：关背包回战斗主界面时焦点事件可能不触发（分类不更新），
                     // 用 EquipMain 页面可见性兜底——任一条件成立即关。
                     if (PlayerAttrMenu.IsOpen &&
-                        (BagTabAnnouncer.CurrentTab != "披挂" || !GameState.IsPageOpen((int)EnPageID.EquipMain)))
+                        (BagTabAnnouncer.CurrentTabType != ERoleUIType.Equip || !GameState.IsPageOpen((int)EnPageID.EquipMain)))
                         PlayerAttrMenu.Close();
-                    // 分类残留复位（2026-08-12）：关背包后 CurrentTab 可能残留"披挂"（清空依赖聚焦事件，
-                    // 战斗主界面无聚焦事件）→ L3 误开属性菜单。轮询按页面可见性兜底清空。
-                    BagTabAnnouncer.CheckLeaved();
+                    // 一级页签轮询播报（2026-08-29 方案 B）：CheckLeaved 已并入 Poll。
+                    // 必须无条件调用（不加"背包页打开才调"的守卫）——关背包后的基线复位靠 Poll
+                    // 第一段兜底，加守卫则基线不复位，再开背包同分类不播报（老师方案验证清单第 4 条）。
+                    FThreading.RunOnGameThread(BagTabAnnouncer.Poll);
 
                     // 行囊二级分类播报（2026-08-29 提速）：33ms 高频轮询切分类立即报。
                     // 原挂 SceneMonitor.OnTick（1~2s 周期），实测切页后约 1s 才报——搬到这里，

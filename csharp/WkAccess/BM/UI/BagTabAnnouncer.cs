@@ -1,104 +1,129 @@
 using WkAccess.A11y;
-using B1UI.GSUI;
 
 namespace WkAccess.BM.UI;
 
 /// <summary>
-/// 背包分类页检测器 — 基于"聚焦控件类名"识别背包分类切换（行囊/披挂/天赋等）。
-/// 原理：切换分类时游戏会立即聚焦该分类的默认控件（物品格/装备槽/天赋项），
-/// 通过聚焦控件类名即可零延迟识别分类切换，并把切换瞬间的默认聚焦朗读"吃掉"
-/// （先报分类名，物品/装备名等用户移动光标后再报）。
+/// 背包一级页签播报（2026-08-29 重构为轮询驱动，老师方案）。
+/// 触发：轮询 DSRoleMain.WorkingTab（ERoleUIType），变化即播报——去掉"等焦点"的延迟；
+/// 名字：从 DSRoleMain.TabData 读游戏本地化 FText，读不到兜底词条 ID（735/736/737/739/1639）。
+/// 吞格子：轮询播报后置单次标记（600ms 超时），NotifyFocusEnter 保留为"吞首格子"钩子——
+/// 播报全部由 Poll 负责，聚焦入口只吞不播。
+/// 时序安全：切页签是 WorkingTab 先变 → 播放切换动画（约 300ms）→ 动画结束才聚焦新页签首格子，
+/// 轮询 33ms 在 WorkingTab 变后几个 tick 内就报完并置标记，首格子聚焦永远晚于标记。
 /// </summary>
 public static class BagTabAnnouncer
 {
-    /// <summary>进入背包分类页时触发，参数为分类名</summary>
+    /// <summary>进入背包分类页时触发，参数为分类名（游戏本地化名）</summary>
     public static event Action<string>? OnTabEnter;
 
-    static string? _currentTab;
+    /// <summary>吞格子标记最长存活：超过则作废（新页签无默认聚焦时的防漏）。</summary>
+    const int EatMaxAgeMs = 600;
 
-    /// <summary>当前背包分类（行囊/披挂/修行/游记/设置；不在背包界面时为 null）。供 PlayerAttrMenu 判定"仅披挂页生效"。</summary>
-    public static string? CurrentTab => _currentTab;
+    static ERoleUIType _currentTab;          // 当前一级页签（供 PlayerAttrMenu 等判定"是否披挂"）
+    static int _lastWorkingTab = -1;         // WorkingTab 基线（-1 = 未建立，下次必报）
+    static bool _eatNextFocus;               // 吞首个格子标记
+    static DateTime _eatSetAt;               // 标记置位时刻
+    static ERoleUIType _eatTabType;          // 标记对应的分类（限定吞的范围）
 
-    /// <summary>
-    /// 聚焦事件入口（UIFocusBuffer 调用）。
-    /// 返回 true 表示发生了分类切换（已播报分类名，调用方应跳过本次控件内容朗读）。
-    /// </summary>
+    /// <summary>当前一级页签类型（ERoleUIType；不在背包界面时为 None）。
+    /// 替代原字符串 CurrentTab，供 PlayerAttrMenu / XInputPoller 判定"披挂"——
+    /// 枚举比较语言无关，英文版不失效（2026-08-29 方案 B）。</summary>
+    public static ERoleUIType CurrentTabType => _currentTab;
+
+    /// <summary>轮询入口（游戏线程调用，XInputPoller 33ms 循环）。</summary>
+    public static void Poll()
+    {
+        try
+        {
+            // 1) 离开全部背包页 → 复位基线（下次进入必报）+ 清当前分类 + 作废吞标记。
+            //    注意：这步要求轮询在背包关闭时也执行——XInputPoller 侧不能加
+            //    "仅页面打开才调用"的守卫，否则关背包后基线不复位，再开背包同分类不播报
+            //    （老师方案点 6 的守卫与验证清单第 4 条的衔接，2026-08-29 实现时修正）。
+            if (!IsAnyBagPageOpen())
+            {
+                if (_lastWorkingTab != -1 || _currentTab != ERoleUIType.None)
+                {
+                    _lastWorkingTab = -1;
+                    _currentTab = ERoleUIType.None;
+                    BagItemTracker.Clear();
+                }
+                _eatNextFocus = false;
+                return;
+            }
+
+            var ds = GSG.DStoreSvc?.GetDSRoleMain();
+            if (ds == null) return;
+
+            int tab = Convert.ToInt32(ds.WorkingTab.Value);   // 装箱枚举必须 Convert
+            if (tab <= 0) return;                             // ERoleUIType.None
+
+            // 2) 变化检测（基线 -1 保证每次进入必报一次）
+            if (tab == _lastWorkingTab) return;
+            _lastWorkingTab = tab;
+
+            // 3) 只对顶层 5 页签播报；子页签（奇术/身法/根器/炼丹/商店…）静默，交给各自 Announcer
+            if (!IsTopLevelTab((ERoleUIType)tab)) return;
+
+            // 4) 同步页面注册/注销 + 游记/设置清描述跟踪
+            if (_currentTab != (ERoleUIType)tab)
+            {
+                UnregisterPageForTab(_currentTab);
+                _currentTab = (ERoleUIType)tab;
+                RegisterPageForTab(_currentTab);
+            }
+            if (_currentTab == ERoleUIType.TravelNotes || _currentTab == ERoleUIType.Setting)
+                BagItemTracker.Clear();
+
+            // 5) 播报（名字来自游戏 FText）
+            var name = ResolveTabName(tab);
+            if (string.IsNullOrEmpty(name)) name = $"分类{tab}";
+            A11yLog.Info($"[BagTabAnnouncer] 进入背包分类: {name} (tab={tab})");
+            OnTabEnter?.Invoke(name);
+
+            // 6) 置吞格子标记（首格子聚焦时由 NotifyFocusEnter 消费）
+            _eatNextFocus = true;
+            _eatSetAt = DateTime.Now;
+            _eatTabType = (ERoleUIType)tab;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[BagTabAnnouncer] 轮询异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>聚焦入口（UIFocusBuffer 调用）。返回 true = 吞掉本次格子朗读（仅吞首格子，不负责播报）。</summary>
     public static bool NotifyFocusEnter(string className)
     {
         try
         {
-            // 2026-08-13：土地庙拾遗=精魂收集页（SoulSkillCollect）不是背包页，但格子聚焦
-            // 会被 ClassToTab 误判为"披挂"（用户实测：打开拾遗页播报"进入背包分类: 披挂"）。
-            // 拾遗页格子类名 = BI_EquipItem_C（与背包披挂页复用同一格子类，探针实锤）→
-            // 不能靠类名排除（会误伤披挂页），必须按页面守卫；拾遗页无背包分类概念，
-            // 格子朗读走 SoulCollectAnnouncer。
-            // 2026-08-14 再修：泡制页更换子视图（WineConfig/MatConfig）格子同样被误判
-            // "披挂"（用户实测：进入更换页面播报"进入背包分类: 披挂"且格子朗读被吞），
-            // 泡制页无背包分类概念，格子朗读走正常提取链路。
-            // 2026-08-16 再修：土地庙炼精=精魂强化页（SoulSkillStrength）格子复用
-            // BI_EquipItem 系类名 → 同被误判"披挂"（用户实测：进炼精页播报"披挂"），
-            // 炼精页无背包分类概念，格子朗读走聚焦提取链路（精魄名），Y 键走 SoulSkillStrengthAnnouncer。
-            // 2026-08-18 再修：炼丹页（MedicineRecipe=43 药方格子 / Alchemy=44 炼丹主页）格子
-            // 复用 BI_InventoryItem 系类名 → 同被误判"行囊"（用户实测：进炼丹页播"行囊"，
-            // 且 43/44 不在 IsAnyBagPageOpen → CheckLeaved 每 33ms 清 _currentTab → 每移一格
-            // 重播"行囊"）。炼丹页无背包分类概念，格子朗读走聚焦提取链路（药方名），
-            // Y 键走 AlchemyAnnouncer。打开瞬间的首个格子聚焦要吞掉——否则会打断页面名
-            // "炼丹"播报（首个聚焦 interrupt:true 覆盖页面名，2026-08-18）。
+            // 非背包分类概念页面守卫（2026-08-29 保留）：
+            // 拾遗/泡制页格子复用背包格子类名，但无背包分类概念，聚焦走各自提取链路——
+            // 且泡制页在行囊之上打开时吞标记可能仍存活（600ms 窗口内），不守卫会被误吞首格
+            // （历史 2026-08-13/14 同款问题，重构不丢这些钩子）。
             if (GameState.IsPageOpen((int)EnPageID.SoulSkillCollect)
                 || GameState.IsPageOpen((int)EnPageID.SoakingMain))
                 return false;
-
-            // 炼精页：格子聚焦走正常提取链路（精魄名），但打开瞬间的首个聚焦要吞掉——
-            // 否则会打断页面名"精魂强化"播报（首个聚焦 interrupt:true 覆盖页面名）。
+            // 炼精/炼丹页：格子聚焦走正常提取链路（精魄名/药方名），但打开瞬间的首个聚焦要吞掉——
+            // 否则会打断页面名"精魂强化/炼丹"播报（历史 2026-08-16/18 修复）。
             if (GameState.IsPageOpen((int)EnPageID.SoulSkillStrength))
                 return SoulSkillStrengthAnnouncer.EatFirstFocus();
-
-            // 炼丹页：同炼精页策略——格子朗读走聚焦提取链路（药方名），
-            // 打开瞬间的首个聚焦吞掉防打断页面名"炼丹"（2026-08-18）。
             if (GameState.IsPageOpen((int)EnPageID.MedicineRecipe)
                 || GameState.IsPageOpen((int)EnPageID.Alchemy))
                 return AlchemyAnnouncer.EatFirstFocus();
 
-            // 炼精页：格子聚焦走正常提取链路（精魄名），但打开瞬间的首个聚焦要吞掉——
-            // 否则会打断页面名"精魂强化"播报（首个聚焦 interrupt:true 覆盖页面名）。
-            if (GameState.IsPageOpen((int)EnPageID.SoulSkillStrength))
-                return SoulSkillStrengthAnnouncer.EatFirstFocus();
+            if (!_eatNextFocus) return false;
 
-            var tab = ClassToTab(className);
-            if (tab == null)
+            // 标记过期：新页签无默认聚焦（或焦点从未落到格子）→ 作废，防止误吞用户后续导航
+            if ((DateTime.Now - _eatSetAt).TotalMilliseconds > EatMaxAgeMs)
             {
-                // 仅当离开所有背包页面（无任何背包页打开）才复位跟踪；
-                // 背包页内聚焦非分类控件（翻页条/按钮等）不算离开，清空会误杀 Y 键跟踪
-                // （聚焦物品时被路过的非物品控件清掉 → Y 键报"没有可读描述"，2026-08-11 修复）
-                if (!IsAnyBagPageOpen())
-                {
-                    _currentTab = null;
-                    BagItemTracker.Clear();
-                }
+                _eatNextFocus = false;
                 return false;
             }
+            // 非背包页 / 非当前分类格子 → 不吞（保留标记，等真正的首格子）
+            if (!IsAnyBagPageOpen()) { _eatNextFocus = false; return false; }
+            if (ClassToTabType(className) != _eatTabType) return false;
 
-            if (tab == _currentTab) return false;
-
-            // 离开上一分类：立即注销其输入型页面注册（防旧页残留 VisiblePages 需等 3s 轮询，
-            // 2026-08-11 修复）
-            if (_currentTab != null) UnregisterPageForTab(_currentTab);
-
-            _currentTab = tab;
-
-            // 分类切换 → 同步注册对应输入型页面（2026-08-10 修复：热重载/页签切换后 Evt_UIActived
-            // 可能不触发，VisiblePages 缺页导致方向键在修行页误触发怪物扫描"附近没有怪物"）
-            RegisterPageForTab(tab);
-
-            // 行囊/披挂/修行支持 Y 键描述（修行天赋/技能；2026-08-12 修复：原条件把修行
-            // 一并清空，而清空发生在提取器记录之后——进入修行页时默认聚焦的天赋刚被
-            // Extract_TalentItem 记入就被抹掉 → 不移动焦点直接按 Y 报"没有可读描述"）。
-            // 仅游记/设置无描述概念，清除跟踪避免读到残留
-            if (tab == "游记" || tab == "设置")
-                BagItemTracker.Clear();
-
-            A11yLog.Info($"[BagTabAnnouncer] 进入背包分类: {tab}");
-            OnTabEnter?.Invoke(tab);
+            _eatNextFocus = false;   // 单次消费
             return true;
         }
         catch
@@ -108,11 +133,9 @@ public static class BagTabAnnouncer
     }
 
     /// <summary>是否有任意背包页面打开（行囊/披挂/修行/游记/设置，含学习天赋页、装备商店页）。
-    /// 2026-08-12 修复：学习页（LearnTalent）漏算 → 学习页打开约 3s 后轮询摘掉
-    /// TalentMain → CheckLeaved 误判"已离开背包页"清空 _currentTab/BagItemTracker →
-    /// 学习页每次聚焦都重播"进入背包分类: 修行"且 Y 键偶发报"没有可读描述"。
-    /// 2026-08-13 再修：装备商店/披挂铸造页（EquipShop）漏算 → 每次聚焦都被 CheckLeaved
-    /// 清空 tracker → Y 键无描述；且格子聚焦时误清会连累其他页。</summary>
+    /// 学习页（LearnTalent）漏算历史坑：学习页打开约 3s 后轮询摘掉 TalentMain → 误判"已离开
+    /// 背包页"清空跟踪 → 每次聚焦重播"修行"（2026-08-12 修复）；
+    /// 装备商店（EquipShop）漏算历史坑：每次聚焦误清 tracker → Y 键无描述（2026-08-13 修复）。</summary>
     static bool IsAnyBagPageOpen()
     {
         return GameState.IsPageOpen((int)EnPageID.BagMain)
@@ -124,73 +147,71 @@ public static class BagTabAnnouncer
             || GameState.IsPageOpen((int)EnPageID.EquipShop);
     }
 
-    /// <summary>轮询检测：离开全部背包页后复位分类跟踪（2026-08-12 修复 CurrentTab 残留——
-    /// 原清空依赖聚焦事件，战斗主界面无聚焦事件时残留"披挂"，L3 误开属性菜单播"无法读取"）。
-    /// XInputPoller 周期调用（与属性菜单自动关闭巡检同节奏）。</summary>
-    public static void CheckLeaved()
-    {
-        if (_currentTab == null) return;
-        if (!IsAnyBagPageOpen())
-        {
-            _currentTab = null;
-            BagItemTracker.Clear();
-        }
-    }
+    /// <summary>顶层 5 页签白名单；子页签（奇术/身法/根器/炼丹/商店…）静默，交给各自 Announcer。
+    /// 根器（GenQi）是真实存在的第 6 个一级页签，但按现状不播（由 LearnLegacyTalentAnnouncer 处理），
+    /// 本次重构保持行为不变（老师方案定稿）。</summary>
+    static bool IsTopLevelTab(ERoleUIType t) => t is
+        ERoleUIType.Practice or ERoleUIType.Equip or ERoleUIType.Bag
+        or ERoleUIType.TravelNotes or ERoleUIType.Setting;
 
-    /// <summary>分类名 → 输入型页面 ID（与 BlockingPages 对应；切页签时页面实例复用、激活事件不触发，需即时补注册）</summary>
-    static int? PageIdForTab(string tab) => tab switch
+    /// <summary>分类类型 → 输入型页面 ID（与 BlockingPages 对应；切页签时页面实例复用、激活事件不触发，需即时补注册）</summary>
+    static int? PageIdForTab(ERoleUIType t) => t switch
     {
-        "行囊" => (int)EnPageID.BagMain,        // 15
-        "披挂" => (int)EnPageID.EquipMain,      // 14
-        "修行" => (int)EnPageID.TalentMain,     // 29
-        "游记" => (int)EnPageID.TravelNotesMain,// 55
-        "设置" => (int)EnPageID.Setting,        // 33
+        ERoleUIType.Bag         => (int)EnPageID.BagMain,        // 15
+        ERoleUIType.Equip       => (int)EnPageID.EquipMain,      // 14
+        ERoleUIType.Practice    => (int)EnPageID.TalentMain,     // 29
+        ERoleUIType.TravelNotes => (int)EnPageID.TravelNotesMain,// 55
+        ERoleUIType.Setting     => (int)EnPageID.Setting,        // 33
         _ => null,
     };
 
-    static void RegisterPageForTab(string tab)
+    static void RegisterPageForTab(ERoleUIType t)
     {
-        var pid = PageIdForTab(tab);
+        var pid = PageIdForTab(t);
         if (pid.HasValue) GameState.SetPageActive(pid.Value, true);
     }
 
     /// <summary>离开分类时注销其输入型页面注册（2026-08-11）。</summary>
-    static void UnregisterPageForTab(string tab)
+    static void UnregisterPageForTab(ERoleUIType t)
     {
-        var pid = PageIdForTab(tab);
+        var pid = PageIdForTab(t);
         if (pid.HasValue) GameState.SetPageActive(pid.Value, false);
     }
 
-    /// <summary>聚焦控件类名 → 背包分类（从左到右：修行、披挂、行囊、游记、设置）。
-    /// 注意：商店商品格子 BI_InventoryItem_Shop_C 也以 BI_InventoryItem 开头，
-    /// 必须先排除（商店不是背包页，误判会播报"行囊"并吞掉商店播报，2026-08-11 修复）。
-    /// 2026-08-13 再修：披挂铸造/装备商店格子 BI_EquipItem_Forge_C 也以 BI_EquipItem 开头，
-    /// 且是聚焦型格子（与商店商品格子的纯轮询不同），排除后走通用提取链路即时播报
-    /// （探针实测：误判"披挂"会吞掉格子朗读并反复重播分类名）。
-    /// 2026-08-29（老师方案 A）：分类名改读游戏本地化词条（DSRoleMain.AddTab 存 DSTabBase.Name，
-    /// 词条 ID 735/736/737/739/1639 反编译实锤），中文字符串从代码消失，切语言自动跟随；
-    /// 触发机制（聚焦驱动）原样不动，排除规则不受影响。</summary>
-    static string? ClassToTab(string className)
+    /// <summary>聚焦控件类名 → 一级页签类型（仅用于吞格子范围判定，不再用于播报）。
+    /// 排除规则保留：商店商品格子（BI_InventoryItem_Shop）、披挂铸造/装备商店格子
+    /// （BI_EquipItem_Forge/BI_GearItem_Forge）复用背包类名前缀但非背包页，先排除防误吞
+    /// （2026-08-11/13 修复）。</summary>
+    static ERoleUIType? ClassToTabType(string className)
     {
         if (className.StartsWith("BI_InventoryItem_Shop")) return null;   // 商店商品格子（土地庙商店）
         if (className.StartsWith("BI_EquipItem_Forge")) return null;      // 披挂铸造/装备商店格子
         if (className.StartsWith("BI_GearItem_Forge")) return null;       // 葫芦/酒升阶格子（申猴页，非背包）
-        if (className.StartsWith("BI_InventoryItem")) return TabName(ERoleUIType.Bag);
+        if (className.StartsWith("BI_InventoryItem")) return ERoleUIType.Bag;
         if (className.StartsWith("BI_EquipItem") || className.StartsWith("BI_GearItem")
-            || className.StartsWith("BI_QuickItem")) return TabName(ERoleUIType.Equip);
+            || className.StartsWith("BI_QuickItem")) return ERoleUIType.Equip;
         if (className.StartsWith("BI_AbilityIcon") || className.StartsWith("BI_SkillIcon")
-            || className.StartsWith("BI_TalentItem")) return TabName(ERoleUIType.Practice);
-        if (className.StartsWith("BI_TravelNotesMain")) return TabName(ERoleUIType.TravelNotes);
-        if (className.StartsWith("BI_SettingTab")) return TabName(ERoleUIType.Setting);
+            || className.StartsWith("BI_TalentItem")) return ERoleUIType.Practice;
+        if (className.StartsWith("BI_TravelNotesMain")) return ERoleUIType.TravelNotes;
+        if (className.StartsWith("BI_SettingTab")) return ERoleUIType.Setting;
         return null;
     }
 
-    /// <summary>顶层页签中文名（2026-08-29 老师方案 A）：读游戏本地化词条，
-    /// 词条 ID 实锤：Practice=1639 / Equip=735 / Bag=736 / TravelNotes=737 / Setting=739。
-    /// 读不到返回 null（降级为不播报分类，不破坏现有状态机）。</summary>
-    static string? TabName(ERoleUIType t)
+    /// <summary>从 DSRoleMain.TabData 读分类本地化名（老师方案：GetAllTabList 返回全量扁平表，
+    /// 不受 WorkingGroup 切换影响——切到修行子组后 GetTabDataById 可能查不到"行囊"）；
+    /// 读不到兜底词条 ID（修行1639/披挂735/行囊736/游记737/设置739，反编译实锤）。</summary>
+    static string? ResolveTabName(int tab)
     {
-        var wordId = t switch
+        try
+        {
+            var ds = GSG.DStoreSvc?.GetDSRoleMain();
+            if (ds != null)
+                foreach (var item in ds.TabData.GetAllTabList())
+                    if (item.Id.Value == tab)
+                        return item.Name.Value?.ToString();
+        }
+        catch { }
+        var wordId = (ERoleUIType)tab switch
         {
             ERoleUIType.Practice    => EUIWordID.ROLE_MAIN_TAB_PRACTICE,
             ERoleUIType.Equip       => EUIWordID.ROLE_MAIN_TAB_EQUIP,
@@ -199,7 +220,6 @@ public static class BagTabAnnouncer
             ERoleUIType.Setting     => EUIWordID.ROLE_MAIN_TAB_SETTING,
             _ => (EUIWordID)0,
         };
-        try { return GSB1UIUtil.GetUIWordDescFText(wordId).ToString(); }
-        catch { return null; }
+        try { return GSB1UIUtil.GetUIWordDescFText(wordId).ToString(); } catch { return null; }
     }
 }
