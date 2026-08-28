@@ -106,6 +106,22 @@ public static class PopupSpeaker
     static int _medXp, _medLevel, _medTalent;
     const int MeditationArmWindowMs = 300_000;   // 武装窗口：靠近打坐点后 5 分钟
 
+    // ── 战斗升级播报（2026-08-28 老师方案）──
+    // 轮询检测等级/灵光点上升即播报：等级只升不减、灵光点单调递增（升级/打坐/
+    // 章节结算才给），边缘检测干净无"值重复"。基线首次进游戏建立不播报，
+    // 热重载（Start）复位防误报。复用 FastPoll，不新增定时器。
+    static bool _levelBaseReady;
+    static int _lastLevel, _lastTalent;
+
+    // ── 喝葫芦播报（2026-08-28 老师方案）──
+    // 轮询检测葫芦剩余饮数（BloodBottomNum）下降 = 喝了一口（回土地庙/休息
+    // 补充会上升，不算喝）→ 与上一轮血量/气力差值得回复量 → 播报
+    // "回复生命X，回复气力Y，剩余Z次"（满血喝只报剩余）。泡制物效果
+    // （HudEffectDesc）为第二步，本次不做。失败（异常）跳过本轮不动基线。
+    static bool _gourdBaseReady;
+    static int _lastBloodBottomNum;
+    static float _lastHp, _lastMp;
+
     /// <summary>启动高频轮询（SceneMonitor.Start 调用）。</summary>
     public static void Start()
     {
@@ -113,6 +129,8 @@ public static class PopupSpeaker
         _pollTimerRunning = true;
         _slowMode = false;      // 热重载复位空闲降频状态（2026-08-21）
         _emptyMissCount = 0;
+        _levelBaseReady = false;   // 热重载复位升级/葫芦基线（防旧基线误报，2026-08-28）
+        _gourdBaseReady = false;
         _pollTimer = new System.Threading.Timer(_ =>
         {
             try
@@ -142,6 +160,8 @@ public static class PopupSpeaker
     static void FastPoll()
     {
         MeditationCheck();   // 打坐奖励检测（武装中才动作，边缘检测 DropTalentPointNum）
+        LevelUpCheck();      // 战斗升级检测（等级/灵光点上升即播报，2026-08-28）
+        GourdDrinkCheck();   // 喝葫芦检测（饮数下降 + 血量/气力差分，2026-08-28）
         var page = FindPopupPage();
         if (page == null)
         {
@@ -227,6 +247,90 @@ public static class PopupSpeaker
             A11yTolk.Speak(text, interrupt: true);
         }
         catch { }
+    }
+
+    /// <summary>战斗升级检测（FastPoll 每 tick 调用）：等级/灵光点上升即播报。
+    /// 2026-08-28 老师方案：等级只升不减、灵光点单调递增（升级/打坐/章节结算才给），
+    /// 边缘检测干净。首次进游戏只建基线不播报；读失败（等级 &lt;= 0）跳过本轮不动
+    /// 基线，防失败值 0 污染后下轮误报。</summary>
+    static void LevelUpCheck()
+    {
+        if (!GameState.IsInGame) return;
+        int level = ReadLevel();
+        int talent = ReadTalentPoint();
+        if (!_levelBaseReady)
+        {
+            if (level <= 0) return;   // 首次读失败（玩家不可用），等下一轮
+            _lastLevel = level;
+            _lastTalent = talent;
+            _levelBaseReady = true;
+            return;
+        }
+        if (level <= 0) return;   // 读失败：不动基线
+        var parts = new List<string>();
+        if (level > _lastLevel)
+        {
+            parts.Add("等级提升");
+            _lastLevel = level;
+        }
+        if (talent > _lastTalent)
+        {
+            parts.Add($"灵光点 +{talent - _lastTalent}");
+            _lastTalent = talent;
+        }
+        if (parts.Count == 0) return;
+        var text = string.Join("，", parts);
+        A11yLog.Info($"[LevelUp] 播报: {text}");
+        A11yTolk.Speak(text, interrupt: true);
+    }
+
+    /// <summary>喝葫芦检测（FastPoll 每 tick 调用）：剩余饮数下降 = 喝了一口 →
+    /// 与上一轮血量/气力差值得回复量 → 播报"回复生命X，回复气力Y，剩余Z次"。
+    /// 2026-08-28 老师方案：饮数上升（土地庙/休息补充、葫芦升级）不算喝，只更新
+    /// 基线；满血喝（差值 &lt;= 1）不报回复只报剩余；读取异常跳过本轮不动基线。</summary>
+    static void GourdDrinkCheck()
+    {
+        if (!GameState.IsInGame) return;
+        var player = WkUtils.GetControlledPawn();
+        if (player == null || player.IsDestroyed) return;
+        int drink;
+        float hp, mp;
+        try
+        {
+            drink = (int)System.Math.Round(BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.BloodBottomNum));
+            hp = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.Hp);
+            mp = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.Mp);
+        }
+        catch { return; }
+        if (!_gourdBaseReady)
+        {
+            _lastBloodBottomNum = drink;
+            _lastHp = hp;
+            _lastMp = mp;
+            _gourdBaseReady = true;
+            return;
+        }
+        if (drink >= _lastBloodBottomNum)
+        {
+            // 上升/持平：补充或没喝，基线跟随（喝后下一口才能正确差分）
+            _lastBloodBottomNum = drink;
+            _lastHp = hp;
+            _lastMp = mp;
+            return;
+        }
+        // 饮数下降 = 喝了一口
+        float hpDiff = hp - _lastHp;
+        float mpDiff = mp - _lastMp;
+        _lastBloodBottomNum = drink;
+        _lastHp = hp;
+        _lastMp = mp;
+        var parts = new List<string>();
+        if (hpDiff > 1f) parts.Add($"回复生命{hpDiff:0}");
+        if (mpDiff > 1f) parts.Add($"回复气力{mpDiff:0}");
+        parts.Add($"剩余{drink}次");
+        var text = string.Join("，", parts);
+        A11yLog.Info($"[Gourd] 播报: {text}");
+        A11yTolk.Speak(text, interrupt: true);
     }
 
     // ── 玩家属性读取（打坐快照/差值用；读取路径与游戏 UI 同源，反编译实锤 2026-08-27：
