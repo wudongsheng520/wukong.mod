@@ -145,6 +145,17 @@ public static class ShopAnnouncer
                 OnAnnounce?.Invoke(openText);
                 return;
             }
+
+            // ── 分类切换检测（2026-08-29 从聚焦事件挪进轮询）──
+            // 切分类后 ≤200ms 内即时更新基线（静默，分类名不可靠不播），用户第一下按键
+            // 即正常播格子；聚焦事件的同款分支保留作手快兜底（轮询未跑到时先到先静默）。
+            int curTab = ReadSecTabIdx(ds);
+            if (curTab != _lastTabIdx)
+            {
+                _lastTabIdx = curTab;
+                _lastItemId = -1;
+                A11yLog.Info($"[ShopAnnouncer] 分类切换(轮询): idx={curTab}（静默）");
+            }
         }
         catch { }
     }
@@ -209,8 +220,8 @@ public static class ShopAnnouncer
             }
 
             // ── 分类切换：静默（名称不可靠，误报"买入/卖出"误导，2026-08-11），仅重置商品状态 ──
-            // 切换瞬间新分类首格自动聚焦即走这里静默（首格吞掉是预期），
-            // _lastItemId=-1 保证下一次聚焦（用户按键）必播（2026-08-29 删首格静默标记）
+            // 轮询每 200ms 检测并更新基线（2026-08-29）；这里保留作手快兜底——
+            // 切分类后轮询未跑到而用户已按键时，首格静默在这里消费
             if (tabIdx != _lastTabIdx)
             {
                 _lastTabIdx = tabIdx;
