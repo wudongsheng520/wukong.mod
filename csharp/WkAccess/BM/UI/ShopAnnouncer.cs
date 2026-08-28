@@ -25,7 +25,6 @@ public static class ShopAnnouncer
     static bool _active;
     static int _lastTabIdx = -1;   // 当前页签索引（-1=未初始化）
     static int _lastItemId = -1;   // 当前商品物品 ID
-    static bool _firstItemPending; // 打开/切分类后的首次商品就绪待静默（用户需求：按键才播，2026-08-11）
     static bool _tabConfirmed;     // 打开/重开后的页签是否已确认（防重开瞬间 ActiveIdx 仍为买入）
     static int _tabConfirmAt;      // 页签确认窗口起点
     const int ConfirmPollMs = 200;   // 确认子页面检测轮询间隔（2026-08-27 改造：商品朗读改聚焦
@@ -200,8 +199,8 @@ public static class ShopAnnouncer
                 _tabConfirmed = true;
                 _lastTabIdx = tabIdx;
                 _lastItemId = itemId;   // 基线=当前格：播完"商店，灵蕴"后下一次聚焦即播格子
-                // （2026-08-29 修复：原在此置 _firstItemPending=true，聚焦事件驱动下会多吞一格——
-                // 打开商店的首格聚焦已由 _lastTabIdx<0 分支静默，再开基线则"第二下按键"无播报）
+                // （2026-08-29 修复：原来聚焦事件驱动下会多吞一格——打开商店的首格聚焦已由
+                // _lastTabIdx<0 分支静默，若再开静默基线则"第二下按键"无播报）
                 var own = ReadOwnNum(ds);
                 var openText = own > 0 ? $"商店，灵蕴{own}" : "商店";
                 A11yLog.Info($"[ShopAnnouncer] 商店打开: 商品={itemId} 灵蕴={own}");
@@ -210,11 +209,12 @@ public static class ShopAnnouncer
             }
 
             // ── 分类切换：静默（名称不可靠，误报"买入/卖出"误导，2026-08-11），仅重置商品状态 ──
+            // 切换瞬间新分类首格自动聚焦即走这里静默（首格吞掉是预期），
+            // _lastItemId=-1 保证下一次聚焦（用户按键）必播（2026-08-29 删首格静默标记）
             if (tabIdx != _lastTabIdx)
             {
                 _lastTabIdx = tabIdx;
                 _lastItemId = -1;
-                _firstItemPending = true;
                 A11yLog.Info($"[ShopAnnouncer] 分类切换: idx={tabIdx}（静默）");
                 return;
             }
@@ -229,7 +229,6 @@ public static class ShopAnnouncer
             if (isEquipShop)
             {
                 _lastItemId = itemId;
-                _firstItemPending = false;
                 if (itemId > 0) BagItemTracker.UpdateFromShopGoods(itemId);
                 var forgeName = ResolveGoodsName(itemId);
                 if (string.IsNullOrEmpty(forgeName))
@@ -247,17 +246,6 @@ public static class ShopAnnouncer
                 if (forgeHint != null) forgeText += "，" + forgeHint;
                 A11yLog.Info($"[ShopAnnouncer] 装备商店格子: {forgeText}");
                 OnAnnounce?.Invoke(forgeText);
-                return;
-            }
-
-            // 切分类后的首次格子聚焦（物品或空格）：只记基线不播报——
-            // 用户需求"播完货币就安静，按方向键才开口"；打开商店场景已由
-            // _lastTabIdx<0 / _tabConfirmed 分支承担静默，2026-08-29 起不再走这里
-            if (_firstItemPending)
-            {
-                _firstItemPending = false;
-                _lastItemId = itemId;
-                A11yLog.Debug($"[ShopAnnouncer] 首格静默基线: {itemId}");
                 return;
             }
 
@@ -300,7 +288,6 @@ public static class ShopAnnouncer
         _lastTabIdx = -1;
         _lastItemId = -1;
         _tabConfirmed = false;
-        _firstItemPending = false;
         _inConfirm = false;         // 确认页状态复位（商店重开必为列表页）
         _confirmItemId = -1;
         _confirmNum = -1;
