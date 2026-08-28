@@ -815,45 +815,60 @@ public static class B1WidgetExtractors
     }
 
     /// <summary>葫芦/酒升阶格子（申猴页，TileView 动态条目）：行囊同款 DataStore 链路。
-    /// 有物品 → 名字（记录供 Y 键详情）；空格子 → "空"（探针实锤：空格子提取文本为空不播）。</summary>
+    /// 有物品 → 名字 + 行列；空格子 → "空" + 行列（2026-08-29 加行列，格式与行囊/商店一致）。</summary>
     static string? Extract_GearItemForge(UUserWidget w)
     {
         try
         {
             var ds = BagItemTracker.TryGetEntryDataStore(w);
             var itemId = BagItemTracker.TryGetIdFromDataStore(ds);
+            // 行列：按葫芦页/酒页各自持有的 DataStore 认领 TileView（2026-08-29）
+            string? pos = null;
+            if (GameState.IsPageOpen((int)EnPageID.HuluStrength)
+                || GameState.IsPageOpen((int)EnPageID.WineStrength))
+            {
+                var loc = BagGridLocator.LocateFocusedIn(w, "DSHuluStrength", "DSWineStrength");
+                if (loc != null) pos = $"{loc.Value.Row}行{loc.Value.Col}格，共{loc.Value.Cols}格";
+            }
             if (itemId > 0)
             {
                 BagItemTracker.UpdateFromEquipEntry(itemId);
-                var itemName = B1WidgetResolvers.ResolveEquipNameById(itemId);
-                if (itemName == null) itemName = BagItemTracker.ResolveItemName(itemId);
-                if (itemName != null) return itemName;
-                return "升阶物品 [??]";
+                var itemName = B1WidgetResolvers.ResolveEquipNameById(itemId)
+                               ?? BagItemTracker.ResolveItemName(itemId);
+                if (itemName != null) return pos == null ? itemName : $"{itemName}，{pos}";
+                return pos == null ? "升阶物品 [??]" : $"升阶物品 [??]，{pos}";
             }
-            if (ds != null) return "空";
-            return UIScreenTextProvider.FindAnyText(w) ?? "空";
+            if (ds != null) return pos == null ? "空" : $"空，{pos}";
+            return UIScreenTextProvider.FindAnyText(w) ?? (pos == null ? "空" : $"空，{pos}");
         }
         catch { }
         return UIScreenTextProvider.FindAnyText(w) ?? "空";
     }
 
     /// <summary>泡制页泡酒物槽（BI_MaterialListItem_V2_C，TileView 动态条目）：
-    /// 行囊同款 DataStore 链路。有物品 → 名字（记录供 Y 键详情）；空格子 → "空"。</summary>
+    /// 行囊同款 DataStore 链路。有物品 → 名字 + 行列；空格子 → "空" + 行列（2026-08-29 加行列）。</summary>
     static string? Extract_MaterialListItem(UUserWidget w)
     {
         try
         {
             var ds = BagItemTracker.TryGetEntryDataStore(w);
             var itemId = BagItemTracker.TryGetIdFromDataStore(ds);
+            // 行列：泡制页持有 DSSoakingMain（2026-08-29；更换子视图的列表条目同款适用）
+            string? pos = null;
+            if (GameState.IsPageOpen((int)EnPageID.SoakingMain))
+            {
+                var loc = BagGridLocator.LocateFocusedIn(w, "DSSoakingMain");
+                if (loc != null) pos = $"{loc.Value.Row}行{loc.Value.Col}格，共{loc.Value.Cols}格";
+            }
             if (itemId > 0)
             {
                 BagItemTracker.UpdateFromDataStore(ds, itemId);
                 var itemName = BagItemTracker.ResolveItemName(itemId);
-                if (!string.IsNullOrEmpty(itemName)) return itemName;
-                return UIScreenTextProvider.FindAnyText(w) ?? "泡酒物 [??]";
+                if (!string.IsNullOrEmpty(itemName)) return pos == null ? itemName : $"{itemName}，{pos}";
+                return UIScreenTextProvider.FindAnyText(w) ?? (pos == null ? "泡酒物 [??]" : $"泡酒物 [??]，{pos}");
             }
-            if (ds != null) return "空";
-            return UIScreenTextProvider.FindAnyText(w) ?? "空";
+            if (ds != null) return pos == null ? "空" : $"空，{pos}";
+            return UIScreenTextProvider.FindAnyText(w) ?? (pos == null ? "空" : $"空，{pos}");
         }
         catch { }
         return UIScreenTextProvider.FindAnyText(w) ?? "空";

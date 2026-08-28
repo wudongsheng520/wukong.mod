@@ -2,6 +2,7 @@ namespace WkAccess.BM.UI;
 
 /// <summary>
 /// 行囊页（BagMain）网格定位 — 当前聚焦格子是列表里第几个。
+/// 通用版 LocateFocusedIn 供葫芦/酒升阶、泡制页复用（2026-08-29）。
 /// 布局：物品区 4 列 × 4 行 = 16 格（2026-08-27 用户肉眼实锤）。
 ///
 /// 正确索引来源（2026-08-27 反编译实锤，替换旧的 ItemList 匹配 + NoneItemIdx 方案）：
@@ -34,20 +35,32 @@ public static class BagGridLocator
     /// <summary>当前聚焦格子的行/列/每行列数（均 1 起；定位不到返回 null）</summary>
     public static (int Row, int Col, int Cols)? LocateFocused(UUserWidget w)
     {
-        var idx = GetFocusedGridIndex(w);
+        var idx = GetFocusedGridIndex(w, "DSBagMain");
         if (idx == null || idx < 0) return null;
-        var cols = GetColumnCount(w);
+        var cols = GetColumnCount(w, "DSBagMain");
+        if (cols <= 0) cols = DefaultColumns;
+        return (idx.Value / cols + 1, idx.Value % cols + 1, cols);
+    }
+
+    /// <summary>通用版行列定位（2026-08-29 葫芦/酒升阶、泡制页适配）：
+    /// 按"页面持有的 DataStore 类型名"认领页面，其余与行囊同款
+    /// （GSTileView.GetIndexForItem(CurEntryItemObj) 权威索引 + GetColumnNum 列数）。</summary>
+    public static (int Row, int Col, int Cols)? LocateFocusedIn(UUserWidget w, params string[] pageDsTypes)
+    {
+        var idx = GetFocusedGridIndex(w, pageDsTypes);
+        if (idx == null || idx < 0) return null;
+        var cols = GetColumnCount(w, pageDsTypes);
         if (cols <= 0) cols = DefaultColumns;
         return (idx.Value / cols + 1, idx.Value % cols + 1, cols);
     }
 
     /// <summary>当前聚焦格子的 0 起网格索引：TileView.GetIndexForItem(条目对象)。
     /// 取不到返回 null（调用方回退为只报名字/空，不报错误行列）。</summary>
-    static int? GetFocusedGridIndex(UUserWidget w)
+    static int? GetFocusedGridIndex(UUserWidget w, params string[] pageDsTypes)
     {
         try
         {
-            var tv = FindBagTileView(w);
+            var tv = FindTileView(w, pageDsTypes);
             if (tv == null) return null;
             var entry = GetEntryObj(w);
             if (entry == null) return null;
@@ -59,11 +72,11 @@ public static class BagGridLocator
     }
 
     /// <summary>行囊物品区每行列数（TileView.GetColumnNum，取不到返回 0）。</summary>
-    static int GetColumnCount(UUserWidget w)
+    static int GetColumnCount(UUserWidget w, params string[] pageDsTypes)
     {
         try
         {
-            var tv = FindBagTileView(w);
+            var tv = FindTileView(w, pageDsTypes);
             return tv == null ? 0 : (CallIntMethod(tv, "GetColumnNum", null) ?? 0);
         }
         catch { }
@@ -83,11 +96,12 @@ public static class BagGridLocator
     }
 
     /// <summary>
-    /// 找到行囊页的物品 TileView（BI_TileView）。
-    /// 只在"持有 DSBagMain 数据层"的那个页面里找 TileView 字段——避免 GetAllShowingPage
-    /// 返回的其它页面（装备商店/炼丹等）里的 TileView 被误匹配。
+    /// 找到持有指定 DataStore 类型的页面的 TileView（BI_TileView）。
+    /// 只在该页面里找 TileView 字段——避免 GetAllShowingPage 返回的其它页面
+    /// （装备商店/炼丹/泡制等）里的 TileView 被误匹配；行囊页传 "DSBagMain"，
+    /// 葫芦/酒升阶传 "DSHuluStrength"/"DSWineStrength"，泡制页传 "DSSoakingMain"。
     /// </summary>
-    static object? FindBagTileView(UUserWidget w)
+    static object? FindTileView(UUserWidget w, params string[] pageDsTypes)
     {
         try
         {
@@ -98,7 +112,7 @@ public static class BagGridLocator
             foreach (var pg in pages)
             {
                 if (pg == null) continue;
-                if (!PageHasBagDataStore(pg)) continue;
+                if (!PageHasAnyDataStore(pg, pageDsTypes)) continue;
                 foreach (var f in pg.GetType().GetFields(_flags))
                 {
                     object? v = null;
@@ -113,16 +127,17 @@ public static class BagGridLocator
         return null;
     }
 
-    /// <summary>该页面是否为行囊页（有 DSBagMain 字段）。</summary>
-    static bool PageHasBagDataStore(object pg)
+    /// <summary>页面是否持有任一指定类型的 DataStore 字段（匹配字段值的运行时类型名）。</summary>
+    static bool PageHasAnyDataStore(object pg, params string[] dsTypeNames)
     {
+        if (dsTypeNames == null || dsTypeNames.Length == 0) return false;
         try
         {
             foreach (var f in pg.GetType().GetFields(_flags))
             {
                 object? v = null;
                 try { v = f.GetValue(pg); } catch { continue; }
-                if (v != null && v.GetType().Name == "DSBagMain") return true;
+                if (v != null && dsTypeNames.Contains(v.GetType().Name)) return true;
             }
         }
         catch { }
