@@ -1,4 +1,5 @@
 using WkAccess.A11y;
+using B1UI.GSUI;
 
 namespace WkAccess.BM.UI;
 
@@ -165,19 +166,40 @@ public static class BagTabAnnouncer
     /// 必须先排除（商店不是背包页，误判会播报"行囊"并吞掉商店播报，2026-08-11 修复）。
     /// 2026-08-13 再修：披挂铸造/装备商店格子 BI_EquipItem_Forge_C 也以 BI_EquipItem 开头，
     /// 且是聚焦型格子（与商店商品格子的纯轮询不同），排除后走通用提取链路即时播报
-    /// （探针实测：误判"披挂"会吞掉格子朗读并反复重播分类名）。</summary>
+    /// （探针实测：误判"披挂"会吞掉格子朗读并反复重播分类名）。
+    /// 2026-08-29（老师方案 A）：分类名改读游戏本地化词条（DSRoleMain.AddTab 存 DSTabBase.Name，
+    /// 词条 ID 735/736/737/739/1639 反编译实锤），中文字符串从代码消失，切语言自动跟随；
+    /// 触发机制（聚焦驱动）原样不动，排除规则不受影响。</summary>
     static string? ClassToTab(string className)
     {
         if (className.StartsWith("BI_InventoryItem_Shop")) return null;   // 商店商品格子（土地庙商店）
         if (className.StartsWith("BI_EquipItem_Forge")) return null;      // 披挂铸造/装备商店格子
         if (className.StartsWith("BI_GearItem_Forge")) return null;       // 葫芦/酒升阶格子（申猴页，非背包）
-        if (className.StartsWith("BI_InventoryItem")) return "行囊";
+        if (className.StartsWith("BI_InventoryItem")) return TabName(ERoleUIType.Bag);
         if (className.StartsWith("BI_EquipItem") || className.StartsWith("BI_GearItem")
-            || className.StartsWith("BI_QuickItem")) return "披挂";
+            || className.StartsWith("BI_QuickItem")) return TabName(ERoleUIType.Equip);
         if (className.StartsWith("BI_AbilityIcon") || className.StartsWith("BI_SkillIcon")
-            || className.StartsWith("BI_TalentItem")) return "修行";
-        if (className.StartsWith("BI_TravelNotesMain")) return "游记";
-        if (className.StartsWith("BI_SettingTab")) return "设置";
+            || className.StartsWith("BI_TalentItem")) return TabName(ERoleUIType.Practice);
+        if (className.StartsWith("BI_TravelNotesMain")) return TabName(ERoleUIType.TravelNotes);
+        if (className.StartsWith("BI_SettingTab")) return TabName(ERoleUIType.Setting);
         return null;
+    }
+
+    /// <summary>顶层页签中文名（2026-08-29 老师方案 A）：读游戏本地化词条，
+    /// 词条 ID 实锤：Practice=1639 / Equip=735 / Bag=736 / TravelNotes=737 / Setting=739。
+    /// 读不到返回 null（降级为不播报分类，不破坏现有状态机）。</summary>
+    static string? TabName(ERoleUIType t)
+    {
+        var wordId = t switch
+        {
+            ERoleUIType.Practice    => EUIWordID.ROLE_MAIN_TAB_PRACTICE,
+            ERoleUIType.Equip       => EUIWordID.ROLE_MAIN_TAB_EQUIP,
+            ERoleUIType.Bag         => EUIWordID.ROLE_MAIN_TAB_BAG,
+            ERoleUIType.TravelNotes => EUIWordID.ROLE_MAIN_TAB_TRAVEL_NOTES,
+            ERoleUIType.Setting     => EUIWordID.ROLE_MAIN_TAB_SETTING,
+            _ => (EUIWordID)0,
+        };
+        try { return GSB1UIUtil.GetUIWordDescFText(wordId).ToString(); }
+        catch { return null; }
     }
 }
