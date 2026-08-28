@@ -60,6 +60,7 @@ public static class BagTabAnnouncer
             // 2) 变化检测（基线 -1 保证每次进入必报一次）
             if (tab == _lastWorkingTab) return;
             _lastWorkingTab = tab;
+            A11yLog.Info($"[BagTabAnnouncer][诊断] WorkingTab 变化 → {tab}");   // 临时诊断（2026-08-29，定位延迟后删除）
 
             // 3) 只对顶层 5 页签播报；子页签（奇术/身法/根器/炼丹/商店…）静默，交给各自 Announcer
             if (!IsTopLevelTab((ERoleUIType)tab)) return;

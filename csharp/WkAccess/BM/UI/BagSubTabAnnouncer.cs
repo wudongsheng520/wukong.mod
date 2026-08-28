@@ -6,21 +6,23 @@ namespace WkAccess.BM.UI;
 /// <summary>
 /// 行囊二级分类播报（2026-08-29）：行囊页内部有 物品/材料/泡制/炼制/任务 5 个分类，
 /// 玩家按肩键切换分类时播报当前分类名。
-/// 与 BagTabAnnouncer 的区别：那是角色主界面一级页签（行囊/披挂/修行/游记/设置，靠聚焦类名）；
-/// 本类只管"行囊页内部"二级分类，靠轮询 DSBagMain.WorkingTab。
+/// 与 BagTabAnnouncer 的区别：那是角色主界面一级页签（行囊/披挂/修行/游记/设置，
+/// 轮询 DSRoleMain.WorkingTab）；本类只管"行囊页内部"二级分类，轮询 DSBagMain.WorkingTab。
+/// 2026-08-29 用户反馈：进入行囊页时首分类"用品"会打断"行囊"播报——改为首次进入
+/// 只建基线不播报，等玩家在分类间切换时才报。
 /// </summary>
 public static class BagSubTabAnnouncer
 {
     public static event Action<string>? OnAnnounce;
 
-    static int _lastTab = -1;   // -1 = 基线未建立（进行囊页先报初始分类）
+    static int _lastTab = -1;   // -1 = 基线未建立（进行囊页只建基线、不播报初始分类）
 
     /// <summary>挂到 SceneMonitor.OnTick 每周期调用（游戏线程）。</summary>
     public static void Poll()
     {
         try
         {
-            // 行囊页没开：复位基线，下次进入重新播报初始分类
+            // 行囊页没开：复位基线（下次进入重新建基线，不播报）
             if (!GameState.IsPageOpen((int)EnPageID.BagMain))
             {
                 _lastTab = -1;
@@ -40,6 +42,7 @@ public static class BagSubTabAnnouncer
             if (tab <= 0) return;   // EBagTab.None
 
             if (tab == _lastTab) return;
+            if (_lastTab == -1) { _lastTab = tab; return; }   // 首次进入只建基线不播报（等玩家切分类再报）
             _lastTab = tab;
 
             // 名字：读游戏自己显示的 TxtDesc（官方中文，反编译实锤 1889+tab 词条，不硬编码）
