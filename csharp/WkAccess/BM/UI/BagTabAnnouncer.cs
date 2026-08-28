@@ -5,7 +5,8 @@ namespace WkAccess.BM.UI;
 /// <summary>
 /// 背包一级页签播报（2026-08-29 重构为轮询驱动，老师方案）。
 /// 触发：轮询 DSRoleMain.WorkingTab（ERoleUIType），变化即播报——去掉"等焦点"的延迟；
-/// 名字：从 DSRoleMain.TabData 读游戏本地化 FText，读不到兜底词条 ID（735/736/737/739/1639）。
+/// 名字：从 DSRoleMain.TabData 读游戏本地化 FText，读不到兜底词条 ID（735/736/737/739/1639/1138，
+/// 1138=根器，2026-08-29 纳入）。
 /// 吞格子：轮询播报后置单次标记（600ms 超时），NotifyFocusEnter 保留为"吞首格子"钩子——
 /// 播报全部由 Poll 负责，聚焦入口只吞不播。
 /// 时序安全：切页签是 WorkingTab 先变 → 播放切换动画（约 300ms）→ 动画结束才聚焦新页签首格子，
@@ -61,7 +62,7 @@ public static class BagTabAnnouncer
             if (tab == _lastWorkingTab) return;
             _lastWorkingTab = tab;
 
-            // 3) 只对顶层 5 页签播报；子页签（奇术/身法/根器/炼丹/商店…）静默，交给各自 Announcer
+            // 3) 只对顶层 6 页签播报；子页签（奇术/身法/炼丹/商店…）静默，交给各自 Announcer
             if (!IsTopLevelTab((ERoleUIType)tab)) return;
 
             // 4) 同步页面注册/注销 + 游记/设置清描述跟踪
@@ -142,17 +143,19 @@ public static class BagTabAnnouncer
             || GameState.IsPageOpen((int)EnPageID.EquipMain)
             || GameState.IsPageOpen((int)EnPageID.TalentMain)
             || GameState.IsPageOpen((int)EnPageID.LearnTalent)
+            || GameState.IsPageOpen((int)EnPageID.LearnLegacyTalent)   // 根器页签（2026-08-29 纳入：
+            //   不加则切到根器时被第一段误判"已离开背包页"→ 基线复位 → 根器永远不播）
             || GameState.IsPageOpen((int)EnPageID.TravelNotesMain)
             || GameState.IsPageOpen((int)EnPageID.Setting)
             || GameState.IsPageOpen((int)EnPageID.EquipShop);
     }
 
-    /// <summary>顶层 5 页签白名单；子页签（奇术/身法/根器/炼丹/商店…）静默，交给各自 Announcer。
-    /// 根器（GenQi）是真实存在的第 6 个一级页签，但按现状不播（由 LearnLegacyTalentAnnouncer 处理），
-    /// 本次重构保持行为不变（老师方案定稿）。</summary>
+    /// <summary>顶层 6 页签白名单；子页签（奇术/身法/炼丹/商店…）静默，交给各自 Announcer。
+    /// 根器（GenQi）2026-08-29 纳入：切到根器页签由本类播报页签名"根器"；
+    /// 格子内容播报仍由 LearnLegacyTalentAnnouncer 负责，二者互不冲突。</summary>
     static bool IsTopLevelTab(ERoleUIType t) => t is
         ERoleUIType.Practice or ERoleUIType.Equip or ERoleUIType.Bag
-        or ERoleUIType.TravelNotes or ERoleUIType.Setting;
+        or ERoleUIType.TravelNotes or ERoleUIType.Setting or ERoleUIType.GenQi;
 
     /// <summary>分类类型 → 输入型页面 ID（与 BlockingPages 对应；切页签时页面实例复用、激活事件不触发，需即时补注册）</summary>
     static int? PageIdForTab(ERoleUIType t) => t switch
@@ -162,6 +165,7 @@ public static class BagTabAnnouncer
         ERoleUIType.Practice    => (int)EnPageID.TalentMain,     // 29
         ERoleUIType.TravelNotes => (int)EnPageID.TravelNotesMain,// 55
         ERoleUIType.Setting     => (int)EnPageID.Setting,        // 33
+        ERoleUIType.GenQi       => (int)EnPageID.LearnLegacyTalent, // 31 根器页（2026-08-29 纳入）
         _ => null,
     };
 
@@ -199,7 +203,7 @@ public static class BagTabAnnouncer
 
     /// <summary>从 DSRoleMain.TabData 读分类本地化名（老师方案：GetAllTabList 返回全量扁平表，
     /// 不受 WorkingGroup 切换影响——切到修行子组后 GetTabDataById 可能查不到"行囊"）；
-    /// 读不到兜底词条 ID（修行1639/披挂735/行囊736/游记737/设置739，反编译实锤）。</summary>
+    /// 读不到兜底词条 ID（修行1639/披挂735/行囊736/游记737/设置739/根器1138，反编译实锤）。</summary>
     static string? ResolveTabName(int tab)
     {
         try
@@ -218,6 +222,7 @@ public static class BagTabAnnouncer
             ERoleUIType.Bag         => EUIWordID.ROLE_MAIN_TAB_BAG,
             ERoleUIType.TravelNotes => EUIWordID.ROLE_MAIN_TAB_TRAVEL_NOTES,
             ERoleUIType.Setting     => EUIWordID.ROLE_MAIN_TAB_SETTING,
+            ERoleUIType.GenQi       => EUIWordID.ROLE_MAIN_TAB_GENQI,   // 1138（2026-08-29 纳入）
             _ => (EUIWordID)0,
         };
         try { return GSB1UIUtil.GetUIWordDescFText(wordId).ToString(); } catch { return null; }
