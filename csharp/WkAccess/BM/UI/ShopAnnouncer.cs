@@ -287,7 +287,7 @@ public static class ShopAnnouncer
             if (posText != null) text += $"，{posText}";
             if (hint != null) text += "，" + hint;
             A11yLog.Info($"[ShopAnnouncer] 商品(聚焦): {text}");
-            OnAnnounce?.Invoke(text);
+            OnAnnounce?.Invoke(text!);   // name 已过非空检查，text 必非空
         }
         catch { }
     }
