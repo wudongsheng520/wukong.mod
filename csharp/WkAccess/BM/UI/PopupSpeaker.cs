@@ -232,6 +232,9 @@ public static class PopupSpeaker
 
             int xpNow = ReadXp(), levelNow = ReadLevel();
             int xpDelta = xpNow - _medXp, tpDelta = tpNow - _medTalent, lvDelta = levelNow - _medLevel;
+            // 同步升级检测基线：打坐播报已含本次灵光点/等级变化，防 LevelUpCheck 下轮重复播（2026-08-28）
+            _lastLevel = levelNow;
+            _lastTalent = tpNow;
             var parts = new List<string>();
             if (xpDelta > 0) parts.Add($"获得经验{xpDelta}");
             if (tpDelta > 0) parts.Add($"灵光点 +{tpDelta}");
