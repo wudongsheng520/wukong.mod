@@ -98,8 +98,9 @@ public static class ShopAnnouncer
         catch { }
     }
 
-    /// <summary>低频确认页检测（2026-08-27 改造：商品朗读改聚焦事件驱动后，
-    /// 轮询仅保留确认子页面数量/货币检测——点进商品格子后的 ShopType=BuyConfirm/SellConfirm 无聚焦语义）。</summary>
+    /// <summary>低频轮询（2026-08-27 改造：商品朗读改聚焦事件驱动后，
+    /// 轮询仅保留确认子页面数量/货币检测——点进商品格子后的 ShopType=BuyConfirm/SellConfirm 无聚焦语义）。
+    /// 2026-08-29：商店打开确认播报也从聚焦事件挪到轮询——进店不按键自动播"商店，灵蕴余额"。</summary>
     static void PollOnce(GSUIPage topPage)
     {
         try
@@ -122,6 +123,29 @@ public static class ShopAnnouncer
             _inConfirm = false;
             _confirmItemId = -1;
             _confirmNum = -1;
+
+            // ── 商店打开确认自动播报（2026-08-29）──
+            // 进店不按键也播"商店，灵蕴余额"：初始记录页签并开稳定窗口（防重开瞬间
+            // ActiveIdx 仍为买入误吞"卖出"，2026-08-11），窗口到期后播一次；
+            // 聚焦事件的同款分支保留作手快兜底（先到先播，_tabConfirmed 防双播）。
+            if (!_tabConfirmed)
+            {
+                if (_lastTabIdx < 0)
+                {
+                    _lastTabIdx = ReadSecTabIdx(ds);
+                    _tabConfirmAt = Environment.TickCount;
+                    return;
+                }
+                if (Environment.TickCount - _tabConfirmAt < TabSettleMs) return;
+                _tabConfirmed = true;
+                _lastTabIdx = ReadSecTabIdx(ds);
+                _lastItemId = ReadGoodsItemId(ReadActiveGoods(topPage)) ?? 0;   // 当前格商品做基线
+                var own = ReadOwnNum(ds);
+                var openText = own > 0 ? $"商店，灵蕴{own}" : "商店";
+                A11yLog.Info($"[ShopAnnouncer] 商店打开(自动): 商品={_lastItemId} 灵蕴={own}");
+                OnAnnounce?.Invoke(openText);
+                return;
+            }
         }
         catch { }
     }
@@ -156,10 +180,11 @@ public static class ShopAnnouncer
             int itemId = ReadGoodsItemId(goods) ?? 0;
 
             // 页签：ActiveIdx（实为买入页下分类切换，0=买入 1=卖出）
-            var secTabDs = ds.GetType().GetField("SecTabList", _flags)?.GetValue(ds);
-            int tabIdx = ReadBiPropInt(secTabDs?.GetType().GetField("ActiveIdx", _flags)?.GetValue(secTabDs)) ?? -1;
+            int tabIdx = ReadSecTabIdx(ds);
 
             // ── 打开商店：等页签稳定窗口后一次性播报"商店，灵蕴余额" ──
+            // 正常由轮询自动播（2026-08-29，进店不按键也报）；这里保留为手快兜底：
+            // 轮询 tick 未到而用户已按键时先到先播，_tabConfirmed 保证只播一次。
             if (_lastTabIdx < 0)
             {
                 _lastTabIdx = tabIdx;
@@ -440,6 +465,17 @@ public static class ShopAnnouncer
             var st = ds?.GetType().GetField("ShopType", _flags)?.GetValue(ds);
             var v = st?.GetType().GetProperty("Value")?.GetValue(st);
             return v == null ? -1 : Convert.ToInt32(v);
+        }
+        catch { return -1; }
+    }
+
+    /// <summary>买入页下的分类索引（SecTabList.ActiveIdx；名称不可靠不播，仅做切换检测）。</summary>
+    static int ReadSecTabIdx(object ds)
+    {
+        try
+        {
+            var secTabDs = ds.GetType().GetField("SecTabList", _flags)?.GetValue(ds);
+            return ReadBiPropInt(secTabDs?.GetType().GetField("ActiveIdx", _flags)?.GetValue(secTabDs)) ?? -1;
         }
         catch { return -1; }
     }
