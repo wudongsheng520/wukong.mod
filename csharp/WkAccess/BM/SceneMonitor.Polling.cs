@@ -63,9 +63,6 @@ public static partial class SceneMonitor
         // 土地庙商店页朗读（热重载兜底，2026-08-11）
         ShopAnnouncer.Poll();
 
-        // 行囊页内部二级分类播报（物品/材料/泡制/炼制/任务，2026-08-29）
-        BagSubTabAnnouncer.Poll();
-
         // 土地庙拾遗=精魂收集页朗读（热重载兜底，2026-08-13）
         SoulCollectAnnouncer.Poll();
 

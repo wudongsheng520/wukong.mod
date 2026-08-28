@@ -445,6 +445,11 @@ public static class XInputPoller
                     // 战斗主界面无聚焦事件）→ L3 误开属性菜单。轮询按页面可见性兜底清空。
                     BagTabAnnouncer.CheckLeaved();
 
+                    // 行囊二级分类播报（2026-08-29 提速）：33ms 高频轮询切分类立即报。
+                    // 原挂 SceneMonitor.OnTick（1~2s 周期），实测切页后约 1s 才报——搬到这里，
+                    // 有 UE 互操作必须 RunOnGameThread 包住（与上方 NavMenu/PlayerAttrMenu 同款）。
+                    FThreading.RunOnGameThread(BagSubTabAnnouncer.Poll);
+
                     // 组合解除判定：LT 与全部组合键都松开才清除（事件判定之后执行，保证依次松手不误触发）
                     if (!ltDown && comboMask == 0) _ltCombo = false;
                     _comboPrevMask = comboMask;
