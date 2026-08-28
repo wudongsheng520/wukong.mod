@@ -116,17 +116,6 @@ public static class XInputPoller
                     bool btnX = (st.Gamepad.wButtons & BTN_X) != 0;
                     bool btnXWas = hasPrev && (prev.Gamepad.wButtons & BTN_X) != 0;
 
-                    // ── 顶页签切换延迟诊断（2026-08-29 临时，定位后删除）──
-                    // 游戏内 RB/LB 切换角色主界面一级页签（行囊/披挂/修行/游记/设置），
-                    // 记下按下时刻，与 BagTabAnnouncer 的 WorkingTab 变化/播报日志比对，
-                    // 量化"按键→播报"延迟来源（游戏提交 WorkingTab 晚？还是轮询晚？）。
-                    bool btnRB = (st.Gamepad.wButtons & 0x0400) != 0;   // XINPUT_GAMEPAD_RIGHT_SHOULDER
-                    bool btnLB = (st.Gamepad.wButtons & 0x0100) != 0;   // XINPUT_GAMEPAD_LEFT_SHOULDER
-                    if (btnRB && hasPrev && (prev.Gamepad.wButtons & 0x0400) == 0)
-                        A11yLog.Info("[XInputPoller][诊断] 右肩键按下");
-                    if (btnLB && hasPrev && (prev.Gamepad.wButtons & 0x0100) == 0)
-                        A11yLog.Info("[XInputPoller][诊断] 左肩键按下");
-
                     // 组合键集合：方向四键 + A/B/X/Y（两两组合，非四键同时）
                     bool dpUp = (st.Gamepad.wButtons & BTN_DPAD_UP) != 0;
                     bool dpDown = (st.Gamepad.wButtons & BTN_DPAD_DOWN) != 0;

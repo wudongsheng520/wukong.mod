@@ -3,17 +3,13 @@ using WkAccess.A11y;
 namespace WkAccess.BM.UI;
 
 /// <summary>
-/// 背包一级页签播报（2026-08-29 方案 B + 同日延迟修复，双路触发）。
-/// 快速路径：新页签格子聚焦即播报——诊断实测游戏提交 WorkingTab 比肩键按下晚约
-/// 250-300ms（切换动画后才提交），而新页签格子聚焦几乎立即到达，聚焦触发恢复
-/// 原机制的低延迟，轮询不再等 WorkingTab。
-/// 兜底路径：轮询 DSRoleMain.WorkingTab（ERoleUIType）变化驱动——覆盖无默认聚焦的
-/// 页签切换/子页退回主页/进背包基线；快速路径播报后置 600ms 静默窗口，WorkingTab
-/// 追赶期间轮询只跟踪不重播。
+/// 背包一级页签播报（2026-08-29 重构为轮询驱动，老师方案）。
+/// 触发：轮询 DSRoleMain.WorkingTab（ERoleUIType），变化即播报——去掉"等焦点"的延迟；
 /// 名字：从 DSRoleMain.TabData 读游戏本地化 FText，读不到兜底词条 ID（735/736/737/739/1639）。
-/// 吞格子：播报后置单次标记（600ms 超时），NotifyFocusEnter 保留为"吞首格子"钩子。
-/// 时序安全：切页签是聚焦先到 → WorkingTab 后提交，快速路径先播报、轮询静默追赶，
-/// 不存在先轮询后聚焦的竞争（两种情况都有去重）。
+/// 吞格子：轮询播报后置单次标记（600ms 超时），NotifyFocusEnter 保留为"吞首格子"钩子——
+/// 播报全部由 Poll 负责，聚焦入口只吞不播。
+/// 时序安全：切页签是 WorkingTab 先变 → 播放切换动画（约 300ms）→ 动画结束才聚焦新页签首格子，
+/// 轮询 33ms 在 WorkingTab 变后几个 tick 内就报完并置标记，首格子聚焦永远晚于标记。
 /// </summary>
 public static class BagTabAnnouncer
 {
@@ -23,15 +19,11 @@ public static class BagTabAnnouncer
     /// <summary>吞格子标记最长存活：超过则作废（新页签无默认聚焦时的防漏）。</summary>
     const int EatMaxAgeMs = 600;
 
-    /// <summary>快速路径播报后的轮询静默窗口：覆盖 WorkingTab 追赶延迟（实测 ~250-300ms）+ 轮询周期余量。</summary>
-    const int PollQuietMs = 600;
-
     static ERoleUIType _currentTab;          // 当前一级页签（供 PlayerAttrMenu 等判定"是否披挂"）
     static int _lastWorkingTab = -1;         // WorkingTab 基线（-1 = 未建立，下次必报）
     static bool _eatNextFocus;               // 吞首个格子标记
     static DateTime _eatSetAt;               // 标记置位时刻
     static ERoleUIType _eatTabType;          // 标记对应的分类（限定吞的范围）
-    static int _pollQuietUntilTick;          // 轮询静默截止时刻（快速路径播报后置位，Environment.TickCount）
 
     /// <summary>当前一级页签类型（ERoleUIType；不在背包界面时为 None）。
     /// 替代原字符串 CurrentTab，供 PlayerAttrMenu / XInputPoller 判定"披挂"——
@@ -56,7 +48,6 @@ public static class BagTabAnnouncer
                     BagItemTracker.Clear();
                 }
                 _eatNextFocus = false;
-                _pollQuietUntilTick = 0;   // 快速路径静默窗口跨会话作废
                 return;
             }
 
@@ -69,10 +60,6 @@ public static class BagTabAnnouncer
             // 2) 变化检测（基线 -1 保证每次进入必报一次）
             if (tab == _lastWorkingTab) return;
             _lastWorkingTab = tab;
-
-            // 快速路径已播报的静默窗口（2026-08-29）：聚焦先于 WorkingTab 提交，切换后
-            // WorkingTab 追赶期间轮询只跟踪不播报，防重复（窗口含追赶延迟 + 轮询周期余量）。
-            if (Environment.TickCount < _pollQuietUntilTick) return;
 
             // 3) 只对顶层 5 页签播报；子页签（奇术/身法/根器/炼丹/商店…）静默，交给各自 Announcer
             if (!IsTopLevelTab((ERoleUIType)tab)) return;
@@ -123,33 +110,6 @@ public static class BagTabAnnouncer
             if (GameState.IsPageOpen((int)EnPageID.MedicineRecipe)
                 || GameState.IsPageOpen((int)EnPageID.Alchemy))
                 return AlchemyAnnouncer.EatFirstFocus();
-
-            // 快速路径（2026-08-29 顶页签延迟修复）：诊断实测游戏提交 WorkingTab 比肩键
-            // 按下晚约 250-300ms（切换动画后才提交），而新页签格子聚焦几乎立即到达——
-            // 页签切换以聚焦类名为准即时播报，不等 WorkingTab；轮询降级为兜底
-            // （无默认聚焦的页签切换/子页退回主页/进背包基线）。
-            // 时序：聚焦先到 → 快速路径播报并置静默窗口；WorkingTab 后提交 → 轮询静默追赶。
-            // 反向（轮询先报、聚焦后到）由吞格子标记处理，两种情况都不会重复播报。
-            var ft = ClassToTabType(className);
-            if (ft.HasValue && IsAnyBagPageOpen() && ft.Value != _currentTab)
-            {
-                // 离开上一分类：立即注销其输入型页面注册（防旧页残留 VisiblePages，2026-08-11）
-                UnregisterPageForTab(_currentTab);
-                _currentTab = ft.Value;
-                RegisterPageForTab(_currentTab);
-
-                // 游记/设置无描述概念，清除跟踪避免读到残留（2026-08-12 修复语义保留）
-                if (_currentTab == ERoleUIType.TravelNotes || _currentTab == ERoleUIType.Setting)
-                    BagItemTracker.Clear();
-
-                var name = ResolveTabName((int)_currentTab);
-                if (string.IsNullOrEmpty(name)) name = $"分类{(int)_currentTab}";
-                A11yLog.Info($"[BagTabAnnouncer] 进入背包分类: {name} (tab={(int)_currentTab}, 焦点即时)");   // "焦点即时"=快速路径，临时标注便于确认
-                OnTabEnter?.Invoke(name);
-
-                _pollQuietUntilTick = Environment.TickCount + PollQuietMs;   // 轮询静默，防 WorkingTab 追赶时重播
-                return true;   // 吞掉本次格子（它就是切页签后的首格子，UIFocusBuffer 跳过其内容朗读）
-            }
 
             if (!_eatNextFocus) return false;
 
