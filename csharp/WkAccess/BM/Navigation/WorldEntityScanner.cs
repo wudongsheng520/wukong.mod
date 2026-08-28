@@ -8,6 +8,8 @@ namespace WkAccess.BM.Navigation;
 /// 世界实体全量枚举（2026-08-10 起统一使用 UWorld 官方 GetAllActorsOfClassList 枚举）：
 /// 怪物/Boss 按 BUC_UnitBarInfoData（BarType ∈ Boss/Enemy/Elite）过滤，
 /// 交互物按 BUC_InteractData 过滤，土地庙按 BGURebirthPointBase 过滤。
+/// 2026-08-28：任务 NPC 兼挂血条+交互组件时（如马面），同时进敌人与交互物两列表，
+/// 右键交互扫描与下十字怪物扫描都能扫到。
 /// 之前用 ECS 反射枚举（BGW_ECSWorld → EntityManager → Archetype → Chunk）不稳定会漏单位，
 /// 官方枚举每次稳定全量（探针实锤：ECS 282/275 实体时有时无，牯护院 EliteBar 扫不到）。
 /// </summary>
@@ -88,6 +90,10 @@ public static class WorldEntityScanner
                                 bt == BtlShare.EBGUBloodBarType.EliteBar)
                             {
                                 enemies.Add(actor);
+                                // 任务 NPC（如马面）：同时挂血条 + 交互组件，需并入交互物列表供右键扫描；
+                                // 条件是"同现有交互物判定完全一致"，普通怪物无交互组件不会进来。
+                                var idata = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
+                                if (idata != null && idata.InteractiveUnitCommDesc != null) interactables.Add(actor);
                                 continue;
                             }
                         }
