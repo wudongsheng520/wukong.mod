@@ -868,7 +868,10 @@ public static class B1WidgetExtractors
                 var itemName = BagItemTracker.ResolveItemName(itemId);
                 if (!string.IsNullOrEmpty(itemName))
                 {
-                    var desc = BagItemTracker.ResolveItemDescription(itemId);
+                    // 泡制效果（2026-08-29 老师方案 + 探针修正）：ResolveItemDescription 拼的
+                    // EffectDesc/BriefDesc/Desc 对泡酒物全空（名字能读出证明 GetItemDesc 有值），
+                    // 效果文本实际在 HudEffectDesc（饮用效果）——直读两字段去重拼接
+                    var desc = ReadMatEffectText(itemId);
                     var text = string.IsNullOrEmpty(desc) ? itemName : $"{itemName}，{desc}";
                     return pos == null ? text : $"{text}，{pos}";
                 }
@@ -879,6 +882,27 @@ public static class B1WidgetExtractors
         }
         catch { }
         return UIScreenTextProvider.FindAnyText(w) ?? "空";
+    }
+
+    /// <summary>泡酒物泡制效果文本：GetItemDesc 的 EffectDesc/HudEffectDesc 去重拼接。
+    /// 2026-08-29 探针实锤：泡酒物效果在 HudEffectDesc（饮用效果）；通用描述链路
+    /// （EffectDesc/BriefDesc/Desc）对泡酒物为空，不能复用。</summary>
+    static string? ReadMatEffectText(int itemId)
+    {
+        try
+        {
+            var item = GameDBRuntime.GetItemDesc(itemId);
+            if (item == null) return null;
+            var parts = new List<string>();
+            foreach (var raw in new[] { item.EffectDesc, item.HudEffectDesc })
+            {
+                var d = B1WidgetResolvers.CleanEquipName(raw);
+                if (!string.IsNullOrEmpty(d) && !parts.Contains(d, StringComparer.Ordinal))
+                    parts.Add(d!);
+            }
+            return parts.Count > 0 ? string.Join("。", parts) : null;
+        }
+        catch { return null; }
     }
 
     /// <summary>泡制页当前仙酿描述项：内部控件名探针未能展开（动态数据），递归收集树内全部文本。</summary>
