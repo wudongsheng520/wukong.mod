@@ -702,6 +702,19 @@ public static class BagItemTracker
         }
     }
 
+    /// <summary>按物品 ID 读"泡制/泡酒物效果"（只取 EffectDesc 单字段，不含故事背景）。
+    /// 泡制页酒与泡酒物格子的效果源（与游戏 VIMatDetail.TxtEffectDesc 同源）。</summary>
+    public static string? ResolveItemEffectDesc(int itemId)
+    {
+        try
+        {
+            if (itemId <= 0) return null;
+            var desc = GameDBRuntime.GetItemDesc(itemId);
+            return B1WidgetResolvers.CleanEquipName(desc?.EffectDesc);
+        }
+        catch { return null; }
+    }
+
     /// <summary>按装备 ID 查基础属性文本（2026-08-14 兵器铸造页 Y 键详情复用；
     /// 与 ResolveEquipDescription 的属性段同款链路，返回如"攻击 30。防御 6"）。</summary>
     public static string? ResolveEquipAttributeText(int equipId)

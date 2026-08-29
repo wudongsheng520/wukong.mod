@@ -846,7 +846,8 @@ public static class B1WidgetExtractors
     }
 
     /// <summary>泡制页泡酒物槽（BI_MaterialListItem_V2_C，TileView 动态条目）：
-    /// 行囊同款 DataStore 链路。有物品 → 名字 + 行列；空格子 → "空" + 行列（2026-08-29 加行列）。</summary>
+    /// 行囊同款 DataStore 链路。有物品 → 名字 + 效果 + 行列；空格子 → "空" + 行列
+    /// （2026-08-29 加行列；2026-08-30 补泡酒物效果——之前只报名字缺效果）。</summary>
     static string? Extract_MaterialListItem(UUserWidget w)
     {
         try
@@ -864,7 +865,12 @@ public static class B1WidgetExtractors
             {
                 BagItemTracker.UpdateFromDataStore(ds, itemId);
                 var itemName = BagItemTracker.ResolveItemName(itemId);
-                if (!string.IsNullOrEmpty(itemName)) return pos == null ? itemName : $"{itemName}，{pos}";
+                if (!string.IsNullOrEmpty(itemName))
+                {
+                    var effect = BagItemTracker.ResolveItemEffectDesc(itemId);
+                    var text = string.IsNullOrEmpty(effect) ? itemName : $"{itemName}，{effect}";
+                    return pos == null ? text : $"{text}，{pos}";
+                }
                 return UIScreenTextProvider.FindAnyText(w) ?? (pos == null ? "泡酒物 [??]" : $"泡酒物 [??]，{pos}");
             }
             if (ds != null) return pos == null ? "空" : $"空，{pos}";
@@ -874,11 +880,26 @@ public static class B1WidgetExtractors
         return UIScreenTextProvider.FindAnyText(w) ?? "空";
     }
 
-    /// <summary>泡制页当前仙酿描述项：内部控件名探针未能展开（动态数据），递归收集树内全部文本。</summary>
+    /// <summary>泡制页当前仙酿描述项（2026-08-30 直路改造）：先走格子 DataStore → 酒 ID →
+    /// 名字 + 效果；控件不一定是 TileView 列表条目，拿不到条目 ID 再回退整树文本兜底。</summary>
     static string? Extract_WineDescItem(UUserWidget w)
     {
         try
         {
+            // 直路：格子 DataStore → 酒 ID → 名字 + 效果（与下格泡酒物同款链路）
+            var ds = BagItemTracker.TryGetEntryDataStore(w);
+            var itemId = BagItemTracker.TryGetIdFromDataStore(ds);
+            if (itemId > 0)
+            {
+                var itemName = BagItemTracker.ResolveItemName(itemId)
+                               ?? BagItemTracker.ResolveEquipName(itemId);
+                if (!string.IsNullOrEmpty(itemName))
+                {
+                    var effect = BagItemTracker.ResolveItemEffectDesc(itemId);
+                    return string.IsNullOrEmpty(effect) ? itemName : $"{itemName}，{effect}";
+                }
+            }
+            // 兜底：老路整树文本（拿不到条目 ID 时仍能出声）
             var root = WidgetTreeDumper.GetWidgetTreeRoot(w);
             if (root == null) return UIScreenTextProvider.FindAnyText(w);
             var parts = new List<string>();
