@@ -25,6 +25,7 @@ public static class ShopAnnouncer
     static bool _active;
     static int _lastTabIdx = -1;   // 当前页签索引（-1=未初始化）
     static int _lastItemId = -1;   // 当前商品物品 ID
+    static int _lastShopType = -1; // 顶页签基线（EShopType：Buy=1/Sell=2；-1=未初始化）
     static bool _tabConfirmed;     // 打开/重开后的页签是否已确认（防重开瞬间 ActiveIdx 仍为买入）
     static int _tabConfirmAt;      // 页签确认窗口起点
     const int ConfirmPollMs = 200;   // 确认子页面检测轮询间隔（2026-08-27 改造：商品朗读改聚焦
@@ -155,6 +156,24 @@ public static class ShopAnnouncer
                 _lastTabIdx = curTab;
                 _lastItemId = -1;
                 A11yLog.Info($"[ShopAnnouncer] 分类切换(轮询): idx={curTab}（静默）");
+            }
+
+            // ── 顶页签（买入/卖出）切换播报 ──
+            // ShopType 只在切页签动画结束后由 ChangeWorkingTabTrue 同步 SetValue（Buy↔Sell），
+            // 无中间值闪烁，无需稳定窗口；进店基线 _lastShopType<0 静默（进店已播"商店，灵蕴N"）。
+            // 只在 shopType 为 1/2 时参与，None(0)/读取失败(-1) 一律忽略——进出确认页（1↔3、2↔4）
+            // 期间不更新基线，退回列表页值与基线相等，不误报。
+            if (shopType == 1 || shopType == 2)
+            {
+                if (_lastShopType < 0)
+                    _lastShopType = shopType;
+                else if (shopType != _lastShopType)
+                {
+                    _lastShopType = shopType;
+                    var topTabName = ResolveTopTabName(shopType);
+                    A11yLog.Info($"[ShopAnnouncer] 顶页签切换: {topTabName} (type={shopType})");
+                    OnAnnounce?.Invoke(topTabName);
+                }
             }
         }
         catch { }
@@ -302,6 +321,7 @@ public static class ShopAnnouncer
         _inConfirm = false;         // 确认页状态复位（商店重开必为列表页）
         _confirmItemId = -1;
         _confirmNum = -1;
+        _lastShopType = -1;         // 顶页签基线复位（重开必为列表页，下次变化即播）
         A11yLog.Info("[ShopAnnouncer] 商店页监听启动");
         if (_timer == null)
         {
@@ -465,6 +485,19 @@ public static class ShopAnnouncer
             return v == null ? -1 : Convert.ToInt32(v);
         }
         catch { return -1; }
+    }
+
+    /// <summary>顶页签名（买入/卖出）：本地化词条优先（1296=买入/1297=卖出，与背包
+    /// 735/736/737/739 同一族），读不到写死兜底（2026-08-29 顶页签播报）。</summary>
+    static string ResolveTopTabName(int shopType)
+    {
+        try
+        {
+            var s = GSB1UIUtil.GetUIWordDescFText((EUIWordID)(shopType == 1 ? 1296 : 1297)).ToString();
+            if (!string.IsNullOrEmpty(s)) return s;
+        }
+        catch { }
+        return shopType == 1 ? "买入" : "卖出";
     }
 
     /// <summary>买入页下的分类索引（SecTabList.ActiveIdx；名称不可靠不播，仅做切换检测）。</summary>
