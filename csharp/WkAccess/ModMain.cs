@@ -1,0 +1,229 @@
+using System.Threading.Tasks;
+using WkAccess.A11y;
+using WkAccess.A11y.UI;
+using WkAccess.A11yMod;
+using WkAccess.A11yMod.Patches;
+using WkAccess.BM;
+using WkAccess.BM.Battle;
+using WkAccess.BM.Navigation;
+using WkAccess.BM.UI;
+
+namespace WkAccess;
+
+public sealed class WkAccess : ICSharpMod
+{
+    static readonly Harmony _harmony = new($"{BuildInfo.ModName}.{BuildInfo.ModVersion}");
+
+    // 事件订阅句柄（热重载可拆线：DeInit 时全部 -=，防发布模式订阅叠加）
+    static Action<string>? _onEditionItemChanged;
+    static Action<string>? _onInputTipsScanned;
+    static Action? _onSliderEnter;
+    static Action<string>? _onShopAnnounce;
+    static Action<string>? _onSoulCollectAnnounce;
+    static Action<string>? _onWeaponBuildAnnounce;
+    static Action<string>? _onSoulSkillStrengthAnnounce;
+    static Action<string>? _onAlchemyAnnounce;
+    static Action<string>? _onChapterAwardAnnounce;
+    static Action<string>? _onLearnLegacyAnnounce;
+    static Action<string>? _onBagSubTabAnnounce;
+
+    /// <summary>mod 生命周期标志（2026-08-11）：DeInit 置 false，延迟播报任务（学习页详情等）
+    /// 据此放弃执行，防 mod 卸载/重载后残留任务开口。</summary>
+    static volatile bool _alive = true;
+
+    public string Name => ModName;
+    public string ModNameFull => $"{ModName} MOD";
+    public string Version => ModVersion;
+
+    public WkAccess()
+    {
+        A11yLog.Init(fileLogDir: Path.Combine(
+            AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName),
+            fileMinLevel: A11yLog.LogType.Info);
+
+        // 输出游戏版本信息
+        DebugCommands.PrintGameBuildInfo();
+        A11yLog.Info($"{ModNameFull} Constructor called @ {DateTime.Now}");
+    }
+
+    /// <summary>
+    /// 初始化 MOD 模块
+    /// </summary>
+    /// <remarks>注意：热加载模组，会再次调用此函数！</remarks>
+    public void Init()
+    {
+        A11yLog.Info($"{ModNameFull} Init() Start:");
+        DebugCommands.PrintModBuildInfo();
+        _alive = true;   // 热重载复位生命周期标志
+
+        KeyBindings.RegisterAll();
+        InvisibleMonitor.TryInit();   // 无限隐身轮询兜底（Ctrl+I，2026-08-16）
+        B1WidgetExtractors.RegisterAll(UIScreenTextProvider.Register);
+
+        // 空间音效引擎（HRTF 数据在 mod 目录 hrtf/ 下）
+        var modDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName);
+        SpatialBeep.TryInit(modDir);
+        EnvironmentScanSpeaker.SetAlive();   // 扫描后台任务存活标志（热重载复位，2026-08-11）
+        TalentOverviewSpeaker.SetAlive();    // 灵光点修正任务存活标志（热重载复位，2026-08-11）
+        XInputPoller.Start();
+
+        // 剧情导航数据（story.json 剧情表；进度记录已按用户要求移除，2026-08-10）
+        StoryData.TryLoad();
+        // 原生坐标库（2026-08-13）：跨场景土地庙坐标，替代 areas.json 社区数据兜底
+        RebirthPointLibrary.TryLoad();
+        // 内置固定路线（2026-08-16）：随 mod 打包，清理/重装不丢（白雾泽↔广谋、沙国王→地狼）
+        RouteFollower.LoadBundledPaths();
+        // 内置固定标记（2026-08-17）：墙缝跳点提醒等随 mod 发布，重装/换机不丢；同位置去重
+        RouteMarks.LoadBundled();
+        TeleportHelper.SetAlive();  // 传送延迟任务存活标志（热重载复位，2026-08-18）
+
+        SceneMonitor.Start();
+        PageHintDetector.OnPageEnter += OnPageHintEnter;
+        BagTabAnnouncer.OnTabEnter += OnBagTabEnter;
+        LearnTalentAnnouncer.OnDetailReady += OnLearnTalentDetail;
+        _onEditionItemChanged = (text) => A11yTolk.Speak(text, true);
+        EditionAwardSpeaker.OnItemChanged += _onEditionItemChanged;
+        B1InputTipsScanner.Init();
+        _onInputTipsScanned = (text) => A11yTolk.Speak(text, false);
+        B1InputTipsScanner.OnInputTipsScanned += _onInputTipsScanned;
+        _onSliderEnter = () => A11yTolk.Speak("场景亮度调整，左右键调整亮度，按确定继续", true);
+        SliderPageDetector.OnSliderEnter += _onSliderEnter;
+        _onShopAnnounce = (text) => A11yTolk.Speak(text, true);
+        ShopAnnouncer.OnAnnounce += _onShopAnnounce;
+        _onSoulCollectAnnounce = (text) => A11yTolk.Speak(text, true);
+        SoulCollectAnnouncer.OnAnnounce += _onSoulCollectAnnounce;
+        _onWeaponBuildAnnounce = (text) => A11yTolk.Speak(text, true);
+        WeaponBuildAnnouncer.OnAnnounce += _onWeaponBuildAnnounce;
+        _onSoulSkillStrengthAnnounce = (text) => A11yTolk.Speak(text, true);
+        SoulSkillStrengthAnnouncer.OnAnnounce += _onSoulSkillStrengthAnnounce;
+        _onAlchemyAnnounce = (text) => A11yTolk.Speak(text, true);
+        AlchemyAnnouncer.OnAnnounce += _onAlchemyAnnounce;
+        _onChapterAwardAnnounce = (text) => A11yTolk.Speak(text, true);
+        ChapterAwardAnnouncer.OnAnnounce += _onChapterAwardAnnounce;
+        _onLearnLegacyAnnounce = (text) => A11yTolk.Speak(text, true);
+        LearnLegacyTalentAnnouncer.OnAnnounce += _onLearnLegacyAnnounce;
+        _onBagSubTabAnnounce = (text) => A11yTolk.Speak(text, true);
+        BagSubTabAnnouncer.OnAnnounce += _onBagSubTabAnnounce;
+        InteractMonitor.Start();
+        InteractSpeaker.Init();
+        UIFocusBuffer.Init();
+        UIFocusSpeaker.Init();
+        _harmony.PatchAll();
+
+        A11yLog.Info($"{ModNameFull} Init END.");
+    }
+
+    /// <summary>学习天赋页详情就绪时播报（技能名/类型/冷却/消耗/描述）</summary>
+    static void OnLearnTalentDetail(string detail)
+    {
+        try
+        {
+            // 延迟 500ms 播报：避开学习页打开瞬间的聚焦朗读（否则会被页面标题"气力"等立即打断）
+            Task.Run(async () =>
+            {
+                await Task.Delay(500);
+                FThreading.RunOnGameThread(() =>
+                {
+                    try
+                    {
+                        if (!_alive) return;   // mod 已卸载/重载：放弃残留播报（2026-08-11）
+                        A11yTolk.Speak(detail, interrupt: true);
+                    }
+                    catch (Exception ex)
+                    {
+                        A11yLog.Error($"[OnLearnTalentDetail] 播报异常: {ex.Message}");
+                    }
+                });
+            });
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[OnLearnTalentDetail] 异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>背包分类页切换时播报（行囊/披挂等）。修行页额外拼灵光点概览（2026-08-10：盲人玩家需要知道当前灵光点和各分类已用点数）。</summary>
+    static void OnBagTabEnter(string tab)
+    {
+        try
+        {
+            if (tab == "修行")
+            {
+                var overview = TalentOverviewSpeaker.BuildOverview();
+                if (!string.IsNullOrEmpty(overview))
+                {
+                    A11yTolk.Speak(overview, interrupt: true);
+                    return;
+                }
+            }
+            A11yTolk.Speak(tab, interrupt: true);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[OnBagTabEnter] 异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>特定页面进入时播报无障碍提示</summary>
+    static void OnPageHintEnter(EnPageID page)
+    {
+        try
+        {
+            if (page == EnPageID.AgreementPolicy)
+            {
+                A11yTolk.Speak("用户协议界面。这是上下滚动的列表，请向下滚动到底部，然后按确定键同意。", interrupt: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[OnPageHintEnter] 异常: {ex.Message}");
+        }
+    }
+
+    public void DeInit()
+    {
+        A11yLog.Info($"{ModNameFull} DeInit() Start:");
+        _alive = false;   // 延迟播报任务存活标志关闭
+
+        // 拆线全部事件订阅（热重载防重复播报；发布模式下程序集复用，必须 -=）
+        PageHintDetector.OnPageEnter -= OnPageHintEnter;
+        BagTabAnnouncer.OnTabEnter -= OnBagTabEnter;
+        LearnTalentAnnouncer.OnDetailReady -= OnLearnTalentDetail;
+        if (_onEditionItemChanged != null) EditionAwardSpeaker.OnItemChanged -= _onEditionItemChanged;
+        if (_onInputTipsScanned != null) B1InputTipsScanner.OnInputTipsScanned -= _onInputTipsScanned;
+        if (_onSliderEnter != null) SliderPageDetector.OnSliderEnter -= _onSliderEnter;
+        if (_onShopAnnounce != null) ShopAnnouncer.OnAnnounce -= _onShopAnnounce;
+        if (_onSoulCollectAnnounce != null) SoulCollectAnnouncer.OnAnnounce -= _onSoulCollectAnnounce;
+        if (_onWeaponBuildAnnounce != null) WeaponBuildAnnouncer.OnAnnounce -= _onWeaponBuildAnnounce;
+        if (_onSoulSkillStrengthAnnounce != null) SoulSkillStrengthAnnouncer.OnAnnounce -= _onSoulSkillStrengthAnnounce;
+        if (_onAlchemyAnnounce != null) AlchemyAnnouncer.OnAnnounce -= _onAlchemyAnnounce;
+        if (_onChapterAwardAnnounce != null) ChapterAwardAnnouncer.OnAnnounce -= _onChapterAwardAnnounce;
+        if (_onLearnLegacyAnnounce != null) LearnLegacyTalentAnnouncer.OnAnnounce -= _onLearnLegacyAnnounce;
+        if (_onBagSubTabAnnounce != null) BagSubTabAnnouncer.OnAnnounce -= _onBagSubTabAnnounce;
+
+        _harmony.UnpatchAll();
+        InteractMonitor.Stop();
+        BattleDamageMonitor.Stop();
+        AttackAlertMonitor.Stop();   // 攻击预警信号探针（Phase 0）：退订全局+单位级事件
+        InvisibleMonitor.Stop();   // 无限隐身轮询（2026-08-16）：停轮询并移除隐身状态
+        BattleSpeaker.Stop();
+        SceneMonitor.Stop();
+        XInputPoller.Stop();
+        SpatialBeep.Stop();
+        EnvironmentScanSpeaker.Stop();   // 扫描后台任务（叮声循环/延迟播报）存活标志关闭（2026-08-11）
+        TalentOverviewSpeaker.Stop();    // 灵光点修正任务存活标志关闭（2026-08-11）
+        EditionAwardSpeaker.Stop();
+        ShopAnnouncer.Stop();
+        SoulCollectAnnouncer.Stop();   // 拾遗=精魂收集页播报（2026-08-13）
+        WeaponBuildAnnouncer.Stop();   // 兵器铸造页播报（2026-08-14）
+        SoulSkillStrengthAnnouncer.Stop();   // 土地庙炼精=精魂强化页播报（2026-08-16）
+        AlchemyAnnouncer.Stop();   // 炼丹-药方/炼丹主页播报（2026-08-18）
+        ChapterAwardAnnouncer.Stop();   // 通关结算/章节奖励页播报（2026-08-14）
+        LearnLegacyTalentAnnouncer.Stop();   // 根器页播报（2026-08-15）
+        RouteFollower.Stop();   // 关键：mod 重载时必须停路线跟随线程，否则残留线程继续播报偏离循环
+        TeleportHelper.Stop();  // 传送延迟任务存活标志关闭（2026-08-18）
+        RebirthPointLibrary.Save(force: true);   // 原生坐标库落盘（2026-08-13）
+
+        A11yLog.Deinit();
+    }
+}

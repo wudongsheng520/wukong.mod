@@ -1,0 +1,1262 @@
+using WkAccess.A11y;
+using WkAccess.A11y.UE;
+using CommB1;
+
+namespace WkAccess.BM.UI;
+
+/// <summary>
+/// 背包物品/装备/天赋跟踪器 — 记录当前聚焦的可读对象，供"查看描述"（Y 键）等手动触发功能使用。
+/// 每次聚焦实时更新（不缓存数据），天然免疫物品消耗/更换导致的数据过期。
+/// </summary>
+public static class BagItemTracker
+{
+    /// <summary>当前聚焦对象的类型</summary>
+    public enum BagFocusKind
+    {
+        None,     // 未聚焦到可读对象
+        BagItem,  // 行囊物品（含随身之物）
+        Equip,    // 披挂装备（含珍玩槽）
+        Talent,   // 修行天赋/技能
+        SoulSkill,// 精魄（披挂页精魄槽/更换精魄列表，2026-08-14）
+    }
+
+    static BagFocusKind _currentKind = BagFocusKind.None;
+    static int _currentItemId;
+    static int _currentEquipId;
+    static int _currentTalentId;
+    static int _currentSoulSkillId;
+
+    /// <summary>当前聚焦背包物品的 ID（行囊物品/随身之物）</summary>
+    public static int CurrentItemId => _currentItemId;
+
+    /// <summary>当前聚焦精魄的 ID（披挂页精魄槽/更换精魄列表，2026-08-14）</summary>
+    public static int CurrentSoulSkillId => _currentSoulSkillId;
+
+    /// <summary>清除跟踪状态（离开行囊/披挂界面时调用，避免 Y 键读到残留对象）</summary>
+    public static void Clear()
+    {
+        _currentKind = BagFocusKind.None;
+        _currentItemId = 0;
+        _currentEquipId = 0;
+        _currentTalentId = 0;
+        _currentSoulSkillId = 0;
+    }
+
+    /// <summary>聚焦行囊物品格时调用：解析并记录物品 ID</summary>
+    public static void UpdateFromSlot(UUserWidget w)
+    {
+        _currentKind = BagFocusKind.BagItem;
+        _currentEquipId = 0;
+        _currentTalentId = 0;
+        _currentItemId = TryGetItemId(w);
+    }
+
+    /// <summary>聚焦随身之物快捷槽时调用：解析并记录物品 ID</summary>
+    public static void UpdateFromQuickSlot(UUserWidget w)
+    {
+        _currentKind = BagFocusKind.BagItem;
+        _currentEquipId = 0;
+        _currentTalentId = 0;
+        _currentItemId = TryGetQuickItemId(w);
+    }
+
+    /// <summary>聚焦披挂装备/珍玩槽时调用：解析并记录装备 ID</summary>
+    public static void UpdateFromEquipSlot(UUserWidget w)
+    {
+        _currentKind = BagFocusKind.Equip;
+        _currentItemId = 0;
+        _currentTalentId = 0;
+        _currentSoulSkillId = 0;
+        _currentEquipId = TryGetEquipId(w);
+    }
+
+    /// <summary>聚焦精魄槽时调用：解析并记录精魄 ID（2026-08-14 适配：披挂页法宝旁的
+    /// 精魄槽，EEquipSlotType.SoulSkill=7；精魄数据在 Wear.WearSoulSkill.SoulSkillId）。</summary>
+    public static void UpdateFromSoulSkillSlot(UUserWidget w)
+    {
+        _currentKind = BagFocusKind.SoulSkill;
+        _currentItemId = 0;
+        _currentEquipId = 0;
+        _currentTalentId = 0;
+        _currentSoulSkillId = TryGetSoulSkillIdFromSlot(w);
+    }
+
+    /// <summary>聚焦精魄条目时调用：直接记录已解析出的精魄 ID
+    /// （更换精魄列表/二级替换页条目，2026-08-14）。</summary>
+    public static void UpdateFromSoulSkillEntry(int soulSkillId)
+    {
+        _currentKind = BagFocusKind.SoulSkill;
+        _currentItemId = 0;
+        _currentEquipId = 0;
+        _currentTalentId = 0;
+        _currentSoulSkillId = soulSkillId;
+    }
+
+    /// <summary>聚焦二级替换列表条目时调用：直接记录已解析出的装备 ID
+    /// （2026-08-09 修复：动态条目名含实例编号，槽位解析拿不到 ID → Y 键无描述）。</summary>
+    public static void UpdateFromEquipEntry(int itemId)
+    {
+        _currentKind = BagFocusKind.Equip;
+        _currentItemId = 0;
+        _currentTalentId = 0;
+        _currentEquipId = itemId;
+    }
+
+    /// <summary>通用条目数据对象更新 tracker（2026-08-13 修复：葫芦替换页条目类名未注册
+    /// extractor，UIScreenTextProvider 通用兜底能解析 ID/名字但不更新 tracker →
+    /// 替换页里光标切换装备后 Y 键仍读旧装备）。装备/物品按数据对象类型或 ID 归属判定。
+    /// 2026-08-14 再修：精魄判定提到最前——更换精魄条目数据是 DSEquipSlot 包装（内含
+    /// SoulSkillSlot(DSRoleSoulSkill)），原顺序被装备分支抢先命中 → Y 键误走装备表。</summary>
+    public static void UpdateFromDataStore(object? ds, int itemId)
+    {
+        try
+        {
+            if (ds == null || itemId <= 0) return;
+            var typeName = ds.GetType().Name;
+            if (typeName is "DSRoleSoulSkill"
+                || (GameDBRuntime.GetEquipDesc(itemId) == null
+                    && GameDBRuntime.GetSoulSkillDesc(itemId) != null))
+            {
+                // 精魄（2026-08-14）：更换精魄列表条目/精魄槽数据 → 精魄 kind，Y 键走精魄描述
+                _currentKind = BagFocusKind.SoulSkill;
+                _currentEquipId = 0;
+                _currentItemId = 0;
+                _currentTalentId = 0;
+                _currentSoulSkillId = itemId;
+            }
+            else if (typeName is "DSRoleEquip" or "DSEquipSlot" or "DSAccessoryProp"
+                     || GameDBRuntime.GetEquipDesc(itemId) != null)
+            {
+                _currentKind = BagFocusKind.Equip;
+                _currentItemId = 0;
+                _currentTalentId = 0;
+                _currentSoulSkillId = 0;
+                _currentEquipId = itemId;
+            }
+            else if (typeName is "DSRoleItem" or "DSShortcutItem"
+                     || GameDBRuntime.GetItemDesc(itemId) != null)
+            {
+                _currentKind = BagFocusKind.BagItem;
+                _currentEquipId = 0;
+                _currentTalentId = 0;
+                _currentSoulSkillId = 0;
+                _currentItemId = itemId;
+            }
+        }
+        catch { }
+    }
+
+    /// <summary>按商品 ID 更新 tracker（2026-08-13：披挂铸造/装备商店页切分类后格子聚焦事件
+    /// 延迟 1-2 秒才触发，期间 Y 键读旧分类残留——商店轮询每 100ms 已读到当前选中商品，
+    /// 直接同步 tracker 让 Y 键立即正确）。装备/物品按 ID 归属判定。</summary>
+    public static void UpdateFromShopGoods(int itemId)
+    {
+        try
+        {
+            if (itemId <= 0) return;
+            if (GameDBRuntime.GetEquipDesc(itemId) != null)
+            {
+                _currentKind = BagFocusKind.Equip;
+                _currentItemId = 0;
+                _currentTalentId = 0;
+                _currentEquipId = itemId;
+            }
+            else if (GameDBRuntime.GetItemDesc(itemId) != null)
+            {
+                _currentKind = BagFocusKind.BagItem;
+                _currentEquipId = 0;
+                _currentTalentId = 0;
+                _currentItemId = itemId;
+            }
+        }
+        catch { }
+    }
+
+    /// <summary>聚焦修行天赋条目时调用：解析并记录天赋 ID</summary>
+    public static void UpdateFromTalentSlot(UUserWidget w)
+    {
+        _currentKind = BagFocusKind.Talent;
+        _currentItemId = 0;
+        _currentEquipId = 0;
+        _currentTalentId = TryGetTalentId(w);
+    }
+
+    /// <summary>
+    /// 从行囊格子控件解析物品 ID。
+    /// 链路：格子控件 → CurEntryItemObj(UserObjectListEntryParams) → DataStore(DSRoleItem) → ItemId
+    /// </summary>
+    public static int TryGetItemId(UUserWidget w)
+    {
+        return TryGetIdFromDataStore(TryGetEntryDataStore(w));
+    }
+
+    /// <summary>
+    /// 从列表条目控件解析"条目数据对象"。
+    /// 链路：条目控件 → CurEntryItemObj(UserObjectListEntryParams) → DataStore。
+    /// 行囊/披挂二级替换列表/随身之物等 TileView 列表条目通用（USharp 包装字段，反射读取）。
+    /// </summary>
+    public static object? TryGetEntryDataStore(UUserWidget w)
+    {
+        try
+        {
+            var entryField = w.GetType().GetField("CurEntryItemObj",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var entry = entryField?.GetValue(w);
+            if (entry == null) return null;
+
+            var dsField = entry.GetType().GetField("DataStore",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            return dsField?.GetValue(entry);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 从条目数据对象解析物品/装备 ID（按运行时类型名分派，兼容各列表数据源）：
+    /// DSRoleItem.ItemId / DSShortcutItem.ItemId / DSAccessoryProp.Id /
+    /// DSEquipSlot.EquipSlot(DSRoleEquip).EquipId / DSRoleEquip.EquipId / DSRoleSoulSkill.SoulSkillId。
+    /// </summary>
+    public static int TryGetIdFromDataStore(object? ds)
+    {
+        if (ds == null) return 0;
+        try
+        {
+            var typeName = ds.GetType().Name;
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+
+            switch (typeName)
+            {
+                case "DSRoleItem":
+                case "DSShortcutItem":
+                case "DSRoleEquip":
+                case "DSAccessoryProp":
+                    var id = ReadIntProperty(ds, typeName == "DSAccessoryProp" ? "Id" : "ItemId")
+                             ?? ReadIntProperty(ds, "EquipId")
+                             ?? ReadIntField(ds, "_ItemId")
+                             ?? ReadIntField(ds, "_EquipId")
+                             ?? ReadIntField(ds, "_Id");
+                    return id != null && id > 0 ? id.Value : 0;
+                case "DSRoleSoulSkill":
+                    var soulId = ReadIntProperty(ds, "SoulSkillId") ?? ReadIntField(ds, "_SoulSkillId");
+                    return soulId != null && soulId > 0 ? soulId.Value : 0;
+                case "DSEquipSlot":
+                    // 槽位数据：EquipSlot(DSRoleEquip) → EquipId
+                    var equipField = ds.GetType().GetField("EquipSlot", flags);
+                    if (equipField?.GetValue(ds) is object inner)
+                        return TryGetIdFromDataStore(inner);
+                    var soulField = ds.GetType().GetField("SoulSkillSlot", flags);
+                    if (soulField?.GetValue(ds) is object inner2)
+                        return TryGetIdFromDataStore(inner2);
+                    return 0;
+                case "DSGoodsItem":
+                    // 披挂铸造/装备商店商品条目（2026-08-13 探针实测：ItemId 是 GSUIBiProp 字段，
+                    // 通用 default 分支只查属性/_ItemId 字段会漏 → 格子聚焦提取为空、名字靠商店
+                    // 轮询延迟播报、Y 键 tracker 无记录）
+                    var goodsId = ReadIntProperty(ds, "ItemId") ?? ReadIntField(ds, "ItemId");
+                    return goodsId != null && goodsId > 0 ? goodsId.Value : 0;
+                case "DSRoleWine":
+                    // 酒升阶页格子条目（2026-08-14 反编译实锤：WineId 公开 int 属性 /
+                    // _WineId 私有 GSUIBiProp 字段；default 分支只认 ItemId/EquipId 全漏
+                    // → 酒格子聚焦 ID 恒 0、名字恒读不出（用户实测"一个都没播报"））
+                    var wineId = ReadIntProperty(ds, "WineId") ?? ReadIntField(ds, "_WineId");
+                    return wineId != null && wineId > 0 ? wineId.Value : 0;
+                case "DSUniqueItem`1":
+                    // 泡制更换子视图（WineConfig/MatConfig）列表条目包装（2026-08-14 反编译
+                    // 实锤：Uid + Item(T) 两个公开字段，真实数据在 Item 里，可能再包一层
+                    // 或直接是 DSRoleWine/DSRoleItem）→ 递归解包
+                    var itemField = ds.GetType().GetField("Item", flags);
+                    if (itemField?.GetValue(ds) is object innerItem)
+                        return TryGetIdFromDataStore(innerItem);
+                    return 0;
+                default:
+                    return ReadIntProperty(ds, "ItemId") ?? ReadIntProperty(ds, "EquipId")
+                           ?? ReadIntField(ds, "_ItemId") ?? ReadIntField(ds, "_EquipId") ?? 0;
+            }
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    static int? ReadIntProperty(object obj, string name)
+    {
+        try
+        {
+            var p = obj.GetType().GetProperty(name);
+            return p?.GetValue(obj) is int v && v > 0 ? v : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>沿继承链查找字段（2026-08-14：DSCostItem.ItemId 声明在基类 DSShowTips，
+    /// GetField 默认不搜基类 → 必须逐层 BaseType 查找，否则材料读不到）。</summary>
+    static object? GetFieldInHierarchy(object obj, string name)
+    {
+        try
+        {
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            for (var t = obj.GetType(); t != null; t = t.BaseType)
+            {
+                var f = t.GetField(name, flags);
+                if (f != null) return f.GetValue(obj);
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    static int? ReadBiPropInt(object? prop)
+    {
+        if (prop == null) return null;
+        try
+        {
+            object? v = null;
+            var p = prop.GetType().GetProperty("Value");
+            if (p != null) { try { v = p.GetValue(prop); } catch { } }
+            if (v == null)
+            {
+                var f = prop.GetType().GetField("MValue",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                if (f != null) { try { v = f.GetValue(prop); } catch { } }
+            }
+            if (v is int i) return i;
+            return null;
+        }
+        catch { return null; }
+    }
+
+    static bool ReadBoolProp(object? prop)
+    {
+        if (prop == null) return false;
+        try
+        {
+            var p = prop.GetType().GetProperty("Value");
+            var v = p?.GetValue(prop);
+            if (v is bool b) return b;
+            var f = prop.GetType().GetField("MValue",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            v = f?.GetValue(prop);
+            return v is bool b2 && b2;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// 判断成本条目是否已被游戏隐藏（2026-08-16 灵蕴重复播报根因）：
+    /// 详情 CostItemList（GSUIBiList）在切换精魄/装备时复用旧 DSCostItem 条目，
+    /// 对多余条目只调 SetCanVisable(false) 而不从 ValueList 移除——旧条目仍留在列表里。
+    /// 不按 CanVisable 过滤会把上一个目标的成本（常为同样的灵蕴）再读一遍。
+    /// 游戏自身 GetIsShowCost 也只认 CanVisable 字段（反编译 IL 实锤）。
+    /// </summary>
+    static bool IsCostItemHidden(object? item)
+    {
+        if (item == null) return false;
+        try
+        {
+            var prop = GetFieldInHierarchy(item, "CanVisable");
+            if (prop == null) return false;   // 读不到字段时当作可见，避免误吞正常成本
+            var p = prop.GetType().GetProperty("Value");
+            if (p?.GetValue(prop) is bool b) return !b;
+            var f = prop.GetType().GetField("MValue",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            return f?.GetValue(prop) is bool b2 && !b2;
+        }
+        catch { return false; }
+    }
+
+    static int GetIntField(object? obj, string name)
+    {
+        try
+        {
+            var v = GetFieldInHierarchy(obj, name);
+            return v is int i ? i : 0;
+        }
+        catch { return 0; }
+    }
+
+    static int? ReadIntField(object obj, string name)
+    {
+        try
+        {
+            var f = obj.GetType().GetField(name,
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var v = f?.GetValue(obj);
+            if (v is int iv && iv > 0) return iv;
+            // GSUIBiProp`1<int> 包装：先取 .Value/.GetValue()
+            if (v != null)
+            {
+                var prop = v.GetType().GetProperty("Value");
+                if (prop?.GetValue(v) is int pv && pv > 0) return pv;
+                var m = v.GetType().GetMethod("GetValue", Type.EmptyTypes);
+                if (m?.Invoke(v, null) is int mv && mv > 0) return mv;
+            }
+            return null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>从随身之物快捷槽解析物品 ID（兄弟序号 → ShortcutsList.Position）</summary>
+    static int TryGetQuickItemId(UUserWidget w)
+    {
+        try
+        {
+            var pos = B1WidgetResolvers.GetQuickItemPosition(w) - 1;
+            if (pos < 0 || GSG.GamePlayer == null) return 0;
+            foreach (var s in GSG.GamePlayer.Actor.Wear.ShortcutsList.ValueList)
+            {
+                if (s.Position == pos && s.ItemId > 0) return s.ItemId;
+            }
+        }
+        catch { }
+        return 0;
+    }
+
+    /// <summary>从披挂装备/珍玩槽解析装备 ID（FName 槽位 → EquipList.Position / Accessorylist.Pos → Id）</summary>
+    static int TryGetEquipId(UUserWidget w)
+    {
+        try
+        {
+            var name = w.GetFName().ToString();
+            var idx = B1WidgetResolvers.ParseSlotIndex(name);
+            if (idx < 0 || GSG.GamePlayer == null) return 0;
+
+            var slotType = (EEquipSlotType)idx;
+            // 精魄槽（EEquipSlotType.SoulSkill=7）：精魄独立存于 Wear.WearSoulSkill
+            // （2026-08-14 反编译实锤：DSActorWear._WearSoulSkill / DSWearSoulSkill.SoulSkillId）
+            if (slotType == EEquipSlotType.SoulSkill)
+                return TryGetSoulSkillIdFromSlot(w);
+            // 珍玩槽：饰品独立存于 WearAccessory.Accessorylist（Pos = 槽位索引 - 9）
+            if (slotType >= EEquipSlotType.EquipAccessory && slotType < EEquipSlotType.QuickItem)
+            {
+                var accPos = idx - 9;
+                foreach (var a in GSG.GamePlayer.Actor.Wear.WearAccessory.Accessorylist.ValueList)
+                {
+                    if (a.Pos == accPos) return a.Id;
+                }
+                return 0;
+            }
+
+            var position = DSEquipMain.GetEquipTypeBySlotType(slotType);
+            foreach (var ew in GSG.GamePlayer.Actor.Wear.EquipList.ValueList)
+            {
+                if (ew.Position == position) return ew.Id;
+            }
+        }
+        catch { }
+        return 0;
+    }
+
+    /// <summary>从精魄槽解析精魄 ID（Wear.WearSoulSkill.SoulSkillId：
+    /// 公开属性 getter 直读 mData，兜底 _SoulSkillId 绑定包装字段）。</summary>
+    static int TryGetSoulSkillIdFromSlot(UUserWidget w)
+    {
+        try
+        {
+            if (GSG.GamePlayer == null) return 0;
+            var wearSoul = GSG.GamePlayer.Actor.Wear.WearSoulSkill;
+            if (wearSoul == null) return 0;
+            var p = wearSoul.GetType().GetProperty("SoulSkillId");
+            var v = p?.GetValue(wearSoul);
+            if (v is int i && i > 0) return i;
+            var f = wearSoul.GetType().GetField("_SoulSkillId",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var fv = f?.GetValue(wearSoul);
+            if (fv is int fi && fi > 0) return fi;
+            // GSUIBiProp 包装
+            if (fv != null)
+            {
+                var prop = fv.GetType().GetProperty("Value");
+                if (prop?.GetValue(fv) is int pv && pv > 0) return pv;
+            }
+        }
+        catch { }
+        return 0;
+    }
+
+    /// <summary>
+    /// 从天赋条目父级容器名解析天赋 ID（常规天赋 TalentItemCon_{id}）。
+    /// 变身/rank 天赋容器名是 Con_{idx}（无 id）→ 返回 0，Y 键时由
+    /// ResolveCurrentName/Description 重新读 CurSelectedTalent 补上。
+    /// </summary>
+    static int TryGetTalentId(UUserWidget w)
+    {
+        try
+        {
+            var parent = w.GetParent();
+            while (parent != null && parent.IsValidLowLevel())
+            {
+                var fname = parent.GetFName().ToString();
+                if (fname.StartsWith("TalentItemCon_"))
+                {
+                    if (int.TryParse(fname.Substring("TalentItemCon_".Length), out var cid))
+                        return cid;
+                }
+                parent = parent.GetParent();
+            }
+        }
+        catch { }
+        return 0;
+    }
+
+    /// <summary>解析当前聚焦对象的名称（实时查询）</summary>
+    public static string? ResolveCurrentName()
+    {
+        switch (_currentKind)
+        {
+            case BagFocusKind.BagItem: return ResolveItemName(_currentItemId);
+            case BagFocusKind.Equip: return ResolveEquipName(_currentEquipId);
+            case BagFocusKind.Talent: return ResolveTalentName(CurrentTalentIdOrReload());
+            case BagFocusKind.SoulSkill: return ResolveSoulSkillName(_currentSoulSkillId);
+            default: return null;
+        }
+    }
+
+    /// <summary>解析当前聚焦对象的描述（实时查询）</summary>
+    public static string? ResolveCurrentDescription()
+    {
+        switch (_currentKind)
+        {
+            case BagFocusKind.BagItem: return ResolveItemDescription(_currentItemId);
+            case BagFocusKind.Equip: return ResolveEquipDescription(_currentEquipId);
+            case BagFocusKind.Talent: return ResolveTalentDescription(CurrentTalentIdOrReload());
+            case BagFocusKind.SoulSkill: return ResolveSoulSkillDescription(_currentSoulSkillId);
+            default: return null;
+        }
+    }
+
+    /// <summary>
+    /// 当前天赋 ID：聚焦时容器名解析不到（变身/rank 天赋）会存 0；
+    /// Y 键时 CurSelectedTalent 已延迟更新，重新读一次兜底。
+    /// </summary>
+    static int CurrentTalentIdOrReload()
+    {
+        if (_currentTalentId > 0) return _currentTalentId;
+        return SpellBuildAnnouncer.GetCurSelectedTalentId();
+    }
+
+    /// <summary>按物品 ID 查名字（实时查询，不缓存）</summary>
+    public static string? ResolveItemName(int itemId)
+    {
+        try
+        {
+            if (itemId <= 0) return null;
+            var desc = GameDBRuntime.GetItemDesc(itemId);
+            return B1WidgetResolvers.CleanEquipName(desc?.Name);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>按装备 ID 查名字（实时查询，不缓存）</summary>
+    public static string? ResolveEquipName(int equipId)
+    {
+        try
+        {
+            if (equipId <= 0) return null;
+            var desc = GameDBRuntime.GetEquipDesc(equipId);
+            return B1WidgetResolvers.CleanEquipName(desc?.EquipName);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>按天赋 ID 查名字（本地化 key → 中文）</summary>
+    public static string? ResolveTalentName(int talentId)
+    {
+        try
+        {
+            if (talentId <= 0) return null;
+            var desc = GameDBRuntime.GetTalentSDesc(talentId);
+            return B1WidgetResolvers.CleanEquipName(desc?.Name);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>按精魄 ID 查名字（2026-08-14 适配：物品表 GetItemDesc，与土地庙拾遗页
+    /// 解析同链路，探针实锤；GetSoulSkillDesc.SkillName 备选）。</summary>
+    public static string? ResolveSoulSkillName(int soulSkillId)
+    {
+        try
+        {
+            if (soulSkillId <= 0) return null;
+            var item = GameDBRuntime.GetItemDesc(soulSkillId);
+            var name = B1WidgetResolvers.CleanEquipName(item?.Name);
+            if (!string.IsNullOrEmpty(name)) return name;
+            var soul = GameDBRuntime.GetSoulSkillDesc(soulSkillId);
+            return B1WidgetResolvers.CleanEquipName(soul?.SkillName);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 按精魄 ID 查描述（2026-08-14 适配）。
+    /// 链路：SoulSkillDesc.EffectTalentDesc（精魄效果描述，本地化 key → ResolveFText 解析）
+    /// + AttrEffectId 属性（与装备同款 CalcEquipAttrByAttrId）
+    /// + 物品表 EffectDesc/BriefDesc/Desc 兜底拼接。
+    /// </summary>
+    public static string? ResolveSoulSkillDescription(int soulSkillId)
+    {
+        try
+        {
+            if (soulSkillId <= 0) return null;
+            var parts = new List<string>();
+
+            // 1) 精魄效果描述（SoulSkillDesc.EffectTalentDesc）
+            var soul = GameDBRuntime.GetSoulSkillDesc(soulSkillId);
+            if (soul != null)
+            {
+                var effectDesc = B1WidgetResolvers.CleanEquipName(soul.EffectTalentDesc);
+                if (!string.IsNullOrEmpty(effectDesc))
+                {
+                    // 本地化 key（如 "SoulSkill_xxx_Desc"）→ 中文；纯文本原样保留
+                    var resolved = B1WidgetResolvers.ResolveFText(effectDesc);
+                    if (!string.IsNullOrEmpty(resolved) && resolved != effectDesc)
+                        parts.Add(resolved);
+                    else if (effectDesc.Length > 2)
+                        parts.Add(effectDesc);
+                }
+                // 精魄属性（AttrEffectId，装备同款计算链路）
+                if (soul.AttrEffectId > 0)
+                {
+                    var attr = BuildEquipAttrText(soul.AttrEffectId);
+                    if (!string.IsNullOrEmpty(attr)) parts.Add(attr!);
+                }
+            }
+
+            // 2) 物品表描述兜底（EffectDesc/BriefDesc/Desc 拼接，与行囊物品同款）
+            var item = GameDBRuntime.GetItemDesc(soulSkillId);
+            if (item != null)
+            {
+                foreach (var raw in new[] { item.EffectDesc, item.BriefDesc, item.Desc })
+                {
+                    var d = B1WidgetResolvers.CleanEquipName(raw);
+                    if (!string.IsNullOrEmpty(d) && !parts.Contains(d, StringComparer.Ordinal))
+                        parts.Add(d!);
+                }
+            }
+
+            return parts.Count > 0 ? string.Join("。", parts) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 按物品 ID 查描述。
+    /// 优先读取背包详情面板（UIBagMain.ItemDetail.TxtEffectDesc）的最终渲染文本——
+    /// 游戏选中物品时会自动更新该面板（本地化已完成），GetItemDesc().Desc 为空不可用。
+    /// </summary>
+    public static string? ResolveItemDescription(int itemId)
+    {
+        try
+        {
+            if (itemId <= 0) return null;
+
+            // 方案 1：详情面板文本（最终显示效果）。面板是富文本控件，GetText 会带
+            // 高亮标签（<ItemDetail_Desc_KW>暴击率</>，2026-08-27 更换随身之物页 Y 键实测），
+            // 需走 CleanRichText 剥标签；行囊页纯文本过一遍无副作用。
+            var desc = B1WidgetResolvers.CleanRichText(ReadDetailPanelText("TxtEffectDesc"));
+            if (!string.IsNullOrEmpty(desc)) return desc;
+
+            // 方案 2：故事背景文本
+            desc = B1WidgetResolvers.CleanRichText(ReadDetailPanelText("TxtStory"));
+            if (!string.IsNullOrEmpty(desc)) return desc;
+
+            // 方案 3：回退到 GameDB（2026-08-13 修复：避凶药等物品 Desc 为空但
+            // EffectDesc/BriefDesc 有内容；2026-08-13 再修：原"第一个有货就返回"导致
+            // BriefDesc"这去处凶多吉少"漏播——三个字段全部尝试并拼接）
+            var item = GameDBRuntime.GetItemDesc(itemId);
+            if (item != null)
+            {
+                var parts = new List<string>();
+                foreach (var raw in new[] { item.EffectDesc, item.BriefDesc, item.Desc })
+                {
+                    var d = B1WidgetResolvers.CleanEquipName(raw);
+                    if (!string.IsNullOrEmpty(d) && !parts.Contains(d, StringComparer.Ordinal))
+                        parts.Add(d!);
+                }
+                if (parts.Count > 0) return string.Join("。", parts);
+            }
+            return null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>按装备 ID 查基础属性文本（2026-08-14 兵器铸造页 Y 键详情复用；
+    /// 与 ResolveEquipDescription 的属性段同款链路，返回如"攻击 30。防御 6"）。</summary>
+    public static string? ResolveEquipAttributeText(int equipId)
+    {
+        try
+        {
+            if (equipId <= 0) return null;
+            var desc = GameDBRuntime.GetEquipDesc(equipId);
+            if (desc == null || desc.AttrEffectId <= 0) return null;
+            return BuildEquipAttrText(desc.AttrEffectId);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 套装效果文本（2026-08-14 适配：青铜臂鞲等套装装备 Y 键播报套装效果）。
+    /// 数据链路（IL 实锤）：EquipDesc.SuitId → BGW_GameDB.GetSuitDesc → FUStSuitDesc
+    /// （SuitName 套装名 + SuitInfo 效果列表：TriggerNum 触发件数 + SuitEffectDesc 效果描述）。
+    /// 返回如"套装：玄铁甲。2件套：效果A。4件套：效果B"。
+    /// </summary>
+    public static string? ResolveEquipSuitText(int equipId)
+    {
+        try
+        {
+            if (equipId <= 0) return null;
+            var equip = GameDBRuntime.GetEquipDesc(equipId);
+            if (equip == null) return null;
+            int suitId = GetIntField(equip, "suitId_");
+            if (suitId <= 0) return null;
+
+            var suit = b1.BGW_GameDB.GetSuitDesc(suitId);
+            if (suit == null) return null;
+
+            var parts = new List<string>();
+            var suitName = B1WidgetResolvers.CleanEquipName(GetStringField(suit, "suitName_"));
+            if (!string.IsNullOrEmpty(suitName)) parts.Add($"套装：{suitName}");
+
+            var infos = GetFieldInHierarchy(suit, "suitInfo_") as System.Collections.IList;
+            if (infos != null)
+            {
+                foreach (var info in infos)
+                {
+                    if (info == null) continue;
+                    int trigger = GetIntField(info, "triggerNum_");
+                    var effect = B1WidgetResolvers.CleanEquipName(GetStringField(info, "suitEffectDesc_"));
+                    if (trigger <= 0 || string.IsNullOrEmpty(effect)) continue;
+                    // 本地化 key → 中文（ResolveFText 原样返回则保留文本）
+                    var resolved = B1WidgetResolvers.ResolveFText(effect);
+                    if (!string.IsNullOrEmpty(resolved) && resolved != effect) effect = resolved;
+                    parts.Add($"{trigger}件套：{effect}");
+                }
+            }
+            return parts.Count > 0 ? string.Join("。", parts) : null;
+        }
+        catch { return null; }
+    }
+
+    static string? GetStringField(object? obj, string name)
+    {
+        try
+        {
+            var v = GetFieldInHierarchy(obj, name);
+            return v as string;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// 从详情数据读锻造材料文本（DSEquipDetail.CostItemList，游戏 UI 同源实时计算：
+    /// 武器=CalcBuildWeaponCostItem、商店商品=ShopItemDesc.CostItem+灵蕴，反编译 IL 实锤 2026-08-14）。
+    /// 返回如"需要：蚕丝3个（已有5），灵蕴2700（已有15907，不足）"。
+    /// </summary>
+    public static string? BuildEquipCostTextFromDetail(object? detail)
+    {
+        try
+        {
+            if (detail == null) return null;
+            var list = GetFieldInHierarchy(detail, "CostItemList");
+            var valueList = list?.GetType().GetProperty("ValueList")?.GetValue(list) as System.Collections.IList;
+            if (valueList == null || valueList.Count == 0) return null;
+
+            var parts = new List<string>();
+            foreach (var c in valueList)
+            {
+                if (c == null) continue;
+                // 跳过游戏已隐藏的复用条目（切换目标后旧条目 SetCanVisable(false) 但仍在 ValueList 里）
+                if (IsCostItemHidden(c)) continue;
+                int itemId = ReadBiPropInt(GetFieldInHierarchy(c, "ItemId")) ?? 0;
+                int cost = ReadBiPropInt(GetFieldInHierarchy(c, "CostNum")) ?? 0;
+                int own = ReadBiPropInt(GetFieldInHierarchy(c, "OwnNum")) ?? 0;
+                if (itemId <= 0 || cost <= 0) continue;
+                var matName = itemId == 1002 ? "灵蕴" : ResolveItemName(itemId);
+                if (string.IsNullOrEmpty(matName)) continue;
+                var s = own > 0 ? $"{matName}{cost}个（已有{own}）" : $"{matName}{cost}个";
+                if (!ReadBoolProp(GetFieldInHierarchy(c, "IsEnough"))) s += "，不足";
+                parts.Add(s);
+            }
+            return parts.Count > 0 ? "需要：" + string.Join("，", parts) : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// 商店商品成本材料文本（数据表兜底，UI 详情未就绪时用）：
+    /// ShopItemDesc.CostItem（ItemOne：Id+Num）+ 灵蕴（商店成本货币）。
+    /// </summary>
+    public static string? ResolveShopEquipCostText(int equipId)
+    {
+        try
+        {
+            if (equipId <= 0) return null;
+            var desc = GameDBRuntime.GetShopItemDesc(equipId);
+            if (desc == null) return null;
+            var cost = GetFieldInHierarchy(desc, "costItem_") as System.Collections.IList;
+            if (cost == null || cost.Count == 0) return null;
+
+            var parts = new List<string>();
+            foreach (var c in cost)
+            {
+                if (c == null) continue;
+                int id = GetIntField(c, "id_");
+                int num = GetIntField(c, "num_");
+                if (id <= 0 || num <= 0) continue;
+                var matName = id == 1002 ? "灵蕴" : ResolveItemName(id);
+                if (string.IsNullOrEmpty(matName)) continue;
+                parts.Add($"{matName}{num}个");
+            }
+            return parts.Count > 0 ? "需要：" + string.Join("，", parts) : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>按装备 ID 查描述：基础属性数值始终优先，文字描述跟在后面
+    /// （2026-08-12 需求：柳木棍无描述也要播报攻击力；2026-08-13 修正：有描述时属性也要读，
+    /// 格式如"攻击 30。防御 6。{效果描述}"）。
+    /// 2026-08-20：法宝（辟火罩等）优先走三表拼装（品阶/元气消耗/属性/激活/携带/背景故事）。</summary>
+    public static string? ResolveEquipDescription(int equipId)
+    {
+        try
+        {
+            if (equipId <= 0) return null;
+            // 法宝分支：法宝属性表（EquipFaBaoAttrDesc）命中即走法宝专用拼装
+            // （反编译实锤：披挂页法宝详情 = 物品表 + 法宝属性表 + 装备表三源，同一 ID 三表通用）
+            var faBao = GameDBRuntime.GetEquipFaBaoAttrDesc(equipId);
+            if (faBao != null)
+                return ResolveFaBaoDescription(equipId, faBao);
+
+            var desc = GameDBRuntime.GetEquipDesc(equipId);
+            var parts = new List<string>();
+            // 1) 基础属性数值（始终优先，游戏 UI 详情同款链路）
+            if (desc != null && desc.AttrEffectId > 0)
+            {
+                var attr = BuildEquipAttrText(desc.AttrEffectId);
+                if (!string.IsNullOrEmpty(attr)) parts.Add(attr!);
+            }
+            // 2) 文字描述（属性之后拼接）
+            var effectDesc = B1WidgetResolvers.CleanEquipName(desc?.EquipEffectDesc);
+            if (!string.IsNullOrEmpty(effectDesc)) parts.Add(effectDesc!);
+            return parts.Count > 0 ? string.Join("。", parts) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 法宝详情拼装（2026-08-20 游戏 UI 反编译实锤，披挂页 BI_TreasureDetail 同款数据源）：
+    /// 品阶 = ItemDesc.Quality（GetUIWordDescFText(505+Quality) 链路，复用 NpcInteractAnnouncer.ResolveItemTier）；
+    /// 元气消耗 = EquipFaBaoAttrDesc.CastEnergy 比 BGWUIConfigDataAsset.CastEnergyLevel 阈值（与游戏同源资产）；
+    /// 属性 = EquipDesc.AttrEffectId（原有 BuildEquipAttrText）；
+    /// 激活效果 = ItemDesc.EffectDesc（VITreasureDetail.TxtActiveDesc）；
+    /// 携带效果 = EquipFaBaoAttrDesc.CarryEffectDesc（最多 3 行，VITreasureDesc.TxtSuitDesc）；
+    /// 背景故事 = ItemDesc.BriefDesc（VIItemStory.TxtStory，放最后）。
+    /// </summary>
+    static string? ResolveFaBaoDescription(int faBaoId, ResB1.EquipFaBaoAttrDesc faBao)
+    {
+        try
+        {
+            var parts = new List<string>();
+
+            // 1) 品阶
+            var tier = NpcInteractAnnouncer.ResolveItemTier(faBaoId);
+            if (!string.IsNullOrEmpty(tier)) parts.Add(tier!);
+
+            // 2) 元气消耗（高/中/低；阈值资产读不到则跳过该行，宁缺毋滥）
+            var energy = ResolveFaBaoEnergyLevel(faBao.CastEnergy);
+            if (!string.IsNullOrEmpty(energy)) parts.Add(energy!);
+
+            // 3) 基础属性（现有链路，如"火焚耐性 30"）
+            var equip = GameDBRuntime.GetEquipDesc(faBaoId);
+            if (equip != null && equip.AttrEffectId > 0)
+            {
+                var attr = BuildEquipAttrText(equip.AttrEffectId);
+                if (!string.IsNullOrEmpty(attr)) parts.Add(attr!);
+            }
+
+            // 4) 激活效果 + 背景故事（物品表，背景故事最后再加）
+            string? story = null;
+            var item = GameDBRuntime.GetItemDesc(faBaoId);
+            if (item != null)
+            {
+                var active = B1WidgetResolvers.CleanEquipName(item.EffectDesc);
+                if (!string.IsNullOrEmpty(active)) parts.Add($"激活效果：{active}");
+                story = B1WidgetResolvers.CleanEquipName(item.BriefDesc);
+            }
+
+            // 5) 携带效果（法宝属性表，最多 3 行；第一行带标签，后续行直接读，同游戏排版）
+            int carryIdx = 0;
+            foreach (var raw in faBao.CarryEffectDesc)
+            {
+                var line = B1WidgetResolvers.CleanEquipName(raw);
+                if (string.IsNullOrEmpty(line)) continue;
+                parts.Add(carryIdx == 0 ? $"携带效果：{line}" : line!);
+                carryIdx++;
+                if (carryIdx >= 3) break;
+            }
+
+            // 6) 背景故事放最后
+            if (!string.IsNullOrEmpty(story)) parts.Add($"背景故事：{story}");
+
+            return parts.Count > 0 ? string.Join("。", parts) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 法宝"元气消耗"分级（2026-08-20 反编译实锤，与游戏 DSRZDDetail.GetEnergyLevel 同款算法）：
+    /// 阈值 = BGWUIConfigDataAsset.CastEnergyLevel（UE 数据资产，float 数组，降序 [高阈值, 中阈值]，只取前两个）；
+    /// CastEnergy ≥ 第 1 个 → 高；≥ 第 2 个 → 中；否则 低（游戏 UI 词条 1439/1438/1437 同义）。
+    /// 资产或上下文读不到时返回 null（调用方跳过该行，不瞎报）。
+    /// </summary>
+    static string? ResolveFaBaoEnergyLevel(float castEnergy)
+    {
+        try
+        {
+            var cfg = b1.BGW.BGW_PreloadAssetMgr.Get(GSG.Context)?.UIConfigDataAsset;
+            var levels = cfg?.CastEnergyLevel.ToList();
+            if (levels == null || levels.Count == 0) return null;
+
+            int level = 0;
+            int num = 2;
+            for (int i = 0; i < levels.Count && i < num; i++)
+            {
+                if (castEnergy >= levels[i]) { level = num - i; break; }
+            }
+            return level switch
+            {
+                2 => "元气消耗：高",
+                1 => "元气消耗：中",
+                _ => "元气消耗：低",
+            };
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 装备基础属性文本：RoleAttrHelper.CalcEquipAttrByAttrId（游戏 UI 详情面板同款计算，
+    /// 2026-08-12 反编译实锤 + 探针实测：柳木棍=AtkBase 30 / 头冠=DefBase 6 / 上装=DefBase 14+StaminaMaxBase 10 /
+    /// 葫芦=BloodBottomNumMaxBase 5）。返回如"攻击 30。防御 6"。
+    /// 注：基础属性不随强化等级变化，强化数值后续按需接入（DSEquipDetail.WearAttrEffectId 等）。
+    /// </summary>
+    static string? BuildEquipAttrText(int attrEffectId)
+    {
+        try
+        {
+            var list = b1.RoleAttrHelper.CalcEquipAttrByAttrId(attrEffectId);
+            if (list == null || list.Attrs == null || list.Attrs.Count == 0) return null;
+            var parts = new List<string>();
+            foreach (var a in list.Attrs)
+            {
+                if (a == null) continue;
+                var name = AttrTypeToName(a.Type) ?? a.Type.ToString();  // 未知属性兜底显示枚举名，不丢信息
+                parts.Add($"{name} {FormatAttrNum(a.Value)}");
+            }
+            return parts.Count > 0 ? string.Join("。", parts) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>装备属性枚举 → 中文名。Base 后缀=装备基础值（探针实测 2026-08-12），无后缀=玩家实时属性；
+    /// 中文名与 PlayerAttrMenu 已确认映射保持一致（生命/气力/体力/棍势等，用户实测过）。
+    /// 2026-08-14 补全四灾+阴阳：披挂铸造页实测播报出英文枚举名（锦鳞护臂 PoisonDefBase 3 /
+    /// 青铜臂鞲 BurnDefBase 4）——映射表缺毒/火/冻/雷/阴/阳系。官方用词实锤：
+    /// 装备详情面板标题"四灾耐性"，丹药描述"较大增加毒伤耐性/火焚耐性"（日志 UI探针/泡制页 2026-08-14）。</summary>
+    static string? AttrTypeToName(BtlShare.EBGUAttrFloat t)
+    {
+        return t switch
+        {
+            BtlShare.EBGUAttrFloat.Atk or BtlShare.EBGUAttrFloat.AtkBase => "攻击",
+            BtlShare.EBGUAttrFloat.Def or BtlShare.EBGUAttrFloat.DefBase => "防御",
+            BtlShare.EBGUAttrFloat.Hp => "生命",
+            BtlShare.EBGUAttrFloat.HpMax or BtlShare.EBGUAttrFloat.HpMaxBase => "生命上限",
+            BtlShare.EBGUAttrFloat.Mp => "气力",
+            BtlShare.EBGUAttrFloat.MpMax or BtlShare.EBGUAttrFloat.MpMaxBase => "气力上限",
+            BtlShare.EBGUAttrFloat.Stamina => "体力",
+            BtlShare.EBGUAttrFloat.StaminaMax or BtlShare.EBGUAttrFloat.StaminaMaxBase => "体力上限",
+            BtlShare.EBGUAttrFloat.StaminaRecover or BtlShare.EBGUAttrFloat.StaminaRecoverBase => "体力回复",
+            BtlShare.EBGUAttrFloat.Pevalue => "棍势",
+            BtlShare.EBGUAttrFloat.PevalueMaxBase => "棍势上限",
+            BtlShare.EBGUAttrFloat.CritRate or BtlShare.EBGUAttrFloat.CritRateBase => "暴击率",
+            BtlShare.EBGUAttrFloat.CritMultiplier or BtlShare.EBGUAttrFloat.CritMultiplierBase => "暴击伤害",
+            BtlShare.EBGUAttrFloat.DmgAddition or BtlShare.EBGUAttrFloat.DmgAdditionBase => "伤害加成",
+            BtlShare.EBGUAttrFloat.DmgDef or BtlShare.EBGUAttrFloat.DmgDefBase => "伤害减免",
+            // 四灾+阴阳 · 耐性（Def 系，官方词：装备详情面板"四灾耐性"，丹药"毒伤耐性/火焚耐性"）
+            BtlShare.EBGUAttrFloat.FreezeDef or BtlShare.EBGUAttrFloat.FreezeDefBase => "冻伤耐性",
+            BtlShare.EBGUAttrFloat.BurnDef or BtlShare.EBGUAttrFloat.BurnDefBase => "火焚耐性",
+            BtlShare.EBGUAttrFloat.PoisonDef or BtlShare.EBGUAttrFloat.PoisonDefBase => "毒伤耐性",
+            BtlShare.EBGUAttrFloat.ThunderDef or BtlShare.EBGUAttrFloat.ThunderDefBase => "雷伤耐性",
+            BtlShare.EBGUAttrFloat.YinDef or BtlShare.EBGUAttrFloat.YinDefBase => "阴伤耐性",
+            BtlShare.EBGUAttrFloat.YangDef or BtlShare.EBGUAttrFloat.YangDefBase => "阳伤耐性",
+            // 四灾+阴阳 · 攻击（Atk 系，异常伤害；语义直译，与 Def 系同构）
+            BtlShare.EBGUAttrFloat.FreezeAtk or BtlShare.EBGUAttrFloat.FreezeAtkBase => "冻伤攻击",
+            BtlShare.EBGUAttrFloat.BurnAtk or BtlShare.EBGUAttrFloat.BurnAtkBase => "火焚攻击",
+            BtlShare.EBGUAttrFloat.PoisonAtk or BtlShare.EBGUAttrFloat.PoisonAtkBase => "毒伤攻击",
+            BtlShare.EBGUAttrFloat.ThunderAtk or BtlShare.EBGUAttrFloat.ThunderAtkBase => "雷伤攻击",
+            BtlShare.EBGUAttrFloat.YinAtk or BtlShare.EBGUAttrFloat.YinAtkBase => "阴伤攻击",
+            BtlShare.EBGUAttrFloat.YangAtk or BtlShare.EBGUAttrFloat.YangAtkBase => "阳伤攻击",
+            BtlShare.EBGUAttrFloat.BloodBottomNumMax or BtlShare.EBGUAttrFloat.BloodBottomNumMaxBase => "饮数",
+            _ => null,
+        };
+    }
+
+    /// <summary>整数原样、小数保留一位（PlayerAttrMenu 同款格式）。</summary>
+    static string FormatAttrNum(float v)
+    {
+        return v == (float)Math.Floor(v) ? ((int)v).ToString() : v.ToString("0.#");
+    }
+
+    /// <summary>
+    /// 按天赋 ID 查描述（对外入口）。对 raw 结果统一做富文本清理：
+    /// 剥 &lt;...&gt; 标签 / {} [] 占位 / "B1HeavyAttack" 等输入动作 token（棍法描述漏英文）。
+    /// </summary>
+    public static string? ResolveTalentDescription(int talentId)
+    {
+        return B1WidgetResolvers.CleanRichText(ResolveTalentDescriptionRaw(talentId));
+    }
+
+    /// <summary>
+    /// 按天赋 ID 查描述（原始）。
+    /// 数据链路（反编译 VILegacyTalentDesc/VISpellDetail 确认）：
+    /// BGW_GameDB.GetTalentDisplayDesc(id) → FUStTalentDisplayDesc → EffectDesc(key)
+    /// → GSLocalization.ToFText 解析为中文。
+    /// </summary>
+    static string? ResolveTalentDescriptionRaw(int talentId)
+    {
+        try
+        {
+            if (talentId <= 0) return null;
+
+            // ── 方案 1：BGW_GameDB.GetTalentDisplayDesc → GetTalentDisplayCfg → EffectDesc（开发者同款）──
+            try
+            {
+                var td = b1.BGW_GameDB.GetTalentDisplayDesc(talentId);
+                if (td != null)
+                {
+                    // 已学等级（常规天赋 FindTalent.Level；棍法 legacy 天赋单级，保持默认 1）。
+                    // 必须用 ActorHelper(PlayerActor) 而非 Actor(DSRoleActor)——后者无 FindTalent。
+                    var level = 1;
+                    try
+                    {
+                        var talent = GSG.GamePlayer?.ActorHelper?.FindTalent(talentId);
+                        if (talent != null && talent.Level > 0) level = talent.Level;
+                    }
+                    catch { }
+
+                    var cfgM = typeof(b1.BGW_GameDB).GetMethod("GetTalentDisplayCfg",
+                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                    var cfg = cfgM?.Invoke(null, new object[] { td, level });
+                    if (cfg != null)
+                    {
+                        foreach (var p in cfg.GetType().GetProperties(
+                            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance))
+                        {
+                            try
+                            {
+                                var v = p.GetValue(cfg);
+                                if (v == null) continue;
+                                var s = v.ToString();
+                                if (string.IsNullOrEmpty(s) || s.Contains("System.") || s == p.Name) continue;
+                                if (p.Name.Contains("Desc") || p.Name.Contains("Effect") || p.Name.Contains("Brief"))
+                                {
+                                    var resolved = B1WidgetResolvers.ResolveFText(s);
+                                    A11yLog.Debug($"[TalentDesc] {talentId} Lv{level} {p.Name} key={s} => {resolved}");
+                                    if (!string.IsNullOrEmpty(resolved) && resolved != s)
+                                        return resolved;
+                                    if (!string.IsNullOrEmpty(s) && !s.StartsWith("FUSt"))
+                                        return s;
+                                }
+                            }
+                            catch { }
+                        }
+                        // 无 Desc 字段时返回第一个有值文本字段
+                        foreach (var p in cfg.GetType().GetProperties(
+                            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance))
+                        {
+                            try
+                            {
+                                var v = p.GetValue(cfg);
+                                if (v == null) continue;
+                                var s = v.ToString();
+                                if (string.IsNullOrEmpty(s) || s.Contains("System.") || s == p.Name) continue;
+                                if (s.Length > 4)
+                                {
+                                    A11yLog.Debug($"[TalentDesc] {talentId} Lv{level} {p.Name} = {s}");
+                                    return s;
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                    else A11yLog.Warning($"[TalentDesc] GetTalentDisplayCfg({talentId}, {level}) = null");
+                }
+                else A11yLog.Warning($"[TalentDesc] GetTalentDisplayDesc({talentId}) = null");
+            }
+            catch (Exception ex) { A11yLog.Warning($"[TalentDesc] BGW_GameDB 链路异常: {ex.Message}"); }
+
+            // ── 方案 2：修行页技能描述（ContentSkillRoot.TxtSkillDesc）──
+            try
+            {
+                var top = GSG.UIMgr?.GetStackTopUIPage();
+                if (top != null)
+                {
+                    var topName = top.GetType().Name;
+                    if (topName == "UITalentMain" || topName == "UILearnTalent")
+                    {
+                        var root = top.GetRootBUIWidget();
+                        if (root != null)
+                        {
+                            var skillDesc = ReadChildText(root, "TxtSkillDesc");
+                            if (!string.IsNullOrEmpty(skillDesc)) return skillDesc;
+
+                            // 详情面板描述滚动区（已解锁天赋的描述）
+                            var con = WidgetTreeDumper.FindChildByName(root, "DescCon_Spell");
+                            if (con != null && con.IsValidLowLevel())
+                            {
+                                var desc = FindFirstTextRecursive(con, 0, 14);
+                                if (!string.IsNullOrEmpty(desc)) return desc;
+                            }
+
+                            // 天赋说明/解锁条件
+                            var tips = ReadChildText(root, "TxtSPCostTips");
+                            if (!string.IsNullOrEmpty(tips)) return tips;
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            return null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>读取背包详情面板（UIBagMain.ItemDetail）指定名称的文本控件内容</summary>
+    static string? ReadDetailPanelText(string textFieldName)
+    {
+        try
+        {
+            var topPage = GSG.UIMgr?.GetStackTopUIPage();
+            if (topPage == null) return null;
+
+            var detailField = topPage.GetType().GetField("ItemDetail",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var detail = detailField?.GetValue(topPage);
+            if (detail == null) return null;
+
+            var txtField = detail.GetType().GetField(textFieldName,
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var txt = txtField?.GetValue(detail);
+            if (txt == null) return null;
+
+            return ReadTextReflect(txt);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>按名称读取子文本控件内容</summary>
+    static string? ReadChildText(UnrealEngine.UMG.UWidget root, string childName)
+    {
+        try
+        {
+            var w = WidgetTreeDumper.FindChildByName(root, childName);
+            if (w == null || !w.IsValidLowLevel()) return null;
+            return ReadTextReflect(w);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>反射读取文本控件内容（兼容 UTextBlock / URichTextBlock / GSScaleText 等）</summary>
+    static string? ReadTextReflect(object txt)
+    {
+        try
+        {
+            var m = txt.GetType().GetMethod("GetText", Type.EmptyTypes);
+            var s = m?.Invoke(txt, null)?.ToString();
+            if (!string.IsNullOrEmpty(s)) return s;
+
+            var prop = txt.GetType().GetProperty("Text");
+            s = prop?.GetValue(txt)?.ToString();
+            if (!string.IsNullOrEmpty(s)) return s;
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>递归查找第一个有文本的控件（描述滚动区内）</summary>
+    static string? FindFirstTextRecursive(UnrealEngine.UMG.UWidget widget, int depth, int maxDepth)
+    {
+        if (depth > maxDepth || widget == null || !widget.IsValidLowLevel()) return null;
+        try
+        {
+            var deref = WidgetTreeDumper.Dereference(widget);
+            if (deref != widget) return FindFirstTextRecursive(deref!, depth + 1, maxDepth);
+
+            var cn = WkUtils.GetClassName(widget);
+            if (cn is "TextBlock" or "GSScaleText" or "GSRichScaleText" or "RichTextBlock"
+                or "GSInputRichTextBlock" or "UTextBlock")
+            {
+                var s = ReadTextReflect(widget);
+                if (!string.IsNullOrEmpty(s)) return s;
+            }
+
+            if (widget is UnrealEngine.UMG.UPanelWidget panel)
+            {
+                var cc = panel.GetChildrenCount();
+                for (int i = 0; i < cc; i++)
+                {
+                    var found = FindFirstTextRecursive(panel.GetChildAt(i), depth + 1, maxDepth);
+                    if (!string.IsNullOrEmpty(found)) return found;
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+}

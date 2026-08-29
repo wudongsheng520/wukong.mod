@@ -1,0 +1,19 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>OpenALVerify</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
+
+  <Target Name="CopyOpenAL" AfterTargets="Build">
+    <Copy SourceFiles="..\..\soundtest\bin\Release\net9.0-windows\OpenAL32.dll" DestinationFolder="$(OutputPath)" />
+  </Target>
+
+</Project>

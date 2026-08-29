@@ -1,0 +1,922 @@
+using WkAccess.A11y;
+using WkAccess.A11y.UI;
+using WkAccess.A11y.UE;
+using WkAccess.BM;
+using CommB1;
+
+namespace WkAccess.BM.UI;
+
+/// <summary>
+/// 游戏特有控件文本提取器。通过 RegisterAll 注册到 UIScreenTextProvider。
+/// </summary>
+public static class B1WidgetExtractors
+{
+    public static void RegisterAll(Action<string, Func<UUserWidget, string?>> register)
+    {
+        register("BI_StartGame_C",            Extract_StartGame);
+        register("BI_StartGameBtn_",          Extract_StartGameBtn);
+        register("BI_ArchivesBtnV2_C",        Extract_ArchivesBtn);
+        register("BI_FirstStartBtn_C",        Extract_FirstStartBtn);
+        register("BI_SettingTab_C",           Extract_SettingTab);
+        register("BI_SettingFixedItem_C",     Extract_SettingFixedItem);
+        register("BI_SettingMenuItem_C",      Extract_SettingMenuItem);
+        register("BI_ModeBtnItem_C",          Extract_ModeBtnItem);
+        register("BI_SettingSliderItem_C",    Extract_SettingSliderItem);
+        register("BI_SettingIconItem_C",      Extract_SettingIconItem);
+        register("BI_SettingMainBtn_C",       Extract_SettingMainBtn);
+        register("BI_SettingMenuBtn_C",       Extract_SettingMenuBtn);
+        register("BI_SettingKeyItem_C",       Extract_SettingKeyItem);
+        register("BI_ShrineMenuParent_C",     Extract_ShrineMenu);
+        register("BI_ShrineMenuChild_C",      Extract_ShrineMenu);
+        register("BI_SpellPanelTitle_Btn_C",  Extract_SpellPanelTitle);
+        register("BI_TalentItem_",           Extract_TalentItem);
+        register("BI_AbilityIcon_KB_Basic_C", Extract_AbilityIcon_KB);
+        register("BI_AbilityIcon_KB_Advance_C",Extract_AbilityIcon_KB);
+        register("BI_AbilityIcon_GP_Basic_C", Extract_AbilityIcon_GP);
+        register("BI_AbilityIcon_GP_Advance_C",Extract_AbilityIcon_GP);
+        register("BI_SkillIcon_",              Extract_SkillIcon);
+        // 修行页=法术整备法术子条目（2026-08-15 聚焦探针实锤：BI_SkillChildNew_C 纯图无文本，
+        // 聚焦时 DSLearnTalent.CurSelectedSpellId 实时更新 → 数据表 SpellDesc 解析名字/类型/穿戴状态）
+        register("BI_SkillChildNew_C",        Extract_SpellChild);
+        register("BI_InventoryItem_C",        Extract_InventoryItem);
+        register("BI_EquipItem_C",            Extract_EquipItem);
+        register("BI_EquipItem_Slot_C",       Extract_EquipItem);
+        // 精魄槽/更换精魄条目（2026-08-14 聚焦探针实锤：披挂页精魄槽=BI_EquipItem_RZDSlot_C
+        // 控件 BI_EquipSlotItem_7；更换精魄列表条目=BI_EquipItem_RZD_C。RZD=精魄，
+        // 详情面板内精魄详情项=BI_RZDDetailItem_C。原未注册→提取为空静默/通用兜底误判装备）
+        register("BI_EquipItem_RZDSlot_C",   Extract_EquipItem);
+        register("BI_EquipItem_RZD_C",       Extract_EquipItem);
+        register("BI_GearItem_Slot_C",        Extract_GearItem);
+        register("BI_QuickItem_C",            Extract_QuickItem);
+        register("BI_InteractIcon",           Extract_Interact);
+        register("BI_ReconfirmBtn_C",          Extract_ReconfirmBtn);
+        register("BUI_InputTipsOne",           Extract_InputTipsOne);
+        register("BUI_InputActionIcon",        Extract_InputActionIcon);
+        // 申猴页面（2026-08-13 探针实锤）
+        register("BI_GearItem_Forge_C",        Extract_GearItemForge);    // 葫芦/酒升阶格子
+        register("BI_WineDescItem_V2_C",       Extract_WineDescItem);     // 泡制页仙酿描述项
+        register("BI_MaterialListItem_V2_C",   Extract_MaterialListItem); // 泡制页泡酒物槽
+    }
+
+    #region 设置菜单提取器
+
+    static string? Extract_SettingTab(UUserWidget w)
+    {
+        var label = B1WidgetResolvers.FindTextByName(w, "TxtName");
+        if (label != null) return $"标签页 - {label}";
+        return UIScreenTextProvider.FindAnyText(w);
+    }
+
+    static string? Extract_SettingFixedItem(UUserWidget w)
+    {
+        var biBtn = GSUIUtil.FindChildWidget(w, "BI_Btn") as UUserWidget;
+        if (biBtn == null) return null;
+
+        var label = B1WidgetResolvers.FindTextByName(biBtn, "TxtName");
+        var value = B1WidgetResolvers.FindTextByName(w, "TxtDesc");
+        if (label != null && value != null) return $"多选按钮 - {label} - {value}";
+        if (label != null) return $"多选按钮 - {label}";
+        return UIScreenTextProvider.FindAnyText(w);
+    }
+
+    static string? Extract_SettingMenuItem(UUserWidget w)
+    {
+        var biBtn1 = GSUIUtil.FindChildWidget(w, "BI_Btn") as UUserWidget;
+        if (biBtn1 == null) return null;
+
+        var biBtn2 = GSUIUtil.FindChildWidget(biBtn1, "BI_Btn") as UUserWidget;
+        var label = B1WidgetResolvers.FindTextByName(biBtn2, "TxtName");
+        var value = B1WidgetResolvers.FindTextByName(biBtn1, "TxtDesc");
+        if (label != null && value != null) return $"下拉框 - {label} - {value}";
+        if (label != null) return $"下拉框 - {label}";
+        return UIScreenTextProvider.FindAnyText(w);
+    }
+
+    static string? Extract_ModeBtnItem(UUserWidget w)
+    {
+        var label = UIScreenTextProvider.FindAnyText(w);
+        if (label != null) return $"下拉项 - {label}";
+        return null;
+    }
+
+    static string? Extract_SettingSliderItem(UUserWidget w)
+    {
+        var biBtn = GSUIUtil.FindChildWidget(w, "BI_Btn") as UUserWidget;
+        if (biBtn == null) return null;
+
+        var label = B1WidgetResolvers.FindTextByName(biBtn, "TxtName");
+        if (label != null)
+        {
+            var biSlider = GSUIUtil.FindChildWidget(w, "BI_Slider") as UUserWidget;
+            if (biSlider != null)
+            {
+                var value = B1WidgetResolvers.FindTextByName(biSlider, "TxtNum");
+                if (value != null) return $"拖动条 - {label} - {value}";
+                value = UIScreenTextProvider.FindAnyText(biSlider);
+                if (value != null) return $"拖动条 - {label} - {value}";
+            }
+            return $"拖动条 - {label}";
+        }
+        return UIScreenTextProvider.FindAnyText(w);
+    }
+
+    static string? Extract_SettingIconItem(UUserWidget w)
+    {
+        var biBtn = GSUIUtil.FindChildWidget(w, "BI_Btn") as UUserWidget;
+        if (biBtn == null) return null;
+
+        var label = B1WidgetResolvers.FindTextByName(biBtn, "TxtName");
+        if (label != null) return $"图标按钮 - {label}";
+        return UIScreenTextProvider.FindAnyText(w);
+    }
+
+    static string? Extract_SettingMainBtn(UUserWidget w)
+    {
+        var label = B1WidgetResolvers.FindTextByName(w, "TxtName");
+        if (label != null) return $"文本按钮 - {label}";
+        return UIScreenTextProvider.FindAnyText(w);
+    }
+
+    static string? Extract_SettingMenuBtn(UUserWidget w)
+    {
+        var biBtn = GSUIUtil.FindChildWidget(w, "BI_Btn") as UUserWidget;
+        if (biBtn != null)
+            return Extract_SettingMainBtn(biBtn);
+        return UIScreenTextProvider.FindAnyText(w);
+    }
+
+    static string? Extract_SettingKeyItem(UUserWidget w)
+    {
+        var biBtn = GSUIUtil.FindChildWidget(w, "BI_Btn") as UUserWidget;
+        if (biBtn == null) return null;
+
+        var label = B1WidgetResolvers.FindTextByName(biBtn, "TxtName");
+        if (label == null) return UIScreenTextProvider.FindAnyText(w);
+
+        var keyName = ReadKeyFromIconWidget(w);
+        return $"按键配置 - {label} - {keyName}";
+    }
+
+    /// <summary>从控件树中查找 UGSInputActionIcon 并读取按键名</summary>
+    static string ReadKeyFromIconWidget(UUserWidget w, string iconWidgetName = "ImgKeyIcon")
+    {
+        try
+        {
+            var iconWidget = GSUIUtil.FindChildWidget(w, iconWidgetName);
+            var keyName = GSInputKeyReader.ReadKeyNameFromIcon(iconWidget);
+            keyName = GSInputKeyReader.TranslateKeyName(keyName);
+            if (!string.IsNullOrEmpty(keyName))
+                return keyName!;
+        }
+        catch { }
+
+        // Fallback: 尝试读 TxtKeyName 文本
+        var txtKey = B1WidgetResolvers.FindTextByName(w, "TxtKeyName");
+        if (!string.IsNullOrEmpty(txtKey) && txtKey != "W")
+            return txtKey!;
+
+        return "[??]";
+    }
+
+    #endregion
+
+    #region 其他 UI 提取器
+
+    static string? Extract_StartGame(UUserWidget w)
+    {
+        var text = UIScreenTextProvider.FindAnyText(w);
+
+        try
+        {
+            var name = w.GetFName().ToString();
+            if (name == "BI_StartGameBtn_0")
+            {
+                var root = w.GetOuter()?.GetOuter() as UUserWidget;
+                if (root != null)
+                {
+                    var m = B1WidgetResolvers.FindTextByName(root, "TxtMainName");
+                    var s = B1WidgetResolvers.FindTextByName(root, "TxtSubName");
+                    if (m != null && s != null)
+                        return $"{text} {m}: {s}";
+                }
+            }
+        }
+        catch { }
+
+        return text;
+    }
+    static string? Extract_StartGameBtn(UUserWidget w) => UIScreenTextProvider.FindAnyText(w);
+    static string? Extract_ArchivesBtn(UUserWidget w)
+    {
+        var parts = new[] {
+            "存档",
+            B1WidgetResolvers.FindTextByName(w, "TxtName"),
+            B1WidgetResolvers.FindTextByName(w, "TxtDate"),
+            B1WidgetResolvers.FindTextByName(w, "TxtTime"),
+            B1WidgetResolvers.FindTextByName(w, "TxtPlayTimeTitle"),
+            B1WidgetResolvers.FindTextByName(w, "TxtPlayTime"),
+            B1WidgetResolvers.FindTextByName(w, "TxtLvTitle"),
+            B1WidgetResolvers.FindTextByName(w, "TxtLv"),
+        };
+        var joined = string.Join(" ", parts.Where(p => p != null));
+        if (joined.Length > 0) return joined;
+        return UIScreenTextProvider.FindAnyText(w);
+    }
+
+    static string? Extract_ReconfirmBtn(UUserWidget w)
+    {
+        var text = UIScreenTextProvider.FindAnyText(w);
+        if (text == null) return null;
+
+        try
+        {
+            var fname = w.GetFName().ToString();
+            if (fname == "Btn_Confirm" || fname.StartsWith("Btn_Confirm"))
+            {
+                var boxCon = w.GetParent();
+                boxCon = boxCon?.GetParent();
+                boxCon = boxCon?.GetParent();
+                if (boxCon != null && boxCon.GetChildrenCount() > 1)
+                {
+                    var contentCon = boxCon.GetChildAt(1);
+                    if (contentCon is UPanelWidget panel && panel.GetChildrenCount() > 0)
+                    {
+                        var txt = panel.GetChildAt(0);
+                        if (txt != null)
+                        {
+                            var m = txt.GetType().GetMethod("GetText", System.Type.EmptyTypes);
+                            var content = m?.Invoke(txt, null)?.ToString();
+                            if (!string.IsNullOrEmpty(content))
+                                return $"{text} {content}";
+                        }
+                    }
+                }
+            }
+        }
+        catch { }
+
+        return text;
+    }
+
+    static string? Extract_FirstStartBtn(UUserWidget w) => UIScreenTextProvider.FindAnyText(w);
+    static string? Extract_ShrineMenu(UUserWidget w)
+    {
+        var text = UIScreenTextProvider.FindAnyText(w);
+
+        // 申猴菜单（2026-08-13）：聚焦项附页面级描述——TxtDesc 在页面根，随选中项更新
+        // （"提升已有葫芦的品阶"等，探针实锤）。土地庙菜单复用同类控件但无此结构，不受影响。
+        try
+        {
+            var top = GSG.UIMgr?.GetStackTopUIPage();
+            if (top != null && top.GetType().Name == "UINpcInteract")
+            {
+                var desc = ReadPageRootText(top, "TxtDesc");
+                if (!string.IsNullOrEmpty(desc))
+                    return string.IsNullOrEmpty(text) ? desc : $"{text}，{desc}";
+            }
+        }
+        catch { }
+
+        return text;
+    }
+
+    /// <summary>读取页面根控件树内指定名文本（富文本剥标记）。
+    /// 只搜根的直接子级：输入提示条 BI_InputRoot 里也有 TxtDesc（"确认/返回"），
+    /// 深搜会先命中它 → 申猴菜单项全播"XX，确认"（2026-08-13 用户反馈）；
+    /// 页面级描述（"提升已有葫芦的品阶"）是根的直接子级（探针实锤）。</summary>
+    static string? ReadPageRootText(GSUIPage page, string childName)
+    {
+        try
+        {
+            UWidget? root = null;
+            try { root = page.GetRootBUIWidget() as UWidget; } catch { }
+            if (!(root is UPanelWidget panel)) return null;
+            var n = panel.GetChildrenCount();
+            for (int i = 0; i < n; i++)
+            {
+                var c = panel.GetChildAt(i);
+                if (c == null || !c.IsValidLowLevel()) continue;
+                if (c.GetFName().ToString() != childName) continue;
+                var s = c.GetType().GetMethod("GetText", Type.EmptyTypes)?.Invoke(c, null)?.ToString();
+                if (string.IsNullOrEmpty(s)) return null;
+                // 富文本（GSRichScaleText）：取 txt 属性，剥 <...> 标记
+                var m = System.Text.RegularExpressions.Regex.Match(s, "txt=\"([^\"]*)\"");
+                if (m.Success && !string.IsNullOrEmpty(m.Groups[1].Value))
+                    return m.Groups[1].Value;
+                var cleaned = System.Text.RegularExpressions.Regex.Replace(s, "<[^>]+>", "");
+                return !string.IsNullOrEmpty(cleaned) ? cleaned : s;
+            }
+        }
+        catch { return null; }
+        return null;
+    }
+    static string? Extract_SpellPanelTitle(UUserWidget w)
+    {
+        var name = B1WidgetResolvers.FindTextByName(w, "TxtName");
+        if (name != null) return name;
+        return UIScreenTextProvider.FindAnyText(w);
+    }
+    static string? Extract_TalentItem(UUserWidget w)
+    {
+        try
+        {
+            // 记录当前聚焦天赋（供 Y 键查看描述）
+            BagItemTracker.UpdateFromTalentSlot(w);
+
+            // 天赋 ID：父链容器名（常规天赋 TalentItemCon_{id}；变身/rank 是 Con_{idx} 无 id）
+            var talentId = GetTalentItemId(w);
+            if (talentId > 0)
+                return BuildTalentText(talentId);
+
+            // 变身/rank 天赋：CurSelectedTalent 是延迟写入（ActiveDelayEvent），此刻读是旧的。
+            // 延迟补读补播正确名；此刻返回占位，避免读错名。
+            ScheduleTalentCorrection();
+            return "天赋";
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>按天赋 ID 组装修行页天赋条目播报文本（名字 + 已学/未学 + 等级）。</summary>
+    static string? BuildTalentText(int talentId)
+    {
+        var desc = GameDBRuntime.GetTalentSDesc(talentId);
+        var name = B1WidgetResolvers.CleanEquipName(desc?.Name);
+        if (name == null) return null;
+        // 单级天赋（棍法/legacy，MaxLevel=1）只报"已学"；多级报"X级，最高Y级"
+        int level = ReadTalentLevel(talentId);
+        int maxLevel = desc?.MaxLevel ?? 0;
+        if (level > 0 && maxLevel > 1)
+            return $"{name}，已学，{level}级，最高{maxLevel}级";
+        if (level > 0)
+            return $"{name}，已学";
+        return $"{name}，未学";
+    }
+
+    /// <summary>变身/rank 天赋延迟补播：150ms 后 CurSelectedTalent 已更新，再读正确名播报。</summary>
+    static void ScheduleTalentCorrection()
+    {
+        System.Threading.Tasks.Task.Run(async () =>
+        {
+            try
+            {
+                await System.Threading.Tasks.Task.Delay(150);
+                FThreading.RunOnGameThread(() =>
+                {
+                    try
+                    {
+                        var id = SpellBuildAnnouncer.GetCurSelectedTalentId();
+                        if (id <= 0) return;
+                        var text = BuildTalentText(id);
+                        if (!string.IsNullOrEmpty(text))
+                            A11yTolk.Speak(text!, interrupt: true);
+                    }
+                    catch { }
+                });
+            }
+            catch { }
+        });
+    }
+
+    /// <summary>
+    /// 读取天赋当前已学等级（0=未学）。
+    /// 常规天赋：PlayerActor.FindTalent(id).Level；棍法(legacy)天赋：GetProgress().LegacyList
+    /// 里的 LegacyTalent.IsActive（单级，1=已学）。
+    /// 注意：必须用 GamePlayer.ActorHelper(PlayerActor) 而非 Actor(DSRoleActor)——后者没有
+    /// FindTalent/GetProgress，反射读 null 导致恒 0（2026-08-15 实锤）。
+    /// </summary>
+    static int ReadTalentLevel(int talentId)
+    {
+        try
+        {
+            var actor = GSG.GamePlayer?.ActorHelper;
+            if (actor == null) return 0;
+
+            // 1) 常规天赋：FindTalent(talentId).Level
+            var talent = actor.FindTalent(talentId);
+            if (talent != null && talent.Level > 0) return talent.Level;
+
+            // 2) 棍法(legacy)天赋：LegacyList → TalentList → TalentId 匹配 → IsActive
+            var progress = actor.GetProgress();
+            if (progress?.LegacyList != null)
+            {
+                foreach (var legacy in progress.LegacyList)
+                {
+                    if (legacy?.TalentList == null) continue;
+                    foreach (var lt in legacy.TalentList)
+                    {
+                        if (lt != null && lt.TalentId == talentId)
+                            return lt.IsActive ? 1 : 0;
+                    }
+                }
+            }
+        }
+        catch { }
+        return 0;
+    }
+
+    /// <summary>
+    /// 从天赋条目解析天赋 ID。
+    /// 反编译实锤（VISpellTypePanel.AddTalentItem/AddTalentItemTrans）：
+    /// - 常规天赋容器名 = "TalentItemCon_{id}"（id 直接可解析）
+    /// - 变身/rank 天赋容器名 = "Con_{idx}"（idx 是序号，不含 id）→ 必须读条目 VITalentItem 的
+    ///   DataStore(DSTalent).TalentId。
+    /// 故先沿父链找 DataStore.TalentId（两类都可靠），再兜底容器名。
+    /// </summary>
+    static int GetTalentItemId(UUserWidget w)
+    {
+        var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags.Instance;
+        try
+        {
+            // 从 w 自身开始（w 可能就是 VITalentItem，别再漏掉），沿父链逐级查找
+            UWidget? node = w;
+            while (node != null && node.IsValidLowLevel())
+            {
+                // 方法1：VITalentItem.DataStore(DSTalent).TalentId（常规+变身天赋通用）
+                try
+                {
+                    var ds = node.GetType().GetField("DataStore", flags)?.GetValue(node);
+                    if (ds != null)
+                    {
+                        var tid = ds.GetType().GetField("TalentId", flags)?.GetValue(ds)
+                                  ?? ds.GetType().GetProperty("TalentId")?.GetValue(ds);
+                        if (tid is int id && id > 0) return id;
+                    }
+                }
+                catch { }
+
+                // 方法2：容器名 TalentItemCon_{id}（常规天赋兜底）
+                var fname = node.GetFName().ToString();
+                if (fname.StartsWith("TalentItemCon_"))
+                {
+                    if (int.TryParse(fname.Substring("TalentItemCon_".Length), out var cid))
+                        return cid;
+                }
+                node = node.GetParent();
+            }
+        }
+        catch { }
+        return 0;
+    }
+
+    /// <summary>
+    /// 修行页=法术整备顶部法术槽位图标聚焦播报（2026-08-15 重写）：
+    /// 父链 SkillIconCon{N}_GP（N=1 基槽位号，探针实锤 Con1=奇术 Con4=变身）
+    /// → SpellTypes[N-1] 类型 → Wear.SpellList 穿戴法术 → "奇术，已装备定身法"。
+    /// 原实现（2026-08-10）对全部槽位硬编码"奇术X点"——4 号槽（变身）也播奇术，错误。
+    /// 非 GP 布局（无 Con{N}_GP 父链）保持旧"奇术X点"占用灵光点兜底。
+    /// </summary>
+    static string? Extract_SkillIcon(UUserWidget w)
+    {
+        try
+        {
+            var top = GSG.UIMgr?.GetStackTopUIPage();
+            if (top != null && top.GetType().Name == "UITalentMain")
+            {
+                // 槽位号：父链 SkillIconCon{N}_GP（N=1 基）
+                UWidget? parent = w.GetParent();
+                while (parent != null && parent.IsValidLowLevel())
+                {
+                    var fname = parent.GetFName().ToString();
+                    if (fname.StartsWith("SkillIconCon") && fname.EndsWith("_GP"))
+                    {
+                        var numStr = fname.Substring("SkillIconCon".Length, fname.Length - "SkillIconCon".Length - "_GP".Length);
+                        if (int.TryParse(numStr, out var slot))
+                        {
+                            var slotText = SpellBuildAnnouncer.GetSlotText(slot);
+                            if (!string.IsNullOrEmpty(slotText)) return slotText;
+                        }
+                        break;
+                    }
+                    parent = parent.GetParent();
+                }
+
+                // 非槽位布局兜底（旧行为）：右侧神通（奇术）入口占用灵光点
+                var spent = TalentOverviewSpeaker.GetSpent("QiShu");
+                return spent.HasValue ? $"奇术{spent.Value}点" : "奇术";
+            }
+
+            var name = B1WidgetResolvers.FindTextByName(w, "TxtName");
+            if (name != null) return $"技能 {name}";
+            var any = UIScreenTextProvider.FindAnyText(w);
+            if (any != null) return $"技能 {any}";
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>
+    /// 修行页=法术整备法术子条目聚焦播报（2026-08-15 适配）：
+    /// 子条目纯图无文本（探针实锤），聚焦时 DSLearnTalent.CurSelectedSpellId 实时更新，
+    /// 播"法术名，类型，已装备/未装备"。
+    /// </summary>
+    static string? Extract_SpellChild(UUserWidget w)
+    {
+        try
+        {
+            var top = GSG.UIMgr?.GetStackTopUIPage();
+            if (top != null && top.GetType().Name == "UITalentMain")
+                return SpellBuildAnnouncer.GetChildText();
+        }
+        catch { }
+        return null;
+    }
+
+    static string? Extract_AbilityIcon_KB(UUserWidget w)
+    {
+        try
+        {
+            UWidget? parent = w.GetParent();
+            while (parent != null && parent.IsValidLowLevel())
+            {
+                if (parent.GetFName().ToString() == "LeftRoot"
+                    && parent is UPanelWidget leftRoot
+                    && leftRoot.GetChildrenCount() > 0)
+                {
+                    var contentRoot = leftRoot.GetChildAt(0);
+                    if (contentRoot is UPanelWidget crPanel && crPanel.GetChildrenCount() >= 4)
+                    {
+                        var getText = new Func<UWidget?, string?>(widget =>
+                        {
+                            if (widget == null || !widget.IsValidLowLevel()) return null;
+                            var m = widget.GetType().GetMethod("GetText", Type.EmptyTypes);
+                            return m?.Invoke(widget, null)?.ToString();
+                        });
+                        var title = getText(crPanel.GetChildAt(0));
+                        var typeTitle = getText(crPanel.GetChildAt(2));
+                        if (!string.IsNullOrEmpty(title) && !string.IsNullOrEmpty(typeTitle))
+                            return $"{title}：{typeTitle}";
+                        if (!string.IsNullOrEmpty(title))
+                            return title;
+                    }
+                    break;
+                }
+                parent = parent.GetParent();
+            }
+        }
+        catch { }
+        return null;
+    }
+    static string? Extract_AbilityIcon_GP(UUserWidget w)
+    {
+        try
+        {
+            // 主界面入口聚焦播报：根基/棍法 + 该入口占用灵光点（2026-08-10 用户定稿格式"根基X点"）
+            var cn = w.GetClass().GetFName().ToString();
+            bool isAdvance = cn.Contains("_Advance");
+            var name = isAdvance ? "棍法" : "根基";
+            var key = isAdvance ? "Advanced" : "Base";
+            var spent = TalentOverviewSpeaker.GetSpent(key);
+            return spent.HasValue ? $"{name}{spent.Value}点" : name;
+        }
+        catch { }
+        return null;
+    }
+    static string? Extract_InventoryItem(UUserWidget w)
+    {
+        try
+        {
+            // 记录当前聚焦物品（供 Y 键查看描述使用）
+            BagItemTracker.UpdateFromSlot(w);
+
+            var num = B1WidgetResolvers.FindTextByName(w, "TxtNum");
+            var itemId = BagItemTracker.CurrentItemId;
+            // 行囊页网格布局播报（2026-08-27）：物品格"物品名 xN，X行Y格，共四格"；
+            // 空格子"空，X行Y格，共四格"。定位失败回退原播报。
+            if (GameState.IsPageOpen((int)EnPageID.BagMain))
+            {
+                var loc = BagGridLocator.LocateFocused(w);
+                if (loc != null)
+                {
+                    var pos = $"{loc.Value.Row}行{loc.Value.Col}格，共{loc.Value.Cols}格";
+                    if (itemId > 0)
+                    {
+                        var itemName = BagItemTracker.ResolveItemName(itemId);
+                        if (itemName != null) return $"{itemName} x{num}，{pos}";
+                        return $"[??] x{num}，{pos}";
+                    }
+                    return $"空，{pos}";
+                }
+            }
+            if (itemId > 0)
+            {
+                var itemName = BagItemTracker.ResolveItemName(itemId);
+                if (itemName != null)
+                    return $"{itemName} x{num}";
+            }
+            if (string.IsNullOrEmpty(num) || num == "0") return "空";
+            return $"[??] x{num}";
+        }
+        catch { }
+        return UIScreenTextProvider.FindAnyText(w) ?? "空";
+    }
+
+    static string? Extract_QuickItem(UUserWidget w)
+    {
+        try
+        {
+            // 记录当前聚焦随身之物（供 Y 键查看描述）
+            BagItemTracker.UpdateFromQuickSlot(w);
+
+            var num = B1WidgetResolvers.FindTextByName(w, "TxtNum");
+
+            var pos = B1WidgetResolvers.GetQuickItemPosition(w) - 1;
+            if (pos >= 0)
+            {
+                var itemName = B1WidgetResolvers.ResolveQuickItemNameByPos(pos);
+                // 披挂页第四行随身物品（2026-08-27）：随身物品槽位约定索引 14~17，
+                // 行内第 2~5 格（第 1 格是葫芦）→ "随身物品：丹药，四行二格，共五格"。
+                // 行囊随身页签等其他页面保持原逻辑。
+                if (GameState.IsPageOpen((int)EnPageID.EquipMain))
+                {
+                    var qidx = 14 + pos;
+                    // 方向键尾缀（2026-08-27 用户实机确认：随身之物从左往右 = 上/右/下/左，
+                    // 战斗里 LT+该方向键直接用这格物品——盲人玩家听完播报即可盲操）
+                    var dirText = EquipLayout.ShortcutDirection(pos) is { } d ? $"，对应{d}键" : "";
+                    if (itemName != null)
+                        return $"{EquipLayout.SlotName(qidx)}：{itemName}，{EquipLayout.PositionText(qidx)}{dirText}";
+                    return $"{EquipLayout.SlotName(qidx)}（空），{EquipLayout.PositionText(qidx)}{dirText}";
+                }
+                // 行囊页底部随身行（2026-08-27 用户实锤：16 格物品区 4 行 + 底部随身行
+                // = 第 5 行，一行四格，无葫芦）→ "随身物品：避凶药，五行一格，共四格"。
+                // 方向键尾缀：与披挂页同一套 Position 0~3（2026-08-27 用户实机确认左→右上/右/下/左）
+                if (GameState.IsPageOpen((int)EnPageID.BagMain))
+                {
+                    var dirText = EquipLayout.ShortcutDirection(pos) is { } d ? $"，对应{d}键" : "";
+                    if (itemName != null)
+                        return $"随身物品：{itemName}，五行{pos + 1}格，共四格{dirText}";
+                    return $"随身物品（空），五行{pos + 1}格，共四格{dirText}";
+                }
+                if (itemName != null)
+                    return $"{itemName} x{num}";
+                return "随身之物 (空)";
+            }
+
+            var empty = string.IsNullOrEmpty(num) || num == "0";
+            if (empty) return "随身之物 (空)";
+            return $"随身之物 [??] x{num}";
+        }
+        catch { }
+        return UIScreenTextProvider.FindAnyText(w) ?? "随身之物 [??]";
+    }
+
+    static string? Extract_GearItem(UUserWidget w)
+    {
+        try
+        {
+            // 记录当前聚焦珍玩槽（供 Y 键查看描述）
+            BagItemTracker.UpdateFromEquipSlot(w);
+
+            var name = w.GetFName().ToString();
+            if (string.IsNullOrEmpty(name) || name.Contains("Default"))
+                return "珍玩 [??]";
+
+            string? slotLabel = name switch
+            {
+                "BI_EquipSlotItem_8" => "老葫芦",
+                "BI_EquipSlotItem_9" => "珍玩·一",
+                "BI_EquipSlotItem_10" => "珍玩·二",
+                _ => null
+            };
+
+            var idx = B1WidgetResolvers.ParseSlotIndex(name);
+            if (idx >= 0)
+            {
+                var itemName = B1WidgetResolvers.ResolveEquipName(idx);
+                // 披挂页槽位布局播报（2026-08-27）："葫芦：老葫芦，四行一格，共五格"。
+                // 非披挂页保持原逻辑（slotLabel 兜底）。
+                if (GameState.IsPageOpen((int)EnPageID.EquipMain))
+                {
+                    if (itemName != null)
+                        return $"{EquipLayout.SlotName(idx)}：{itemName}，{EquipLayout.PositionText(idx)}";
+                    return $"{EquipLayout.SlotName(idx)}（空），{EquipLayout.PositionText(idx)}";
+                }
+                if (itemName != null)
+                    return slotLabel != null ? $"{slotLabel} - {itemName}" : itemName;
+                return slotLabel != null ? $"{slotLabel} (空)" : "珍玩 (空)";
+            }
+
+            return slotLabel != null ? $"{slotLabel} [??]" : $"珍玩 [??]";
+        }
+        catch { }
+        return "珍玩 [??]";
+    }
+
+    static string? Extract_EquipItem(UUserWidget w)
+    {
+        try
+        {
+            // 记录当前聚焦装备槽（供 Y 键查看描述）
+            BagItemTracker.UpdateFromEquipSlot(w);
+
+            var name = w.GetFName().ToString();
+            if (string.IsNullOrEmpty(name) || name.Contains("Default"))
+                return "装备 [??]";
+
+            // 仅当控件名是"BI_EquipSlotItem_N"格式（槽位）时按槽位解析；
+            // "BI_EquipItem_C_2147309225" 等动态条目实例编号不是槽位号（ParseSlotIndex 会误解析大数字）
+            var idx = name.Contains("SlotItem_") ? B1WidgetResolvers.ParseSlotIndex(name) : -1;
+            if (idx >= 0)
+            {
+                // 披挂页（EquipMain）槽位布局播报（2026-08-27）：
+                // "武器：柳木棍，一行一格，共三格"。非披挂页（炼精/泡制/拾遗等复用
+                // BI_EquipItem 系类名）保持原样，不带布局。
+                var inEquipPage = GameState.IsPageOpen((int)EnPageID.EquipMain);
+                // 精魄槽（EEquipSlotType.SoulSkill=7，法宝旁，2026-08-14 适配）：
+                // 数据在 Wear.WearSoulSkill，不走 EquipList → 独立解析
+                if (idx == (int)EEquipSlotType.SoulSkill)
+                {
+                    BagItemTracker.UpdateFromSoulSkillSlot(w);
+                    var soulName = BagItemTracker.ResolveSoulSkillName(BagItemTracker.CurrentSoulSkillId);
+                    if (soulName != null)
+                        return inEquipPage ? $"{EquipLayout.SlotName(idx)}：{soulName}，{EquipLayout.PositionText(idx)}" : soulName;
+                    return inEquipPage ? $"{EquipLayout.SlotName(idx)}（空），{EquipLayout.PositionText(idx)}" : "精魄 (空)";
+                }
+                var itemName = B1WidgetResolvers.ResolveEquipName(idx);
+                if (itemName != null)
+                    return inEquipPage ? $"{EquipLayout.SlotName(idx)}：{itemName}，{EquipLayout.PositionText(idx)}" : itemName;
+                return inEquipPage ? $"{EquipLayout.SlotName(idx)}（空），{EquipLayout.PositionText(idx)}" : "装备 (空)";
+            }
+
+            // 二级替换页/列表条目（BI_EquipItem_C 等 VIBagItem 系）：行囊同款链路
+            // 条目控件 → CurEntryItemObj(UserObjectListEntryParams) → DataStore
+            // （DSEquipSlot → EquipSlot(DSRoleEquip) → EquipId / DSRoleEquip / DSAccessoryProp.Id）→ 装备表名字
+            var ds = BagItemTracker.TryGetEntryDataStore(w);
+            var itemId = BagItemTracker.TryGetIdFromDataStore(ds);
+            if (itemId > 0)
+            {
+                // 精魄条目（更换精魄列表，2026-08-14 适配）：精魄走 SoulSkillDesc/物品表，
+                // 不走 GetEquipDesc → 独立解析（原走 UpdateFromEquipEntry 致 Y 键无描述）
+                if (ds?.GetType().Name == "DSRoleSoulSkill"
+                    || GameDBRuntime.GetSoulSkillDesc(itemId) != null)
+                {
+                    BagItemTracker.UpdateFromSoulSkillEntry(itemId);
+                    var soulName = BagItemTracker.ResolveSoulSkillName(itemId);
+                    if (soulName != null) return soulName;
+                    return "精魄 [??]";
+                }
+                // 记录条目装备 ID（供 Y 键描述；2026-08-09 修复：动态条目槽位解析拿不到 ID）
+                BagItemTracker.UpdateFromEquipEntry(itemId);
+                var itemName = B1WidgetResolvers.ResolveEquipNameById(itemId);
+                if (itemName == null)
+                    itemName = BagItemTracker.ResolveItemName(itemId);
+                if (itemName != null)
+                    return itemName;
+                return "装备 [??]";
+            }
+            // 有数据对象但无 ID = 空格子
+            if (ds != null)
+                return "装备 (空)";
+
+            return $"装备 {name} [??]";
+        }
+        catch { }
+        return "装备 [??]";
+    }
+    static string? Extract_Interact(UUserWidget w)
+    {
+        var item = B1WidgetResolvers.FindTextByName(w, "TxtItem");
+        var tips = B1WidgetResolvers.FindTextByName(w, "TxtTips");
+        if (item != null && tips != null) return $"交互 - {item} - {tips}";
+        if (item != null) return $"交互 - {item}";
+        if (tips != null) return $"交互 - {tips}";
+        return UIScreenTextProvider.FindAnyText(w);
+    }
+
+    static string? Extract_InputTipsOne(UUserWidget w)
+    {
+        var desc = B1WidgetResolvers.FindTextByName(w, "TxtDesc");
+        var keyName = GSInputKeyReader.TranslateKeyName(ReadKeyFromIconWidget(w, "InputIcon"));
+
+        if (!string.IsNullOrEmpty(keyName) && !string.IsNullOrEmpty(desc))
+            return $"按键 {keyName}: {desc}";
+        if (!string.IsNullOrEmpty(desc))
+            return desc;
+        if (!string.IsNullOrEmpty(keyName))
+            return $"按键 {keyName}";
+        return null;
+    }
+
+    static string? Extract_InputActionIcon(UUserWidget w)
+    {
+        var name = B1WidgetResolvers.FindTextByName(w, "TxtName");
+        var iconWidget = GSUIUtil.FindChildWidget(w, "InputIcon");
+        var keyName = GSInputKeyReader.ReadKeyNameFromIcon(iconWidget);
+        keyName = GSInputKeyReader.TranslateKeyName(keyName);
+
+        if (!string.IsNullOrEmpty(keyName) && !string.IsNullOrEmpty(name))
+            return $"按键 {keyName}: {name}";
+        if (!string.IsNullOrEmpty(name))
+            return name;
+        if (!string.IsNullOrEmpty(keyName))
+            return $"按键 {keyName}";
+        return UIScreenTextProvider.FindAnyText(w);
+    }
+
+    /// <summary>葫芦/酒升阶格子（申猴页，TileView 动态条目）：行囊同款 DataStore 链路。
+    /// 有物品 → 名字 + 行列；空格子 → "空" + 行列（2026-08-29 加行列，格式与行囊/商店一致）。</summary>
+    static string? Extract_GearItemForge(UUserWidget w)
+    {
+        try
+        {
+            var ds = BagItemTracker.TryGetEntryDataStore(w);
+            var itemId = BagItemTracker.TryGetIdFromDataStore(ds);
+            // 行列：按葫芦页/酒页各自持有的 DataStore 认领 TileView（2026-08-29）
+            string? pos = null;
+            if (GameState.IsPageOpen((int)EnPageID.HuluStrength)
+                || GameState.IsPageOpen((int)EnPageID.WineStrength))
+            {
+                var loc = BagGridLocator.LocateFocusedIn(w, "DSHuluStrength", "DSWineStrength");
+                if (loc != null) pos = $"{loc.Value.Row}行{loc.Value.Col}格，共{loc.Value.Cols}格";
+            }
+            if (itemId > 0)
+            {
+                BagItemTracker.UpdateFromEquipEntry(itemId);
+                var itemName = B1WidgetResolvers.ResolveEquipNameById(itemId)
+                               ?? BagItemTracker.ResolveItemName(itemId);
+                if (itemName != null) return pos == null ? itemName : $"{itemName}，{pos}";
+                return pos == null ? "升阶物品 [??]" : $"升阶物品 [??]，{pos}";
+            }
+            if (ds != null) return pos == null ? "空" : $"空，{pos}";
+            return UIScreenTextProvider.FindAnyText(w) ?? (pos == null ? "空" : $"空，{pos}");
+        }
+        catch { }
+        return UIScreenTextProvider.FindAnyText(w) ?? "空";
+    }
+
+    /// <summary>泡制页泡酒物槽（BI_MaterialListItem_V2_C，TileView 动态条目）：
+    /// 行囊同款 DataStore 链路。有物品 → 名字 + 行列；空格子 → "空" + 行列（2026-08-29 加行列）。</summary>
+    static string? Extract_MaterialListItem(UUserWidget w)
+    {
+        try
+        {
+            var ds = BagItemTracker.TryGetEntryDataStore(w);
+            var itemId = BagItemTracker.TryGetIdFromDataStore(ds);
+            // 行列：泡制页持有 DSSoakingMain（2026-08-29；更换子视图的列表条目同款适用）
+            string? pos = null;
+            if (GameState.IsPageOpen((int)EnPageID.SoakingMain))
+            {
+                var loc = BagGridLocator.LocateFocusedIn(w, "DSSoakingMain");
+                if (loc != null) pos = $"{loc.Value.Row}行{loc.Value.Col}格，共{loc.Value.Cols}格";
+            }
+            if (itemId > 0)
+            {
+                BagItemTracker.UpdateFromDataStore(ds, itemId);
+                var itemName = BagItemTracker.ResolveItemName(itemId);
+                if (!string.IsNullOrEmpty(itemName)) return pos == null ? itemName : $"{itemName}，{pos}";
+                return UIScreenTextProvider.FindAnyText(w) ?? (pos == null ? "泡酒物 [??]" : $"泡酒物 [??]，{pos}");
+            }
+            if (ds != null) return pos == null ? "空" : $"空，{pos}";
+            return UIScreenTextProvider.FindAnyText(w) ?? (pos == null ? "空" : $"空，{pos}");
+        }
+        catch { }
+        return UIScreenTextProvider.FindAnyText(w) ?? "空";
+    }
+
+    /// <summary>泡制页当前仙酿描述项：内部控件名探针未能展开（动态数据），递归收集树内全部文本。</summary>
+    static string? Extract_WineDescItem(UUserWidget w)
+    {
+        try
+        {
+            var root = WidgetTreeDumper.GetWidgetTreeRoot(w);
+            if (root == null) return UIScreenTextProvider.FindAnyText(w);
+            var parts = new List<string>();
+            CollectAllTexts(root, parts, 0);
+            if (parts.Count > 0) return string.Join("，", parts.Take(5));
+            return UIScreenTextProvider.FindAnyText(w);
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>递归收集树内全部文本（富文本取 txt 属性/剥标记，深度与条数受限防刷屏）。</summary>
+    static void CollectAllTexts(UWidget? node, List<string> parts, int depth)
+    {
+        if (node == null || !node.IsValidLowLevel() || depth > 8 || parts.Count >= 8) return;
+        try
+        {
+            var s = node.GetType().GetMethod("GetText", Type.EmptyTypes)?.Invoke(node, null)?.ToString();
+            if (!string.IsNullOrEmpty(s) && s != "None")
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(s, "txt=\"([^\"]*)\"");
+                if (m.Success && !string.IsNullOrEmpty(m.Groups[1].Value))
+                    s = m.Groups[1].Value;
+                var cleaned = System.Text.RegularExpressions.Regex.Replace(s, "<[^>]+>", "");
+                if (!string.IsNullOrEmpty(cleaned)) parts.Add(cleaned);
+            }
+        }
+        catch { }
+        if (node is UPanelWidget panel)
+        {
+            var n = panel.GetChildrenCount();
+            for (int i = 0; i < n; i++)
+            {
+                try { CollectAllTexts(panel.GetChildAt(i), parts, depth + 1); }
+                catch { }
+            }
+        }
+    }
+
+    #endregion
+}

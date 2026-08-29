@@ -1,0 +1,222 @@
+using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
+using WkAccess.A11y;
+using WkAccess.BM;
+using WkAccess.BM.Navigation;
+
+namespace WkAccess.A11yMod;
+
+/// <summary>
+/// 环境扫描播报编排：右键=交互物循环，下十字=怪物/Boss 循环。
+/// 每次按键：重扫 → 播当前指针目标（HRTF 方位"叮" → 停顿 → TTS 名字）→ 指针步进（循环）。
+/// 叮响期间每帧重算方位角（玩家转视角声音跟着动 = 转向确认）。
+/// </summary>
+public static class EnvironmentScanSpeaker
+{
+    /// <summary>扫描代际（2026-08-11）：每次按键扫描自增；叮声循环/延迟播报任务捕获自己的代际，
+    /// 执行时发现"我已不是最新一次"（新扫描顶替/连按）或 mod 已卸载 → 立刻闭嘴，防叮声方位
+    /// 被旧扫描劫持、防延迟播报顺序错乱、防卸载后残留任务开口。</summary>
+    static volatile int _scanGeneration;
+
+    /// <summary>mod 生命周期标志：DeInit 置 false，残留后台任务据此退出。</summary>
+    static volatile bool _alive = true;
+
+    /// <summary>mod 重载/卸载时调用（ModMain.DeInit）。</summary>
+    public static void Stop() => _alive = false;
+
+    /// <summary>mod 初始化时调用（ModMain.Init）——热重载程序集复用静态字段，必须复位。</summary>
+    public static void SetAlive() => _alive = true;
+
+    /// <summary>右键：交互物循环。</summary>
+    public static void OnInteractScanKey()
+    {
+        A11yLog.Debug("[EnvScan] 右键按键触发");
+        if (!CanScan()) return;
+        try
+        {
+            var targets = EnvironmentScanner.ScanInteractables();
+            A11yLog.Debug($"[EnvScan] 交互物扫描到 {targets.Count} 个");
+            if (targets.Count == 0)
+            {
+                A11yTolk.Speak("附近没有可交互物品", interrupt: true);
+                return;
+            }
+            var t = EnvironmentScanner.NextInteractTarget();
+            if (t == null) return;
+            SpeakTarget(t);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[EnvScan] 交互物扫描异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>下十字：怪物/Boss 循环。</summary>
+    public static void OnEnemyScanKey()
+    {
+        A11yLog.Debug("[EnvScan] 下十字按键触发");
+        if (!CanScan()) return;
+        try
+        {
+            var targets = EnvironmentScanner.ScanEnemies();
+            A11yLog.Debug($"[EnvScan] 怪物扫描到 {targets.Count} 个");
+            if (targets.Count == 0)
+            {
+                A11yTolk.Speak("附近没有怪物", interrupt: true);
+                return;
+            }
+            var t = EnvironmentScanner.NextEnemyTarget();
+            if (t == null) return;
+            SpeakTarget(t);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[EnvScan] 怪物扫描异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>左十字：建筑（土地庙/打坐点）循环。</summary>
+    public static void OnBuildingScanKey()
+    {
+        A11yLog.Debug("[EnvScan] 左十字按键触发");
+        if (!CanScan()) return;
+        try
+        {
+            var targets = EnvironmentScanner.ScanBuildings();
+            A11yLog.Debug($"[EnvScan] 建筑扫描到 {targets.Count} 个");
+            if (targets.Count == 0)
+            {
+                A11yTolk.Speak("附近没有建筑", interrupt: true);
+                return;
+            }
+            var t = EnvironmentScanner.NextBuildingTarget();
+            if (t == null) return;
+            SpeakTarget(t);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[EnvScan] 建筑扫描异常: {ex.Message}");
+        }
+    }
+
+    
+
+    /// <summary>会阻挡扫描的输入型页面（菜单/背包/商店等）。HUD 常驻页（BattleMainCon/Interact/BloodBarList 等）不阻挡。</summary>
+    static readonly HashSet<int> BlockingPages = new()
+    {
+        (int)EnPageID.Setting,        // 33
+        (int)EnPageID.BagMain,        // 15
+        (int)EnPageID.EquipMain,      // 14
+        (int)EnPageID.TalentMain,     // 29
+        (int)EnPageID.TravelNotesMain,// 55
+        (int)EnPageID.RoleMain,       // 12
+        (int)EnPageID.Death,          // 9
+        (int)EnPageID.ShrineMain,     // 7
+        (int)EnPageID.Shop,           // 25 土地庙商店（买卖列表，方向键移动光标，2026-08-11）
+        (int)EnPageID.EquipShop,      // 26 装备商店
+        (int)EnPageID.SoulSkillCollect, // 72 土地庙拾遗=精魂收集（方向键移动格子，2026-08-13）
+        (int)EnPageID.EditionAward,   // 78 版本谢礼（格子移动用方向键，需拦截扫描防抢播报）
+        // 申猴 NPC 页面（2026-08-13 适配）：菜单/升阶/泡制都吃方向键移动焦点，
+        // 不拦截会在 UI 里触发扫怪扫建筑（用户实测反馈）
+        (int)EnPageID.NpcInteract,    // 51 申猴菜单
+        (int)EnPageID.HuluStrength,   // 75 葫芦升阶
+        (int)EnPageID.WineStrength,   // 76 酒品升阶
+        (int)EnPageID.SoakingMain,    // 41 泡制
+        (int)EnPageID.WeaponBuild,    // 46 兵器铸造（方向键移动光标/武器树，2026-08-14 实测页面内左键会触发建筑扫描）
+        (int)EnPageID.RoleWeaponBuild,// 47 角色兵器铸造（同兵器铸造）
+        (int)EnPageID.SoulSkillStrength, // 73 土地庙炼精=精魂强化（方向键移动格子，2026-08-16）
+        (int)EnPageID.ChapterAward,     // 53 通关结算/章节奖励（方向键移动奖励格子，2026-08-14）
+        (int)EnPageID.LearnLegacyTalent, // 31 根器（方向键/摇杆移动强化选项，2026-08-15）
+        // MapTips(32) 已移除：传送/开地图后的短暂提示页，不暂停游戏、不抢按键，
+        // 残留会挡死 X 键查询和战斗预警（两次踩坑，2026-08-04）
+    };
+
+    /// <summary>触发条件：游戏内 + 无输入型 UI 打开（HUD 常驻页不挡）+ 非教学序章地图。</summary>
+    static bool CanScan()
+    {
+        if (!GameState.IsInGame)
+        {
+            A11yLog.Debug("[EnvScan] 守卫: 非游戏内");
+            return false;
+        }
+        if (GameState.IsTutorialMap)
+        {
+            A11yLog.Debug("[EnvScan] 守卫: 教学序章地图，扫描静默透传");
+            return false;
+        }
+        if (IsInputPageBlocked())
+        {
+            A11yLog.Debug("[EnvScan] 守卫: 输入型页面打开");
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>是否有输入型页面打开（菜单/背包等，扫描与按键拦截均需检查）。</summary>
+    public static bool IsInputPageBlocked()
+    {
+        foreach (var p in GameState.VisiblePages)
+        {
+            if (BlockingPages.Contains(p)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>播报一个目标：HRTF"叮"（动态方位）→ 0.3s → TTS 名字。</summary>
+    static void SpeakTarget(ScanTarget t)
+    {
+        int gen = ++_scanGeneration;   // 本次扫描代际：连按时旧代际任务全部作废
+
+        if (SpatialBeep.IsReady)
+        {
+            // 叮：约 1 秒，期间每 50ms 重算方位（转视角声音跟着动）
+            var targetPos = t.Position;
+            SpatialBeep.Play(t.Azimuth, t.Distance);
+            Task.Run(() =>
+            {
+                try
+                {
+                    var sw = Stopwatch.StartNew();
+                    while (sw.ElapsedMilliseconds < 900)
+                    {
+                        // 已被新扫描顶替 / mod 已卸载 → 闭嘴（防旧叮声劫持新方位，2026-08-11）
+                        if (gen != _scanGeneration || !_alive) return;
+                        double az = 0;
+                        // UE 接口只能在游戏线程调用（2026-08-09 修复：后台线程碰 UE API 有崩溃风险）
+                        FThreading.RunOnGameThread(() => az = EnvironmentScanner.RecalcAzimuth(targetPos));
+                        SpatialBeep.UpdateAzimuth(az, t.Distance);
+                        Thread.Sleep(50);
+                    }
+                }
+                catch { }
+            });
+        }
+
+        // 停顿后播报名字（主线程）。活物统一格式：名字，血量%，方位，距离米
+        // （交互物 HealthPercent=-1 自动省略血量段）
+        var dir = EnvironmentScanner.AzimuthToWord(t.Azimuth);
+        var name = EnvironmentScanner.FormatAliveTarget(t.Name, t.HealthPercent, dir, t.Distance);
+        Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(300);
+                // 已被新扫描顶替 / mod 已卸载 → 不播（防延迟播报顺序错乱/卸载残留，2026-08-11）
+                if (gen != _scanGeneration || !_alive) return;
+                FThreading.RunOnGameThread(() =>
+                {
+                    try
+                    {
+                        A11yTolk.Speak(name, interrupt: true);
+                    }
+                    catch (Exception ex)
+                    {
+                        A11yLog.Error($"[EnvScan] 播报异常: {ex.Message}");
+                    }
+                });
+            }
+            catch { }
+        });
+    }
+}

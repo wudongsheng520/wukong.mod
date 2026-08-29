@@ -1,0 +1,334 @@
+using WkAccess.A11y;
+using WkAccess.BM;
+using WkAccess.BM.Battle;
+
+namespace WkAccess.A11yMod;
+
+/// <summary>
+/// 战斗辅助播报编排：
+/// 1) X 键单击 = 播报自己状态（血量/法力/棍势）；交互守卫（面前 5 米有交互物）静默透传。
+/// 2) 双方伤害实时播报：合并窗口（直接伤害 150ms 累计一次 interrupt；玩家受击同窗口）。
+///    玩家受击另加"连续同值"检测（2026-08-13）：中毒/灼烧持续掉血时开头播报"连续受击"、
+///    结束后汇总"共受击X血"，逐跳"受击3"不再刷屏；稀疏/异值受击完全走原窗口，手感不变。
+/// 敌方血量已由"活物统一格式"覆盖（下十字扫描/怪物菜单/锁定导航）。
+/// </summary>
+public static class BattleSpeaker
+{
+    // ── 伤害合并窗口（战斗事件 → 窗口累计 → 定时播报）────────────
+    // 2026-08-11 用户定稿：接受"轻微吞播报"换取跟手（打断式）。
+    // 窗口 150ms（探针实锤：连击多段判定间隔 87~133ms、同击双触发 4~24ms——
+    // 150ms 窗口把一次连击的多段合并成一句"命中X"（不碎片），独立攻击 150ms 跟手）。
+    // 2026-08-11：DOT 合并器（_monsterDot）删除——全工程无数据源喂它（isDot 恒 false），
+    // 僵尸功能白占代码并误导"持续伤害有专门播报"。
+
+    static readonly DamageMerger _monsterDirect = new(150, interrupt: true,  v => $"命中{v}");
+    static readonly DamageMerger _playerDamage = new(150, interrupt: true, v => $"受击{v}");
+    /// <summary>连续同值受击检测（中毒 DOT 专用；接管后不走 150ms 窗口）。</summary>
+    static readonly PlayerHitBurstDetector _playerBurst = new();
+
+    /// <summary>停止伤害合并定时器（Mod 卸载时调用，防热重载后残留定时器继续播报）。</summary>
+    public static void Stop()
+    {
+        _monsterDirect.Stop();
+        _playerDamage.Stop();
+        _playerBurst.Stop();
+    }
+
+    /// <summary>怪物被伤害（我方打怪，游戏线程）。守卫：游戏内 + 无输入型页面。</summary>
+    public static void OnMonsterDamage(int dmg)
+    {
+        if (!CanReport()) return;
+        _monsterDirect.Add(dmg);
+    }
+
+    /// <summary>玩家被伤害（游戏线程）。玩家受击无 DOT 标志，统一走直接窗口；
+    /// 连续同值串（中毒等）由 _playerBurst 接管，避免逐跳刷屏。
+    /// 2026-08-27 性能优化（老师方案）：每跳 Info 是战斗期磁盘 IO 大头，改 5s 节流汇总。</summary>
+    public static void OnPlayerDamage(int dmg)
+    {
+        if (!CanReport()) return;
+        if (_playerBurst.Add(dmg))
+        {
+            LogHit(true);
+            return;
+        }
+        LogHit(false);
+        _playerDamage.Add(dmg);
+    }
+
+    // ── 受击事件日志聚合（5 秒节流汇总，2026-08-27）──
+    static long _aggHitLogMs;
+    static int _aggSwallow, _aggNormal;
+
+    static void LogHit(bool swallowed)
+    {
+        if (swallowed) _aggSwallow++; else _aggNormal++;
+        var now = Environment.TickCount;
+        if (now - _aggHitLogMs < 5000) return;
+        _aggHitLogMs = now;
+        int total = _aggSwallow + _aggNormal;
+        if (total == 0) return;
+        A11yLog.Info($"[BattleSpeaker] 5s 受击事件汇总: 普通 {_aggNormal} / 连续串吞跳 {_aggSwallow}");
+        _aggSwallow = _aggNormal = 0;
+    }
+
+    static bool CanReport()
+    {
+        // 守卫日志降频（2026-08-11）：战斗期间页面切换时每次伤害都打 Debug 刷屏，静默返回
+        if (!GameState.IsInGame) return false;
+        if (EnvironmentScanSpeaker.IsInputPageBlocked()) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// 伤害合并窗口：窗口期内累计，到期一次性播报（游戏线程）。
+    /// 避免棍花/多段攻击逐段打断读屏。
+    /// </summary>
+    sealed class DamageMerger
+    {
+        readonly object _lock = new();
+        readonly int _windowMs;
+        readonly bool _interrupt;
+        readonly Func<int, string> _format;
+        System.Threading.Timer? _timer;
+        int _accum;
+
+        public DamageMerger(int windowMs, bool interrupt, Func<int, string> format)
+        {
+            _windowMs = windowMs;
+            _interrupt = interrupt;
+            _format = format;
+        }
+
+        public void Add(int dmg)
+        {
+            if (dmg <= 0) return;
+            lock (_lock)
+            {
+                _accum += dmg;
+                if (_timer == null)
+                {
+                    _timer = new System.Threading.Timer(_ => Flush(), null, _windowMs, System.Threading.Timeout.Infinite);
+                }
+            }
+        }
+
+        /// <summary>立即停止定时器（防热重载残留；挂起的累计值丢弃）。</summary>
+        public void Stop()
+        {
+            lock (_lock)
+            {
+                if (_timer != null)
+                {
+                    _timer.Dispose();
+                    _timer = null;
+                }
+                _accum = 0;
+            }
+        }
+
+        void Flush()
+        {
+            int value;
+            lock (_lock)
+            {
+                if (_timer != null)
+                {
+                    _timer.Dispose();
+                    _timer = null;
+                }
+                value = _accum;
+                _accum = 0;
+            }
+            if (value <= 0) return;
+            Speak(_format(value), _interrupt);
+        }
+    }
+
+    /// <summary>伤害播报（游戏线程执行；日志 Debug 一条）。</summary>
+    static void Speak(string text, bool interrupt)
+    {
+        A11yLog.Debug($"[BattleSpeaker] {text}");
+        FThreading.RunOnGameThread(() =>
+        {
+            try
+            {
+                A11yTolk.Speak(text, interrupt);
+            }
+            catch (Exception ex)
+            {
+                A11yLog.Error($"[BattleSpeaker] 伤害播报异常: {ex.Message}");
+            }
+        });
+    }
+
+    /// <summary>
+    /// 连续同值受击检测（2026-08-13 用户需求：中毒/灼烧持续掉血，"受击3"逐跳刷屏扰民）。
+    /// 连续 EnterCount 跳同伤害值且间隔 ≤ MaxGapMs → 进入连续模式：开头播报"连续受击"一次，
+    /// 期间吞掉逐跳播报并累计总伤；串结束（无后续同值跳 / 异值跳 / 超 MaxBurstMs 汇总重启）
+    /// 播报"共受击X血"。稀疏/异值受击返回 false 走原 150ms 窗口，手感不变。
+    /// 游戏线程喂入（Evt_BGW_BeHurt 回调）；结束定时器走线程池，锁保护。
+    /// </summary>
+    sealed class PlayerHitBurstDetector
+    {
+        const int EnterCount = 3;      // 连续同值跳达该次数进入连续模式（前两跳仍即时播报，保手感）
+        const int MaxGapMs = 2500;     // 两跳间隔超该值判定串结束（2026-08-13 放宽：中毒 tick 实际间隔 >1.5s 时
+                                       // 原 1500ms 容差导致串永远断、连续模式永不触发——用户实测仍刷屏）
+        const int MaxBurstMs = 15000;  // 串最长持续，超时汇总重启（防长 DOT 全程无反馈）
+
+        readonly object _lock = new();
+        System.Threading.Timer? _timer;   // 串结束定时器：最后一跳后 MaxGapMs 触发汇总
+        bool _active;
+        int _value;                       // 当前串伤害值
+        int _count;                       // 同值连续跳数（进入前累计）
+        int _total;                       // 串内总伤（含进入前逐跳，汇总口径 = 实际扣血总量）
+        int _startMs;                     // 串起始（MaxBurstMs 超时用）
+        int _lastMs;                      // 最后一跳时间
+
+        /// <summary>喂入一跳。返回 true = 已纳入连续串（调用方不再走 150ms 窗口）。</summary>
+        public bool Add(int dmg)
+        {
+            if (dmg <= 0) return false;
+            lock (_lock)
+            {
+                var now = Environment.TickCount;
+
+                // 活跃串：同值且间隔内 → 延续；异值/间隔超时 → 先汇总上一串再按普通跳处理
+                if (_active)
+                {
+                    if (dmg == _value && now - _lastMs <= MaxGapMs)
+                    {
+                        _total += dmg;
+                        _lastMs = now;
+                        if (now - _startMs > MaxBurstMs)
+                        {
+                            // 超长串：汇总一次并重启计时，保持连续模式（继续吞跳）
+                            FlushSummaryLocked();
+                            _active = true;
+                            _value = dmg;
+                            _total = dmg;
+                            _startMs = now;
+                        }
+                        RestartTimerLocked();
+                        return true;
+                    }
+                    FlushSummaryLocked();
+                }
+
+                // 未激活：统计同值连续跳
+                if (dmg == _value && now - _lastMs <= MaxGapMs)
+                {
+                    _count++;
+                    _total += dmg;
+                    if (_count >= EnterCount)
+                    {
+                        _active = true;
+                        _startMs = now;
+                        RestartTimerLocked();
+                        A11yLog.Info($"[BattleSpeaker] 连续受击开始（值={_value}，进入前累计={_total}）");
+                        Speak("连续受击", interrupt: true);
+                        return true;
+                    }
+                }
+                else
+                {
+                    _value = dmg;
+                    _count = 1;
+                    _total = dmg;
+                }
+                _lastMs = now;
+                return false;
+            }
+        }
+
+        /// <summary>卸载时停止定时器（挂起串丢弃，与 DamageMerger.Stop 同策略）。</summary>
+        public void Stop()
+        {
+            lock (_lock)
+            {
+                if (_timer != null)
+                {
+                    _timer.Dispose();
+                    _timer = null;
+                }
+                _active = false;
+                _value = 0;
+                _count = 0;
+                _total = 0;
+            }
+        }
+
+        /// <summary>串结束汇总（持锁调用）：播报"共受击X血"并复位。</summary>
+        void FlushSummaryLocked()
+        {
+            _active = false;
+            if (_timer != null)
+            {
+                _timer.Dispose();
+                _timer = null;
+            }
+            var total = _total;
+            _value = 0;
+            _count = 0;
+            _total = 0;
+            if (total > 0)
+            {
+                A11yLog.Info($"[BattleSpeaker] 连续受击结束: 共受击{total}血");
+                Speak($"共受击{total}血", interrupt: true);
+            }
+        }
+
+        /// <summary>续期结束定时器（持锁调用）。</summary>
+        void RestartTimerLocked()
+        {
+            if (_timer == null)
+                _timer = new System.Threading.Timer(_ => OnTimeout(), null, MaxGapMs, System.Threading.Timeout.Infinite);
+            else
+                _timer.Change(MaxGapMs, System.Threading.Timeout.Infinite);
+        }
+
+        void OnTimeout()
+        {
+            lock (_lock)
+            {
+                if (!_active) return;
+                // 续期竞态：定时器到期瞬间新跳刚进来（Change 后旧回调可能仍在排队），忽略
+                if (Environment.TickCount - _lastMs < MaxGapMs) return;
+                FlushSummaryLocked();
+            }
+        }
+    }
+    /// <summary>X 键单击（已在游戏线程）：自己状态播报。面前有交互物时静默（视为交互）。</summary>
+    public static void OnXKeyShortPress()
+    {
+        try
+        {
+            // 交互守卫：按 X 时面前有可交互物 → 静默透传（拾取/对话零干扰）
+            if (BattleStatusReader.HasInteractableNearby())
+            {
+                A11yLog.Debug("[BattleSpeaker] 守卫：附近有交互物，X 键透传");
+                return;
+            }
+
+            var st = BattleStatusReader.ReadPlayerStatus();
+            if (st == null || !st.Value.IsValid)
+            {
+                A11yTolk.Speak("无法读取玩家状态", interrupt: true);
+                return;
+            }
+
+            var s = st.Value;
+            int hpPct = (int)System.Math.Round(s.Hp / s.HpMax * 100f);
+            int mpPct = (int)System.Math.Round(s.Mp / s.MpMax * 100f);
+            // 棍势 = EBGUAttrFloat.Pevalue(191)，0-100 百分比（探针实测：蓄力 56→100，释放 100→0）
+            int stancePct = (int)System.Math.Round(s.Stance);
+            var text = $"血量{hpPct}%，蓝量{mpPct}%，棍势{stancePct}%";
+            A11yLog.Debug($"[BattleSpeaker] 玩家状态: {text}");
+            A11yTolk.Speak(text, interrupt: true);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[BattleSpeaker] 异常: {ex.Message}");
+        }
+    }
+}

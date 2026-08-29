@@ -1,0 +1,289 @@
+using WkAccess.A11y;
+using WkAccess.BM.Battle;
+using WkAccess.BM.Navigation;
+using WkAccess.BM.UI;
+
+namespace WkAccess.BM;
+
+/// <summary>
+/// 场景检测驱动：订阅游戏事件、轮询 FSM 状态、驱动 GameState 更新。
+/// </summary>
+public static partial class SceneMonitor
+{
+    static BGW_EventCollection? _events;
+    static BGW_GameLifeTimeMgr? _lifeTime;
+    static bool _eventsSubscribed;
+    static bool _gsgAvailable;
+
+    /// <summary>已识别页面（HUD 常驻/背包系/已支持弹窗）。未在此列表的页面激活 → Info 日志（新弹窗排查，2026-08-10）。</summary>
+    static readonly HashSet<EnPageID> _knownPages = new()
+    {
+        EnPageID.BattleMainCon, EnPageID.Story, EnPageID.Interact, EnPageID.BloodBarList,
+        EnPageID.Death, EnPageID.Name, EnPageID.RoleMain, EnPageID.Background,
+        EnPageID.EquipMain, EnPageID.BagMain, EnPageID.BlackOut, EnPageID.Confirm,
+        EnPageID.TalentMain, EnPageID.MapTips, EnPageID.Setting, EnPageID.TravelNotesMain,
+        EnPageID.GuidePopbox, EnPageID.ShrineMain, EnPageID.EditionAward, EnPageID.LearnTalent,
+        EnPageID.Shop, EnPageID.EquipShop,   // 土地庙商店/装备商店（2026-08-11 适配）
+        EnPageID.SoulSkillCollect,           // 土地庙拾遗=精魂收集（2026-08-13 适配）
+        EnPageID.NpcInteract,                // 申猴菜单（2026-08-13 适配）
+        EnPageID.HuluStrength, EnPageID.WineStrength, EnPageID.SoakingMain, // 葫芦/酒升阶、泡制
+        EnPageID.WeaponBuild, EnPageID.RoleWeaponBuild, // 兵器铸造/角色兵器铸造（2026-08-14 适配）
+        EnPageID.SoulSkillStrength,             // 土地庙炼精=精魂强化（2026-08-16 适配）
+        EnPageID.MedicineRecipe, EnPageID.Alchemy, // 炼丹-药方/炼丹主页（2026-08-18 适配）
+        EnPageID.ChapterAward,                   // 通关结算/章节奖励（2026-08-14 适配）
+        EnPageID.LearnLegacyTalent,              // 根器（2026-08-15 适配）
+    };
+
+    // ── 公开 API ──
+
+    /// <summary>尝试从 GameInstance 上下文初始化事件订阅。</summary>
+    public static void TryInit(UObject context)
+    {
+        if (_eventsSubscribed) return;
+        try
+        {
+            _events = BGW_EventCollection.Get(context);
+            _lifeTime = BGW_GameLifeTimeMgr.Get(context);
+
+            if (_events != null)
+            {
+                SubscribeEvents();
+                _eventsSubscribed = true;
+                A11yLog.Debug("[SceneMonitor] ✅ BGW_EventCollection 事件订阅完成");
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SceneMonitor] Init 暂不可用: {ex.Message}");
+        }
+    }
+
+    /// <summary>尝试初始化 GSG（B1UI_GSE.Script 加载后调用）。</summary>
+    public static void TryInitGSG()
+    {
+        if (_gsgAvailable) return;
+        try
+        {
+            var ctx = GSG.Context;
+            _gsgAvailable = true;
+            A11yLog.Debug("[SceneMonitor] ✅ GSG (B1UI_GSE.Script) 可用");
+        }
+        catch
+        {
+            // GSG 尚未加载
+        }
+    }
+
+    /// <summary>启动后备轮询定时器（Mod 初始化时调用）。</summary>
+    public static void Start()
+    {
+        StartFallbackTimer();
+        PopupSpeaker.Start();   // 弹窗高频轮询（200ms，2026-08-12：2s 后备定时器错过掉落/教学弹窗瞬态）
+    }
+
+    /// <summary>清理资源（Mod 卸载时调用）。</summary>
+    public static void Stop()
+    {
+        _fallbackTimer?.Dispose();
+        _fallbackTimer = null;
+        _timerStarted = false;
+        PopupSpeaker.Stop();   // 停弹窗高频轮询（2026-08-12）
+        _eventsSubscribed = false;
+        UnsubscribeEvents();
+        _events = null;
+        _lifeTime = null;
+        GameState.Clear();
+    }
+
+    // ── 内部 ──
+
+    static void UpdateScene(GameState.GameScene newScene)
+    {
+        GameState.SetScene(newScene);
+
+        if (newScene is GameState.GameScene.MainMenu or GameState.GameScene.InGame)
+        {
+            TryInitGSG();
+        }
+    }
+
+    // ── 事件订阅 ──
+
+    static void SubscribeEvents()
+    {
+        if (_events == null) return;
+        UnsubscribeEvents();
+
+        _events.Evt_PreLoadMap += OnEvtPreLoadMap;
+        _events.Evt_PostLoadMapWithWorld += OnEvtPostLoadMapWithWorld;
+        _events.Evt_OnSeamlessTravelStart += OnEvtSeamlessTravelStart;
+        _events.Evt_PostSeamlessTravel += OnEvtPostSeamlessTravel;
+        _events.Evt_OpenLevelFinished += OnEvtOpenLevelFinished;
+        _events.Evt_leavingMap += OnEvtLeavingMap;
+        _events.Evt_OnCurrentLevelChanged += OnEvtCurrentLevelChanged;
+
+        _events.Evt_LoadingBeginFadeAway += OnEvtLoadingBeginFadeAway;
+        _events.Evt_OnLoadingStepFinish += OnEvtLoadingStepFinish;
+
+        _events.Evt_OnTeleportFinished += OnEvtTeleportFinished;
+
+        _events.Evt_OnPlayerPostLogin += OnEvtPlayerPostLogin;
+        _events.Evt_PlayerControllerBeginPlay += OnEvtPlayerControllerBeginPlay;
+        _events.Evt_PlayerControllerEndPlay += OnEvtPlayerControllerEndPlay;
+        _events.Evt_PlayerDelayBeginPlayFinished += OnEvtPlayerDelayBeginPlayFinished;
+
+        _events.Evt_ClearAllGameData += OnEvtClearAllGameData;
+        _events.Evt_NextChapterTravelBegin += OnEvtNextChapterTravelBegin;
+        _events.Evt_RefreshLevelInfo += OnEvtRefreshLevelInfo;
+
+        _events.Evt_UIActived += OnEvtUIActived;
+
+        _events.Evt_SetGamePause += OnEvtSetGamePause;
+    }
+
+    static void UnsubscribeEvents()
+    {
+        if (_events == null) return;
+
+        _events.Evt_PreLoadMap -= OnEvtPreLoadMap;
+        _events.Evt_PostLoadMapWithWorld -= OnEvtPostLoadMapWithWorld;
+        _events.Evt_OnSeamlessTravelStart -= OnEvtSeamlessTravelStart;
+        _events.Evt_PostSeamlessTravel -= OnEvtPostSeamlessTravel;
+        _events.Evt_OpenLevelFinished -= OnEvtOpenLevelFinished;
+        _events.Evt_leavingMap -= OnEvtLeavingMap;
+        _events.Evt_OnCurrentLevelChanged -= OnEvtCurrentLevelChanged;
+        _events.Evt_LoadingBeginFadeAway -= OnEvtLoadingBeginFadeAway;
+        _events.Evt_OnLoadingStepFinish -= OnEvtLoadingStepFinish;
+        _events.Evt_OnTeleportFinished -= OnEvtTeleportFinished;
+        _events.Evt_OnPlayerPostLogin -= OnEvtPlayerPostLogin;
+        _events.Evt_PlayerControllerBeginPlay -= OnEvtPlayerControllerBeginPlay;
+        _events.Evt_PlayerControllerEndPlay -= OnEvtPlayerControllerEndPlay;
+        _events.Evt_PlayerDelayBeginPlayFinished -= OnEvtPlayerDelayBeginPlayFinished;
+        _events.Evt_ClearAllGameData -= OnEvtClearAllGameData;
+        _events.Evt_NextChapterTravelBegin -= OnEvtNextChapterTravelBegin;
+        _events.Evt_RefreshLevelInfo -= OnEvtRefreshLevelInfo;
+        _events.Evt_UIActived -= OnEvtUIActived;
+        _events.Evt_SetGamePause -= OnEvtSetGamePause;
+    }
+
+    // ── 事件处理器 ──
+
+    static void OnEvtPreLoadMap(string mapName)
+    {
+        CombatGate.Reset();   // 战斗闸门跨图复位（2026-08-21）：防交战标志残留导致按键长期禁用
+        GameState.SetMapName(mapName);
+        WorldEntityScanner.InvalidateCache();   // 世界枚举场景缓存失效（2026-08-27）
+        A11yLog.Debug($"[SceneMonitor] 📍 PreLoadMap: {mapName}");
+        UpdateScene(GameState.GameScene.Loading);
+    }
+
+    static void OnEvtPostLoadMapWithWorld()
+    {
+        A11yLog.Debug("[SceneMonitor] ✅ PostLoadMapWithWorld — 世界加载完成");
+        RebirthPointLibrary.NotifySceneReady();   // 进图即收集土地庙（2026-08-21 性能优化：不再每 2 秒全图扫）
+        InvisibleMonitor.ResumeAfterSceneChange();   // 隐身状态过场被清，切场景即时重设（2026-08-27）
+        WorldEntityScanner.InvalidateCache();   // 2026-08-27
+    }
+
+    static void OnEvtSeamlessTravelStart(string travelUrl)
+        => A11yLog.Debug($"[SceneMonitor] 🔄 SeamlessTravelStart: {travelUrl}");
+
+    static void OnEvtPostSeamlessTravel()
+    {
+        A11yLog.Debug("[SceneMonitor] ✅ PostSeamlessTravel — 无缝过渡完成");
+        RebirthPointLibrary.NotifySceneReady();   // 无缝过渡落地后重扫土地庙（2026-08-21）
+        InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27
+        WorldEntityScanner.InvalidateCache();   // 2026-08-27
+    }
+
+    static void OnEvtOpenLevelFinished()
+    {
+        A11yLog.Debug("[SceneMonitor] ✅ OpenLevelFinished");
+        RebirthPointLibrary.NotifySceneReady();   // OpenLevel 完成后重扫土地庙（2026-08-21）
+        InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27
+        WorldEntityScanner.InvalidateCache();   // 2026-08-27
+    }
+
+    static void OnEvtLeavingMap()
+        => A11yLog.Debug("[SceneMonitor] 👋 LeavingMap");
+
+    static void OnEvtCurrentLevelChanged(int levelId)
+    {
+        GameState.SetCurrentLevel(levelId);
+        A11yLog.Debug($"[SceneMonitor] 🏷️ CurrentLevelChanged -> LevelID={levelId}");
+    }
+
+    static void OnEvtLoadingBeginFadeAway()
+        => A11yLog.Debug("[SceneMonitor] 🔽 LoadingBeginFadeAway — 加载画面淡出");
+
+    static void OnEvtLoadingStepFinish()
+        => A11yLog.Debug("[SceneMonitor] 👣 LoadingStepFinish");
+
+    static void OnEvtTeleportFinished()
+    {
+        A11yLog.Debug("[SceneMonitor] ⚡ TeleportFinished");
+        RebirthPointLibrary.NotifySceneReady();   // 传送落地后重扫土地庙（2026-08-21）
+        InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27
+        WorldEntityScanner.InvalidateCache();   // 2026-08-27
+    }
+
+    static void OnEvtPlayerPostLogin()
+        => A11yLog.Debug("[SceneMonitor] 🧑 PlayerPostLogin");
+
+    static void OnEvtPlayerControllerBeginPlay(BGP_PlayerControllerCS controller)
+        => A11yLog.Debug("[SceneMonitor] 🎮 PlayerControllerBeginPlay");
+
+    static void OnEvtPlayerControllerEndPlay()
+        => A11yLog.Debug("[SceneMonitor] 🎮 PlayerControllerEndPlay");
+
+    static void OnEvtPlayerDelayBeginPlayFinished()
+        => A11yLog.Debug("[SceneMonitor] ⏳ PlayerDelayBeginPlayFinished");
+
+    static void OnEvtClearAllGameData()
+        => A11yLog.Debug("[SceneMonitor] 🗑️ ClearAllGameData");
+
+    static void OnEvtNextChapterTravelBegin(int chapterId)
+    {
+        GameState.SetChapter(chapterId);
+        A11yLog.Warning($"[SceneMonitor] 📖 NextChapterTravelBegin: Chapter={chapterId}（已存入 GameState）");
+    }
+
+    static void OnEvtRefreshLevelInfo()
+        => A11yLog.Debug("[SceneMonitor] 🔄 RefreshLevelInfo");
+
+    static void OnEvtUIActived(int pageId, bool active)
+    {
+        if (active)
+        {
+            if (!_knownPages.Contains((EnPageID)pageId))
+                A11yLog.Info($"[SceneMonitor] 🔔 未知页面激活: {(EnPageID)pageId} (ID={pageId}) ← 新弹窗候选");
+            else
+                A11yLog.Debug($"[SceneMonitor] 📄 UI打开: {(EnPageID)pageId} (ID={pageId})");
+            PageHintDetector.NotifyPageActivated((EnPageID)pageId);
+            LearnTalentAnnouncer.NotifyPageActivated((EnPageID)pageId);
+            GuidePopboxSpeaker.NotifyPageActivated((EnPageID)pageId);   // 弹窗引导自动朗读（2026-08-10）
+            PopupSpeaker.NotifyPageActivated((EnPageID)pageId);         // 教学/技能习得弹窗朗读（2026-08-10）
+            EditionAwardSpeaker.NotifyPageActivated((EnPageID)pageId);
+            ShopAnnouncer.NotifyPageActivated((EnPageID)pageId);        // 土地庙商店朗读（2026-08-11）
+            SoulCollectAnnouncer.NotifyPageActivated((EnPageID)pageId); // 土地庙拾遗=精魂收集朗读（2026-08-13）
+            WeaponBuildAnnouncer.NotifyPageActivated((EnPageID)pageId); // 兵器铸造朗读（2026-08-14）
+            SoulSkillStrengthAnnouncer.NotifyPageActivated((EnPageID)pageId); // 土地庙炼精=精魂强化朗读（2026-08-16）
+            AlchemyAnnouncer.NotifyPageActivated((EnPageID)pageId); // 炼丹-药方/炼丹主页朗读（2026-08-18）
+            ChapterAwardAnnouncer.NotifyPageActivated((EnPageID)pageId); // 通关结算/章节奖励朗读（2026-08-14）
+            LearnLegacyTalentAnnouncer.NotifyPageActivated((EnPageID)pageId); // 根器朗读（2026-08-15）
+            if ((EnPageID)pageId == EnPageID.TravelNotesMain)
+            {
+                EnemyTracker.CaptureB2DFromUI();
+            }
+        }
+        GameState.SetPageActive(pageId, active);
+    }
+
+    static void OnEvtSetGamePause(EPauseEvent pauseEvent, bool isPaused)
+    {
+        // CG/演出进入瞬间：UIAndBattleInput 瞬时暂停脉冲（3-5ms 恢复，探针实锤 2026-08-10）
+        if (isPaused && pauseEvent == EPauseEvent.UIAndBattleInput)
+            CgSpeaker.NotifyPausePulse();
+        A11yLog.Info($"[SceneMonitor] ⏸️ SetGamePause: {pauseEvent} -> {(isPaused ? "暂停" : "恢复")}");
+    }
+}

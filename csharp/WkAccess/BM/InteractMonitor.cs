@@ -1,0 +1,169 @@
+using b1.ECS;
+using WkAccess.A11y;
+using WkAccess.BM.Navigation;
+using WkAccess.BM.UI;
+
+namespace WkAccess.BM;
+
+/// <summary>
+/// 可交互物品无障碍检测 — 挂钩 BPS_PlayerInteractComp.TickForInteractiveActor，
+/// 当最佳交互目标变化时播报物品类别和交互动作。
+/// </summary>
+public static class InteractMonitor
+{
+    /// <summary>当可交互目标文本变化时触发，由 A11yMod 层订阅并朗读</summary>
+    public static event Action<string>? OnInteractTextChanged;
+
+    static EntitySharedRef? _lastBestRef;
+    static int _lastUnitId = -1;
+
+    static readonly Dictionary<EInteractType, string> _typeNames = new()
+    {
+        { EInteractType.RebirthPoint,     "土地庙" },
+        { EInteractType.StandardObj,      "宝箱" },
+        { EInteractType.StrangeBox,       "宝箱" },
+        { EInteractType.Collection,       "采集物" },
+        { EInteractType.DropItem,         "掉落物" },
+        { EInteractType.TaskNpc,          "NPC" },
+        { EInteractType.MeditationPoint,  "打坐点" },
+        { EInteractType.Rescue,           "救援目标" },
+        { EInteractType.BoLangGu,         "拨浪鼓" },
+        { EInteractType.RequireItem,      "道具交互" },
+        { EInteractType.Focus,            "焦点" },
+        { EInteractType.Cricket,          "蟋蟀" },
+    };
+
+    public static void Start()
+    {
+        _lastBestRef = null;
+        _lastUnitId = -1;
+    }
+
+    public static void Stop()
+    {
+        _lastBestRef = null;
+        _lastUnitId = -1;
+    }
+
+    public static void OnBestInteractChanged(EntitySharedRef? newRef)
+    {
+        if (newRef == _lastBestRef) return;
+        _lastBestRef = newRef;
+
+        if (newRef == null)
+        {
+            // 离开交互目标：重置 UnitID，允许下次靠近同一目标时重新播报
+            _lastUnitId = -1;
+            return;
+        }
+        if (!GameState.IsInGame) return;
+
+        var actor = newRef.Actor();
+        if (actor.IsNullOrDestroyed()) return;
+
+        var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
+        if (data == null) return;
+
+        if (data.InteractiveUnitID == _lastUnitId) return;
+        _lastUnitId = data.InteractiveUnitID;
+
+        // 打坐奖励快照（2026-08-27 方案 A，老师方案）：靠近打坐点即拍快照（经验/等级/灵光点），
+        // PopupSpeaker 检测 DropTalentPointNum 变化后差值播报（旧探针方案已废弃——奖励数据
+        // MeditationDropData 是一帧瞬态，轮询转储永远抓不到，老师反编译实锤）
+        if (data.InteractiveUnitCommDesc?.InteractType == EInteractType.MeditationPoint)
+            PopupSpeaker.ArmMeditationSnapshot();
+
+        var text = BuildSpeakText(data, actor);
+        if (!string.IsNullOrEmpty(text))
+        {
+            A11yLog.Info($"[Interact] {text} (UnitID={data.InteractiveUnitID})");
+            OnInteractTextChanged?.Invoke(text!);
+        }
+    }
+
+    static string? BuildSpeakText(BUC_InteractData data, AActor actor)
+    {
+        var objectName = GetObjectName(data, actor);
+        var actionName = GetActionName(data);
+
+        if (objectName != null && actionName != null) return $"{objectName}，{actionName}";
+        if (objectName != null) return objectName;
+        if (actionName != null) return actionName;
+        return "可交互物品";
+    }
+
+    static string? GetObjectName(BUC_InteractData data, AActor actor)
+    {
+        var commDesc = data.InteractiveUnitCommDesc;
+        if (commDesc == null) return null;
+
+        // 土地庙固定报"土地庙"（游戏本地化叫"复活点"）
+        if (commDesc.InteractType == EInteractType.RebirthPoint) return "土地庙";
+
+        // 具体名（本地化 key 解析）优先——与扫描播报同源（如 StandardObj 类型的鬼火应报"采集鬼火"而非"宝箱"）
+        string? resolved = null;
+        try
+        {
+            resolved = B1WidgetResolvers.ResolveFText(commDesc.Name);
+            if (resolved == "复活点") return "土地庙";
+        }
+        catch { }
+
+        // 占位名（开发遗留"采集物测试"等）→ 采集物真名兜底：优先掉落物品名（"紫芝"），回退采集组名（"普通灵芝"）
+        if (string.IsNullOrEmpty(resolved) || resolved.Contains("测试"))
+        {
+            var itemName = EnvironmentScanner.ResolveCollectionDropItemName(actor);
+            if (!string.IsNullOrEmpty(itemName)) resolved = itemName;
+            else
+            {
+                var collName = EnvironmentScanner.ResolveCollectionGroupName(actor);
+                if (!string.IsNullOrEmpty(collName)) resolved = collName;
+            }
+        }
+
+        // 精魄（魂技能掉落物）：交互描述只有通用名"精魄"，掉落 actor 带
+        // BUC_DropItemData.ItemResID（= 精魄物品 ID）→ 物品表补具体名字（拾遗页同链路），
+        // 如"幽魂，收取"而非"精魄，收取"。
+        if (resolved != null && resolved.Contains("精魄"))
+        {
+            var soulName = ResolveDropSoulName(actor);
+            if (!string.IsNullOrEmpty(soulName))
+            {
+                if (EnvironmentScanner.IsInteractDone(actor)) return $"{soulName}【已开】";
+                return soulName;
+            }
+        }
+
+        if (!string.IsNullOrEmpty(resolved))
+        {
+            // 宝箱已开等失去价值 → 追加【已开】
+            if (EnvironmentScanner.IsInteractDone(actor)) return $"{resolved}【已开】";
+            return resolved;
+        }
+
+        // 类型名回退（无具体名时：宝箱/打坐点/掉落物…）
+        return _typeNames.TryGetValue(commDesc.InteractType, out var name) ? name : null;
+    }
+
+    /// <summary>世界精魄掉落 actor → 具体精魄名（BUC_DropItemData.ItemResID → SoulSkill 判定 → 物品表名，
+    /// 与拾遗页解析同链路）。解析失败返回 null（保持通用"精魄"播报，不影响现有逻辑）。</summary>
+    static string? ResolveDropSoulName(AActor actor)
+    {
+        try
+        {
+            var drop = BGU_DataUtil.GetReadOnlyData<BUC_DropItemData>(actor);
+            if (drop == null || drop.ItemResID <= 0) return null;
+            if (GameDBRuntime.GetSoulSkillDesc(drop.ItemResID) == null) return null;
+            var itemDesc = GameDBRuntime.GetItemDesc(drop.ItemResID);
+            return B1WidgetResolvers.CleanEquipName(itemDesc?.Name);
+        }
+        catch { return null; }
+    }
+
+    static string? GetActionName(BUC_InteractData data)
+    {
+        if (data.ActionList.Count == 0) return null;
+        return B1WidgetResolvers.ResolveFText(data.ActionList[0].InteractName);
+    }
+}
+

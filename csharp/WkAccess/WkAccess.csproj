@@ -1,0 +1,161 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net472</TargetFramework>
+        <Nullable>enable</Nullable>
+        <AllowUnsafeBlocks>False</AllowUnsafeBlocks>
+        <LangVersion>latest</LangVersion>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+        <GameFolder Condition="Exists('$(B1_DIRECTORY)')">$(B1_DIRECTORY)</GameFolder>
+        <GameFolder Condition="!Exists('$(B1_DIRECTORY)')">..\..\GameDir</GameFolder>
+        <ModFolder>$(GameFolder)\b1\Binaries\Win64\CSharpLoader\Mods\$(AssemblyName)</ModFolder>
+    </PropertyGroup>
+
+    <ItemDefinitionGroup>
+        <PackageReference PrivateAssets="all" />
+        <Reference Private="false" />
+    </ItemDefinitionGroup>
+
+    <ItemGroup>
+        <Reference Include="B1UI_GSE.Script">
+          <HintPath>..\B1CSharpLoader\GameDll\B1UI_GSE.Script.dll</HintPath>
+        </Reference>
+        <Reference Include="BtlSvr.Main">
+            <HintPath>..\B1CSharpLoader\GameDll\BtlSvr.Main.dll</HintPath>
+        </Reference>
+        <Reference Include="b1.Native">
+            <HintPath>..\B1CSharpLoader\GameDll\b1.Native.dll</HintPath>
+        </Reference>
+        <Reference Include="b1.NativePlugins">
+            <HintPath>..\B1CSharpLoader\GameDll\b1.NativePlugins.dll</HintPath>
+        </Reference>
+        <Reference Include="GSE.Core">
+            <HintPath>..\B1CSharpLoader\GameDll\GSE.Core.dll</HintPath>
+        </Reference>
+        <Reference Include="GSE.ProtobufDB">
+            <HintPath>..\B1CSharpLoader\GameDll\GSE.ProtobufDB.dll</HintPath>
+        </Reference>
+        <Reference Include="Google.Protobuf">
+            <HintPath>..\B1CSharpLoader\GameDll\Google.Protobuf.dll</HintPath>
+        </Reference>
+        <Reference Include="System.Memory">
+            <HintPath>..\B1CSharpLoader\GameDll\System.Memory.dll</HintPath>
+        </Reference>
+        <Reference Include="Protobuf.RunTime">
+            <HintPath>..\B1CSharpLoader\GameDll\Protobuf.RunTime.dll</HintPath>
+        </Reference>
+        <Reference Include="UnrealEngine.Runtime">
+            <HintPath>..\B1CSharpLoader\GameDll\UnrealEngine.Runtime.dll</HintPath>
+        </Reference>
+        <Reference Include="UnrealEngine">
+            <HintPath>..\B1CSharpLoader\GameDll\UnrealEngine.dll</HintPath>
+        </Reference>
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="B1CSharpLoader.ModBase" Version="0.1.1" />
+        <PackageReference Include="NAudio" Version="2.2.1" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- HRTF 数据：MIT KEMAR 水平面 72 方位，随 mod 携带 -->
+        <None Include="..\..\tools\soundtest2\thirdparty\MITfull\elev0\*.wav"
+              Link="hrtf\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+        <!-- 地图静态数据（社区提取：Boss/头目/土地庙 名字+坐标） -->
+        <None Include="areas.json" CopyToOutputDirectory="PreserveNewest" />
+        <!-- 剧情路线表（网络攻略核稿：剧情顺序站点，运行时按名字匹配游戏 actor） -->
+        <None Include="story.json" CopyToOutputDirectory="PreserveNewest" />
+        <!-- 内置固定路线（已验证可走路线，随 mod 打包，清理/重装不丢） -->
+        <None Include="bundled-paths.json" CopyToOutputDirectory="PreserveNewest" />
+        <!-- 内置固定标记（如墙缝跳点提醒，随 mod 打包，重装/换机不丢） -->
+        <None Include="bundled-marks.json" CopyToOutputDirectory="PreserveNewest" />
+        <!-- 内置招式表（攻击预警分段数据快照，随 mod 打包；重装/换机/云端恢复学习成果） -->
+        <None Include="attack-movesets.bundled.json" CopyToOutputDirectory="PreserveNewest" />
+        <!-- 官方骨架表（2026-08-25：从游戏 pak 解出的 Boss 判定框时间骨架，静态数据，构建时总是覆盖） -->
+        <None Include="attack-skeletons.bundled.json" CopyToOutputDirectory="PreserveNewest" />
+        <!-- 官方预警表（2026-08-26：从游戏 pak 解出的官方红圈预警时刻，唯一预警铃的主数据源） -->
+        <None Include="attack-warnings.bundled.json" CopyToOutputDirectory="PreserveNewest" />
+        <!-- 官方土地庙坐标表（2026-08-26：从游戏 pak 官方表 TBShrineShowNpcConfigDesc 提取的
+             RebirthPointId→世界坐标，开局即用，未游览过的地图也有坐标；进图后实测坐标自动覆盖） -->
+        <None Include="shrine-coords.bundled.json" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <Folder Include="A11y\" />
+    </ItemGroup>
+
+    <Target Name="GenerateBuildMeta" BeforeTargets="BeforeBuild">
+        <Exec Command="git rev-parse --short HEAD" ConsoleToMSBuild="true" StandardOutputImportance="low" IgnoreExitCode="true">
+            <Output TaskParameter="ConsoleOutput" PropertyName="GitHash" />
+        </Exec>
+        <Exec Command="git status --porcelain" ConsoleToMSBuild="true" StandardOutputImportance="low" IgnoreExitCode="true">
+            <Output TaskParameter="ConsoleOutput" PropertyName="GitDirty" />
+        </Exec>
+        <PropertyGroup>
+            <GitHash Condition="'$(GitHash)' == ''">unknown</GitHash>
+            <GitDirty Condition="'$(GitDirty)' != ''">true</GitDirty>
+            <GitDirty Condition="'$(GitDirty)' == ''">false</GitDirty>
+            <BuildTime>$([System.DateTime]::Now.ToString("yyyy-MM-dd HH:mm:ss"))</BuildTime>
+            <BuildMetaCode>[assembly: System.Reflection.AssemblyMetadata("GitHash", "$(GitHash.Trim())")]
+[assembly: System.Reflection.AssemblyMetadata("IsDirty", "$(GitDirty)")]
+[assembly: System.Reflection.AssemblyMetadata("BuildTime", "$(BuildTime)")]</BuildMetaCode>
+        </PropertyGroup>
+        <WriteLinesToFile
+            File="$(IntermediateOutputPath)BuildMeta.g.cs"
+            Lines="$(BuildMetaCode)"
+            Overwrite="true" />
+        <ItemGroup>
+            <Compile Include="$(IntermediateOutputPath)BuildMeta.g.cs" />
+        </ItemGroup>
+    </Target>
+
+    <Target Name="CopyToModsFolder" AfterTargets="Build" Condition="Exists('$(GameFolder)')">
+        <MakeDir Directories="$(ModFolder)" Condition="!Exists('$(ModFolder)')" />
+        <!-- 游戏 bin64 根目录运行时挂钩（2026-08-22 修复"开箱即用"）： -->
+        <!-- version.dll = 加载器注入钩子（游戏更新会清空 bin64 非游戏文件，丢了它 mod 根本不加载）； -->
+        <!-- Tolk 四件套 = 语音引擎（Tolk 内部 LoadLibrary 按进程目录搜索，必须放 bin64 根；缺了没声音）。 -->
+        <!-- 源头在 runtime\ 目录（已随仓库存档），每次构建自动补齐。 -->
+        <ItemGroup>
+            <RuntimeHooks Include="runtime\*.dll" />
+        </ItemGroup>
+        <Copy SourceFiles="@(RuntimeHooks)" DestinationFolder="$(GameFolder)\b1\Binaries\Win64" SkipUnchangedFiles="true" />
+        <Message Text="Copied runtime hooks (version.dll + Tolk stack) -&gt; $(GameFolder)\b1\Binaries\Win64" Importance="High" />
+        <Copy SourceFiles="$(OutputPath)\$(AssemblyName).dll" DestinationFolder="$(ModFolder)" />
+        <!-- NAudio 依赖 DLL（加载器从 mod 目录解析）。
+             2026-08-21：剔除 Asio/Midi——代码零引用（只用 WaveOutEvent → WinMM/Wasapi/Core），
+             发布包白占 ~80KB。 -->
+        <Copy SourceFiles="$(OutputPath)\NAudio.Core.dll;$(OutputPath)\NAudio.Wasapi.dll;$(OutputPath)\NAudio.WinMM.dll;$(OutputPath)\NAudio.dll"
+              DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+        <!-- HRTF 数据 -->
+        <MakeDir Directories="$(ModFolder)\hrtf" Condition="!Exists('$(ModFolder)\hrtf')" />
+        <ItemGroup>
+            <HrtfFiles Include="$(OutputPath)\hrtf\*.wav" />
+        </ItemGroup>
+        <Copy SourceFiles="@(HrtfFiles)" DestinationFolder="$(ModFolder)\hrtf" SkipUnchangedFiles="true" />
+        <!-- 地图静态数据 -->
+        <Copy SourceFiles="$(OutputPath)\areas.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+        <!-- 剧情路线表 -->
+        <Copy SourceFiles="$(OutputPath)\story.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+        <!-- 内置固定路线 -->
+        <Copy SourceFiles="$(OutputPath)\bundled-paths.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+        <!-- 内置固定标记 -->
+        <Copy SourceFiles="$(OutputPath)\bundled-marks.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+        <!-- 内置招式表：仅首次部署时播种（游戏运行时直接写这个文件固化学习成果，
+             每次构建都覆盖会抹掉刚学会的数据——2026-08-25 修；仓库同步走 tools\sync-movesets.ps1） -->
+        <Copy SourceFiles="$(OutputPath)\attack-movesets.bundled.json" DestinationFolder="$(ModFolder)"
+              Condition="!Exists('$(ModFolder)\attack-movesets.bundled.json')" />
+        <!-- 官方骨架表：静态数据，每次构建覆盖 -->
+        <Copy SourceFiles="$(OutputPath)\attack-skeletons.bundled.json" DestinationFolder="$(ModFolder)" />
+        <!-- 官方预警表：静态数据，每次构建覆盖 -->
+        <Copy SourceFiles="$(OutputPath)\attack-warnings.bundled.json" DestinationFolder="$(ModFolder)" />
+        <!-- 官方土地庙坐标表：静态数据，每次构建覆盖 -->
+        <Copy SourceFiles="$(OutputPath)\shrine-coords.bundled.json" DestinationFolder="$(ModFolder)" />
+        <Message Text="Copied DLL + NAudio + hrtf -&gt; $(ModFolder)" Importance="High" />
+    </Target>
+
+    <Target Name="WarnInvalidGameFolder" AfterTargets="Build" Condition="!Exists('$(GameFolder)')">
+        <Message Text="Warning: GameFolder is not valid, the folder does not exist on the computer" Importance="High" />
+    </Target>
+
+</Project>

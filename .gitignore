@@ -1,0 +1,41 @@
+*.code-workspace
+*.lnk
+__pycache__
+
+# æ¸¸æˆ Mod å®‰è£…æ–‡ä»¶å¤¹
+GameDir
+Mods-*
+ref/
+*.dll
+*.pdb
+
+# rel
+mod-*/
+BmA11y-*/
+WkA11y-*/
+*.zip
+
+# ---- UE4SS
+.xmake
+BuildFiles/
+
+# Binaries & Intermediates
+Output/
+VS_Solution/
+Releases/
+Binaries/
+Intermediates/
+
+# tools ÀïµÄÊµÑé/±àÒë²úÎï£¨²»±¸·İ£©
+tools/soundtest/
+tools/**/bin/
+tools/**/obj/
+
+# HRTF Êı¾İÖ»ĞèË®Æ½Ãæ£¨elev0£¬±àÒëÓÃ£©£¬ÆäÓàÑö½ÇÊÇÊµÑéÊı¾İ
+tools/soundtest2/thirdparty/MITfull/*
+!tools/soundtest2/thirdparty/MITfull/elev0/
+
+release/
+
+# runtime ¹Ò¹³/ÓïÒô DLL ĞèËæ²Ö¿â´æµµ£¨¹¹½¨²¿ÊğºÍ´ò°üÓÃ£©
+!csharp/WkAccess/runtime/*.dll

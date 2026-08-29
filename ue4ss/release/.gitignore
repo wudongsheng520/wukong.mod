@@ -1,0 +1,10 @@
+
+b1/Binaries/Win64/ue4ss/Mods/BlackMythA11y/
+!b1/Binaries/
+
+*.dll
+*.pdb
+*.log
+
+# SR config
+ZDSRAPI.ini
