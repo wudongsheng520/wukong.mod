@@ -846,7 +846,9 @@ public static class B1WidgetExtractors
     }
 
     /// <summary>泡制页泡酒物槽（BI_MaterialListItem_V2_C，TileView 动态条目）：
-    /// 行囊同款 DataStore 链路。有物品 → 名字 + 行列；空格子 → "空" + 行列（2026-08-29 加行列）。</summary>
+    /// 行囊同款 DataStore 链路。有物品 → 名字 + 泡制效果 + 行列（2026-08-29 老师方案：
+    /// 效果从物品表读——主视图泡酒物槽不渲染描述文本，不能照搬上格"收集树文本"）；
+    /// 空格子 → "空" + 行列。</summary>
     static string? Extract_MaterialListItem(UUserWidget w)
     {
         try
@@ -864,7 +866,12 @@ public static class B1WidgetExtractors
             {
                 BagItemTracker.UpdateFromDataStore(ds, itemId);
                 var itemName = BagItemTracker.ResolveItemName(itemId);
-                if (!string.IsNullOrEmpty(itemName)) return pos == null ? itemName : $"{itemName}，{pos}";
+                if (!string.IsNullOrEmpty(itemName))
+                {
+                    var desc = BagItemTracker.ResolveItemDescription(itemId);
+                    var text = string.IsNullOrEmpty(desc) ? itemName : $"{itemName}，{desc}";
+                    return pos == null ? text : $"{text}，{pos}";
+                }
                 return UIScreenTextProvider.FindAnyText(w) ?? (pos == null ? "泡酒物 [??]" : $"泡酒物 [??]，{pos}");
             }
             if (ds != null) return pos == null ? "空" : $"空，{pos}";
