@@ -33,6 +33,10 @@ internal static class KeyBindings
         // Ctrl+G → 攻击预警提示音开关（2026-08-22）：怪物/Boss 攻击前响铃提醒闪避。默认开启。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.G, ToggleAttackAlert);
 
+        // Ctrl+S → 技能表同步到开发仓库（2026-08-29 开发工具）：审查游戏目录固化技能表，
+        // 有更新自动复制回仓库并 git 提交推送；结果语音播报。仅开发机有效（发布版无仓库路径自动失效）。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.S, SyncLearnedTables);
+
         // 2026-08-19 稳定版：Ctrl+S/R/M/K（手动记录/录制/标记/清缓存）为开发工具，正式版移除。
         // 路线与跳点提示已全部烘入内置（bundled-paths.json / bundled-marks.json），随包发布。
 
@@ -110,6 +114,42 @@ internal static class KeyBindings
         catch (Exception ex)
         {
             A11yLog.Error($"[ToggleAttackAlert] 异常: {ex.Message}");
+        }
+    }
+
+    static volatile bool _syncingTables;
+
+    /// <summary>技能表同步（Ctrl+S，2026-08-29 开发工具）：后台执行不卡游戏，完成后播报结果。
+    /// 防重入：同步进行中再按只提示不重复启动。</summary>
+    static void SyncLearnedTables()
+    {
+        try
+        {
+            if (_syncingTables)
+            {
+                A11yTolk.Speak("技能表同步进行中，请稍候", interrupt: true);
+                return;
+            }
+            _syncingTables = true;
+            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    var result = SkillTableSyncer.Run();
+                    FThreading.RunOnGameThread(() => A11yTolk.Speak(result, interrupt: true));
+                }
+                catch (Exception ex)
+                {
+                    A11yLog.Error($"[SyncTables] 后台异常: {ex.Message}");
+                    FThreading.RunOnGameThread(() => A11yTolk.Speak("技能表同步失败", interrupt: true));
+                }
+                finally { _syncingTables = false; }
+            });
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[SyncTables] 启动异常: {ex.Message}");
+            _syncingTables = false;
         }
     }
 
