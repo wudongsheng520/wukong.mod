@@ -2044,6 +2044,15 @@ public static class AttackAlertMonitor
         SaveTimingsNow();
     }
 
+    /// <summary>立即把内存学习成果落盘（游戏线程调用，2026-08-29 老师核对后新增）。
+    /// 战斗期间写盘被节流成"最多每 5 秒一次"，战斗结束没人触发写盘——最后 ≤5 秒学到的段
+    /// 一直留在内存（脏标记），崩溃/强退会真丢，Ctrl+S 同步到的也是缺最后几招的旧文件。
+    /// 同步前调用：先落盘，盘上文件才代表"此刻全部学习成果"。不脏时两个 Save 内部直接跳过，零开销。</summary>
+    public static void FlushLearned()
+    {
+        try { SaveTimingsNow(); SaveSegmentsNow(); } catch { }
+    }
+
     /// <summary>学习一次"起手→命中"（2026-08-26 分档版）：
     /// 变速招（灵虚子 102509 类）命中时刻呈双峰，单 EMA 均值两头对不齐（早 1.4s / 晚 0.4s 都挨打）
     /// → 主/副双档：delta 与主档偏离超 ±50% 且无副档时开副档；有副档时按"与两档均值的接近度"归档。

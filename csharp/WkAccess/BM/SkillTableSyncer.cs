@@ -33,6 +33,9 @@ public static class SkillTableSyncer
                 return "未找到开发仓库，技能表同步仅限开发机";
 
             var modDir = AppDomain.CurrentDomain.BaseDirectory;
+            // csharp\WkAccess 上溯两级 = 仓库根
+            var repoRoot = Path.GetFullPath(Path.Combine(RepoModDir, @"..\.."));
+            var git = FindGit();
             var changed = new List<string>();
             foreach (var f in Files)
             {
@@ -45,11 +48,21 @@ public static class SkillTableSyncer
                     changed.Add(f);
                 }
             }
-            if (changed.Count == 0) return "技能表无更新";
+            if (changed.Count == 0)
+            {
+                // 无文件更新时：上次 push 失败会留下"本地已提交、远端没有"的未推送提交，
+                // 不能直接报无更新（否则"再按一次补推"永远不执行，2026-08-29 老师核对）。
+                if (git == null) return "技能表无更新";
+                var (code, output) = RunProcCapture(git, "rev-list --count origin/dev..dev", repoRoot);
+                if (code == 0 && output.Trim() != "0")
+                {
+                    if (RunProc(git, "push origin dev", repoRoot) == 0)
+                        return "技能表无新数据，已补推上次未推送的提交";
+                    return "技能表无更新（本地有未推送提交，推送仍失败，稍后再按一次）";
+                }
+                return "技能表无更新";
+            }
 
-            // csharp\WkAccess 上溯两级 = 仓库根
-            var repoRoot = Path.GetFullPath(Path.Combine(RepoModDir, @"..\.."));
-            var git = FindGit();
             if (git == null) return "技能表已复制到开发仓库，但找不到 git 命令，无法提交";
 
             // git add 只加这 4 张表（不带仓库里其它未提交改动）
@@ -116,7 +129,10 @@ public static class SkillTableSyncer
     }
 
     /// <summary>同步执行 git 子命令，返回退出码；超时（40s，网络不通时 push 会卡）视为失败。</summary>
-    static int RunProc(string git, string args, string cwd)
+    static int RunProc(string git, string args, string cwd) => RunProcCapture(git, args, cwd).Code;
+
+    /// <summary>同步执行 git 子命令并带回标准输出；超时（40s）视为失败。</summary>
+    static (int Code, string Output) RunProcCapture(string git, string args, string cwd)
     {
         try
         {
@@ -129,22 +145,22 @@ public static class SkillTableSyncer
                 CreateNoWindow = true,
             };
             using var p = Process.Start(psi);
-            if (p == null) return -1;
+            if (p == null) return (-1, "");
             var so = p.StandardOutput.ReadToEndAsync();
             var se = p.StandardError.ReadToEndAsync();
             if (!p.WaitForExit(40000))
             {
                 try { p.Kill(); } catch { }
-                return -1;
+                return (-1, "");
             }
             if (p.ExitCode != 0)
                 A11yLog.Warning($"[SkillTableSync] git {args} 退出码 {p.ExitCode}: {se.Result.Trim()}");
-            return p.ExitCode;
+            return (p.ExitCode, so.Result.Trim());
         }
         catch (Exception ex)
         {
             A11yLog.Warning($"[SkillTableSync] 启动 git 失败: {ex.Message}");
-            return -1;
+            return (-1, "");
         }
     }
 }
