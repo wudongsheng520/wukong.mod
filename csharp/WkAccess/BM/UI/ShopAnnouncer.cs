@@ -208,7 +208,7 @@ public static class ShopAnnouncer
             try { goods = entry?.GetType().GetField("DataStore", _flags)?.GetValue(entry); } catch { }
             int itemId = ReadGoodsItemId(goods) ?? 0;
 
-            // 页签：ActiveIdx（实为买入页下分类切换，0=买入 1=卖出）
+            // 分类页签（SecTabList.ActiveIdx，买入页下分类切换；顶页签买入/卖出看 ShopType）
             int tabIdx = ReadSecTabIdx(ds);
 
             // ── 打开商店：等页签稳定窗口后一次性播报"商店，灵蕴余额" ──
