@@ -19,8 +19,9 @@ namespace WkAccess.BM.UI;
 ///     - 子页显示信号：CanSetNum=true → QuantitySelector.SetVisable（OnChangeCanSetNum 实锤）
 /// - 药方数据表 ItemRecipeDesc（ResB1，GetItemRecipeDesc 查）：TargetItem（成品药 Id+Num）/
 ///   MaterialList（材料 Id+Num）/ CostMoney（灵蕴）/ SuccessRate（成功率）/ KeyItemId
-/// - 格子名由聚焦提取链路播（用户实测可读），本类不重复播格子；
-///   只负责：打开报"炼丹"、Y 键详情（成品名+品质+描述+材料+灵蕴）、确认子页播报。
+/// - 格子播报：聚焦事件驱动（NotifyCellFocus，2026-08-30 改——原 200ms 轮询有延迟不跟手，
+///   轮询列表态格子段已删，只剩确认子页）；另负责：打开报"炼丹"、Y 键详情
+///   （成品名+品质+描述+材料+灵蕴）、确认子页播报。
 /// </summary>
 public static class AlchemyAnnouncer
 {
@@ -104,7 +105,8 @@ public static class AlchemyAnnouncer
 
         // 高频轮询 Timer（2026-08-18 修复）：此前漏建 Timer，仅靠 SceneMonitor 的
         // 2 秒兜底 Poll —— 用户调数量后播报延迟 2 秒（日志 08:33:15→19→21 间隔实锤）。
-        // 对齐 ShopAnnouncer 确认子页模式：50ms 投递游戏线程，数量变化即时播报。
+        // 对齐 ShopAnnouncer 确认子页模式：数量变化即时播报。
+        // 2026-08-27：轮询间隔 50ms → 200ms（仅确认子页在用，200ms 无感）。
         if (_timer == null)
         {
             _timer = new System.Threading.Timer(_ =>
@@ -171,35 +173,50 @@ public static class AlchemyAnnouncer
                 _lastConfirmNum = 0;
                 return;
             }
-
-            // ── 列表态：格子播报统一由本轮询负责（2026-08-18 对齐商店模式）──
-            // 聚焦链路已跳过炼丹格子（BUI_Button patch，防双播）；这里播：
-            // 可炼 = "药方名"；灰色 = "药方名，不可炼制"（权威 CalCanRefiningNum==0，
-            // 细分原因：材料不足/灵蕴不足/携带上限，ShowWarningTips 同源数据链路）。
-            var rd = ReflectCache.FieldValue(ds, "RecipeDetail");
-            int recipeId = ReadBiPropInt(ReadField(rd, "RecipeId")) ?? 0;
-            if (_lastRecipeId < 0)
-            {
-                _lastRecipeId = recipeId;
-                return;   // 打开瞬间：页面名"炼丹"已播，格子不抢播
-            }
-            if (recipeId != _lastRecipeId && recipeId > 0)
-            {
-                _lastRecipeId = recipeId;
-                var name = ResolveMedicineName(recipeId);
-                if (!string.IsNullOrEmpty(name))
-                {
-                    var hint = ReadLockHint(recipeId);
-                    var text = hint == null ? name : $"{name}，{hint}";
-                    A11yLog.Info($"[Alchemy] 格子: {text} (recipeId={recipeId} 可炼数={CalcCanRefiningNum(recipeId)})");
-                    OnAnnounce?.Invoke(text!);
-                }
-            }
         }
         catch (Exception ex)
         {
             A11yLog.Warning($"[Alchemy] 轮询异常: {ex.GetType().Name}: {ex.Message}");
         }
+    }
+
+    /// <summary>炼丹格子聚焦入口（2026-08-30 从轮询改聚焦事件驱动，消除 200ms 延迟）。
+    /// 43 药方页从格子条目拿药方 ID；44 炼丹主页固定按钮无条目，读页面级 RecipeDetail.RecipeId。</summary>
+    public static void NotifyCellFocus(UUserWidget cell)
+    {
+        try
+        {
+            var topPage = GSG.UIMgr?.GetStackTopUIPage();
+            if (topPage == null) return;
+            var cn = topPage.GetType().Name;
+            if (cn != "UIMedicineRecipe" && cn != "UIAlchemy") return;
+            if (!_active) TryStart();
+
+            // 43 药方页：CurEntryItemObj → DSRoleItem.ItemId（与行囊/商店同款，时序零风险）
+            int recipeId = BagItemTracker.TryGetIdFromDataStore(
+                BagItemTracker.TryGetEntryDataStore(cell));
+            // 44 炼丹主页：固定按钮无条目，退读页面级 RecipeId
+            if (recipeId <= 0)
+            {
+                var pageDs = ReflectCache.FieldValue(topPage, "DataStore");
+                var rd = pageDs == null ? null : ReflectCache.FieldValue(pageDs, "RecipeDetail");
+                recipeId = ReadBiPropInt(ReadField(rd, "RecipeId")) ?? 0;
+            }
+            if (recipeId <= 0) return;
+
+            // 打开瞬间吞首个聚焦（页面名"炼丹"已播），此后只播变化
+            if (_lastRecipeId < 0) { _lastRecipeId = recipeId; return; }
+            if (recipeId == _lastRecipeId) return;
+            _lastRecipeId = recipeId;
+
+            var name = ResolveMedicineName(recipeId);
+            if (string.IsNullOrEmpty(name)) return;
+            var hint = ReadLockHint(recipeId);
+            var text = hint == null ? name : $"{name}，{hint}";
+            A11yLog.Info($"[Alchemy] 格子(聚焦): {text} (recipeId={recipeId})");
+            OnAnnounce?.Invoke(text!);
+        }
+        catch { }
     }
 
     /// <summary>确认子页播报：进入子页 / 数量变化 / 药方变化 时读 数量+上限+材料+灵蕴。</summary>
