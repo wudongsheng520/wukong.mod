@@ -54,14 +54,15 @@ public static class NpcInteractAnnouncer
             var upNum = ReadFieldText(root, "TxtHuluUpNum");    // 升阶后饮数
             var desc = ReadFieldText(root, "TxtHuluDesc");      // 葫芦描述
             if (string.IsNullOrEmpty(desc)) desc = ReadFieldText(root, "TxtWineDesc");  // 酒描述
-            if (cn == "UIWineStrength" && string.IsNullOrEmpty(name))
+            if (string.IsNullOrEmpty(name))
             {
-                // 2026-08-14 酒页兜底：detail.BagWine（GSUIBiProp<DSRoleWine>）→ WineId → 物品表名字
-                var wineId = ReadWineIdFromData(top);
-                if (wineId > 0)
+                // 名字兜底（2026-08-14 酒页 / 2026-08-30 葫芦页两页通用）：酒页 detail.BagWine
+                // （GSUIBiProp<DSRoleWine>）→ WineId，葫芦页 GourdDetail.ItemId → 物品表名字
+                var id = cn == "UIWineStrength" ? ReadWineIdFromData(top) : ReadGourdIdFromData(top);
+                if (id > 0)
                 {
-                    var n2 = BagItemTracker.ResolveItemName(wineId);
-                    if (string.IsNullOrEmpty(n2)) n2 = BagItemTracker.ResolveEquipName(wineId);
+                    var n2 = BagItemTracker.ResolveItemName(id);
+                    if (string.IsNullOrEmpty(n2)) n2 = BagItemTracker.ResolveEquipName(id);
                     if (!string.IsNullOrEmpty(n2)) name = n2;
                 }
             }
@@ -88,10 +89,10 @@ public static class NpcInteractAnnouncer
             // 2026-08-14 诊断：字段读取完成轨迹——02:04:38 实测 root 拿到后无任何后续日志，
             // 用逐段日志定位卡点（字段读取 / 材料读取 二选一）
             A11yLog.Info($"[NpcInteractAnnouncer] Y键详情 字段读取完成: name={name ?? "null"} tier={tier ?? "null"} effect={effectNum ?? "null"} up={upNum ?? "null"} desc={desc ?? "null"}");
-            // 升阶材料（2026-08-14 六修/酒页适配）：数据层直读优先——葫芦页 GourdDetail /
+            // 升阶材料（2026-08-14 六修/酒页适配）：数据层直读——葫芦页 GourdDetail /
             // 酒页 WineDetail 的 CostItemList（GSUIBiList 包装）；控件层（面板内 BI_CostItem
-            // 条目）已证死路（entry=null，02:13:23），仅作兜底
-            var costText = ReadCostTextsFromData(top) ?? ReadCostTexts(root, cn);
+            // 条目）已证死路（entry=null，02:13:23），控件层读取代码 2026-08-30 已删除
+            var costText = ReadCostTextsFromData(top);
             A11yLog.Info($"[NpcInteractAnnouncer] Y键详情 材料读取完成: costText={costText ?? "null"}");
             // 诊断：控件层材料读不出（条目 entry=null，实测 02:13:23）→ dump 页面实例字段，
             // 找材料数据所在（Cost/Item/List/Gourd 等关键字筛选，2026-08-14）
@@ -214,6 +215,21 @@ public static class NpcInteractAnnouncer
             var fv = f?.GetValue(rw);
             if (fv != null && fv.GetType().GetProperty("Value")?.GetValue(fv) is int fid && fid > 0) return fid;
             return 0;
+        }
+        catch { return 0; }
+    }
+
+    /// <summary>当前葫芦 ID（2026-08-30 葫芦页名字兜底，与 ReadWineIdFromData 对称）：
+    /// DSHuluStrength.GourdDetail.ItemId（GSUIBiProp 包装，ReadIntField 解包）。</summary>
+    static int ReadGourdIdFromData(GSUIPage top)
+    {
+        try
+        {
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            var ds = top.GetType().GetField("DataStore", flags)?.GetValue(top);
+            var detail = ds?.GetType().GetField("GourdDetail", flags)?.GetValue(ds);
+            return ReadIntField(detail, "ItemId");
         }
         catch { return 0; }
     }
@@ -396,229 +412,8 @@ public static class NpcInteractAnnouncer
         return false;
     }
 
-    /// <summary>升阶材料文本（2026-08-14）：定位当前详情面板（葫芦页 BI_HuluDetail / 酒页
-    /// BI_WineDetail，找不到回退另一个），收集面板内全部材料条目并拼接
-    /// "需要三冬虫，持有2，需要5"。返回 null = 无材料条目。
-    /// 2026-08-14 诊断：条目收集为 0 时 dump 材料容器子树（升级页条目类名可能异于装备页），
-    /// 并记录面板定位结果——按 Y 后日志可直接定位卡点。</summary>
-    static string? ReadCostTexts(UWidget root, string pageClassName)
-    {
-        try
-        {
-            // 定位面板：葫芦页优先 BI_HuluDetail，酒页优先 BI_WineDetail。
-            // 2026-08-14 修复：FindChildByName 对 UserWidget 先穿透吞掉自身名字 → 恒找不到
-            // 面板；改 FindChildByPrefix（先匹配自身 FName 再穿透）。
-            UWidget? panel;
-            if (pageClassName == "UIHuluStrength")
-                panel = FindChildByPrefix(root, "BI_HuluDetail")
-                        ?? FindChildByPrefix(root, "BI_WineDetail");
-            else
-                panel = FindChildByPrefix(root, "BI_WineDetail")
-                        ?? FindChildByPrefix(root, "BI_HuluDetail");
-            if (panel == null || !panel.IsValidLowLevel())
-            {
-                A11yLog.Info($"[NpcInteractAnnouncer] 材料读取: 详情面板未找到（{pageClassName}）");
-                return null;
-            }
-
-            // 收集面板树内全部材料条目（动态条目实例名带序号，前缀匹配）
-            var items = new List<UWidget>();
-            FindAllByPrefix(panel, "BI_KeyCostItem", items);
-            FindAllByPrefix(panel, "BI_CostItem", items);
-
-            // 诊断：条目为 0 → dump 材料容器子树，看真实条目类名（2026-08-14 用户实测
-            // "老葫芦。凡品。饮数4，升阶后5" 无材料——面板已定位但条目类名可能异于装备页）
-            if (items.Count == 0 && Environment.TickCount - _lastCostDiagTick > 5000)
-            {
-                _lastCostDiagTick = Environment.TickCount;
-                A11yLog.Info($"[NpcInteractAnnouncer] 材料读取: 面板={panel.GetFName()} 条目=0，dump 材料容器:");
-                foreach (var conName in new[] { "CostItemCon", "KeyCostItemList", "CostItemList" })
-                {
-                    var con = WidgetTreeDumper.FindChildByName(panel, conName);
-                    if (con == null || !con.IsValidLowLevel()) continue;
-                    var sb = new System.Text.StringBuilder();
-                    DumpTreeNames(con, 0, 4, sb);
-                    A11yLog.Info($"[NpcInteractAnnouncer]   [{conName}]\n{sb}");
-                }
-            }
-
-            var parts = new List<string>();
-            foreach (var item in items)
-            {
-                if (parts.Count >= 8) break;   // 防刷屏（分页材料最多 8 页）
-                // 2026-08-14 三修：材料条目运行时类型是 BUI_Button（诊断 dump 实锤 02:08:57，
-                // TileView 复用按钮基类），无 TxtName 字段——数据在 CurEntryItemObj → DataStore
-                // （行囊同款链路）；字段反射与树查找仅作兜底
-                var mName = ReadItemFieldText(item, "TxtName") ?? ReadFieldText(item, "TxtName");
-                if (string.IsNullOrEmpty(mName))
-                {
-                    // 2026-08-14 四修：`item is UUserWidget` 类型检查失败（BUI_Button 绑定类
-                    // 未必继承标准 UUserWidget，实测无 DataStore dump 日志）——纯反射取
-                    // CurEntryItemObj → DataStore，不依赖类型转换
-                    var ds = TryGetEntryDataStoreAny(item);
-                    var id = ds != null ? BagItemTracker.TryGetIdFromDataStore(ds) : 0;
-                    if (id > 0)
-                    {
-                        mName = BagItemTracker.ResolveItemName(id);
-                        if (string.IsNullOrEmpty(mName)) mName = BagItemTracker.ResolveEquipName(id);
-                    }
-                    // 诊断：每一层状态留痕（条目→条目数据→DataStore→ID），
-                    // 读不出时日志直接给出断点与真实字段名（2026-08-14）
-                    if (string.IsNullOrEmpty(mName) && Environment.TickCount - _lastCostDiagTick > 5000)
-                    {
-                        _lastCostDiagTick = Environment.TickCount;
-                        try
-                        {
-                            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
-                                        | System.Reflection.BindingFlags.Instance;
-                            var entry = item.GetType().GetField("CurEntryItemObj", flags)?.GetValue(item);
-                            var entryType = entry?.GetType().Name ?? "null";
-                            var dsType = ds?.GetType().Name ?? "null";
-                            var sb = new System.Text.StringBuilder(
-                                $"[NpcInteractAnnouncer] 材料链路: 条目={item.GetType().Name} entry={entryType} DataStore={dsType} id={id}");
-                            if (ds != null)
-                            {
-                                foreach (var f in ds.GetType().GetFields(flags))
-                                    sb.Append(' ').Append(f.Name);
-                            }
-                            else if (entry != null)
-                            {
-                                foreach (var f in entry.GetType().GetFields(flags))
-                                    sb.Append(" E:").Append(f.Name);
-                            }
-                            A11yLog.Info(sb.ToString());
-                        }
-                        catch { }
-                    }
-                }
-                if (string.IsNullOrEmpty(mName)) continue;
-                var own = ReadItemFieldText(item, "TxtOwn") ?? ReadFieldText(item, "TxtOwn");
-                var cost = ReadItemFieldText(item, "TxtCost") ?? ReadFieldText(item, "TxtCost");
-                if (!string.IsNullOrEmpty(own) && !string.IsNullOrEmpty(cost))
-                    parts.Add($"需要{mName}，持有{own}，需要{cost}");
-                else if (!string.IsNullOrEmpty(cost))
-                    parts.Add($"需要{mName}，需要{cost}");
-                else
-                    parts.Add($"需要{mName}");
-            }
-            // 诊断：条目收集到但读不出任何名字 → dump 条目类型与全部字段名（2026-08-14，
-            // 字段名猜测失败时日志直接给出真实字段名）
-            if (parts.Count == 0 && items.Count > 0 && Environment.TickCount - _lastCostDiagTick > 5000)
-            {
-                _lastCostDiagTick = Environment.TickCount;
-                try
-                {
-                    var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
-                                | System.Reflection.BindingFlags.Instance;
-                    var it = items[0];
-                    var sb = new System.Text.StringBuilder($"[NpcInteractAnnouncer] 材料条目字段 ({it.GetType().Name}):");
-                    foreach (var f in it.GetType().GetFields(flags))
-                        sb.Append(' ').Append(f.Name);
-                    A11yLog.Info(sb.ToString());
-                }
-                catch { }
-            }
-            return parts.Count == 0 ? null : string.Join("。", parts);
-        }
-        catch (Exception ex)
-        {
-            // 2026-08-14：异常必须留痕——原静默吞异常导致"按Y无材料"无法定位
-            A11yLog.Warning($"[NpcInteractAnnouncer] 材料读取异常: {ex.GetType().Name}: {ex.Message}");
-            return null;
-        }
-    }
-
-    /// <summary>纯反射取条目数据对象（2026-08-14 四修）：条目控件 → CurEntryItemObj
-    /// （UserObjectListEntryParams）→ DataStore。不依赖 UUserWidget 类型转换——
-    /// BUI_Button 绑定类未必继承标准 UUserWidget，`item is UUserWidget` 恒 false。</summary>
-    static object? TryGetEntryDataStoreAny(UWidget item)
-    {
-        try
-        {
-            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
-                        | System.Reflection.BindingFlags.Instance;
-            var entry = item.GetType().GetField("CurEntryItemObj", flags)?.GetValue(item);
-            if (entry == null) return null;
-            return entry.GetType().GetField("DataStore", flags)?.GetValue(entry);
-        }
-        catch { return null; }
-    }
-
-    /// <summary>反射读取 UserWidget 条目上的绑定字段文本（2026-08-14）：
-    /// 动态 TileView 条目（材料 BI_CostItem 等）控件树根不可达，但绑定类字段
-    /// （UTextBlock 等）可以直接反射读。返回 null = 字段不存在/无文本。</summary>
-    static string? ReadItemFieldText(UWidget item, string fieldName)
-    {
-        try
-        {
-            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
-                        | System.Reflection.BindingFlags.Instance;
-            var v = item.GetType().GetField(fieldName, flags)?.GetValue(item);
-            if (v is UnrealEngine.UMG.UTextBlock tb)
-            {
-                var s = tb.GetText()?.ToString();
-                if (!string.IsNullOrEmpty(s)) return CleanRichText(s!);
-            }
-            if (v is UnrealEngine.UMG.UWidget w && w.IsValidLowLevel())
-            {
-                var s = ReadWidgetTextValue(w);
-                if (!string.IsNullOrEmpty(s)) return CleanRichText(s!);
-            }
-            if (v is UObject) return null;
-            var raw = v?.ToString();
-            if (!string.IsNullOrEmpty(raw) && raw != "None") return CleanRichText(raw!);
-            return null;
-        }
-        catch { return null; }
-    }
-
     static long _lastCostDiagTick;
     static long _lastPageFieldDiagTick;
-
-    /// <summary>控件树递归 dump（类名[FName] 文本，2026-08-14 材料诊断用）。</summary>
-    static void DumpTreeNames(UWidget? node, int depth, int maxDepth, System.Text.StringBuilder sb)
-    {
-        if (node == null || !node.IsValidLowLevel() || depth > maxDepth) return;
-        try
-        {
-            var fname = node.GetFName().ToString();
-            var cls = node.GetType().Name;
-            var s = ReadWidgetTextValue(node);
-            var text = string.IsNullOrEmpty(s) ? "" : $" \"{s}\"";
-            sb.Append(' ', depth * 2).Append(cls).Append(" [").Append(fname).Append(']').AppendLine(text);
-            var deref = WidgetTreeDumper.Dereference(node);
-            if (deref != node) { DumpTreeNames(deref, depth + 1, maxDepth, sb); return; }
-            if (node is UPanelWidget panel)
-            {
-                var n = panel.GetChildrenCount();
-                for (int i = 0; i < n && i < 30; i++)
-                    DumpTreeNames(panel.GetChildAt(i), depth + 1, maxDepth, sb);
-            }
-        }
-        catch { }
-    }
-
-    /// <summary>收集控件树内全部名称前缀匹配的控件（2026-08-14，穿透 UserWidget 树；
-    /// 2026-08-14 修复：先匹配自身 FName 再穿透——材料条目 BI_CostItem_C_2147 等
-    /// UserWidget 实例名是自身名字，原实现穿透后永不被比较，材料条目收集不到）。</summary>
-    static void FindAllByPrefix(UWidget? node, string prefix, List<UWidget> results)
-    {
-        if (node == null || !node.IsValidLowLevel()) return;
-        if (node.GetFName().ToString().StartsWith(prefix, StringComparison.Ordinal))
-            results.Add(node);
-        var deref = WidgetTreeDumper.Dereference(node);
-        if (deref != node)
-        {
-            FindAllByPrefix(deref, prefix, results);
-            return;
-        }
-        if (node is UPanelWidget panel)
-        {
-            var n = panel.GetChildrenCount();
-            for (int i = 0; i < n; i++)
-                FindAllByPrefix(panel.GetChildAt(i), prefix, results);
-        }
-    }
 
     /// <summary>按字段名直读页面树文本（2026-08-14）：FindChildByName 深度优先取第一个命中；
     /// 富文本剥标签、占位符过滤（"名字名字"/"品质"等设计器默认值）。返回 null = 无有效文本。</summary>
