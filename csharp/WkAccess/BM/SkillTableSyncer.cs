@@ -32,7 +32,7 @@ public static class SkillTableSyncer
             if (!Directory.Exists(RepoModDir))
                 return "未找到开发仓库，技能表同步仅限开发机";
 
-            var modDir = AppDomain.CurrentDomain.BaseDirectory;
+            var modDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName);
             // csharp\WkAccess 上溯两级 = 仓库根
             var repoRoot = Path.GetFullPath(Path.Combine(RepoModDir, @"..\.."));
             var git = FindGit();
