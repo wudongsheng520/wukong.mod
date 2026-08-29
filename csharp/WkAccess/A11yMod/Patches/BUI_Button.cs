@@ -23,8 +23,9 @@ static class H_FocusEnter
             // 聚焦链路不扒文本防双播；仍通知 Enqueue 让"背包分类检测"清理 tracker 残留）。
             // 炼丹格子（2026-08-18）：43 药方页格子 = BI_InventoryItem 前缀（BagTabAnnouncer 误判
             // "行囊"实锤）、44 炼丹主页格子 = BI_ElixirBtn 前缀（UIAlchemy.InitItem IL 实锤）——
-            // 播报由 AlchemyAnnouncer 轮询统一负责（药方名+灰色"不可炼制"状态），
-            // 聚焦链路跳过防双播（用户实测：跳格子重复播报，2026-08-18）。
+            // 2026-08-30 改聚焦事件驱动：AlchemyAnnouncer.NotifyCellFocus 即时播报
+            // （药方名+灰色"不可炼制"状态，消除 200ms 轮询延迟）；聚焦链路仍跳过文本提取防双播
+            // （原轮询版格子播报已删）。
             var isAlchemyCell = (GameState.IsPageOpen((int)EnPageID.MedicineRecipe)
                                  || GameState.IsPageOpen((int)EnPageID.Alchemy))
                                 && (cn.StartsWith("BI_InventoryItem", StringComparison.Ordinal)
@@ -33,6 +34,8 @@ static class H_FocusEnter
                           || cn.StartsWith("BI_EquipItem_Forge", StringComparison.Ordinal);
             if (isShopCell)
                 ShopAnnouncer.NotifyCellFocus(__instance as UnrealEngine.UMG.UUserWidget);
+            else if (isAlchemyCell)
+                AlchemyAnnouncer.NotifyCellFocus(__instance as UnrealEngine.UMG.UUserWidget);
             var text = (isShopCell || isAlchemyCell) ? null : UIScreenTextProvider.Extract(__instance as UnrealEngine.UMG.UUserWidget);
             UIFocusTracker.NotifyEnter(gsid, cn, text);
         }
