@@ -1,4 +1,4 @@
-using System.Threading;
+﻿using System.Threading;
 using b1.EventDelDefine;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
@@ -1267,14 +1267,12 @@ public static class AttackAlertMonitor
             // 转身动画（Turn_*）不是攻击：不给铃，防骗滚（2026-08-27 灵虚子 102553 实测）
             if (animName.IndexOf("Turn_", StringComparison.OrdinalIgnoreCase) >= 0) return;
             List<float>? positions = null;
-            string src = "红圈表";
             if (_warnings.TryGetValue(animName, out var wVariants) && wVariants.Count > 0)
                 positions = wVariants[0];
             else if (_skeletons.TryGetValue(animName, out var skVariants) && skVariants.Count > 0)
             {
                 // 无红圈数据：判定框时刻兜底（黑风大王等动画不带 BANS_GSAttackWarnning）
                 positions = skVariants[0];
-                src = "骨架表(判定框兜底)";
             }
             if (positions == null || positions.Count == 0) return;
 
