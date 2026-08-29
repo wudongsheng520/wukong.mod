@@ -131,6 +131,10 @@ internal static class KeyBindings
                 return;
             }
             _syncingTables = true;
+            // 先落盘再同步（2026-08-29 老师核对）：战斗期间写盘有 5 秒节流，战斗结束没人 flush，
+            // 刚打完按 Ctrl+S 时盘上是缺最后几招的旧文件——不先落盘会把缺数据的表同步上仓库。
+            // 回调在游戏线程、与 _segments/_timings 写操作同线程，无竞态。
+            AttackAlertMonitor.FlushLearned();
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
                 try
