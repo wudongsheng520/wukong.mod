@@ -33,6 +33,10 @@ internal static class KeyBindings
         // Ctrl+G → 攻击预警提示音开关（2026-08-22）：怪物/Boss 攻击前响铃提醒闪避。默认开启。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.G, ToggleAttackAlert);
 
+        // Ctrl+A → 持续信标开关（2026-08-29）：开启后导航中每 2 秒一声空间"叮"指向路线前方，
+        // 战斗自动静默；再按关闭。默认关闭。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.A, ToggleBeacon);
+
         // Ctrl+S → 技能表同步到开发仓库（2026-08-29 开发工具）：审查游戏目录固化技能表，
         // 有更新自动复制回仓库并 git 提交推送；结果语音播报。仅开发机有效（发布版无仓库路径自动失效）。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.S, SyncLearnedTables);
@@ -114,6 +118,22 @@ internal static class KeyBindings
         catch (Exception ex)
         {
             A11yLog.Error($"[ToggleAttackAlert] 异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>持续信标开关切换（Ctrl+A，2026-08-29）：开启/关闭时播报状态。</summary>
+    static void ToggleBeacon()
+    {
+        try
+        {
+            bool on = RouteFollower.ToggleBeacon();
+            var text = on ? "持续信标已开启，导航中每两秒叮一声指路" : "持续信标已关闭";
+            A11yLog.Info($"[Beacon] {text}");
+            A11yTolk.Speak(text, interrupt: true);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[ToggleBeacon] 异常: {ex.Message}");
         }
     }
 
