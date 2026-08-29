@@ -1,4 +1,4 @@
-using WkAccess.A11y;
+﻿using WkAccess.A11y;
 using WkAccess.A11y.UE;
 
 namespace WkAccess.BM.UI;
@@ -39,10 +39,6 @@ public static class AlchemyAnnouncer
     // 做无缓存反射链；数量变化播报延迟 200ms 无感，降到 200ms 并对列表态提前短路。
     const int PollIntervalMs = 200;
     const int ConfirmReadyMaxTicks = 3;   // 子页数据就绪等待上限（3×200ms=600ms，超时即播当前值）
-
-    static readonly System.Reflection.BindingFlags _flags =
-        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
-        | System.Reflection.BindingFlags.Instance;
 
     /// <summary>页面激活通知（SceneMonitor.OnEvtUIActived 调用）。</summary>
     public static void NotifyPageActivated(EnPageID pageId)
