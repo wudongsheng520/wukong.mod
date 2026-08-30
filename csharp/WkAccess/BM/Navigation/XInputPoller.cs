@@ -338,6 +338,13 @@ public static class XInputPoller
                                         NavMenu.OnInteractTeleportRequest();
                                     });
                                 }
+                                else if (NavMenu.IsInteractLocked)
+                                {
+                                    // 锁定交互物时短按右键 = 复读锁定目标（到达后重新确认宝箱位置），
+                                    // 不再走扫描循环（2026-08-30 方案二）。想扫别的先长按右键解锁。
+                                    A11yLog.Debug("[XInputPoller] 右十字短按（锁定交互物复读）");
+                                    FThreading.RunOnGameThread(NavMenu.SpeakInteractLocked);
+                                }
                                 else
                                 {
                                     A11yLog.Debug("[XInputPoller] 右十字短按（交互物扫描）");

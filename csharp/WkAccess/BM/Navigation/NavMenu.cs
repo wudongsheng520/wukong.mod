@@ -43,7 +43,10 @@ public static class NavMenu
                 try
                 {
                     var owner = RouteFollower.CurrentOwner as NavPoint;
-                    if (owner != null) UnlockSlot(owner);
+                    // 交互物锁（右键）：到达后保留锁定，不在此解锁。
+                    // 之后由"开箱/采集自动解锁"（PollLockedTarget）或"长按右键手动解锁"解除。
+                    if (owner != null && !ReferenceEquals(owner, _interactLock))
+                        UnlockSlot(owner);
                 }
                 catch { }
             });
@@ -869,9 +872,18 @@ public static class NavMenu
         else
             SpeakTarget(_enemyLock);
     }
-    // （2026-08-23）SpeakInteractLocked 已移除；08.22.5 定稿：锁定中短按右键恢复"交互物扫描"
-    // （08-21 原契约），锁定点传送询问改双击对应键（XInputPoller → OnInteractTeleportRequest 等），
-    // 导航方向引导统一走短按上键，不再需要右键播报分支。
+
+    /// <summary>锁定中短按右键（2026-08-30 方案二）：导航中→方向引导；到达/无导航→播报锁定交互物实时方位距离。</summary>
+    public static void SpeakInteractLocked()
+    {
+        if (_interactLock != null && RouteFollower.CurrentOwner == _interactLock)
+            RouteFollower.SpeakHeadingGuide();
+        else
+            SpeakTarget(_interactLock);
+    }
+    // （2026-08-23）SpeakInteractLocked 曾移除：锁定中短按右键恢复"交互物扫描"，导航方向引导统一走短按上键。
+    // 2026-08-30 方案二重新启用：导航到达后交互锁保留，短按右键 = 复读锁定宝箱实时方位/距离，
+    // 不再走扫描循环（XInputPoller 锁定时分流到本方法）。
 
     /// <summary>导航播报：锁定目标的方向/距离/血量（近距 HRTF 叮）。各锁定槽短按各自键调用。</summary>
     static void SpeakTarget(NavPoint? target)
