@@ -279,17 +279,16 @@ public static class EnvironmentScanner
         catch { return null; }
     }
 
-    /// <summary>
-    /// 交互物是否已失去价值（宝箱已开等）：BUC_InteractData.InteractUnitStatePersistent == AfterInactive(3)。
-    /// 反编译确认：游戏交互组件 UpdateInteractState 在交互完成后写入持久状态 AfterInactive（重开游戏仍保留）。
-    /// 用于播报"宝箱【已开】"。
-    /// </summary>
+    /// <summary>交互物是否已交互/已收集（宝箱已开、佛目珠已收集等）：
+    /// 持久状态离开"未激活(BeforeActive)"即为已交互——宝箱走 AfterInactive，
+    /// 佛目珠这类"收集后本体还在"的交互物走别的已收集态，统一用"!= BeforeActive"覆盖。
+    /// （2026-08-30 实测确认：原只判 AfterInactive，佛目珠收集后状态不是它，扫不出已收集。）</summary>
     public static bool IsInteractDone(AActor actor)
     {
         try
         {
             var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
-            return data != null && data.InteractUnitStatePersistent == EBGUInteractUnitState.AfterInactive;
+            return data != null && data.InteractUnitStatePersistent != EBGUInteractUnitState.BeforeActive;
         }
         catch { return false; }
     }
@@ -374,12 +373,18 @@ public static class EnvironmentScanner
         return AppendDone(name, actor);
     }
 
-    /// <summary>已失去价值的交互物（宝箱已开）追加【已开】。</summary>
+    /// <summary>已交互/已收集的交互物追加标记：采集类（佛目珠等）念【已收集】，
+    /// 其余（宝箱等）念【已开】（2026-08-30 按类型区分措辞）。</summary>
     static string AppendDone(string name, AActor actor)
     {
         try
         {
-            if (IsInteractDone(actor)) return $"{name}【已开】";
+            if (IsInteractDone(actor))
+            {
+                var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
+                bool isCollect = data?.InteractiveUnitCommDesc?.InteractType == EInteractType.Collection;
+                return isCollect ? $"{name}【已收集】" : $"{name}【已开】";
+            }
         }
         catch { }
         return name;
