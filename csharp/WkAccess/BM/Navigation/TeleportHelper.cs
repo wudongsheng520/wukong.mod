@@ -42,7 +42,7 @@ public static class TeleportHelper
     /// 执行一次传送（调用方已确认同图+已解析坐标；游戏线程）。
     /// 完成后回调 NavMenu.OnTeleportArrived（解除导航/解锁/退出）。
     /// </summary>
-    public static void StartTeleport(string name, float x, float y, float z)
+    public static void StartTeleport(string name, float x, float y, float z, float offsetCm = 200f)
     {
         try
         {
@@ -79,12 +79,27 @@ public static class TeleportHelper
                         }
                     });
 
+                    // 落点偏移（2026-08-31）：往玩家传送前位置方向退 2 米，避免与目标（宝箱/交互物）
+                    // 重叠导致贴脸无法交互。方向取"目标→玩家"，落在玩家来向一侧。
+                    double landX = x, landY = y;
+                    if (haveBefore)
+                    {
+                        double odx = beforeX - x, ody = beforeY - y;
+                        double olen = System.Math.Sqrt(odx * odx + ody * ody);
+                        if (olen > 1.0)   // 方向可用（>1cm）就退；只有和目标重合才退不了
+                        {
+                            double ok = offsetCm / olen;
+                            landX = x + odx * ok;
+                            landY = y + ody * ok;
+                        }
+                    }
+
                     bool landed = false;
                     double lastCheck = 0;   // 最后一次核验的"距目标/位移"（日志用）
                     for (int attempt = 1; attempt <= 3; attempt++)
                     {
                         if (!_alive) return;
-                        DoSet(name, x, y, z, attempt);
+                        DoSet(name, (float)landX, (float)landY, z, attempt);
                         if (attempt == 3) break;   // 第三次踢完不再核验（留给"已到达"播报判断）
 
                         await System.Threading.Tasks.Task.Delay(VerifyGapMs);
@@ -153,6 +168,13 @@ public static class TeleportHelper
                                 var cur = p.GetActorLocation();
                                 double dx = cur.X - x, dy = cur.Y - y;
                                 double dist = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
+                                // 指向目标的空间"叮"（2026-08-31）：落点偏移后盲人听声找目标
+                                if (SpatialBeep.IsReady && dist < 100)
+                                {
+                                    var target = new FVector(x, y, z);
+                                    double az = EnvironmentScanner.RecalcAzimuth(target);
+                                    NavMenu.PlayNearBeep(target, az, dist);
+                                }
                                 Speak(dist < 80 ? $"已到达{name}" : $"已到达{name}，距离目标{Math.Max(0, (int)dist)}米");
                             }
                             else

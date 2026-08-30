@@ -429,7 +429,9 @@ public static class NavMenu
                 return;
             }
             A11yLog.Info($"[NavMenu] 锁定点传送执行: {pending.Name} ({(pending.Actor != null ? "实时目标" : "静态坐标")})");
-            TeleportHelper.StartTeleport(pending.Name, tx, ty, tz);
+            // 交互物锁（右键，含采集物）传送落点退 8 米——宝箱/采集物常贴墙夹层，2 米不够走位
+            bool isInteract = ReferenceEquals(pending, _interactLock);
+            TeleportHelper.StartTeleport(pending.Name, tx, ty, tz, isInteract ? 800f : 200f);
             return;
         }
 
@@ -961,7 +963,7 @@ public static class NavMenu
     }
 
     /// <summary>近距 HRTF 方位"叮"：900ms 内跟随目标方位刷新（<100m 听声辩位用）。</summary>
-    static void PlayNearBeep(FVector targetPos, double az, double dist)
+    internal static void PlayNearBeep(FVector targetPos, double az, double dist)
     {
         int gen = EnvironmentScanSpeaker.SpeechGen;   // 捕获代际（2026-08-30：双击取消后旧循环不再盘方向）
         SpatialBeep.Play(az, dist);
