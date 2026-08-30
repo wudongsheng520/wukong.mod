@@ -876,6 +876,12 @@ public static class BagItemTracker
             // 2) 文字描述（属性之后拼接）
             var effectDesc = B1WidgetResolvers.CleanEquipName(desc?.EquipEffectDesc);
             if (!string.IsNullOrEmpty(effectDesc)) parts.Add(effectDesc!);
+            // 3) 功能描述兜底（2026-08-31）：葫芦等"装备+物品同 ID"对象，EquipEffectDesc
+            // 为空，功能描述在物品表 ItemDesc.EffectDesc（与 VIMatDetail.TxtEffectDesc 同源，
+            // 反编译实锤）。复用 ResolveItemEffectDesc 只取 EffectDesc 单字段，不混入故事背景。
+            var itemEffect = ResolveItemEffectDesc(equipId);
+            if (!string.IsNullOrEmpty(itemEffect) && !parts.Contains(itemEffect!, StringComparer.Ordinal))
+                parts.Add(itemEffect!);
             return parts.Count > 0 ? string.Join("。", parts) : null;
         }
         catch
