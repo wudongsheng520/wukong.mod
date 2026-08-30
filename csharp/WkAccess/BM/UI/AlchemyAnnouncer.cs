@@ -211,9 +211,47 @@ public static class AlchemyAnnouncer
 
             var name = ResolveMedicineName(recipeId);
             if (string.IsNullOrEmpty(name)) return;
+
+            // 行列播报（2026-08-30 新增）：仅人间丹药（43 药方页）GSTileView 网格。
+            // 天上仙丹（44）固定按钮无条目对象，LocateFocusedIn 定位不到，跳过不报行列。
+            string? posText = null;
+            if (cn == "UIMedicineRecipe")
+            {
+                var pos = BagGridLocator.LocateFocusedIn(cell, "DSMedicineRecipe");
+                if (pos != null)
+                    posText = $"{pos.Value.Row}行{pos.Value.Col}格，共{pos.Value.Cols}格";
+            }
+
+            var hint = ReadLockHint(recipeId);
+            var text = name;
+            if (posText != null) text += $"，{posText}";
+            if (hint != null) text += $"，{hint}";
+            A11yLog.Info($"[Alchemy] 格子(聚焦): {text} (recipeId={recipeId})");
+            OnAnnounce?.Invoke(text!);
+        }
+        catch { }
+    }
+
+    /// <summary>天上仙丹（44 炼丹主页）格子聚焦入口（2026-08-30，聚焦事件驱动）。
+    /// 由 H_AlchemyElixirFocus 钩 UIAlchemy.OnGSButtonFocused(DSRoleItem) 调用，
+    /// 直接拿游戏聚焦回调里的 DSRoleItem.ItemId（= 药方 ID），零反射零轮询。
+    /// 与 43 药方页共用 _lastRecipeId 基线（两页不同时在顶，天然防重复播报）。</summary>
+    public static void NotifyElixirFocus(int recipeId)
+    {
+        try
+        {
+            if (recipeId <= 0) return;
+            if (!_active) TryStart();   // 聚焦先于页面激活事件时兜底启动
+            if (_lastRecipeId < 0) { _lastRecipeId = recipeId; return; }   // 打开首个吞掉（"炼丹"已播）
+            if (recipeId == _lastRecipeId) return;
+            _lastRecipeId = recipeId;
+
+            var name = ResolveMedicineName(recipeId);
+            if (string.IsNullOrEmpty(name)) return;
+
             var hint = ReadLockHint(recipeId);
             var text = hint == null ? name : $"{name}，{hint}";
-            A11yLog.Info($"[Alchemy] 格子(聚焦): {text} (recipeId={recipeId})");
+            A11yLog.Info($"[Alchemy] 天上仙丹(聚焦): {text} (recipeId={recipeId})");
             OnAnnounce?.Invoke(text!);
         }
         catch { }
