@@ -197,7 +197,12 @@ public static class XInputPoller
                             else if (downDouble)
                             {
                                 A11yLog.Debug("[XInputPoller] 下十字双击（怪物传送询问）");
-                                FThreading.RunOnGameThread(NavMenu.OnEnemyTeleportRequest);
+                                // 先取消第一下的单击播报（叮声 + 挂起的念词），再弹传送询问（2026-08-30）
+                                FThreading.RunOnGameThread(() =>
+                                {
+                                    EnvironmentScanSpeaker.CancelCurrentScan();
+                                    NavMenu.OnEnemyTeleportRequest();
+                                });
                             }
                             else if (NavMenu.CurrentMode != NavMenu.Mode.TeleportConfirm && NavMenu.IsEnemyLocked && !inputBlocked)
                             {
@@ -250,7 +255,12 @@ public static class XInputPoller
                             else if (leftDouble)
                             {
                                 A11yLog.Debug("[XInputPoller] 左十字双击（建筑传送询问）");
-                                FThreading.RunOnGameThread(NavMenu.OnLandmarkTeleportRequest);
+                                // 先取消第一下的单击播报（叮声 + 挂起的念词），再弹传送询问（2026-08-30）
+                                FThreading.RunOnGameThread(() =>
+                                {
+                                    EnvironmentScanSpeaker.CancelCurrentScan();
+                                    NavMenu.OnLandmarkTeleportRequest();
+                                });
                             }
                             else
                             {
@@ -321,7 +331,12 @@ public static class XInputPoller
                                 else if (rightDouble)
                                 {
                                     A11yLog.Debug("[XInputPoller] 右十字双击（交互锁传送询问）");
-                                    FThreading.RunOnGameThread(NavMenu.OnInteractTeleportRequest);
+                                    // 先取消第一下的单击播报（叮声 + 挂起的念词），再弹传送询问（2026-08-30）
+                                    FThreading.RunOnGameThread(() =>
+                                    {
+                                        EnvironmentScanSpeaker.CancelCurrentScan();
+                                        NavMenu.OnInteractTeleportRequest();
+                                    });
                                 }
                                 else
                                 {

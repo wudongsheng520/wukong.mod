@@ -14,10 +14,11 @@ namespace WkAccess.A11yMod;
 /// </summary>
 public static class EnvironmentScanSpeaker
 {
-    /// <summary>扫描代际（2026-08-11）：每次按键扫描自增；叮声循环/延迟播报任务捕获自己的代际，
-    /// 执行时发现"我已不是最新一次"（新扫描顶替/连按）或 mod 已卸载 → 立刻闭嘴，防叮声方位
-    /// 被旧扫描劫持、防延迟播报顺序错乱、防卸载后残留任务开口。</summary>
-    static volatile int _scanGeneration;
+    /// <summary>播报代际（2026-08-11 扫描防顶替；2026-08-30 全 mod 共用改名 SpeechGen）：
+    /// 每次扫描/导航播报自增；叮声循环/延迟播报任务捕获自己的代际，执行时发现
+    /// "我已不是最新一次"（新扫描顶替/连按/双击取消）或 mod 已卸载 → 立刻闭嘴，
+    /// 防叮声方位被旧扫描劫持、防延迟播报顺序错乱、防卸载后残留任务开口。</summary>
+    public static volatile int SpeechGen;
 
     /// <summary>mod 生命周期标志：DeInit 置 false，残留后台任务据此退出。</summary>
     static volatile bool _alive = true;
@@ -27,6 +28,15 @@ public static class EnvironmentScanSpeaker
 
     /// <summary>mod 初始化时调用（ModMain.Init）——热重载程序集复用静态字段，必须复位。</summary>
     public static void SetAlive() => _alive = true;
+
+    /// <summary>取消当前扫描/导航播报（2026-08-30 双击传送时调用）：
+    /// 作废所有挂起的延迟语音 + 立刻停掉正在响的叮声，
+    /// 避免"第一下单击的叮声/念词"和"第二下双击的传送询问"打架。</summary>
+    public static void CancelCurrentScan()
+    {
+        SpeechGen++;          // 作废挂起的延迟语音（扫描/朝向引导/锁定目标播报都校验它）
+        SpatialBeep.Stop();   // 停掉正在响的叮声
+    }
 
     /// <summary>右键：交互物循环。</summary>
     public static void OnInteractScanKey()
@@ -166,7 +176,7 @@ public static class EnvironmentScanSpeaker
     /// <summary>播报一个目标：HRTF"叮"（动态方位）→ 0.3s → TTS 名字。</summary>
     static void SpeakTarget(ScanTarget t)
     {
-        int gen = ++_scanGeneration;   // 本次扫描代际：连按时旧代际任务全部作废
+        int gen = ++SpeechGen;   // 本次扫描代际：连按时旧代际任务全部作废
 
         if (SpatialBeep.IsReady)
         {
@@ -181,7 +191,7 @@ public static class EnvironmentScanSpeaker
                     while (sw.ElapsedMilliseconds < 900)
                     {
                         // 已被新扫描顶替 / mod 已卸载 → 闭嘴（防旧叮声劫持新方位，2026-08-11）
-                        if (gen != _scanGeneration || !_alive) return;
+                        if (gen != SpeechGen || !_alive) return;
                         double az = 0;
                         // UE 接口只能在游戏线程调用（2026-08-09 修复：后台线程碰 UE API 有崩溃风险）
                         FThreading.RunOnGameThread(() => az = EnvironmentScanner.RecalcAzimuth(targetPos));
@@ -203,7 +213,7 @@ public static class EnvironmentScanSpeaker
             {
                 await Task.Delay(300);
                 // 已被新扫描顶替 / mod 已卸载 → 不播（防延迟播报顺序错乱/卸载残留，2026-08-11）
-                if (gen != _scanGeneration || !_alive) return;
+                if (gen != SpeechGen || !_alive) return;
                 FThreading.RunOnGameThread(() =>
                 {
                     try

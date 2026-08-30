@@ -921,12 +921,14 @@ public static class NavMenu
             PlayNearBeep(new FVector((float)tx, (float)ty, (float)tz), az, dist);
         }
 
-        // 停顿后播报文字（游戏线程）
+        // 停顿后播报文字（游戏线程）。捕获代际：双击会递增 SpeechGen 作废（防与传送询问打架，2026-08-30）
+        int gen = EnvironmentScanSpeaker.SpeechGen;
         System.Threading.Tasks.Task.Run(async () =>
         {
             try
             {
                 await System.Threading.Tasks.Task.Delay(300);
+                if (gen != EnvironmentScanSpeaker.SpeechGen) return;
                 FThreading.RunOnGameThread(() => Speak(text));
             }
             catch { }
@@ -936,6 +938,7 @@ public static class NavMenu
     /// <summary>近距 HRTF 方位"叮"：900ms 内跟随目标方位刷新（<100m 听声辩位用）。</summary>
     static void PlayNearBeep(FVector targetPos, double az, double dist)
     {
+        int gen = EnvironmentScanSpeaker.SpeechGen;   // 捕获代际（2026-08-30：双击取消后旧循环不再盘方向）
         SpatialBeep.Play(az, dist);
         System.Threading.Tasks.Task.Run(() =>
         {
@@ -944,6 +947,7 @@ public static class NavMenu
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 while (sw.ElapsedMilliseconds < 900)
                 {
+                    if (gen != EnvironmentScanSpeaker.SpeechGen) return;
                     double a = 0;
                     // UE 接口只能在游戏线程调用（2026-08-09 修复：后台线程碰 UE API 有崩溃风险）
                     FThreading.RunOnGameThread(() => a = EnvironmentScanner.RecalcAzimuth(targetPos));
