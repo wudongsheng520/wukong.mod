@@ -59,6 +59,7 @@ public static class NavMenu
         public float X, Y, Z;
         public AActor? Actor;   // 动态目标（怪物/Boss）实时跟踪用
         public int InteractCounterAtLock = -1;   // 交互物锁定时的交互计数（-1=非交互物锁定）
+        public EBGUInteractUnitState? InteractStateAtLock;   // 锁定时的持久状态（null=未记录；2026-08-31 门解锁修复）
     }
 
     // ── 剧情路线菜单状态 ──
@@ -741,14 +742,19 @@ public static class NavMenu
             X = t.Position.X, Y = t.Position.Y, Z = t.Position.Z,
             Actor = actor,
         };
-        // 记录锁定时的交互计数：打开/拾取后计数变化 → 自动解锁
+        // 记录锁定时的交互计数 + 持久状态快照：打开/拾取后计数或状态变化 → 自动解锁
+        // （状态快照 2026-08-31：门/机关等"计数不变、本体不动"的交互物靠状态变化识别）
         try
         {
             var idata = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
-            if (idata != null) _interactLock.InteractCounterAtLock = idata.InteractCounter;
+            if (idata != null)
+            {
+                _interactLock.InteractCounterAtLock = idata.InteractCounter;
+                _interactLock.InteractStateAtLock = idata.InteractUnitStatePersistent;
+            }
         }
         catch { }
-        A11yLog.Debug($"[NavMenu] 锁定交互物: {_interactLock.Name} (InteractCounter={_interactLock.InteractCounterAtLock})");
+        A11yLog.Debug($"[NavMenu] 锁定交互物: {_interactLock.Name} (InteractCounter={_interactLock.InteractCounterAtLock} 状态={_interactLock.InteractStateAtLock?.ToString() ?? "null"})");
         Speak("已锁定");
         // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长），owner=交互锁（只有右键长按能停）
         StealNavigation(_interactLock);   // 导航归别人 → 撕旧票（锁与导航一一对应）
@@ -799,6 +805,13 @@ public static class NavMenu
                 else if (t.InteractCounterAtLock >= 0 && idata.InteractCounter != t.InteractCounterAtLock)
                 {
                     // 宝箱/常驻类：打开后组件还在，靠交互计数变化识别
+                    interacted = true;
+                }
+                else if (t.InteractStateAtLock.HasValue
+                         && idata.InteractUnitStatePersistent != t.InteractStateAtLock.Value)
+                {
+                    // 门/机关/佛目珠等：计数不变、本体不动，但持久状态变了（开门/机关触发/收集）。
+                    // 对全部交互物生效，不加类型限制（2026-08-31 门解锁修复，实测确认状态变化链路）
                     interacted = true;
                 }
                 else
