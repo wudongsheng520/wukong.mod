@@ -20,7 +20,8 @@ namespace WkAccess.BM.Battle;
 ///   已过滤尸体）：PlayerInBossBattle 任意单位带真 = Boss 战；IsInBattle 任意单位（含
 ///   EnemyBar 小怪）带真 = 普通交战。
 ///
-/// 3 秒粘滞：脱战/仇恨丢失短暂抖动不误恢复按键（Boss 转阶段、小怪拉脱都覆盖）。
+/// 1.5 秒粘滞：脱战/仇恨丢失短暂抖动不误恢复按键（Boss 转阶段、小怪拉脱都覆盖）。
+/// 2026-08-30：3 秒 → 1.5 秒（用户实测脱战恢复太慢）。
 /// 2026-08-22：进入战斗不再终止导航——NavMenu 只退菜单（OnCombatStarted），
 /// RouteFollower 跟随循环看到本闸自行整轮静默（线程保活），脱战自动续上。
 /// 游戏线程轮询（SceneMonitor.OnTick 驱动，内部 1 秒节流）；IsActive 为 volatile，
@@ -34,11 +35,16 @@ public static class CombatGate
     /// <summary>当前战斗层级（日志区分用）。</summary>
     enum CombatKind { None, Boss, Regular }
 
-    /// <summary>脱战粘滞时长（毫秒）：最后确认交战超过此时长才恢复按键。</summary>
-    const int HYSTERESIS_MS = 3000;
+    /// <summary>脱战粘滞时长（毫秒）：最后确认交战超过此时长才恢复按键。
+    /// 2026-08-30：3000 → 1500（用户实测脱战恢复太慢）。</summary>
+    const int HYSTERESIS_MS = 1500;
 
     /// <summary>轮询节流（毫秒）：OnTick 每 2 秒驱动，节流后约 1 秒一次。</summary>
     const int POLL_INTERVAL_MS = 1000;
+
+    /// <summary>小怪交战距离门槛（3D 米）：超过此距离的仇恨不计战斗。
+    /// 用 3D（含高低差）是因为这个 bug 正是"独木桥下/水潭里"的高度差场景；阈值可调。</summary>
+    const double COMBAT_ENGAGE_DISTANCE_M = 30.0;
 
     static long _lastSeenInBattleMs;
     static long _lastPollMs;
@@ -84,34 +90,47 @@ public static class CombatGate
         SetActive(false, CombatKind.None);
     }
 
-    /// <summary>读当前交战状态：Boss 战 / 普通小怪战 / 无。</summary>
+    /// <summary>读当前交战状态：Boss 战 / 普通小怪战（近身才计）/ 无。</summary>
     static CombatKind ReadCombatKind()
     {
-        // ① 玩家自己的血条数据（游戏每帧维护，最省事）：
-        //    PlayerInBossBattle = Boss/头目战；IsInBattle = 普通交战（小怪仇恨同样置位）。
         var player = WkUtils.GetControlledPawn();
-        if (player != null && !player.IsDestroyed)
+        bool havePlayer = player != null && !player.IsDestroyed;
+
+        // ① 玩家自己的 Boss 战标志（游戏每帧维护，最省事）。Boss 战不加距离门槛。
+        if (havePlayer)
         {
             var playerBar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(player);
-            if (playerBar != null)
-            {
-                if (playerBar.PlayerInBossBattle) return CombatKind.Boss;
-                if (playerBar.IsInBattle) return CombatKind.Regular;
-            }
+            if (playerBar != null && playerBar.PlayerInBossBattle) return CombatKind.Boss;
         }
 
-        // ② 兜底：玩家数据读不到时，扫场上怪物（GetEnemyActors 已过滤尸体）。
-        //    PlayerInBossBattle 全局同源（任意单位带真即为 Boss 战）；
-        //    IsInBattle 不再区分血条类型——任意活怪（含 EnemyBar 小怪）带真即普通交战
-        //    （2026-08-21 用户需求：小怪混战同样禁键）。
+        // ② 场上怪物：Boss 条 → Boss 战；交战（IsInBattle）且近身 → 小怪战。
+        //    玩家 IsInBattle 只是"仇恨"标志，远处怪亮血条也会置位——必须加距离门槛，
+        //    远处仇恨不算战斗（2026-08-30 修复：独木桥/悬崖边远处怪误禁键）。
+        //    枚举用 cached=true（场景缓存由 AttackAlertMonitor 每 3 秒刷新，够新且省性能）。
+        FVector? playerPos = havePlayer ? player.GetActorLocation() : (FVector?)null;
         foreach (var actor in WorldEntityScanner.GetEnemyActors(cached: true))
         {
             var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
             if (bar == null) continue;
             if (bar.PlayerInBossBattle) return CombatKind.Boss;
-            if (bar.IsInBattle) return CombatKind.Regular;
+            if (bar.IsInBattle && playerPos.HasValue && IsInCombatRange(playerPos.Value, actor))
+                return CombatKind.Regular;
         }
         return CombatKind.None;
+    }
+
+    /// <summary>小怪是否近身交战（3D 距离 ≤ 门槛；UE 单位厘米 /100 = 米）。</summary>
+    static bool IsInCombatRange(FVector playerPos, AActor enemy)
+    {
+        try
+        {
+            var p = enemy.GetActorLocation();
+            double dx = p.X - playerPos.X;
+            double dy = p.Y - playerPos.Y;
+            double dz = p.Z - playerPos.Z;
+            return Math.Sqrt(dx * dx + dy * dy + dz * dz) / 100.0 <= COMBAT_ENGAGE_DISTANCE_M;
+        }
+        catch { return false; }
     }
 
     /// <summary>闸门状态切换（只写日志，不播报——战斗中保持安静）。进入时退菜单，导航保留自行暂停。</summary>
@@ -126,7 +145,7 @@ public static class CombatGate
                 : "[CombatGate] ⚔️ 进入战斗（小怪）：禁用 左/上/右 辅助键（下键保留）");
             // 开战瞬间：退出剧情菜单/传送确认（左/上/右 已静默，菜单留着也无法操作）。
             // 四个锁槽与导航全部保留（2026-08-22 改版）——RouteFollower 跟随循环检测本闸
-            // 自行整轮静默（线程保活），脱战（3 秒粘滞）后自动续上，无需重新呼菜单。
+            // 自行整轮静默（线程保活），脱战（1.5 秒粘滞）后自动续上，无需重新呼菜单。
             NavMenu.OnCombatStarted();
         }
         else
