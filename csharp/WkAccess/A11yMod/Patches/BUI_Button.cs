@@ -22,14 +22,14 @@ static class H_FocusEnter
             // 直接读 CurEntryItemObj → 商品名/价格/行列（GetIndexForItem 权威索引），
             // 聚焦链路不扒文本防双播；仍通知 Enqueue 让"背包分类检测"清理 tracker 残留）。
             // 炼丹格子（2026-08-18）：43 药方页格子 = BI_InventoryItem 前缀（BagTabAnnouncer 误判
-            // "行囊"实锤）、44 炼丹主页格子 = BI_ElixirBtn 前缀（UIAlchemy.InitItem IL 实锤）——
-            // 2026-08-30 改聚焦事件驱动：AlchemyAnnouncer.NotifyCellFocus 即时播报
-            // （药方名+灰色"不可炼制"状态，消除 200ms 轮询延迟）；聚焦链路仍跳过文本提取防双播
-            // （原轮询版格子播报已删）。
+            // "行囊"实锤）——2026-08-30 改聚焦事件驱动：AlchemyAnnouncer.NotifyCellFocus 即时播报
+            // （药方名+行列+灰色"不可炼制"状态，消除 200ms 轮询延迟）；聚焦链路仍跳过文本提取防双播
+            // （原轮询版格子播报已删）。44 炼丹主页的 BI_ElixirBtn 固定按钮走游戏 GS 导航，
+            // 不触发本钩子，由 H_AlchemyElixirFocus 钩 OnGSButtonFocused 接管（2026-08-30，
+            // 原 ElixirBtn 分支死代码已删）。
             var isAlchemyCell = (GameState.IsPageOpen((int)EnPageID.MedicineRecipe)
                                  || GameState.IsPageOpen((int)EnPageID.Alchemy))
-                                && (cn.StartsWith("BI_InventoryItem", StringComparison.Ordinal)
-                                    || cn.StartsWith("BI_ElixirBtn", StringComparison.Ordinal));
+                                && cn.StartsWith("BI_InventoryItem", StringComparison.Ordinal);
             var isShopCell = cn.StartsWith("BI_InventoryItem_Shop", StringComparison.Ordinal)
                           || cn.StartsWith("BI_EquipItem_Forge", StringComparison.Ordinal);
             if (isShopCell)
