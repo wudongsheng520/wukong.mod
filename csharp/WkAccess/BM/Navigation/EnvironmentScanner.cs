@@ -579,6 +579,23 @@ public static class EnvironmentScanner
         return fallback;
     }
 
+    /// <summary>NPC 真实名字（任务 NPC 用）：读 BUC_InteractData.InteractiveUnitCommDesc.Name
+    /// （本地化 key，ToFText 解析）。失败回退"NPC"。</summary>
+    public static string ResolveNpcName(AActor actor)
+    {
+        try
+        {
+            var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
+            if (data?.InteractiveUnitCommDesc != null)
+            {
+                var resolved = B1WidgetResolvers.ResolveFText(data.InteractiveUnitCommDesc.Name);
+                if (!string.IsNullOrEmpty(resolved)) return resolved;
+            }
+        }
+        catch { }
+        return "NPC";
+    }
+
     static List<ScanTarget> CollectBuildings()
     {
         var result = new List<ScanTarget>();

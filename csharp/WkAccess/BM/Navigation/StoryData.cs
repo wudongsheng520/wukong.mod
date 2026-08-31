@@ -23,11 +23,18 @@ public static class StoryData
         public string Note = "";
     }
 
+    public class StoryLine
+    {
+        public string Name = "";              // 线路名：主线 / 支线1·xxx
+        public List<StoryStation> Route = new();
+    }
+
     public class StoryChapter
     {
         public int ChapterId;
         public string Name = "";
-        public List<StoryStation> Route = new();
+        public List<StoryStation> Route = new();   // 旧版扁平路线（无 lines 时当主线）
+        public List<StoryLine> Lines = new();       // 新版多线路（有 lines 时用）
     }
 
     /// <summary>站点解析结果：实时目标（actor 优先）或静态坐标兜底。</summary>
@@ -88,6 +95,16 @@ public static class StoryData
         foreach (var c in _chapters)
             if (c.ChapterId == chapterId) return c;
         return null;
+    }
+
+    /// <summary>当前章节的线路列表：有 lines 用 lines，否则把旧 Route 包成一条"主线"（2026-08-31 两级菜单）。</summary>
+    public static List<StoryLine> GetLines(StoryChapter ch)
+    {
+        if (ch.Lines != null && ch.Lines.Count > 0) return ch.Lines;
+        var fallback = new List<StoryLine>();
+        if (ch.Route != null && ch.Route.Count > 0)
+            fallback.Add(new StoryLine { Name = "主线", Route = ch.Route });
+        return fallback;
     }
 
     /// <summary>记录实测坐标（位置变化 &gt;3m 才写，落盘 5 秒防抖）。</summary>
@@ -264,6 +281,25 @@ public static class StoryData
             return null;
         }
 
+        if (st.Kind == "npc")
+        {
+            // ① 实时任务 NPC actor（交互列表 TaskNpc，与右键扫描同源）
+            var seen = new HashSet<AActor>(new ActorRefComparer());
+            foreach (var (actor, type) in InteractTracker.GetInteractables())
+            {
+                if (type != EInteractType.TaskNpc) continue;
+                if (actor == null || actor.IsDestroyed || !seen.Add(actor)) continue;
+                if (!NameMatch(key, AreasData.NormalizeName(EnvironmentScanner.ResolveNpcName(actor)))) continue;
+                var np = actor.GetActorLocation();
+                RecordKnownPos(key, np);
+                return new StationResolve { Pos = np, Actor = actor };
+            }
+            // ② 本会话见过真实位置（NPC 会搬家，仅最后兜底）
+            if (_knownPos.TryGetValue(key, out var known))
+                return new StationResolve { Pos = known };
+            return null;
+        }
+
         // boss：① 最近的 BossBar/EliteBar 存活怪（按名匹配）
         AActor? best = null;
         double bestD = double.MaxValue;
@@ -345,32 +381,56 @@ public static class StoryData
                     case "name": ch.Name = kv.Value as string ?? ""; break;
                     case "route":
                         if (kv.Value is List<object> rt)
-                        {
                             foreach (var rv in rt)
-                            {
-                                if (rv is not Dictionary<string, object> rd) continue;
-                                var st = new StoryStation();
-                                foreach (var rk in rd)
+                                if (rv is Dictionary<string, object> rd)
+                                    ch.Route.Add(ParseStation(rd));
+                        break;
+                    case "lines":
+                        if (kv.Value is List<object> ln)
+                            foreach (var lv in ln)
+                                if (lv is Dictionary<string, object> ld)
                                 {
-                                    switch (rk.Key)
+                                    var line = new StoryLine();
+                                    foreach (var lk in ld)
                                     {
-                                        case "name": st.Name = rk.Value as string ?? ""; break;
-                                        case "kind": st.Kind = rk.Value as string ?? "shrine"; break;
-                                        case "optional": st.Optional = rk.Value is bool b1 && b1; break;
-                                        case "hidden": st.Hidden = rk.Value is bool b2 && b2; break;
-                                        case "final": st.Final = rk.Value is bool b3 && b3; break;
-                                        case "note": st.Note = rk.Value as string ?? ""; break;
+                                        switch (lk.Key)
+                                        {
+                                            case "name": line.Name = lk.Value as string ?? ""; break;
+                                            case "route":
+                                                if (lk.Value is List<object> rt2)
+                                                    foreach (var rv in rt2)
+                                                        if (rv is Dictionary<string, object> rd2)
+                                                            line.Route.Add(ParseStation(rd2));
+                                                break;
+                                        }
                                     }
+                                    ch.Lines.Add(line);
                                 }
-                                ch.Route.Add(st);
-                            }
-                        }
                         break;
                 }
             }
             list.Add(ch);
         }
         return list;
+    }
+
+    /// <summary>单个站点 JSON 对象 → StoryStation（route 与 lines 共用，2026-08-31）。</summary>
+    static StoryStation ParseStation(Dictionary<string, object> rd)
+    {
+        var st = new StoryStation();
+        foreach (var rk in rd)
+        {
+            switch (rk.Key)
+            {
+                case "name": st.Name = rk.Value as string ?? ""; break;
+                case "kind": st.Kind = rk.Value as string ?? "shrine"; break;
+                case "optional": st.Optional = rk.Value is bool b1 && b1; break;
+                case "hidden": st.Hidden = rk.Value is bool b2 && b2; break;
+                case "final": st.Final = rk.Value is bool b3 && b3; break;
+                case "note": st.Note = rk.Value as string ?? ""; break;
+            }
+        }
+        return st;
     }
 
     static long Num(object v)
