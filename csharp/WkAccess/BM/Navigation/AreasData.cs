@@ -159,32 +159,51 @@ public static class AreasData
         return -1;
     }
 
-    /// <summary>名字归一化：去掉空白，" - "与"·"等价（areas.json 与游戏 DB 名字的常见差异）。</summary>
+    /// <summary>名字归一化：去掉空白、" - "与"·"等价、剥掉括号注释（areas.json 条目带
+    /// 「（酒猪）」「（任务1）」等说明，站点名是干净的，不剥对不上，2026-08-31 黄袍员外实锤）。</summary>
     public static string NormalizeName(string s)
     {
         var sb = new System.Text.StringBuilder(s.Length);
+        bool inParen = false;   // 是否在括号里：括号里的注释（酒猪/任务1…）整个跳过
         foreach (var ch in s)
         {
+            if (ch == '(' || ch == '（') { inParen = true; continue; }
+            if (ch == ')' || ch == '）') { inParen = false; continue; }
+            if (inParen) continue;   // 括号内的字，跳过
             if (char.IsWhiteSpace(ch)) continue;
             sb.Append(ch is '-' or '－' ? '·' : ch);
         }
         return sb.ToString();
     }
 
-    /// <summary>
-    /// 按归一化名字全图搜点（可限定类别），找不到返回 null。
+    /// <summary>去掉名字里的分隔符（·、-、－）。只给 areas.json 精确匹配用：第三方小地图数据
+    /// 有的写"沙门村-村口"、有的写"斯哈里国沙门关"（不带连字符），站点名统一带"-"；
+    /// NormalizeName 已把"-"转"·"，这里再剥掉"·"两边就对齐。不能改 NormalizeName 本身——
+    /// NameMatch / RebirthPointLibrary 要靠"·"做区域前缀容错（"苍狼林-林外" vs 游戏短名"林外"）。</summary>
+    static string RemoveSep(string s)
+    {
+        var sb = new System.Text.StringBuilder(s.Length);
+        foreach (var ch in s)
+        {
+            if (ch == '·' || ch == '-' || ch == '－') continue;
+            sb.Append(ch);
+        }
+        return sb.ToString();
+    }
     /// 2026-08-10 修复：原只搜"当前位置所在区域"，但 areas.json 各区域 range 大面积重叠，
     /// 林外（X≈2986）附近会被误判为盘丝洞区域 → 黑风山的庙找不到 → 改全图搜（全名唯一不串）。
     /// </summary>
     public static Point? FindPointByName(string name, ICollection<string>? categories)
     {
         var key = NormalizeName(name);
+        var keyNoSep = RemoveSep(key);
         foreach (var area in _areas)
         {
             foreach (var p in area.Points)
             {
                 if (categories != null && !categories.Contains(p.Category)) continue;
-                if (NormalizeName(p.Name) == key) return p;
+                var pn = NormalizeName(p.Name);
+                if (pn == key || RemoveSep(pn) == keyNoSep) return p;
             }
         }
         return null;
@@ -196,6 +215,7 @@ public static class AreasData
     public static Point? FindNearestPointByName(string name, ICollection<string>? categories, float px, float py, float pz)
     {
         var key = NormalizeName(name);
+        var keyNoSep = RemoveSep(key);
         Point? best = null;
         double bestD = double.MaxValue;
         foreach (var area in _areas)
@@ -203,7 +223,8 @@ public static class AreasData
             foreach (var p in area.Points)
             {
                 if (categories != null && !categories.Contains(p.Category)) continue;
-                if (NormalizeName(p.Name) != key) continue;
+                var pn = NormalizeName(p.Name);
+                if (pn != key && RemoveSep(pn) != keyNoSep) continue;
                 double dx = p.X - px, dy = p.Y - py, dz = p.Z - pz;
                 double d = dx * dx + dy * dy + dz * dz;
                 if (d < bestD) { bestD = d; best = p; }
