@@ -283,12 +283,14 @@ public static class StoryData
 
         if (st.Kind == "npc")
         {
-            // ① 实时任务 NPC actor（交互列表 TaskNpc，与右键扫描同源）
+            // ① 全场景任务 NPC actor（全量枚举，与右键扫描同源。不能用 InteractTracker——
+            //    那是玩家"近身可交互"清单，从菜单选站时 NPC 不在身边，永远扫不到）
             var seen = new HashSet<AActor>(new ActorRefComparer());
-            foreach (var (actor, type) in InteractTracker.GetInteractables())
+            foreach (var actor in WorldEntityScanner.GetInteractableActors(cached: true))
             {
-                if (type != EInteractType.TaskNpc) continue;
                 if (actor == null || actor.IsDestroyed || !seen.Add(actor)) continue;
+                var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
+                if (data?.InteractiveUnitCommDesc?.InteractType != EInteractType.TaskNpc) continue;
                 if (!NameMatch(key, AreasData.NormalizeName(EnvironmentScanner.ResolveNpcName(actor)))) continue;
                 var np = actor.GetActorLocation();
                 RecordKnownPos(key, np);
@@ -297,6 +299,11 @@ public static class StoryData
             // ② 本会话见过真实位置（NPC 会搬家，仅最后兜底）
             if (_knownPos.TryGetValue(key, out var known))
                 return new StationResolve { Pos = known };
+            // ③ areas.json 第三方小地图"人物"坐标兜底（社区数据，可能偏差 30-40 米；
+            //    同名多地点 NPC 选离玩家最近的一处）
+            var pt = AreasData.FindNearestPointByName(st.Name, new[] { "renwu" }, px, py, pz);
+            if (pt != null)
+                return new StationResolve { Pos = new FVector(pt.X, pt.Y, pt.Z), CoordsFallback = true };
             return null;
         }
 
