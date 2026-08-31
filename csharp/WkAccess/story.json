@@ -1,4 +1,4 @@
-[
+﻿[
   {
     "chapter": 1,
     "name": "黑风山",
@@ -30,35 +30,72 @@
   {
     "chapter": 2,
     "name": "黄风岭",
-    "route": [
-      { "name": "沙门村-村口", "kind": "shrine" },
-      { "name": "浪里个波", "kind": "boss", "optional": true },
-      { "name": "沙国王/沙二郎", "kind": "boss", "note": "先打沙国王父子（村门未开时地狼进不去），打完回头再导航地狼（路线反用，2026-08-17）" },
-      { "name": "地狼", "kind": "boss", "note": "沙门村大院子里，进院需钻墙缝（找不到就按右键，入口雷达报缝/门方位，右键长按锁定导航）；打完沙国王父子后从另一侧反用路线可到" },
-      { "name": "沙门村-不济谷", "kind": "shrine" },
-      { "name": "沙大郎", "kind": "boss", "note": "黄风庙通用石缝处砸开拿飞龙鳞片" },
-      { "name": "卧虎寺-寺门", "kind": "shrine" },
-      { "name": "虎先锋", "kind": "boss" },
-      { "name": "卧虎寺-地窖", "kind": "shrine" },
-      { "name": "挟魂崖-藏风山凹", "kind": "shrine" },
-      { "name": "石母", "kind": "boss", "optional": true },
-      { "name": "挟魂崖-枕石坪", "kind": "shrine" },
-      { "name": "石敢当", "kind": "boss", "hidden": true, "note": "需6颗佛目珠唤醒，可帮打石先锋" },
-      { "name": "石先锋", "kind": "boss" },
-      { "name": "挟魂崖碎石台", "kind": "shrine" },
-      { "name": "黄风阵-镇风门", "kind": "shrine" },
-      { "name": "百目真人", "kind": "boss", "optional": true },
-      { "name": "黄风阵定风桥", "kind": "shrine" },
-      { "name": "黄风阵定风庄", "kind": "shrine" },
-      { "name": "虎伥", "kind": "boss", "optional": true, "note": "定风庄桥，掉旧拨浪鼓" },
-      { "name": "沙门村-井底", "kind": "shrine", "hidden": true, "note": "旧拨浪鼓摇三处后井口开，从村口大院井跳入" },
-      { "name": "疯虎", "kind": "boss", "hidden": true, "note": "旧拨浪鼓在定风庄、不济谷、村口三处摇响后进井" },
-      { "name": "斯哈里国沙门关", "kind": "shrine", "hidden": true, "note": "黄袍员外支线：醒酒石、5碧藕、沙大郎金片" },
-      { "name": "斯哈里国沙门界", "kind": "shrine", "hidden": true },
-      { "name": "蝜蝂", "kind": "boss", "hidden": true, "note": "掉定风珠" },
-      { "name": "挟魂崖-藏龙洞", "kind": "shrine", "hidden": true, "note": "需飞龙鳞片，枕石坪右拐上楼梯听念经处进流沙瀑布" },
-      { "name": "小骊龙", "kind": "boss", "hidden": true, "note": "需飞龙鳞片" },
-      { "name": "黄风大圣", "kind": "boss", "final": true, "note": "回镇风门开石门，右侧" }
+    "lines": [
+      {
+        "name": "主线",
+        "route": [
+          { "name": "沙门村-村口", "kind": "shrine" },
+          { "name": "戌狗", "kind": "npc", "note": "村口小桥下，炼丹NPC；随剧情搬家（村口→地窖→六六村），选中导到当前所在处" },
+          { "name": "浪里个波", "kind": "boss", "optional": true, "note": "村口大坑，掉丹方给戌狗" },
+          { "name": "地狼", "kind": "boss", "note": "沙门村大院里，进院需钻墙缝" },
+          { "name": "马面", "kind": "npc", "note": "大院亭子里被绑，多章串场" },
+          { "name": "沙国王/沙二郎", "kind": "boss", "note": "双Boss，先打国王或先打二郎结局不同" },
+          { "name": "沙门村-不济谷", "kind": "shrine" },
+          { "name": "沙大郎", "kind": "boss", "note": "谷底，撞佛墙拿飞龙鳞片" },
+          { "name": "卧虎寺-寺门", "kind": "shrine" },
+          { "name": "虎先锋", "kind": "boss", "note": "掉虎之锋" },
+          { "name": "卧虎寺-地窖", "kind": "shrine" },
+          { "name": "挟魂崖-藏风山凹", "kind": "shrine" },
+          { "name": "挟魂崖-枕石坪", "kind": "shrine" },
+          { "name": "石先锋", "kind": "boss", "note": "掉石之厉，开黄风大圣门必需" },
+          { "name": "挟魂崖-碎石台", "kind": "shrine" },
+          { "name": "黄风阵-镇风门", "kind": "shrine" },
+          { "name": "百目真人", "kind": "boss", "optional": true, "note": "镇风门旁，顺路可打" },
+          { "name": "葫芦仙人", "kind": "npc", "note": "镇风门石门内左侧，讲飞龙鳞片线索" },
+          { "name": "黄风大圣", "kind": "boss", "final": true, "note": "回镇风门开石门，右侧" }
+        ]
+      },
+      {
+        "name": "支线1·拨浪鼓疯虎",
+        "route": [
+          { "name": "黄风阵-定风桥", "kind": "shrine" },
+          { "name": "黄风阵-定风庄", "kind": "shrine" },
+          { "name": "虎伥", "kind": "boss", "optional": true, "note": "定风庄桥，掉旧拨浪鼓" },
+          { "name": "沙门村-井底", "kind": "shrine", "hidden": true, "note": "拨浪鼓摇三处后井口开" },
+          { "name": "疯虎", "kind": "boss", "hidden": true, "note": "井底，掉精魄+五鬼葫芦" }
+        ]
+      },
+      {
+        "name": "支线2·石敢当受蕴",
+        "route": [
+          { "name": "挟魂崖-枕石坪", "kind": "shrine" },
+          { "name": "石敢当", "kind": "boss", "hidden": true, "note": "集6颗佛目珠唤醒，帮打石先锋后自己打，掉受蕴" }
+        ]
+      },
+      {
+        "name": "支线3·石中人醒酒石",
+        "route": [
+          { "name": "石中人", "kind": "npc", "note": "挟魂崖山洞，帮杀石母后反水，击败解锁醒酒石商店" },
+          { "name": "石母", "kind": "boss", "optional": true }
+        ]
+      },
+      {
+        "name": "支线4·黄袍员外定风珠",
+        "route": [
+          { "name": "黄袍员外", "kind": "npc", "note": "移动NPC：枕石坪给醒酒石→卧虎寺外给碧藕×5→回枕石坪打它，选中导到当前所在处" },
+          { "name": "卧虎寺-寺门", "kind": "shrine" },
+          { "name": "斯哈里国-沙门关", "kind": "shrine", "hidden": true },
+          { "name": "斯哈里国-沙门界", "kind": "shrine", "hidden": true },
+          { "name": "蝜蝂", "kind": "boss", "hidden": true, "note": "掉定风珠" }
+        ]
+      },
+      {
+        "name": "支线5·小骊龙",
+        "route": [
+          { "name": "挟魂崖-藏龙洞", "kind": "shrine", "hidden": true, "note": "需飞龙鳞片，枕石坪流沙瀑布进" },
+          { "name": "小骊龙", "kind": "boss", "hidden": true, "note": "需飞龙鳞片" }
+        ]
+      }
     ]
   }
 ]
