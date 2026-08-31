@@ -62,11 +62,15 @@ public static class NavMenu
         public EBGUInteractUnitState? InteractStateAtLock;   // 锁定时的持久状态（null=未记录；2026-08-31 门解锁修复）
     }
 
-    // ── 剧情路线菜单状态 ──
-    static int _menuCount;                        // 当前章节站点数（菜单翻站/播报用）
-    static int _sel;
+    // ── 剧情路线菜单状态（两级菜单 2026-08-31：线路表 + 站点表）──
+    static int _menuCount;                        // 当前列表项数（线路表=线路数；站点表=当前线路站数）
+    static int _sel;                              // 当前列表选中下标
     static int _lastMenuIndex;                   // 会话内记住上次选中的站（菜单定位用，非进度记录）
+    static int _lastLineSel;                     // 会话内记住上次选中的线路（两级菜单）
     static StoryData.StoryChapter? _menuChapter; // 当前菜单的章节表
+    static List<StoryData.StoryLine>? _lines;    // 当前章节线路列表（两级菜单）
+    static int _lineSel;                         // 当前线路下标（站点表态用）
+    static bool _inStations;                     // false=在线路表选线路；true=在站点表选站点
 
     // ── 传送确认状态（2026-08-18；锁定点来源 2026-08-23）──
     /// <summary>传送确认当前选中的选项：true=确认，false=取消（左右键切换）。</summary>
@@ -131,6 +135,15 @@ public static class NavMenu
         }
         if (CurrentMode == Mode.Selecting)
         {
+            // 站点表态：长按上键返回线路表；线路表态：退出菜单
+            if (_inStations)
+            {
+                _inStations = false;
+                _sel = _lineSel;
+                _menuCount = _lines?.Count ?? 0;
+                Speak("返回线路列表，" + SpeakCurrentText());
+                return;
+            }
             Exit("退出导航");
             return;
         }
@@ -159,19 +172,28 @@ public static class NavMenu
                 return;
             }
             _menuChapter = StoryData.GetChapter(chapter);
-            if (_menuChapter == null || _menuChapter.Route.Count == 0)
+            if (_menuChapter == null)
             {
-                A11yLog.Warning($"[NavMenu] 剧情表未加载（chapter={chapter}），无法推荐剧情站点");
+                A11yLog.Warning($"[NavMenu] 剧情表未加载（chapter={chapter}）");
                 Speak("剧情数据加载失败");
                 return;
             }
-            _menuCount = _menuChapter.Route.Count;
-            _sel = _lastMenuIndex >= 0 && _lastMenuIndex < _menuCount ? _lastMenuIndex : 0;
+            _lines = StoryData.GetLines(_menuChapter);
+            if (_lines.Count == 0)
+            {
+                A11yLog.Warning($"[NavMenu] 剧情表无线路（chapter={chapter}）");
+                Speak("剧情数据加载失败");
+                return;
+            }
+            _inStations = false;
+            _lineSel = _lastLineSel >= 0 && _lastLineSel < _lines.Count ? _lastLineSel : 0;
+            _sel = _lineSel;
+            _menuCount = _lines.Count;
             CurrentMode = Mode.Selecting;
-            A11yLog.Info($"[NavMenu] 剧情路线菜单: 第{chapter}章 {_menuChapter.Name} 共{_menuCount}站");
+            A11yLog.Info($"[NavMenu] 剧情菜单: 第{chapter}章 {_menuChapter.Name} 共{_lines.Count}条线路");
             // 合并成一句播报：两次打断式连发第二句会掐掉第一句（2026-08-10 修复）
             var first = SpeakCurrentText();
-            var msg = $"剧情路线菜单，{_menuChapter.Name}，共{_menuCount}站";
+            var msg = $"剧情菜单，{_menuChapter.Name}，共{_lines.Count}条线路";
             if (!string.IsNullOrEmpty(first)) msg += "，" + first;
             Speak(msg);
         }
@@ -185,16 +207,41 @@ public static class NavMenu
     /// <summary>播报当前菜单项。</summary>
     static void SpeakCurrent() => Speak(SpeakCurrentText());
 
+    /// <summary>当前选中的线路（站点表态用）；null=无效。</summary>
+    static StoryData.StoryLine? CurrentLine =>
+        _lines != null && _lineSel >= 0 && _lineSel < _lines.Count ? _lines[_lineSel] : null;
+
+    /// <summary>当前选中的站点（站点表态用）；null=无效。</summary>
+    static StoryData.StoryStation? CurrentStation
+    {
+        get
+        {
+            var line = CurrentLine;
+            if (line == null || _sel < 0 || _sel >= line.Route.Count) return null;
+            return line.Route[_sel];
+        }
+    }
+
     /// <summary>拼装当前菜单项播报文本：第X站/共Y站，名字，类型，标记，方位，距离（站解析失败则只报名称）。</summary>
     static string SpeakCurrentText()
     {
         if (CurrentMode != Mode.Selecting || _menuCount == 0 || _menuChapter == null) return "";
-        var st = _menuChapter.Route[_sel];
+
+        // 线路表态：报"第X条/共Y条，线路名，共Z站"
+        if (!_inStations)
+        {
+            if (_lines == null || _sel < 0 || _sel >= _lines.Count) return "";
+            var line = _lines[_sel];
+            return $"第{_sel + 1}条，共{_menuCount}条，{line.Name}，共{line.Route.Count}站";
+        }
+
+        var st = CurrentStation;
+        if (st == null) return "";
         var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
 
         var sb = new System.Text.StringBuilder();
         sb.Append("第").Append(_sel + 1).Append("站，共").Append(_menuCount).Append("站，").Append(st.Name);
-        sb.Append('，').Append(st.Kind == "boss" ? "Boss" : "土地庙");
+        sb.Append('，').Append(st.Kind == "boss" ? "Boss" : st.Kind == "npc" ? "NPC" : "土地庙");
         if (st.Optional) sb.Append("，可打可不打");
         if (st.Hidden) sb.Append("，隐藏站");
         if (st.Final) sb.Append("，最后一站");
@@ -244,7 +291,32 @@ public static class NavMenu
     public static void OnConfirm()
     {
         if (CurrentMode != Mode.Selecting || _menuCount == 0 || _menuChapter == null) return;
-        var st = _menuChapter.Route[_sel];
+
+        // 线路表态：A 键进入站点表
+        if (!_inStations)
+        {
+            if (_lines == null || _sel < 0 || _sel >= _lines.Count) return;
+            _lineSel = _sel;
+            _lastLineSel = _sel;
+            _inStations = true;
+            var line = _lines[_lineSel];
+            _menuCount = line.Route.Count;
+            _sel = _lastMenuIndex >= 0 && _lastMenuIndex < _menuCount ? _lastMenuIndex : 0;
+            if (_menuCount == 0)
+            {
+                A11yLog.Warning($"[NavMenu] 线路无站点: {line.Name}");
+                _inStations = false;
+                _menuCount = _lines.Count;
+                Speak("该线路没有站点");
+                return;
+            }
+            A11yLog.Info($"[NavMenu] 进入线路: {line.Name} 共{_menuCount}站");
+            Speak($"进入{line.Name}，共{_menuCount}站，" + SpeakCurrentText());
+            return;
+        }
+
+        var st = CurrentStation;
+        if (st == null) return;
         var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
         StoryData.StationResolve? res = null;
         if (playerPos != null)
@@ -271,6 +343,8 @@ public static class NavMenu
         _menuCount = 0;
         var menuChapter = _menuChapter;
         _menuChapter = null;
+        _lines = null;
+        _inStations = false;
 
         A11yLog.Info($"[NavMenu] 锁定剧情第{menuChapter.ChapterId}章站点: {st.Name} ({(res.Actor != null ? "实时目标" : "静态坐标兜底")})");
 
@@ -305,6 +379,8 @@ public static class NavMenu
         CurrentMode = Mode.Idle;
         _menuCount = 0;
         _menuChapter = null;
+        _lines = null;
+        _inStations = false;
         _teleportPending = null;
         if (!string.IsNullOrEmpty(msg)) Speak(msg);
     }
@@ -337,7 +413,9 @@ public static class NavMenu
     public static void OnTeleportRequest()
     {
         if (CurrentMode != Mode.Selecting || _menuCount == 0 || _menuChapter == null) return;
-        var st = _menuChapter.Route[_sel];
+        if (!_inStations) return;   // 线路表态不响应传送询问
+        var st = CurrentStation;
+        if (st == null) return;
         var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
         StoryData.StationResolve? res = null;
         if (playerPos != null)
@@ -363,7 +441,7 @@ public static class NavMenu
         A11yLog.Info($"[NavMenu] 传送确认: {st.Name}");
         _teleportChoice = true;
         CurrentMode = Mode.TeleportConfirm;
-        Speak($"是否传送至{_menuChapter.Route[_sel].Name}？左右键选择确认或取消，按A键确定");
+        Speak($"是否传送至{st.Name}？左右键选择确认或取消，按A键确定");
     }
 
     /// <summary>左右键切换传送确认/取消（任一方向都在两选项间来回切，简单直接）。</summary>
@@ -435,9 +513,10 @@ public static class NavMenu
             return;
         }
 
-        // ── 剧情菜单来源（原逻辑不变）──
-        if (_menuCount == 0 || _menuChapter == null) return;
-        var st = _menuChapter.Route[_sel];
+        // ── 剧情菜单来源（原逻辑不变，目标改为 CurrentStation）──
+        if (_menuCount == 0 || _menuChapter == null || !_inStations) return;
+        var st = CurrentStation;
+        if (st == null) return;
         var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
         StoryData.StationResolve? res = null;
         if (playerPos != null)
@@ -596,6 +675,8 @@ public static class NavMenu
             CurrentMode = Mode.Idle;
             _menuCount = 0;
             _menuChapter = null;
+            _lines = null;
+            _inStations = false;
         }
         catch (Exception ex)
         {
@@ -633,6 +714,8 @@ public static class NavMenu
             CurrentMode = Mode.Idle;
             _menuCount = 0;
             _menuChapter = null;
+            _lines = null;
+            _inStations = false;
             _teleportPending = null;   // 2026-08-23：锁定点传送目标一并清空
         }
     }
