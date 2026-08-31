@@ -38,7 +38,7 @@
           { "name": "戌狗", "kind": "npc", "note": "村口小桥下，炼丹NPC；随剧情搬家（村口→地窖→六六村），选中导到当前所在处" },
           { "name": "浪里个波", "kind": "boss", "optional": true, "note": "村口大坑，掉丹方给戌狗" },
           { "name": "地狼", "kind": "boss", "note": "沙门村大院里，进院需钻墙缝" },
-          { "name": "马面", "kind": "npc", "note": "大院亭子里被绑，多章串场" },
+          { "name": "马哥", "kind": "npc", "note": "大院亭子里被绑，多章串场" },
           { "name": "沙国王/沙二郎", "kind": "boss", "note": "双Boss，先打国王或先打二郎结局不同" },
           { "name": "沙门村-不济谷", "kind": "shrine" },
           { "name": "沙大郎", "kind": "boss", "note": "谷底，撞佛墙拿飞龙鳞片" },
@@ -51,7 +51,7 @@
           { "name": "挟魂崖-碎石台", "kind": "shrine" },
           { "name": "黄风阵-镇风门", "kind": "shrine" },
           { "name": "百目真人", "kind": "boss", "optional": true, "note": "镇风门旁，顺路可打" },
-          { "name": "袁守城", "kind": "npc", "note": "镇风门石门内左侧，讲飞龙鳞片线索" },
+          { "name": "葫芦仙人", "kind": "npc", "note": "镇风门石门内左侧，讲飞龙鳞片线索" },
           { "name": "黄风大圣", "kind": "boss", "final": true, "note": "回镇风门开石门，右侧" }
         ]
       },
