@@ -86,7 +86,8 @@
           { "name": "卧虎寺-寺门", "kind": "shrine" },
           { "name": "斯哈里国-沙门关", "kind": "shrine", "hidden": true },
           { "name": "斯哈里国-沙门界", "kind": "shrine", "hidden": true },
-          { "name": "蝜蝂", "kind": "boss", "hidden": true, "note": "掉定风珠" }
+          { "name": "黄风怪", "kind": "npc", "hidden": true, "note": "蝜蝂门前的对话NPC（攻略里叫「黄风大圣」），先对话才解锁蝜蝂" },
+          { "name": "蝜蝂", "kind": "boss", "hidden": true, "note": "掉定风珠；先跟黄风怪对话解锁" }
         ]
       },
       {
