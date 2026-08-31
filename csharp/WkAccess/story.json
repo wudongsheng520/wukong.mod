@@ -51,7 +51,7 @@
           { "name": "挟魂崖-碎石台", "kind": "shrine" },
           { "name": "黄风阵-镇风门", "kind": "shrine" },
           { "name": "百目真人", "kind": "boss", "optional": true, "note": "镇风门旁，顺路可打" },
-          { "name": "葫芦仙人", "kind": "npc", "note": "镇风门石门内左侧，讲飞龙鳞片线索" },
+          { "name": "袁守城", "kind": "npc", "note": "镇风门石门内左侧，讲飞龙鳞片线索" },
           { "name": "黄风大圣", "kind": "boss", "final": true, "note": "回镇风门开石门，右侧" }
         ]
       },
