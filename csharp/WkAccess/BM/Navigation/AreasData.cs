@@ -190,6 +190,28 @@ public static class AreasData
         return null;
     }
 
+    /// <summary>按归一化名找最近的点（同名多地点 NPC 用：选离玩家最近的一处。
+    /// 不能用 FindPointByName——它返回"首条命中"，葫芦仙人/马哥跨章同名，首条会是别的章）。
+    /// 找不到返回 null。</summary>
+    public static Point? FindNearestPointByName(string name, ICollection<string>? categories, float px, float py, float pz)
+    {
+        var key = NormalizeName(name);
+        Point? best = null;
+        double bestD = double.MaxValue;
+        foreach (var area in _areas)
+        {
+            foreach (var p in area.Points)
+            {
+                if (categories != null && !categories.Contains(p.Category)) continue;
+                if (NormalizeName(p.Name) != key) continue;
+                double dx = p.X - px, dy = p.Y - py, dz = p.Z - pz;
+                double d = dx * dx + dy * dy + dz * dz;
+                if (d < bestD) { bestD = d; best = p; }
+            }
+        }
+        return best;
+    }
+
     // ── 简易 JSON 解析（仅支持本文件结构）────────────────────
 
     static List<Area> ParseAreas(string text)
