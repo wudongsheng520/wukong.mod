@@ -1002,6 +1002,13 @@ public static class BagItemTracker
             foreach (var a in list.Attrs)
             {
                 if (a == null) continue;
+                // 掉落加成类属性（灵蕴/经验/通用掉落）：是"携带效果"的数值化，值 1000 是内部千分比基准
+                // （1000=100%），直接念"灵蕴掉落加成 1000"既重复又费解，携带效果那句已说清楚，整行不播
+                // （2026-08-31 金花玉萼 SpiritDropAddition 实锤）。
+                if (a.Type == BtlShare.EBGUAttrFloat.SpiritDropAddition
+                    || a.Type == BtlShare.EBGUAttrFloat.ExpDropAddition
+                    || a.Type == BtlShare.EBGUAttrFloat.CommDropAddition)
+                    continue;
                 var name = AttrTypeToName(a.Type) ?? a.Type.ToString();  // 未知属性兜底显示枚举名，不丢信息
                 parts.Add($"{name} {FormatAttrNum(a.Value)}");
             }
@@ -1052,6 +1059,10 @@ public static class BagItemTracker
             BtlShare.EBGUAttrFloat.YinAtk or BtlShare.EBGUAttrFloat.YinAtkBase => "阴伤攻击",
             BtlShare.EBGUAttrFloat.YangAtk or BtlShare.EBGUAttrFloat.YangAtkBase => "阳伤攻击",
             BtlShare.EBGUAttrFloat.BloodBottomNumMax or BtlShare.EBGUAttrFloat.BloodBottomNumMaxBase => "饮数",
+            // 掉落加成（珍玩/法宝携带效果的数值化，金花玉萼 SpiritDropAddition 2026-08-31 商店 Y 键漏英文实锤）
+            BtlShare.EBGUAttrFloat.SpiritDropAddition => "灵蕴掉落加成",
+            BtlShare.EBGUAttrFloat.ExpDropAddition => "经验掉落加成",
+            BtlShare.EBGUAttrFloat.CommDropAddition => "掉落加成",
             _ => null,
         };
     }

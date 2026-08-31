@@ -26,6 +26,8 @@ public static class ShopAnnouncer
     static int _lastTabIdx = -1;   // 当前页签索引（-1=未初始化）
     static int _lastItemId = -1;   // 当前商品物品 ID
     static int _lastShopType = -1; // 顶页签基线（EShopType：Buy=1/Sell=2；-1=未初始化）
+    static int _focusedItemId = -1;   // 最近聚焦的格子商品 ID（NotifyCellFocus 写，Y键详情读）
+    static object? _focusedGoods;      // 最近聚焦的格子商品数据对象（DSGoodsItem，ReadBuyHint 用）
     static bool _tabConfirmed;     // 打开/重开后的页签是否已确认（防重开瞬间 ActiveIdx 仍为买入）
     static int _tabConfirmAt;      // 页签确认窗口起点
     const int ConfirmPollMs = 200;   // 确认子页面检测轮询间隔（2026-08-27 改造：商品朗读改聚焦
@@ -67,6 +69,8 @@ public static class ShopAnnouncer
     static void StopListening()
     {
         _active = false;
+        _focusedItemId = -1;
+        _focusedGoods = null;
         try { _timer?.Dispose(); } catch { }
         _timer = null;
     }
@@ -208,6 +212,10 @@ public static class ShopAnnouncer
             try { goods = entry?.GetType().GetField("DataStore", _flags)?.GetValue(entry); } catch { }
             int itemId = ReadGoodsItemId(goods) ?? 0;
 
+            // 缓存聚焦格子商品（Y键详情从这读；面板/ActiveItem 在部分商店会滞后，2026-08-31 石中人沽取实锤）
+            _focusedItemId = itemId;
+            _focusedGoods = goods;
+
             // 分类页签（SecTabList.ActiveIdx，买入页下分类切换；顶页签买入/卖出看 ShopType）
             int tabIdx = ReadSecTabIdx(ds);
 
@@ -322,6 +330,8 @@ public static class ShopAnnouncer
         _confirmItemId = -1;
         _confirmNum = -1;
         _lastShopType = -1;         // 顶页签基线复位（重开必为列表页，下次变化即播）
+        _focusedItemId = -1;
+        _focusedGoods = null;
         A11yLog.Info("[ShopAnnouncer] 商店页监听启动");
         if (_timer == null)
         {
@@ -639,14 +649,10 @@ public static class ShopAnnouncer
     }
 
     /// <summary>
-    /// 当前选中商品详情（Y 键调用）。详情面板 BI_ItemDetail 是游戏的权威显示
-    /// （选中商品时自动更新，探针实锤 2026-08-11：TxtTier=品质/TxtNameRuby=名字/
-    /// TxtItemType=类型/TxtEffectDesc=描述），买入/卖出页通用。
-    /// 补充携带上限：ItemDesc.carryMax_（物品表字段，如清凉散=9，探针实锤）。
-    /// 2026-08-14 增强：披挂铸造/装备商店（UIEquipShop）无 BIItemDetail 面板 →
-    /// 读 DataStore.EquipDetailCompare.SelectEquipDetail（DSEquipDetail）——
-    /// 名字+属性+锻造材料（CostItemList 游戏实时计算：ShopItemDesc.CostItem+灵蕴，
-    /// OnChangeActiveItem IL 实锤）+文字描述。
+    /// 当前选中商品详情（Y 键调用）。数据重建为主：聚焦格子的商品 ID（_focusedItemId）优先，
+    /// 经 BuildShopItemDetail 从数据表重建（名字/品质/类型/携带上限/效果，装备走装备表链路）；
+    /// 聚焦缓存失效时兜底读详情面板 BI_ItemDetail（面板在部分商店会滞后成上一个商品，
+    /// 2026-08-31 石中人沽取实锤，只作最后手段）。买入/卖出页通用。
     /// </summary>
     public static string? GetCurrentDescription()
     {
@@ -663,6 +669,17 @@ public static class ShopAnnouncer
                 if (!string.IsNullOrEmpty(eqDesc)) return eqDesc;
             }
 
+            // 权威商品 ID：聚焦格子优先（2026-08-31 石中人沽取实锤——聚焦已是金花玉萼，
+            // 但 BIItemDetail 面板和 DataStore.ActiveItem 都滞后成上一个商品铁中血，直接读会串货）。
+            // 聚焦缓存失效（还没聚焦过）时回退 ActiveItem。
+            int focusItemId = _focusedItemId > 0 ? _focusedItemId : (ReadGoodsItemId(ReadActiveGoods(topPage)) ?? 0);
+            if (focusItemId > 0)
+            {
+                var dbText = BuildShopItemDetail(focusItemId, topPage);
+                if (!string.IsNullOrEmpty(dbText)) return dbText;
+            }
+
+            // 兜底：面板文本（旧逻辑，聚焦缓存失效时用）
             var detail = topPage.GetType().GetField("BIItemDetail", _flags)?.GetValue(topPage) as UUserWidget;
             if (detail == null || !detail.IsValidLowLevel()) return null;
 
@@ -706,6 +723,123 @@ public static class ShopAnnouncer
             var f = desc?.GetType().GetField("carryMax_", _flags);
             var v = f?.GetValue(desc);
             return v is int i ? i : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// 用商品 ID 重建 Y 键详情（2026-08-31 石中人沽取修复）：名字+品质+类型+携带上限+效果描述。
+    /// 与游戏详情面板同源（VIItemDetail.OnItemIdChange：TxtName=Name / TxtTier=505+Quality /
+    /// TxtItemType=1159+PackageType / TxtEffectDesc=EffectDesc / TxtNumMax=CarryMax）。
+    /// 不再读 BIItemDetail 面板——部分商店聚焦格子更新后，面板与 ActiveItem 会滞后成上一个商品。
+    /// </summary>
+    static string? BuildShopItemDetail(int itemId, GSUIPage topPage)
+    {
+        try
+        {
+            var name = ResolveGoodsName(itemId);
+            if (string.IsNullOrEmpty(name)) return null;
+
+            var item = GameDBRuntime.GetItemDesc(itemId);
+
+            // 装备（珍玩/法宝/武器/防具）：效果在装备/法宝表，不在 ItemDesc 的文本字段里。
+            // 2026-08-31 石中人沽取实锤：金花玉萼 ItemType=Equip、PackageType=EquipTreasure，
+            // ItemDesc.EffectDesc/HudEffectDesc/Desc 全空、BriefDesc 只是台词；效果是"携带效果"
+            // （EquipFaBaoAttrDesc.CarryEffectDesc，VITreasureDesc.TxtSuitDesc 同源）。此前按消耗品
+            // 四字段读→念台词/"该物品没有描述"，面板兜底又滞后成铁中血。装备整段走现成链路。
+            if (item != null && item.ItemType == ResB1.ItemType.Equip)
+            {
+                var eqSb = new System.Text.StringBuilder(name!);
+                int? eqCarryMax = ReadCarryMaxById(itemId);
+                if (eqCarryMax.HasValue && eqCarryMax.Value > 1)
+                    eqSb.Append("，最多携带").Append(eqCarryMax.Value).Append('个');
+                var eqDesc = BagItemTracker.ResolveEquipDescription(itemId);
+                if (!string.IsNullOrEmpty(eqDesc)) eqSb.Append('。').Append(eqDesc);
+                var eqHint = ReadBuyHint(_focusedGoods);
+                if (eqHint != null) eqSb.Append('，').Append(eqHint);
+                return eqSb.ToString();
+            }
+
+            var sb = new System.Text.StringBuilder(name!);
+
+            var tier = NpcInteractAnnouncer.ResolveItemTier(itemId);
+            if (!string.IsNullOrEmpty(tier)) sb.Append('，').Append(tier);
+
+            // 类型：GetUIWordDescFText(1159 + PackageType)，与面板 TxtItemType 同源。
+            // PackageType 是 public 枚举属性，直接强转取值（反射读私有字段 packageType_ 会取不到）。
+            if (item != null && (int)item.PackageType > 0)
+            {
+                var typeText = GSB1UIUtil.GetUIWordDescFText((EUIWordID)(1159 + (int)item.PackageType)).ToString();
+                if (!string.IsNullOrEmpty(typeText)) sb.Append('，').Append(typeText);
+            }
+
+            int? carryMax = ReadCarryMaxById(itemId);
+            if (carryMax.HasValue && carryMax.Value > 1)
+                sb.Append("，最多携带").Append(carryMax.Value).Append('个');
+
+            // 描述：遍历 效果/简介/HUD效果/故事 四个字段（都是本地化 key，走 CleanEquipName 解析）。
+            // 只读 EffectDesc 会漏——金花玉萼的效果文字在别的字段，EffectDesc 是空的
+            // （2026-08-31 石中人沽取实锤："该物品没有描述"）。
+            string? desc = null;
+            if (item != null)
+            {
+                var parts = new List<string>();
+                // 效果文字：只读 效果/HUD效果 两个字段（都是本地化 key，走 CleanEquipName 解析）。
+                // 不读 BriefDesc/Desc——它们是背景故事/台词（金花玉萼实锤：Brief=黄袍员外卖货台词），
+                // 不是效果，拼进来会串（2026-08-31 用户实测念出台词）。
+                foreach (var raw in new[] { item.EffectDesc, item.HudEffectDesc })
+                {
+                    var d = B1WidgetResolvers.CleanEquipName(raw);
+                    if (!string.IsNullOrEmpty(d) && !parts.Contains(d, StringComparer.Ordinal))
+                        parts.Add(d!);
+                }
+                desc = parts.Count > 0 ? string.Join("。", parts) : null;
+            }
+            if (!string.IsNullOrEmpty(desc)) sb.Append('。').Append(desc);
+            else
+            {
+                // 非装备物品四字段都无效果文字时的最后兜底：读详情面板 TxtEffectDesc。
+                // 注意面板在部分商店会滞后成上一个商品（石中人沽取实锤），这里只作最后手段，
+                // 读不到就报"没有描述"，不再自拼。
+                var panelDesc = ReadPanelEffectDesc(topPage);
+                if (!string.IsNullOrEmpty(panelDesc)) sb.Append('。').Append(panelDesc);
+                else sb.Append("。该物品没有描述");
+            }
+
+            var buyHint = ReadBuyHint(_focusedGoods);
+            if (buyHint != null) sb.Append('，').Append(buyHint);
+            return sb.ToString();
+        }
+        catch { return null; }
+    }
+
+    /// <summary>按商品 ID 读携带上限（与 ReadCarryMax 同源，但直接用 ID，不走滞后的 ActiveGoods）。</summary>
+    static int? ReadCarryMaxById(int itemId)
+    {
+        try
+        {
+            if (itemId <= 0) return null;
+            var desc = GameDBRuntime.GetItemDesc(itemId);
+            var f = desc?.GetType().GetField("carryMax_", _flags);
+            var v = f?.GetValue(desc);
+            return v is int i ? i : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>读详情面板 TxtEffectDesc（2026-08-31）：数据表四字段都无效果文字时的最后兜底。
+    /// 面板在部分商店会滞后成上一个商品（石中人沽取实锤），读到的效果不一定对应当前聚焦商品，
+    /// 只作最后手段，读不到由调用方报"没有描述"。</summary>
+    static string? ReadPanelEffectDesc(GSUIPage topPage)
+    {
+        try
+        {
+            var detail = topPage.GetType().GetField("BIItemDetail", _flags)?.GetValue(topPage) as UUserWidget;
+            if (detail == null || !detail.IsValidLowLevel()) return null;
+            var root = WidgetTreeDumper.GetWidgetTreeRoot(detail);
+            if (root == null) return null;
+            var t = ReadTreeText(root, "TxtEffectDesc");
+            return string.IsNullOrEmpty(t) ? null : t;
         }
         catch { return null; }
     }
