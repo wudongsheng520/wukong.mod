@@ -98,5 +98,112 @@
         ]
       }
     ]
+  },
+  {
+    "chapter": 3,
+    "name": "小西天",
+    "lines": [
+      {
+        "name": "主线",
+        "route": [
+          { "name": "雪山径-披霜道", "kind": "shrine" },
+          { "name": "小西天土地", "kind": "npc", "note": "开场对话" },
+          { "name": "赤尻马猴", "kind": "boss", "note": "第1次，半血逃跑" },
+          { "name": "雪山径-照鉴湖", "kind": "shrine" },
+          { "name": "亢金龙", "kind": "boss" },
+          { "name": "浮屠界-下层", "kind": "shrine" },
+          { "name": "浮屠界-上层", "kind": "shrine" },
+          { "name": "魔将·莲眼", "kind": "boss", "optional": true, "note": "上层旁洞跳下，四魔将支线" },
+          { "name": "浮屠界-轮藏", "kind": "shrine" },
+          { "name": "魔将·妙音", "kind": "boss" },
+          { "name": "浮屠界-经筒外", "kind": "shrine" },
+          { "name": "浮屠界-冲寒道", "kind": "shrine" },
+          { "name": "浮屠界-浮屠塔", "kind": "shrine", "hidden": true, "note": "隐藏结局前置，冲寒道右侧过吊桥进" },
+          { "name": "梅见峰", "kind": "shrine", "hidden": true, "note": "未找到坐标，隐·梅山隐藏结局" },
+          { "name": "浮屠界-安身寺", "kind": "shrine" },
+          { "name": "葫芦仙人", "kind": "npc", "note": "安身寺内" },
+          { "name": "赤尻马猴", "kind": "boss", "note": "第2次，得安身法" },
+          { "name": "苦海-龟岛", "kind": "shrine" },
+          { "name": "亢金星君", "kind": "boss" },
+          { "name": "猪八戒", "kind": "npc", "note": "龟岛救出后对话" },
+          { "name": "苦海-苦海北岸", "kind": "shrine" },
+          { "name": "无量蝠", "kind": "boss", "note": "右侧，调查蛇将骸骨" },
+          { "name": "苦海-戒语廊", "kind": "shrine" },
+          { "name": "苦海-苦海南岸", "kind": "shrine", "note": "未找到坐标，进一次自动记录" },
+          { "name": "极乐谷-一念壁", "kind": "shrine" },
+          { "name": "不白", "kind": "boss", "note": "打两次" },
+          { "name": "极乐谷-快活林", "kind": "shrine" },
+          { "name": "浪里个浪", "kind": "boss", "optional": true, "note": "左侧洞内" },
+          { "name": "极乐谷-罪业塔林", "kind": "shrine" },
+          { "name": "极乐谷-无忧涧", "kind": "shrine" },
+          { "name": "不能", "kind": "boss", "optional": true, "note": "四不之一" },
+          { "name": "极乐谷-长生大道", "kind": "shrine" },
+          { "name": "小雷音寺-寺门", "kind": "shrine" },
+          { "name": "魔将·劫波", "kind": "boss" },
+          { "name": "小雷音寺-大殿", "kind": "shrine" },
+          { "name": "小雷音寺-悬塑上层", "kind": "shrine", "hidden": true, "note": "未找到坐标，进一次自动记录" },
+          { "name": "小雷音寺-悬塑下层", "kind": "shrine", "hidden": true, "note": "未找到坐标，进一次自动记录" },
+          { "name": "黄眉", "kind": "boss", "final": true }
+        ]
+      },
+      {
+        "name": "支线1·四魔将",
+        "route": [
+          { "name": "浮屠界-下层", "kind": "shrine", "note": "小张太子在牢房" },
+          { "name": "魔将·莲眼", "kind": "boss", "note": "上层旁洞跳下" },
+          { "name": "魔将·妙音", "kind": "boss" },
+          { "name": "魔将·劫波", "kind": "boss" },
+          { "name": "极乐谷-长生大道", "kind": "shrine", "note": "右边魔将尸体收神魂·三将" }
+        ]
+      },
+      {
+        "name": "支线2·青背龙",
+        "route": [
+          { "name": "苦海-龟岛", "kind": "shrine" },
+          { "name": "青背龙", "kind": "boss", "hidden": true, "note": "需飞龙鳞片，龟岛右侧海边钓鱼" }
+        ]
+      },
+      {
+        "name": "支线3·辰龙六六村",
+        "route": [
+          { "name": "苦海-苦海北岸", "kind": "shrine" },
+          { "name": "辰龙", "kind": "npc", "note": "先打一场；药找黄风岭戌狗；给药进如意画轴/六六村" },
+          { "name": "寅虎", "kind": "boss", "hidden": true, "note": "未找到坐标，六六村内可挑战" }
+        ]
+      },
+      {
+        "name": "支线4·翠笠武师瓜田",
+        "route": [
+          { "name": "苦海-苦海北岸", "kind": "shrine", "note": "左侧救斗笠和尚" },
+          { "name": "斗笠和尚", "kind": "npc", "note": "第一次救，清小怪" },
+          { "name": "极乐谷-罪业塔林", "kind": "shrine", "note": "画火圈救斗笠和尚（安身法）" },
+          { "name": "极乐谷-无忧涧", "kind": "shrine", "note": "跳崖进瓜田" },
+          { "name": "极乐谷-瓜田", "kind": "shrine", "hidden": true },
+          { "name": "翠笠武师", "kind": "npc", "hidden": true, "note": "击败得禁字诀，隐藏结局前置" }
+        ]
+      },
+      {
+        "name": "支线5·白狐",
+        "route": [
+          { "name": "极乐谷-快活林", "kind": "shrine", "note": "门旁尸体对话得白狐变身" },
+          { "name": "不空", "kind": "boss", "optional": true, "note": "小雷音寺变狐狸打" }
+        ]
+      },
+      {
+        "name": "支线6·小雷音寺清理",
+        "route": [
+          { "name": "小雷音寺-寺门", "kind": "shrine" },
+          { "name": "海上僧", "kind": "boss", "optional": true, "note": "东面" },
+          { "name": "不净", "kind": "boss", "optional": true, "note": "大殿前东侧殿" }
+        ]
+      },
+      {
+        "name": "支线7·老人参精",
+        "route": [
+          { "name": "极乐谷-罪业塔林", "kind": "shrine", "note": "塔边拔人参" },
+          { "name": "老人参精", "kind": "boss", "optional": true }
+        ]
+      }
+    ]
   }
 ]
