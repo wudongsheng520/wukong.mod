@@ -107,8 +107,8 @@
         "name": "主线",
         "route": [
           { "name": "雪山径-披霜道", "kind": "shrine" },
-          { "name": "小西天土地", "kind": "npc", "note": "开场对话" },
           { "name": "赤尻马猴", "kind": "boss", "note": "第1次，半血逃跑" },
+          { "name": "小西天土地", "kind": "npc", "note": "开场对话" },
           { "name": "雪山径-照鉴湖", "kind": "shrine" },
           { "name": "亢金龙", "kind": "boss" },
           { "name": "浮屠界-下层", "kind": "shrine" },
