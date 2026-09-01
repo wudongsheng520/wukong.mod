@@ -557,6 +557,23 @@ public static class EnvironmentScanner
         return type == EInteractType.RebirthPoint ? "土地庙" : "打坐点";
     }
 
+    /// <summary>该土地庙 actor 是否为招魂幡（隐藏复活点，非可传送真庙）。
+    /// 招魂幡与真庙同名（照鉴湖 3003/3004、下层 3027/3005、龟岛 3008/3013），
+    /// 不滤会扫描出同名双份（2026-09-01 实锤）。</summary>
+    static bool IsZhaoHunFan(AActor actor)
+    {
+        try
+        {
+            var rp = BGU_DataUtil.GetReadOnlyData<BUC_RebirthPointData>(actor);
+            if (rp == null || rp.RebirthPointConfigID <= 0) return false;
+            var desc = b1.BGW_GameDB.GetRebirthPointDesc(rp.RebirthPointConfigID);
+            if (desc == null) return false;
+            return desc.IsZhaoHunFan == EGSYesNo.Yes;
+        }
+        catch { }
+        return false;
+    }
+
     /// <summary>
     /// 建筑精确坐标（以游戏数据为准）：土地庙优先用 BUC_RebirthPointData.RebirthPointRebirthTrans
     /// （actor 数据组件中的精确交互/重生位置，比 GetActorLocation 更准），失败回退 actor 位置。
@@ -612,6 +629,7 @@ public static class EnvironmentScanner
                 {
                     if (actor == null || actor.IsDestroyed || seen.Contains(actor)) continue;
                     if (type != EInteractType.RebirthPoint && type != EInteractType.MeditationPoint) continue;
+                    if (type == EInteractType.RebirthPoint && IsZhaoHunFan(actor)) continue;   // 招魂幡不报（同名双份）
                     var pos = actor.GetActorLocation();
                     pos = ResolveBuildingPosition(actor, type, pos);
                     var dist = HorizontalDistance(playerPos.Value, pos);
@@ -635,6 +653,7 @@ public static class EnvironmentScanner
                 try
                 {
                     if (actor == null || actor.IsDestroyed || seen.Contains(actor)) continue;
+                    if (IsZhaoHunFan(actor)) continue;   // 招魂幡不报（同名双份）
                     var pos = actor.GetActorLocation();
                     pos = ResolveBuildingPosition(actor, EInteractType.RebirthPoint, pos);
                     var dist = HorizontalDistance(playerPos.Value, pos);
