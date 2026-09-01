@@ -559,8 +559,8 @@ public static class EnvironmentScanner
 
     /// <summary>该土地庙 actor 是否为招魂幡（隐藏复活点，非可传送真庙）。
     /// 招魂幡与真庙同名（照鉴湖 3003/3004、下层 3027/3005、龟岛 3008/3013），
-    /// 不滤会扫描出同名双份（2026-09-01 实锤）。</summary>
-    static bool IsZhaoHunFan(AActor actor)
+    /// 不滤会导致扫描双份、剧情导航串到招魂幡（2026-09-01 实锤）。</summary>
+    public static bool IsZhaoHunFan(AActor actor)
     {
         try
         {

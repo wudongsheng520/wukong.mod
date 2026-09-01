@@ -238,6 +238,7 @@ public static class StoryData
             foreach (var (actor, type) in InteractTracker.GetInteractables())
             {
                 if (type != EInteractType.RebirthPoint) continue;
+                if (EnvironmentScanner.IsZhaoHunFan(actor)) continue;   // 招魂幡不参与导航匹配
                 if (actor == null || actor.IsDestroyed || !seen.Add(actor)) continue;
                 if (!NameMatch(key, AreasData.NormalizeName(EnvironmentScanner.ResolveBuildingName(actor, EInteractType.RebirthPoint)))) continue;
                 var rp = EnvironmentScanner.ResolveBuildingPosition(actor, EInteractType.RebirthPoint, actor.GetActorLocation());
@@ -247,6 +248,7 @@ public static class StoryData
             foreach (var actor in WorldEntityScanner.GetLandmarkActors(cached: true))
             {
                 if (actor == null || actor.IsDestroyed || !seen.Add(actor)) continue;
+                if (EnvironmentScanner.IsZhaoHunFan(actor)) continue;   // 招魂幡不参与导航匹配
                 if (!NameMatch(key, AreasData.NormalizeName(EnvironmentScanner.ResolveBuildingName(actor, EInteractType.RebirthPoint)))) continue;
                 var rp = EnvironmentScanner.ResolveBuildingPosition(actor, EInteractType.RebirthPoint, actor.GetActorLocation());
                 RecordKnownPos(key, rp);
