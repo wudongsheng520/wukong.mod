@@ -50,6 +50,8 @@ Copy-Item "$loader\0Harmony.dll", "$loader\CSharpManager.bin", "$loader\CSharpMo
           "$loader\Mono.Cecil.Rocks.dll", "$loader\SharpDX.dll", "$loader\SharpDX.XInput.dll" $loaderDst
 
 # ③ 玩家配置: Console=0（不弹黑色控制台；仅显示开关，不影响加载）
+#    Develop=1（保留热重载）：玩家遇到 bug 时可按 Ctrl+F5 刷新 mod（开发者功能对玩家也有用，
+#    2026-09-01 用户拍板保留）
 @"
 [Settings]
 Develop=1
