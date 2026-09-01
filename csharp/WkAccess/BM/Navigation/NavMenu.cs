@@ -913,7 +913,7 @@ public static class NavMenu
                 if (interacted)
                 {
                     A11yLog.Info($"[NavMenu] 交互物自动解锁: {t.Name} (类型={(idata?.InteractiveUnitCommDesc?.InteractType).ToString()})");
-                    AutoUnlock(t, "该物品已交互，解锁");
+                    AutoUnlock(t, "已解锁");
                 }
             }
         }
@@ -926,7 +926,7 @@ public static class NavMenu
     {
         RouteFollower.StopIfOwner(t);
         UnlockSlot(t);
-        Speak(msg);
+        Speak(msg, interrupt: false);   // 排队，不打断"获得物品"播报
     }
 
     /// <summary>按引用解锁对应锁定槽（四个槽互不干扰）。</summary>
@@ -1080,11 +1080,11 @@ public static class NavMenu
         return rel;
     }
 
-    static void Speak(string text)
+    static void Speak(string text, bool interrupt = true)
     {
         try
         {
-            A11yTolk.Speak(text, interrupt: true);
+            A11yTolk.Speak(text, interrupt: interrupt);
         }
         catch (System.Exception ex)
         {
