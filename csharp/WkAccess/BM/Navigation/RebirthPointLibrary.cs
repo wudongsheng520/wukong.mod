@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.BM.UI;
 
 namespace WkAccess.BM.Navigation;
 
@@ -246,18 +247,19 @@ public static class RebirthPointLibrary
                     {
                         var d = kv.Value;
                         if (d == null) continue;
+                        var nm = ResolveName(kv.Key);   // 本地化键 → 中文（如"下层"）
                         if (!_byId.TryGetValue(kv.Key, out var e))
                         {
-                            e = new Entry { Name = d.Name, MapId = d.MapID };
+                            e = new Entry { Name = nm, MapId = d.MapID };
                             _byId[kv.Key] = e;
                             changed = true;
                         }
                         else
                         {
-                            if (e.Name == "" && d.Name != "") { e.Name = d.Name; changed = true; }
+                            if (nm != "" && nm != e.Name) { e.Name = nm; changed = true; }   // 覆盖旧原始键
                             if (e.MapId == 0) e.MapId = d.MapID;
                         }
-                        _idByName[AreasData.NormalizeName(d.Name)] = kv.Key;
+                        if (nm != "") _idByName[AreasData.NormalizeName(nm)] = kv.Key;
                     }
                     _globalTableOk = true;
                     A11yLog.Info($"[RebirthPointLibrary] 全局表加载: {all.Count} 个土地庙");
@@ -345,7 +347,12 @@ public static class RebirthPointLibrary
         try
         {
             var d = b1.BGW_GameDB.GetRebirthPointDesc(id);
-            if (d != null) return d.Name;
+            if (d != null && !string.IsNullOrEmpty(d.Name))
+            {
+                var resolved = B1WidgetResolvers.ResolveFText(d.Name);
+                if (!string.IsNullOrEmpty(resolved)) return resolved;
+                return d.Name;   // 解析失败回退原始键
+            }
         }
         catch { }
         return "";
