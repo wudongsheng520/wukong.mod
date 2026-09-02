@@ -24,6 +24,12 @@ public static class SpatialBeep
     static SpatialPingProvider? _provider;
     static readonly object _lock = new object();
 
+    // 声呐信标专用声道（2026-09-03 接入 NavigationBeacon）：独立播放器，不与扫描/攻击预警的共享 _player 抢。
+    static float[]? _samplePing;                  // 自定义导航音效（ypdh.wav），null 则回退合成"叮"
+    static WaveOutEvent? _beaconPlayer;
+    static SpatialPingProvider? _beaconProvider;
+    static readonly object _beaconLock = new object();
+
     public static bool IsReady => _hrirs != null;
 
     /// <summary>初始化：加载 HRIR + 生成"叮"。dataDir = mod 目录（含 hrtf/ 子目录）。</summary>
@@ -44,6 +50,12 @@ public static class SpatialBeep
             {
                 try { _player?.Stop(); _player?.Dispose(); } catch { }
                 _player = new WaveOutEvent();
+            }
+            // 声呐信标专用声道初始化（2026-09-03）：独立设备，与共享 _player 互不抢占
+            lock (_beaconLock)
+            {
+                try { _beaconPlayer?.Stop(); _beaconPlayer?.Dispose(); } catch { }
+                _beaconPlayer = new WaveOutEvent();
             }
             A11yLog.Info($"[SpatialBeep] ✅ HRIR 加载完成（{AZ_COUNT} 方位），引擎就绪");
             return true;
@@ -67,6 +79,71 @@ public static class SpatialBeep
     {
         if (_pingDodge == null) return;
         PlayCore(_pingDodge, azimuthDeg, distMeters, 0.2);
+    }
+
+    /// <summary>加载自定义导航音效（可选）。失败/null 时 PlaySampleDedicated 自动回退合成"叮"。</summary>
+    public static bool TryLoadSample(string path)
+    {
+        try
+        {
+            using var reader = new AudioFileReader(path);
+            var src = reader.ToSampleProvider();
+            int ch = src.WaveFormat.Channels;
+            var buf = new float[src.WaveFormat.SampleRate * ch];
+            var list = new List<float>();
+            int n;
+            while ((n = src.Read(buf, 0, buf.Length)) > 0)
+            {
+                for (int i = 0; i + ch <= n; i += ch)
+                {
+                    float s = 0;
+                    for (int j = 0; j < ch; j++) s += buf[i + j];
+                    list.Add(s / ch);
+                    if (list.Count >= 132300) break;
+                }
+                if (list.Count >= 132300) break;
+            }
+            if (list.Count == 0) return false;
+            _samplePing = list.ToArray();
+            A11yLog.Info($"[SpatialBeep] 导航音效加载完成: {Path.GetFileName(path)}，样本={_samplePing.Length}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning("[SpatialBeep] 导航音效加载失败: " + ex.Message);
+            _samplePing = null;
+            return false;
+        }
+    }
+
+    /// <summary>声呐信标专用播放：走 _beaconPlayer，不跟共享 _player 抢。</summary>
+    public static void PlaySampleDedicated(double azimuthDeg, double distMeters)
+    {
+        if (_beaconPlayer == null || _hrirs == null || (_samplePing ?? _ping) == null) return;
+        lock (_beaconLock)
+        {
+            try
+            {
+                _beaconProvider = new SpatialPingProvider(_hrirs, _samplePing ?? _ping);
+                _beaconProvider.SetTarget(azimuthDeg, distMeters, 0.14);
+                _beaconPlayer.Stop();
+                _beaconPlayer.Init(_beaconProvider);
+                _beaconPlayer.Play();
+            }
+            catch (Exception ex)
+            {
+                A11yLog.Error($"[SpatialBeep] dedicated Play 异常: {ex.Message}");
+            }
+        }
+    }
+
+    /// <summary>停声呐信标声道。</summary>
+    public static void StopDedicated()
+    {
+        lock (_beaconLock)
+        {
+            try { _beaconPlayer?.Stop(); } catch { }
+        }
     }
 
     static void PlayCore(float[] ping, double azimuthDeg, double distMeters, double gainMin)
