@@ -121,13 +121,14 @@ internal static class KeyBindings
         }
     }
 
-    /// <summary>持续信标开关切换（Ctrl+A，2026-08-29）：开启/关闭时播报状态。</summary>
+    /// <summary>声呐信标开关切换（Ctrl+A，接自大佬 NavigationBeacon）：开启/关闭时播报状态。</summary>
     static void ToggleBeacon()
     {
         try
         {
-            bool on = RouteFollower.ToggleBeacon();
-            var text = on ? "持续信标已开启，导航中每两秒叮一声指路" : "持续信标已关闭";
+            bool on = !NavigationBeacon.IsEnabled;
+            NavigationBeacon.SetEnabled(on);
+            var text = on ? "声呐导航已开启，导航中前方会有叮声指路" : "声呐导航已关闭";
             A11yLog.Info($"[Beacon] {text}");
             A11yTolk.Speak(text, interrupt: true);
         }

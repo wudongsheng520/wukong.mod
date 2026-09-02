@@ -63,6 +63,7 @@ public sealed class WkAccess : ICSharpMod
         // 空间音效引擎（HRTF 数据在 mod 目录 hrtf/ 下）
         var modDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName);
         SpatialBeep.TryInit(modDir);
+        SpatialBeep.TryLoadSample(Path.Combine(modDir, "ypdh.wav"));   // 声呐信标自定义导航音效（可选，缺失回退合成"叮"，2026-09-03）
         EnvironmentScanSpeaker.SetAlive();   // 扫描后台任务存活标志（热重载复位，2026-08-11）
         TalentOverviewSpeaker.SetAlive();    // 灵光点修正任务存活标志（热重载复位，2026-08-11）
         XInputPoller.Start();
@@ -221,6 +222,7 @@ public sealed class WkAccess : ICSharpMod
         ChapterAwardAnnouncer.Stop();   // 通关结算/章节奖励页播报（2026-08-14）
         LearnLegacyTalentAnnouncer.Stop();   // 根器页播报（2026-08-15）
         RouteFollower.Stop();   // 关键：mod 重载时必须停路线跟随线程，否则残留线程继续播报偏离循环
+        NavigationBeacon.Stop();   // 声呐信标停（2026-09-03）
         TeleportHelper.Stop();  // 传送延迟任务存活标志关闭（2026-08-18）
         RebirthPointLibrary.Save(force: true);   // 原生坐标库落盘（2026-08-13）
 

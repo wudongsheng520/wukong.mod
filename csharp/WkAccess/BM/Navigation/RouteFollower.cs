@@ -50,16 +50,12 @@ internal static class RouteFollower
     static int _endReplanCount;             // 截断续航次数（2026-08-15：防自动续航死循环）
     static volatile bool _needReplan;       // 目标切换旗子：跟随线程下一轮用新目标重新寻路
     static object? _owner;                  // 导航发起者（NavMenu 锁槽引用）：解锁时只停自己发起的导航
-    static volatile bool _beaconEnabled;    // 持续信标开关（Ctrl+A，2026-08-29）：导航中每 2 秒一声空间"叮"指路
-    static long _lastBeaconTick;            // 上次持续信标叮的时间（2 秒节流，仅跟随线程访问）
-    static long _lastVoiceTick;             // 上次语音播报时间（持续信标让位，仅跟随线程访问）
 
     const float TurnAheadCm = 1500f;    // 弯道提前 15m 播报
     const float TurnNowCm = 300f;       // 弯道到点 3m 内播"左转/右转"
     const float OffRouteCm = 4000f;     // 偏离 40m 重规划
     const float ArriveCm = 800f;        // 到达 8m
     const int ProgressStepM = 50;       // 每 50m 播报进度
-    const int BeaconIntervalMs = 500;   // 持续信标间隔（2026-08-30：2000→500，用户实测 2 秒偏慢）
     const int MaxEndReplans = 3;        // 截断续航最多重规划次数（2026-08-15）
     const float EndReplanProgressCm = 500f; // 续航重规划后终点需比旧终点前进 5m 才算有进展（2026-08-15）
 
@@ -68,14 +64,6 @@ internal static class RouteFollower
 
     /// <summary>当前导航发起者（NavMenu 锁槽引用；系统导航已移除 2026-08-11）。</summary>
     public static object? CurrentOwner => _owner;
-
-    /// <summary>切换持续信标开关（Ctrl+A，2026-08-29）：导航中每 2 秒一声空间"叮"指向路线前方。
-    /// 战斗期间自动静默（跟随循环整轮静默），导航结束自然停。返回切换后的状态。</summary>
-    public static bool ToggleBeacon()
-    {
-        _beaconEnabled = !_beaconEnabled;
-        return _beaconEnabled;
-    }
 
     /// <summary>
     /// 短按上键（跟随中）：以相机朝向为基准，对比当前路线段方向，播报偏左/偏右/走反/方向正确。
@@ -214,6 +202,7 @@ internal static class RouteFollower
             _endReachedSpoken = false;
             _endReplanCount = 0;
             _needReplan = false;
+            NavigationBeacon.ResetRoute();   // 声呐信标：全新路线重置锚点（2026-09-03）
             _thread = new Thread(FollowMain) { IsBackground = true, Name = "RouteFollow" };
             _thread.Start();
         }
@@ -230,6 +219,7 @@ internal static class RouteFollower
             _thread = null;
             _owner = null;
             _backupGoal = null;   // 备用坐标一次性（2026-08-14）
+            NavigationBeacon.Stop();   // 声呐信标停（2026-09-03）
             A11yLog.Debug("[路线跟随] 按发起者停止导航");
         }
     }
@@ -244,6 +234,7 @@ internal static class RouteFollower
             _thread = null;
             _owner = null;
             _backupGoal = null;   // 备用坐标一次性（2026-08-14）
+            NavigationBeacon.Stop();   // 声呐信标停（2026-09-03）
         }
     }
 
@@ -369,7 +360,7 @@ internal static class RouteFollower
                         float oldEndGap = _path.Count > 0 ? DistanceCm(_path[_path.Count - 1], goalV) : float.MaxValue;
                         _endReplanCount++;
                         A11yTolk.Speak("自动续航", interrupt: true);
-                        _lastVoiceTick = Environment.TickCount;   // 持续信标让位（2026-08-29）
+                        
                         if (!ComputeRoute(pos))
                         {
                             A11yLog.Warning("[路线跟随] 截断续航重规划失败，停止");
@@ -391,7 +382,7 @@ internal static class RouteFollower
                     {
                         _endReachedSpoken = true;
                         A11yTolk.Speak($"已到路线尽头，距{_targetName}还有{goalDist / 100f:F0}米，继续朝提示方向走", interrupt: true);
-                        _lastVoiceTick = Environment.TickCount;   // 持续信标让位（2026-08-29）
+                        
                         A11yLog.Warning($"[路线跟随] 路径尽头但未到目标: 距目标 {goalDist / 100f:F0}m（可能路径截断）");
                     }
                 }
@@ -423,18 +414,12 @@ internal static class RouteFollower
                 // 本轮播过弯道则跳过进度播报，否则两个打断式连发会互吞
                 bool spoke = AnnounceTurn(near, walked, remaining);
                 if (!spoke) spoke = AnnounceProgress(remaining, yaw, near);
-                if (spoke) _lastVoiceTick = Environment.TickCount;   // 持续信标让位（2026-08-29）：播过词 1.5 秒内不叮
 
-                // 持续信标（2026-08-29，Ctrl+A 开关）：导航中每 0.5 秒一声空间"叮"指向路线前方。
-                // 战斗期间循环已整轮静默（CombatGate 闸门），叮自动让位。
-                if (_beaconEnabled && hasPos
-                    && Environment.TickCount - _lastBeaconTick >= BeaconIntervalMs
-                    && Environment.TickCount - _lastVoiceTick >= 1500
-                    && SpatialBeep.IsReady
-                    && TryBeacon(pos, yaw, out double bAz, out double bDist))
+                // 声呐信标（NavigationBeacon，接自大佬版）：导航中每 1.8 秒一声空间"叮"指向路线前方拐点。
+                // 战斗期间循环已整轮静默（CombatGate 闸门），叮自动让位。独立声道，不与扫描/预警叮抢。
+                if (hasPos)
                 {
-                    _lastBeaconTick = Environment.TickCount;
-                    SpatialBeep.Play(bAz, bDist);
+                    NavigationBeacon.Update(_path, _cumCm, walked, pos, yaw, new FVector(_goalX, _goalY, _goalZ));
                 }
 
                 Thread.Sleep(600);
@@ -446,6 +431,7 @@ internal static class RouteFollower
         }
         finally
         {
+            NavigationBeacon.SuspendRoute();   // 声呐信标挂起（2026-09-03）：导航结束/线程退出后不再响
             lock (Lock)
             {
                 _running = false;
@@ -839,29 +825,6 @@ internal static class RouteFollower
         double rel = NormalizeDeg(ang - yaw);
         rel = ((rel % 360) + 360) % 360;
         return EnvironmentScanner.AzimuthToWord(rel);
-    }
-
-    /// <summary>
-    /// 取"玩家前方下一个路径点"的信标（2026-08-29，短按上键 / 持续信标共用）：
-    /// 按路径进度推进 seg（同 SpeakHeadingGuide 的推进逻辑，回头弯不横跳），防越界钳制。
-    /// 返回方位角（0..360 顺时针，0=正前，SpatialBeep 约定）和距离（米）。
-    /// 返回 false = 路径不可用。
-    /// </summary>
-    static bool TryBeacon(FVector pos, double yaw, out double az, out double distM)
-    {
-        az = 0; distM = 0;
-        if (_path.Count < 2) return false;
-        int near = NearestIndex(pos);
-        float walkedEst = _cumCm[near];
-        int seg = near;
-        while (seg < _path.Count - 2 && _cumCm[seg + 1] < walkedEst + 50f) seg++;
-        if (seg >= _path.Count - 1) seg = _path.Count - 2;   // 防越界：玩家在路径末尾时 seg 可能是最后一点
-        var beacon = _path[seg + 1];
-        double dx = beacon.X - pos.X, dy = beacon.Y - pos.Y;
-        distM = Math.Sqrt(dx * dx + dy * dy) / 100.0;        // 坐标是厘米，除以 100 变成米
-        az = Math.Atan2(dy, dx) * 180.0 / Math.PI - yaw;
-        az = ((az % 360) + 360) % 360;                       // 归一化到 0..360 顺时针（0=正前）
-        return true;
     }
 
     static double SegAngle(int seg)
