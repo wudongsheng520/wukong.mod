@@ -93,7 +93,10 @@ public static class RebirthPointLibrary
     }
 
     // ── 官方坐标种子（2026-08-26）：shrine-coords.bundled.json，从游戏 pak 官方表
-    // TBShrineShowNpcConfigDesc 提取的 RebirthPointId→世界坐标（16 个，覆盖 1-5 章）。
+    // 链路：RebirthPointPosDesc（庙ID→2D地图坐标 PosX/PosY + MapSpriteId）→
+    //       MapSpriteConfigDesc（MapSpriteId→Scale/XOffset/YOffset）逆变换出世界坐标。
+    // 与旧版（TBShrineShowNpcConfigDesc 的 WolrdLocationGen = NPC 展示位，离真庙 23m~1171m）
+    // 不同，逆变换坐标是土地庙图标位，实测 0.0m~0.7m 精确命中庙本体 actor（见 tools/PakPeek/gen_shrine_seed.py）。
     // 与 story-coords 同哲学：只补空位、不覆盖实测——进过图后场景 actor 的
     // RebirthPointRebirthTrans（原生精确坐标）自动覆盖，官方值只是"没去过也知道在哪"。
     // 静态数据每次启动重种，不写持久化（Save 跳过无名条目）。
