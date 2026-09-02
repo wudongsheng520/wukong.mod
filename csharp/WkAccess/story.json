@@ -52,7 +52,7 @@
           { "name": "挟魂崖-碎石台", "kind": "shrine" },
           { "name": "黄风阵-镇风门", "kind": "shrine" },
           { "name": "百目真人", "kind": "boss", "optional": true, "note": "镇风门旁，顺路可打" },
-          { "name": "葫芦仙人", "kind": "npc", "note": "镇风门石门内左侧，讲飞龙鳞片线索" },
+          { "name": "袁守诚", "kind": "npc", "note": "镇风门石门内左侧，讲飞龙鳞片线索" },
           { "name": "黄风大圣", "kind": "boss", "final": true, "note": "回镇风门开石门，右侧" }
         ]
       },
@@ -122,7 +122,7 @@
           { "name": "浮屠界-浮屠塔", "kind": "shrine", "hidden": true, "note": "隐藏结局前置，冲寒道右侧过吊桥进" },
           { "name": "梅见峰", "kind": "shrine", "hidden": true, "note": "未找到坐标，隐·梅山隐藏结局" },
           { "name": "浮屠界-安身寺", "kind": "shrine" },
-          { "name": "葫芦仙人", "kind": "npc", "note": "安身寺内" },
+          { "name": "袁守诚", "kind": "npc", "note": "安身寺内" },
           { "name": "赤尻马猴", "kind": "boss", "note": "第2次，得安身法" },
           { "name": "苦海-龟岛", "kind": "shrine" },
           { "name": "亢金星君", "kind": "boss" },
@@ -206,6 +206,209 @@
         "route": [
           { "name": "极乐谷-罪业塔林", "kind": "shrine", "note": "塔边拔人参" },
           { "name": "老人参精", "kind": "boss", "optional": true }
+        ]
+      }
+    ]
+  },
+  {
+    "chapter": 4,
+    "name": "盘丝岭",
+    "lines": [
+      {
+        "name": "主线",
+        "route": [
+          { "name": "兰喜村-村前", "kind": "shrine" },
+          { "name": "四妹", "kind": "npc", "note": "兰喜村初见，蜘蛛精四妹；后在中层/绝想崖/堕龙壁撕符，金光苑终局" },
+          { "name": "兰喜村-朱家大院", "kind": "shrine" },
+          { "name": "二姐", "kind": "boss", "note": "蜘蛛精二姐，兰喜村" },
+          { "name": "猪八戒", "kind": "npc", "note": "被蜘蛛精带走向盘丝洞" },
+          { "name": "盘丝洞-上层", "kind": "shrine" },
+          { "name": "盘丝洞-碎玉池", "kind": "shrine" },
+          { "name": "黑手道人", "kind": "boss", "optional": true, "note": "第1次·打茧；紫云山前置（需两次击败）" },
+          { "name": "盘丝洞-花间桥", "kind": "shrine" },
+          { "name": "盘丝洞-中层", "kind": "shrine" },
+          { "name": "百足虫", "kind": "boss", "note": "中层拦路，必经" },
+          { "name": "盘丝洞-千红窟", "kind": "shrine", "optional": true, "note": "可选环线" },
+          { "name": "盘丝洞-绝想崖", "kind": "shrine" },
+          { "name": "右手虫", "kind": "boss", "note": "绝想崖，必经" },
+          { "name": "盘丝洞-底层", "kind": "shrine" },
+          { "name": "波里个波", "kind": "boss", "optional": true, "note": "底层裂缝" },
+          { "name": "盘丝洞-若仙庵", "kind": "shrine", "note": "猪八戒剧情战" },
+          { "name": "盘丝洞-濯垢泉", "kind": "shrine" },
+          { "name": "盘丝洞-万慈窟", "kind": "shrine" },
+          { "name": "紫蛛儿", "kind": "boss", "note": "万慈窟，蜘蛛精之母" },
+          { "name": "黄花观-山道", "kind": "shrine" },
+          { "name": "黄花观-虎蛇虫林", "kind": "shrine" },
+          { "name": "虫总兵", "kind": "boss", "optional": true, "note": "虎蛇虫林附近" },
+          { "name": "黄花观-观门", "kind": "shrine" },
+          { "name": "袁守诚", "kind": "npc", "note": "观门院内，攻略误称葫芦仙人" },
+          { "name": "黄花观-金光苑", "kind": "shrine" },
+          { "name": "黑手道人", "kind": "boss", "optional": true, "note": "第2次·击败开紫云山" },
+          { "name": "百眼魔君", "kind": "boss", "final": true, "note": "金光苑右门，三阶段，绣花针克制" }
+        ]
+      },
+      {
+        "name": "支线1·紫云山",
+        "route": [
+          { "name": "隐-芳草坡", "kind": "shrine", "hidden": true, "note": "两次击败黑手道人后，金光苑外山道画壁进入" },
+          { "name": "隐-千花谷", "kind": "shrine", "hidden": true },
+          { "name": "青冉冉", "kind": "boss", "optional": true, "note": "千花谷" },
+          { "name": "隐-绕仙居", "kind": "shrine", "hidden": true },
+          { "name": "毒敌大王", "kind": "boss", "optional": true, "note": "打酒坛触发；须在晦月魔君前打" },
+          { "name": "隐-落花庄", "kind": "shrine", "hidden": true },
+          { "name": "靡道人", "kind": "boss", "optional": true, "note": "杀道士掉藕雹" },
+          { "name": "隐-巢云顶", "kind": "shrine", "hidden": true },
+          { "name": "晦月魔君", "kind": "boss", "hidden": true, "note": "紫云山关底，掉绣花针克制百眼魔君" }
+        ]
+      },
+      {
+        "name": "支线2·四妹撕符",
+        "route": [
+          { "name": "四妹", "kind": "npc", "note": "撕符4处：中层/绝想崖/堕龙壁/金光苑天王殿" },
+          { "name": "黄花观-金光苑", "kind": "shrine", "note": "天王殿王灵官剧情战（锁血必败），鹤仙人掳走四妹；打关底前完成" }
+        ]
+      },
+      {
+        "name": "支线3·小黄龙",
+        "route": [
+          { "name": "盘丝洞-堕龙壁", "kind": "shrine", "hidden": true, "note": "需飞龙鳞片" },
+          { "name": "小黄龙", "kind": "boss", "hidden": true, "note": "四渎龙之一，需飞龙鳞片" }
+        ]
+      },
+      {
+        "name": "支线4·琴螂仙",
+        "route": [
+          { "name": "盘丝洞-花间桥", "kind": "shrine", "note": "旁灯笼屋击杀琴螂" },
+          { "name": "琴螂仙", "kind": "boss", "optional": true, "note": "掉琴螂原体，六六村辰龙养成喂3茧圆" }
+        ]
+      },
+      {
+        "name": "支线5·马哥",
+        "route": [
+          { "name": "盘丝洞-绝想崖", "kind": "shrine", "note": "附近大茧破茧救马哥" },
+          { "name": "马哥", "kind": "npc", "optional": true, "note": "绝想崖附近茧内，破茧救出；第五章变身前置" }
+        ]
+      }
+    ]
+  },
+  {
+    "chapter": 5,
+    "name": "火焰山",
+    "lines": [
+      {
+        "name": "主线",
+        "route": [
+          { "name": "灰烬林-林外", "kind": "shrine" },
+          { "name": "灰烬林-火燎一关", "kind": "shrine" },
+          { "name": "皓斧力士", "kind": "npc", "note": "火燎一关树下，任务1·初见；五行战车支线NPC" },
+          { "name": "褐铁战车", "kind": "boss", "note": "第1辆五行战车，绕背后打" },
+          { "name": "灰烬林-春秋寨", "kind": "shrine" },
+          { "name": "灰烬林-灰烬台", "kind": "shrine" },
+          { "name": "石父", "kind": "boss", "note": "灰烬台墙边" },
+          { "name": "灰铜战车", "kind": "boss", "note": "第2辆战车" },
+          { "name": "萍萍", "kind": "npc", "note": "小狐狸，获救后贯穿剧情" },
+          { "name": "急如风、快如火", "kind": "boss", "note": "双怪守关" },
+          { "name": "灰烬林-火燎二关", "kind": "shrine" },
+          { "name": "丹灶谷-谷口", "kind": "shrine" },
+          { "name": "云里雾、雾里云", "kind": "boss", "note": "双怪守山道" },
+          { "name": "丹灶谷-罗刹宫", "kind": "shrine" },
+          { "name": "袁守诚", "kind": "npc", "optional": true, "note": "罗刹宫旁洞内，攻略误称葫芦仙人" },
+          { "name": "丹灶谷-翠云殿", "kind": "shrine" },
+          { "name": "火焰山土地", "kind": "boss", "note": "翠云殿，攻略称土地公" },
+          { "name": "阴阳鱼", "kind": "boss", "note": "火焰山土地战中后期召唤，独立血条" },
+          { "name": "红银战车", "kind": "boss", "note": "第3辆战车" },
+          { "name": "火光地-火燎三关", "kind": "shrine" },
+          { "name": "火光地-陨砖坑", "kind": "shrine", "note": "先别向前，回头做碧水洞支线" },
+          { "name": "红孩儿", "kind": "boss", "final": true, "note": "最终一阶段" },
+          { "name": "夜叉王", "kind": "boss", "final": true, "note": "最终二阶段，红孩儿变身" }
+        ]
+      },
+      {
+        "name": "支线1·碧水洞",
+        "route": [
+          { "name": "皓斧力士", "kind": "npc", "note": "春秋寨崖下（打完灰铜后回来对话），之后才在红银/赤金战车处助战" },
+          { "name": "火光地-陨砖坑", "kind": "shrine", "note": "芭蕉扇灭火后回走岔路" },
+          { "name": "燧先锋", "kind": "boss", "hidden": true, "note": "碎石堆处" },
+          { "name": "火灵元母", "kind": "boss", "hidden": true, "note": "需4个火灵砂触发" },
+          { "name": "火光地-清凉坡", "kind": "shrine", "hidden": true },
+          { "name": "赤金战车", "kind": "boss", "hidden": true, "note": "第4辆（最后一辆），碧水洞洞门口；皓斧力士力战牺牲" },
+          { "name": "波浪浪", "kind": "boss", "hidden": true, "note": "清凉坡洞内左侧" },
+          { "name": "隐-洞口", "kind": "shrine", "hidden": true, "note": "牛魔王混铁棍传送进入" },
+          { "name": "兴烘掀、掀烘兴", "kind": "boss", "hidden": true, "note": "洞口左侧，大铁球兄弟" },
+          { "name": "隐-炼魔坑", "kind": "shrine", "hidden": true },
+          { "name": "隐-洞天深处", "kind": "shrine", "hidden": true },
+          { "name": "隐-水火道", "kind": "shrine", "hidden": true },
+          { "name": "璧水金睛兽", "kind": "boss", "hidden": true, "note": "碧水洞最终妖王，三段追逐战" }
+        ]
+      },
+      {
+        "name": "支线2·丹灶谷谷口",
+        "route": [
+          { "name": "丹灶谷-谷口", "kind": "shrine" },
+          { "name": "燧统领", "kind": "boss", "optional": true, "note": "谷口门左岔路尽头，掉业火晶" },
+          { "name": "马哥", "kind": "npc", "note": "谷口门右坏战车，被封印；翠云殿Boss后回来拔鞭子（法术黯雷）" }
+        ]
+      }
+    ]
+  },
+  {
+    "chapter": 6,
+    "name": "花果山",
+    "lines": [
+      {
+        "name": "主线",
+        "route": [
+          { "name": "山脚-青嶂道", "kind": "shrine" },
+          { "name": "猪八戒", "kind": "npc", "note": "开场同行" },
+          { "name": "王灵官", "kind": "boss", "note": "击败获筋斗云" },
+          { "name": "山脚-见鹿林", "kind": "shrine" },
+          { "name": "步云鹿", "kind": "boss", "note": "四怪之一·靴" },
+          { "name": "山脚-望犀坡", "kind": "shrine" },
+          { "name": "金甲犀", "kind": "boss", "note": "四怪之一·甲" },
+          { "name": "凤翅将军", "kind": "boss", "note": "四怪之一·冠，骑乘QTE追逐" },
+          { "name": "山脚-捕螂汀", "kind": "shrine" },
+          { "name": "碧臂螂", "kind": "boss", "note": "八戒腹中，四怪之一·臂" },
+          { "name": "水帘洞-峰回路", "kind": "shrine", "note": "先取如意金箍棒" },
+          { "name": "水帘洞-天真顶", "kind": "shrine" },
+          { "name": "石卵-石中境", "kind": "shrine" },
+          { "name": "石猿", "kind": "boss", "final": true, "note": "最终一阶段" },
+          { "name": "大圣残躯", "kind": "boss", "final": true, "note": "最终二阶段" }
+        ]
+      },
+      {
+        "name": "支线1·毒统领",
+        "route": [
+          { "name": "毒统领", "kind": "boss", "optional": true, "note": "共4只，打1只得图鉴/七十难" }
+        ]
+      },
+      {
+        "name": "支线2·石子",
+        "route": [
+          { "name": "石子", "kind": "boss", "optional": true, "note": "隐藏头目" }
+        ]
+      },
+      {
+        "name": "支线3·跳浪蛟",
+        "route": [
+          { "name": "跳浪蛟", "kind": "boss", "optional": true }
+        ]
+      },
+      {
+        "name": "支线4·水木兽",
+        "route": [
+          { "name": "水木兽", "kind": "boss", "optional": true }
+        ]
+      },
+      {
+        "name": "支线5·浪波波",
+        "route": [
+          { "name": "浪波波", "kind": "boss", "hidden": true, "note": "隐藏头目" }
+        ]
+      },
+      {
+        "name": "支线6·大石敢当",
+        "route": [
+          { "name": "大石敢当", "kind": "boss", "hidden": true, "note": "唯一隐藏妖王；需第1~4章色受想行四蕴，给识蕴炼五蕴丹" }
         ]
       }
     ]
