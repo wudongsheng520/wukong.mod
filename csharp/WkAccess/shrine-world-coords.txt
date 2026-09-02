@@ -1,0 +1,164 @@
+# 庙名 → 世界坐标（官方链路：RebirthPointPosDesc 2D坐标 逆变换 MapSpriteConfigDesc）
+# 共 110 条 | 跳过 49 条 | 生成自 C:\Users\32477\Downloads\map\configs
+
+ID=5006  丹灶谷-罗刹宫              x=    12739.44 y=    24705.30  SortID=2
+ID=5011  丹灶谷-翠云殿              x=     4237.18 y=    27138.75  SortID=3
+ID=5005  丹灶谷-谷口               x=    38305.22 y=   -33090.75  SortID=1
+ID=4003  兰喜村-朱家大院             x=   124437.56 y=   -93969.06  SortID=2
+ID=4001  兰喜村-村前               x=    84648.69 y=  -103290.89  SortID=1 [招魂幡]
+ID=2012  卧虎寺-地窖               x=   -68198.13 y=    28929.37  SortID=2
+ID=2005  卧虎寺-寺门               x=   -57715.82 y=    21232.92  SortID=1
+ID=3026  小雷音寺-大殿               x=  -225235.14 y=  -112939.85  SortID=2
+ID=3024  小雷音寺-寺门               x=  -179259.31 y=  -173507.77  SortID=1
+ID=3028  小雷音寺-悬塑上层             x=  -228800.00 y=  -104900.01  SortID=3 [招魂幡]
+ID=3029  小雷音寺-悬塑下层             x=  -233800.00 y=  -108300.00  SortID=4 [招魂幡]
+ID=9809  山脚-捕螂汀              x=   -26462.47 y=   130207.48  SortID=7 [招魂幡] [不可传送]
+ID=9806  山脚-捕螂汀              x=   -24661.40 y=   133717.50  SortID=8
+ID=9807  山脚-望犀坡              x=    66544.46 y=   -11430.33  SortID=3 [招魂幡] [不可传送]
+ID=9803  山脚-望犀坡              x=    70801.81 y=   -15561.29  SortID=4
+ID=9808  山脚-见鹿林              x=   -36510.83 y=   -69021.56  SortID=5 [招魂幡] [不可传送]
+ID=9802  山脚-见鹿林              x=   -42011.10 y=   -71718.71  SortID=6
+ID=9800  山脚-青嶂道              x=   126503.63 y=   124056.08  SortID=1 [招魂幡]
+ID=9801  山脚-青嶂道              x=   106417.97 y=   104287.98  SortID=2
+ID=2009  挟魂崖-枕石坪              x=  -117922.93 y=   -20814.13  SortID=2
+ID=2008  挟魂崖-碎石台              x=  -120662.47 y=     5106.14  SortID=4
+ID=2011  挟魂崖-藏风山凹             x=   -86743.87 y=   -20399.03  SortID=1
+ID=2018  挟魂崖-藏龙洞              x=  -133539.00 y=   -82533.00  SortID=3 [招魂幡]
+ID=3016  极乐谷-一念壁              x=   -27879.88 y=  -314367.63  SortID=1
+ID=3019  极乐谷-快活林              x=  -113363.79 y=  -278841.65  SortID=2
+ID=3021  极乐谷-无忧涧              x=  -134299.59 y=  -280838.68  SortID=4
+ID=3020  极乐谷-瓜田               x=  -158537.18 y=  -271878.46  SortID=3
+ID=3023  极乐谷-罪业塔林             x=  -129139.20 y=  -248272.69  SortID=5
+ID=3022  极乐谷-长生大道             x=  -147600.04 y=  -236345.69  SortID=6
+ID=9805  水帘洞-天真顶              x=  -126629.35 y=   331112.62  SortID=2
+ID=9804  水帘洞-峰回路              x=   -72021.76 y=   201069.10  SortID=1
+ID=2004  沙门村-不济谷              x=   -40532.63 y=    -8827.80  SortID=5
+ID=2017  沙门村-井底               x=   -37800.01 y=   -38122.00  SortID=3 [招魂幡]
+ID=2016  沙门村-井底               x=   -37800.01 y=   -38122.00  SortID=4
+ID=2002  沙门村-村口               x=   -50062.06 y=   -33763.21  SortID=2
+ID=2001  沙门村-村外               x=   -47769.34 y=   -51790.93  SortID=1 [招魂幡]
+ID=3006  浮屠界-上层               x=    84332.44 y=    65023.22  SortID=3
+ID=3027  浮屠界-下层               x=   107932.65 y=    75671.40  SortID=1 [招魂幡]
+ID=3005  浮屠界-下层               x=    86618.46 y=    78559.58  SortID=2
+ID=3011  浮屠界-冲寒道              x=    44474.48 y=    34044.81  SortID=6
+ID=3012  浮屠界-安身寺              x=    47153.79 y=     7035.48  SortID=9
+ID=9201  浮屠界-浮屠塔              x=    60200.00 y=    92600.00  SortID=7 [不可传送]
+ID=9202  浮屠界-浮屠塔              x=    60200.00 y=    92600.00  SortID=8
+ID=3010  浮屠界-经筒外              x=    75976.26 y=    65516.38  SortID=5
+ID=3007  浮屠界-轮藏               x=   107250.43 y=    76396.23  SortID=4
+ID=5009  火光地-清凉坡              x=    31286.16 y=   -13921.45  SortID=2
+ID=5010  火光地-火燎三关             x=    34645.08 y=    60046.17  SortID=1
+ID=5008  火光地-陨砖坑              x=   -34286.06 y=    79641.97  SortID=3
+ID=5002  灰烬林-春秋寨              x=   118824.85 y=  -130093.41  SortID=3
+ID=5001  灰烬林-林外               x=   111902.64 y=  -138717.79  SortID=1 [招魂幡]
+ID=5012  灰烬林-火燎一关             x=   125167.68 y=  -134801.62  SortID=2
+ID=5004  灰烬林-火燎二关             x=    97162.60 y=   -61546.64  SortID=5
+ID=5003  灰烬林-灰烬台              x=    80018.58 y=   -93900.63  SortID=4
+ID=4023  盘丝洞-万慈窟              x=   112135.09 y=     4760.91  SortID=11
+ID=4004  盘丝洞-上层               x=   132861.81 y=   -58752.71  SortID=1
+ID=4009  盘丝洞-中层               x=   129673.70 y=   -61261.90  SortID=4
+ID=4013  盘丝洞-千红窟              x=   136567.25 y=   -72707.97  SortID=5
+ID=4014  盘丝洞-堕龙壁              x=   143629.60 y=   -19095.71  SortID=7
+ID=4018  盘丝洞-底层               x=   150006.56 y=   -49004.75  SortID=8
+ID=4022  盘丝洞-濯垢泉              x=   100265.36 y=   -22761.13  SortID=10
+ID=4007  盘丝洞-碎玉池              x=   139384.37 y=   -41339.59  SortID=2
+ID=4012  盘丝洞-绝想崖              x=   158468.01 y=   -55896.36  SortID=6
+ID=4010  盘丝洞-花间桥              x=   122174.53 y=   -44710.44  SortID=3
+ID=4020  盘丝洞-若仙庵              x=   125155.18 y=   -44869.32  SortID=9
+ID=6101  石卵-石中境              x=  -202677.00 y=   398946.01  SortID=0
+ID=1011  翠竹林-后山               x=   -16078.59 y=    23212.44  SortID=1
+ID=1010  翠竹林-白雾泽              x=     1300.23 y=    64355.23  SortID=3
+ID=1005  翠竹林-蛇径               x=     -425.26 y=    54947.24  SortID=2
+ID=1003  苍狼林-前山               x=   -35111.87 y=    18220.89  SortID=2
+ID=1013  苍狼林-尺木间              x=    23900.00 y=   -55200.00  SortID=4 [招魂幡]
+ID=1002  苍狼林-林外               x=     3002.90 y=   -14980.27  SortID=3
+ID=1001  苍狼林-桃儿坡              x=   -59216.15 y=    20820.69  SortID=1 [招魂幡]
+ID=1004  苍狼林-观音禅院             x=     1321.77 y=    11999.84  SortID=5
+ID=3015  苦海-戒语廊              x=    13879.95 y=  -292249.52  SortID=6
+ID=3009  苦海-苦海北岸             x=     4408.19 y=  -246634.89  SortID=4 [招魂幡]
+ID=3014  苦海-苦海北岸             x=    16679.25 y=  -251087.42  SortID=5
+ID=3017  苦海-苦海南岸             x=    50210.47 y=   -51126.10  SortID=1
+ID=3008  苦海-龟岛               x=     8849.91 y=  -172225.03  SortID=2 [招魂幡]
+ID=3013  苦海-龟岛               x=     7676.89 y=  -176027.56  SortID=3
+ID=1009  隐-正殿               x=      989.72 y=    12054.57  SortID=2
+ID=1014  隐-魂幡               x=     7129.35 y=     5614.73  SortID=1 [招魂幡]
+ID=2501  隐-沙门关              x=    43766.02 y=    34108.82  SortID=1 [招魂幡]
+ID=2502  隐-沙门关              x=    42991.50 y=    29736.81  SortID=2
+ID=2503  隐-沙门界              x=    25239.49 y=    12263.49  SortID=3
+ID=6201  隐-梅见峰              x=    14534.99 y=    41743.67  SortID=1 [招魂幡]
+ID=6202  隐-梅见峰              x=      151.96 y=    11665.29  SortID=2
+ID=8002  隐-千花谷              x=     6013.33 y=   -26160.11  SortID=2
+ID=8005  隐-巢云顶              x=    11780.30 y=    26289.51  SortID=5
+ID=8003  隐-绕仙居              x=   -12735.82 y=   -15071.72  SortID=3
+ID=8001  隐-芳草坡              x=     1950.44 y=   -54164.52  SortID=1 [招魂幡]
+ID=8004  隐-落花庄              x=    10539.17 y=     -633.23  SortID=4
+ID=7004  隐-水火道              x=    96268.25 y=   -68920.15  SortID=4
+ID=7001  隐-洞口               x=   213426.93 y=   -23127.60  SortID=1 [招魂幡]
+ID=7003  隐-洞天深处             x=   170249.00 y=   -47940.00  SortID=3
+ID=7002  隐-炼魔坑              x=   214799.73 y=   -43995.46  SortID=2
+ID=3001  雪山径-列仙窟              x=   388931.15 y=  -612621.32  SortID=1 [招魂幡]
+ID=3002  雪山径-披霜道              x=   405754.60 y=  -596124.17  SortID=2
+ID=3003  雪山径-照鉴湖              x=   408412.76 y=  -383470.57  SortID=3 [招魂幡]
+ID=3004  雪山径-照鉴湖              x=   407361.32 y=  -378421.38  SortID=4
+ID=4021  黄花观-山道               x=   141702.26 y=    41654.55  SortID=1 [招魂幡]
+ID=4024  黄花观-山道               x=   142549.06 y=    44474.93  SortID=2
+ID=4026  黄花观-虎蛇虫林             x=   147484.07 y=    85384.24  SortID=3
+ID=4027  黄花观-观门               x=   130995.17 y=   118779.23  SortID=4
+ID=4028  黄花观-金光苑              x=   101220.39 y=   140616.05  SortID=5
+ID=2007  黄风阵-定风庄              x=  -106456.27 y=    36314.89  SortID=2
+ID=2006  黄风阵-定风桥              x=   -76157.16 y=    54629.15  SortID=1
+ID=2010  黄风阵-镇风门              x=   -79708.45 y=     3629.97  SortID=3
+ID=1006  黑风洞-洞内               x=   -62018.05 y=    64197.79  SortID=1
+ID=1012  黑风洞-洞外               x=   -85214.84 y=    59839.77  SortID=2
+ID=1008  黑风洞-见谛峰              x=   -63974.67 y=    28486.10  SortID=3
+
+# 跳过明细
+ID=1301  序章           MapSpriteId=-1 无变换
+ID=1302  序章           MapSpriteId=-1 无变换
+ID=3101  村口           MapSpriteId=-1 无变换
+ID=3102  村口           MapSpriteId=-1 无变换
+ID=6203  梅见峰          MapSpriteId=-1 无变换
+ID=6204  梅见峰          MapSpriteId=-1 无变换
+ID=  11  厕所1号         无 RebirthPointPosDesc 行
+ID=  12  厕所2号         无 RebirthPointPosDesc 行
+ID=  13  厕所3号         无 RebirthPointPosDesc 行
+ID= 999  测试传送点        无 RebirthPointPosDesc 行
+ID=  15  厕所隐藏点        无 RebirthPointPosDesc 行
+ID=  16  肥骆测试用        无 RebirthPointPosDesc 行
+ID=  17  测试用_online   无 RebirthPointPosDesc 行
+ID=  18  测试用_hasa1    无 RebirthPointPosDesc 行
+ID=  19  测试用_hasa1    无 RebirthPointPosDesc 行
+ID=9019  浮屠塔          无 RebirthPointPosDesc 行
+ID=9002  浮屠塔外         无 RebirthPointPosDesc 行
+ID=9003  野花岗          无 RebirthPointPosDesc 行
+ID=9004  寒水湖          无 RebirthPointPosDesc 行
+ID=9006  落虎坡          无 RebirthPointPosDesc 行
+ID=9008  潺溪谷          无 RebirthPointPosDesc 行
+ID=9010  迷津           无 RebirthPointPosDesc 行
+ID=9012  化生窟          无 RebirthPointPosDesc 行
+ID=9013  破地           无 RebirthPointPosDesc 行
+ID=9017  大风泽          无 RebirthPointPosDesc 行
+ID=9018  轰雷谷          无 RebirthPointPosDesc 行
+ID= 106  复活点          无 RebirthPointPosDesc 行
+ID= 107  厕所           无 RebirthPointPosDesc 行
+ID= 108  厕所           无 RebirthPointPosDesc 行
+ID= 301  起点           无 RebirthPointPosDesc 行
+ID= 302  交互区          无 RebirthPointPosDesc 行
+ID= 303  任务区          无 RebirthPointPosDesc 行
+ID= 304  火焰山          无 RebirthPointPosDesc 行
+ID= 305  预留           无 RebirthPointPosDesc 行
+ID= 306  预留           无 RebirthPointPosDesc 行
+ID= 307  预留           无 RebirthPointPosDesc 行
+ID= 308  除错房间_传送测试1   无 RebirthPointPosDesc 行
+ID= 309  除错房间_传送测试2   无 RebirthPointPosDesc 行
+ID= 310  自动土地庙        无 RebirthPointPosDesc 行
+ID= 311  除错房间_新手end   无 RebirthPointPosDesc 行
+ID= 312  除错房间_测试招魂幡   无 RebirthPointPosDesc 行
+ID= 313  花果山          无 RebirthPointPosDesc 行
+ID=6001  花果山          MapSpriteId=-1 无变换
+ID=9810  天兵测试         无 RebirthPointPosDesc 行
+ID=9700  两界山          无 RebirthPointPosDesc 行
+ID=9701  两界山          无 RebirthPointPosDesc 行
+ID=9702  两界山          无 RebirthPointPosDesc 行
+ID=9703  两界山          无 RebirthPointPosDesc 行
+ID=9704  两界山          无 RebirthPointPosDesc 行
