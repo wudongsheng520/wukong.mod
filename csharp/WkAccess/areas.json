@@ -451,6 +451,8 @@
       },
       {"name": "石母","category": "toumu","x": -102657,"y": -9515,"z": 7532
       },
+      {"name": "双头鼠","category": "toumu","x": -39393,"y": -16267,"z": 1896
+      },
       {"name": "沙国王/沙二郎","category": "toumu","x": -47868,"y": -12727,"z": 423
       },
       {"name": "沙大郎","category": "toumu","x": -47050,"y": 3040,"z": -1936
@@ -592,6 +594,8 @@
   },
   {"id": 3021,"map": 30,"code": "LYS_PersistentLevel_C_0_2_1","name": "小西天-3","image": "map-30-xxt-ftj-01.webp","range_x": [75000, 115000],"range_y": [48000, 88000],"range_z": [-999999, -38000],"points": [
       {"name": "浮屠界-下层","category": "teleport","x": 86618,"y": 78560,"z": -40324
+      },
+      {"name": "小张太子","category": "renwu","x": 106014,"y": 79054,"z": -40251
       },
       {"name": "宝箱","category": "baoxiang","x": 94105,"y": 84292,"z": -40310
       },

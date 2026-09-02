@@ -39,6 +39,7 @@
           { "name": "浪里个波", "kind": "boss", "optional": true, "note": "村口大坑，掉丹方给戌狗" },
           { "name": "地狼", "kind": "boss", "note": "沙门村大院里，进院需钻墙缝" },
           { "name": "马哥", "kind": "npc", "note": "大院亭子里被绑，多章串场" },
+          { "name": "双头鼠", "kind": "boss", "note": "沙门村头目，鼠都尉；在沙国王父子之前" },
           { "name": "沙国王/沙二郎", "kind": "boss", "note": "双Boss，先打国王或先打二郎结局不同" },
           { "name": "沙门村-不济谷", "kind": "shrine" },
           { "name": "沙大郎", "kind": "boss", "note": "谷底，撞佛墙拿飞龙鳞片" },
@@ -151,7 +152,8 @@
       {
         "name": "支线1·四魔将",
         "route": [
-          { "name": "浮屠界-下层", "kind": "shrine", "note": "小张太子在牢房" },
+          { "name": "浮屠界-下层", "kind": "shrine", "note": "浮屠塔内" },
+          { "name": "小张太子", "kind": "npc", "note": "浮屠塔牢房内，四魔将支线关键NPC" },
           { "name": "魔将·莲眼", "kind": "boss", "note": "上层旁洞跳下" },
           { "name": "魔将·妙音", "kind": "boss" },
           { "name": "魔将·劫波", "kind": "boss" },
