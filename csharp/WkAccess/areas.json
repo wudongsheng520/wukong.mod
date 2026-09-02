@@ -46,7 +46,7 @@
       },
       {"name": "碧藕金丹","category": "xiandan","x": -10073,"y": 22702,"z": 2337
       },
-      {"name": "翠竹林-后山","category": "teleport","x": -15707,"y": 23245,"z": 1743
+      {"name": "翠竹林-后山","category": "teleport","x": -16079,"y": 23212,"z": 1743
       },
       {"name": "碧藕","category": "yaocai","x": -16492,"y": 31922,"z": -261
       },
@@ -118,7 +118,7 @@
       },
       {"name": "葛藫","category": "yaocai","x": -85281,"y": 62200,"z": -996
       },
-      {"name": "黑风洞-洞外","category": "teleport","x": -84970,"y": 59926,"z": -71
+      {"name": "黑风洞-洞外","category": "teleport","x": -85215,"y": 59840,"z": -71
       },
       {"name": "狼刺客","category": "jingpo","x": -80425,"y": 47086,"z": 1090
       },
@@ -132,21 +132,21 @@
       },
       {"name": "九转金丹","category": "xiandan","x": -69913,"y": 41604,"z": 3271
       },
-      {"name": "苍狼林-观音禅院","category": "teleport","x": 1314,"y": 11719,"z": 1234
+      {"name": "苍狼林-观音禅院","category": "teleport","x": 1322,"y": 12000,"z": 1234
       },
-      {"name": "黑风洞-见谛峰","category": "teleport","x": -64231,"y": 28626,"z": 8183
+      {"name": "黑风洞-见谛峰","category": "teleport","x": -63975,"y": 28486,"z": 8183
       },
-      {"name": "翠竹林-蛇径","category": "teleport","x": -471,"y": 54654,"z": 1329
+      {"name": "翠竹林-蛇径","category": "teleport","x": -425,"y": 54947,"z": 1329
       },
-      {"name": "黑风洞-洞内","category": "teleport","x": -61964,"y": 64543,"z": -1650
+      {"name": "黑风洞-洞内","category": "teleport","x": -62018,"y": 64198,"z": -1650
       },
-      {"name": "翠竹林-白雾泽","category": "teleport","x": 1319,"y": 64694,"z": 1093
+      {"name": "翠竹林-白雾泽","category": "teleport","x": 1300,"y": 64355,"z": 1093
       },
       {"name": "玉垂牙","category": "cailiao","x": -19505,"y": 65387,"z": -2145
       },
-      {"name": "苍狼林-林外","category": "teleport","x": 2986,"y": -15187,"z": 4650
+      {"name": "苍狼林-林外","category": "teleport","x": 3003,"y": -14980,"z": 4650
       },
-      {"name": "苍狼林-前山","category": "teleport","x": -35128,"y": 18013,"z": -809
+      {"name": "苍狼林-前山","category": "teleport","x": -35112,"y": 18221,"z": -809
       },
       {"name": "幽魂","category": "toumu","x": 18360,"y": -12925,"z": 4602
       },
@@ -199,7 +199,7 @@
   {"id": 2000,"map": 20,"code": "HFM02_PersistentLevel_C_1","name": "黄风岭","image": "map-20-hfl.webp","range_x": [-165000, -15000],"range_y": [-80000, 70000],"range_z": [-999999, 999999],"points": [
       {"name": "佛目珠","category": "yaojin","x": -82628,"y": -18982,"z": 1800
       },
-      {"name": "挟魂崖-藏风山凹","category": "teleport","x": -86602,"y": -20247,"z": 2596
+      {"name": "挟魂崖-藏风山凹","category": "teleport","x": -86744,"y": -20399,"z": 2596
       },
       {"name": "佛目珠","category": "yaojin","x": -100881,"y": -25293,"z": 4186
       },
@@ -217,9 +217,9 @@
       },
       {"name": "火铃草","category": "yaocai","x": -94204,"y": -23906,"z": 3283
       },
-      {"name": "挟魂崖-枕石坪","category": "teleport","x": -117731,"y": -20735,"z": 5468
+      {"name": "挟魂崖-枕石坪","category": "teleport","x": -117923,"y": -20814,"z": 5468
       },
-      {"name": "挟魂崖-藏龙洞","category": "teleport","x": -124996,"y": -35646,"z": 9441
+      {"name": "挟魂崖-藏龙洞","category": "teleport","x": -133539,"y": -82533,"z": 9441
       },
       {"name": "佛目珠","category": "yaojin","x": -119879,"y": -15610,"z": 5546
       },
@@ -249,7 +249,7 @@
       },
       {"name": "滑沙路段出口","category": "end","x": -83261,"y": 6336,"z": -5908
       },
-      {"name": "黄风阵-镇风门","category": "teleport","x": -80018,"y": 3387,"z": -5962
+      {"name": "黄风阵-镇风门","category": "teleport","x": -79708,"y": 3630,"z": -5962
       },
       {"name": "无头人","category": "renwu","x": -80174,"y": 4141,"z": -5957
       },
@@ -263,7 +263,7 @@
       },
       {"name": "锕罗金片","category": "yaojin","x": -45864,"y": 3260,"z": -1913
       },
-      {"name": "沙门村-不济谷","category": "teleport","x": -40616,"y": -9016,"z": 1025
+      {"name": "沙门村-不济谷","category": "teleport","x": -40533,"y": -8828,"z": 1025
       },
       {"name": "隐藏·飞龙鳞片","category": "yaojin","x": 24753,"y": -20936,"z": 4430
       },
@@ -279,7 +279,7 @@
       },
       {"name": "甘草","category": "yaocai","x": -55644,"y": 17363,"z": -1621
       },
-      {"name": "卧虎寺-寺门","category": "teleport","x": -57702,"y": 20989,"z": -2384
+      {"name": "卧虎寺-寺门","category": "teleport","x": -57716,"y": 21233,"z": -2384
       },
       {"name": "老山参","category": "yaocai","x": -60782,"y": 21028,"z": -2384
       },
@@ -319,7 +319,7 @@
       },
       {"name": "疯虎精魄","category": "jingpo","x": 130437,"y": -19865,"z": 4419
       },
-      {"name": "沙门村-井底","category": "teleport","x": 126649,"y": -15352,"z": 4768
+      {"name": "沙门村-井底","category": "teleport","x": -37800,"y": -38122,"z": 4768
       },
       {"name": "第二章起始点","category": "start","x": -47367,"y": -51829,"z": -52
       },
@@ -351,7 +351,7 @@
       },
       {"name": "打坐点","category": "dazuo","x": -57377,"y": 25612,"z": -710
       },
-      {"name": "黄风阵定风桥","category": "teleport","x": -75553,"y": 55201,"z": 1255
+      {"name": "黄风阵定风桥","category": "teleport","x": -76157,"y": 54629,"z": 1255
       },
       {"name": "宝箱","category": "baoxiang","x": -87213,"y": 56338,"z": 366
       },
@@ -363,7 +363,7 @@
       },
       {"name": "落伽香藤","category": "luojia","x": -103584,"y": 45037,"z": 914
       },
-      {"name": "黄风阵定风庄","category": "teleport","x": -107587,"y": 36294,"z": 3898
+      {"name": "黄风阵定风庄","category": "teleport","x": -106456,"y": 36315,"z": 3898
       },
       {"name": "宝箱","category": "baoxiang","x": -97212,"y": 23582,"z": 2482
       },
@@ -373,7 +373,7 @@
       },
       {"name": "琉璃舍利瓶","category": "zhenwan","x": -105392,"y": -1718,"z": 5167
       },
-      {"name": "挟魂崖碎石台","category": "teleport","x": -120517,"y": 4453,"z": 5137
+      {"name": "挟魂崖碎石台","category": "teleport","x": -120662,"y": 5106,"z": 5137
       },
       {"name": "鼠司空精魄","category": "jingpo","x": -111151,"y": 10827,"z": 3782
       },
@@ -427,9 +427,9 @@
       },
       {"name": "甘草","category": "yaocai","x": -69252,"y": -7240,"z": -3915
       },
-      {"name": "卧虎寺-地窖","category": "teleport","x": -68661,"y": 29954,"z": -6364
+      {"name": "卧虎寺-地窖","category": "teleport","x": -68198,"y": 28929,"z": -6364
       },
-      {"name": "沙门村-村口","category": "teleport","x": -49856,"y": -33802,"z": 1393
+      {"name": "沙门村-村口","category": "teleport","x": -50062,"y": -33763,"z": 1393
       },
       {"name": "井底入口","category": "zhixian","x": -37746,"y": -37960,"z": 1857
       },
@@ -510,11 +510,11 @@
     ]
   },
   {"id": 2500,"map": 25,"code": "HFM_DuJiaoXian_Persist_C_0","name": "斯哈里国","image": "map-25-shlg.webp","range_x": [-25000, 55000],"range_y": [-30000, 50000],"range_z": [-999999, 999999],"points": [
-      {"name": "斯哈里国沙门界","category": "teleport","x": 43541,"y": 30784,"z": 279
+      {"name": "斯哈里国沙门界","category": "teleport","x": 42992,"y": 29737,"z": 279
       },
-      {"name": "斯哈里国沙门关","category": "teleport","x": 42991,"y": 29736,"z": 210
+      {"name": "斯哈里国沙门关","category": "teleport","x": 42992,"y": 29737,"z": 210
       },
-      {"name": "斯哈里国","category": "teleport","x": 25320,"y": 12920,"z": -161
+      {"name": "斯哈里国","category": "teleport","x": 25239,"y": 12263,"z": -161
       },
       {"name": "宝箱","category": "baoxiang","x": 33331,"y": -2558,"z": -71
       },
@@ -533,7 +533,7 @@
     ]
   },
   {"id": 3011,"map": 30,"code": "LYS_PersistentLevel_C_0_1_1","name": "小西天-1","image": "map-30-xxt.webp","range_x": [345000, 445000],"range_y": [-620000, -520000],"range_z": [-999999, 999999],"points": [
-      {"name": "雪山径-披霜道","category": "teleport","x": 405976,"y": -596530,"z": -24489
+      {"name": "雪山径-披霜道","category": "teleport","x": 405755,"y": -596124,"z": -24489
       },
       {"name": "赤尻马猴","category": "toumu","x": 405264,"y": -568285,"z": -20462
       },
@@ -576,7 +576,7 @@
     ]
   },
   {"id": 3012,"map": 30,"code": "LYS_PersistentLevel_C_0_1_2","name": "小西天-2","image": "map-30-xxt-zjh.webp","range_x": [335000, 455000],"range_y": [-390000, -270000],"range_z": [-999999, 999999],"points": [
-      {"name": "雪山径-照鉴湖","category": "teleport","x": 407677,"y": -378790,"z": -16977
+      {"name": "雪山径-照鉴湖","category": "teleport","x": 407361,"y": -378421,"z": -16977
       },
       {"name": "打坐点","category": "dazuo","x": 412112,"y": -366464,"z": -17464
       },
@@ -591,7 +591,7 @@
     ]
   },
   {"id": 3021,"map": 30,"code": "LYS_PersistentLevel_C_0_2_1","name": "小西天-3","image": "map-30-xxt-ftj-01.webp","range_x": [75000, 115000],"range_y": [48000, 88000],"range_z": [-999999, -38000],"points": [
-      {"name": "浮屠界-下层","category": "teleport","x": 86847,"y": 78722,"z": -40324
+      {"name": "浮屠界-下层","category": "teleport","x": 86618,"y": 78560,"z": -40324
       },
       {"name": "宝箱","category": "baoxiang","x": 94105,"y": 84292,"z": -40310
       },
@@ -687,7 +687,7 @@
       },
       {"name": "宝箱","category": "baoxiang","x": 89752,"y": 84078,"z": -33611
       },
-      {"name": "浮屠界-上层","category": "teleport","x": 84183,"y": 64888,"z": -33676
+      {"name": "浮屠界-上层","category": "teleport","x": 84332,"y": 65023,"z": -33676
       },
       {"name": "葛蕈（菇男）","category": "yaocai","x": 106952,"y": 60747,"z": -33648
       },
@@ -702,7 +702,7 @@
     ]
   },
   {"id": 3024,"map": 30,"code": "LYS_PersistentLevel_C_0_2_4","name": "小西天-6","image": "map-30-xxt-ftj.webp","range_x": [-10000, 130000],"range_y": [-40000, 100000],"range_z": [-29000, 999999],"points": [
-      {"name": "浮屠界-上层","category": "teleport","x": 83339,"y": 65323,"z": -33523
+      {"name": "浮屠界-上层","category": "teleport","x": 84332,"y": 65023,"z": -33523
       },
       {"name": "掌灯狱使*1","category": "zhixian","x": 88484,"y": 59627,"z": -33458
       },
@@ -714,7 +714,7 @@
       },
       {"name": "可跳下","category": "hidden","x": 86632,"y": 77924,"z": -26960
       },
-      {"name": "浮屠界-轮藏","category": "teleport","x": 107034,"y": 76517,"z": -27810
+      {"name": "浮屠界-轮藏","category": "teleport","x": 107250,"y": 76396,"z": -27810
       },
       {"name": "掌灯狱使*1","category": "zhixian","x": 84029,"y": 64928,"z": -30273
       },
@@ -730,7 +730,7 @@
       },
       {"name": "棺材宝箱","category": "baoxiang","x": 83235,"y": 77705,"z": -26875
       },
-      {"name": "浮屠界-经筒外","category": "teleport","x": 76264,"y": 65410,"z": -26838
+      {"name": "浮屠界-经筒外","category": "teleport","x": 75976,"y": 65516,"z": -26838
       },
       {"name": "落伽香藤","category": "luojia","x": 64230,"y": 60318,"z": -25878
       },
@@ -744,9 +744,9 @@
       },
       {"name": "龙胆","category": "yaocai","x": 60094,"y": 48653,"z": -25719
       },
-      {"name": "浮屠界-冲寒道","category": "teleport","x": 44486,"y": 33751,"z": -20157
+      {"name": "浮屠界-冲寒道","category": "teleport","x": 44474,"y": 34045,"z": -20157
       },
-      {"name": "浮屠界-浮屠塔","category": "teleport","x": 51060,"y": 86869,"z": -16521
+      {"name": "浮屠界-浮屠塔","category": "teleport","x": 60200,"y": 92600,"z": -16521
       },
       {"name": "树珍珠","category": "yaocai","x": 39391,"y": 40378,"z": -20796
       },
@@ -762,7 +762,7 @@
       },
       {"name": "交梨","category": "yaocai","x": 39088,"y": -17482,"z": -11614
       },
-      {"name": "浮屠界-安身寺","category": "teleport","x": 47258,"y": 7679,"z": -15528
+      {"name": "浮屠界-安身寺","category": "teleport","x": 47154,"y": 7035,"z": -15528
       },
       {"name": "棺材宝箱","category": "baoxiang","x": 60137,"y": 20170,"z": -17971
       },
@@ -813,7 +813,7 @@
       },
       {"name": "龟岛初始点","category": "start","x": 9022,"y": -186998,"z": -11888
       },
-      {"name": "苦海-龟岛","category": "teleport","x": 7619,"y": -175632,"z": -14008
+      {"name": "苦海-龟岛","category": "teleport","x": 7677,"y": -176028,"z": -14008
       },
       {"name": "青背龙","category": "boss","x": 17716,"y": -176010,"z": -16867
       },
@@ -850,7 +850,7 @@
     ]
   },
   {"id": 3042,"map": 30,"code": "LYS_PersistentLevel_C_0_4_2","name": "小西天-8","image": "map-30-xxt-kh-khba.webp","range_x": [-80000, 70000],"range_y": [-360000, -210000],"range_z": [-999999, 999999],"points": [
-      {"name": "苦海-苦海北岸","category": "teleport","x": 16523,"y": -251164,"z": -28856
+      {"name": "苦海-苦海北岸","category": "teleport","x": 16679,"y": -251087,"z": -28856
       },
       {"name": "树珍珠","category": "yaocai","x": 30408,"y": -257450,"z": -27773
       },
@@ -892,7 +892,7 @@
       },
       {"name": "棺材宝箱","category": "baoxiang","x": 17016,"y": -286803,"z": -23966
       },
-      {"name": "苦海-戒语廊","category": "teleport","x": 13944,"y": -292139,"z": -23508
+      {"name": "苦海-戒语廊","category": "teleport","x": 13880,"y": -292250,"z": -23508
       },
       {"name": "戒语廊佛像前","category": "dazuo","x": 7820,"y": -298277,"z": -24317
       },
@@ -930,7 +930,7 @@
       },
       {"name": "极乐谷入口","category": "start","x": -15841,"y": -314634,"z": -12532
       },
-      {"name": "极乐谷-一念壁","category": "teleport","x": -27051,"y": -314387,"z": -7416
+      {"name": "极乐谷-一念壁","category": "teleport","x": -27880,"y": -314368,"z": -7416
       },
       {"name": "不白（首次）","category": "toumu","x": -31731,"y": -317447,"z": -6734
       },
@@ -967,7 +967,7 @@
     ]
   },
   {"id": 3051,"map": 30,"code": "LYS_PersistentLevel_C_0_5_1","name": "小西天-9","image": "map-30-xxt-jlg.webp","range_x": [-180000, -80000],"range_y": [-305000, -205000],"range_z": [-999999, 999999],"points": [
-      {"name": "极乐谷-快活林","category": "teleport","x": -113037,"y": -279092,"z": -30941
+      {"name": "极乐谷-快活林","category": "teleport","x": -113364,"y": -278842,"z": -30941
       },
       {"name": "狐妖支线","category": "zhixian","x": -112018,"y": -274930,"z": -30943
       },
@@ -985,13 +985,13 @@
       },
       {"name": "琼浆","category": "baoxiang","x": -144853,"y": -255364,"z": -33179
       },
-      {"name": "极乐谷-罪业塔林","category": "teleport","x": -128827,"y": -248181,"z": -33223
+      {"name": "极乐谷-罪业塔林","category": "teleport","x": -129139,"y": -248273,"z": -33223
       },
       {"name": "树珍珠","category": "yaocai","x": -126766,"y": -245791,"z": -33015
       },
       {"name": "斗笠和尚（用安身法）","category": "zhixian","x": -121800,"y": -246542,"z": -33213
       },
-      {"name": "极乐谷-无忧涧","category": "teleport","x": -133998,"y": -280640,"z": -36159
+      {"name": "极乐谷-无忧涧","category": "teleport","x": -134300,"y": -280839,"z": -36159
       },
       {"name": "宝箱","category": "baoxiang","x": -143771,"y": -283072,"z": -32399
       },
@@ -1019,7 +1019,7 @@
       },
       {"name": "可跳下","category": "hidden","x": -157209,"y": -277255,"z": -39517
       },
-      {"name": "极乐谷-瓜田（需跳下）","category": "teleport","x": -158344,"y": -272130,"z": -45353
+      {"name": "极乐谷-瓜田（需跳下）","category": "teleport","x": -158537,"y": -271878,"z": -45353
       },
       {"name": "翠笠武师（斗笠和尚支线3）","category": "renwu","x": -151805,"y": -270572,"z": -45556
       },
@@ -1037,7 +1037,7 @@
       },
       {"name": "树珍珠","category": "yaocai","x": -148656,"y": -244476,"z": -27614
       },
-      {"name": "极乐谷-长生大道","category": "teleport","x": -148073,"y": -237102,"z": -27722
+      {"name": "极乐谷-长生大道","category": "teleport","x": -147600,"y": -236346,"z": -27722
       },
       {"name": "前往小雷音寺","category": "end","x": -148563,"y": -217316,"z": -27102
       },
@@ -1104,7 +1104,7 @@
       },
       {"name": "宝箱","category": "baoxiang","x": -175601,"y": -176424,"z": -21656
       },
-      {"name": "小雷音寺-寺门","category": "teleport","x": -179112,"y": -174177,"z": -21892
+      {"name": "小雷音寺-寺门","category": "teleport","x": -179259,"y": -173508,"z": -21892
       },
       {"name": "宝箱","category": "baoxiang","x": -210469,"y": -173389,"z": -18980
       },
@@ -1152,7 +1152,7 @@
       },
       {"name": "雷音寺佛殿内","category": "dazuo","x": -233078,"y": -137565,"z": -18749
       },
-      {"name": "小雷音寺-大殿","category": "teleport","x": -225027,"y": -112880,"z": -15394
+      {"name": "小雷音寺-大殿","category": "teleport","x": -225235,"y": -112940,"z": -15394
       },
       {"name": "黄眉","category": "boss","x": -231163,"y": -106730,"z": -14337
       },
@@ -1173,7 +1173,7 @@
     ]
   },
   {"id": 4011,"map": 40,"code": "PSD_PersistentLevel_C_1_1","name": "盘丝洞-1","image": "map-40-psl-01.webp","range_x": [72000, 142000],"range_y": [-120000, -50000],"range_z": [20000, 999999],"points": [
-      {"name": "兰喜村-朱家大院","category": "teleport","x": 124296,"y": -94122,"z": 30038
+      {"name": "兰喜村-朱家大院","category": "teleport","x": 124438,"y": -93969,"z": 30038
       },
       {"name": "盘丝洞入口","category": "start","x": 128079,"y": -80150,"z": 30377
       },
@@ -1230,7 +1230,7 @@
     ]
   },
   {"id": 4012,"map": 40,"code": "PSD_PersistentLevel_C_1_2","name": "盘丝洞-2","image": "map-40-psl-02.webp","range_x": [100000, 160000],"range_y": [-88000, -28000],"range_z": [1000, 20000],"points": [
-      {"name": "盘丝洞-上层","category": "teleport","x": 132869,"y": -58544,"z": 9592
+      {"name": "盘丝洞-上层","category": "teleport","x": 132862,"y": -58753,"z": 9592
       },
       {"name": "第二层起始点","category": "start","x": 137645,"y": -60395,"z": 8100
       },
@@ -1254,7 +1254,7 @@
       },
       {"name": "打坐点","category": "dazuo","x": 134205,"y": -38673,"z": 8860
       },
-      {"name": "盘丝洞-碎玉池","category": "teleport","x": 139318,"y": -42476,"z": 8827
+      {"name": "盘丝洞-碎玉池","category": "teleport","x": 139384,"y": -41340,"z": 8827
       },
       {"name": "打茧出现黑手道人","category": "toumu","x": 147494,"y": -41742,"z": 9473
       },
@@ -1301,7 +1301,7 @@
   {"id": 4013,"map": 40,"code": "PSD_PersistentLevel_C_1_3","name": "盘丝洞-3","image": "map-40-psl-03.webp","range_x": [90000, 180000],"range_y": [-98000, -8000],"range_z": [-10000, 1000],"points": [
       {"name": "葛蕈","category": "cailiao","x": 123593,"y": -42231,"z": 643
       },
-      {"name": "花间桥","category": "teleport","x": 122361,"y": -44635,"z": 420
+      {"name": "花间桥","category": "teleport","x": 122175,"y": -44710,"z": 420
       },
       {"name": "灵蕴","category": "lingyun","x": 118936,"y": -31073,"z": 485
       },
@@ -1323,13 +1323,13 @@
       },
       {"name": "打坐点","category": "dazuo","x": 126060,"y": -55562,"z": 203
       },
-      {"name": "中层","category": "teleport","x": 129260,"y": -60953,"z": 247
+      {"name": "中层","category": "teleport","x": 129674,"y": -61262,"z": 247
       },
       {"name": "宝箱","category": "baoxiang","x": 129550,"y": -66691,"z": -342
       },
       {"name": "百足虫","category": "toumu","x": 148151,"y": -65472,"z": -3438
       },
-      {"name": "千红窟","category": "teleport","x": 136990,"y": -72752,"z": -1502
+      {"name": "千红窟","category": "teleport","x": 136567,"y": -72708,"z": -1502
       },
       {"name": "灵蕴","category": "lingyun","x": 131654,"y": -74935,"z": -1498
       },
@@ -1421,13 +1421,13 @@
       },
       {"name": "葛蕈","category": "cailiao","x": 143839,"y": -16558,"z": -1064
       },
-      {"name": "堕龙壁","category": "teleport","x": 143800,"y": -18963,"z": -720
+      {"name": "堕龙壁","category": "teleport","x": 143630,"y": -19096,"z": -720
       },
       {"name": "跳回这一层起点附近","category": "pass-route","x": 138655,"y": -39711,"z": 175
       },
       {"name": "通向下一层入口","category": "pass-route","x": 132715,"y": -38410,"z": -4745
       },
-      {"name": "绝想崖","category": "teleport","x": 158704,"y": -55789,"z": -739
+      {"name": "绝想崖","category": "teleport","x": 158468,"y": -55896,"z": -739
       },
       {"name": "灵蕴","category": "lingyun","x": 122739,"y": -47966,"z": -6485
       },
@@ -1448,7 +1448,7 @@
     ]
   },
   {"id": 4014,"map": 40,"code": "PSD_PersistentLevel_C_1_4","name": "盘丝洞-4","image": "map-40-psl-04.webp","range_x": [70000, 170000],"range_y": [-70000, 30000],"range_z": [-999999, -10000],"range_side": [90000, -30500, 135000, -8000],"points": [
-      {"name": "盘丝洞-若仙庵","category": "teleport","x": 124904,"y": -44646,"z": -11976
+      {"name": "盘丝洞-若仙庵","category": "teleport","x": 125155,"y": -44869,"z": -11976
       },
       {"name": "入口","category": "start","x": 119349,"y": -41258,"z": -11109
       },
@@ -1458,7 +1458,7 @@
       },
       {"name": "宝箱","category": "baoxiang","x": 133064,"y": -67542,"z": -11497
       },
-      {"name": "盘丝洞-底层","category": "teleport","x": 149810,"y": -49144,"z": -11383
+      {"name": "盘丝洞-底层","category": "teleport","x": 150007,"y": -49005,"z": -11383
       },
       {"name": "大量蚕蛹","category": "start","x": 149254,"y": -49729,"z": -11407
       },
@@ -1472,11 +1472,11 @@
       },
       {"name": "宝箱","category": "baoxiang","x": 96331,"y": -21452,"z": -11157
       },
-      {"name": "盘丝洞-濯垢泉","category": "teleport","x": 99752,"y": -22854,"z": -11213
+      {"name": "盘丝洞-濯垢泉","category": "teleport","x": 100265,"y": -22761,"z": -11213
       },
       {"name": "猪八戒","category": "renwu","x": 100959,"y": -31832,"z": -11517
       },
-      {"name": "盘丝洞-万慈窟","category": "teleport","x": 111538,"y": 4956,"z": -4579
+      {"name": "盘丝洞-万慈窟","category": "teleport","x": 112135,"y": 4761,"z": -4579
       },
       {"name": "紫蛛儿","category": "boss","x": 122720,"y": 9621,"z": -4400
       },
@@ -1499,7 +1499,7 @@
     ]
   },
   {"id": 4017,"map": 40,"code": "PSD_PersistentLevel_C_1_7","name": "黄花观","image": "map-40-psl-hhg.webp","range_x": [40000, 180000],"range_y": [30000, 170000],"range_z": [-999999, 999999],"points": [
-      {"name": "黄花观-山道","category": "teleport","x": 142116,"y": 43608,"z": 31026
+      {"name": "黄花观-山道","category": "teleport","x": 142549,"y": 44475,"z": 31026
       },
       {"name": "黄花观起点","category": "start","x": 145113,"y": 39218,"z": 30215
       },
@@ -1509,7 +1509,7 @@
       },
       {"name": "小路","category": "start","x": 139619,"y": 77636,"z": 41082
       },
-      {"name": "黄花观-虎蛇虫林","category": "teleport","x": 146902,"y": 85592,"z": 43774
+      {"name": "黄花观-虎蛇虫林","category": "teleport","x": 147484,"y": 85384,"z": 43774
       },
       {"name": "打坐点","category": "dazuo","x": 157395,"y": 89439,"z": 44034
       },
@@ -1531,7 +1531,7 @@
       },
       {"name": "宝箱","category": "baoxiang","x": 69620,"y": 122335,"z": 51157
       },
-      {"name": "黄花观-金光","category": "teleport","x": 101340,"y": 139972,"z": 51775
+      {"name": "黄花观-金光","category": "teleport","x": 101220,"y": 140616,"z": 51775
       },
       {"name": "四妹剧情点","category": "zhixian","x": 101744,"y": 150383,"z": 52867
       },
@@ -1543,7 +1543,7 @@
       },
       {"name": "宝箱","category": "baoxiang","x": 132912,"y": 109819,"z": 45977
       },
-      {"name": "黄花观-观门","category": "teleport","x": 130951,"y": 118551,"z": 47264
+      {"name": "黄花观-观门","category": "teleport","x": 130995,"y": 118779,"z": 47264
       },
       {"name": "宝箱","category": "baoxiang","x": 113670,"y": 120377,"z": 50125
       },
@@ -1566,15 +1566,15 @@
     ]
   },
   {"id": 8000,"map": 80,"code": "ZYS01_persistentlevel_C_1","name": "紫云山","image": "map-80-zys.webp","range_x": [-55000, 65000],"range_y": [-65000, 55000],"range_z": [-999999, 999999],"points": [
-      {"name": "紫云山-千花谷","category": "teleport","x": 6421,"y": -25638,"z": 505
+      {"name": "紫云山-千花谷","category": "teleport","x": 6013,"y": -26160,"z": 505
       },
       {"name": "赤蚺","category": "renwu","x": 9983,"y": -44673,"z": 2160
       },
       {"name": "宝箱","category": "baoxiang","x": 9994,"y": -44675,"z": 2159
       },
-      {"name": "紫云山-落花庄","category": "teleport","x": 9768,"y": -854,"z": 2013
+      {"name": "紫云山-落花庄","category": "teleport","x": 10539,"y": -633,"z": 2013
       },
-      {"name": "紫云山-绕仙居","category": "teleport","x": -12466,"y": -15442,"z": 1047
+      {"name": "紫云山-绕仙居","category": "teleport","x": -12736,"y": -15072,"z": 1047
       },
       {"name": "宝箱","category": "baoxiang","x": -19632,"y": -5101,"z": 2014
       },
@@ -1592,7 +1592,7 @@
       },
       {"name": "宝箱","category": "baoxiang","x": 25189,"y": 23164,"z": 5830
       },
-      {"name": "紫云山-巢云顶","category": "teleport","x": 11705,"y": 26040,"z": 5677
+      {"name": "紫云山-巢云顶","category": "teleport","x": 11780,"y": 26290,"z": 5677
       },
       {"name": "晦月魔君","category": "boss","x": 12608,"y": 36768,"z": 7803
       },
@@ -1619,7 +1619,7 @@
   {"id": 5011,"map": 50,"code": "HYS_PersistentLevel_C_1_1","name": "火焰山","image": "map-50-hys.webp","range_x": [-75000, 175000],"range_y": [-145000, 105000],"range_z": [15000, 999999],"points": [
       {"name": "火焰山入口","category": "start","x": 109419,"y": -141108,"z": 24608
       },
-      {"name": "灰烬林-火燎一关","category": "teleport","x": 124798,"y": -135691,"z": 25124
+      {"name": "灰烬林-火燎一关","category": "teleport","x": 125168,"y": -134802,"z": 25124
       },
       {"name": "宝箱x2","category": "baoxiang","x": 120678,"y": -116451,"z": 25747
       },
@@ -1637,7 +1637,7 @@
       },
       {"name": "紫芝","category": "yaocai","x": 83637,"y": -101340,"z": 28102
       },
-      {"name": "灰烬林-灰烬台","category": "teleport","x": 79912,"y": -95825,"z": 29151
+      {"name": "灰烬林-灰烬台","category": "teleport","x": 80019,"y": -93901,"z": 29151
       },
       {"name": "石父","category": "toumu","x": 85788,"y": -92729,"z": 29184
       },
@@ -1655,7 +1655,7 @@
       },
       {"name": "萍萍","category": "renwu","x": 94048,"y": -68200,"z": 22153
       },
-      {"name": "灰烬林-火燎二关","category": "teleport","x": 97027,"y": -61626,"z": 23055
+      {"name": "灰烬林-火燎二关","category": "teleport","x": 97163,"y": -61547,"z": 23055
       },
       {"name": "宝箱","category": "baoxiang","x": 93938,"y": -63988,"z": 23280
       },
@@ -1667,7 +1667,7 @@
       },
       {"name": "隐·壁水洞入口","category": "hidden","x": 55250,"y": 1723,"z": 26270
       },
-      {"name": "火光地-清凉坡","category": "teleport","x": 31214,"y": -13409,"z": 26381
+      {"name": "火光地-清凉坡","category": "teleport","x": 31286,"y": -13921,"z": 26381
       },
       {"name": "宝箱","category": "baoxiang","x": 11509,"y": -14858,"z": 26728
       },
@@ -1689,7 +1689,7 @@
       },
       {"name": "铁球起点","category": "start","x": 36250,"y": 50212,"z": 36109
       },
-      {"name": "火焰山-火燎三关","category": "teleport","x": 33905,"y": 58556,"z": 36006
+      {"name": "火焰山-火燎三关","category": "teleport","x": 34645,"y": 60046,"z": 36006
       },
       {"name": "药材x3","category": "yaocai","x": 36834,"y": 63844,"z": 35903
       },
@@ -1717,7 +1717,7 @@
       },
       {"name": "兴烘掀、掀烘兴","category": "toumu","x": 68074,"y": 18376,"z": 22337
       },
-      {"name": "灰烬林-春秋寒","category": "teleport","x": 118974,"y": -129227,"z": 28770
+      {"name": "灰烬林-春秋寒","category": "teleport","x": 118825,"y": -130093,"z": 28770
       },
       {"name": "灰铜战车","category": "toumu","x": 98538,"y": -84647,"z": 21702
       },
@@ -1765,7 +1765,7 @@
       },
       {"name": "火枣","category": "yaocai","x": 26267,"y": 41814,"z": 15167
       },
-      {"name": "丹灶谷-罗刹宫","category": "teleport","x": 14008,"y": 25067,"z": 15013
+      {"name": "丹灶谷-罗刹宫","category": "teleport","x": 12739,"y": 24705,"z": 15013
       },
       {"name": "宝箱","category": "baoxiang","x": 11279,"y": 27503,"z": 14582
       },
@@ -1791,13 +1791,13 @@
       },
       {"name": "鳖宝","category": "jingpo","x": 28307,"y": -15861,"z": 6653
       },
-      {"name": "丹灶谷-谷口","category": "teleport","x": 39809,"y": -33662,"z": 7820
+      {"name": "丹灶谷-谷口","category": "teleport","x": 38305,"y": -33091,"z": 7820
       },
       {"name": "地下起点","category": "start","x": 53485,"y": -37725,"z": 7604
       },
       {"name": "瞌睡虫悦","category": "jiushi","x": -3583,"y": 41011,"z": 18740
       },
-      {"name": "丹灶谷-翠云殿","category": "teleport","x": 4246,"y": 27307,"z": 17901
+      {"name": "丹灶谷-翠云殿","category": "teleport","x": 4237,"y": 27139,"z": 17901
       }
     ]
   },
@@ -1818,9 +1818,9 @@
       },
       {"name": "步云鹿","category": "toumu","x": -46997,"y": -88518,"z": 5673
       },
-      {"name": "捕螂汀","category": "teleport","x": -25342,"y": 131825,"z": -3639
+      {"name": "捕螂汀","category": "teleport","x": -26462,"y": 130207,"z": -3639
       },
-      {"name": "碧臂螂","category": "teleport","x": -24678,"y": 131637,"z": -3621
+      {"name": "碧臂螂","category": "teleport","x": -24661,"y": 133718,"z": -3621
       },
       {"name": "石子","category": "toumu","x": -25714,"y": 72492,"z": 1840
       },
@@ -1838,19 +1838,19 @@
       },
       {"name": "如意金箍棒","category": "yaojin","x": -69970,"y": 180097,"z": 9766
       },
-      {"name": "水帘洞-峰回路","category": "teleport","x": -71892,"y": 200689,"z": 11116
+      {"name": "水帘洞-峰回路","category": "teleport","x": -72022,"y": 201069,"z": 11116
       },
       {"name": "毒统领1","category": "toumu","x": 7859,"y": 4514,"z": -770
       },
       {"name": "毒统领2","category": "toumu","x": 6768,"y": -92707,"z": 9913
       },
-      {"name": "花果山-见鹿林","category": "teleport","x": -41547,"y": -71986,"z": 7250
+      {"name": "花果山-见鹿林","category": "teleport","x": -42011,"y": -71719,"z": 7250
       },
       {"name": "毒统领3","category": "toumu","x": 151433,"y": 39637,"z": 23465
       },
       {"name": "毒统领4","category": "toumu","x": 29205,"y": 116160,"z": 6713
       },
-      {"name": "山脚-青嶂道","category": "teleport","x": 106576,"y": 104390,"z": 14394
+      {"name": "山脚-青嶂道","category": "teleport","x": 106418,"y": 104288,"z": 14394
       },
       {"name": "大胜套装","category": "baoxiang","x": 130265,"y": 129817,"z": 19078
       },
@@ -1861,7 +1861,7 @@
     ]
   },
   {"id": 7000,"map": 70,"code": "BSD01_Guide_C_1","name": "碧水洞","image": "map-70-bsd.webp","range_x": [90000, 230000],"range_y": [-155000, -15000],"range_z": [-999999, 999999],"points": [
-      {"name": "壁水洞-炼魔坑","category": "teleport","x": 214706,"y": -44239,"z": 34297
+      {"name": "壁水洞-炼魔坑","category": "teleport","x": 214800,"y": -43995,"z": 34297
       },
       {"name": "打坐点","category": "dazuo","x": 209959,"y": -50384,"z": 33326
       },
@@ -1871,7 +1871,7 @@
       },
       {"name": "九转金丹","category": "baoxiang","x": 185741,"y": -39474,"z": 33225
       },
-      {"name": "璧水洞-洞天深处","category": "teleport","x": 170141,"y": -47701,"z": 32236
+      {"name": "璧水洞-洞天深处","category": "teleport","x": 170249,"y": -47940,"z": 32236
       },
       {"name": "宝箱","category": "baoxiang","x": 157383,"y": -45560,"z": 30715
       },
@@ -1885,7 +1885,7 @@
       },
       {"name": "棺材宝箱","category": "baoxiang","x": 120331,"y": -62030,"z": 27706
       },
-      {"name": "璧水洞-水火道","category": "teleport","x": 96490,"y": -68785,"z": 21418
+      {"name": "璧水洞-水火道","category": "teleport","x": 96268,"y": -68920,"z": 21418
       },
       {"name": "壁水金睛兽","category": "boss","x": 99936,"y": -77123,"z": 20431
       },
