@@ -45,6 +45,8 @@ internal static class RouteFollower
     /// 用备用坐标（areas.json 岸边点）重试寻路。一次性，用完即清。</summary>
     static FVector? _backupGoal;
     static int _offRouteCount;              // 连续偏离次数（防重规划死循环）
+    static long _offRouteSince;             // 偏离开始时间戳（0=未偏离；2026-09-03 接大佬确认窗口）
+    static float _offRouteStartProgress;    // 偏离起始的路径进度 cm（用于 9 米前进容忍）
     static long _startTick;                 // 跟随启动时间：起步后 3 秒内不播转弯（防起步播报被吞）
     static bool _endReachedSpoken;          // "已到路线尽头"提示只播一次
     static int _endReplanCount;             // 截断续航次数（2026-08-15：防自动续航死循环）
@@ -53,7 +55,9 @@ internal static class RouteFollower
 
     const float TurnAheadCm = 1500f;    // 弯道提前 15m 播报
     const float TurnNowCm = 300f;       // 弯道到点 3m 内播"左转/右转"
-    const float OffRouteCm = 4000f;     // 偏离 40m 重规划
+    const float OffRouteCm = 1800f;                 // 偏离 18m 触发（2026-09-03 接大佬，原 40m）
+    const int OffRouteConfirmMs = 3500;             // 偏离持续 3.5 秒才重规划（确认窗口，防误触发）
+    const float OffRouteProgressGraceCm = 900f;     // 偏离期间路径进度前进 ≥9m 视为赶路，不算偏离
     const float ArriveCm = 800f;        // 到达 8m
     const int ProgressStepM = 50;       // 每 50m 播报进度
     const int MaxEndReplans = 3;        // 截断续航最多重规划次数（2026-08-15）
@@ -187,6 +191,8 @@ internal static class RouteFollower
                     _backupGoal = backup;
                     _needReplan = true;
                     _offRouteCount = 0;
+                    _offRouteSince = 0L;
+                    _offRouteStartProgress = 0f;
                     _endReachedSpoken = false;
                     _endReplanCount = 0;
                     A11yLog.Info($"[路线跟随] 导航中切换目标: {name}");
@@ -199,6 +205,8 @@ internal static class RouteFollower
             _running = true;
             _stop = false;
             _offRouteCount = 0;
+            _offRouteSince = 0L;
+            _offRouteStartProgress = 0f;
             _endReachedSpoken = false;
             _endReplanCount = 0;
             _needReplan = false;
@@ -382,14 +390,34 @@ internal static class RouteFollower
                     {
                         _endReachedSpoken = true;
                         A11yTolk.Speak($"已到路线尽头，距{_targetName}还有{goalDist / 100f:F0}米，继续朝提示方向走", interrupt: true);
-                        
                         A11yLog.Warning($"[路线跟随] 路径尽头但未到目标: 距目标 {goalDist / 100f:F0}m（可能路径截断）");
                     }
                 }
 
-                // 偏离判断：离路径最近点 >40m → 重规划（防死循环：连续 3 次停止；刚切换目标的本轮跳过）
+                // 偏离判断（2026-09-03 接大佬确认窗口）：离路线 >18m 先不慌——持续 3.5 秒且没在前进才算偏离。
+                // 前进容忍：偏离期间路径进度又前进 ≥9m 说明在赶路/抄近道，不算偏离。连续 3 次才停；刚切换目标本轮跳过。
                 if (!replanned && DistanceCm(pos, _path[near]) > OffRouteCm)
                 {
+                    // 首次触发：记录偏离开始时刻 + 起始进度
+                    if (_offRouteSince == 0L)
+                    {
+                        _offRouteSince = Environment.TickCount;
+                        _offRouteStartProgress = walked;
+                    }
+                    // 前进容忍：偏离期间路径进度前进 ≥9m → 清零，当没偏过
+                    if (walked - _offRouteStartProgress >= OffRouteProgressGraceCm)
+                    {
+                        _offRouteSince = 0L;
+                        _offRouteCount = 0;
+                        continue;
+                    }
+                    // 确认窗口：持续不足 3.5 秒 → 继续观察，不重规划
+                    if (Environment.TickCount - _offRouteSince < OffRouteConfirmMs)
+                    {
+                        Thread.Sleep(100);
+                        continue;
+                    }
+                    // 确认偏离 → 重规划
                     _offRouteCount++;
                     if (_offRouteCount >= 3)
                     {
@@ -403,10 +431,15 @@ internal static class RouteFollower
                         A11yLog.Warning("[路线跟随] 重规划失败，停止");
                         break;
                     }
+                    _offRouteSince = 0L;
+                    _offRouteStartProgress = 0f;
                     _endReplanCount = 0;   // 偏离重规划=全新路线，截断续航计数清零
                     Thread.Sleep(2000);
                     continue;
                 }
+                // 未偏离：清空偏离状态
+                _offRouteSince = 0L;
+                _offRouteStartProgress = 0f;
                 _offRouteCount = 0;
 
                 // 弯道/进度播报（起步播报已在寻路后立即执行）
