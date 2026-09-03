@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using WkAccess.A11y;
+using WkAccess.BM;
 
 namespace WkAccess.BM.Navigation;/// <summary>
 /// 地图静态数据（来自 11.17 地图 mod 的 areas.json，社区提取的完整地图数据）：
@@ -107,6 +108,50 @@ public static class AreasData
         double bestDist = maxDistMeters * 100.0;   // 米→厘米
         foreach (var area in _areas)
         {
+            foreach (var p in area.Points)
+            {
+                if (categories != null && !categories.Contains(p.Category)) continue;
+                double dx = p.X - px, dy = p.Y - py;
+                double dist = Math.Sqrt(dx * dx + dy * dy);
+                if (dist < bestDist)
+                {
+                    bestDist = dist;
+                    best = p;
+                }
+            }
+        }
+        return best;
+    }
+
+    /// <summary>当前地图关卡 token（如 "HFS01"）：从 CurrentMapName 提取，提取逻辑与 ChapterFromMapName 相同
+    /// （兼容 "/Game/00Main/Maps/HFS01/HFS01_PersistentLevel" 与 "HFS01_PersistentLevel" 两种格式）。</summary>
+    static string CurrentMapCodeToken()
+    {
+        var mapName = GameState.CurrentMapName;
+        if (string.IsNullOrEmpty(mapName)) return "";
+        try
+        {
+            int idx = mapName.LastIndexOf('/');
+            string levelToken = idx >= 0 ? mapName.Substring(idx + 1) : mapName;
+            int sep = levelToken.IndexOf('_');
+            if (sep > 0) levelToken = levelToken.Substring(0, sep);
+            return levelToken.Length >= 2 ? levelToken : "";
+        }
+        catch { return ""; }
+    }
+
+    /// <summary>水平距离最近点（限当前地图，2026-09-03 修复跨地图误匹配）：areas.json 各区域坐标是各自地图
+    /// 的空间，不分地图搜最近会把其他地图的 Boss/头目点算进来（名字解析失败触发坐标兜底时误报别的图的目标）。
+    /// 原 GetNearestHorizontal 签名不动（其他地方还在用）。</summary>
+    public static Point? GetNearestHorizontalInCurrentMap(float px, float py, ICollection<string>? categories, double maxDistMeters)
+    {
+        string token = CurrentMapCodeToken();
+        Point? best = null;
+        double bestDist = maxDistMeters * 100.0;   // 米→厘米
+        foreach (var area in _areas)
+        {
+            if (!string.IsNullOrEmpty(token) && !area.Code.StartsWith(token, StringComparison.OrdinalIgnoreCase))
+                continue;                          // 只搜当前地图
             foreach (var p in area.Points)
             {
                 if (categories != null && !categories.Contains(p.Category)) continue;
