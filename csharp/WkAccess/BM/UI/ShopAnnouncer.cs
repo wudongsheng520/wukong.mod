@@ -12,8 +12,8 @@ namespace WkAccess.BM.UI;
 ///   非买入/卖出页签——2026-08-11 用户反馈实锤，名称不可靠故不播报）
 /// - 当前商品：ItemPanel.DataStore.ActiveItem.Value = DSGoodsItem
 ///   （ItemId/StoreNum 为 GSUIBiProp 包装；OriginData.mData.itemId_/storeNum_ 为裸 Int32）
-/// - 价格：DataStore.SecConfirm.MoneyCostItem.CostNum（买入/卖出价，随选中商品实时更新，
-///   无需打开确认弹窗；货币 ItemId=1002=灵蕴）
+/// - 价格：聚焦格子的商品配置表（买入=ShopItemDesc.SellMoneyConfigValue，卖出=ItemDesc.SellPrice，
+///   静态配置、聚焦事件同步可读；不再读 SecConfirm.MoneyCostItem.CostNum——运行时异步更新会串价）
 /// - 商品格子 = BI_InventoryItem_Shop_C（TileView 动态条目）：无聚焦事件、无 WidgetTree 根
 ///   （GetRootWidget null），只能走数据轮询，不能靠焦点链路。
 /// </summary>
@@ -470,7 +470,7 @@ public static class ShopAnnouncer
     }
 
     /// <summary>从商品配置读权威价格：买入=SellMoneyConfigValue，卖出=ItemDesc.SellPrice。
-    /// （2026-09-04 取代 ReadCostNum：聚焦事件先于游戏异步价格更新，读运行时 CostNum 会串价）</summary>
+    /// （2026-09-04：聚焦事件先于游戏异步价格更新，读运行时 CostNum 会串价，故改读静态配置）</summary>
     static int ReadGoodsPrice(object? goods)
     {
         if (goods == null) return 0;
@@ -484,14 +484,6 @@ public static class ShopAnnouncer
         int goodsId = ReadBiPropInt(goods.GetType().GetField("Id", _flags)?.GetValue(goods)) ?? 0;
         var shopDesc = GameDBRuntime.GetShopItemDesc(goodsId);
         return shopDesc?.SellMoneyConfigValue ?? 0;
-    }
-
-    /// <summary>从 SecConfirm.MoneyCostItem.CostNum 读取价格。</summary>
-    static int? ReadCostNum(object? ds)
-    {
-        var sec = ds?.GetType().GetField("SecConfirm", _flags)?.GetValue(ds);
-        var money = sec?.GetType().GetField("MoneyCostItem", _flags)?.GetValue(sec);
-        return ReadBiPropInt(money?.GetType().GetField("CostNum", _flags)?.GetValue(money));
     }
 
     /// <summary>从 SecConfirm.MoneyCostItem.OwnNum 读取玩家货币余额（灵蕴）。</summary>
