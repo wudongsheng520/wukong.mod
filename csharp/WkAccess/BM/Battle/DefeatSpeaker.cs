@@ -11,7 +11,7 @@ namespace WkAccess.BM.Battle;
 /// 换掉轮询血条的原因：轮询会把"玩家死亡导致 Boss 重置"误判成"击败"（假播报）；
 /// 原生 BeKilled 只在单位真被击杀时触发，玩家死亡重置不触发——天然免疫假播报。
 /// 实测（白衣秀士两阶段）：A=被击杀者(BossBar) B=击杀者(玩家)，A 直接读出名字+类型。
-/// 延迟 2.5s 播报：避开击杀瞬间"等级提升/获得灵魄/掉落"播报潮互相抢断（沿用已验证方案）。
+/// 延迟 3.5s 播报：避开击杀瞬间"等级提升/获得灵魄/掉落"播报潮互相抢断（带剧情结算的 Boss 掉落更晚）。
 /// </summary>
 public static class DefeatSpeaker
 {
@@ -61,13 +61,13 @@ public static class DefeatSpeaker
             string speakText = $"已击败 {name}";
             A11yLog.Info($"[DefeatSpeaker] 已击败 {name}");
 
-            // 延迟 2.5s 播报：避开击杀瞬间的结算播报潮（等级提升/获得灵魄/掉落互相抢断）
+            // 延迟 3.5s 播报：避开击杀瞬间的结算播报潮（等级提升/获得灵魄/掉落互相抢断）
             int gen = ++_speechGen;
             System.Threading.Tasks.Task.Run(async () =>
             {
                 try
                 {
-                    await System.Threading.Tasks.Task.Delay(2500);
+                    await System.Threading.Tasks.Task.Delay(3500);
                     if (gen != _speechGen || !_alive) return;   // 被新播报顶替 / mod 卸载 → 放弃
                     FThreading.RunOnGameThread(() => A11yTolk.Speak(speakText, interrupt: true));
                 }
