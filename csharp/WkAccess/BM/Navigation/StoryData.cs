@@ -330,7 +330,7 @@ public static class StoryData
             var bp = best.GetActorLocation();
             RecordKnownPos(key, bp);
             A11yLog.Info($"[StoryData] 记录Boss真实位置: {st.Name} @ ({bp.X:F0},{bp.Y:F0},{bp.Z:F0})");
-            return new StationResolve { Pos = bp, Actor = best };
+            return new StationResolve { Pos = bp, Actor = best, BackupPos = FindAreasPos(st.Name, new[] { "boss", "toumu" }) };
         }
         // ② 原生坐标库 Boss 首见位置（2026-08-13：见过的 Boss 统一入库，跨会话可用）
         var bNative = RebirthPointLibrary.FindBossPosByStationName(st.Name);
