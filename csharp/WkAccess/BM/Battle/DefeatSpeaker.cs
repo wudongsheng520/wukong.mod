@@ -26,6 +26,10 @@ public static class DefeatSpeaker
 
     static long _lastPollMs;
 
+    // 延迟播报存活/代际（2026-09-03 修复"已击败"被击杀结算播报潮吞掉）：Stop 时作废延迟任务
+    static volatile bool _alive = true;
+    static int _speechGen;
+
     // 关注表：仅 Boss/头目（Address → actor 引用，秒杀掉出列表后仍可直读血条）
     static readonly Dictionary<long, AActor> _watched = new();
     // 上次状态：死亡边沿判定 + 名字快照（死亡瞬间坐标兜底可能失效，用快照保底）
@@ -38,6 +42,7 @@ public static class DefeatSpeaker
     /// <summary>初始化（顺手 A）：订阅 Evt_BGW_UnitDead 打 string 日志，探查参数语义。</summary>
     public static void TryInit(UObject context)
     {
+        _alive = true;   // 热重载复位存活标志（延迟播报任务据此放弃）
         if (_subscribed) return;
         try
         {
@@ -74,6 +79,8 @@ public static class DefeatSpeaker
         _watched.Clear();
         _last.Clear();
         _lastPollMs = 0;
+        _alive = false;    // 作废挂起的延迟播报（防卸载后残留开口）
+        _speechGen++;      // 代际 +1：所有在途延迟播报据此放弃
     }
 
     /// <summary>Boss/头目死亡边沿监控（游戏线程调用；节流自适应战斗态）。</summary>
@@ -147,8 +154,21 @@ public static class DefeatSpeaker
                         catch { }
                     }
                     if (name == "怪物" || name == "NPC") name = "头目";   // 名字都没解析出来，退而求其次
-                    A11yTolk.Speak($"已击败 {name}", interrupt: true);
+                    string speakText = $"已击败 {name}";
                     A11yLog.Info($"[DefeatSpeaker] 已击败 {name} (hp {prev.Hp:P1}->{hp:P1})");
+                    // 延迟 2.5s 播报（2026-09-03 修复）：击杀瞬间"等级提升/获得灵魄/掉落"播报潮全用
+                    // interrupt 互相抢断，立即播会被挤掉。等结算播报潮过去再出声，确保"已击败"完整。
+                    int gen = ++_speechGen;
+                    System.Threading.Tasks.Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await System.Threading.Tasks.Task.Delay(2500);
+                            if (gen != _speechGen || !_alive) return;   // 被新播报顶替 / mod 卸载 → 放弃
+                            FThreading.RunOnGameThread(() => A11yTolk.Speak(speakText, interrupt: true));
+                        }
+                        catch { }
+                    });
                 }
 
                 _watched.Remove(kv.Key);
