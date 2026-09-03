@@ -443,7 +443,19 @@ public static class EnvironmentScanner
                     // 实测坐标偏差可达 40+ 米（广智 areas.json 记录 vs story-coords 实测 ≈ 45 米），
                     // 且 Z 数据不一致，50 米 3D 上限会漏匹配回退"Boss"——改用 100 米水平距离，
                     // 与扫描半径（60m 水平）口径一致，覆盖偏差 + Boss 80m 活动范围）
-                    string name = EnemyTracker.ResolveEnemyName(unit);
+                    // 任务 NPC（马面等：兼挂血条 + 交互组件）优先用交互组件真名，不走怪物卡片表——
+                    // 否则 ResID 在影神图表里可能错映射（实测：马面被播成"火焰山土地"）
+                    var idata = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(unit);
+                    string name;
+                    if (idata?.InteractiveUnitCommDesc != null)
+                    {
+                        name = EnvironmentScanner.ResolveNpcName(unit);
+                        if (name == "NPC") name = EnemyTracker.ResolveEnemyName(unit);  // 交互名解析失败时回退怪物表
+                    }
+                    else
+                    {
+                        name = EnemyTracker.ResolveEnemyName(unit);
+                    }
                     if (name == "怪物")
                     {
                         var near = AreasData.GetNearestHorizontal(pos.X, pos.Y, new[] { "boss", "toumu" }, 100.0);
