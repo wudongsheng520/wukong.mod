@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Threading;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.A11yMod;   // 2026-08-30：EnvironmentScanSpeaker.SpeechGen（双击作废延迟念词）
 using WkAccess.BM.Battle;
 
 namespace WkAccess.BM.Navigation;
@@ -73,8 +74,7 @@ internal static class RouteFollower
     /// 相机朝向 = GetPlayerYaw；路线方向 = 路径最近点所在段的方向角。
     /// 2026-08-10：探墙/绕行提示已按用户要求移除（GSPathFind 在 X>-2000 区域原生崩溃）。
     /// 2026-08-29：念词前先响一声空间"叮"（信标），指向路线前方下一个路径点。
-    /// 2026-09-03：按用户要求移除短按叮声（持续信标已覆盖指路），只念方向词；
-    ///   同时删掉叮词间 0.3s 延迟任务（无叮即无冲突），改为同步念词。
+    /// 2026-09-03：曾按用户要求移除短按叮声（提交 4144449），因声呐信标仍在开发中，本提交恢复原版。
     /// </summary>
     public static void SpeakHeadingGuide()
     {
@@ -106,10 +106,30 @@ internal static class RouteFollower
             double segAng = SegAngle(seg);
             double rel = NormalizeDeg(segAng - yaw);   // 路线相对相机：正=路线在相机顺时针方向（右侧），应向右转
 
-            // ── 2026-09-03：短按叮声已按用户要求移除（持续信标已覆盖指路），只念方向词。
+            // ── 信标"叮"（2026-08-30 修正）：叮和词共用同一个基准（路线段方向 rel）。
+            // 旧版 TryBeacon 指向顶点，和词的"段方向"不是一回事——玩家偏离路径中线时两者打架
+            // （词说"方向正确直行"、叮却偏左/偏右）。改成和词同源的 rel，两者永远一致。
+            // 2026-09-03：本段曾按用户要求移除（提交 4144449），因声呐信标仍在开发中，本提交恢复。
+            double az = ((rel % 360) + 360) % 360;   // rel(-180..180) → 0..360 顺时针（0=正前）
+            if (SpatialBeep.IsReady)
+                SpatialBeep.Play(az, 3.0);           // 固定近距 3m：音量饱满、纯指方向
+
             string word = HeadingToWord(rel);
-            A11yLog.Info($"[路线跟随] 朝向引导: 路线角={segAng:F0}° 相机={yaw:F0}° 相对={rel:F0}° -> {word}");
-            FThreading.RunOnGameThread(() => A11yTolk.Speak(word, true));
+            A11yLog.Info($"[路线跟随] 朝向引导: 路线角={segAng:F0}° 相机={yaw:F0}° 相对={rel:F0}° 信标方位={az:F0}° -> {word}");
+
+            // 叮约 0.4 秒，等 0.3 秒再念词，避免两者同时出声互相盖掉（写法参考 NavMenu.SpeakTarget）。
+            // 捕获代际：双击会递增 SpeechGen 作废（防与传送询问打架，2026-08-30）
+            int gen = EnvironmentScanSpeaker.SpeechGen;
+            System.Threading.Tasks.Task.Run(async () =>
+            {
+                try
+                {
+                    await System.Threading.Tasks.Task.Delay(300);
+                    if (gen != EnvironmentScanSpeaker.SpeechGen) return;
+                    FThreading.RunOnGameThread(() => A11yTolk.Speak(word, true));
+                }
+                catch { }
+            });
         }
         catch (Exception ex)
         {
