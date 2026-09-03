@@ -19,8 +19,14 @@ namespace WkAccess.BM.UI;
 /// - 详情字段（已收集时正确）：LegacyNameTxt=名 / LegacyPassiveTxt=被动描述 /
 ///   LegacyTalentDescViewList[i].TalentNameTxt/TalentDescTxt=强化选项。
 ///
+/// - 参悟模式：按 A 进入后 IsActiveDisplayMode 变 true，光标落在三个强化选项上，
+///   DSLegacyDetail.SelectedDescPos=当前选中选项（0..2），方向键上下走
+///   VILegacyDetail.CustomWidgetNav 改它；状态在 DSLegacyDetail.LegacyTalentStateList
+///   （0未拥有/1隐藏/2锁定/3可参悟/4已参悟）。
+///
 /// 播报策略：切根器格子——已收集播"名字"，未收集播"未解锁"；Y 键——已收集播完整详情
-/// （名。被动描述。强化选项一：名，描述…），未收集播"未解锁"。
+/// （名。被动描述。强化选项一：名，描述…），未收集播"未解锁"；参悟模式——方向键移动
+/// 强化选项光标时播"名字。状态。描述"，进入参悟模式也播当前项（盲人知道自己要朝哪个方向强化）。
 /// </summary>
 public static class LearnLegacyTalentAnnouncer
 {
@@ -29,6 +35,8 @@ public static class LearnLegacyTalentAnnouncer
 
     static bool _active;
     static int _lastRootIdx = -1;   // 当前选中根器格子键（变化触发播报）
+    static int _lastDescPos = -1;   // 当前选中强化选项下标（参悟模式，变化触发播报）
+    static bool _wasActiveMode;     // 上次是否处于参悟模式（false→true 触发入场播报）
     static Timer? _timer;
 
     static readonly System.Reflection.BindingFlags _flags =
@@ -81,6 +89,8 @@ public static class LearnLegacyTalentAnnouncer
         if (_active) return;
         _active = true;
         _lastRootIdx = -1;
+        _lastDescPos = -1;
+        _wasActiveMode = false;
         A11yLog.Info("[LearnLegacy] 根器页监听启动");
         if (_timer == null)
         {
@@ -110,30 +120,119 @@ public static class LearnLegacyTalentAnnouncer
         try
         {
             var legacyDs = ReadField(page, "LegacyDataStore");
-            int idx = ReadBiPropInt(ReadField(legacyDs, "SelectedLegacyItemIdx")) ?? -1;
-            if (idx < 0) return;
-            if (idx == _lastRootIdx) return;
-            _lastRootIdx = idx;
-
-            var item = GetLegacyItem(legacyDs, idx);
-            if (item == null) return;
-
-            if (!IsCollected(item))
-            {
-                A11yLog.Info("[LearnLegacy] 根器: 未解锁");
-                OnAnnounce?.Invoke("未解锁");
-                return;
-            }
-
-            int legacyId = ReadIntField(item, "LegacyID");
-            var name = BagItemTracker.ResolveItemName(legacyId);
-            if (!string.IsNullOrEmpty(name))
-            {
-                A11yLog.Info($"[LearnLegacy] 根器: {name}");
-                OnAnnounce?.Invoke(name!);
-            }
+            PollRelicSelection(legacyDs);
+            PollTalentOption(page, legacyDs);
         }
         catch { }
+    }
+
+    /// <summary>挑根器：SelectedLegacyItemIdx 变化 → 播名字/未解锁。</summary>
+    static void PollRelicSelection(object legacyDs)
+    {
+        int idx = ReadBiPropInt(ReadField(legacyDs, "SelectedLegacyItemIdx")) ?? -1;
+        if (idx < 0) return;
+        if (idx == _lastRootIdx) return;
+        _lastRootIdx = idx;
+
+        var item = GetLegacyItem(legacyDs, idx);
+        if (item == null) return;
+
+        if (!IsCollected(item))
+        {
+            A11yLog.Info("[LearnLegacy] 根器: 未解锁");
+            OnAnnounce?.Invoke("未解锁");
+            return;
+        }
+
+        int legacyId = ReadIntField(item, "LegacyID");
+        var name = BagItemTracker.ResolveItemName(legacyId);
+        if (!string.IsNullOrEmpty(name))
+        {
+            A11yLog.Info($"[LearnLegacy] 根器: {name}");
+            OnAnnounce?.Invoke(name!);
+        }
+    }
+
+    /// <summary>参悟模式：追踪三个强化选项的光标（SelectedDescPos）变化并播报。
+    /// 进入参悟模式（IsActiveDisplayMode false→true）也播当前选项，让盲人知道光标落在哪。</summary>
+    static void PollTalentOption(GSUIPage page, object legacyDs)
+    {
+        try
+        {
+            bool active = ReadBiPropBool(ReadField(legacyDs, "IsActiveDisplayMode"));
+            var detail = ReadField(page, "LegacyDetailView");
+            var detailDs = ReadField(detail, "DataStore");
+            int pos = ReadBiPropInt(ReadField(detailDs, "SelectedDescPos")) ?? -1;
+
+            // 刚进入参悟模式：光标落到第一个可参悟选项，播当前选项
+            if (active && !_wasActiveMode)
+            {
+                _wasActiveMode = true;
+                _lastDescPos = pos;
+                AnnounceOption(page, pos);
+                return;
+            }
+            _wasActiveMode = active;
+
+            if (!active) return;                        // 还在挑根器，不播
+            if (pos < 0 || pos == _lastDescPos) return; // 光标没动，不播
+            _lastDescPos = pos;
+            AnnounceOption(page, pos);
+        }
+        catch { }
+    }
+
+    /// <summary>播报当前选中的强化选项："名字。状态。描述"。</summary>
+    static void AnnounceOption(GSUIPage page, int pos)
+    {
+        var text = BuildOptionText(page, pos);
+        if (string.IsNullOrEmpty(text)) return;
+        A11yLog.Info($"[LearnLegacy] 参悟选项[{pos}]: {text}");
+        OnAnnounce?.Invoke(text!);
+    }
+
+    /// <summary>组装当前选项播报文本：TalentNameTxt + 状态 + TalentDescTxt。</summary>
+    static string? BuildOptionText(GSUIPage page, int pos)
+    {
+        try
+        {
+            var detail = ReadField(page, "LegacyDetailView");
+            var detailDs = ReadField(detail, "DataStore");
+            var views = ReadField(detail, "LegacyTalentDescViewList") as System.Collections.IList;
+
+            object? item = views != null && pos >= 0 && pos < views.Count ? views[pos] : null;
+            var name = Clean(ReadFieldText(item, "TalentNameTxt"));
+            var desc = Clean(ReadFieldText(item, "TalentDescTxt"));
+
+            var states = ReadField(detailDs, "LegacyTalentStateList") as System.Collections.IList;
+            var state = states != null && pos >= 0 && pos < states.Count
+                ? TalentStateName(states[pos])
+                : null;
+
+            var parts = new List<string>();
+            if (!string.IsNullOrEmpty(name)) parts.Add(name!);
+            if (!string.IsNullOrEmpty(state)) parts.Add(state!);
+            if (!string.IsNullOrEmpty(desc)) parts.Add(desc!);
+            return parts.Count == 0 ? null : string.Join("。", parts);
+        }
+        catch { return null; }
+    }
+
+    /// <summary>ELegacyTalentState（0未拥有/1隐藏/2锁定/3可参悟/4已参悟）→ 中文。</summary>
+    static string? TalentStateName(object? state)
+    {
+        try
+        {
+            return Convert.ToInt32(state) switch
+            {
+                4 => "已参悟",
+                3 => "可参悟",
+                2 => "未解锁",
+                1 => "不可用",
+                _ => null,
+            };
+        }
+        catch { return null; }
     }
 
     /// <summary>Y 键：当前根器详情。已收集→"名。被动描述。强化选项…"；未收集→"未解锁"。</summary>
@@ -264,6 +363,19 @@ public static class LearnLegacyTalentAnnouncer
             return prop.GetType().GetField("MValue", _flags)?.GetValue(prop);
         }
         catch { return null; }
+    }
+
+    /// <summary>读 GSUIBiProp&lt;bool&gt; 的值。</summary>
+    static bool ReadBiPropBool(object? prop)
+    {
+        try
+        {
+            var v = ReadBiPropValue(prop);
+            if (v is bool b) return b;
+            if (v is int i) return i != 0;
+        }
+        catch { }
+        return false;
     }
 
     static int ReadIntField(object obj, string name)
