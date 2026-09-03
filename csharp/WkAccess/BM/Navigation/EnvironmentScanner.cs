@@ -443,19 +443,8 @@ public static class EnvironmentScanner
                     // 实测坐标偏差可达 40+ 米（广智 areas.json 记录 vs story-coords 实测 ≈ 45 米），
                     // 且 Z 数据不一致，50 米 3D 上限会漏匹配回退"Boss"——改用 100 米水平距离，
                     // 与扫描半径（60m 水平）口径一致，覆盖偏差 + Boss 80m 活动范围）
-                    // 任务 NPC（马面等：兼挂血条 + 交互组件）优先用交互组件真名，不走怪物卡片表——
-                    // 否则 ResID 在影神图表里可能错映射（实测：马面被播成"火焰山土地"）
-                    var idata = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(unit);
-                    string name;
-                    if (idata?.InteractiveUnitCommDesc != null)
-                    {
-                        name = EnvironmentScanner.ResolveNpcName(unit);
-                        if (name == "NPC") name = EnemyTracker.ResolveEnemyName(unit);  // 交互名解析失败时回退怪物表
-                    }
-                    else
-                    {
-                        name = EnemyTracker.ResolveEnemyName(unit);
-                    }
+                    string name = ResolveUnitName(unit, out bool isBossLike);
+                    isBoss = isBoss || isBossLike;   // 坐标兜底命中 boss 分类点 → 提升为 Boss（2026-09-03 抽公共函数保留原行为）
                     if (name == "怪物")
                     {
                         var near = AreasData.GetNearestHorizontal(pos.X, pos.Y, new[] { "boss", "toumu" }, 100.0);
@@ -623,6 +612,35 @@ public static class EnvironmentScanner
         }
         catch { }
         return "NPC";
+    }
+
+    /// <summary>单位 → 正确名字（怪物扫描/击败播报共用，2026-09-03 抽公共函数）：
+    /// ①任务 NPC（兼挂血条+交互组件）优先交互真名（修马面误报"火焰山土地"）；
+    /// ②怪物名字表（影神图卡片）；③坐标兜底（限当前地图，修跨地图误匹配）。
+    /// isBossLike：坐标兜底命中 boss 分类点 → true（调用方提升 isBoss，保留原扫描行为）。</summary>
+    public static string ResolveUnitName(AActor unit, out bool isBossLike)
+    {
+        isBossLike = false;
+        // ① 任务 NPC（马面等）优先用交互组件真名，不走怪物卡片表——否则 ResID 在影神图表里可能错映射
+        var idata = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(unit);
+        if (idata?.InteractiveUnitCommDesc != null)
+        {
+            var npc = ResolveNpcName(unit);
+            if (npc != "NPC") return npc;
+        }
+        // ② 怪物名字表
+        var name = EnemyTracker.ResolveEnemyName(unit);
+        if (name != "怪物") return name;
+        // ③ 坐标兜底（限当前地图 100m 水平匹配，2026-09-03 修跨地图误匹配）
+        var pos = unit.GetActorLocation();
+        var near = AreasData.GetNearestHorizontalInCurrentMap(pos.X, pos.Y, new[] { "boss", "toumu" }, 100.0);
+        if (near != null)
+        {
+            isBossLike = near.Category == "boss";
+            A11yLog.Debug($"[Scan] 坐标兜底: {near.Name} (resId={(unit as BGUCharacterCS)?.GetResID()})");
+            return near.Name;
+        }
+        return name;   // 兜底失败："怪物"（调用方决定显示什么）
     }
 
     static List<ScanTarget> CollectBuildings()
