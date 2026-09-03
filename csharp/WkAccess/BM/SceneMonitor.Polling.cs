@@ -122,6 +122,19 @@ public static partial class SceneMonitor
         // 战斗闸门轮询（2026-08-21）：内部 1 秒节流，战斗（Boss/头目/小怪）中禁用 左/上/右 辅助键
         CombatGate.Poll();
 
+        // 击败播报（2026-09-03，临时探针演进为正式模块）：Boss/头目死亡播报"已击败 xxx"。
+        // 轮询频率战斗态自适应（战斗 250ms / 非战斗 1000ms）；顺带订阅 Evt_BGW_UnitDead 打 string 日志（探查参数语义）。
+        try
+        {
+            var world = WkUtils.GetWorld();
+            if (world != null) DefeatSpeaker.TryInit(world);
+            DefeatSpeaker.Poll();
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SceneMonitor] DefeatSpeaker 异常: {ex.Message}");
+        }
+
         if (!_eventsSubscribed)
         {
             try
