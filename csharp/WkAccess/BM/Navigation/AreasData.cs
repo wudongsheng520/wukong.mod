@@ -98,31 +98,6 @@ public static class AreasData
         return best;
     }
 
-    /// <summary>水平距离最近点（忽略 Z，2026-08-11 新增）：口径与扫描半径一致（扫描按水平距离过滤）。
-    /// 3D 距离会把 areas.json 与游戏 actor 的 Z 数据偏差算进去——实测坐标偏差可达 40 米
-    /// （story-coords 校准：广智 areas.json 记录 (32077,-20854,4920) vs 实测 (36388,-19690,4978) ≈ 45 米），
-    /// Z 稍有出入 50 米 3D 上限就漏匹配回退"Boss"，所以怪物名字兜底一律走水平距离。</summary>
-    public static Point? GetNearestHorizontal(float px, float py, ICollection<string>? categories, double maxDistMeters)
-    {
-        Point? best = null;
-        double bestDist = maxDistMeters * 100.0;   // 米→厘米
-        foreach (var area in _areas)
-        {
-            foreach (var p in area.Points)
-            {
-                if (categories != null && !categories.Contains(p.Category)) continue;
-                double dx = p.X - px, dy = p.Y - py;
-                double dist = Math.Sqrt(dx * dx + dy * dy);
-                if (dist < bestDist)
-                {
-                    bestDist = dist;
-                    best = p;
-                }
-            }
-        }
-        return best;
-    }
-
     /// <summary>当前地图关卡 token（如 "HFS01"）：从 CurrentMapName 提取，提取逻辑与 ChapterFromMapName 相同
     /// （兼容 "/Game/00Main/Maps/HFS01/HFS01_PersistentLevel" 与 "HFS01_PersistentLevel" 两种格式）。</summary>
     static string CurrentMapCodeToken()
@@ -142,7 +117,7 @@ public static class AreasData
 
     /// <summary>水平距离最近点（限当前地图，2026-09-03 修复跨地图误匹配）：areas.json 各区域坐标是各自地图
     /// 的空间，不分地图搜最近会把其他地图的 Boss/头目点算进来（名字解析失败触发坐标兜底时误报别的图的目标）。
-    /// 原 GetNearestHorizontal 签名不动（其他地方还在用）。</summary>
+    /// 取代原不限地图的 GetNearestHorizontal（已删除，防误用）。</summary>
     public static Point? GetNearestHorizontalInCurrentMap(float px, float py, ICollection<string>? categories, double maxDistMeters)
     {
         string token = CurrentMapCodeToken();

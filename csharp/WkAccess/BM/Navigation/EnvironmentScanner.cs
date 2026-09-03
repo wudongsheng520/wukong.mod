@@ -443,18 +443,8 @@ public static class EnvironmentScanner
                     // 实测坐标偏差可达 40+ 米（广智 areas.json 记录 vs story-coords 实测 ≈ 45 米），
                     // 且 Z 数据不一致，50 米 3D 上限会漏匹配回退"Boss"——改用 100 米水平距离，
                     // 与扫描半径（60m 水平）口径一致，覆盖偏差 + Boss 80m 活动范围）
-                    string name = ResolveUnitName(unit, out bool isBossLike);
+                    string name = ResolveUnitName(unit, out bool isBossLike);   // 内部已含"限当前地图"坐标兜底（2026-09-03）
                     isBoss = isBoss || isBossLike;   // 坐标兜底命中 boss 分类点 → 提升为 Boss（2026-09-03 抽公共函数保留原行为）
-                    if (name == "怪物")
-                    {
-                        var near = AreasData.GetNearestHorizontal(pos.X, pos.Y, new[] { "boss", "toumu" }, 100.0);
-                        if (near != null)
-                        {
-                            name = near.Name;
-                            isBoss = isBoss || near.Category == "boss";
-                            A11yLog.Debug($"[Scan] 坐标兜底: {near.Name} (resId={(unit as BGUCharacterCS)?.GetResID()})");
-                        }
-                    }
                     if (isBoss && name == "怪物") name = "Boss";
 
                     result.Add(new ScanTarget
