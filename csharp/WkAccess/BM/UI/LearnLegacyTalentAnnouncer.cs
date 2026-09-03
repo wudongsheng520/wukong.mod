@@ -175,7 +175,7 @@ public static class LearnLegacyTalentAnnouncer
             _wasActiveMode = active;
 
             if (!active) return;                        // 还在挑根器，不播
-            if (pos < 0 || pos == _lastDescPos) return; // 光标没动，不播
+            if (pos <= 0 || pos == _lastDescPos) return; // 光标没动，不播（SelectedDescPos 合法值 1/2/3，0/负=非法）
             _lastDescPos = pos;
             AnnounceOption(page, pos);
         }
@@ -200,13 +200,17 @@ public static class LearnLegacyTalentAnnouncer
             var detailDs = ReadField(detail, "DataStore");
             var views = ReadField(detail, "LegacyTalentDescViewList") as System.Collections.IList;
 
-            object? item = views != null && pos >= 0 && pos < views.Count ? views[pos] : null;
+            // SelectedDescPos 是 1 基（1=第一项/2=第二项/3=第三项），
+            // LegacyTalentDescViewList / LegacyTalentStateList 是 0 基，所以下标要 pos-1。
+            int idx = pos - 1;
+
+            object? item = views != null && idx >= 0 && idx < views.Count ? views[idx] : null;
             var name = Clean(ReadFieldText(item, "TalentNameTxt"));
             var desc = Clean(ReadFieldText(item, "TalentDescTxt"));
 
             var states = ReadField(detailDs, "LegacyTalentStateList") as System.Collections.IList;
-            var state = states != null && pos >= 0 && pos < states.Count
-                ? TalentStateName(states[pos])
+            var state = states != null && idx >= 0 && idx < states.Count
+                ? TalentStateName(states[idx])
                 : null;
 
             var parts = new List<string>();
