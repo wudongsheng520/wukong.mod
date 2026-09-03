@@ -305,8 +305,9 @@ public static class ShopAnnouncer
             var name = ResolveItemName(itemId);
             if (string.IsNullOrEmpty(name)) return;
 
-            // 价格：聚焦时 InnerActiveItem 已同步（2026-08-27 反编译实锤），同帧可读，无需稳定窗口
-            int price = ReadCostNum(ds) ?? 0;
+            // 价格：从商品配置表读（静态可靠），不再读滞后的 SecConfirm.MoneyCostItem.CostNum
+            // （2026-09-04 修复：聚焦事件先于游戏异步价格更新，读 CostNum 会串到上一个商品的价格）
+            int price = ReadGoodsPrice(goods);
             if (price > 0) _priceCache[(tabIdx, itemId)] = price;
 
             var hint = ReadBuyHint(goods);
@@ -466,6 +467,23 @@ public static class ShopAnnouncer
             };
         }
         catch { return null; }
+    }
+
+    /// <summary>从商品配置读权威价格：买入=SellMoneyConfigValue，卖出=ItemDesc.SellPrice。
+    /// （2026-09-04 取代 ReadCostNum：聚焦事件先于游戏异步价格更新，读运行时 CostNum 会串价）</summary>
+    static int ReadGoodsPrice(object? goods)
+    {
+        if (goods == null) return 0;
+        bool isSell = (bool?)goods.GetType().GetProperty("IsSellType")?.GetValue(goods) ?? false;
+        int itemId = ReadGoodsItemId(goods) ?? 0;
+        if (isSell)
+        {
+            var itemDesc = GameDBRuntime.GetItemDesc(itemId);
+            return (int)(itemDesc?.SellPrice ?? 0u);
+        }
+        int goodsId = ReadBiPropInt(goods.GetType().GetField("Id", _flags)?.GetValue(goods)) ?? 0;
+        var shopDesc = GameDBRuntime.GetShopItemDesc(goodsId);
+        return shopDesc?.SellMoneyConfigValue ?? 0;
     }
 
     /// <summary>从 SecConfirm.MoneyCostItem.CostNum 读取价格。</summary>
