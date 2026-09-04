@@ -281,29 +281,35 @@ public static class EnvironmentScanner
 
     /// <summary>交互物是否已交互/已收集（宝箱已开、佛目珠已收集等）：
     /// 只对"一次性、交互后失去价值"的交互类型判定（宝箱/采集物）：
-    /// 持久状态离开"未激活(BeforeActive)"即为已交互——宝箱走 AfterInactive，
-    /// 佛目珠这类"收集后本体还在"的交互物走别的已收集态，统一用"!= BeforeActive"覆盖。
+    /// 宝箱走 AfterInactive 精确已开态；佛目珠这类"收集后本体还在"的交互物走别的
+    /// 已收集态（!= BeforeActive 覆盖）。
     /// （2026-08-30 实测确认：原只判 AfterInactive，佛目珠收集后状态不是它，扫不出已收集。
-    ///  2026-09-04 修复：大门/NPC/剧情交互(拨浪鼓等)的持久状态初始就不是 BeforeActive
-    ///  （是 Default/BeforeInactive），裸判 != BeforeActive 恒成立 → 误判已交互 → 误播【已开】，
-    ///  故加类型白名单：只对 StandardObj/StrangeBox(宝箱)、Collection(采集物，含佛头眼珠)判定。）</summary>
+    ///  2026-09-04 一次修复：裸判 != BeforeActive 恒成立 → 大门/NPC/剧情交互误报【已开】，
+    ///  加类型白名单（StandardObj/StrangeBox/Collection）。
+    ///  2026-09-04 二次修复：白名单仍放行拨浪鼓——它被关卡配成 StandardObj（与宝箱同类），
+    ///  未交互时持久状态是 Default/BeforeInactive，!= BeforeActive 仍误判；故宝箱改判
+    ///  == AfterInactive 精确命中，Collection 保持 != BeforeActive。）</summary>
     public static bool IsInteractDone(AActor actor)
     {
         try
         {
             var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
             if (data == null) return false;
-
-            // 只对"一次性、交互后失去价值"的类型判定已交互（宝箱/采集物）。
-            // 大门/NPC/剧情交互(拨浪鼓等)的持久状态初始就不是 BeforeActive（是 Default/BeforeInactive），
-            // 用 != BeforeActive 会误判为已交互 → 误播【已开】（2026-09-04 修复）。
             var type = data.InteractiveUnitCommDesc?.InteractType;
-            if (type != EInteractType.StandardObj
-                && type != EInteractType.StrangeBox
-                && type != EInteractType.Collection)
-                return false;
 
-            return data.InteractUnitStatePersistent != EBGUInteractUnitState.BeforeActive;
+            // 采集物（佛目珠等）：未收集=BeforeActive，收集后离开它——!= BeforeActive 安全
+            // （Collection 类型里没有"初始就不是 BeforeActive"的拨浪鼓/大门）。
+            if (type == EInteractType.Collection)
+                return data.InteractUnitStatePersistent != EBGUInteractUnitState.BeforeActive;
+
+            // 宝箱（StandardObj/StrangeBox）：已开 = AfterInactive（"宝箱走 AfterInactive"实锤）。
+            // 不能用 != BeforeActive —— StandardObj 里混了拨浪鼓机关/大门等剧情交互物，
+            // 它们未交互时持久状态是 Default/BeforeInactive，会被误判为已开（2026-09-04 二次修复）。
+            if (type == EInteractType.StandardObj || type == EInteractType.StrangeBox)
+                return data.InteractUnitStatePersistent == EBGUInteractUnitState.AfterInactive;
+
+            // 大门/NPC/剧情交互等：不判定
+            return false;
         }
         catch { return false; }
     }
