@@ -39,7 +39,7 @@
           { "name": "浪里个波", "kind": "boss", "optional": true, "note": "村口大坑，掉丹方给戌狗" },
           { "name": "地狼", "kind": "boss", "note": "沙门村大院里，进院需钻墙缝" },
           { "name": "马哥", "kind": "npc", "note": "大院亭子里被绑，多章串场" },
-          { "name": "双头鼠", "kind": "boss", "note": "沙门村头目，鼠都尉；在沙国王父子之前" },
+          { "name": "双头鼠", "kind": "npc", "note": "沙门村鼠都尉，可对话；在沙国王父子之前" },
           { "name": "沙国王/沙二郎", "kind": "boss", "note": "双Boss，先打国王或先打二郎结局不同" },
           { "name": "沙门村-不济谷", "kind": "shrine" },
           { "name": "沙大郎", "kind": "boss", "note": "谷底，撞佛墙拿飞龙鳞片" },
