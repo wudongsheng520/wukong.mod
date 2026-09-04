@@ -507,9 +507,9 @@ public static class NavMenu
                 return;
             }
             A11yLog.Info($"[NavMenu] 锁定点传送执行: {pending.Name} ({(pending.Actor != null ? "实时目标" : "静态坐标")})");
-            // 交互物锁（右键，含采集物）传送落点退 8 米——宝箱/采集物常贴墙夹层，2 米不够走位
-            bool isInteract = ReferenceEquals(pending, _interactLock);
-            TeleportHelper.StartTeleport(pending.Name, tx, ty, tz, isInteract ? 800f : 200f);
+            // 传送落点偏移统一退 2 米（2026-09-04 改：交互物锁原退 8 米——宝箱/采集物贴墙夹层
+            // 走位需求已实测不需要那么大，与普通传送一致即可）
+            TeleportHelper.StartTeleport(pending.Name, tx, ty, tz, 200f);
             return;
         }
 
