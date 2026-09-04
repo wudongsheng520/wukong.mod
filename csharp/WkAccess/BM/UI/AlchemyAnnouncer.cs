@@ -271,9 +271,11 @@ public static class AlchemyAnnouncer
             var dropSpecial = ReflectCache.FieldValue(topPage, "DropSpecial");
             if (dropSpecial == null) return;
 
-            // 展示中信号：ItemDataList 非空（OnAlchemySeqEnd 里 AddItem 填入）
-            var itemList = ReflectCache.FieldValue(dropSpecial, "ItemDataList") as System.Collections.IList;
-            if (itemList == null || itemList.Count == 0)
+            // 展示中信号：IsShow（TickShow 置 true，玩家确认/超时 DoShowOut 置 false）。
+            // 不能用 ItemDataList.Count>0 —— UpdateContent 末尾 RemoveAt(0) 立即清空它，
+            // Count>0 只存在于 AddItem→UpdateContent 之间的一两帧，200ms 轮询永远抓不到。
+            var isShowVal = ReflectCache.FieldValue(dropSpecial, "IsShow");
+            if (!(isShowVal is bool isShow && isShow))
             {
                 _lastAlchemyAttrText = null;   // 展示结束复位，下次炼丹重新播报
                 return;
@@ -306,7 +308,7 @@ public static class AlchemyAnnouncer
     {
         try
         {
-            var m = ReflectCache.Method(txt.GetType(), "GetText");
+            var m = txt.GetType().GetMethod("GetText", Type.EmptyTypes);   // 指定无参，避免重载歧义
             var s = m?.Invoke(txt, null)?.ToString();
             if (!string.IsNullOrEmpty(s)) return s;
 
