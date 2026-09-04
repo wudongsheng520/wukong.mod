@@ -281,13 +281,8 @@ public static class AlchemyAnnouncer
 
             // 读 AlchemyTxt（URichTextBlock，GetText 返回富文本，含 <Alchemy_Desc_KW> 标签）
             var txt = ReflectCache.FieldValue(dropSpecial, "AlchemyTxt");
-            string? raw = null;
-            if (txt is UnrealEngine.UMG.UTextBlock tb) raw = tb.GetText()?.ToString();
-            else if (txt is UnrealEngine.UMG.UWidget w && w.IsValidLowLevel())
-            {
-                var m = ReflectCache.Method(w.GetType(), "GetText");
-                raw = m?.Invoke(w, null)?.ToString();
-            }
+            if (txt == null) return;
+            var raw = ReadRichTextReflect(txt);   // 直接反射读，不判类型不判 IsValidLowLevel
             if (string.IsNullOrEmpty(raw)) return;
 
             var text = B1WidgetResolvers.CleanRichText(raw);   // 剥标签 → "生命上限+30点"
@@ -302,6 +297,29 @@ public static class AlchemyAnnouncer
         {
             A11yLog.Warning($"[Alchemy] 属性提升检测异常: {ex.GetType().Name}: {ex.Message}");
         }
+    }
+
+    /// <summary>直接反射读文本控件（不判 UWidget 类型、不判 IsValidLowLevel——
+    /// 游戏 UI 对象 IsValidLowLevel 恒 false、URichTextBlock 非 UTextBlock，类型判断式读法恒落空）。
+    /// 链路：GetText → Text 属性 → Content 字段（GSRichScaleText 文本在 Content）。</summary>
+    static string? ReadRichTextReflect(object txt)
+    {
+        try
+        {
+            var m = ReflectCache.Method(txt.GetType(), "GetText");
+            var s = m?.Invoke(txt, null)?.ToString();
+            if (!string.IsNullOrEmpty(s)) return s;
+
+            var prop = ReflectCache.Prop(txt.GetType(), "Text");
+            s = prop?.GetValue(txt)?.ToString();
+            if (!string.IsNullOrEmpty(s)) return s;
+
+            var cv = ReflectCache.FieldValue(txt, "Content");
+            s = cv?.ToString();
+            if (!string.IsNullOrEmpty(s) && s != "None") return s;
+        }
+        catch { }
+        return null;
     }
 
     /// <summary>确认子页播报：进入子页 / 数量变化 / 药方变化 时读 数量+上限+材料+灵蕴。</summary>
