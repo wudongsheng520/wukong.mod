@@ -1,4 +1,4 @@
-﻿using WkAccess.A11y;
+using WkAccess.A11y;
 using WkAccess.A11y.UE;
 
 namespace WkAccess.BM.UI;
@@ -29,6 +29,7 @@ public static class AlchemyAnnouncer
     public static event Action<string>? OnAnnounce;
 
     static bool _active;
+    static string? _lastAlchemyAttrText;   // 炼丹属性提升展示防重（"生命上限+30点"）
     static bool _firstFocusPending;   // 打开后首个格子聚焦待吞（防打断页面名"炼丹"）
     static int _lastRecipeId = -1;    // 当前药方 ID（-1=未初始化）
     static int _lastConfirmItemId;    // 确认子页当前物品 ID（0=子页未开）
@@ -149,6 +150,8 @@ public static class AlchemyAnnouncer
             var ds = ReflectCache.FieldValue(topPage, "DataStore");
             if (ds == null) return;
 
+            PollAlchemyAttrShow(topPage);   // 新增：炼丹成功后属性提升展示（2026-09-04）
+
             // ── 确认子页（选中药方后点进：数量+材料+灵蕴）──
             // 子页打开信号 = TargetRecipeItem.CanInput==true（DSSecConfirm.CanInput；
             // 反编译实锤：UIMedicineRecipe.OnChangeIsPrescriptionPage 切到制作形态时
@@ -255,6 +258,50 @@ public static class AlchemyAnnouncer
             OnAnnounce?.Invoke(text!);
         }
         catch { }
+    }
+
+    /// <summary>炼丹成功后的"生命上限+30点"展示：读炼丹页内部 VIDropSpecial 视图的 AlchemyTxt。
+    /// 该视图是炼丹页(44)内部展示态（EnDropSpecailShowType.Alchemy），不走 Evt_UIActived，
+    /// PopupSpeaker 遍历不到——此前一直漏播（2026-09-04 排查实锤）。</summary>
+    static void PollAlchemyAttrShow(GSUIPage topPage)
+    {
+        try
+        {
+            // 炼丹页(44)内部字段 DropSpecial（VIDropSpecial，ShowType=Alchemy）
+            var dropSpecial = ReflectCache.FieldValue(topPage, "DropSpecial");
+            if (dropSpecial == null) return;
+
+            // 展示中信号：ItemDataList 非空（OnAlchemySeqEnd 里 AddItem 填入）
+            var itemList = ReflectCache.FieldValue(dropSpecial, "ItemDataList") as System.Collections.IList;
+            if (itemList == null || itemList.Count == 0)
+            {
+                _lastAlchemyAttrText = null;   // 展示结束复位，下次炼丹重新播报
+                return;
+            }
+
+            // 读 AlchemyTxt（URichTextBlock，GetText 返回富文本，含 <Alchemy_Desc_KW> 标签）
+            var txt = ReflectCache.FieldValue(dropSpecial, "AlchemyTxt");
+            string? raw = null;
+            if (txt is UnrealEngine.UMG.UTextBlock tb) raw = tb.GetText()?.ToString();
+            else if (txt is UnrealEngine.UMG.UWidget w && w.IsValidLowLevel())
+            {
+                var m = ReflectCache.Method(w.GetType(), "GetText");
+                raw = m?.Invoke(w, null)?.ToString();
+            }
+            if (string.IsNullOrEmpty(raw)) return;
+
+            var text = B1WidgetResolvers.CleanRichText(raw);   // 剥标签 → "生命上限+30点"
+            if (string.IsNullOrEmpty(text)) return;
+            if (text == _lastAlchemyAttrText) return;          // 内容防重
+            _lastAlchemyAttrText = text;
+
+            A11yLog.Info($"[Alchemy] 属性提升: {text}");
+            OnAnnounce?.Invoke($"{text}，确定键关闭");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[Alchemy] 属性提升检测异常: {ex.GetType().Name}: {ex.Message}");
+        }
     }
 
     /// <summary>确认子页播报：进入子页 / 数量变化 / 药方变化 时读 数量+上限+材料+灵蕴。</summary>
