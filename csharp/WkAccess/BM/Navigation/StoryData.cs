@@ -287,7 +287,11 @@ public static class StoryData
         {
             // ① 全场景任务 NPC actor（全量枚举，与右键扫描同源。不能用 InteractTracker——
             //    那是玩家"近身可交互"清单，从菜单选站时 NPC 不在身边，永远扫不到）
+            //    2026-09-04 修：同名多实例 NPC（双头鼠等）原返回第一个匹配，可能扫到远处那只
+            //    导致 NavMesh 无路径——改为遍历取离玩家最近的一个（与 boss 逻辑①一致）。
             var seen = new HashSet<AActor>(new ActorRefComparer());
+            AActor? npcBest = null;
+            double npcBestD = double.MaxValue;
             foreach (var actor in WorldEntityScanner.GetInteractableActors(cached: true))
             {
                 if (actor == null || actor.IsDestroyed || !seen.Add(actor)) continue;
@@ -295,8 +299,15 @@ public static class StoryData
                 if (data?.InteractiveUnitCommDesc?.InteractType != EInteractType.TaskNpc) continue;
                 if (!NameMatch(key, AreasData.NormalizeName(EnvironmentScanner.ResolveNpcName(actor)))) continue;
                 var np = actor.GetActorLocation();
-                RecordKnownPos(key, np);
-                return new StationResolve { Pos = np, Actor = actor };
+                double dx = np.X - px, dy = np.Y - py, dz = np.Z - pz;
+                double d = dx * dx + dy * dy + dz * dz;
+                if (d < npcBestD) { npcBestD = d; npcBest = actor; }
+            }
+            if (npcBest != null)
+            {
+                var npcPos = npcBest.GetActorLocation();
+                RecordKnownPos(key, npcPos);
+                return new StationResolve { Pos = npcPos, Actor = npcBest };
             }
             // ② 本会话见过真实位置（NPC 会搬家，仅最后兜底）
             if (_knownPos.TryGetValue(key, out var known))
