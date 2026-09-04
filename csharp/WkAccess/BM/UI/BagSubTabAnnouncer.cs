@@ -17,6 +17,12 @@ public static class BagSubTabAnnouncer
 
     static int _lastTab = -1;   // -1 = 基线未建立（进行囊页只建基线、不播报初始分类）
 
+    // 吞首格子（2026-09 修复"切药品分类被首格避凶药截断"）：播报分类名后置单次标记，
+    // 首格子的物品名聚焦播报会 interrupt 截断刚播的分类名 → 吞掉首个物品格子。
+    const int EatMaxAgeMs = 600;
+    static bool _eatNextFocus;
+    static DateTime _eatSetAt;
+
     /// <summary>挂到 SceneMonitor.OnTick 每周期调用（游戏线程）。</summary>
     public static void Poll()
     {
@@ -26,6 +32,7 @@ public static class BagSubTabAnnouncer
             if (!GameState.IsPageOpen((int)EnPageID.BagMain))
             {
                 _lastTab = -1;
+                _eatNextFocus = false;   // 离开行囊页作废吞标记
                 return;
             }
 
@@ -51,11 +58,30 @@ public static class BagSubTabAnnouncer
 
             A11yLog.Info($"[BagSubTabAnnouncer] 行囊分类: {name} (tab={tab})");
             OnAnnounce?.Invoke(name);
+            _eatNextFocus = true;    // 吞下一个首格子（分类名播报后首格物品名会截断它）
+            _eatSetAt = DateTime.Now;
         }
         catch (Exception ex)
         {
             A11yLog.Warning($"[BagSubTabAnnouncer] 异常: {ex.Message}");
         }
+    }
+
+    /// <summary>聚焦入口（UIFocusBuffer 调用）。返回 true = 吞掉本次格子朗读（只吞首格物品名，不负责播报）。</summary>
+    public static bool NotifyFocusEnter(string className)
+    {
+        try
+        {
+            if (!_eatNextFocus) return false;
+            if (!GameState.IsPageOpen((int)EnPageID.BagMain)) { _eatNextFocus = false; return false; }
+            if ((DateTime.Now - _eatSetAt).TotalMilliseconds > EatMaxAgeMs) { _eatNextFocus = false; return false; }
+            // 只吞行囊物品格子；商店格子（BI_InventoryItem_Shop）复用前缀但非行囊页，排除
+            if (!className.StartsWith("BI_InventoryItem", StringComparison.Ordinal)) return false;
+            if (className.StartsWith("BI_InventoryItem_Shop", StringComparison.Ordinal)) return false;
+            _eatNextFocus = false;   // 单次消费
+            return true;
+        }
+        catch { return false; }
     }
 
     static string? ReadWidgetText(object? w)

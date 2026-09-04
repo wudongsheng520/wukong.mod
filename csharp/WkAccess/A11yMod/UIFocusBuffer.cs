@@ -54,6 +54,10 @@ public static class UIFocusBuffer
             return;
         }
 
+        // 0.1) 行囊二级分类切换吞首格子（2026-09 修复：切"药品"分类时，首格"避凶药"
+        //      聚焦播报会 interrupt 截断刚播的分类名 → 吞掉首个物品格子）
+        if (BagSubTabAnnouncer.NotifyFocusEnter(className)) return;
+
         // 0.5) 玩家属性菜单打开期间：除分类切换外，游戏焦点播报全部静默
         //      （上下键翻属性时游戏焦点同步移动，不静默会双重播报；菜单关闭即恢复）
         if (PlayerAttrMenu.IsOpen) return;
