@@ -279,16 +279,14 @@ public static class EnvironmentScanner
         catch { return null; }
     }
 
-    /// <summary>交互物是否已交互/已收集（宝箱已开、佛目珠已收集等）：
-    /// 只对"一次性、交互后失去价值"的交互类型判定（宝箱/采集物）：
-    /// 宝箱走 AfterInactive 精确已开态；佛目珠这类"收集后本体还在"的交互物走别的
-    /// 已收集态（!= BeforeActive 覆盖）。
-    /// （2026-08-30 实测确认：原只判 AfterInactive，佛目珠收集后状态不是它，扫不出已收集。
-    ///  2026-09-04 一次修复：裸判 != BeforeActive 恒成立 → 大门/NPC/剧情交互误报【已开】，
-    ///  加类型白名单（StandardObj/StrangeBox/Collection）。
-    ///  2026-09-04 二次修复：白名单仍放行拨浪鼓——它被关卡配成 StandardObj（与宝箱同类），
-    ///  未交互时持久状态是 Default/BeforeInactive，!= BeforeActive 仍误判；故宝箱改判
-    ///  == AfterInactive 精确命中，Collection 保持 != BeforeActive。）</summary>
+    /// <summary>交互物是否已交互/已收集（宝箱已开、佛头眼珠已收集等）：
+    /// 只对"一次性、交互后失去价值"的类型判定（宝箱/采集物/剧情道具）：
+    /// 已交互 = AfterInactive(3)（宝箱已开）或 BeforeInactive(1)（佛头眼珠已收集、
+    /// 已开大门、已摇拨浪鼓）；未交互 = BeforeActive(2) 或 Default(0)，两者都不判定
+    /// → 未摇拨浪鼓/未开大门不再误报。
+    /// （2026-09-05 探针实锤：拨浪鼓已摇、鼠村出口门已开均 BeforeInactive(1)；
+    ///  未开大门/未收集采集物均 BeforeActive(2)；InteractCounter 恒 1 不可靠。
+    ///  2026-08-30 起演进：AfterInactive → != BeforeActive → 类型白名单 → 现 state 两值精确判定。）</summary>
     public static bool IsInteractDone(AActor actor)
     {
         try
@@ -297,18 +295,12 @@ public static class EnvironmentScanner
             if (data == null) return false;
             var type = data.InteractiveUnitCommDesc?.InteractType;
 
-            // 采集物（佛目珠等）：未收集=BeforeActive，收集后离开它——!= BeforeActive 安全
-            // （Collection 类型里没有"初始就不是 BeforeActive"的拨浪鼓/大门）。
-            if (type == EInteractType.Collection)
-                return data.InteractUnitStatePersistent != EBGUInteractUnitState.BeforeActive;
+            // 宝箱/采集物/剧情道具：已交互 = AfterInactive(3) 或 BeforeInactive(1)
+            // 未交互 = BeforeActive(2) 或 Default(0)，两者都不判定 → 拨浪鼓/大门不再误报
+            if (type == EInteractType.StandardObj || type == EInteractType.StrangeBox || type == EInteractType.Collection)
+                return data.InteractUnitStatePersistent == EBGUInteractUnitState.AfterInactive
+                    || data.InteractUnitStatePersistent == EBGUInteractUnitState.BeforeInactive;
 
-            // 宝箱（StandardObj/StrangeBox）：已开 = AfterInactive（"宝箱走 AfterInactive"实锤）。
-            // 不能用 != BeforeActive —— StandardObj 里混了拨浪鼓机关/大门等剧情交互物，
-            // 它们未交互时持久状态是 Default/BeforeInactive，会被误判为已开（2026-09-04 二次修复）。
-            if (type == EInteractType.StandardObj || type == EInteractType.StrangeBox)
-                return data.InteractUnitStatePersistent == EBGUInteractUnitState.AfterInactive;
-
-            // 大门/NPC/剧情交互等：不判定
             return false;
         }
         catch { return false; }
@@ -394,21 +386,21 @@ public static class EnvironmentScanner
         return AppendDone(name, actor);
     }
 
-    /// <summary>已交互/已收集的交互物追加标记：采集类（佛目珠等）念【已收集】，
-    /// 其余（宝箱等）念【已开】（2026-08-30 按类型区分措辞）。</summary>
-    static string AppendDone(string name, AActor actor)
+    /// <summary>已交互/已收集的交互物追加标记（2026-09-05 措辞改由 state 驱动，不再看类型/名字）：
+    /// AfterInactive(3) →【已开】（宝箱）；BeforeInactive(1) →【已收集】（佛头眼珠等）。
+    /// 判定与 IsInteractDone 同源（无法判定类型/未交互态 → 不加标记）。</summary>
+    public static string AppendDone(string name, AActor actor)
     {
         try
         {
-            if (IsInteractDone(actor))
-            {
-                var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
-                bool isCollect = data?.InteractiveUnitCommDesc?.InteractType == EInteractType.Collection;
-                return isCollect ? $"{name}【已收集】" : $"{name}【已开】";
-            }
+            var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
+            if (data == null) return name;
+            var st = data.InteractUnitStatePersistent;
+            if (st == EBGUInteractUnitState.AfterInactive) return $"{name}【已开】";     // 宝箱
+            if (st == EBGUInteractUnitState.BeforeInactive) return $"{name}【已收集】";  // 佛头眼珠等
+            return name;
         }
-        catch { }
-        return name;
+        catch { return name; }
     }
 
     /// <summary>方位角 → 中文方向词（8 方位）。</summary>

@@ -128,18 +128,11 @@ public static class InteractMonitor
         {
             var soulName = ResolveDropSoulName(actor);
             if (!string.IsNullOrEmpty(soulName))
-            {
-                if (EnvironmentScanner.IsInteractDone(actor)) return $"{soulName}【已开】";
-                return soulName;
-            }
+                return EnvironmentScanner.AppendDone(soulName!, actor);
         }
 
         if (!string.IsNullOrEmpty(resolved))
-        {
-            // 宝箱已开等失去价值 → 追加【已开】
-            if (EnvironmentScanner.IsInteractDone(actor)) return $"{resolved}【已开】";
-            return resolved;
-        }
+            return EnvironmentScanner.AppendDone(resolved!, actor);
 
         // 类型名回退（无具体名时：宝箱/打坐点/掉落物…）
         return _typeNames.TryGetValue(commDesc.InteractType, out var name) ? name : null;
