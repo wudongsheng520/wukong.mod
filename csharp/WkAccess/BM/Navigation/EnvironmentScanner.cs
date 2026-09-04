@@ -280,15 +280,30 @@ public static class EnvironmentScanner
     }
 
     /// <summary>交互物是否已交互/已收集（宝箱已开、佛目珠已收集等）：
+    /// 只对"一次性、交互后失去价值"的交互类型判定（宝箱/采集物）：
     /// 持久状态离开"未激活(BeforeActive)"即为已交互——宝箱走 AfterInactive，
     /// 佛目珠这类"收集后本体还在"的交互物走别的已收集态，统一用"!= BeforeActive"覆盖。
-    /// （2026-08-30 实测确认：原只判 AfterInactive，佛目珠收集后状态不是它，扫不出已收集。）</summary>
+    /// （2026-08-30 实测确认：原只判 AfterInactive，佛目珠收集后状态不是它，扫不出已收集。
+    ///  2026-09-04 修复：大门/NPC/剧情交互(拨浪鼓等)的持久状态初始就不是 BeforeActive
+    ///  （是 Default/BeforeInactive），裸判 != BeforeActive 恒成立 → 误判已交互 → 误播【已开】，
+    ///  故加类型白名单：只对 StandardObj/StrangeBox(宝箱)、Collection(采集物，含佛头眼珠)判定。）</summary>
     public static bool IsInteractDone(AActor actor)
     {
         try
         {
             var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
-            return data != null && data.InteractUnitStatePersistent != EBGUInteractUnitState.BeforeActive;
+            if (data == null) return false;
+
+            // 只对"一次性、交互后失去价值"的类型判定已交互（宝箱/采集物）。
+            // 大门/NPC/剧情交互(拨浪鼓等)的持久状态初始就不是 BeforeActive（是 Default/BeforeInactive），
+            // 用 != BeforeActive 会误判为已交互 → 误播【已开】（2026-09-04 修复）。
+            var type = data.InteractiveUnitCommDesc?.InteractType;
+            if (type != EInteractType.StandardObj
+                && type != EInteractType.StrangeBox
+                && type != EInteractType.Collection)
+                return false;
+
+            return data.InteractUnitStatePersistent != EBGUInteractUnitState.BeforeActive;
         }
         catch { return false; }
     }
