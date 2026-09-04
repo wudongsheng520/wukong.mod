@@ -329,7 +329,7 @@ public static class EnvironmentScanner
     /// <summary>
     /// 交互物名字：土地庙固定报"土地庙"；其他优先具体名（本地化），
     /// 占位名（含"测试"）回退采集组名，再回退类型名。
-    /// 已失去价值的交互物（宝箱已开：持久状态 AfterInactive）追加【已开】。
+    /// 已失去价值的交互物（持久状态 AfterInactive/BeforeInactive）追加【已激活】。
     /// </summary>
     static string ResolveInteractName(AActor actor, object? iconObj)
     {
@@ -386,8 +386,9 @@ public static class EnvironmentScanner
         return AppendDone(name, actor);
     }
 
-    /// <summary>已交互/已收集的交互物追加标记（2026-09-05 措辞改由 state 驱动，不再看类型/名字）：
-    /// AfterInactive(3) →【已开】（宝箱）；BeforeInactive(1) →【已收集】（佛头眼珠等）。
+    /// <summary>已交互/已失去价值的交互物追加标记（2026-09-05 措辞统一为【已激活】）：
+    /// AfterInactive(3) 或 BeforeInactive(1) 均视为已交互（宝箱已开/佛头眼珠已收集/
+    /// 已开大门/已摇拨浪鼓都落这两档，细分措辞对大门念"已收集"会很怪，统一【已激活】）。
     /// 判定与 IsInteractDone 同源（无法判定类型/未交互态 → 不加标记）。</summary>
     public static string AppendDone(string name, AActor actor)
     {
@@ -396,8 +397,8 @@ public static class EnvironmentScanner
             var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
             if (data == null) return name;
             var st = data.InteractUnitStatePersistent;
-            if (st == EBGUInteractUnitState.AfterInactive) return $"{name}【已开】";     // 宝箱
-            if (st == EBGUInteractUnitState.BeforeInactive) return $"{name}【已收集】";  // 佛头眼珠等
+            if (st == EBGUInteractUnitState.AfterInactive) return $"{name}【已激活】";     // 宝箱已开等
+            if (st == EBGUInteractUnitState.BeforeInactive) return $"{name}【已激活】";    // 佛头眼珠/大门/拨浪鼓已交互等
             return name;
         }
         catch { return name; }
