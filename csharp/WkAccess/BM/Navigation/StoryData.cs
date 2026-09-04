@@ -309,6 +309,17 @@ public static class StoryData
             return null;
         }
 
+        // 支线交互/剧情点（2026-09-04 拨浪鼓三处）：直接用 areas.json 的 zhixian 静态坐标。
+        // 这类交互物同名多实例（都叫"黄风庙主角摇拨浪鼓"），实时匹配无法区分 1/2/3，
+        // 而位置固定——静态坐标最省事可靠；CoordsFallback 会播"坐标可能不准"诚实提示。
+        if (st.Kind == "interact")
+        {
+            var pt = AreasData.FindPointByName(st.Name, new[] { "zhixian" });
+            if (pt != null)
+                return new StationResolve { Pos = new FVector(pt.X, pt.Y, pt.Z), CoordsFallback = true };
+            return null;
+        }
+
         // boss：① 最近的 BossBar/EliteBar 存活怪（按名匹配）
         AActor? best = null;
         double bestD = double.MaxValue;

@@ -62,6 +62,9 @@
           { "name": "黄风阵-定风桥", "kind": "shrine" },
           { "name": "黄风阵-定风庄", "kind": "shrine" },
           { "name": "虎伥", "kind": "boss", "optional": true, "note": "定风庄桥，掉旧拨浪鼓" },
+          { "name": "黄风庙主角摇拨浪鼓1", "kind": "interact", "note": "摇拨浪鼓第一处" },
+          { "name": "黄风庙主角摇拨浪鼓2", "kind": "interact", "note": "摇拨浪鼓第二处" },
+          { "name": "黄风庙主角摇拨浪鼓3", "kind": "interact", "note": "摇拨浪鼓第三处" },
           { "name": "沙门村-井底", "kind": "shrine", "hidden": true, "note": "拨浪鼓摇三处后井口开" },
           { "name": "疯虎", "kind": "boss", "hidden": true, "note": "井底，掉精魄+五鬼葫芦" }
         ]
