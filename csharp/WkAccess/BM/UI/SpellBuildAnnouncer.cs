@@ -104,8 +104,9 @@ public static class SpellBuildAnnouncer
 
     /// <summary>
     /// 当前选中法术 ID。
-    /// 可靠源 = DSSpellDetail.CurSelectedSpell（驱动详情面板 TxtName 同帧更新的那个，
-    /// 反编译 IL 实锤 VISpellDetail.OnChangeCurSelectSpell 吃的是它）。
+    /// 来源 = DSSpellDetail.CurSelectedSpell（驱动详情面板 TxtName）。
+    /// 注意：该值由 VISpellTypePanel/VISpellChild 的聚焦链经 ActiveDelayEvent 延迟写入，
+    /// 焦点回调里同步读会拿到上一格的旧值（播报反了）——必须在焦点后延迟 ~150ms 再读。
     /// DSLearnTalent.CurSelectedSpellId 聚焦不同步（探针实锤两次聚焦同值），只作兜底。
     /// </summary>
     public static int GetCurSelectedSpellId()

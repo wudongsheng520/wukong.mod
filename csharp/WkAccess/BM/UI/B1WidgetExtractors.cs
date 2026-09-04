@@ -507,9 +507,11 @@ public static class B1WidgetExtractors
     }
 
     /// <summary>
-    /// 修行页=法术整备法术子条目聚焦播报（2026-08-15 适配）：
-    /// 子条目纯图无文本（探针实锤），聚焦时 DSLearnTalent.CurSelectedSpellId 实时更新，
-    /// 播"法术名，类型，已装备/未装备"。
+    /// 修行页=法术整备法术子条目聚焦播报（2026-08-15 适配；2026-09 修复"播报反了"）：
+    /// 子条目纯图无文本，名字依赖 DSSpellDetail.CurSelectedSpell / 详情面板 TxtName，
+    /// 但游戏用 ActiveDelayEvent 延迟写入（VISpellTypePanel/VISpellChild 聚焦链），
+    /// 焦点回调里同步读会拿到上一格的旧名 → 播报反了。
+    /// 改为：焦点时先返回占位"法术"，150ms 后延迟补读补播正确名（同 ScheduleTalentCorrection）。
     /// </summary>
     static string? Extract_SpellChild(UUserWidget w)
     {
@@ -517,10 +519,37 @@ public static class B1WidgetExtractors
         {
             var top = GSG.UIMgr?.GetStackTopUIPage();
             if (top != null && top.GetType().Name == "UITalentMain")
-                return SpellBuildAnnouncer.GetChildText();
+            {
+                ScheduleSpellChildCorrection();
+                return "法术";
+            }
         }
         catch { }
         return null;
+    }
+
+    /// <summary>法术子条目延迟补播：150ms 后 CurSelectedSpell/TxtName 已更新，再读正确名播报。</summary>
+    static void ScheduleSpellChildCorrection()
+    {
+        System.Threading.Tasks.Task.Run(async () =>
+        {
+            try
+            {
+                await System.Threading.Tasks.Task.Delay(150);
+                FThreading.RunOnGameThread(() =>
+                {
+                    try
+                    {
+                        if (!SpellBuildAnnouncer.IsSpellConfigView()) return;   // 页面已切走/切视图则放弃
+                        var text = SpellBuildAnnouncer.GetChildText();
+                        if (!string.IsNullOrEmpty(text))
+                            A11yTolk.Speak(text!, interrupt: true);
+                    }
+                    catch { }
+                });
+            }
+            catch { }
+        });
     }
 
     static string? Extract_AbilityIcon_KB(UUserWidget w)
