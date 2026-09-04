@@ -241,7 +241,7 @@ public static class NavMenu
 
         var sb = new System.Text.StringBuilder();
         sb.Append("第").Append(_sel + 1).Append("站，共").Append(_menuCount).Append("站，").Append(st.Name);
-        sb.Append('，').Append(st.Kind == "boss" ? "Boss" : st.Kind == "npc" ? "NPC" : "土地庙");
+        sb.Append('，').Append(st.Kind == "boss" ? "Boss" : st.Kind == "npc" ? "NPC" : st.Kind == "interact" ? "交互点" : "土地庙");
         if (st.Optional) sb.Append("，可打可不打");
         if (st.Hidden) sb.Append("，隐藏站");
         if (st.Final) sb.Append("，最后一站");
