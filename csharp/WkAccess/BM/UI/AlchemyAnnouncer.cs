@@ -30,6 +30,7 @@ public static class AlchemyAnnouncer
 
     static bool _active;
     static string? _lastAlchemyAttrText;   // 炼丹属性提升展示防重（"生命上限+30点"）
+    static long _lastAttrAnnounceTick;     // 上次属性提升播报时间（Environment.TickCount）
     static bool _firstFocusPending;   // 打开后首个格子聚焦待吞（防打断页面名"炼丹"）
     static int _lastRecipeId = -1;    // 当前药方 ID（-1=未初始化）
     static int _lastConfirmItemId;    // 确认子页当前物品 ID（0=子页未开）
@@ -102,7 +103,10 @@ public static class AlchemyAnnouncer
         _lastConfirmNum = 0;
         _confirmNotReady = 0;
         A11yLog.Info("[Alchemy] 炼丹页监听启动");
-        OnAnnounce?.Invoke("炼丹");
+        // 属性提升刚播过（3 秒内），跳过"炼丹"——防止掉落展示短暂顶掉炼丹页后，
+        // 重激活时的"炼丹"（interrupt:true）打断正在念的属性提升文本（2026-09-04）。
+        if (Environment.TickCount - _lastAttrAnnounceTick >= 3000)
+            OnAnnounce?.Invoke("炼丹");
 
         // 高频轮询 Timer（2026-08-18 修复）：此前漏建 Timer，仅靠 SceneMonitor 的
         // 2 秒兜底 Poll —— 用户调数量后播报延迟 2 秒（日志 08:33:15→19→21 间隔实锤）。
@@ -291,6 +295,7 @@ public static class AlchemyAnnouncer
             if (string.IsNullOrEmpty(text)) return;
             if (text == _lastAlchemyAttrText) return;          // 内容防重
             _lastAlchemyAttrText = text;
+            _lastAttrAnnounceTick = Environment.TickCount;   // 记录，供 TryStart 判断
 
             A11yLog.Info($"[Alchemy] 属性提升: {text}");
             OnAnnounce?.Invoke($"{text}，确定键关闭");
