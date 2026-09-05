@@ -389,13 +389,19 @@ public static class EnvironmentScanner
     /// <summary>已交互/已失去价值的交互物追加标记（2026-09-05 措辞统一为【已激活】）：
     /// AfterInactive(3) 或 BeforeInactive(1) 均视为已交互（宝箱已开/佛头眼珠已收集/
     /// 已开大门/已摇拨浪鼓都落这两档，细分措辞对大门念"已收集"会很怪，统一【已激活】）。
-    /// 判定与 IsInteractDone 同源（无法判定类型/未交互态 → 不加标记）。</summary>
+    /// 只对宝箱/采集物/剧情道具加标记（与 IsInteractDone 白名单一致）——
+    /// TaskNpc(马面)/boss 等即使 state 落 AfterInactive/BeforeInactive 也不加（2026-09-05 加固）。</summary>
     public static string AppendDone(string name, AActor actor)
     {
         try
         {
             var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
             if (data == null) return name;
+            // 只对宝箱/采集物/剧情道具加标记（与 IsInteractDone 白名单一致）——
+            // TaskNpc(马面)/boss 等即使 state 落 AfterInactive/BeforeInactive 也不加【已激活】
+            var type = data.InteractiveUnitCommDesc?.InteractType;
+            if (type != EInteractType.StandardObj && type != EInteractType.StrangeBox && type != EInteractType.Collection)
+                return name;
             var st = data.InteractUnitStatePersistent;
             if (st == EBGUInteractUnitState.AfterInactive) return $"{name}【已激活】";     // 宝箱已开等
             if (st == EBGUInteractUnitState.BeforeInactive) return $"{name}【已激活】";    // 佛头眼珠/大门/拨浪鼓已交互等
