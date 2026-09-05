@@ -305,6 +305,9 @@ public static class PopupSpeaker
             mp = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.Mp);
         }
         catch { return; }
+        // 饮数不可能为负：-1 = 场景切换/玩家未就绪时 BloodBottomNum 读取失败，
+        // 跳过本轮且不动基线，防止切场景误报"剩余-1次"（2026-09-05）
+        if (drink < 0) return;
         if (!_gourdBaseReady)
         {
             _lastBloodBottomNum = drink;
