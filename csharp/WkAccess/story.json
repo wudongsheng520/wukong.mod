@@ -86,7 +86,7 @@
       {
         "name": "支线4·黄袍员外定风珠",
         "route": [
-          { "name": "黄袍员外", "kind": "npc", "note": "移动NPC：枕石坪给醒酒石→卧虎寺外给碧藕×5→回枕石坪打它，选中导到当前所在处" },
+          { "name": "黄袍员外", "kind": "npc", "unitId": 2008, "note": "移动NPC：枕石坪给醒酒石→卧虎寺外给碧藕×5→回枕石坪打它，选中导到当前所在处" },
           { "name": "卧虎寺-寺门", "kind": "shrine" },
           { "name": "斯哈里国-沙门关", "kind": "shrine", "hidden": true },
           { "name": "斯哈里国-沙门界", "kind": "shrine", "hidden": true },
