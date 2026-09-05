@@ -22,6 +22,7 @@ public static class StoryData
         public bool Final;               // 章节最终站
         public string Note = "";
         public int UnitId = 0;   // 任务NPC的 InteractiveUnitID（别名NPC用：黄袍员外=朱子真 2008）
+        public string NavBackup = "";   // 备用导航点名：主坐标在隐藏地图内不可达时改导到入口（如藏龙洞→沙瀑入口）
     }
 
     public class StoryLine
@@ -261,13 +262,13 @@ public static class StoryData
             if (native.HasValue)
             {
                 A11yLog.Debug($"[StoryData] {st.Name} 用原生坐标库坐标");
-                return new StationResolve { Pos = native.Value, BackupPos = FindAreasPos(st.Name, new[] { "teleport" }) };
+                return new StationResolve { Pos = native.Value, BackupPos = ResolveBackupPos(st, new[] { "teleport" }) };
             }
             // ③ 本会话见过真实位置（比 areas.json 准，实测位置不带"可能不准"提示）
             if (_knownPos.TryGetValue(key, out var known))
             {
                 A11yLog.Debug($"[StoryData] {st.Name} 用本会话见过的真实位置");
-                return new StationResolve { Pos = known, BackupPos = FindAreasPos(st.Name, new[] { "teleport" }) };
+                return new StationResolve { Pos = known, BackupPos = ResolveBackupPos(st, new[] { "teleport" }) };
             }
             // ④ areas.json 静态坐标兜底（过时社区数据，可能偏差 40 米）
             var pt = AreasData.FindPointByName(st.Name, new[] { "teleport" });
@@ -278,7 +279,7 @@ public static class StoryData
                 {
                     Pos = new FVector(pt.X, pt.Y, pt.Z),
                     CoordsFallback = true,
-                    BackupPos = native ?? (known.X != 0 || known.Y != 0 || known.Z != 0 ? known : (FVector?)null),
+                    BackupPos = ResolveBackupPos(st, new[] { "teleport" }),
                 };
             }
             return null;
@@ -390,6 +391,18 @@ public static class StoryData
         catch { return null; }
     }
 
+    /// <summary>站的备用导航坐标：story.json 配了 navBackup 点名（隐藏地图入口）就优先用，
+    /// 否则按类别查 areas.json 同名点。navBackup 查不到（名字写错/点不存在）时静默回退原逻辑。</summary>
+    static FVector? ResolveBackupPos(StoryStation st, string[] fallbackCategories)
+    {
+        if (!string.IsNullOrEmpty(st.NavBackup))
+        {
+            var p = AreasData.FindPointByName(st.NavBackup, null);   // null = 不限类别（start/teleport/boss 都行）
+            if (p != null) return new FVector(p.X, p.Y, p.Z);
+        }
+        return FindAreasPos(st.Name, fallbackCategories);
+    }
+
     // ── story.json 解析（复用 AreasData.JsonParser）────────────
 
     static List<StoryChapter> ParseStory(string text)
@@ -457,6 +470,7 @@ public static class StoryData
                 case "final": st.Final = rk.Value is bool b3 && b3; break;
                 case "note": st.Note = rk.Value as string ?? ""; break;
                 case "unitId": st.UnitId = (int)Num(rk.Value); break;
+                case "navBackup": st.NavBackup = rk.Value as string ?? ""; break;
             }
         }
         return st;
