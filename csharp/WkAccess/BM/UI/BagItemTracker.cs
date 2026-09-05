@@ -821,6 +821,41 @@ public static class BagItemTracker
     }
 
     /// <summary>
+    /// 从详情数据读关键道具文本（DSEquipDetail.KeyCostItemList，与 CostItemList 同结构）。
+    /// 关键道具 = WeaponBuildDesc.KeyItemList，是"解锁该武器"所需的特殊材料（如鳞棍·蟠龙的蟠龙鳞），
+    /// 普通材料（CostItemList）不含它 → 之前 Y 键漏报，用户以为材料齐了却造不了。
+    /// 返回如"关键道具：蟠龙鳞1个（已有0，不足）"。
+    /// </summary>
+    public static string? BuildKeyCostTextFromDetail(object? detail)
+    {
+        try
+        {
+            if (detail == null) return null;
+            var list = GetFieldInHierarchy(detail, "KeyCostItemList");
+            var valueList = list?.GetType().GetProperty("ValueList")?.GetValue(list) as System.Collections.IList;
+            if (valueList == null || valueList.Count == 0) return null;
+
+            var parts = new List<string>();
+            foreach (var c in valueList)
+            {
+                if (c == null) continue;
+                if (IsCostItemHidden(c)) continue;
+                int itemId = ReadBiPropInt(GetFieldInHierarchy(c, "ItemId")) ?? 0;
+                int cost = ReadBiPropInt(GetFieldInHierarchy(c, "CostNum")) ?? 0;
+                int own = ReadBiPropInt(GetFieldInHierarchy(c, "OwnNum")) ?? 0;
+                if (itemId <= 0 || cost <= 0) continue;
+                var matName = itemId == 1002 ? "灵蕴" : ResolveItemName(itemId);
+                if (string.IsNullOrEmpty(matName)) continue;
+                var s = own > 0 ? $"{matName}{cost}个（已有{own}）" : $"{matName}{cost}个";
+                if (!ReadBoolProp(GetFieldInHierarchy(c, "IsEnough"))) s += "，不足";
+                parts.Add(s);
+            }
+            return parts.Count > 0 ? "关键道具：" + string.Join("，", parts) : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>
     /// 商店商品成本材料文本（数据表兜底，UI 详情未就绪时用）：
     /// ShopItemDesc.CostItem（ItemOne：Id+Num）+ 灵蕴（商店成本货币）。
     /// </summary>
