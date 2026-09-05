@@ -270,6 +270,11 @@ public static class WeaponBuildAnnouncer
             if (string.IsNullOrEmpty(costText)) costText = BuildCostTextFromTable(detailId);
             if (!string.IsNullOrEmpty(costText)) parts.Add(costText!);
 
+            // ── 关键道具（解锁该武器所需的特殊材料，CostItemList 不含；漏报会误以为材料齐了）──
+            var keyText = detail != null ? BagItemTracker.BuildKeyCostTextFromDetail(detail) : null;
+            if (string.IsNullOrEmpty(keyText)) keyText = BuildKeyCostTextFromTable(detailId);
+            if (!string.IsNullOrEmpty(keyText)) parts.Add(keyText!);
+
             // ── 前置武器（未解锁时）──
             if (!hasTarget)
             {
@@ -310,6 +315,33 @@ public static class WeaponBuildAnnouncer
                 parts.Add($"{matName}{num}个");
             }
             return parts.Count > 0 ? "需要：" + string.Join("，", parts) : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>关键道具文本（数据表兜底）：WeaponBuildDesc.KeyItemList（ResB1.ItemOne：Id+Num）。</summary>
+    static string? BuildKeyCostTextFromTable(int equipId)
+    {
+        try
+        {
+            if (equipId <= 0) return null;
+            var desc = GameDBRuntime.GetWeaponBuildDesc(equipId);
+            if (desc == null) return null;
+            var keys = ReadField(desc, "keyItemList_") as System.Collections.IList;
+            if (keys == null || keys.Count == 0) return null;
+
+            var parts = new List<string>();
+            foreach (var k in keys)
+            {
+                if (k == null) continue;
+                int id = ReadFieldInt(k, "id_");
+                int num = ReadFieldInt(k, "num_");
+                if (id <= 0 || num <= 0) continue;
+                var name = id == 1002 ? "灵蕴" : BagItemTracker.ResolveItemName(id);
+                if (string.IsNullOrEmpty(name)) continue;
+                parts.Add($"{name}{num}个");
+            }
+            return parts.Count > 0 ? "关键道具：" + string.Join("，", parts) : null;
         }
         catch { return null; }
     }
