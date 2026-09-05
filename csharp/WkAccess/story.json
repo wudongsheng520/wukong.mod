@@ -98,7 +98,7 @@
       {
         "name": "支线5·小骊龙",
         "route": [
-          { "name": "挟魂崖-藏龙洞", "kind": "shrine", "hidden": true, "note": "需飞龙鳞片，枕石坪流沙瀑布进" },
+          { "name": "挟魂崖-藏龙洞", "kind": "shrine", "hidden": true, "navBackup": "隐藏·沙瀑入口（需飞龙鳞片）", "note": "需飞龙鳞片，枕石坪流沙瀑布进" },
           { "name": "小骊龙", "kind": "boss", "hidden": true, "note": "需飞龙鳞片" }
         ]
       }
