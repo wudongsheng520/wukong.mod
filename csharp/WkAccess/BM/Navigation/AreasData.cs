@@ -179,6 +179,29 @@ public static class AreasData
         return -1;
     }
 
+    /// <summary>按地图名（关卡代号）匹配地图编号（如 "HFM02" → 20），失败返回 -1。
+    /// 逻辑与 ChapterFromMapName 相同，只是返回 map 编号（MapBoundsProvider 选地图资产用）。</summary>
+    public static int MapIdFromMapName(string mapName)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(mapName)) return -1;
+            int idx = mapName.LastIndexOf('/');
+            string levelToken = idx >= 0 ? mapName.Substring(idx + 1) : mapName;
+            int sep = levelToken.IndexOf('_');
+            if (sep > 0) levelToken = levelToken.Substring(0, sep);
+            if (levelToken.Length < 2) return -1;
+            foreach (var a in _areas)
+            {
+                if (string.IsNullOrEmpty(a.Code)) continue;
+                if (a.Code.StartsWith(levelToken, StringComparison.OrdinalIgnoreCase))
+                    return a.Map;
+            }
+        }
+        catch { }
+        return -1;
+    }
+
     /// <summary>名字归一化：去掉空白、" - "与"·"等价、剥掉括号注释（areas.json 条目带
     /// 「（酒猪）」「（任务1）」等说明，站点名是干净的，不剥对不上，2026-08-31 黄袍员外实锤）。</summary>
     public static string NormalizeName(string s)

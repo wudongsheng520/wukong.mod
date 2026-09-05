@@ -83,11 +83,16 @@ public static class MapBoundsProvider
     {
         try
         {
-            // 资产命名不一定等于 CurrentLevelId：先试精确 ID，再试已知候选（黑风山探针实测候选集）
-            int[] candidates = levelId > 0
-                ? new[] { levelId, 10, 1, 1000, 1010, 20 }
-                : new[] { 10, 1, 1000, 1010, 20 };
-            foreach (var id in candidates)
+            // 2026-09-05 修复：levelId 取不到（热重载后事件不重放）时，老逻辑靠"玩家落在哪个框内"
+            // 猜地图，黑风山(10)/黄风岭(20) XY 重叠会误判。改为优先用地图名推导编号（权威）。
+            int mapId = levelId > 0 ? levelId : AreasData.MapIdFromMapName(GameState.CurrentMapName);
+
+            var list = new List<int>();
+            if (mapId > 0) list.Add(mapId);
+            if (levelId > 0) list.Add(levelId);
+            foreach (var c in new[] { 10, 1, 1000, 1010, 20 }) list.Add(c);
+
+            foreach (var id in list)
             {
                 var data = LoadBase(id);
                 if (data == null)
@@ -104,8 +109,8 @@ public static class MapBoundsProvider
                     continue;
                 }
 
-                // 归属校验：玩家当前位置必须落在该地图范围内，否则不是当前地图的资产
-                if (!PlayerInside(data, wCm, hCm))
+                // 地图名推导出的 id 是权威来源，不要求"玩家在框内"；其余候选仍做归属校验
+                if (id != mapId && !PlayerInside(data, wCm, hCm))
                 {
                     A11yLog.Info($"[MapBounds] 候选资产ID={id} 玩家不在范围内(尺寸{wCm / 100.0:F0}x{hCm / 100.0:F0}m)");
                     continue;
