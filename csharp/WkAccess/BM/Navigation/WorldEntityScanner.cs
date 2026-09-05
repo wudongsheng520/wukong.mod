@@ -90,10 +90,13 @@ public static class WorldEntityScanner
                                 bt == BtlShare.EBGUBloodBarType.EliteBar)
                             {
                                 enemies.Add(actor);
-                                // 任务 NPC（如马面）：同时挂血条 + 交互组件，需并入交互物列表供右键扫描；
-                                // 条件是"同现有交互物判定完全一致"，普通怪物无交互组件不会进来。
-                                var idata = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
-                                if (idata != null && idata.InteractiveUnitCommDesc != null) interactables.Add(actor);
+                                // 任务 NPC（如马面，EnemyBar）兼挂交互组件时并入交互物列表供右键扫描；
+                                // BossBar/EliteBar 是 boss/精英，归下键怪物扫描，不进右键交互物（2026-09-05 修虎先锋误报）
+                                if (bt == BtlShare.EBGUBloodBarType.EnemyBar)
+                                {
+                                    var idata = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
+                                    if (idata != null && idata.InteractiveUnitCommDesc != null) interactables.Add(actor);
+                                }
                                 continue;
                             }
                         }
