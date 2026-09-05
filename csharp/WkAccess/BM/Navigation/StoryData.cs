@@ -21,6 +21,7 @@ public static class StoryData
         public bool Hidden;              // 隐藏站：锁定播报带说明
         public bool Final;               // 章节最终站
         public string Note = "";
+        public int UnitId = 0;   // 任务NPC的 InteractiveUnitID（别名NPC用：黄袍员外=朱子真 2008）
     }
 
     public class StoryLine
@@ -293,7 +294,14 @@ public static class StoryData
                 if (actor == null || actor.IsDestroyed || !seen.Add(actor)) continue;
                 var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
                 if (data?.InteractiveUnitCommDesc?.InteractType != EInteractType.TaskNpc) continue;
-                if (!NameMatch(key, AreasData.NormalizeName(EnvironmentScanner.ResolveNpcName(actor)))) continue;
+
+                // 优先 UnitID 精确匹配（别名NPC：黄袍员外=朱子真，不受名字别名/本地化影响）
+                if (st.UnitId > 0)
+                {
+                    if (data.InteractiveUnitID != st.UnitId) continue;
+                }
+                else if (!NameMatch(key, AreasData.NormalizeName(EnvironmentScanner.ResolveNpcName(actor)))) continue;
+
                 var np = actor.GetActorLocation();
                 RecordKnownPos(key, np);
                 return new StationResolve { Pos = np, Actor = actor };
@@ -448,6 +456,7 @@ public static class StoryData
                 case "hidden": st.Hidden = rk.Value is bool b2 && b2; break;
                 case "final": st.Final = rk.Value is bool b3 && b3; break;
                 case "note": st.Note = rk.Value as string ?? ""; break;
+                case "unitId": st.UnitId = (int)Num(rk.Value); break;
             }
         }
         return st;
