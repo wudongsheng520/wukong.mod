@@ -304,12 +304,9 @@ public static class StoryData
                 else if (!NameMatch(key, AreasData.NormalizeName(EnvironmentScanner.ResolveNpcName(actor)))) continue;
 
                 var np = actor.GetActorLocation();
-                RecordKnownPos(key, np);
                 return new StationResolve { Pos = np, Actor = actor };
             }
-            // ② 本会话见过真实位置（NPC 会搬家，仅最后兜底）
-            if (_knownPos.TryGetValue(key, out var known))
-                return new StationResolve { Pos = known };
+            // ② 已移除：跨章 NPC（袁守诚/戌狗等）的 known pos 会用错章节坐标
             // ③ areas.json 第三方小地图"人物"坐标兜底（社区数据，可能偏差 30-40 米；
             //    同名多地点 NPC 选离玩家最近的一处）
             var pt = AreasData.FindNearestPointByName(st.Name, new[] { "renwu" }, px, py, pz);
