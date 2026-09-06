@@ -130,7 +130,7 @@
           { "name": "浮屠界-安身寺", "kind": "shrine" },
           { "name": "袁守诚", "kind": "npc", "note": "安身寺内" },
           { "name": "赤尻马猴", "kind": "boss", "note": "第2次，得安身法" },
-          { "name": "苦海-龟岛", "kind": "shrine" },
+          { "name": "苦海-龟岛", "kind": "shrine", "navBackup": "前往龟岛" },
           { "name": "亢金星君", "kind": "boss" },
           { "name": "猪八戒", "kind": "npc", "note": "龟岛救出后对话" },
           { "name": "苦海-苦海北岸", "kind": "shrine" },
