@@ -245,7 +245,7 @@ public static class StoryData
                 if (!NameMatch(key, AreasData.NormalizeName(EnvironmentScanner.ResolveBuildingName(actor, EInteractType.RebirthPoint)))) continue;
                 var rp = EnvironmentScanner.ResolveBuildingPosition(actor, EInteractType.RebirthPoint, actor.GetActorLocation());
                 RecordKnownPos(key, rp);
-                return new StationResolve { Pos = rp, Actor = actor };
+                return new StationResolve { Pos = rp, Actor = actor, BackupPos = ResolveBackupPos(st, new[] { "teleport" }) };
             }
             foreach (var actor in WorldEntityScanner.GetLandmarkActors(cached: true))
             {
@@ -254,7 +254,7 @@ public static class StoryData
                 if (!NameMatch(key, AreasData.NormalizeName(EnvironmentScanner.ResolveBuildingName(actor, EInteractType.RebirthPoint)))) continue;
                 var rp = EnvironmentScanner.ResolveBuildingPosition(actor, EInteractType.RebirthPoint, actor.GetActorLocation());
                 RecordKnownPos(key, rp);
-                return new StationResolve { Pos = rp, Actor = actor };
+                return new StationResolve { Pos = rp, Actor = actor, BackupPos = ResolveBackupPos(st, new[] { "teleport" }) };
             }
             // ② 原生坐标库（2026-08-13：游戏原生坐标，ID 直查、跨场景；替代 areas.json 社区坐标）
             //    该站地图游览过即有坐标——比 story-coords（仅剧情站）覆盖更全，比 areas.json（偏差 40m）准
