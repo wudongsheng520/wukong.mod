@@ -127,8 +127,6 @@
           { "name": "魔将·妙音", "kind": "boss" },
           { "name": "浮屠界-经筒外", "kind": "shrine" },
           { "name": "浮屠界-冲寒道", "kind": "shrine" },
-          { "name": "浮屠界-浮屠塔", "kind": "shrine", "hidden": true, "navBackup": "浮屠塔入口", "note": "隐藏结局前置，冲寒道右侧过吊桥进" },
-          { "name": "梅见峰", "kind": "shrine", "hidden": true, "note": "未找到坐标，隐·梅山隐藏结局" },
           { "name": "浮屠界-安身寺", "kind": "shrine" },
           { "name": "袁守诚", "kind": "npc", "note": "安身寺内" },
           { "name": "赤尻马猴", "kind": "boss", "note": "第2次，得安身法" },
@@ -215,6 +213,13 @@
         "route": [
           { "name": "极乐谷-罪业塔林", "kind": "shrine", "note": "塔边拔人参" },
           { "name": "老人参精", "kind": "boss", "optional": true }
+        ]
+      },
+      {
+        "name": "支线8·隐梅山",
+        "route": [
+          { "name": "浮屠界-浮屠塔", "kind": "shrine", "hidden": true, "navBackup": "浮屠塔入口", "note": "隐藏结局前置，冲寒道右侧过吊桥进" },
+          { "name": "梅见峰", "kind": "shrine", "hidden": true, "note": "未找到坐标，隐·梅山隐藏结局" }
         ]
       }
     ]
