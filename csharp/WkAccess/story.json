@@ -142,6 +142,7 @@
           { "name": "雷音寺小弥勒的雕像2", "kind": "interact", "note": "拜佛" },
           { "name": "雷音寺小弥勒的雕像3", "kind": "interact", "note": "拜佛" },
           { "name": "雷音寺小弥勒的雕像4", "kind": "interact", "note": "拜佛" },
+          { "name": "雷音寺弥勒像肚子", "kind": "interact", "note": "钻入肚子进极乐谷" },
           { "name": "极乐谷-一念壁", "kind": "shrine" },
           { "name": "不白", "kind": "boss", "note": "打两次" },
           { "name": "极乐谷-快活林", "kind": "shrine" },
