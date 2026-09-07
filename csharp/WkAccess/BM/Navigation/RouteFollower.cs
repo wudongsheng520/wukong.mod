@@ -478,9 +478,10 @@ internal static class RouteFollower
 
     /// <summary>内置固定路线（2026-08-16）：随 mod 打包的已验证可走路线，反向复用解决 NavMesh 缺口
     /// （白雾泽↔广谋、沙国王→地狼）。仅跟随线程访问（ComputeRoute 单线程），无需加锁。</summary>
-    class CachedPath
+    internal class CachedPath
     {
         public string Map = "";
+        public string Note = "";
         public FVector From;
         public FVector To;
         public List<FVector> Points = new();
@@ -513,6 +514,42 @@ internal static class RouteFollower
         }
     }
 
+    /// <summary>录制器即时注入（2026-09-07）：录完即入内存内置路线表，免重启即可被
+    /// TryCacheRoute 双向复用（50m 半径端点匹配，录反方向也能正着用，同广谋→白雾泽）。
+    /// 返回注入的实例（RouteRecorder 留存句柄，Ctrl+T 删除最后一条用）。</summary>
+    internal static CachedPath? RegisterBundledRoute(string map, List<FVector> points, string note)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(map) || points == null || points.Count < 3) return null;
+            var cp = new CachedPath
+            {
+                Map = map,
+                Note = note,
+                From = points[0],
+                To = points[points.Count - 1],
+                Points = new List<FVector>(points),
+            };
+            _bundledPaths.Add(cp);
+            A11yLog.Info($"[路线跟随] 内置路线即时注入: {points.Count} 点（{map}）");
+            return cp;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[路线跟随] 注入路线异常: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>移除一条内置路线（Ctrl+T 删除误录路线用；仅内存，调用方负责同步落盘）。</summary>
+    internal static void RemoveBundledRoute(CachedPath cp)
+    {
+        try { _bundledPaths.Remove(cp); } catch { }
+    }
+
+    /// <summary>当前全部内置路线快照（Ctrl+T 删除后重写 bundled-paths.json 用）。</summary>
+    internal static List<CachedPath> BundledRouteSnapshot() => new(_bundledPaths);
+
     /// <summary>解析路线文件（bundled-paths.json）→ CachedPath 列表。</summary>
     static List<CachedPath> ParsePathFile(string filePath)
     {
@@ -525,6 +562,7 @@ internal static class RouteFollower
         {
             if (obj is not Dictionary<string, object> od) continue;
             string map = "";
+            string note = "";
             FVector from = default, to = default;
             List<FVector>? pts = null;
             foreach (var kv in od)
@@ -532,6 +570,7 @@ internal static class RouteFollower
                 switch (kv.Key)
                 {
                     case "map": map = kv.Value as string ?? ""; break;
+                    case "note": note = kv.Value as string ?? ""; break;
                     case "from":
                     case "to":
                         if (kv.Value is Dictionary<string, object> pd)
@@ -574,7 +613,7 @@ internal static class RouteFollower
                 }
             }
             if (map == "" || pts == null || pts.Count < 3) continue;
-            result.Add(new CachedPath { Map = map, From = from, To = to, Points = pts });
+            result.Add(new CachedPath { Map = map, Note = note, From = from, To = to, Points = pts });
         }
         return result;
     }
@@ -586,44 +625,51 @@ internal static class RouteFollower
     static bool ComputeRoute(FVector origin)
     {
         var goal = new FVector(_goalX, _goalY, _goalZ);
-        var newPath = ComputePathOnly(origin, goal, out string mode);
+        string mode = "";
+        List<FVector> newPath;
         bool usedCache = false;
-        if (newPath == null || newPath.Count < 2)
+
+        // ① 内置路线优先（2026-09-07，Ctrl+R 录制器产出）：实测路线端点命中（50m 内、方向不限）
+        // 即直接用——NavMesh 可能给出"网格连通、实际被挡墙/断崖卡死"的错误路线（小雷音寺-寺门
+        // 方向实测：正向撞墙、反向可走），实测路线是真实走通的，永远可走（广谋→白雾泽同款）。
+        if (TryCacheRoute(origin, goal, out var cachePath))
         {
-            // NavMesh 失败 → 内置路线兜底（反向复用已验证可走路径）
-            if (TryCacheRoute(origin, goal, out var cachePath))
-            {
-                newPath = cachePath;
-                usedCache = true;
-                A11yLog.Warning($"[路线跟随] NavMesh 无路径，用内置路线");
-            }
-            else if (TryBackupGoal(origin, ref goal, out var bkPath))
-            {
-                // 2026-08-14：主坐标（Boss 实测活动区，水面/崖下）NavMesh 不可达时，
-                // 换备用坐标（areas.json 岸边点）重试——目标已切到备用坐标（到达判定跟随）
-                newPath = bkPath;
-                A11yLog.Warning($"[路线跟随] 主坐标不可达，备用坐标重试成功，目标切换到备用位置");
-            }
-            else
-            {
-                // 排队式（2026-08-10 修复）：打断式会掐掉刚播的"已锁定，XX，方位，距离"尾句
-                SpeakNoPath(origin, goal);
-                A11yLog.Warning($"[路线跟随] 无路径（NavMesh 寻路失败，且无内置路线/备用坐标）");
-                return false;
-            }
+            newPath = cachePath;
+            usedCache = true;
+            mode = "内置";
+            A11yLog.Warning("[路线跟随] 用内置路线（端点命中优先）");
         }
         else
         {
-            // NavMesh 有路径但截断（终点离目标 >25m）→ 查缓存，命中则替换
-            float endGap = DistanceCm(newPath[newPath.Count - 1], goal);
-            if (endGap > TruncatedCm)
+            // ② NavMesh 实时寻路（怪物实际使用的 UE 导航）
+            var np = ComputePathOnly(origin, goal, out mode);
+            if (np == null || np.Count < 2)
             {
-                if (TryCacheRoute(origin, goal, out var cachePath))
+                // NavMesh 失败 → 备用坐标重试（2026-08-14：Boss 实测坐标在水面/崖下时，换岸边点）
+                if (TryBackupGoal(origin, ref goal, out var bkPath))
                 {
-                    A11yLog.Warning($"[路线跟随] NavMesh 路径截断(终点距目标{endGap / 100f:F0}m)，用内置路线替换");
-                    newPath = cachePath;
-                    usedCache = true;
+                    newPath = bkPath;
+                    A11yLog.Warning($"[路线跟随] 主坐标不可达，备用坐标重试成功，目标切换到备用位置");
                 }
+                else
+                {
+                    // 排队式（2026-08-10 修复）：打断式会掐掉刚播的"已锁定，XX，方位，距离"尾句
+                    SpeakNoPath(origin, goal);
+                    A11yLog.Warning($"[路线跟随] 无路径（NavMesh 寻路失败，且无内置路线/备用坐标）");
+                    return false;
+                }
+            }
+            else
+            {
+                newPath = np;
+                // 自动捕获（2026-09-07，Ctrl+E 武装）：NavMesh 给出"完整可走"路线
+                // （终点距目标 ≤25m，未截断）且捕获开关已武装 → 直接存为内置路线，
+                // 反向方向导航自动复用（同人肉录制效果，省得走一遍）。
+                float endGap2 = DistanceCm(np[np.Count - 1], goal);
+                if (endGap2 <= TruncatedCm)
+                    RouteRecorder.TryCaptureNavPath(GameState.CurrentMapName, np);
+                // NavMesh 有路径但截断（终点离目标 >25m）→ 保留原路径走"截断续航"
+                // （内置路线已在①优先匹配过，此处无需再查）
             }
         }
         if (usedCache)
