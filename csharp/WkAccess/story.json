@@ -148,12 +148,14 @@
           { "name": "不白（再遇）", "kind": "interact", "note": "逃至极乐谷西侧出口附近，击败得精魄" },
           { "name": "极乐谷-快活林", "kind": "shrine" },
           { "name": "浪里个浪", "kind": "boss", "optional": true, "note": "左侧洞内" },
-          { "name": "极乐谷-罪业塔林", "kind": "shrine" },
-          { "name": "极乐谷-无忧涧", "kind": "shrine" },
+          { "name": "极乐谷-罪业塔林（快活林分叉口一）", "kind": "shrine" },
+          { "name": "极乐谷-无忧涧（快活林分叉口二）", "kind": "shrine" },
           { "name": "不能", "kind": "boss", "optional": true, "note": "四不之一" },
-          { "name": "极乐谷-长生大道", "kind": "shrine" },
-          { "name": "小雷音寺-寺门", "kind": "shrine" },
+          { "name": "极乐谷-长生大道（只能传送）", "kind": "shrine" },
+          { "name": "魔将·妄相（收魂）", "kind": "interact", "note": "长生大道右侧尸体，四魔将末位，收神魂" },
+          { "name": "小雷音寺入口（过渡点）", "kind": "interact", "note": "过渡点：无交互物无土地庙，跨块中转用，到了直接锁下一站" },
           { "name": "魔将·劫波", "kind": "boss" },
+          { "name": "小雷音寺-寺门", "kind": "shrine" },
           { "name": "马哥", "kind": "npc", "note": "西面上楼，多章串场NPC" },
           { "name": "小雷音寺-大殿", "kind": "shrine" },
           { "name": "小雷音寺-悬塑上层", "kind": "shrine", "hidden": true, "note": "未找到坐标，进一次自动记录" },
@@ -170,7 +172,7 @@
           { "name": "魔将·莲眼", "kind": "boss", "note": "上层旁洞跳下" },
           { "name": "魔将·妙音", "kind": "boss" },
           { "name": "魔将·劫波", "kind": "boss" },
-          { "name": "极乐谷-长生大道", "kind": "shrine", "note": "右边魔将尸体收神魂·三将" }
+          { "name": "极乐谷-长生大道（只能传送）", "kind": "shrine", "note": "右边魔将尸体收神魂·三将" }
         ]
       },
       {
@@ -193,8 +195,8 @@
         "route": [
           { "name": "苦海-苦海北岸", "kind": "shrine", "note": "左侧救斗笠和尚" },
           { "name": "斗笠和尚", "kind": "npc", "note": "第一次救，清小怪" },
-          { "name": "极乐谷-罪业塔林", "kind": "shrine", "note": "画火圈救斗笠和尚（安身法）" },
-          { "name": "极乐谷-无忧涧", "kind": "shrine", "note": "跳崖进瓜田" },
+          { "name": "极乐谷-罪业塔林（快活林分叉口一）", "kind": "shrine", "note": "画火圈救斗笠和尚（安身法）" },
+          { "name": "极乐谷-无忧涧（快活林分叉口二）", "kind": "shrine", "note": "跳崖进瓜田" },
           { "name": "极乐谷-瓜田", "kind": "shrine", "hidden": true },
           { "name": "翠笠武师", "kind": "npc", "hidden": true, "note": "击败得禁字诀，隐藏结局前置" }
         ]
@@ -217,7 +219,7 @@
       {
         "name": "支线7·老人参精",
         "route": [
-          { "name": "极乐谷-罪业塔林", "kind": "shrine", "note": "塔边拔人参" },
+          { "name": "极乐谷-罪业塔林（快活林分叉口一）", "kind": "shrine", "note": "塔边拔人参" },
           { "name": "老人参精", "kind": "boss", "optional": true }
         ]
       },
