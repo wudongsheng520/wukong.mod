@@ -489,7 +489,6 @@ internal static class RouteFollower
 
     static readonly List<CachedPath> _bundledPaths = new();
     const float CacheMatchCm = 5000f; // 起点/终点匹配半径 50m（2026-08-16：30→50，覆盖广谋Boss场地离NavMesh端点约37m的断口）
-    const float TruncatedCm = 2500f;  // 路径终点离目标 >25m 视为截断（探针实测缺口 36-69m）
 
     /// <summary>内置路线文件（bundled-paths.json，随 mod 打包）。</summary>
     static string BundledPathFile => Path.Combine(
@@ -513,42 +512,6 @@ internal static class RouteFollower
             A11yLog.Warning($"[路线跟随] 内置路径加载失败: {ex.Message}");
         }
     }
-
-    /// <summary>录制器即时注入（2026-09-07）：录完即入内存内置路线表，免重启即可被
-    /// TryCacheRoute 双向复用（50m 半径端点匹配，录反方向也能正着用，同广谋→白雾泽）。
-    /// 返回注入的实例（RouteRecorder 留存句柄，Ctrl+T 删除最后一条用）。</summary>
-    internal static CachedPath? RegisterBundledRoute(string map, List<FVector> points, string note)
-    {
-        try
-        {
-            if (string.IsNullOrEmpty(map) || points == null || points.Count < 3) return null;
-            var cp = new CachedPath
-            {
-                Map = map,
-                Note = note,
-                From = points[0],
-                To = points[points.Count - 1],
-                Points = new List<FVector>(points),
-            };
-            _bundledPaths.Add(cp);
-            A11yLog.Info($"[路线跟随] 内置路线即时注入: {points.Count} 点（{map}）");
-            return cp;
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[路线跟随] 注入路线异常: {ex.Message}");
-            return null;
-        }
-    }
-
-    /// <summary>移除一条内置路线（Ctrl+T 删除误录路线用；仅内存，调用方负责同步落盘）。</summary>
-    internal static void RemoveBundledRoute(CachedPath cp)
-    {
-        try { _bundledPaths.Remove(cp); } catch { }
-    }
-
-    /// <summary>当前全部内置路线快照（Ctrl+T 删除后重写 bundled-paths.json 用）。</summary>
-    internal static List<CachedPath> BundledRouteSnapshot() => new(_bundledPaths);
 
     /// <summary>解析路线文件（bundled-paths.json）→ CachedPath 列表。</summary>
     static List<CachedPath> ParsePathFile(string filePath)
@@ -662,12 +625,6 @@ internal static class RouteFollower
             else
             {
                 newPath = np;
-                // 自动捕获（2026-09-07，Ctrl+E 武装）：NavMesh 给出"完整可走"路线
-                // （终点距目标 ≤25m，未截断）且捕获开关已武装 → 直接存为内置路线，
-                // 反向方向导航自动复用（同人肉录制效果，省得走一遍）。
-                float endGap2 = DistanceCm(np[np.Count - 1], goal);
-                if (endGap2 <= TruncatedCm)
-                    RouteRecorder.TryCaptureNavPath(GameState.CurrentMapName, np);
                 // NavMesh 有路径但截断（终点离目标 >25m）→ 保留原路径走"截断续航"
                 // （内置路线已在①优先匹配过，此处无需再查）
             }

@@ -41,23 +41,6 @@ internal static class KeyBindings
         // 有更新自动复制回仓库并 git 提交推送；结果语音播报。仅开发机有效（发布版无仓库路径自动失效）。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.S, SyncLearnedTables);
 
-        // Ctrl+R → 路线录制开关（2026-09-07 开发工具，2026-08-19 曾移除、按需恢复）：
-        // 录制"反向能走通、正向被 NavMesh 带进死路"的路段（小雷音寺-寺门方向），
-        // 录完写入内置路线表并即时生效，正向导航自动反向复用（广谋→白雾泽同款方案）。
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.R, ToggleRouteRecord);
-
-        // Ctrl+T → 删除最后录制的一条路线（2026-09-07）：误录后清理用，
-        // 只删录制器本会话加的路线并同步重写 bundled-paths.json，随包内置路线不受影响。
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.T, DeleteLastRouteRecord);
-
-        // Ctrl+E → 自动捕获开关（2026-09-07）：武装后下一次成功导航（NavMesh 出完整路线）
-        // 自动存为内置路线并解除武装——把"反向能走通"的怪物导航路线直接捕获，正向自动反向复用，
-        // 不必人肉走一遍（Ctrl+R 录制的手动版）。
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.E, ArmRouteCapture);
-
-        // 2026-08-19 稳定版：Ctrl+S/R/M/K（手动记录/录制/标记/清缓存）为开发工具，正式版移除。
-        // 路线与跳点提示已全部烘入内置（bundled-paths.json / bundled-marks.json），随包发布。
-
         // Y（手柄）→ 朗读当前聚焦背包物品的描述（2026-08-14 实测：RegisterGamePadBind 有效，
         // 保持加载器绑定通道；勿改 XInputPoller 双通道——会双播报）
         Utils.RegisterGamePadBind(GamePadButton.Y, SpeakCurrentItemDescription);
@@ -153,27 +136,6 @@ internal static class KeyBindings
     }
 
     static volatile bool _syncingTables;
-
-    /// <summary>路线录制开关（Ctrl+R，RouteRecorder 自播报）：录制中再按=结束并保存；否则开始。</summary>
-    static void ToggleRouteRecord()
-    {
-        try { RouteRecorder.Toggle(); }
-        catch (Exception ex) { A11yLog.Error($"[ToggleRouteRecord] 异常: {ex.Message}"); }
-    }
-
-    /// <summary>删除最后录制的路线（Ctrl+T，RouteRecorder 自播报）。</summary>
-    static void DeleteLastRouteRecord()
-    {
-        try { RouteRecorder.DeleteLast(); }
-        catch (Exception ex) { A11yLog.Error($"[DeleteLastRouteRecord] 异常: {ex.Message}"); }
-    }
-
-    /// <summary>自动捕获开关（Ctrl+E，RouteRecorder 自播报）：武装下一次成功导航路线。</summary>
-    static void ArmRouteCapture()
-    {
-        try { RouteRecorder.ToggleCapture(); }
-        catch (Exception ex) { A11yLog.Error($"[ArmRouteCapture] 异常: {ex.Message}"); }
-    }
 
     /// <summary>技能表同步（Ctrl+S，2026-08-29 开发工具）：后台执行不卡游戏，完成后播报结果。
     /// 防重入：同步进行中再按只提示不重复启动。</summary>
