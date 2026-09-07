@@ -398,16 +398,20 @@ internal static class RouteFollower
 
                 // 偏离判断（2026-09-03 接大佬确认窗口）：离路线 >18m 先不慌——持续 3.5 秒且没在前进才算偏离。
                 // 前进容忍：偏离期间路径进度又前进 ≥9m 说明在赶路/抄近道，不算偏离。连续 3 次才停；刚切换目标本轮跳过。
-                if (!replanned && DistanceCm(pos, _path[near]) > OffRouteCm)
+                // 2026-09-08 重写：距离改"到路线的垂直投影距离"、进度改"沿路投影进度"——稀疏内置路线
+                // （寺门↔劫波/寺门↔入口，长直段无中间点）走路段中点时距最近顶点 >18m，旧"距最近点"
+                // 判定把正常走路误判成偏离，每 3.5 秒重规划一次（实测"走反了↔回头"横跳的另一半根因）。
+                ProjectPolyline(_path, pos, out float projWalked, out float projOff);
+                if (!replanned && projOff > OffRouteCm)
                 {
                     // 首次触发：记录偏离开始时刻 + 起始进度
                     if (_offRouteSince == 0L)
                     {
                         _offRouteSince = Environment.TickCount;
-                        _offRouteStartProgress = walked;
+                        _offRouteStartProgress = projWalked;
                     }
                     // 前进容忍：偏离期间路径进度前进 ≥9m → 清零，当没偏过
-                    if (walked - _offRouteStartProgress >= OffRouteProgressGraceCm)
+                    if (projWalked - _offRouteStartProgress >= OffRouteProgressGraceCm)
                     {
                         _offRouteSince = 0L;
                         _offRouteCount = 0;
@@ -478,9 +482,10 @@ internal static class RouteFollower
 
     /// <summary>内置固定路线（2026-08-16）：随 mod 打包的已验证可走路线，反向复用解决 NavMesh 缺口
     /// （白雾泽↔广谋、沙国王→地狼）。仅跟随线程访问（ComputeRoute 单线程），无需加锁。</summary>
-    class CachedPath
+    internal class CachedPath
     {
         public string Map = "";
+        public string Note = "";
         public FVector From;
         public FVector To;
         public List<FVector> Points = new();
@@ -488,7 +493,6 @@ internal static class RouteFollower
 
     static readonly List<CachedPath> _bundledPaths = new();
     const float CacheMatchCm = 5000f; // 起点/终点匹配半径 50m（2026-08-16：30→50，覆盖广谋Boss场地离NavMesh端点约37m的断口）
-    const float TruncatedCm = 2500f;  // 路径终点离目标 >25m 视为截断（探针实测缺口 36-69m）
 
     /// <summary>内置路线文件（bundled-paths.json，随 mod 打包）。</summary>
     static string BundledPathFile => Path.Combine(
@@ -525,6 +529,7 @@ internal static class RouteFollower
         {
             if (obj is not Dictionary<string, object> od) continue;
             string map = "";
+            string note = "";
             FVector from = default, to = default;
             List<FVector>? pts = null;
             foreach (var kv in od)
@@ -532,6 +537,7 @@ internal static class RouteFollower
                 switch (kv.Key)
                 {
                     case "map": map = kv.Value as string ?? ""; break;
+                    case "note": note = kv.Value as string ?? ""; break;
                     case "from":
                     case "to":
                         if (kv.Value is Dictionary<string, object> pd)
@@ -574,7 +580,7 @@ internal static class RouteFollower
                 }
             }
             if (map == "" || pts == null || pts.Count < 3) continue;
-            result.Add(new CachedPath { Map = map, From = from, To = to, Points = pts });
+            result.Add(new CachedPath { Map = map, Note = note, From = from, To = to, Points = pts });
         }
         return result;
     }
@@ -586,44 +592,45 @@ internal static class RouteFollower
     static bool ComputeRoute(FVector origin)
     {
         var goal = new FVector(_goalX, _goalY, _goalZ);
-        var newPath = ComputePathOnly(origin, goal, out string mode);
+        string mode = "";
+        List<FVector> newPath;
         bool usedCache = false;
-        if (newPath == null || newPath.Count < 2)
+
+        // ① 内置路线优先（2026-09-07，Ctrl+R 录制器产出）：实测路线端点命中（50m 内、方向不限）
+        // 即直接用——NavMesh 可能给出"网格连通、实际被挡墙/断崖卡死"的错误路线（小雷音寺-寺门
+        // 方向实测：正向撞墙、反向可走），实测路线是真实走通的，永远可走（广谋→白雾泽同款）。
+        if (TryCacheRoute(origin, goal, out var cachePath))
         {
-            // NavMesh 失败 → 内置路线兜底（反向复用已验证可走路径）
-            if (TryCacheRoute(origin, goal, out var cachePath))
-            {
-                newPath = cachePath;
-                usedCache = true;
-                A11yLog.Warning($"[路线跟随] NavMesh 无路径，用内置路线");
-            }
-            else if (TryBackupGoal(origin, ref goal, out var bkPath))
-            {
-                // 2026-08-14：主坐标（Boss 实测活动区，水面/崖下）NavMesh 不可达时，
-                // 换备用坐标（areas.json 岸边点）重试——目标已切到备用坐标（到达判定跟随）
-                newPath = bkPath;
-                A11yLog.Warning($"[路线跟随] 主坐标不可达，备用坐标重试成功，目标切换到备用位置");
-            }
-            else
-            {
-                // 排队式（2026-08-10 修复）：打断式会掐掉刚播的"已锁定，XX，方位，距离"尾句
-                SpeakNoPath(origin, goal);
-                A11yLog.Warning($"[路线跟随] 无路径（NavMesh 寻路失败，且无内置路线/备用坐标）");
-                return false;
-            }
+            newPath = cachePath;
+            usedCache = true;
+            mode = "内置";
+            A11yLog.Warning("[路线跟随] 用内置路线（端点命中优先）");
         }
         else
         {
-            // NavMesh 有路径但截断（终点离目标 >25m）→ 查缓存，命中则替换
-            float endGap = DistanceCm(newPath[newPath.Count - 1], goal);
-            if (endGap > TruncatedCm)
+            // ② NavMesh 实时寻路（怪物实际使用的 UE 导航）
+            var np = ComputePathOnly(origin, goal, out mode);
+            if (np == null || np.Count < 2)
             {
-                if (TryCacheRoute(origin, goal, out var cachePath))
+                // NavMesh 失败 → 备用坐标重试（2026-08-14：Boss 实测坐标在水面/崖下时，换岸边点）
+                if (TryBackupGoal(origin, ref goal, out var bkPath))
                 {
-                    A11yLog.Warning($"[路线跟随] NavMesh 路径截断(终点距目标{endGap / 100f:F0}m)，用内置路线替换");
-                    newPath = cachePath;
-                    usedCache = true;
+                    newPath = bkPath;
+                    A11yLog.Warning($"[路线跟随] 主坐标不可达，备用坐标重试成功，目标切换到备用位置");
                 }
+                else
+                {
+                    // 排队式（2026-08-10 修复）：打断式会掐掉刚播的"已锁定，XX，方位，距离"尾句
+                    SpeakNoPath(origin, goal);
+                    A11yLog.Warning($"[路线跟随] 无路径（NavMesh 寻路失败，且无内置路线/备用坐标）");
+                    return false;
+                }
+            }
+            else
+            {
+                newPath = np;
+                // NavMesh 有路径但截断（终点离目标 >25m）→ 保留原路径走"截断续航"
+                // （内置路线已在①优先匹配过，此处无需再查）
             }
         }
         if (usedCache)
@@ -638,9 +645,22 @@ internal static class RouteFollower
                 float startGap = DistanceCm(origin, newPath[0]);
                 if (startGap > 2500 && startGap <= 8000)
                 {
-                    newPath.Insert(0, origin);
-                    A11yLog.Warning($"[路线跟随] 内置路线起点距玩家 {startGap / 100f:F0}m，虚拟起点拼接");
-                    A11yTolk.Speak($"前方{startGap / 100f:F0}米直走，进入路线", interrupt: false);
+                    // 2026-09-08 防"往回引导段"横跳：玩家已站在起点前方（沿路投影 >1m，即落点在首段
+                    // 中间/更远、不在起点身后或身侧）时，Insert(0, origin) 会先造一段"回头走向起点"
+                    // 的引导——重规划后又拼一遍，路线角 131°↔-65° 来回横跳（实测"走反了↔回头"死循环）。
+                    // 改为"起点顺移到脚下"：把首点换成玩家当前位置，方向保持向前。
+                    ProjectPolyline(newPath, origin, out float aheadCm, out _);
+                    if (aheadCm >= 100f)
+                    {
+                        newPath[0] = origin;
+                        A11yLog.Warning($"[路线跟随] 玩家已在路线起点前方 {aheadCm / 100f:F0}m，起点顺移到脚下（防往回引导段横跳）");
+                    }
+                    else
+                    {
+                        newPath.Insert(0, origin);
+                        A11yLog.Warning($"[路线跟随] 内置路线起点距玩家 {startGap / 100f:F0}m，虚拟起点拼接");
+                        A11yTolk.Speak($"前方{startGap / 100f:F0}米直走，进入路线", interrupt: false);
+                    }
                 }
             }
             catch { }
@@ -897,5 +917,43 @@ internal static class RouteFollower
     {
         float dx = a.X - b.X, dy = a.Y - b.Y;
         return (float)Math.Sqrt(dx * dx + dy * dy);
+    }
+
+    /// <summary>
+    /// 沿路投影（2026-09-08 重写偏离判定）：玩家位置向折线作垂直投影（2D，与累计距离同口径），
+    /// 输出 沿路进度 progressCm（落点距路径首端的累计距离）与 垂直偏离 offCm。
+    /// 稀疏内置路线（寺门↔入口这类几百米长直段没有中间点）下，走路段中点时"距最近顶点"就
+    /// 会超过 18m——旧判定把正常走路误判成偏离，每 3.5 秒重规划一次，判定必须用投影。
+    /// </summary>
+    static void ProjectPolyline(List<FVector> path, FVector pos, out float progressCm, out float offCm)
+    {
+        progressCm = 0f;
+        offCm = 0f;
+        if (path == null || path.Count < 2) return;
+        float bestOff = float.MaxValue;
+        float segStart = 0f;
+        for (int i = 0; i + 1 < path.Count; i++)
+        {
+            float ax = path[i + 1].X - path[i].X, ay = path[i + 1].Y - path[i].Y;
+            float len2 = ax * ax + ay * ay;
+            float segLen = len2 > 0f ? (float)Math.Sqrt(len2) : 0f;
+            float t = 0f;
+            if (len2 > 0.01f)
+            {
+                t = ((pos.X - path[i].X) * ax + (pos.Y - path[i].Y) * ay) / len2;
+                if (t < 0f) t = 0f;
+                else if (t > 1f) t = 1f;
+            }
+            float fx = path[i].X + ax * t, fy = path[i].Y + ay * t;
+            float dx = pos.X - fx, dy = pos.Y - fy;
+            float d = (float)Math.Sqrt(dx * dx + dy * dy);
+            if (d < bestOff)
+            {
+                bestOff = d;
+                progressCm = segStart + segLen * t;
+            }
+            segStart += segLen;
+        }
+        offCm = bestOff == float.MaxValue ? 0f : bestOff;
     }
 }
