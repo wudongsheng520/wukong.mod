@@ -596,7 +596,7 @@ internal static class RouteFollower
         List<FVector> newPath;
         bool usedCache = false;
 
-        // ① 内置路线优先（2026-09-07，Ctrl+R 录制器产出）：实测路线端点命中（50m 内、方向不限）
+        // ① 内置路线优先（2026-09-07）：实测路线端点命中（50m 内、方向不限）
         // 即直接用——NavMesh 可能给出"网格连通、实际被挡墙/断崖卡死"的错误路线（小雷音寺-寺门
         // 方向实测：正向撞墙、反向可走），实测路线是真实走通的，永远可走（广谋→白雾泽同款）。
         if (TryCacheRoute(origin, goal, out var cachePath))
