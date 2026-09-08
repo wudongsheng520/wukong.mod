@@ -47,14 +47,15 @@ internal static class RouteFollower
     static int _offRouteCount;              // 连续偏离次数（防重规划死循环）
     static long _offRouteSince;             // 偏离开始时间戳（0=未偏离；2026-09-03 接大佬确认窗口）
     static float _offRouteStartProgress;    // 偏离起始的路径进度 cm（用于 9 米前进容忍）
+    static long _offWarnTick;               // 偏离提前提醒的时间戳（2026-09-08：每 10 秒最多一次）
     static long _startTick;                 // 跟随启动时间：起步后 3 秒内不播转弯（防起步播报被吞）
     static bool _endReachedSpoken;          // "已到路线尽头"提示只播一次
     static int _endReplanCount;             // 截断续航次数（2026-08-15：防自动续航死循环）
     static volatile bool _needReplan;       // 目标切换旗子：跟随线程下一轮用新目标重新寻路
     static object? _owner;                  // 导航发起者（NavMenu 锁槽引用）：解锁时只停自己发起的导航
 
-    const float TurnAheadCm = 1500f;    // 弯道提前 15m 播报
-    const float TurnNowCm = 300f;       // 弯道到点 3m 内播"左转/右转"
+    const float TurnAheadCm = 2500f;    // 弯道提前 25m 播报（2026-09-08：原 15m，用户实测偏晚）
+    const float TurnNowCm = 500f;       // 弯道到点 5m 内播"左转/右转"（2026-09-08：原 3m）
     const float OffRouteCm = 1800f;                 // 偏离 18m 触发（2026-09-03 接大佬，原 40m）
     const int OffRouteConfirmMs = 3500;             // 偏离持续 3.5 秒才重规划（确认窗口，防误触发）
     const float OffRouteProgressGraceCm = 900f;     // 偏离期间路径进度前进 ≥9m 视为赶路，不算偏离
@@ -401,7 +402,26 @@ internal static class RouteFollower
                 // 2026-09-08 重写：距离改"到路线的垂直投影距离"、进度改"沿路投影进度"——稀疏内置路线
                 // （寺门↔劫波/寺门↔入口，长直段无中间点）走路段中点时距最近顶点 >18m，旧"距最近点"
                 // 判定把正常走路误判成偏离，每 3.5 秒重规划一次（实测"走反了↔回头"横跳的另一半根因）。
-                ProjectPolyline(_path, pos, out float projWalked, out float projOff);
+                ProjectPolyline(_path, pos, out float projWalked, out float projOff, out FVector projFront);
+                // 偏离提前提醒（2026-09-08 用户实测反馈"都偏了才说偏离"）：偏出 8m 就先出声提示回正——
+                // 按"路线最近点相对玩家朝向"判左右（复用实测定稿语义：点在右=人偏左=向右回正），
+                // 每 10 秒最多一次，不吵；18m/3.5s 的最终重规划判定保留不动（防误报）。
+                if (!replanned && projOff > 800f && Environment.TickCount - _offWarnTick > 10000)
+                {
+                    string steer = "";
+                    double steerAng = Math.Atan2(projFront.Y - pos.Y, projFront.X - pos.X) * 180.0 / Math.PI;
+                    double relSteer = NormalizeDeg(steerAng - yaw);
+                    if (relSteer > 25)
+                        steer = relSteer >= 115 ? "走反了，回头" : "偏左了，向右回正";
+                    else if (relSteer < -25)
+                        steer = relSteer <= -115 ? "走反了，回头" : "偏右了，向左回正";
+                    if (steer.Length > 0)
+                    {
+                        _offWarnTick = Environment.TickCount;
+                        A11yTolk.Speak(steer, true);
+                        A11yLog.Info($"[路线跟随] 偏离提醒: {steer}（偏出 {projOff / 100f:F0} 米）");
+                    }
+                }
                 if (!replanned && projOff > OffRouteCm)
                 {
                     // 首次触发：记录偏离开始时刻 + 起始进度
@@ -451,14 +471,17 @@ internal static class RouteFollower
                 // 弯道/进度播报（起步播报已在寻路后立即执行）
                 // 同轮不互掐（2026-08-10 修复）：弯道指令时效性最强，
                 // 本轮播过弯道则跳过进度播报，否则两个打断式连发会互吞
-                bool spoke = AnnounceTurn(near, walked, remaining);
-                if (!spoke) spoke = AnnounceProgress(remaining, yaw, near);
+                // 2026-09-08：距离/进度改用"沿路投影"值（projWalked），不再用"最近顶点"累计——
+                // 长直段（数百米无中间点）走路段中间时顶点进度不动，弯道播报会忽早忽晚。
+                float projRemaining = _totalCm - projWalked;
+                bool spoke = AnnounceTurn(near, projWalked, projRemaining);
+                if (!spoke) spoke = AnnounceProgress(projRemaining, yaw, near);
 
                 // 声呐信标（NavigationBeacon，接自大佬版）：导航中每 1.8 秒一声空间"叮"指向路线前方拐点。
                 // 战斗期间循环已整轮静默（CombatGate 闸门），叮自动让位。独立声道，不与扫描/预警叮抢。
                 if (hasPos)
                 {
-                    NavigationBeacon.Update(_path, _cumCm, walked, pos, yaw, new FVector(_goalX, _goalY, _goalZ));
+                    NavigationBeacon.Update(_path, _cumCm, projWalked, pos, yaw, new FVector(_goalX, _goalY, _goalZ));
                 }
 
                 Thread.Sleep(600);
@@ -649,7 +672,7 @@ internal static class RouteFollower
                     // 中间/更远、不在起点身后或身侧）时，Insert(0, origin) 会先造一段"回头走向起点"
                     // 的引导——重规划后又拼一遍，路线角 131°↔-65° 来回横跳（实测"走反了↔回头"死循环）。
                     // 改为"起点顺移到脚下"：把首点换成玩家当前位置，方向保持向前。
-                    ProjectPolyline(newPath, origin, out float aheadCm, out _);
+                    ProjectPolyline(newPath, origin, out float aheadCm, out _, out _);
                     if (aheadCm >= 100f)
                     {
                         newPath[0] = origin;
@@ -927,10 +950,11 @@ internal static class RouteFollower
     /// 稀疏内置路线（寺门↔入口这类几百米长直段没有中间点）下，走路段中点时"距最近顶点"就
     /// 会超过 18m——旧判定把正常走路误判成偏离，每 3.5 秒重规划一次，判定必须用投影。
     /// </summary>
-    static void ProjectPolyline(List<FVector> path, FVector pos, out float progressCm, out float offCm)
+    static void ProjectPolyline(List<FVector> path, FVector pos, out float progressCm, out float offCm, out FVector frontPt)
     {
         progressCm = 0f;
         offCm = 0f;
+        frontPt = pos;
         if (path == null || path.Count < 2) return;
         float bestOff = float.MaxValue;
         float segStart = 0f;
@@ -953,6 +977,7 @@ internal static class RouteFollower
             {
                 bestOff = d;
                 progressCm = segStart + segLen * t;
+                frontPt = new FVector(fx, fy, path[i].Z + (path[i + 1].Z - path[i].Z) * t);
             }
             segStart += segLen;
         }
