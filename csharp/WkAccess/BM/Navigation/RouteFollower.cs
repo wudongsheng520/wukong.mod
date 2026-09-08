@@ -37,9 +37,7 @@ internal static class RouteFollower
     static List<float> _cumCm = new();      // 每点累计距离 cm
     static float _totalCm;
     static string _targetName = "";
-    static int _lastAnnouncedTurn = -1;      // 已播"前方X米转弯"的弯道点
-    static int _lastAnnouncedTurnNow = -1;   // 已播"到点转弯"的弯道点
-    static float _lastProgressM = 9999;
+    static int _lastProgressM = 9999;
     static float _goalX, _goalY, _goalZ;
     /// <summary>备用目标坐标（2026-08-14）：主坐标（Boss 实测活动区，水面/崖下）NavMesh 不可达时，
     /// 用备用坐标（areas.json 岸边点）重试寻路。一次性，用完即清。</summary>
@@ -47,15 +45,12 @@ internal static class RouteFollower
     static int _offRouteCount;              // 连续偏离次数（防重规划死循环）
     static long _offRouteSince;             // 偏离开始时间戳（0=未偏离；2026-09-03 接大佬确认窗口）
     static float _offRouteStartProgress;    // 偏离起始的路径进度 cm（用于 9 米前进容忍）
-    static long _offWarnTick;               // 偏离提前提醒的时间戳（2026-09-08：每 10 秒最多一次）
     static long _startTick;                 // 跟随启动时间：起步后 3 秒内不播转弯（防起步播报被吞）
     static bool _endReachedSpoken;          // "已到路线尽头"提示只播一次
     static int _endReplanCount;             // 截断续航次数（2026-08-15：防自动续航死循环）
     static volatile bool _needReplan;       // 目标切换旗子：跟随线程下一轮用新目标重新寻路
     static object? _owner;                  // 导航发起者（NavMenu 锁槽引用）：解锁时只停自己发起的导航
 
-    const float TurnAheadCm = 2500f;    // 弯道提前 25m 播报（2026-09-08：原 15m，用户实测偏晚）
-    const float TurnNowCm = 500f;       // 弯道到点 5m 内播"左转/右转"（2026-09-08：原 3m）
     const float OffRouteCm = 1800f;                 // 偏离 18m 触发（2026-09-03 接大佬，原 40m）
     const int OffRouteConfirmMs = 3500;             // 偏离持续 3.5 秒才重规划（确认窗口，防误触发）
     const float OffRouteProgressGraceCm = 900f;     // 偏离期间路径进度前进 ≥9m 视为赶路，不算偏离
@@ -402,26 +397,9 @@ internal static class RouteFollower
                 // 2026-09-08 重写：距离改"到路线的垂直投影距离"、进度改"沿路投影进度"——稀疏内置路线
                 // （寺门↔劫波/寺门↔入口，长直段无中间点）走路段中点时距最近顶点 >18m，旧"距最近点"
                 // 判定把正常走路误判成偏离，每 3.5 秒重规划一次（实测"走反了↔回头"横跳的另一半根因）。
-                ProjectPolyline(_path, pos, out float projWalked, out float projOff, out FVector projFront);
-                // 偏离提前提醒（2026-09-08 用户实测反馈"都偏了才说偏离"）：偏出 8m 就先出声提示回正——
-                // 按"路线最近点相对玩家朝向"判左右（复用实测定稿语义：点在右=人偏左=向右回正），
-                // 每 10 秒最多一次，不吵；18m/3.5s 的最终重规划判定保留不动（防误报）。
-                if (!replanned && projOff > 800f && Environment.TickCount - _offWarnTick > 10000)
-                {
-                    string steer = "";
-                    double steerAng = Math.Atan2(projFront.Y - pos.Y, projFront.X - pos.X) * 180.0 / Math.PI;
-                    double relSteer = NormalizeDeg(steerAng - yaw);
-                    if (relSteer > 25)
-                        steer = relSteer >= 115 ? "走反了，回头" : "偏左了，向右回正";
-                    else if (relSteer < -25)
-                        steer = relSteer <= -115 ? "走反了，回头" : "偏右了，向左回正";
-                    if (steer.Length > 0)
-                    {
-                        _offWarnTick = Environment.TickCount;
-                        A11yTolk.Speak(steer, true);
-                        A11yLog.Info($"[路线跟随] 偏离提醒: {steer}（偏出 {projOff / 100f:F0} 米）");
-                    }
-                }
+                ProjectPolyline(_path, pos, out float projWalked, out float projOff, out _);
+                // 2026-09-08 停用"偏出 8 米提前提醒/回正词"（用户实测：自动提醒不如短按上键的方向引导准，撤掉）。
+                // 偏离只保留下面 18m/3.5s 确认后的自动重规划（防误报的兜底），方向纠偏全部交给短按上键。
                 if (!replanned && projOff > OffRouteCm)
                 {
                     // 首次触发：记录偏离开始时刻 + 起始进度
@@ -468,14 +446,10 @@ internal static class RouteFollower
                 _offRouteStartProgress = 0f;
                 _offRouteCount = 0;
 
-                // 弯道/进度播报（起步播报已在寻路后立即执行）
-                // 同轮不互掐（2026-08-10 修复）：弯道指令时效性最强，
-                // 本轮播过弯道则跳过进度播报，否则两个打断式连发会互吞
-                // 2026-09-08：距离/进度改用"沿路投影"值（projWalked），不再用"最近顶点"累计——
-                // 长直段（数百米无中间点）走路段中间时顶点进度不动，弯道播报会忽早忽晚。
+                // 自动转弯播报已停用（2026-09-08 用户实测反馈：不如短按上键的方向引导准，撤掉不吵）——
+                // 方向一律听短按上键；这里只保留每 50m 的"剩余X米"（距离有用，方向词与上键重复，去掉）。
                 float projRemaining = _totalCm - projWalked;
-                bool spoke = AnnounceTurn(near, projWalked, projRemaining);
-                if (!spoke) spoke = AnnounceProgress(projRemaining, yaw, near);
+                AnnounceProgress(projRemaining);
 
                 // 声呐信标（NavigationBeacon，接自大佬版）：导航中每 1.8 秒一声空间"叮"指向路线前方拐点。
                 // 战斗期间循环已整轮静默（CombatGate 闸门），叮自动让位。独立声道，不与扫描/预警叮抢。
@@ -700,8 +674,6 @@ internal static class RouteFollower
             _cumCm.Add(total);
         }
         _totalCm = total;
-        _lastAnnouncedTurn = -1;
-        _lastAnnouncedTurnNow = -1;
         _lastProgressM = 9999;
         A11yLog.Warning($"[路线跟随] 寻路模式={mode} 全长={total / 100f:F0}m 路径点={_path.Count}");
         // 路线录制（2026-09-08 用户需求）：待命时把新生成的路线自动落盘（含续航/切点；偏离段内部跳过）
@@ -829,73 +801,16 @@ internal static class RouteFollower
         return newPath;
     }
 
-    /// <summary>
-    /// 弯道播报（两级）：从当前位置向后找第一个方向变化 &gt;30° 的弯道——
-    /// ①距弯道 15m 内播"前方X米左转/右转"（每弯道一次）；②进入 3m 内播"左转/右转"（到点提醒，每弯道一次）。
-    /// 起步后 3 秒内静默（防"前方X米转弯"掐断起步播报；600ms 轮询会自然补报）。
-    /// 返回 true = 本轮已发出弯道播报（调用方应跳过同轮进度播报，防两个打断式互吞，2026-08-10）。
-    /// </summary>
-    static bool AnnounceTurn(int near, float walked, float remaining)
-    {
-        if (Environment.TickCount - _startTick < 3000) return false;
-        for (int i = Math.Max(near, 1); i < _path.Count - 1; i++)
-        {
-            double d0 = SegAngle(i - 1);
-            double d1 = SegAngle(i);
-            double delta = NormalizeDeg(d1 - d0);
-            if (Math.Abs(delta) > 30.0)
-            {
-                float turnDist = _cumCm[i] - walked;
-                // 2026-08-12（实测日志定位）：弯道已在身后（turnDist<0）时原逻辑直接 return false——
-                // 前一个弯道播报完、玩家越过它之后，扫描卡死在"已越过"的弯上，后续急弯（含
-                // 162° 回头弯）永远轮不到播报 → 玩家盲走撞弯，方向引导在弯心来回横跳。
-                // 越过即 continue，继续找下一个弯道。
-                if (turnDist < 0) continue;
-                // >=0 而非 >0（2026-08-11 修复）：玩家正好站在弯道点（0m）时原判定跳过，
-                // 下一轮已越过变负数 → "到点左转/右转"永远丢失。0m 也按到点播。
-                if (turnDist < TurnAheadCm)
-                {
-                    // delta>0 = 路径顺时针偏转 = 向右转（与 yaw 顺时针坐标系一致）
-                    string dir = delta > 0 ? "右转" : "左转";
-                    if (turnDist < TurnNowCm)
-                    {
-                        // ② 到点：3m 内播"左转/右转"（每弯道一次，防重复）
-                        if (_lastAnnouncedTurnNow != i)
-                        {
-                            _lastAnnouncedTurnNow = i;
-                            A11yTolk.Speak(dir, true);
-                            A11yLog.Info($"[路线跟随] 弯道到点: 点{i} {dir} 距离={turnDist / 100f:F1}m");
-                            return true;
-                        }
-                    }
-                    else if (_lastAnnouncedTurn != i)
-                    {
-                        // ① 提前：15m 内播"前方X米左转/右转"
-                        _lastAnnouncedTurn = i;
-                        A11yTolk.Speak($"前方{turnDist / 100f:F0}米{dir}", true);
-                        A11yLog.Info($"[路线跟随] 弯道: 点{i} {dir} 距离={turnDist / 100f:F0}m");
-                        return true;
-                    }
-                }
-                return false;   // 只关注第一个弯道（本轮未播弯道，进度照常）
-            }
-        }
-        return false;
-    }
-
-    /// <summary>进度播报：每 50m 报剩余距离 + 当前方向。返回 true = 本轮已播报（持续信标让位用）。</summary>
-    static bool AnnounceProgress(float remaining, double yaw, int near)
+    /// <summary>进度播报：每 50m 报一次剩余距离（2026-09-08 去掉方向词——方向交给短按上键引导）。</summary>
+    static void AnnounceProgress(float remaining)
     {
         int bucket = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
         if (bucket < _lastProgressM - ProgressStepM + 1 && bucket > 0)
         {
             _lastProgressM = bucket;
-            string word = SegWord(near, yaw);
-            A11yTolk.Speak($"剩余{bucket}米，{word}", true);
+            A11yTolk.Speak($"剩余{bucket}米", true);
             A11yLog.Info($"[路线跟随] 进度: 剩余{bucket}m");
-            return true;
         }
-        return false;
     }
 
     /// <summary>当前段方向词（相对玩家朝向）。rel 归一化到 0..360（AzimuthToWord 期望顺时针 0..360）。</summary>
