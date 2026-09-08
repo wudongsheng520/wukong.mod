@@ -1,14 +1,16 @@
 ﻿$ErrorActionPreference = 'Stop'
 $proxy = 'http://127.0.0.1:7890'
-# 1) 取 git 凭据里的 token
-$inFile = Join-Path $env:TEMP 'ghcred_in.txt'
-'protocol=https','host=github.com','' | Set-Content -Path $inFile -Encoding ASCII
-$env:GIT_TERMINAL_PROMPT = '0'
-$env:GCM_INTERACTIVE = 'Never'
-$credText = Get-Content $inFile -Raw | git credential fill 2>$null | Out-String
-$token = ''
-foreach ($line in ($credText -split "`r?`n")) {
-    if ($line -like 'password=*') { $token = $line.Substring(9).Trim() }
+# 1) token 来源：环境变量 GITHUB_TOKEN/GH_TOKEN → git 凭据管理器
+$token = if ($env:GITHUB_TOKEN) { $env:GITHUB_TOKEN } elseif ($env:GH_TOKEN) { $env:GH_TOKEN } else { '' }
+if (-not $token) {
+    $inFile = Join-Path $env:TEMP 'ghcred_in.txt'
+    'protocol=https','host=github.com','' | Set-Content -Path $inFile -Encoding ASCII
+    $env:GIT_TERMINAL_PROMPT = '0'
+    $env:GCM_INTERACTIVE = 'Never'
+    $credText = cmd /c "git credential fill < `"$inFile`"" 2>&1 | Out-String
+    foreach ($line in ($credText -split "`r?`n")) {
+        if ($line -like 'password=*') { $token = $line.Substring(9).Trim() }
+    }
 }
 if (-not $token) { Write-Output 'NO_TOKEN'; exit 2 }
 Write-Output ('TOKEN_LEN=' + $token.Length)
