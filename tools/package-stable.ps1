@@ -1,4 +1,4 @@
-﻿# 稳定版打包脚本（2026-08-22 建立，替代手工拼包）
+# 稳定版打包脚本（2026-08-22 建立，替代手工拼包）
 # 用法（在仓库根目录）:
 #   Set-ExecutionPolicy -Scope Process Bypass -Force; .\tools\package-stable.ps1 -Version 20260822
 #
@@ -9,7 +9,7 @@
 #   b1\Binaries\Win64\nvdaControllerClient64.dll / SAAPI64.dll / BoyCtrl-x64.dll
 #   b1\Binaries\Win64\CSharpLoader\...      加载器框架（0Harmony/CSharpManager.bin/CSharpModBase.dll/Mono.Cecil x4/SharpDX x2）
 #   b1\Binaries\Win64\CSharpLoader\b1cs.ini 玩家配置：Console=0（不弹黑窗口；仅控制台显示开关，不影响加载）
-#   b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\  mod 本体（DLL+NAudio4+json4+hrtf，不含玩家日志/坐标数据）
+#   b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\  mod 本体（DLL+NAudio4+json4+hrtf+ypdh.wav，不含玩家日志/坐标数据）
 #   安装说明.txt / 更新日志.txt             来自 release\（打包前请先写好）
 #
 # 前置: 先跑过 csharp\build.ps1（会把最新 DLL + runtime 钩子部署进游戏目录）。
@@ -59,12 +59,13 @@ Console=0
 EnableJit=1
 "@ | Set-Content -Path "$loaderDst\b1cs.ini" -Encoding ASCII
 
-# ④ mod 本体（剔除玩家数据: 日志/坐标缓存）
+# ④ mod 本体（剔除玩家数据: 日志/坐标缓存；ypdh.wav=导航提示叮声，可选随包）
 $mod = Join-Path $loader 'Mods\WkAccess'
 Copy-Item "$mod\WkAccess.dll", "$mod\NAudio.Core.dll", "$mod\NAudio.Wasapi.dll", "$mod\NAudio.WinMM.dll", `
           "$mod\NAudio.dll", "$mod\areas.json", "$mod\story.json", "$mod\bundled-paths.json", "$mod\bundled-marks.json", `
           "$mod\attack-movesets.bundled.json", "$mod\attack-skeletons.bundled.json", `
-          "$mod\attack-warnings.bundled.json", "$mod\attack-waves.bundled.json", "$mod\shrine-coords.bundled.json" $modDst
+          "$mod\attack-warnings.bundled.json", "$mod\attack-waves.bundled.json", "$mod\shrine-coords.bundled.json", `
+          "$mod\ypdh.wav" $modDst
 Copy-Item "$mod\hrtf" "$modDst\hrtf" -Recurse
 
 # ⑤ 玩家文档（release\ 下，打包前写好）
