@@ -41,7 +41,14 @@ internal static class KeyBindings
         // 有更新自动复制回仓库并 git 提交推送；结果语音播报。仅开发机有效（发布版无仓库路径自动失效）。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.S, SyncLearnedTables);
 
-        // 2026-08-19 稳定版：Ctrl+S/R/M/K（手动记录/录制/标记/清缓存）为开发工具，正式版移除。
+        // Ctrl+E → 路线录制待命开关（2026-09-08 用户需求）：待命期间每次导航发起/切换目标/自动续航
+        // 新生成的路线都自动落盘（route-capture.json）；走偏的偏离重规划不记。再按关闭并播报段数。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.E, RouteCapture.ToggleArm);
+
+        // Ctrl+T → 清空路线录制记录（2026-09-08 用户需求）：走路走偏录废了，一键清空重录。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.T, RouteCapture.ClearAll);
+
+        // 2026-08-19 稳定版：旧 Ctrl+R/M/K 手动记录/标记/清缓存为开发工具，正式版移除。
         // 路线与跳点提示已全部烘入内置（bundled-paths.json / bundled-marks.json），随包发布。
 
         // Y（手柄）→ 朗读当前聚焦背包物品的描述（2026-08-14 实测：RegisterGamePadBind 有效，

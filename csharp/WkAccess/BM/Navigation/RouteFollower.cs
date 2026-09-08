@@ -332,7 +332,7 @@ internal static class RouteFollower
                 if (_needReplan)
                 {
                     _needReplan = false;
-                    if (ComputeRoute(pos))
+                    if (ComputeRoute(pos, "切换目标"))
                     {
                         replanned = true;   // 本轮跳过偏离检查（新路径下玩家必然"离路远"）
                         near = NearestIndex(pos);
@@ -371,7 +371,7 @@ internal static class RouteFollower
                         _endReplanCount++;
                         A11yTolk.Speak("自动续航", interrupt: true);
                         
-                        if (!ComputeRoute(pos))
+                        if (!ComputeRoute(pos, "自动续航"))
                         {
                             A11yLog.Warning("[路线跟随] 截断续航重规划失败，停止");
                             break;
@@ -432,7 +432,7 @@ internal static class RouteFollower
                         break;
                     }
                     A11yTolk.Speak("已偏离路线，正在重新规划", true);
-                    if (!ComputeRoute(pos))
+                    if (!ComputeRoute(pos, "偏离重规划"))
                     {
                         A11yLog.Warning("[路线跟随] 重规划失败，停止");
                         break;
@@ -589,7 +589,7 @@ internal static class RouteFollower
     /// 计算路线：优先 NavMesh 实时寻路（FindPathToLocation），失败或截断时查内置路线（2026-08-16），
     /// 返回 false = 无路径。
     /// </summary>
-    static bool ComputeRoute(FVector origin)
+    static bool ComputeRoute(FVector origin, string genReason = "导航发起")
     {
         var goal = new FVector(_goalX, _goalY, _goalZ);
         string mode = "";
@@ -681,6 +681,8 @@ internal static class RouteFollower
         _lastAnnouncedTurnNow = -1;
         _lastProgressM = 9999;
         A11yLog.Warning($"[路线跟随] 寻路模式={mode} 全长={total / 100f:F0}m 路径点={_path.Count}");
+        // 路线录制（2026-09-08 用户需求）：待命时把新生成的路线自动落盘（含续航/切点；偏离段内部跳过）
+        try { RouteCapture.OnRouteGenerated(_path, mode, genReason); } catch { }
         return true;
     }
 
