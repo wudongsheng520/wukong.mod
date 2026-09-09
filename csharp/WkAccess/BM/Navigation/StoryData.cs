@@ -287,21 +287,34 @@ public static class StoryData
 
         if (st.Kind == "npc")
         {
-            // ① 全场景任务 NPC actor（全量枚举，与右键扫描同源。不能用 InteractTracker——
-            //    那是玩家"近身可交互"清单，从菜单选站时 NPC 不在身边，永远扫不到）
+            // ① 全场景任务 NPC actor（全量枚举，不能用 InteractTracker——那是玩家"近身可交互"
+            //    清单，从菜单选站时 NPC 不在身边，永远扫不到）。
+            // 2026-09-10 治本：候选源并成两路——交互物清单 + 全场景血条单位（含 Boss/精英）。
+            //    交互物清单自 2026-09-05（修虎先锋误报）不收 BossBar/EliteBar 单位，辰龙类
+            //    "Boss 血条 + 剧情交互"杂交角色（交付 UnitID=3013）被排除 → 站点永远匹配不到
+            //    活体、一路静态坐标，角色挪窝后导航指空位。杂交角色有血条，怪物全量枚举里有他，
+            //    补此路即可命中。两路重叠（EnemyBar+交互单位）由 seen 去重。
             var seen = new HashSet<AActor>(new ActorRefComparer());
-            foreach (var actor in WorldEntityScanner.GetInteractableActors(cached: true))
+            var candidates = new List<AActor>(WorldEntityScanner.GetInteractableActors(cached: true));
+            candidates.AddRange(WorldEntityScanner.GetEnemyActors(cached: true));
+            foreach (var actor in candidates)
             {
                 if (actor == null || actor.IsDestroyed || !seen.Add(actor)) continue;
                 var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
-                if (data?.InteractiveUnitCommDesc?.InteractType != EInteractType.TaskNpc) continue;
+                if (data?.InteractiveUnitCommDesc == null) continue;
 
-                // 优先 UnitID 精确匹配（别名NPC：黄袍员外=朱子真，不受名字别名/本地化影响）
                 if (st.UnitId > 0)
                 {
+                    // UnitID 精确匹配即身份（别名NPC同款，黄袍员外=朱子真）：杂交角色的交互类型
+                    // 未必是 TaskNpc（辰龙"交付"），不再被 TaskNpc 类型闸误杀（2026-09-10）
                     if (data.InteractiveUnitID != st.UnitId) continue;
                 }
-                else if (!NameMatch(key, AreasData.NormalizeName(EnvironmentScanner.ResolveNpcName(actor)))) continue;
+                else
+                {
+                    // 无 UnitID：维持 TaskNpc 类型闸 + 名字匹配（防 Boss 站桩杂交互数据误配）
+                    if (data.InteractiveUnitCommDesc.InteractType != EInteractType.TaskNpc) continue;
+                    if (!NameMatch(key, AreasData.NormalizeName(EnvironmentScanner.ResolveNpcName(actor)))) continue;
+                }
 
                 var np = actor.GetActorLocation();
                 return new StationResolve { Pos = np, Actor = actor };
@@ -326,7 +339,7 @@ public static class StoryData
             return null;
         }
 
-        // boss：① 最近的 BossBar/EliteBar 存活怪（按名匹配）
+        // boss：① 最近的 BossBar/EliteBar 存活怪（按全链路名字匹配）
         AActor? best = null;
         double bestD = double.MaxValue;
         foreach (var actor in WorldEntityScanner.GetEnemyActors(cached: true))
@@ -336,7 +349,10 @@ public static class StoryData
             if (bar == null) continue;
             if (bar.BarType != BtlShare.EBGUBloodBarType.BossBar &&
                 bar.BarType != BtlShare.EBGUBloodBarType.EliteBar) continue;
-            if (!NameMatch(key, AreasData.NormalizeName(EnemyTracker.ResolveEnemyName(actor)))) continue;
+            // 2026-09-10 治本：名字匹配改 ResolveUnitName 全链路（交互真名→卡片表→坐标兜底），
+            // 不只查卡片表——辰龙类"Boss血条+剧情交互"杂交单位无卡无名，旧匹配恒落空 →
+            // 锁站永远走静态坐标，角色挪窝（战后换位置）后导航指空位。真 Boss 卡片表早命中，行为不变。
+            if (!NameMatch(key, AreasData.NormalizeName(EnvironmentScanner.ResolveUnitName(actor, out _)))) continue;
             var p = actor.GetActorLocation();
             double dx = p.X - px, dy = p.Y - py, dz = p.Z - pz;
             double d = dx * dx + dy * dy + dz * dz;
