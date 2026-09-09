@@ -888,9 +888,7 @@
       },
       {"name": "龟泪（触发蛇骨后）","category": "jiushi","x": 13897,"y": -244453,"z": -30063
       },
-      {"name": "辰龙","category": "renwu","x": -12749,"y": -244459,"z": -30260
-      },
-      {"name": "辰龙npc（交付点）","category": "renwu","x": -12749,"y": -244459,"z": -30260
+      {"name": "辰龙","category": "renwu","x": -5244,"y": -240869,"z": -30320
       },
       {"name": "宝箱","category": "baoxiang","x": -14589,"y": -242472,"z": -30041
       },
@@ -1928,6 +1926,11 @@
       {"name": "璧水金睛兽双属性场地","category": "comment","x": 106458,"y": -143347,"z": 12899
       },
       {"name": "宝箱","category": "baoxiang","x": 224127,"y": -44149,"z": 35054
+      }
+    ]
+  },
+  {"id": 3100,"map": 31,"code": "LYS_paintingworld_01","name": "六六村（如意画轴）","image": "map-31-llc.webp","range_x": [-120000, 60000],"range_y": [-10000, 140000],"range_z": [-999999, 999999],"points": [
+      {"name": "六六村","category": "teleport","x": -20808,"y": 83749,"z": -2102
       }
     ]
   }
