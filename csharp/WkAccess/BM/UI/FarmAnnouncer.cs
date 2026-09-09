@@ -1,4 +1,5 @@
 using WkAccess.A11y;
+using WkAccess.A11y.UI;
 using WkAccess.A11y.UE;
 
 namespace WkAccess.BM.UI;
@@ -34,6 +35,7 @@ public static class FarmAnnouncer
     static int _lastFocusTick;         // 最近一次格子聚焦事件时刻
     static int _focusedItemId = -1;    // 最近聚焦格子物品 ID（Y 键详情用）
     static object? _focusedGoods;
+    static string? _labelOverride;     // 网格外特殊焦点（如"长按收集全部药材"钮）标签（Y 键读）
     static int _lastCellKey = -1;      // 最近播报的格子去重键
     static int _lastCellAnnounceTick;
     static bool _cellClassLogged;      // 格子控件类名只记一次
@@ -105,6 +107,7 @@ public static class FarmAnnouncer
         _lastCellKey = -1;
         _focusedItemId = -1;
         _focusedGoods = null;
+        _labelOverride = null;
         A11yLog.Info("[Farm] 种植页监听启动");
         if (_timer == null)
         {
@@ -204,11 +207,25 @@ public static class FarmAnnouncer
 
             if (itemId <= 0)
             {
-                int key = pos == null ? -2 : (pos.Value.Cols * 100 + pos.Value.Row) * 100 + pos.Value.Col;
+                string cellText;
+                int key;
+                if (pos != null)
+                {
+                    // 田格空位 → "空，X行Y格，共Z格"
+                    key = (pos.Value.Cols * 100 + pos.Value.Row) * 100 + pos.Value.Col;
+                    cellText = $"空，{posText}";
+                }
+                else
+                {
+                    // 网格外的特殊焦点（2026-09-10 实测：长按"收集全部药材"钮，
+                    // 控件=BUI_ButtonLongPressV2，页面字段 BICollectLongPress/LongButtonTxt）：
+                    // 无物品无网格位，读按钮标签，别再报"空"
+                    key = -2;
+                    cellText = ResolveSpecialLabel(topPage, cell) ?? "空";
+                }
                 if (SameCellAsLast(key, 0)) return;
-                var emptyText = posText != null ? $"空，{posText}" : "空";
-                A11yLog.Info($"[Farm] 空格(聚焦): {emptyText}");
-                OnAnnounce?.Invoke(emptyText);
+                A11yLog.Info($"[Farm] 空格(聚焦): {cellText}");
+                OnAnnounce?.Invoke(cellText);
                 return;
             }
 
@@ -233,6 +250,43 @@ public static class FarmAnnouncer
         }
     }
 
+    /// <summary>网格外特殊焦点标签（2026-09-10）：优先页面字段 LongButtonTxt（UTextBlock），
+    /// 读不到退回聚焦控件文本提取。结果缓存供 Y 键。</summary>
+    static string? ResolveSpecialLabel(GSUIPage topPage, UnrealEngine.UMG.UUserWidget cell)
+    {
+        string? label = null;
+        try
+        {
+            var t = ReadFieldText(topPage, "LongButtonTxt");
+            if (!string.IsNullOrWhiteSpace(t)) label = t;
+        }
+        catch { }
+        if (string.IsNullOrWhiteSpace(label))
+        {
+            try
+            {
+                var ex = UIScreenTextProvider.Extract(cell);
+                if (!string.IsNullOrWhiteSpace(ex)) label = ex.Trim();
+            }
+            catch { }
+        }
+        if (string.IsNullOrWhiteSpace(label)) return null;
+        _labelOverride = label;
+        return label;
+    }
+
+    /// <summary>页面字段文本（UTextBlock.GetText，多处同款实现）。</summary>
+    static string? ReadFieldText(object owner, string name)
+    {
+        try
+        {
+            var v = owner.GetType().GetField(name, _flags)?.GetValue(owner);
+            if (v is UnrealEngine.UMG.UTextBlock tb) return tb.GetText()?.ToString();
+        }
+        catch { }
+        return null;
+    }
+
     /// <summary>同一格子去重（1.5s 内同键不重播；重开页面键已复位）。</summary>
     static bool SameCellAsLast(int key, int itemId)
     {
@@ -254,7 +308,7 @@ public static class FarmAnnouncer
             var topPage = GSG.UIMgr?.GetStackTopUIPage();
             if (topPage == null) return null;
             if (topPage.GetType().Name != "UIFarm") return null;
-            if (_focusedItemId <= 0) return null;
+            if (_focusedItemId <= 0) return _labelOverride;   // 特殊钮（收集全部等）读按钮标签
 
             var name = ResolveCellName(_focusedItemId);
             if (string.IsNullOrEmpty(name)) return null;
