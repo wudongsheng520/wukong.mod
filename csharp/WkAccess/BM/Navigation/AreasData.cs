@@ -35,7 +35,8 @@ public static class AreasData
     /// <summary>地图编号 → 剧情章节（story.json 的 chapter 编号）。黑风山=10…花果山=98。</summary>
     static readonly Dictionary<int, int> MapToChapter = new()
     {
-        { 10, 1 }, { 20, 2 }, { 25, 2 }, { 30, 3 }, { 40, 4 }, { 50, 5 }, { 70, 5 }, { 80, 4 }, { 98, 6 },
+        { 10, 1 }, { 20, 2 }, { 25, 2 }, { 30, 3 }, { 31, 3 }, { 40, 4 }, { 50, 5 }, { 70, 5 }, { 80, 4 }, { 98, 6 },
+        // 31 = 如意画轴/六六村（LYS_paintingworld_01，辰龙给药后开启，2026-09-10）
     };
 
     /// <summary>加载 areas.json（从 mod 目录，与 DLL 同级）。失败不阻塞。</summary>
