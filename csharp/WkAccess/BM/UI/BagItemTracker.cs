@@ -1040,9 +1040,13 @@ public static class BagItemTracker
                 // 掉落加成类属性（灵蕴/经验/通用掉落）：是"携带效果"的数值化，值 1000 是内部千分比基准
                 // （1000=100%），直接念"灵蕴掉落加成 1000"既重复又费解，携带效果那句已说清楚，整行不播
                 // （2026-08-31 金花玉萼 SpiritDropAddition 实锤）。
+                // 变身能量消耗速度（EnergyConsumeSpeedMul，白狐毫 -2000）：同理是变身维持时间的
+                // 内部倍率，描述句"少许增加变身的维持时间"已覆盖，整行不播——2026-09-10 披挂页
+                // 更换饰品子页 Y 键漏英文"EnergyConsumeSpeedMul -2000"实锤。
                 if (a.Type == BtlShare.EBGUAttrFloat.SpiritDropAddition
                     || a.Type == BtlShare.EBGUAttrFloat.ExpDropAddition
-                    || a.Type == BtlShare.EBGUAttrFloat.CommDropAddition)
+                    || a.Type == BtlShare.EBGUAttrFloat.CommDropAddition
+                    || a.Type == BtlShare.EBGUAttrFloat.EnergyConsumeSpeedMul)
                     continue;
                 var name = AttrTypeToName(a.Type) ?? a.Type.ToString();  // 未知属性兜底显示枚举名，不丢信息
                 parts.Add($"{name} {FormatAttrNum(a.Value)}");
