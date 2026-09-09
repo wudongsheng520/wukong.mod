@@ -33,18 +33,24 @@ static class H_FocusEnter
             // 必须在 isShopCell 之前判定（若格子复用 BI_EquipItem_Forge 等类名会先落到商店分支）。
             bool isEquipBuildCell = GameState.IsPageOpen((int)EnPageID.EquipBuild)
                                     && HasField(__instance, "CurEntryItemObj");
+            // 种植页格子（2026-09-10）：UIFarm 打开时带条目字段的聚焦项交 FarmAnnouncer
+            var isFarmCell = GameState.IsPageOpen((int)EnPageID.Farm)
+                             && HasField(__instance, "CurEntryItemObj");
             var isAlchemyCell = (GameState.IsPageOpen((int)EnPageID.MedicineRecipe)
                                  || GameState.IsPageOpen((int)EnPageID.Alchemy))
                                 && cn.StartsWith("BI_InventoryItem", StringComparison.Ordinal);
-            var isShopCell = !isEquipBuildCell && (cn.StartsWith("BI_InventoryItem_Shop", StringComparison.Ordinal)
+            var isShopCell = !isEquipBuildCell && !isFarmCell
+                          && (cn.StartsWith("BI_InventoryItem_Shop", StringComparison.Ordinal)
                           || cn.StartsWith("BI_EquipItem_Forge", StringComparison.Ordinal));
             if (isEquipBuildCell)
                 EquipBuildAnnouncer.NotifyCellFocus(__instance as UnrealEngine.UMG.UUserWidget);
+            else if (isFarmCell)
+                FarmAnnouncer.NotifyCellFocus(__instance as UnrealEngine.UMG.UUserWidget);
             else if (isShopCell)
                 ShopAnnouncer.NotifyCellFocus(__instance as UnrealEngine.UMG.UUserWidget);
             else if (isAlchemyCell)
                 AlchemyAnnouncer.NotifyCellFocus(__instance as UnrealEngine.UMG.UUserWidget);
-            var text = (isEquipBuildCell || isShopCell || isAlchemyCell) ? null : UIScreenTextProvider.Extract(__instance as UnrealEngine.UMG.UUserWidget);
+            var text = (isEquipBuildCell || isFarmCell || isShopCell || isAlchemyCell) ? null : UIScreenTextProvider.Extract(__instance as UnrealEngine.UMG.UUserWidget);
             UIFocusTracker.NotifyEnter(gsid, cn, text);
         }
         catch (System.Exception ex)

@@ -243,6 +243,19 @@ internal static class KeyBindings
                 return;
             }
 
+            // 种植页（UIFarm，2026-09-10 适配）：Y 键读当前格子物品名+描述（GetItemDesc）
+            if (GameState.IsPageOpen((int)EnPageID.Farm))
+            {
+                var farmDesc = FarmAnnouncer.GetCurrentDescription();
+                if (!string.IsNullOrEmpty(farmDesc))
+                {
+                    A11yTolk.Speak(farmDesc!, interrupt: true);
+                    return;
+                }
+                A11yTolk.Speak("当前没有可读的种植详情", interrupt: true);
+                return;
+            }
+
             // 土地庙修行页（UITalentMain，2026-08-15 适配）：Y 键按当前视图分流——
             // 法术整备(SpellConfig)：法术详情（主动/冷却/消耗/神力消耗 + 描述）；
             // 学习天赋/根基/棍法(LearnTalent)：天赋详情（名字 + 描述，不读法术字段）。
