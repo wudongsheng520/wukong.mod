@@ -69,6 +69,9 @@ public static partial class SceneMonitor
         // 兵器铸造页朗读（热重载兜底，2026-08-14）
         WeaponBuildAnnouncer.Poll();
 
+        // 装备铸造=披挂强化页朗读（热重载兜底，2026-09-10）
+        EquipBuildAnnouncer.Poll();
+
         // 土地庙炼精=精魂强化页朗读（热重载兜底，2026-08-16）
         SoulSkillStrengthAnnouncer.Poll();
 

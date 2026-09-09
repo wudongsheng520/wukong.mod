@@ -229,6 +229,20 @@ internal static class KeyBindings
                 return;
             }
 
+            // 装备铸造=披挂强化页（UIEquipBuild，2026-09-10 盲写首版）：读 DSEquipDetail
+            // 对比链路（名/属性/满级/未解锁/材料/描述），结构自检日志见 [EquipBuild] 结构自检
+            if (GameState.IsPageOpen((int)EnPageID.EquipBuild))
+            {
+                var ebDesc = EquipBuildAnnouncer.GetCurrentDescription();
+                if (!string.IsNullOrEmpty(ebDesc))
+                {
+                    A11yTolk.Speak(ebDesc!, interrupt: true);
+                    return;
+                }
+                A11yTolk.Speak("当前没有可读的装备详情", interrupt: true);
+                return;
+            }
+
             // 土地庙修行页（UITalentMain，2026-08-15 适配）：Y 键按当前视图分流——
             // 法术整备(SpellConfig)：法术详情（主动/冷却/消耗/神力消耗 + 描述）；
             // 学习天赋/根基/棍法(LearnTalent)：天赋详情（名字 + 描述，不读法术字段）。
