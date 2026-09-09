@@ -28,6 +28,7 @@ public static partial class SceneMonitor
         EnPageID.NpcInteract,                // 申猴菜单（2026-08-13 适配）
         EnPageID.HuluStrength, EnPageID.WineStrength, EnPageID.SoakingMain, // 葫芦/酒升阶、泡制
         EnPageID.WeaponBuild, EnPageID.RoleWeaponBuild, // 兵器铸造/角色兵器铸造（2026-08-14 适配）
+        EnPageID.EquipBuild,                    // 装备铸造=披挂强化（2026-09-10 盲写适配，用户当日解锁）
         EnPageID.SoulSkillStrength,             // 土地庙炼精=精魂强化（2026-08-16 适配）
         EnPageID.MedicineRecipe, EnPageID.Alchemy, // 炼丹-药方/炼丹主页（2026-08-18 适配）
         EnPageID.ChapterAward,                   // 通关结算/章节奖励（2026-08-14 适配）
@@ -273,6 +274,7 @@ public static partial class SceneMonitor
             ShopAnnouncer.NotifyPageActivated((EnPageID)pageId);        // 土地庙商店朗读（2026-08-11）
             SoulCollectAnnouncer.NotifyPageActivated((EnPageID)pageId); // 土地庙拾遗=精魂收集朗读（2026-08-13）
             WeaponBuildAnnouncer.NotifyPageActivated((EnPageID)pageId); // 兵器铸造朗读（2026-08-14）
+            EquipBuildAnnouncer.NotifyPageActivated((EnPageID)pageId); // 装备铸造=披挂强化朗读（2026-09-10）
             SoulSkillStrengthAnnouncer.NotifyPageActivated((EnPageID)pageId); // 土地庙炼精=精魂强化朗读（2026-08-16）
             AlchemyAnnouncer.NotifyPageActivated((EnPageID)pageId); // 炼丹-药方/炼丹主页朗读（2026-08-18）
             ChapterAwardAnnouncer.NotifyPageActivated((EnPageID)pageId); // 通关结算/章节奖励朗读（2026-08-14）

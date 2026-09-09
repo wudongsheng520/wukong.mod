@@ -135,6 +135,7 @@ public static class EnvironmentScanSpeaker
         (int)EnPageID.SoakingMain,    // 41 泡制
         (int)EnPageID.WeaponBuild,    // 46 兵器铸造（方向键移动光标/武器树，2026-08-14 实测页面内左键会触发建筑扫描）
         (int)EnPageID.RoleWeaponBuild,// 47 角色兵器铸造（同兵器铸造）
+        (int)EnPageID.EquipBuild,     // 48 装备铸造=披挂强化（方向键移动格子，2026-09-10）
         (int)EnPageID.SoulSkillStrength, // 73 土地庙炼精=精魂强化（方向键移动格子，2026-08-16）
         (int)EnPageID.ChapterAward,     // 53 通关结算/章节奖励（方向键移动奖励格子，2026-08-14）
         (int)EnPageID.LearnLegacyTalent, // 31 根器（方向键/摇杆移动强化选项，2026-08-15）
