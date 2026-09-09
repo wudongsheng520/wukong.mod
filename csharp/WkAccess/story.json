@@ -187,8 +187,8 @@
         "route": [
           { "name": "苦海-苦海北岸", "kind": "shrine" },
           { "name": "辰龙", "kind": "npc", "note": "先打一场；药找黄风岭戌狗；给药进如意画轴/六六村" },
-          { "name": "寅虎", "kind": "boss", "hidden": true, "note": "未找到坐标，六六村内可挑战" },
-          { "name": "辰龙npc（交付点）", "kind": "npc", "unitId": 3013, "note": "辰龙战后移动位置：给药交付点（坐标 2026-09-10 玩家实测）" }
+          { "name": "辰龙npc（交付点）", "kind": "npc", "unitId": 3013, "note": "辰龙战后移动位置：给药交付点（坐标 2026-09-10 玩家实测）" },
+          { "name": "寅虎", "kind": "boss", "hidden": true, "note": "未找到坐标，六六村内可挑战" }
         ]
       },
       {
