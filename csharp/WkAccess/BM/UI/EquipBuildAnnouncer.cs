@@ -298,14 +298,16 @@ public static class EquipBuildAnnouncer
             bool hasDetail = selectDetail != null && selectId == ReadGoodsId(selectDetail);
             if (hasDetail)
             {
-                if (ReadFieldBool(selectDetail, "IsFirstBuild")) parts.Add("首次铸造");
-                if (!ReadFieldBool(selectDetail, "IsUnlock")) parts.Add("未解锁，不可铸造");
+                // 2026-09-10 用户实机校正：该页实为披挂强化，"首次铸造"(IsFirstBuild) 误导已删
+                if (!ReadFieldBool(selectDetail, "IsUnlock")) parts.Add("未解锁");
                 if (ReadFieldBool(selectDetail, "Equiped")) parts.Add("已装备");
 
+                // 强化材料（口播："强化需要：蚕丝3个（已有5），灵蕴2700（已有15907，不足）"）
                 try
                 {
                     var costText = BagItemTracker.BuildEquipCostTextFromDetail(selectDetail);
-                    if (!string.IsNullOrEmpty(costText)) parts.Add(costText!);
+                    if (!string.IsNullOrEmpty(costText))
+                        parts.Add("强化需要：" + StripNeedPrefix(costText!));
                 }
                 catch { }
                 try
@@ -359,6 +361,10 @@ public static class EquipBuildAnnouncer
             A11yLog.Warning($"[EquipBuild] 结构自检异常: {ex.GetType().Name}: {ex.Message}");
         }
     }
+
+    /// <summary>去掉材料文本的前缀"需要："（重拼"强化需要：…"，2026-09-10）。</summary>
+    static string StripNeedPrefix(string s)
+        => s.StartsWith("需要：", StringComparison.Ordinal) ? s.Substring(3) : s;
 
     // ── 反射工具 ──
 
