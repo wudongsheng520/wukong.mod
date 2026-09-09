@@ -158,9 +158,10 @@
           { "name": "小雷音寺-寺门", "kind": "shrine" },
           { "name": "马哥", "kind": "npc", "note": "西面上楼，多章串场NPC" },
           { "name": "小雷音寺-大殿", "kind": "shrine" },
+          { "name": "黄眉", "kind": "boss", "note": "大殿后开战点（袋外第一形态）；被吸入人种袋后改锁悬塑/袋内黄眉boss" },
           { "name": "小雷音寺-悬塑上层", "kind": "shrine", "hidden": true, "note": "未找到坐标，进一次自动记录" },
           { "name": "小雷音寺-悬塑下层", "kind": "shrine", "hidden": true, "note": "未找到坐标，进一次自动记录" },
-          { "name": "黄眉", "kind": "boss", "final": true }
+          { "name": "袋内黄眉boss", "kind": "boss", "final": true, "note": "人种袋内最终形态战位（实测坐标 2026-09-10 传送落地核验）" }
         ]
       },
       {
