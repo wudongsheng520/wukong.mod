@@ -22,6 +22,7 @@ public sealed class WkAccess : ICSharpMod
     static Action<string>? _onSoulCollectAnnounce;
     static Action<string>? _onWeaponBuildAnnounce;
     static Action<string>? _onEquipBuildAnnounce;
+    static Action<string>? _onFarmAnnounce;
     static Action<string>? _onSoulSkillStrengthAnnounce;
     static Action<string>? _onAlchemyAnnounce;
     static Action<string>? _onChapterAwardAnnounce;
@@ -98,6 +99,8 @@ public sealed class WkAccess : ICSharpMod
         WeaponBuildAnnouncer.OnAnnounce += _onWeaponBuildAnnounce;
         _onEquipBuildAnnounce = (text) => A11yTolk.Speak(text, true);
         EquipBuildAnnouncer.OnAnnounce += _onEquipBuildAnnounce;
+        _onFarmAnnounce = (text) => A11yTolk.Speak(text, true);
+        FarmAnnouncer.OnAnnounce += _onFarmAnnounce;
         _onSoulSkillStrengthAnnounce = (text) => A11yTolk.Speak(text, true);
         SoulSkillStrengthAnnouncer.OnAnnounce += _onSoulSkillStrengthAnnounce;
         _onAlchemyAnnounce = (text) => A11yTolk.Speak(text, true);
@@ -200,6 +203,7 @@ public sealed class WkAccess : ICSharpMod
         if (_onSoulCollectAnnounce != null) SoulCollectAnnouncer.OnAnnounce -= _onSoulCollectAnnounce;
         if (_onWeaponBuildAnnounce != null) WeaponBuildAnnouncer.OnAnnounce -= _onWeaponBuildAnnounce;
         if (_onEquipBuildAnnounce != null) EquipBuildAnnouncer.OnAnnounce -= _onEquipBuildAnnounce;
+        if (_onFarmAnnounce != null) FarmAnnouncer.OnAnnounce -= _onFarmAnnounce;
         if (_onSoulSkillStrengthAnnounce != null) SoulSkillStrengthAnnouncer.OnAnnounce -= _onSoulSkillStrengthAnnounce;
         if (_onAlchemyAnnounce != null) AlchemyAnnouncer.OnAnnounce -= _onAlchemyAnnounce;
         if (_onChapterAwardAnnounce != null) ChapterAwardAnnouncer.OnAnnounce -= _onChapterAwardAnnounce;
@@ -223,6 +227,7 @@ public sealed class WkAccess : ICSharpMod
         SoulCollectAnnouncer.Stop();   // 拾遗=精魂收集页播报（2026-08-13）
         WeaponBuildAnnouncer.Stop();   // 兵器铸造页播报（2026-08-14）
         EquipBuildAnnouncer.Stop();   // 装备铸造=披挂强化页播报（2026-09-10）
+        FarmAnnouncer.Stop();   // 种植页播报（2026-09-10）
         SoulSkillStrengthAnnouncer.Stop();   // 土地庙炼精=精魂强化页播报（2026-08-16）
         AlchemyAnnouncer.Stop();   // 炼丹-药方/炼丹主页播报（2026-08-18）
         ChapterAwardAnnouncer.Stop();   // 通关结算/章节奖励页播报（2026-08-14）
