@@ -195,7 +195,7 @@
         "name": "支线4·翠笠武师瓜田",
         "route": [
           { "name": "苦海-苦海北岸", "kind": "shrine", "note": "左侧救斗笠和尚" },
-          { "name": "斗笠和尚", "kind": "npc", "note": "第一次救，清小怪" },
+          { "name": "杨瓜贩", "kind": "npc", "unitId": 3333, "note": "斗笠和尚真名杨瓜贩（UnitID 3333，2026-09-10 日志实锤）；第一次救，清小怪" },
           { "name": "极乐谷-罪业塔林（快活林分叉口一）", "kind": "shrine", "note": "画火圈救斗笠和尚（安身法）" },
           { "name": "极乐谷-无忧涧（快活林分叉口二）", "kind": "shrine", "note": "跳崖进瓜田" },
           { "name": "极乐谷-瓜田", "kind": "shrine", "hidden": true },
