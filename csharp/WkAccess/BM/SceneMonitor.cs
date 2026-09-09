@@ -171,6 +171,7 @@ public static partial class SceneMonitor
     static void OnEvtPreLoadMap(string mapName)
     {
         CombatGate.Reset();   // 战斗闸门跨图复位（2026-08-21）：防交战标志残留导致按键长期禁用
+        PopupSpeaker.ResetGourdBaseline();   // 切图作废葫芦基线（2026-09-09）：换角色属性未就绪会读到垃圾饮数误报
         GameState.SetMapName(mapName);
         WorldEntityScanner.InvalidateCache();   // 世界枚举场景缓存失效（2026-08-27）
         A11yLog.Debug($"[SceneMonitor] 📍 PreLoadMap: {mapName}");
@@ -234,7 +235,12 @@ public static partial class SceneMonitor
         => A11yLog.Debug("[SceneMonitor] 🎮 PlayerControllerBeginPlay");
 
     static void OnEvtPlayerControllerEndPlay()
-        => A11yLog.Debug("[SceneMonitor] 🎮 PlayerControllerEndPlay");
+    {
+        A11yLog.Debug("[SceneMonitor] 🎮 PlayerControllerEndPlay");
+        // 旧玩家角色销毁 → 属性作废：死亡复活/传送换 pawn 同款垃圾读数窗口，
+        // 作废葫芦基线防误报（2026-09-09，与 PreLoadMap 复位互补——本事件覆盖不切图的换 pawn）
+        PopupSpeaker.ResetGourdBaseline();
+    }
 
     static void OnEvtPlayerDelayBeginPlayFinished()
         => A11yLog.Debug("[SceneMonitor] ⏳ PlayerDelayBeginPlayFinished");

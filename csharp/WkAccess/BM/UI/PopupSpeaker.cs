@@ -121,6 +121,7 @@ public static class PopupSpeaker
     static bool _gourdBaseReady;
     static int _lastBloodBottomNum;
     static float _lastHp, _lastMp;
+    static long _lastGourdSkipLogTick;   // 垃圾读数跳过日志节流（2026-09-09）
 
     /// <summary>启动高频轮询（SceneMonitor.Start 调用）。</summary>
     public static void Start()
@@ -287,6 +288,17 @@ public static class PopupSpeaker
         A11yTolk.Speak(text, interrupt: true);
     }
 
+    /// <summary>场景切换/换玩家角色时作废葫芦基线（SceneMonitor 调用，2026-09-09）：
+    /// 切图/换 pawn 瞬间新角色的属性绑定未就绪，BloodBottomNum 会读到垃圾值——2026-09-05
+    /// 实测 -1、2026-09-09 实测 0（跨图传送土地庙时），旧基线仍在 → 误判"喝了一口"
+    /// 播假"剩余X次"。作废后由下一口有效读数静默重建基线（基线建立从不播报），
+    /// 垃圾值只会被吸收，不再触发误报。</summary>
+    public static void ResetGourdBaseline()
+    {
+        _gourdBaseReady = false;
+        A11yLog.Info("[Gourd] 场景切换/换角色：葫芦基线作废，等待重建");
+    }
+
     /// <summary>喝葫芦检测（FastPoll 每 tick 调用）：剩余饮数下降 = 喝了一口 →
     /// 与上一轮血量/气力差值得回复量 → 播报"回复生命X，回复气力Y，剩余Z次"。
     /// 2026-08-28 老师方案：饮数上升（土地庙/休息补充、葫芦升级）不算喝，只更新
@@ -307,7 +319,19 @@ public static class PopupSpeaker
         catch { return; }
         // 饮数不可能为负：-1 = 场景切换/玩家未就绪时 BloodBottomNum 读取失败，
         // 跳过本轮且不动基线，防止切场景误报"剩余-1次"（2026-09-05）
-        if (drink < 0) return;
+        // 2026-09-09 增补：血量 ≤ 0 同属属性未就绪的垃圾读数——换 pawn 瞬间血条也未同步，
+        // 实测切图误报"剩余0次"时 drink=0 且 hp=0（Hp 先同步饮数未同步的边角态由血条守卫兜住）。
+        // 活人血量必 > 0（倒地即死亡流程走不到这），真喝葫芦血量必 > 0，此守卫不误伤真实播报。
+        if (drink < 0 || hp <= 0f)
+        {
+            // 跳过日志节流 5s：切换瞬间可能连续多轮垃圾读数，防刷屏
+            if (Environment.TickCount - _lastGourdSkipLogTick >= 5000)
+            {
+                _lastGourdSkipLogTick = Environment.TickCount;
+                A11yLog.Info($"[Gourd] 跳过异常读数（属性未就绪）: drink={drink} hp={hp:F0} mp={mp:F0}");
+            }
+            return;
+        }
         if (!_gourdBaseReady)
         {
             _lastBloodBottomNum = drink;
