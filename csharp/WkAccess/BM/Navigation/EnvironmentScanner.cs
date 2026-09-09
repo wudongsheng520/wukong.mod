@@ -627,7 +627,12 @@ public static class EnvironmentScanner
     /// <summary>单位 → 正确名字（怪物扫描/击败播报共用，2026-09-03 抽公共函数）：
     /// ①任务 NPC（兼挂血条+交互组件）优先交互真名（修马面误报"火焰山土地"）；
     /// ②怪物名字表（影神图卡片）；③坐标兜底（限当前地图，修跨地图误匹配）。
-    /// isBossLike：坐标兜底命中 boss 分类点 → true（调用方提升 isBoss，保留原扫描行为）。</summary>
+    /// isBossLike：坐标兜底命中 boss 分类点 → true（调用方提升 isBoss，保留原扫描行为）。
+    /// 2026-09-10：③对 Boss/精英级单位追加第二段 renwu（任务人物）分类兜底——修"辰龙"类
+    /// NPC 型 Boss 念"Boss"：这类单位不挂交互组件、影神图无卡、图鉴未收录，名字三级全空，
+    /// 而驻点在 areas.json 登记为 renwu（原只搜 boss/toumu，38m 内也匹配不上）。
+    /// 先搜原分类再补搜 renwu：已有 boss/toumu 匹配的行为完全不变，renwu 只当额外救生网；
+    /// 普通小怪不加 renwu（防把任务 NPC 点名字套到路过小怪头上）。</summary>
     public static string ResolveUnitName(AActor unit, out bool isBossLike)
     {
         isBossLike = false;
@@ -644,6 +649,15 @@ public static class EnvironmentScanner
         // ③ 坐标兜底（限当前地图 100m 水平匹配，2026-09-03 修跨地图误匹配）
         var pos = unit.GetActorLocation();
         var near = AreasData.GetNearestHorizontalInCurrentMap(pos.X, pos.Y, new[] { "boss", "toumu" }, 100.0);
+        if (near == null)
+        {
+            // 2026-09-10 第二段：Boss/精英级单位再搜任务人物点（NPC 型 Boss 驻点登记在 renwu）
+            var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(unit);
+            bool isBig = bar != null && (bar.BarType == BtlShare.EBGUBloodBarType.BossBar ||
+                                         bar.BarType == BtlShare.EBGUBloodBarType.EliteBar);
+            if (isBig)
+                near = AreasData.GetNearestHorizontalInCurrentMap(pos.X, pos.Y, new[] { "renwu" }, 100.0);
+        }
         if (near != null)
         {
             isBossLike = near.Category == "boss";
