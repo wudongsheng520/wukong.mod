@@ -27,22 +27,43 @@ static class H_FocusEnter
             // （原轮询版格子播报已删）。44 炼丹主页的 BI_ElixirBtn 固定按钮走游戏 GS 导航，
             // 不触发本钩子，由 H_AlchemyElixirFocus 钩 OnGSButtonFocused 接管（2026-08-30，
             // 原 ElixirBtn 分支死代码已删）。
+            // 装备铸造=披挂强化页格子（2026-09-10）：UIEquipBuild 打开时凡带 CurEntryItemObj 的
+            // 聚焦项一律交 EquipBuildAnnouncer.NotifyCellFocus（名+行列，商店同款聚焦事件驱动，
+            // 消除轮询延迟；v1 轮询版已退役只留兜底）。格子类名未知所以按页面+字段识别，
+            // 必须在 isShopCell 之前判定（若格子复用 BI_EquipItem_Forge 等类名会先落到商店分支）。
+            bool isEquipBuildCell = GameState.IsPageOpen((int)EnPageID.EquipBuild)
+                                    && HasField(__instance, "CurEntryItemObj");
             var isAlchemyCell = (GameState.IsPageOpen((int)EnPageID.MedicineRecipe)
                                  || GameState.IsPageOpen((int)EnPageID.Alchemy))
                                 && cn.StartsWith("BI_InventoryItem", StringComparison.Ordinal);
-            var isShopCell = cn.StartsWith("BI_InventoryItem_Shop", StringComparison.Ordinal)
-                          || cn.StartsWith("BI_EquipItem_Forge", StringComparison.Ordinal);
-            if (isShopCell)
+            var isShopCell = !isEquipBuildCell && (cn.StartsWith("BI_InventoryItem_Shop", StringComparison.Ordinal)
+                          || cn.StartsWith("BI_EquipItem_Forge", StringComparison.Ordinal));
+            if (isEquipBuildCell)
+                EquipBuildAnnouncer.NotifyCellFocus(__instance as UnrealEngine.UMG.UUserWidget);
+            else if (isShopCell)
                 ShopAnnouncer.NotifyCellFocus(__instance as UnrealEngine.UMG.UUserWidget);
             else if (isAlchemyCell)
                 AlchemyAnnouncer.NotifyCellFocus(__instance as UnrealEngine.UMG.UUserWidget);
-            var text = (isShopCell || isAlchemyCell) ? null : UIScreenTextProvider.Extract(__instance as UnrealEngine.UMG.UUserWidget);
+            var text = (isEquipBuildCell || isShopCell || isAlchemyCell) ? null : UIScreenTextProvider.Extract(__instance as UnrealEngine.UMG.UUserWidget);
             UIFocusTracker.NotifyEnter(gsid, cn, text);
         }
         catch (System.Exception ex)
         {
             A11yLog.Error($"[H_FocusEnter] {ex.Message}");
         }
+    }
+
+    /// <summary>聚焦项是否带列表条目字段（UIEquipBuild 格子识别用，2026-09-10）。</summary>
+    static bool HasField(object o, string name)
+    {
+        try
+        {
+            var f = o.GetType().GetField(name,
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.FlattenHierarchy);
+            return f != null;
+        }
+        catch { return false; }
     }
 }
 
