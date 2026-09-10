@@ -610,11 +610,13 @@ internal static class RouteFollower
         {
             // ② NavMesh 实时寻路（怪物实际使用的 UE 导航）——主导航
             var np = ComputePathOnly(origin, goal, out mode);
-            if (!IsPathDegenerate(np, origin, goal))
+            // 2026-09-10 实测修正：**没到目标就等于截断**，立刻进接力。
+            // 原来只拦"退化"（路程<直线1/3），结果一条 128m 的半截路被当成好路走完，
+            // 停在离目标 57m 处才发现不对劲。
+            if (!IsPathDegenerate(np, origin, goal) && PathReaches(np, goal))
             {
                 newPath = np!;
-                _relayFails = 0;   // 怪物导航能走 → 清零接力失败计数
-                // 截断（终点离目标 >25m）也先走：它是真实几何，走到头会再重算
+                _relayFails = 0;   // 怪物导航能直达 → 清零接力失败计数
             }
             else
             {
@@ -755,31 +757,48 @@ internal static class RouteFollower
         var pts = FindBundledByGoal(goal);
         if (pts == null || pts.Count < 2) return false;
 
-        ProjectPolyline(pts, origin, out float progressCm, out _);
-        var cum = new List<float> { 0f };
-        for (int i = 1; i < pts.Count; i++) cum.Add(cum[i - 1] + (float)DistanceCm(pts[i - 1], pts[i]));
+        // 候选：离玩家 25~80m、且比玩家更靠近目标的路线点，按"离目标最近"排序。
+        // 2026-09-10 实测修正：原来按"玩家在路线上的投影往前找"，玩家一旦走到路线末端
+        // （或偏出路线）前面就没点了 → 接力一个候选都挑不出来。改成只看几何距离。
+        var cands = new List<(int Idx, float D, float ToGoal)>();
+        float originToGoal = (float)DistanceCm(origin, goal);
+        for (int i = 0; i < pts.Count; i++)
+        {
+            float d = (float)DistanceCm(origin, pts[i]);
+            if (d < RelayMinCm || d > RelayMaxCm) continue;
+            float tg = (float)DistanceCm(pts[i], goal);
+            if (tg >= originToGoal) continue;      // 别挑比自己离目标还远的点
+            cands.Add((i, d, tg));
+        }
+        cands.Sort((a, b) => a.ToGoal.CompareTo(b.ToGoal));
 
         int attempts = 0;
-        for (int i = pts.Count - 1; i >= 0 && attempts < 4; i--)
+        foreach (var c in cands)
         {
-            float d = cum[i] - progressCm;               // 沿路线还要走多远
-            if (d < RelayMinCm || d > RelayMaxCm) continue;
-            attempts++;
-            var leg = ComputePathOnly(origin, pts[i], out _);
-            if (!IsPathDegenerate(leg, origin, pts[i]) && PathReaches(leg, pts[i]))
+            if (attempts++ >= 4) break;
+            var leg = ComputePathOnly(origin, pts[c.Idx], out _);
+            if (!IsPathDegenerate(leg, origin, pts[c.Idx]) && PathReaches(leg, pts[c.Idx]))
             {
                 path = leg!;
-                note = $"接力导航：先走到前方 {d / 100f:F0} 米";
+                note = $"接力导航：先走到前方 {c.D / 100f:F0} 米（那儿离目标 {c.ToGoal / 100f:F0} 米）";
                 return true;
             }
         }
-        // 兜底：往前最近的路点，短腿直线引导
+        // 兜底：挑"离目标最近的那个路线点"直接直线引导（短腿一般安全）
+        int best = -1;
+        float bestToGoal = float.MaxValue;
+        float bestD = 0f;
         for (int i = 0; i < pts.Count; i++)
         {
-            float d = cum[i] - progressCm;
-            if (d < 800f || d > 3000f) continue;
-            path = new List<FVector> { origin, pts[i] };
-            note = $"接力兜底：直线走向前方 {d / 100f:F0} 米";
+            float d = (float)DistanceCm(origin, pts[i]);
+            if (d < 800f || d > 6000f) continue;
+            float tg = (float)DistanceCm(pts[i], goal);
+            if (tg < bestToGoal) { bestToGoal = tg; bestD = d; best = i; }
+        }
+        if (best >= 0)
+        {
+            path = new List<FVector> { origin, pts[best] };
+            note = $"接力兜底：直线走向前方 {bestD / 100f:F0} 米";
             return true;
         }
         return false;
