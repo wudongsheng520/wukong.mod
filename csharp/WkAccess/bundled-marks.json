@@ -1,3 +1,4 @@
 [
-  {"map":"/Game/00Main/Maps/HFM02/HFM02_PersistentLevel","x":-35786,"y":-23024,"z":1561,"note":"向前跳跃"}
+  {"map":"/Game/00Main/Maps/HFM02/HFM02_PersistentLevel","x":-35786,"y":-23024,"z":1561,"note":"向前跳跃"},
+  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":121259,"y":-62685,"z":6894,"note":"跳往碎玉池——前方落差，往下跳，跳下去再导航碎玉池"}
 ]
