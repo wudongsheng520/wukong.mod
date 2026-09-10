@@ -90,14 +90,6 @@ public static partial class SceneMonitor
         // 原生坐标库收集（2026-08-13）：2 秒节流枚举当前场景土地庙坐标入库
         RebirthPointLibrary.PollCollect();
 
-        // 空气墙/障碍体导出（2026-09-10 Phase 0 诊断）：4 秒节流全量枚举，把
-        // GSE_OneWay_AirWall 这类看不见的墙导成坐标清单（airwalls.jsonl），
-        // 供离线规划绕墙路线用；顺手做全场类名普查（防类名猜错漏抓）
-        AirWallExporter.Poll();
-
-        // 玩家行进轨迹（2026-09-10 诊断）：2 秒一条坐标 → nav-trace.jsonl，用来回放实测
-        PlayerTrace.Poll();
-
         // 版本谢礼界面格子物品朗读（详情面板 diff 驱动）
         EditionAwardSpeaker.Poll();
 
