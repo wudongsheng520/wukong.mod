@@ -38,6 +38,7 @@ public static class AirWallExporter
 
     const int CensusWriteMs = 20000;    // 普查表落盘节流
     const int CensusLogMs = 120000;     // 普查日志节流
+    const int NearbyLogMs = 20000;      // "最近障碍体"日志节流
 
     /// <summary>类名命中词（小写子串匹配）。前面是"墙"类，后面是"体积/触发"类兜底。</summary>
     static readonly string[] ObstacleKeys =
@@ -56,6 +57,7 @@ public static class AirWallExporter
     static DateTime _lastRun = DateTime.MinValue;
     static long _lastCensusWriteMs;
     static long _lastCensusLogMs;
+    static long _lastNearLogMs;
     static string _censusMap = "";
     static int _wallCount;
 
@@ -86,6 +88,7 @@ public static class AirWallExporter
         _lastRun = DateTime.MinValue;
         _lastCensusWriteMs = 0;
         _lastCensusLogMs = 0;
+        _lastNearLogMs = 0;
     }
 
     // ── 主扫描 ──
@@ -111,6 +114,7 @@ public static class AirWallExporter
             _wallCount = 0;
             _lastCensusWriteMs = 0;    // 换关立刻落盘 + 立刻打普查日志
             _lastCensusLogMs = 0;
+            _lastNearLogMs = 0;
             A11yLog.Info($"[AirWall] 进入关卡 {map}：开始空气墙普查（全量枚举 {actors.Count} 个 actor，用时 {sw.ElapsedMilliseconds}ms）");
         }
 
@@ -122,7 +126,9 @@ public static class AirWallExporter
 
         var batch = new StringBuilder();
         int newWalls = 0;
+        int withBounds = 0;
         int scanned = 0;
+        var obs = new List<(string Cls, double X, double Y, double Z)>();
 
         // 普查表是"本关当前快照"：每轮重建，绝不能跨轮累加（否则数字越滚越大）
         census.Clear();
@@ -138,18 +144,21 @@ public static class AirWallExporter
             census[cls] = census.TryGetValue(cls, out var n) ? n + 1 : 1;
 
             if (!IsObstacleClass(cls)) continue;
-            if (newWalls >= MaxNewPerRound) continue;   // 本轮配额满，下一轮继续
 
             FVector p;
             try { p = actor.GetActorLocation(); } catch { continue; }
+            obs.Add((cls, p.X, p.Y, p.Z));   // 每轮都收（"离玩家最近的是哪堵墙"要实时）
+
+            if (newWalls >= MaxNewPerRound) continue;   // 本轮配额满，下一轮继续
 
             string key = map + "|" + cls + "|" + R(p.X) + "," + R(p.Y) + "," + R(p.Z);
             if (!_seen.Add(key)) continue;
 
-            var rec = BuildRecord(map, cls, actor, p);
+            var rec = BuildRecord(map, cls, actor, p, out bool hasBounds);
             if (rec == null) continue;
             batch.AppendLine(rec);
             newWalls++;
+            if (hasBounds) withBounds++;
         }
 
         if (newWalls > 0)
@@ -158,7 +167,7 @@ public static class AirWallExporter
             {
                 File.AppendAllText(WallPath, batch.ToString(), Encoding.UTF8);
                 _wallCount += newWalls;
-                A11yLog.Info($"[AirWall] 空气墙导出：新增 {newWalls} 条（本关累计 {_wallCount} 条）");
+                A11yLog.Info($"[AirWall] 空气墙导出：新增 {newWalls} 条（带界盒 {withBounds} 条；本关累计 {_wallCount} 条）");
             }
             catch (Exception ex)
             {
@@ -168,19 +177,51 @@ public static class AirWallExporter
 
         WriteCensusIfDue();
         LogCensusIfDue(map, census, scanned);
+        LogNearbyIfDue(obs);
+    }
+
+    /// <summary>
+    /// 节流打印"玩家身边最近的 3 个障碍体"（2026-09-10 加的诊断）：
+    /// 撞墙/路线截断时，日志里就有"你正对着哪堵墙、多远、什么类"——
+    /// 否则只知道卡住了，不知道是哪一堵。
+    /// </summary>
+    static void LogNearbyIfDue(List<(string Cls, double X, double Y, double Z)> obs)
+    {
+        long now = Environment.TickCount;
+        if (_lastNearLogMs != 0 && now - _lastNearLogMs < NearbyLogMs) return;
+        _lastNearLogMs = now;
+        if (obs.Count == 0) return;
+        try
+        {
+            var pawn = WkUtils.GetControlledPawn();
+            if (pawn == null || pawn.IsDestroyed) return;
+            var pp = pawn.GetActorLocation();
+            var top = obs
+                .Select(o => new
+                {
+                    o.Cls, o.X, o.Y, o.Z,
+                    D = Math.Sqrt((o.X - pp.X) * (o.X - pp.X) + (o.Y - pp.Y) * (o.Y - pp.Y) + (o.Z - pp.Z) * (o.Z - pp.Z)) / 100.0,
+                })
+                .OrderBy(o => o.D)
+                .Take(3);
+            A11yLog.Info($"[AirWall] 玩家 ({R(pp.X)},{R(pp.Y)},{R(pp.Z)}) 最近障碍体: " +
+                string.Join(" | ", top.Select(o => $"{o.Cls} 距{(int)Math.Round(o.D)}m @({R(o.X)},{R(o.Y)},{R(o.Z)})")));
+        }
+        catch { }
     }
 
     // ── 单条记录 ──
 
-    static string? BuildRecord(string map, string cls, AActor actor, FVector p)
+    static string? BuildRecord(string map, string cls, AActor actor, FVector p, out bool hasBounds)
     {
+        hasBounds = false;
         try
         {
             var rot = actor.GetActorRotation();
             var fwd = actor.GetActorForwardVector();
 
             var sb = new StringBuilder(384);
-            sb.Append("{\"map\":\"").Append(Esc(map)).Append("\",\"cls\":\"").Append(Esc(cls)).Append('"');
+            sb.Append("{\"v\":2,\"map\":\"").Append(Esc(map)).Append("\",\"cls\":\"").Append(Esc(cls)).Append('"');
 
             string nm = "";
             try { nm = actor.GetName() ?? ""; } catch { }
@@ -200,7 +241,23 @@ public static class AirWallExporter
             try { collisionOn = actor.GetActorEnableCollision(); } catch { }
             sb.Append(",\"en\":").Append(collisionOn ? 1 : 0);
 
-            // 盒子：空气墙的本体（中心 + 半尺寸 = 精确的墙几何）
+            // ① 世界轴对齐包围盒（GetActorBounds）——brush 类体积（BlockingVolume 是 AVolume→ABrush，
+            //    只有 UBrushComponent 没有 UBoxComponent，实测 1334 条一个盒子都读不到）靠它拿尺寸。
+            //    bOnlyCollidingComponents=true：只算有碰撞的部分，正好是"墙"的实体范围。
+            try
+            {
+                actor.GetActorBounds(true, out var org, out var ext2, false);
+                sb.Append(",\"aox\":").Append(R(org.X))
+                  .Append(",\"aoy\":").Append(R(org.Y))
+                  .Append(",\"aoz\":").Append(R(org.Z));
+                sb.Append(",\"aex\":").Append(R(ext2.X))
+                  .Append(",\"aey\":").Append(R(ext2.Y))
+                  .Append(",\"aez\":").Append(R(ext2.Z));
+                hasBounds = true;
+            }
+            catch { }
+
+            // ② 盒子组件（BGW* 这类蓝图体积）：局部盒尺寸 + 世界中心 = 精确 OBB（含旋转）
             UBoxComponent? box = null;
             try { box = actor.GetComponentByClass<UBoxComponent>(); } catch { }
             if (box != null)
@@ -215,6 +272,7 @@ public static class AirWallExporter
                     sb.Append(",\"bwx\":").Append(R(bl.X))
                       .Append(",\"bwy\":").Append(R(bl.Y))
                       .Append(",\"bwz\":").Append(R(bl.Z));
+                    hasBounds = true;
                 }
                 catch { }
 
