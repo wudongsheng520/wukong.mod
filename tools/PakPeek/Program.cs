@@ -412,7 +412,7 @@ if (maIdx >= 0 && maIdx < args.Length - 1)
         if (lines.Count > 0)
         {
             string outFile = Path.Combine(outDir, $"maparea-{id}.txt");
-            File.WriteAllLines(outFile, lines, Encoding.UTF8);
+            File.WriteAllLines(outFile, lines, new UTF8Encoding(false));   // 不带 BOM，方便后续脚本直读
             Console.WriteLine($"  已写出 {outFile}");
         }
     }
