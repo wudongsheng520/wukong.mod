@@ -246,6 +246,7 @@
           { "name": "兰喜村-朱家大院", "kind": "shrine" },
           { "name": "二姐", "kind": "boss", "note": "蜘蛛精二姐，兰喜村" },
           { "name": "盘丝洞入口", "kind": "interact", "note": "地表洞口过渡点，进盘丝洞（第三方坐标 128079,-80150,30377）" },
+          { "name": "盘丝洞落点", "kind": "interact", "note": "洞口正下方138米的洞内落脚点（水平距洞口27米）；第三方静态坐标可能偏几十米" },
           { "name": "盘丝洞-上层", "kind": "shrine" },
           { "name": "盘丝洞-碎玉池", "kind": "shrine" },
           { "name": "黑手道人", "kind": "boss", "optional": true, "note": "第1次·打茧；紫云山前置（需两次击败）" },
