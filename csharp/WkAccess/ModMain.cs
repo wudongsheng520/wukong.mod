@@ -235,6 +235,7 @@ public sealed class WkAccess : ICSharpMod
         RouteFollower.Stop();   // 关键：mod 重载时必须停路线跟随线程，否则残留线程继续播报偏离循环
         NavigationBeacon.Stop();   // 声呐信标停（2026-09-03）
         TeleportHelper.Stop();  // 传送延迟任务存活标志关闭（2026-08-18）
+        AirWallExporter.Stop();   // 空气墙导出（2026-09-10 Phase 0 诊断）：清去重表/普查表
         RebirthPointLibrary.Save(force: true);   // 原生坐标库落盘（2026-08-13）
 
         A11yLog.Deinit();

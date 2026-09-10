@@ -337,6 +337,129 @@ if (upIdx >= 0 && upIdx < args.Length - 1)
 }
 
 
+// ---- 行旅图可走场: --maparea <关卡ID，如 40_2> 导出 GSMapAreaDetailData.MapAreaData ----
+// 游戏自带「哪儿能走」的表（开发文档实测：值>0=可走，空气墙内无值）→ 离线拿盘丝岭四层可走场
+int maIdx = Array.FindIndex(args, a => a == "--maparea");
+if (maIdx >= 0 && maIdx < args.Length - 1)
+{
+    string id = args[maIdx + 1];
+    Console.WriteLine($"== DA_MapArea_Detail_{id} ==");
+
+    // 基础数据：原点/尺寸/比例（换算世界坐标用），顺带打印
+    try
+    {
+        var pb = prov.LoadPackageAsync($"b1/Content/00Main/Design/MapArea/DA_MapArea_Base_{id}.uasset").GetAwaiter().GetResult();
+        foreach (var o in pb.GetExports())
+            foreach (var pp in o.Properties)
+                Console.WriteLine($"  Base.{pp.Name.Text} = {pp.Tag}");
+    }
+    catch (Exception ex) { Console.WriteLine("  Base 读取失败: " + ex.Message); }
+
+    try
+    {
+        var pkg = prov.LoadPackageAsync($"b1/Content/00Main/Design/MapArea/DA_MapArea_Detail_{id}.uasset").GetAwaiter().GetResult();
+        var exp = pkg.GetExports().FirstOrDefault();
+        if (exp == null) { Console.WriteLine("  资产为空"); return; }
+        var mapProp = exp.Properties.FirstOrDefault(p => p.Name.Text == "MapAreaData");
+        if (mapProp == null) { Console.WriteLine("  没有 MapAreaData 属性"); return; }
+
+        object? tagObj = mapProp.Tag;
+        object? mapVal = tagObj == null ? null : MemberOf(tagObj, "Value");
+        Console.WriteLine($"  MapAreaData: tag={tagObj?.GetType().Name} value={mapVal?.GetType().FullName}");
+
+        // 结构报告（结构不明时靠它认：属性和字段都列——CUE4Parse 的 UScriptMap 成员是字段不是属性）
+        if (mapVal != null)
+        {
+            foreach (var pr in mapVal.GetType().GetProperties())
+            {
+                object? pv = null; try { pv = pr.GetValue(mapVal); } catch { }
+                Console.WriteLine($"    属性 {pr.Name}: {pr.PropertyType.Name} -> {Describe(pv)}");
+            }
+            foreach (var fl in mapVal.GetType().GetFields())
+            {
+                object? fv = null; try { fv = fl.GetValue(mapVal); } catch { }
+                Console.WriteLine($"    字段 {fl.Name}: {fl.FieldType.Name} -> {Describe(fv)}");
+            }
+        }
+
+        // 抽 key/value：属性和字段里第一个"能枚举且非空"的集合
+        var lines = new List<string>();
+        if (mapVal != null)
+        {
+            var colls = new List<object>();
+            foreach (var pr in mapVal.GetType().GetProperties())
+            { try { var v = pr.GetValue(mapVal); if (v is System.Collections.IEnumerable && v is not string) colls.Add(v); } catch { } }
+            foreach (var fl in mapVal.GetType().GetFields())
+            { try { var v = fl.GetValue(mapVal); if (v is System.Collections.IEnumerable && v is not string) colls.Add(v); } catch { } }
+            foreach (var coll in colls)
+            {
+                foreach (var item in (System.Collections.IEnumerable)coll)
+                {
+                    if (item == null) continue;
+                    object? ko = MemberOf(item, "Key") ?? item;
+                    object? vo = MemberOf(item, "Value");
+                    lines.Add(ScalarOf(ko) + "\t" + ScalarOf(vo));
+                }
+                if (lines.Count > 0) break;
+            }
+        }
+
+        Console.WriteLine($"  条目数: {lines.Count}");
+        foreach (var l in lines.Take(5)) Console.WriteLine("    样本 " + l);
+        foreach (var g in lines.Select(l => l.Split('\t').Last()).GroupBy(v => v).OrderByDescending(g => g.Count()).Take(8))
+            Console.WriteLine($"    值 {g.Key}: {g.Count()}");
+
+        if (lines.Count > 0)
+        {
+            string outFile = Path.Combine(outDir, $"maparea-{id}.txt");
+            File.WriteAllLines(outFile, lines, new UTF8Encoding(false));   // 不带 BOM，方便后续脚本直读
+            Console.WriteLine($"  已写出 {outFile}");
+        }
+    }
+    catch (Exception ex) { Console.WriteLine("  读取失败: " + ex.Message); }
+    return;
+}
+
+/// <summary>结构报告用的一行描述。</summary>
+static string Describe(object? v)
+{
+    if (v == null) return "null";
+    if (v is System.Collections.IEnumerable && v is not string) return $"集合({CountOf(v)})";
+    return v.GetType().Name + "=" + ScalarOf(v);
+}
+
+/// <summary>按名字取成员值（属性优先，退回字段；取不到返回 null）。</summary>
+static object? MemberOf(object o, string name)
+{
+    var t = o.GetType();
+    var p = t.GetProperty(name);
+    if (p != null) { try { return p.GetValue(o); } catch { } }
+    var f = t.GetField(name);
+    if (f != null) { try { return f.GetValue(o); } catch { } }
+    return null;
+}
+
+/// <summary>把包装对象剥到标量（FPropertyTagType 套娃：Value/Item/Item1 一层层往下）。</summary>
+static string ScalarOf(object? o)
+{
+    for (int i = 0; i < 6 && o != null; i++)
+    {
+        var t = o.GetType();
+        if (t.IsPrimitive || o is string || o is decimal) return o.ToString() ?? "";
+        var pv = t.GetProperty("Value") ?? t.GetProperty("Item") ?? t.GetProperty("Item1");
+        if (pv == null) break;
+        try { o = pv.GetValue(o); } catch { break; }
+    }
+    return o?.ToString() ?? "";
+}
+
+static int CountOf(object coll)
+{
+    int n = 0;
+    try { foreach (var _ in (System.Collections.IEnumerable)coll) n++; } catch { }
+    return n;
+}
+
 // ---- 单怪透视: --dump <名称片段> 打印每个动画的通知名与触发时刻(不写表) ----
 int dumpIdx = Array.FindIndex(args, a => a == "--dump");if (dumpIdx >= 0 && dumpIdx < args.Length - 1)
 {
