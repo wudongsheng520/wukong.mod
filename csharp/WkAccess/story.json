@@ -243,10 +243,9 @@
         "name": "主线",
         "route": [
           { "name": "兰喜村-村前", "kind": "shrine" },
-          { "name": "四妹", "kind": "npc", "note": "兰喜村初见，蜘蛛精四妹；后在中层/绝想崖/堕龙壁撕符，金光苑终局" },
           { "name": "兰喜村-朱家大院", "kind": "shrine" },
           { "name": "二姐", "kind": "boss", "note": "蜘蛛精二姐，兰喜村" },
-          { "name": "猪八戒", "kind": "npc", "note": "被蜘蛛精带走向盘丝洞" },
+          { "name": "盘丝洞入口", "kind": "interact", "note": "地表洞口过渡点，进盘丝洞（第三方坐标 128079,-80150,30377）" },
           { "name": "盘丝洞-上层", "kind": "shrine" },
           { "name": "盘丝洞-碎玉池", "kind": "shrine" },
           { "name": "黑手道人", "kind": "boss", "optional": true, "note": "第1次·打茧；紫云山前置（需两次击败）" },
