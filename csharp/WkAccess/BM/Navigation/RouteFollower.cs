@@ -596,10 +596,10 @@ internal static class RouteFollower
         List<FVector> newPath;
         bool usedCache = false;
 
-        // ① 内置路线"整条照走"已停用（2026-09-10 用户方案）：内置路线只当**接力坐标**用（见 ③）。
-        //    整条照走实测开头两步就撞墙——行旅图是"地面图"，不认立在场中间的空气墙（BGWBlockingVolume）；
-        //    而怪物导航(NavMesh)是真几何，知道墙。分支保留但不启用，便于回退对比。
-        if (false && TryCacheRoute(origin, goal, out var cachePath))
+        // ① 内置路线优先（2026-09-07）：实测路线端点命中（50m 内、方向不限）
+        // 即直接用——NavMesh 可能给出"网格连通、实际被挡墙/断崖卡死"的错误路线（小雷音寺-寺门
+        // 方向实测：正向撞墙、反向可走），实测路线是真实走通的，永远可走（广谋→白雾泽同款）。
+        if (TryCacheRoute(origin, goal, out var cachePath))
         {
             newPath = cachePath;
             usedCache = true;
@@ -608,38 +608,13 @@ internal static class RouteFollower
         }
         else
         {
-            // ② NavMesh 实时寻路（怪物实际使用的 UE 导航）——主导航
+            // ② NavMesh 实时寻路（怪物实际使用的 UE 导航）
             var np = ComputePathOnly(origin, goal, out mode);
-            // 2026-09-10 实测修正：**没到目标就等于截断**，立刻进接力。
-            // 原来只拦"退化"（路程<直线1/3），结果一条 128m 的半截路被当成好路走完，
-            // 停在离目标 57m 处才发现不对劲。
-            if (!IsPathDegenerate(np, origin, goal) && PathReaches(np, goal))
+            if (np == null || np.Count < 2)
             {
-                newPath = np!;
-                _relayFails = 0;   // 怪物导航能直达 → 清零接力失败计数
-            }
-            else
-            {
-                // ③ 接力寻路（2026-09-10 用户方案）：怪物导航给不出路时，
-                //    拿内置路线"往前 ≤80m 的点"只当接力坐标，用怪物导航走过去；
-                //    到了会自动重算——哪一步怪物导航能续上，就切回纯怪物路线。
-                if (TryRelayRoute(origin, goal, out var relayPath, out var relayNote))
+                // NavMesh 失败 → 备用坐标重试（2026-08-14：Boss 实测坐标在水面/崖下时，换岸边点）
+                if (TryBackupGoal(origin, ref goal, out var bkPath))
                 {
-                    newPath = relayPath;
-                    mode = "接力";
-                    _relayFails = 0;
-                    A11yTolk.Speak(relayNote, interrupt: false);
-                    A11yLog.Warning($"[路线跟随] 接力导航：{relayNote}");
-                }
-                else if (++_relayFails >= 3)
-                {
-                    SpeakNoPath(origin, goal);
-                    A11yLog.Warning($"[路线跟随] 接力连续 {_relayFails} 次失败，停止（不再闷头蹭墙）");
-                    return false;
-                }
-                else if (TryBackupGoal(origin, ref goal, out var bkPath))
-                {
-                    // NavMesh 失败 → 备用坐标重试（2026-08-14：Boss 实测坐标在水面/崖下时，换岸边点）
                     newPath = bkPath;
                     A11yLog.Warning($"[路线跟随] 主坐标不可达，备用坐标重试成功，目标切换到备用位置");
                 }
@@ -650,6 +625,12 @@ internal static class RouteFollower
                     A11yLog.Warning($"[路线跟随] 无路径（NavMesh 寻路失败，且无内置路线/备用坐标）");
                     return false;
                 }
+            }
+            else
+            {
+                newPath = np;
+                // NavMesh 有路径但截断（终点离目标 >25m）→ 保留原路径走"截断续航"
+                // （内置路线已在①优先匹配过，此处无需再查）
             }
         }
         if (usedCache)
@@ -709,99 +690,6 @@ internal static class RouteFollower
         if (v is double d) return (long)d;
         if (v is int i) return i;
         return 0;
-    }
-
-    // ── 接力寻路（2026-09-10 用户方案：怪物导航为主，内置路线只当"接力坐标"）──
-    const float RelayMaxCm = 8000f;   // 接力点最远 80m（NavMesh 越远越容易退化）
-    const float RelayMinCm = 2500f;   // 太近不值得接力
-    static int _relayFails;
-
-    /// <summary>退化路径判定（2026-08-09 文档登记的坑）：2 点没走满直线、或路程不足直线 1/3 = 不是路。</summary>
-    static bool IsPathDegenerate(List<FVector>? np, FVector origin, FVector goal)
-    {
-        if (np == null || np.Count < 2) return true;
-        double straight = DistanceCm(origin, goal);
-        double len = 0;
-        for (int i = 1; i < np.Count; i++) len += DistanceCm(np[i - 1], np[i]);
-        if (np.Count < 3) return len < straight * 0.99;   // 2 点且没到直线距离 → 退化
-        return len < straight / 3.0;
-    }
-
-    static bool PathReaches(List<FVector>? np, FVector goal)
-        => np != null && np.Count >= 2 && DistanceCm(np[np.Count - 1], goal) <= 2500f;
-
-    /// <summary>按目标匹配内置路线（2026-09-10：不再要求玩家站在起点 50m 内——
-    /// 走出了 50m 就匹配不上，接力骨架就没了）。目标在路线某端 50m 内即用，
-    /// 返回"从玩家侧走向目标"的点序（目标靠 To → 正序；靠 From → 反序）。</summary>
-    static List<FVector>? FindBundledByGoal(FVector goal)
-    {
-        foreach (var cp in _bundledPaths)
-        {
-            if (cp.Map != GameState.CurrentMapName) continue;
-            if (DistanceCm(goal, cp.To) <= CacheMatchCm) return new List<FVector>(cp.Points);
-            if (DistanceCm(goal, cp.From) <= CacheMatchCm)
-            {
-                var rev = new List<FVector>(cp.Points);
-                rev.Reverse();
-                return rev;
-            }
-        }
-        return null;
-    }
-
-    /// <summary>接力：内置路线上"往前最远 80m"且怪物导航能走到的那一点；都没有就退回近处直线腿。</summary>
-    static bool TryRelayRoute(FVector origin, FVector goal, out List<FVector> path, out string note)
-    {
-        path = new List<FVector>();
-        note = "";
-        var pts = FindBundledByGoal(goal);
-        if (pts == null || pts.Count < 2) return false;
-
-        // 候选：离玩家 25~80m、且比玩家更靠近目标的路线点，按"离目标最近"排序。
-        // 2026-09-10 实测修正：原来按"玩家在路线上的投影往前找"，玩家一旦走到路线末端
-        // （或偏出路线）前面就没点了 → 接力一个候选都挑不出来。改成只看几何距离。
-        var cands = new List<(int Idx, float D, float ToGoal)>();
-        float originToGoal = (float)DistanceCm(origin, goal);
-        for (int i = 0; i < pts.Count; i++)
-        {
-            float d = (float)DistanceCm(origin, pts[i]);
-            if (d < RelayMinCm || d > RelayMaxCm) continue;
-            float tg = (float)DistanceCm(pts[i], goal);
-            if (tg >= originToGoal) continue;      // 别挑比自己离目标还远的点
-            cands.Add((i, d, tg));
-        }
-        cands.Sort((a, b) => a.ToGoal.CompareTo(b.ToGoal));
-
-        int attempts = 0;
-        foreach (var c in cands)
-        {
-            if (attempts++ >= 4) break;
-            var leg = ComputePathOnly(origin, pts[c.Idx], out _);
-            if (!IsPathDegenerate(leg, origin, pts[c.Idx]) && PathReaches(leg, pts[c.Idx]))
-            {
-                path = leg!;
-                note = $"接力导航：先走到前方 {c.D / 100f:F0} 米（那儿离目标 {c.ToGoal / 100f:F0} 米）";
-                return true;
-            }
-        }
-        // 兜底：挑"离目标最近的那个路线点"直接直线引导（短腿一般安全）
-        int best = -1;
-        float bestToGoal = float.MaxValue;
-        float bestD = 0f;
-        for (int i = 0; i < pts.Count; i++)
-        {
-            float d = (float)DistanceCm(origin, pts[i]);
-            if (d < 800f || d > 6000f) continue;
-            float tg = (float)DistanceCm(pts[i], goal);
-            if (tg < bestToGoal) { bestToGoal = tg; bestD = d; best = i; }
-        }
-        if (best >= 0)
-        {
-            path = new List<FVector> { origin, pts[best] };
-            note = $"接力兜底：直线走向前方 {bestD / 100f:F0} 米";
-            return true;
-        }
-        return false;
     }
 
     /// <summary>内置路线匹配（2026-08-16）：起点/终点与内置路线两端 50m 内命中即复用（正向/反向）。
