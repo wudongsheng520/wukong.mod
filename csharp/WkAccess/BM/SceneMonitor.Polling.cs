@@ -95,6 +95,9 @@ public static partial class SceneMonitor
         // 供离线规划绕墙路线用；顺手做全场类名普查（防类名猜错漏抓）
         AirWallExporter.Poll();
 
+        // 玩家行进轨迹（2026-09-10 诊断）：2 秒一条坐标 → nav-trace.jsonl，用来回放实测
+        PlayerTrace.Poll();
+
         // 版本谢礼界面格子物品朗读（详情面板 diff 驱动）
         EditionAwardSpeaker.Poll();
 
