@@ -334,6 +334,10 @@ public static class StoryData
         if (st.Kind == "interact")
         {
             var pt = AreasData.FindPointByName(st.Name, new[] { "zhixian" });
+            // 2026-09-10：zhixian 查不到就放开类别。地面过渡点/洞口在第三方数据里多为 start
+            //    （井底入口/浮屠塔入口/小雷音寺入口是 zhixian，盘丝洞入口是 start），点名字全图
+            //    唯一，放宽不会串点；仍是静态坐标，CoordsFallback 照旧播"可能不准"。
+            if (pt == null) pt = AreasData.FindPointByName(st.Name, null);
             if (pt != null)
                 return new StationResolve { Pos = new FVector(pt.X, pt.Y, pt.Z), CoordsFallback = true };
             return null;
