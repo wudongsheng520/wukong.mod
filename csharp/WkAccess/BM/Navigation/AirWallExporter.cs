@@ -144,15 +144,23 @@ public static class AirWallExporter
             census[cls] = census.TryGetValue(cls, out var n) ? n + 1 : 1;
 
             if (!IsObstacleClass(cls)) continue;
+            bool isBlock = IsBlockClass(cls);   // 真挡路（Blocking 类）才进"最近障碍体"日志
 
             FVector p;
             try { p = actor.GetActorLocation(); } catch { continue; }
-            obs.Add((cls, p.X, p.Y, p.Z));   // 每轮都收（"离玩家最近的是哪堵墙"要实时）
 
-            if (newWalls >= MaxNewPerRound) continue;   // 本轮配额满，下一轮继续
-
-            string key = map + "|" + cls + "|" + R(p.X) + "," + R(p.Y) + "," + R(p.Z);
+            string nm0 = "";
+            try { nm0 = actor.GetName() ?? ""; } catch { }
+            // 去重键用 (类名, actor名) —— 实测过用坐标做键会漏：跟屁虫式的体积
+            // （PostProcessVolume 挂在玩家身上）每轮坐标都变 → 每 4 秒无限写新行。
+            // 关卡内 actor 名唯一（UE 保证 _1/_2 后缀），名字为空才退回坐标。
+            string key = nm0.Length > 0
+                ? map + "|" + cls + "|" + nm0
+                : map + "|" + cls + "|" + R(p.X) + "," + R(p.Y) + "," + R(p.Z);
             if (!_seen.Add(key)) continue;
+
+            if (isBlock) obs.Add((cls, p.X, p.Y, p.Z));   // 只有真挡路的类进"最近障碍体"
+            if (newWalls >= MaxNewPerRound) continue;     // 本轮配额满，下一轮继续
 
             var rec = BuildRecord(map, cls, actor, p, out bool hasBounds);
             if (rec == null) continue;
@@ -362,6 +370,15 @@ public static class AirWallExporter
         foreach (var k in ObstacleKeys)
             if (l.Contains(k)) return true;
         return false;
+    }
+
+    /// <summary>真挡路的类（决定"最近障碍体"日志算谁）：只有 Blocking 系体积会挡人，
+    /// PostProcess/Audio/CVar/Cloud 这些体积不挡路，混进去只会刷屏（实测 PostProcessVolume
+    /// 挂在玩家身上跟着跑，永远 0 米最近）。</summary>
+    static bool IsBlockClass(string cls)
+    {
+        var l = cls.ToLowerInvariant();
+        return l.Contains("blocking") || l.Contains("blockvolume") || l.Contains("obstacle");
     }
 
     static long R(double v) => (long)Math.Round(v);
