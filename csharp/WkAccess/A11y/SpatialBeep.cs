@@ -35,8 +35,9 @@ public static class SpatialBeep
     /// <summary>初始化：加载 HRIR + 生成"叮"。dataDir = mod 目录（含 hrtf/ 子目录）。</summary>
     public static bool TryInit(string dataDir)
     {
-        // 热重载守卫（2026-08-22）：静态字段跨重载保留——HRIR/音色已加载就跳过，
-        // 避免连按 Ctrl+F5 时反复读 144 个 wav 并重建音频设备（连按几次就重建几次，易引发设备抖动）
+        // 重复初始化守卫（2026-08-22）：同一个程序集实例内被二次 TryInit 时跳过，不重复读 144 个 wav、不重建音频设备。
+        // 2026-09-11 实测更正：B1CSharpLoader 热重载（Ctrl+F5）是全新程序集，静态字段会清零——
+        // 日志佐证 108 次 MOD Init() 对应 108 次"HRIR 加载完成"，一次都没跳过。此处只防同实例重复调用。
         if (IsReady) return true;
         try
         {
