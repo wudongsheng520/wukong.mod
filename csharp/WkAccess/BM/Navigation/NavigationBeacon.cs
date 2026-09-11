@@ -18,7 +18,7 @@ internal static class NavigationBeacon
 
     private const float AdvanceThresholdCm = 180f;
 
-    private const int BeaconPingIntervalMs = 1800;
+    private const int BeaconPingIntervalMs = 1000;   // 响一声间隔（2026-09-11 按用户要求由 1800 改为 1000）
 
     private static readonly object Sync = new object();
 

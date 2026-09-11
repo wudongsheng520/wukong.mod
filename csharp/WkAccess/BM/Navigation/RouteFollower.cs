@@ -454,7 +454,7 @@ internal static class RouteFollower
                 bool spoke = AnnounceTurn(near, walked, remaining);
                 if (!spoke) spoke = AnnounceProgress(remaining, yaw, near);
 
-                // 声呐信标（NavigationBeacon，接自大佬版）：导航中每 1.8 秒一声空间"叮"指向路线前方拐点。
+                // 声呐信标（NavigationBeacon，接自大佬版）：导航中每 1 秒一声空间"叮"指向路线前方拐点。
                 // 战斗期间循环已整轮静默（CombatGate 闸门），叮自动让位。独立声道，不与扫描/预警叮抢。
                 if (hasPos)
                 {
