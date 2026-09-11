@@ -6,16 +6,20 @@ namespace WkAccess.BM.UI;
 /// <summary>
 /// 兵器铸造页（UIWeaponBuild / EnPageID.WeaponBuild=46、角色兵器铸造 RoleWeaponBuild=47）朗读。
 ///
+/// 播报约定（2026-09-11 用户要求）：打开页面不播页名——"角色兵器铸造/兵器铸造"播报已删。
+/// 披挂页点进"武器切换"子页与土地庙真正的兵器铸造页是同一套页面（UIWeaponBuild），
+/// 两者都不播页名；进页后由跳格子播选中武器名（页名会盖住随后的格子播报，实测吞字）。
+///
 /// 结构（2026-08-14 反编译实锤 + 用户 OCR 实机验证，勿猜）：
 /// - 顶层页面 = UIWeaponBuild（base=UIRolePage），DataStore = DSWeaponBuild
 ///   - WeaponBuildPageType（EWeaponBuildPageType）：ScrollList=0 列表 / WeaponTree=1 武器树
 ///   - 列表模式：ItemPanel(DSItemPanel&lt;DSBagItem,DSBuildEquipItem&gt;).ActiveItem = 当前选中条目
 ///   - 详情/强化区：DataStore.EquipDetailCompare（DSEquipDetailCompare）
-///     - CompareEquipDetail（DSEquipDetail）= 左侧原武器（当前持有）
-///     - SelectEquipDetail（DSEquipDetail）= 右侧目标武器（锻造/重铸目标）
-///     - 实机验证（2026-08-14）：列表只有一把武器（柳木棍）时，点确认进入"强化页"——
-///       页面类型不变（仍 ScrollList），详情区变为"原兵器（左）将重铸为新兵器（右）"
-///       （柳木棍→鳞棍·双蛇、攻击30→40、玉垂牙/辟精石/灵蕴材料，OCR 实锤）。
+///     - CompareEquipDetail（DSEquipDetail）= 左侧「当前装备」参照件（WearEquipUid）
+///     - SelectEquipDetail（DSEquipDetail）= 右侧选中件（跳格子/进入强化视图都跟着变）
+///     - 2026-08-14 旧结论（"原兵器（左）将重铸为新兵器（右）"）已于 2026-09-11 用户实机证伪：
+///       当时详情区左侧就是身上那件（列表只有柳木棍、身上也拿柳木棍），被误读成"重铸原料"；
+///       本次身上楮白枪、选中鳞棍·亢金，左侧同样只是身上那件 → Y 键播"当前装备：X"。
 /// - 详情 DSEquipDetail：GoodsId / AttrEffectId / CostItemList(GSUIBiList&lt;DSCostItem&gt;) /
 ///   IsUnlock / IsCurForge / IsFirstBuild / CurLevel / MaxLevel / AttrList
 /// - 材料 DSCostItem（base=DSShowTips）：ItemId(基类) / CostNum / OwnNum / IsEnough
@@ -106,15 +110,16 @@ public static class WeaponBuildAnnouncer
             var selectDetail = cmp == null ? null : ReadField(cmp, "SelectEquipDetail");
             int selectId = ReadGoodsId(selectDetail);
 
-            // ── 打开页面：播报页面名（首次就绪即播，铸造页无"货币基线"需求）──
+            // ── 打开页面：只记基线，不播页名 ──
+            // 2026-09-11 用户要求：从披挂页进"武器切换"子页、以及真正的兵器铸造页，
+            // 都不播"角色兵器铸造/兵器铸造"——页名是噪音，还会盖住随后的格子播报
+            // （同 EquipBuildAnnouncer v2 于 2026-09-10 的处理：打开页不播页名）。
             if (_lastPageType < 0)
             {
                 _lastPageType = pageType;
                 _lastTreeId = ReadBiPropInt(ReadField(ds, "TreeId")) ?? 0;
-                _lastSelectId = selectId;   // 打开页基线：页面名后不重复播当前棍名
-                var name = ResolvePageName(topPage);
-                A11yLog.Info($"[WeaponBuild] 打开: 类型={pageType}");
-                OnAnnounce?.Invoke(name);
+                _lastSelectId = selectId;   // 打开页基线：不重播当前选中棍名
+                A11yLog.Info($"[WeaponBuild] 打开: 类型={pageType}（按用户要求不播页名）");
                 return;
             }
 
@@ -129,7 +134,7 @@ public static class WeaponBuildAnnouncer
                 return;
             }
 
-            // ── 跳格子：只播选中棍子名（"X将重铸为Y"只留在 Y 键详情里）──
+            // ── 跳格子：只播选中棍子名（详情与对比参照留到 Y 键）──
             if (selectId != _lastSelectId)
             {
                 _lastSelectId = selectId;
@@ -172,18 +177,6 @@ public static class WeaponBuildAnnouncer
                 catch { }
             }, null, PollIntervalMs, PollIntervalMs);
         }
-    }
-
-    /// <summary>页面打开播报名：角色兵器铸造（IsInRole）或兵器铸造。</summary>
-    static string ResolvePageName(GSUIPage topPage)
-    {
-        try
-        {
-            var ds = topPage.GetType().GetField("DataStore", _flags)?.GetValue(topPage);
-            var isInRole = ds != null && ReadFieldBool(ds, "IsInRole");
-            return isInRole ? "角色兵器铸造" : "兵器铸造";
-        }
-        catch { return "兵器铸造"; }
     }
 
     /// <summary>从 DSEquipDetail 读 GoodsId（GSUIBiProp 包装）。</summary>
@@ -248,11 +241,10 @@ public static class WeaponBuildAnnouncer
             if (string.IsNullOrEmpty(name)) return null;
 
             var parts = new List<string> { name! };
-            if (hasTarget && compareId > 0)
-            {
-                var from = BagItemTracker.ResolveEquipName(compareId);
-                if (!string.IsNullOrEmpty(from) && from != name) parts.Insert(0, $"{from}将重铸为");
-            }
+            // ── 对比参照件不播（2026-09-11 用户要求：切到别的武器时不必报"当前装备"）──
+            // 左侧 CompareEquipDetail = 身上当前装备那把（WearEquipUid），不是重铸/锻造原料
+            // （v1 误播"X将重铸为Y"已删；与 EquipBuildAnnouncer v2 同一块面板的结论一致）。
+            // Y 键只描述选中那件——再报一遍身上那把属于重复信息。
 
             // ── 属性（装备表 AttrEffectId，与披挂铸造同款链路）──
             var attrText = BagItemTracker.ResolveEquipAttributeText(detailId);
