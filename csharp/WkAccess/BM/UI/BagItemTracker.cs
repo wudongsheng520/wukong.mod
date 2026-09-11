@@ -1049,7 +1049,7 @@ public static class BagItemTracker
                     || a.Type == BtlShare.EBGUAttrFloat.EnergyConsumeSpeedMul)
                     continue;
                 var name = AttrTypeToName(a.Type) ?? a.Type.ToString();  // 未知属性兜底显示枚举名，不丢信息
-                parts.Add($"{name} {FormatAttrNum(a.Value)}");
+                parts.Add($"{name} {FormatAttrValue(a.Type, a.Value)}");
             }
             return parts.Count > 0 ? string.Join("。", parts) : null;
         }
@@ -1110,6 +1110,26 @@ public static class BagItemTracker
     static string FormatAttrNum(float v)
     {
         return v == (float)Math.Floor(v) ? ((int)v).ToString() : v.ToString("0.#");
+    }
+
+    /// <summary>属性值格式化：百分比属性换算后补 %，其余原样。</summary>
+    static string FormatAttrValue(BtlShare.EBGUAttrFloat t, float v)
+        => IsPercentAttr(t) ? FormatPercent(v) : FormatAttrNum(v);
+
+    /// <summary>百分比属性（游戏内部 ×100 存储，播报要除以 100 并补 %）。
+    /// 2026-09-11 用户实机校准：几丁棍 CritRateBase=500，游戏详情面板显示"暴击率 5%"，
+    /// 直接念 500 是错的。
+    /// 只放开已校准的暴击率——暴击伤害/伤害加成/伤害减免/四灾耐性的内部基准未必同一套
+    /// （掉落加成就是 1000=100%，与暴击率 500=5% 不是同一基准），逐个实测后再往这里加，
+    /// 免得把"毒伤耐性 3"念成"0.03%"。</summary>
+    static bool IsPercentAttr(BtlShare.EBGUAttrFloat t) =>
+        t == BtlShare.EBGUAttrFloat.CritRate || t == BtlShare.EBGUAttrFloat.CritRateBase;
+
+    /// <summary>500 → "5%"，250 → "2.5%"，整数不带小数点。</summary>
+    static string FormatPercent(float v)
+    {
+        var p = v / 100f;
+        return (p == (float)Math.Floor(p) ? ((int)p).ToString() : p.ToString("0.##")) + "%";
     }
 
     /// <summary>
