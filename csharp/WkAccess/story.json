@@ -15,7 +15,7 @@
       { "name": "翠竹林-后山", "kind": "shrine" },
       { "name": "翠竹林-蛇径", "kind": "shrine" },
       { "name": "申猴", "kind": "npc", "note": "翠竹林商人（葫芦/酒升阶、泡制）；随剧情进六六村" },
-      { "name": "袁守诚", "kind": "npc", "note": "蛇径上坡，算命先生；点化葫芦解锁吸精魄/化身技，贯穿五章" },
+      { "name": "袁守诚（葫芦仙人）", "kind": "npc", "note": "蛇径上坡，算命先生；点化葫芦解锁吸精魄/化身技，贯穿五章" },
       { "name": "波里个浪", "kind": "boss", "optional": true },
       { "name": "广谋", "kind": "boss" },
       { "name": "翠竹林-白雾泽", "kind": "shrine" },
@@ -54,7 +54,7 @@
           { "name": "挟魂崖-碎石台", "kind": "shrine" },
           { "name": "黄风阵-镇风门", "kind": "shrine" },
           { "name": "百目真人", "kind": "boss", "optional": true, "note": "镇风门旁，顺路可打" },
-          { "name": "袁守诚", "kind": "npc", "note": "镇风门石门内左侧，讲飞龙鳞片线索" },
+          { "name": "袁守诚（葫芦仙人）", "kind": "npc", "note": "镇风门石门内左侧，讲飞龙鳞片线索" },
           { "name": "黄风大圣", "kind": "boss", "final": true, "note": "回镇风门开石门，右侧" }
         ]
       },
@@ -128,7 +128,7 @@
           { "name": "浮屠界-经筒外", "kind": "shrine" },
           { "name": "浮屠界-冲寒道", "kind": "shrine" },
           { "name": "浮屠界-安身寺", "kind": "shrine" },
-          { "name": "袁守诚", "kind": "npc", "note": "安身寺内" },
+          { "name": "袁守诚（葫芦仙人）", "kind": "npc", "note": "安身寺内" },
           { "name": "赤尻马猴", "kind": "boss", "note": "第2次，得安身法" },
           { "name": "苦海-苦海南岸", "kind": "shrine", "note": "龟将停靠处：出安身寺往南走，滑下雪坡即到" },
           { "name": "亢金星君", "kind": "boss", "note": "龟背（龟岛）上，走上龟背自动触发" },
@@ -250,7 +250,7 @@
           { "name": "跳往碎玉池", "kind": "interact", "note": "上层→碎玉池的中转落差口：导航送到这里后要往下跳，跳下去再导航碎玉池（导航网格不认这段竖连接，走到这儿就断）" },
           { "name": "盘丝洞-碎玉池", "kind": "shrine" },
           { "name": "黑手道人", "kind": "boss", "optional": true, "note": "第1次·打茧；紫云山前置（需两次击败）" },
-          { "name": "盘丝洞-花间桥", "kind": "shrine" },
+          { "name": "盘丝洞-花间桥（两条支线，建议传送）", "kind": "shrine", "note": "可做两条支线：①支线4·琴螂仙（过桥走左边主路，灯笼「大喜！大喜！」处进门）②支线6·蝎王子②（传送点附近的村子）" },
           { "name": "盘丝洞-中层", "kind": "shrine" },
           { "name": "百足虫", "kind": "boss", "note": "中层拦路，必经" },
           { "name": "盘丝洞-千红窟", "kind": "shrine", "optional": true, "note": "可选环线" },
@@ -260,14 +260,16 @@
           { "name": "波里个波", "kind": "boss", "optional": true, "note": "底层裂缝" },
           { "name": "盘丝洞-若仙庵", "kind": "shrine", "note": "猪八戒剧情战" },
           { "name": "盘丝洞-濯垢泉", "kind": "shrine" },
+          { "name": "行蕴", "kind": "interact", "optional": true, "note": "五蕴之一：濯垢泉传送点往前→稍左转到悬崖→往下跳进水池→前方佛像头触摸（第6章五蕴丹要用）" },
           { "name": "盘丝洞-万慈窟", "kind": "shrine" },
           { "name": "紫蛛儿", "kind": "boss", "note": "万慈窟，蜘蛛精之母" },
           { "name": "黄花观-山道", "kind": "shrine" },
           { "name": "黄花观-虎蛇虫林", "kind": "shrine" },
           { "name": "虫总兵", "kind": "boss", "optional": true, "note": "虎蛇虫林附近" },
           { "name": "黄花观-观门", "kind": "shrine" },
-          { "name": "袁守诚", "kind": "npc", "note": "观门院内，攻略误称葫芦仙人" },
+          { "name": "袁守诚（葫芦仙人）", "kind": "npc", "note": "黄花观观门院内；进院门走右侧院子到最里面" },
           { "name": "黄花观-金光苑", "kind": "shrine" },
+          { "name": "蘑女", "kind": "boss", "optional": true, "note": "黄花观头目，与黑手道人第2次同一条路：那条上山路不进岔路、直走到底，拔起地上大蘑菇触发；奖励蘑女精魄+虚空结+酒「九霞清醑」" },
           { "name": "黑手道人", "kind": "boss", "optional": true, "note": "第2次·击败开紫云山" },
           { "name": "百眼魔君", "kind": "boss", "final": true, "note": "金光苑右门，三阶段，绣花针克制" }
         ]
@@ -279,7 +281,7 @@
           { "name": "隐-千花谷", "kind": "shrine", "hidden": true },
           { "name": "青冉冉", "kind": "boss", "optional": true, "note": "千花谷" },
           { "name": "隐-绕仙居", "kind": "shrine", "hidden": true },
-          { "name": "毒敌大王", "kind": "boss", "optional": true, "note": "打酒坛触发；须在晦月魔君前打" },
+          { "name": "毒敌大王", "kind": "boss", "optional": true, "note": "打酒坛触发；前置=先打完四只蝎王子（见支线6）；必须在晦月魔君之前打——打早了毒敌大王会变助战，奖励和材料拿不全" },
           { "name": "隐-落花庄", "kind": "shrine", "hidden": true },
           { "name": "靡道人", "kind": "boss", "optional": true, "note": "杀道士掉藕雹" },
           { "name": "隐-巢云顶", "kind": "shrine", "hidden": true },
@@ -289,7 +291,11 @@
       {
         "name": "支线2·四妹撕符",
         "route": [
-          { "name": "四妹", "kind": "npc", "note": "撕符4处：中层/绝想崖/堕龙壁/金光苑天王殿" },
+          { "name": "花间桥可跳下（中转·往下跳）", "kind": "interact", "optional": true, "note": "花间桥土地庙走旁边有火的路，分叉向左，到桥上直接往下跳（导航网格不认这段竖连接，从庙直接导航撕符只有4米短桩）；试装中转站，2026-09-11 用户实测中，没用就撤" },
+          { "name": "花间桥撕符（第1张）", "kind": "interact", "optional": true, "note": "坐标已按游戏内实物【四姐揭符】校准（2026-09-11 用户实测传送 112853,-58277,1381；原 Adong 地图坐标偏了 22 米）。走法：从花间桥土地庙走旁边有火的路→分叉向左→桥上可直接跳下；穿过道士窄洞→拱门房屋区→石阶路往火光处→右转过桥，到塔前触发四妹剧情，帮她撕第1张" },
+          { "name": "绝想崖撕符（第2张）", "kind": "interact", "optional": true, "note": "绝想崖土地庙旁边：面对土地庙向右看就是" },
+          { "name": "堕龙壁撕符（第3张）", "kind": "interact", "optional": true, "note": "堕龙壁土地庙不远处：从庙往森林深处洞窟方向走，沿火光上去" },
+          { "name": "四妹", "kind": "npc", "note": "撕符4处：花间桥/绝想崖/堕龙壁/金光苑天王殿——前三处坐标已在上面三条，可直接导航" },
           { "name": "黄花观-金光苑", "kind": "shrine", "note": "天王殿王灵官剧情战（锁血必败），鹤仙人掳走四妹；打关底前完成" }
         ]
       },
@@ -303,7 +309,8 @@
       {
         "name": "支线4·琴螂仙",
         "route": [
-          { "name": "盘丝洞-花间桥", "kind": "shrine", "note": "旁灯笼屋击杀琴螂" },
+          { "name": "盘丝洞-花间桥（两条支线，建议传送）", "kind": "shrine", "note": "过桥后走左边主路，两个灯笼喊「大喜！大喜！」触发四妹剧情（她一刀射爆灯笼，并提示门里有宝物）——那就是琴螂仙入口；进门开完宝箱，往虫茧深处走就是琴螂仙" },
+          { "name": "大喜门（琴螂仙入口）", "kind": "interact", "optional": true, "note": "灯笼「大喜！大喜！」处那扇门：进门开完宝箱，往虫茧深处走就是琴螂仙（坐标来自 Adong 地图）" },
           { "name": "琴螂仙", "kind": "boss", "optional": true, "note": "掉琴螂原体，六六村辰龙养成喂3茧圆" }
         ]
       },
@@ -312,6 +319,18 @@
         "route": [
           { "name": "盘丝洞-绝想崖", "kind": "shrine", "note": "附近大茧破茧救马哥" },
           { "name": "马哥", "kind": "npc", "optional": true, "note": "绝想崖附近茧内，破茧救出；第五章变身前置" }
+        ]
+      },
+      {
+        "name": "支线6·毒敌大王四子（蝎王子）",
+        "route": [
+          { "name": "盘丝洞-碎玉池", "kind": "shrine", "note": "蝎王子①：传送点上坡处（无坐标，到庙后自己找）" },
+          { "name": "盘丝洞-花间桥（两条支线，建议传送）", "kind": "shrine", "note": "蝎王子②在这一带：那个村子在土地庙以西约200米" },
+          { "name": "蝎太子（蝎王子②·掉精魄）", "kind": "interact", "optional": true, "note": "花间桥以西约196米的村子里，蓝火精英蝎太子（比普通蝎大、血条高），掉【蝎太子】精魄；上游地图数据里唯一的蝎太子坐标" },
+          { "name": "盘丝洞-万慈窟", "kind": "shrine", "note": "蝎王子③：往万慈窟的路上，路边一棵枯树旁" },
+          { "name": "敌毒大王儿子4（蝎王子·万慈窟路上）", "kind": "interact", "optional": true, "note": "蝎王子③的坐标点（109894,-2927,-7736），离万慈窟土地庙约86米；第三方地图数据里唯一带坐标的蝎王子，可能偏几十米" },
+          { "name": "盘丝洞-堕龙壁", "kind": "shrine", "hidden": true, "note": "蝎王子④：传送点上面一点（无坐标，到庙后自己找；小黄龙的凉亭也在这一带）" },
+          { "name": "毒敌大王", "kind": "boss", "optional": true, "note": "四只蝎王子全打完再打才给成就；必须先于晦月魔君" }
         ]
       }
     ]
@@ -337,7 +356,7 @@
           { "name": "丹灶谷-谷口", "kind": "shrine" },
           { "name": "云里雾、雾里云", "kind": "boss", "note": "双怪守山道" },
           { "name": "丹灶谷-罗刹宫", "kind": "shrine" },
-          { "name": "袁守诚", "kind": "npc", "optional": true, "note": "罗刹宫旁洞内，攻略误称葫芦仙人" },
+          { "name": "袁守诚（葫芦仙人）", "kind": "npc", "optional": true, "note": "罗刹宫旁洞内" },
           { "name": "丹灶谷-翠云殿", "kind": "shrine" },
           { "name": "火焰山土地", "kind": "boss", "note": "翠云殿，攻略称土地公" },
           { "name": "阴阳鱼", "kind": "boss", "note": "火焰山土地战中后期召唤，独立血条" },
