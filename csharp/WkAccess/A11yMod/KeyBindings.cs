@@ -33,8 +33,10 @@ internal static class KeyBindings
         // Ctrl+G → 攻击预警提示音开关（2026-08-22）：怪物/Boss 攻击前响铃提醒闪避。默认开启。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.G, ToggleAttackAlert);
 
-        // Ctrl+A → 持续信标开关（2026-08-29）：开启后导航中每 2 秒一声空间"叮"指向路线前方，
-        // 战斗自动静默；再按关闭。默认关闭。
+        // Ctrl+A → 声呐信标总开关（2026-08-29；2026-09-11 改为"总开关"语义）：总开关开着时，
+        // 每次发起导航声呐自动跟着响（每 1 秒一声空间"叮"指向路线前方拐点），导航结束只闭嘴、
+        // 总开关仍开着，下次导航自动续上；导航中按 Ctrl+A = 关总开关，声呐彻底退出。战斗自动静默。
+        // 默认关闭；Ctrl+F5 热重载会重置回默认关（静态字段清零，2026-09-11 实测）。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.A, ToggleBeacon);
 
         // Ctrl+S → 技能表同步到开发仓库（2026-08-29 开发工具）：审查游戏目录固化技能表，
@@ -121,14 +123,15 @@ internal static class KeyBindings
         }
     }
 
-    /// <summary>声呐信标开关切换（Ctrl+A，接自大佬 NavigationBeacon）：开启/关闭时播报状态。</summary>
+    /// <summary>声呐信标总开关（Ctrl+A，接自大佬 NavigationBeacon）：开关状态跨导航保留——
+    /// 开着时每次发起导航声呐自动跟着响，导航结束只闭嘴不改开关（2026-09-11 用户定稿）。</summary>
     static void ToggleBeacon()
     {
         try
         {
             bool on = !NavigationBeacon.IsEnabled;
             NavigationBeacon.SetEnabled(on);
-            var text = on ? "声呐导航已开启，导航中前方会有叮声指路" : "声呐导航已关闭";
+            var text = on ? "声呐已开启，以后每次导航都会跟着响" : "声呐已关闭，导航时也不再响";
             A11yLog.Info($"[Beacon] {text}");
             A11yTolk.Speak(text, interrupt: true);
         }

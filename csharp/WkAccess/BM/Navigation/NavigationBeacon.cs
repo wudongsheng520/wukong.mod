@@ -7,7 +7,11 @@ namespace WkAccess.BM.Navigation;
 /// 认弯道（≥30° 算弯，下一个弯道在 12m 内就把信标放到弯道点，否则直路前探 12m）、沿路径滚动前进（每走 1.8m 挪一步）、
 /// 独立声道（SpatialBeep dedicated 播放器，不与扫描/攻击预警共享）、越远越闷（距离增益衰减）。
 /// 替换 RouteFollower 旧"朝方向响一下"信标（Ctrl+A 开关）。
-/// 可调常量先按大佬原样：BeaconPingIntervalMs=1800（响一声间隔）、StraightLeadCm=1200（直路提前量）、
+/// 开关语义（2026-09-11 用户定稿）：Ctrl+A = 总开关，默认关。总开关开着时，每次发起导航声呐自动跟着响；
+/// 导航结束只 SuspendRoute（闭嘴，总开关仍开着），下次导航自动续上；导航中按 Ctrl+A = 关总开关，声呐彻底退出。
+/// 注意：Ctrl+F5 热重载会重建程序集、静态字段清零 → 总开关回到默认"关"，需重新按一次 Ctrl+A
+/// （2026-09-11 日志实测：108 次 MOD Init() 对应 108 次 HRIR 加载，说明热重载确实是全新静态字段）。
+/// 可调常量先按大佬原样：BeaconPingIntervalMs=1000（响一声间隔，2026-09-11 按用户要求由 1800 改为 1000）、StraightLeadCm=1200（直路提前量）、
 /// CornerLookaheadCm=1200（弯道探测距离）、AdvanceThresholdCm=180（滚动步距/弯道判定前探）。
 /// </summary>
 internal static class NavigationBeacon
@@ -70,6 +74,7 @@ internal static class NavigationBeacon
         A11yLog.Info(enabled ? "[NavigationBeacon] 音频导航已开启" : "[NavigationBeacon] 音频导航已关闭");
     }
 
+    /// <summary>全新路线：重置锚点并解除挂起（总开关开着时，下一轮 Update 立刻响第一声）。</summary>
     public static void ResetRoute()
     {
         lock (Sync)
@@ -85,11 +90,14 @@ internal static class NavigationBeacon
         }
     }
 
+    /// <summary>关总开关（Ctrl+A 关闭 / mod 卸载）：彻底停，直到再次开启。
+    /// 2026-09-11 起导航结束不再走这里（改走 SuspendRoute），免得下次导航要重新按 Ctrl+A。</summary>
     public static void Stop()
     {
         SetEnabled(false);
     }
 
+    /// <summary>导航结束/跟随线程退出：只闭嘴（停声 + 挂起），总开关保持不动——下次发起导航自动接着响。</summary>
     public static void SuspendRoute()
     {
         lock (Sync)

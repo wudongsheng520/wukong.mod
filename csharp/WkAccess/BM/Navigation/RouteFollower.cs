@@ -212,7 +212,7 @@ internal static class RouteFollower
             _thread = null;
             _owner = null;
             _backupGoal = null;   // 备用坐标一次性（2026-08-14）
-            NavigationBeacon.Stop();   // 声呐信标停（2026-09-03）
+            NavigationBeacon.SuspendRoute();   // 声呐只闭嘴、总开关不动（2026-09-11）：下次导航自动接着响
             A11yLog.Debug("[路线跟随] 按发起者停止导航");
         }
     }
@@ -227,7 +227,7 @@ internal static class RouteFollower
             _thread = null;
             _owner = null;
             _backupGoal = null;   // 备用坐标一次性（2026-08-14）
-            NavigationBeacon.Stop();   // 声呐信标停（2026-09-03）
+            NavigationBeacon.SuspendRoute();   // 声呐只闭嘴、总开关不动（2026-09-11，同上）
         }
     }
 
@@ -453,7 +453,16 @@ internal static class RouteFollower
         }
         finally
         {
-            NavigationBeacon.SuspendRoute();   // 声呐信标挂起（2026-09-03）：导航结束/线程退出后不再响
+            // 声呐挂起（2026-09-03）：导航结束/线程退出后不再响。
+            // 2026-09-11 加当前线程校验：旧线程靠 _thread 判退（循环条件），被新导航顶替后
+            // 它的 finally 不能去挂起新路线的声呐——否则"紧接着再发起一次导航"时，
+            // 新导航刚 ResetRoute 就被旧线程挂起，声呐整段不响（本次用户报障的另一种成因）。
+            bool beaconCurrent;
+            lock (Lock)
+            {
+                beaconCurrent = ReferenceEquals(_thread, Thread.CurrentThread);
+            }
+            if (beaconCurrent) NavigationBeacon.SuspendRoute();
             lock (Lock)
             {
                 _running = false;
