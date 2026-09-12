@@ -36,6 +36,29 @@ public static class Obstacles
     /// <summary>走不过去的门槛：盒子至少要挡住这么多世界单位的高度才算障碍（2 米）。</summary>
     public const double MinBlockHeight = 200.0;
 
+    /// <summary>
+    /// 尺寸上限（世界单位，2 公里）：超过这个跨度的盒子是天空盒、远景壳、地图底板这类
+    /// "包住整张图的壳"，根本不是挡路的东西。
+    ///
+    /// 【为什么要卡这个】实测：实物盒子里有 577 个跨度 &gt; 1 公里、134 个 &gt; 5 公里，
+    /// 最大 5 公里宽 —— 它们会把整张地图都判成"挡住"。
+    /// 而真正的障碍物：空气墙最大 455 米、碰撞盒最大 405 米。
+    /// 2 公里正好卡在两者中间。角色身位不到 2 米，这种尺寸按"能不能过去"没有分辨意义。
+    /// </summary>
+    public const double MaxSpan = 200000.0;
+
+    /// <summary>
+    /// 包围盒可信的尺寸上限（世界单位，30 米）。超过它就走"大物件"路线。
+    ///
+    /// 【为什么】包围盒对**小物件**是准的（石头、箱子、树干、矮墙），对**大物件**完全不靠谱：
+    /// 实测一个 437×227 米、高 160 米的盒子是整座山体，山顶的土地庙在 XY 上落在它的
+    /// AABB 内，于是"站在山顶"被判成"被挡住"——这是误判。
+    ///
+    /// 大物件（悬崖、山体、巨型岩壁）的遮挡，**地形高度场已经能反映出来**（高度差 + 坡度），
+    /// 所以这里直接跳过、不重复判。这样两边都不丢：小物件精确挡，大物件交给地形。
+    /// </summary>
+    public const double BoxTrustSpan = 3000.0;
+
     public const byte KindVolume = 1;
     public const byte KindBox = 2;
     public const byte KindCapsule = 3;
@@ -353,6 +376,13 @@ public static class Obstacles
         {
             // 太扁的排除在索引外，查询时就不必再筛
             if (L.MaxZ[b] - L.MinZ[b] < MinBlockHeight) continue;
+            // 天空盒 / 远景壳 / 地图底板：跨度超上限的一律不进索引
+            if (L.MaxX[b] - L.MinX[b] > MaxSpan || L.MaxY[b] - L.MinY[b] > MaxSpan
+                || L.MaxZ[b] - L.MinZ[b] > MaxSpan) continue;
+            // 大物件（悬崖/山体/巨型岩壁）的包围盒不可信，不进索引——
+            // 那种规模的遮挡交给地形高度场（高度差 + 坡度）判，避免"山顶被判成被挡住"
+            double spanH = Math.Max(L.MaxX[b] - L.MinX[b], L.MaxY[b] - L.MinY[b]);
+            if (spanH > BoxTrustSpan) continue;
             int cx0 = (int)Math.Floor((L.MinX[b] - L.OriginX) / L.Cell), cx1 = (int)Math.Floor((L.MaxX[b] - L.OriginX) / L.Cell);
             int cy0 = (int)Math.Floor((L.MinY[b] - L.OriginY) / L.Cell), cy1 = (int)Math.Floor((L.MaxY[b] - L.OriginY) / L.Cell);
             if (cx1 - cx0 > 200 || cy1 - cy0 > 200) continue;   // 异常巨大的盒子不进格索引
