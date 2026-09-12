@@ -36,6 +36,29 @@ public static class Obstacles
     /// <summary>走不过去的门槛：盒子至少要挡住这么多世界单位的高度才算障碍（2 米）。</summary>
     public const double MinBlockHeight = 200.0;
 
+    /// <summary>
+    /// 尺寸上限（世界单位，2 公里）：超过这个跨度的盒子是天空盒、远景壳、地图底板这类
+    /// "包住整张图的壳"，根本不是挡路的东西。
+    ///
+    /// 【为什么要卡这个】实测：实物盒子里有 577 个跨度 &gt; 1 公里、134 个 &gt; 5 公里，
+    /// 最大 5 公里宽 —— 它们会把整张地图都判成"挡住"。
+    /// 而真正的障碍物：空气墙最大 455 米、碰撞盒最大 405 米。
+    /// 2 公里正好卡在两者中间。角色身位不到 2 米，这种尺寸按"能不能过去"没有分辨意义。
+    /// </summary>
+    public const double MaxSpan = 200000.0;
+
+    /// <summary>
+    /// 包围盒可信的尺寸上限（世界单位，30 米）。超过它就走"大物件"路线。
+    ///
+    /// 【为什么】包围盒对**小物件**是准的（石头、箱子、树干、矮墙），对**大物件**完全不靠谱：
+    /// 实测一个 437×227 米、高 160 米的盒子是整座山体，山顶的土地庙在 XY 上落在它的
+    /// AABB 内，于是"站在山顶"被判成"被挡住"——这是误判。
+    ///
+    /// 大物件（悬崖、山体、巨型岩壁）的遮挡，**地形高度场已经能反映出来**（高度差 + 坡度），
+    /// 所以这里直接跳过、不重复判。这样两边都不丢：小物件精确挡，大物件交给地形。
+    /// </summary>
+    public const double BoxTrustSpan = 3000.0;
+
     public const byte KindVolume = 1;
     public const byte KindBox = 2;
     public const byte KindCapsule = 3;
@@ -48,6 +71,8 @@ public static class Obstacles
         // 扁平数组，省内存也省 GC
         public byte[] Kind;
         public float[] MinX, MinY, MinZ, MaxX, MaxY, MaxZ;
+        // 该关卡障碍物的世界 XY 包围盒（用于快速筛"这个层覆盖不覆盖该点"）
+        public float Bx0, Bx1, By0, By1;
         // 空间索引：把世界 XY 按 1000 单位分格，存每格命中的盒子下标
         public double Cell = 1000.0;
         public double OriginX, OriginY;
@@ -57,6 +82,7 @@ public static class Obstacles
 
     static readonly object Lock = new object();
     static readonly Dictionary<string, Layer> Cache = new Dictionary<string, Layer>(StringComparer.OrdinalIgnoreCase);
+    static readonly Dictionary<string, List<string>> TokenIndex = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
     static readonly Dictionary<string, string> PathCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     static bool _indexLoaded;
 
@@ -82,23 +108,26 @@ public static class Obstacles
     /// </summary>
     public static string Describe(double wx, double wy, double wz, double margin)
     {
-        var layer = Ensure(GameState.CurrentMapName);
-        if (layer == null) return "无障碍物数据";
-        var hits = Query(layer, wx, wy, margin);
-        if (hits.Count == 0) return "附近没有障碍物";
+        var layers = LayersFor(wx, wy);
+        if (layers.Count == 0) return "无障碍物数据";
+        var hits = new List<(Layer L, int b)>();
+        foreach (var L in layers)
+            foreach (var b in Query(L, wx, wy, margin))
+                hits.Add((L, b));
+        if (hits.Count == 0) return "附近没有障碍物（查了 " + layers.Count + " 个关卡）";
         var sb = new System.Text.StringBuilder();
         for (int i = 0; i < hits.Count && i < 6; i++)
         {
-            int b = hits[i];
-            double top = layer.MaxZ[b], bot = layer.MinZ[b];
+            var (L, b) = hits[i];
+            double top = L.MaxZ[b], bot = L.MinZ[b];
             string rel = wz < bot ? "在上方 " + M(bot - wz) + " 米"
                        : wz > top ? "在下方 " + M(wz - top) + " 米"
                        : "★正好挡住";
             if (i > 0) sb.Append("；");
-            sb.Append(KindName(layer.Kind[b])).Append(' ').Append(rel);
+            sb.Append(KindName(L.Kind[b])).Append(' ').Append(rel);
         }
         if (hits.Count > 6) sb.Append("；还有 ").Append(hits.Count - 6).Append(" 个");
-        return hits.Count + " 个：" + sb;
+        return hits.Count + " 个（查了 " + layers.Count + " 个关卡：" + DescribeLevels(layers) + "）：" + sb;
     }
 
     /// <summary>
@@ -108,23 +137,99 @@ public static class Obstacles
     /// </summary>
     public static bool? IsBlocked(double wx, double wy, double feetZ, double bodyRadius = 40.0, double bodyHeight = 170.0)
     {
-        var layer = Ensure(GameState.CurrentMapName);
-        if (layer == null) return null;
-        var hits = Query(layer, wx, wy, bodyRadius);
-        for (int i = 0; i < hits.Count; i++)
-        {
-            int b = hits[i];
-            // 竖向重叠判定：障碍物跨过 [feetZ, feetZ+bodyHeight] 就算挡
-            if (layer.MaxZ[b] > feetZ + 5 && layer.MinZ[b] < feetZ + bodyHeight) return true;
-        }
+        var layers = LayersFor(wx, wy);
+        if (layers.Count == 0) return null;
+        foreach (var L in layers)
+            foreach (var b in Query(L, wx, wy, bodyRadius))
+            {
+                // 竖向重叠判定：障碍物跨过 [feetZ, feetZ+bodyHeight] 就算挡
+                if (L.MaxZ[b] > feetZ + 5 && L.MinZ[b] < feetZ + bodyHeight) return true;
+            }
         return false;
     }
 
-    /// <summary>该点附近所有障碍物（供可走图生成用）。</summary>
+    /// <summary>该点附近所有障碍物数量（供可走图生成用）。</summary>
     public static int CountNear(double wx, double wy, double margin)
     {
-        var layer = Ensure(GameState.CurrentMapName);
-        return layer == null ? 0 : Query(layer, wx, wy, margin).Count;
+        int n = 0;
+        foreach (var L in LayersFor(wx, wy)) n += Query(L, wx, wy, margin).Count;
+        return n;
+    }
+
+    /// <summary>该点命中的关卡名（诊断用）。</summary>
+    public static string LevelsAt(double wx, double wy)
+    {
+        var layers = LayersFor(wx, wy);
+        return layers.Count == 0 ? "(无)" : DescribeLevels(layers);
+    }
+
+    // ── 多关卡聚合 ──
+
+    /// <summary>
+    /// 一个章节的障碍物散在十几个地形文件里（HFS01 的墙在 HFS01_Cave / HFS01_Start /
+    /// HFS01_Bamboo / HFS01_Forest …），游戏里它们一起加载，所以必须全部算上，
+    /// 否则会漏掉大量障碍物。这里按"关卡 token"（HFS01）把所有同前缀的层都拉出来，
+    /// 再用世界 XY 包围盒筛出真正覆盖该点的。
+    /// </summary>
+    static List<Layer> LayersFor(double wx, double wy)
+    {
+        Cache_.Clear();
+        EnsurePathIndex();
+        string token = TokenOf(GameState.CurrentMapName);
+        if (token.Length == 0) return Cache_;
+
+        List<string> names;
+        lock (Lock)
+        {
+            if (!TokenIndex.TryGetValue(token, out names))
+            {
+                names = new List<string>();
+                foreach (var k in PathCache.Keys)
+                    if (k.Equals(token, StringComparison.OrdinalIgnoreCase)
+                        || k.StartsWith(token + "_", StringComparison.OrdinalIgnoreCase))
+                        names.Add(k);
+                TokenIndex[token] = names;
+                A11yLog.Info("[Obstacles] token " + token + " 命中 " + names.Count + " 个障碍物文件");
+            }
+        }
+        foreach (var n in names)
+        {
+            var L = Ensure(n);
+            if (L == null) continue;
+            if (wx < L.Bx0 || wx > L.Bx1 || wy < L.By0 || wy > L.By1) continue;
+            Cache_.Add(L);
+        }
+        return Cache_;
+    }
+
+    [ThreadStatic] static List<Layer> _cacheTls;
+    static List<Layer> Cache_ => _cacheTls ??= new List<Layer>(8);
+
+    static string DescribeLevels(List<Layer> ls)
+    {
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < ls.Count && i < 4; i++)
+        {
+            if (i > 0) sb.Append('/');
+            sb.Append(ls[i].Level);
+        }
+        if (ls.Count > 4) sb.Append(" 等 ").Append(ls.Count).Append(" 个");
+        return sb.ToString();
+    }
+
+    /// <summary>从 "…/HFS01/HFS01_PersistentLevel" 取 token "HFS01"；取不到就返回原名。</summary>
+    static string TokenOf(string level)
+    {
+        if (string.IsNullOrEmpty(level)) return "";
+        try
+        {
+            int i = level.LastIndexOf('/');
+            string t = i >= 0 ? level.Substring(i + 1) : level;
+            int sep = t.IndexOf('_');
+            if (sep >= 2) return t.Substring(0, sep);
+            return t;
+        }
+        catch { return level; }
     }
 
     // ── 空间查询 ──
@@ -246,6 +351,7 @@ public static class Obstacles
                 if (L.MaxY[i] > hiY) hiY = L.MaxY[i];
             }
             BuildIndex(L, loX, loY, hiX, hiY);
+            L.Bx0 = (float)loX; L.Bx1 = (float)hiX; L.By0 = (float)loY; L.By1 = (float)hiY;
 
             A11yLog.Info(string.Format(CultureInfo.InvariantCulture,
                 "[Obstacles] 加载 {0}: {1} 个盒子, {2}KB, 索引 {3}x{4}",
@@ -270,6 +376,13 @@ public static class Obstacles
         {
             // 太扁的排除在索引外，查询时就不必再筛
             if (L.MaxZ[b] - L.MinZ[b] < MinBlockHeight) continue;
+            // 天空盒 / 远景壳 / 地图底板：跨度超上限的一律不进索引
+            if (L.MaxX[b] - L.MinX[b] > MaxSpan || L.MaxY[b] - L.MinY[b] > MaxSpan
+                || L.MaxZ[b] - L.MinZ[b] > MaxSpan) continue;
+            // 大物件（悬崖/山体/巨型岩壁）的包围盒不可信，不进索引——
+            // 那种规模的遮挡交给地形高度场（高度差 + 坡度）判，避免"山顶被判成被挡住"
+            double spanH = Math.Max(L.MaxX[b] - L.MinX[b], L.MaxY[b] - L.MinY[b]);
+            if (spanH > BoxTrustSpan) continue;
             int cx0 = (int)Math.Floor((L.MinX[b] - L.OriginX) / L.Cell), cx1 = (int)Math.Floor((L.MaxX[b] - L.OriginX) / L.Cell);
             int cy0 = (int)Math.Floor((L.MinY[b] - L.OriginY) / L.Cell), cy1 = (int)Math.Floor((L.MaxY[b] - L.OriginY) / L.Cell);
             if (cx1 - cx0 > 200 || cy1 - cy0 > 200) continue;   // 异常巨大的盒子不进格索引
