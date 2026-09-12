@@ -54,20 +54,20 @@ internal static class TerrainDebug
             else sb.AppendLine("[TerrainProbe] 玩家 = 取不到（未进游戏？）");
 
             // 地形
-            sb.AppendLine("[TerrainProbe] 地形概况   = " + TerrainHeight.Describe(token));
-            string levelForQuery = PickQueryName(GameState.CurrentMapName, token);
-            double? hz = havePlayer ? TerrainHeight.GetHeightAt(levelForQuery, px, py) : null;
+            sb.AppendLine("[TerrainProbe] 本关卡地形 = " + TerrainHeight.Describe(GameState.CurrentMapName));
+            sb.AppendLine("[TerrainProbe] 地形索引   = " + TerrainHeight.IndexCount + " 张");
+            double? hz = null; string picked = null; int cands = 0;
+            if (havePlayer)
+                hz = TerrainHeight.GetHeightBest(px, py, pz, out picked, out cands);
             if (hz.HasValue)
             {
-                sb.AppendLine("[TerrainProbe] 地形高度Z  = " + F(hz.Value) + "   (raw 采样成功)");
-                if (havePlayer)
-                {
-                    double d = pz - hz.Value;
-                    sb.AppendLine("[TerrainProbe] 玩家Z-地形Z = " + F(d) + "  (" + F(d / 100) + " 米)  → "
-                        + (Math.Abs(d) <= 300 ? "对得上，归位正确" : "对不上，可能未归位或不在同一层"));
-                }
+                sb.AppendLine("[TerrainProbe] 地形高度Z  = " + F(hz.Value) + "   ← 取自 " + picked
+                    + "（该点共落在 " + cands + " 张重叠地形上，取最贴近玩家高度的）");
+                double d = pz - hz.Value;
+                sb.AppendLine("[TerrainProbe] 玩家Z-地形Z = " + F(d) + "  (" + F(d / 100) + " 米)  → "
+                    + (Math.Abs(d) <= 300 ? "对得上" : "差值较大（地标本体可能不在裸地形上，如桥/塔/楼顶）"));
             }
-            else sb.AppendLine("[TerrainProbe] 地形高度Z  = 取不到（该关卡无地形数据 / 未归位 / 该点无地形）");
+            else sb.AppendLine("[TerrainProbe] 地形高度Z  = 取不到（该 XY 无地形覆盖）");
 
             double? slope = havePlayer ? TerrainHeight.GetSlopeAtCurrent(px, py) : null;
             if (slope.HasValue) sb.AppendLine("[TerrainProbe] 脚下坡度   = " + F(slope.Value) + " 度");
@@ -88,6 +88,8 @@ internal static class TerrainDebug
                 + (token.Length > 0 ? token : "?") + " | level=" + GameState.CurrentLevelId
                 + " | x=" + F(px) + " y=" + F(py) + " z=" + F(pz)
                 + " | terrainZ=" + (hz.HasValue ? F(hz.Value) : "null")
+                + " | tile=" + (picked ?? "-")
+                + " | overlap=" + cands
                 + " | slope=" + (slope.HasValue ? F(slope.Value) : "null"));
             sb.AppendLine("[TerrainProbe] ══════════════════════════════");
 
