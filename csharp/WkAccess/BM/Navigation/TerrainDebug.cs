@@ -43,13 +43,27 @@ internal static class TerrainDebug
             var pawn = WkUtils.GetControlledPawn();
             double px = 0, py = 0, pz = 0;
             bool havePlayer = pawn != null && !pawn.IsDestroyed;
+            // 玩家胶囊：用来把"角色原点Z"换算成脚底Z，并给障碍物查询留出身体半径。
+            // 实测取不到就退回人形默认值（半径 40、半高 85，即 1.7 米高）。
+            double bodyR = 40.0, bodyHalfH = 85.0;
             if (havePlayer)
             {
                 var p = pawn!.GetActorLocation();
                 px = p.X; py = p.Y; pz = p.Z;
+                try
+                {
+                    if (pawn is ACharacter ch && ch.CapsuleComponent != null && !ch.CapsuleComponent.IsDestroyed)
+                    {
+                        bodyR = ch.CapsuleComponent.GetScaledCapsuleRadius();
+                        bodyHalfH = ch.CapsuleComponent.GetScaledCapsuleHalfHeight();
+                    }
+                }
+                catch { }
                 sb.AppendLine("[TerrainProbe] 玩家世界坐标 = ("
                     + F(px) + ", " + F(py) + ", " + F(pz) + ")   即 ("
                     + F(px / 100) + "m, " + F(py / 100) + "m, " + F(pz / 100) + "m)");
+                sb.AppendLine("[TerrainProbe] 身体胶囊   = 半径 " + F(bodyR) + " , 半高 " + F(bodyHalfH)
+                    + "  → 脚底Z " + F(pz - bodyHalfH));
             }
             else sb.AppendLine("[TerrainProbe] 玩家 = 取不到（未进游戏？）");
 
@@ -88,6 +102,18 @@ internal static class TerrainDebug
             double? slope = havePlayer ? TerrainHeight.GetSlopeAtCurrent(px, py) : null;
             if (slope.HasValue) sb.AppendLine("[TerrainProbe] 脚下坡度   = " + F(slope.Value) + " 度");
 
+            // 障碍物：地形只回答"多高多陡"，回答不了"能不能过去"。空气墙在地形上没痕迹。
+            sb.AppendLine("[TerrainProbe] 障碍物索引 = " + Obstacles.IndexCount + " 个关卡");
+            bool? blocked = null;
+            if (havePlayer)
+            {
+                double feetZ = pz - bodyHalfH;
+                sb.AppendLine("[TerrainProbe] 本关卡障碍 = " + Obstacles.Describe(px, py, feetZ, bodyR));
+                blocked = Obstacles.IsBlocked(px, py, feetZ, bodyR, bodyHalfH * 2);
+                sb.AppendLine("[TerrainProbe] 可走判定   = " + (blocked == null ? "无数据（不知道，别当成能走）"
+                    : blocked.Value ? "★这里有东西挡着（脚下 1.7 米内有障碍）" : "脚下空的，能站"));
+            }
+
             // 最近地标：只按 XY 平面距离，且**优先同章节**（跨章节 XY 会重叠，实测第一章
             // 的位置会撞上第三章的"列仙窟"）。地标表里坐标全 0 的条目直接跳过。
             if (havePlayer)
@@ -110,14 +136,16 @@ internal static class TerrainDebug
                 + " | terrainZ=" + (hz.HasValue ? F(hz.Value) : "null")
                 + " | tile=" + (picked ?? "-")
                 + " | overlap=" + cands
-                + " | slope=" + (slope.HasValue ? F(slope.Value) : "null"));
+                + " | slope=" + (slope.HasValue ? F(slope.Value) : "null")
+                + " | bodyR=" + F(bodyR) + " bodyH=" + F(bodyHalfH * 2)
+                + " | blocked=" + (blocked.HasValue ? (blocked.Value ? "YES" : "no") : "null"));
             sb.AppendLine("[TerrainProbe] ══════════════════════════════");
 
             var text = sb.ToString();
             foreach (var line in text.Split('\n'))
                 if (line.Trim().Length > 0) A11yLog.Info(line.TrimEnd());
 
-            A11yTolk.Speak(BuildSpeech(token, havePlayer, px, py, pz, hz, slope), interrupt: true);
+            A11yTolk.Speak(BuildSpeech(token, havePlayer, px, py, pz, hz, slope, blocked), interrupt: true);
         }
         catch (Exception ex)
         {
@@ -127,7 +155,7 @@ internal static class TerrainDebug
     }
 
     static string BuildSpeech(string token, bool havePlayer, double px, double py, double pz,
-                              double? hz, double? slope)
+                              double? hz, double? slope, bool? blocked)
     {
         if (!havePlayer) return "地形探针：取不到玩家位置";
         var sb = new StringBuilder();
@@ -140,6 +168,8 @@ internal static class TerrainDebug
             if (slope.HasValue) sb.Append("，坡度 ").Append(F(slope.Value)).Append(" 度");
         }
         else sb.Append("。这个关卡还没有地形数据");
+        if (blocked.HasValue) sb.Append(blocked.Value ? "。注意，这里有东西挡着" : "。这里是空的，能站");
+        else sb.Append("。障碍物数据这个关卡还没有");
         sb.Append("。关卡 ").Append(string.IsNullOrEmpty(token) ? "未知" : token);
         return sb.ToString();
     }
