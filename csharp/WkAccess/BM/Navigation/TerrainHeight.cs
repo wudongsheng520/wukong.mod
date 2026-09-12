@@ -120,6 +120,54 @@ public static class TerrainHeight
         get { EnsurePathIndex(); lock (Lock) return PathCache.Count; }
     }
 
+    /// <summary>
+    /// 该 XY 无地形覆盖时，报告离最近的地形边界还有多少世界单位（供诊断）。
+    /// 没找到任何地形返回 NaN。
+    /// </summary>
+    public static double NearestEdgeDistance(double wx, double wy, out string nearestTile, out string side)
+    {
+        nearestTile = null; side = null;
+        double best = double.MaxValue;
+        EnsurePathIndex();
+        List<string> names;
+        lock (Lock) names = new List<string>(PathCache.Keys);
+        foreach (var n in names)
+        {
+            Tile t = null;
+            lock (Lock) Cache.TryGetValue(n, out t);
+            if (t == null) t = PeekHeader(n);
+            if (t == null || !t.Registered) continue;
+            if (Math.Abs(t.Det) < 1e-9) continue;
+            double dx = wx - t.OriginX, dy = wy - t.OriginY;
+            double fi = (dx * t.UY - dy * t.UX) / t.Det;
+            double fj = (t.VX * dy - t.VY * dx) / t.Det;
+            // 到 [0,W]x[0,H] 矩形外的距离（格）
+            double ex = fi < 0 ? -fi : (fi > t.W ? fi - t.W : 0);
+            double ey = fj < 0 ? -fj : (fj > t.H ? fj - t.H : 0);
+            double d = Math.Sqrt(ex * ex + ey * ey);
+            if (d < best)
+            {
+                best = d;
+                nearestTile = t.Level;
+                double lenV = Math.Sqrt(t.VX * t.VX + t.VY * t.VY);
+                side = (d * (lenV > 1 ? lenV : 100.0)).ToString("F0", CultureInfo.InvariantCulture) + " 世界单位";
+            }
+        }
+        if (nearestTile == null) return double.NaN;
+        // 换算成世界单位
+        double lv = 100.0;
+        foreach (var n in names)
+        {
+            if (n != nearestTile) continue;
+            Tile t = null;
+            lock (Lock) Cache.TryGetValue(n, out t);
+            if (t == null) t = PeekHeader(n);
+            if (t != null) { double v = Math.Sqrt(t.VX * t.VX + t.VY * t.VY); if (v > 1) lv = v; }
+            break;
+        }
+        return best * lv;
+    }
+
     /// <summary>指定关卡、指定世界 XY 处的地面世界 Z。取不到返回 null。</summary>
     public static double? GetHeightAt(string level, double wx, double wy)
     {

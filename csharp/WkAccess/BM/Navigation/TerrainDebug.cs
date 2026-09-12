@@ -24,7 +24,7 @@ namespace WkAccess.BM.Navigation;
 /// </summary>
 internal static class TerrainDebug
 {
-    static List<(string Name, double X, double Y)> _shrines;
+    static List<Shrine> _shrines;
     static string _shrinePath;
     static bool _shrineTried;
 
@@ -54,7 +54,10 @@ internal static class TerrainDebug
             else sb.AppendLine("[TerrainProbe] 玩家 = 取不到（未进游戏？）");
 
             // 地形
-            sb.AppendLine("[TerrainProbe] 本关卡地形 = " + TerrainHeight.Describe(GameState.CurrentMapName));
+            // 注意：CurrentMapName 是 "/Game/00Main/Maps/LYS/LYS_PersistentLevel" 这种全路径，
+            // 直接拿去查会是"无地形数据"（地形文件按关卡名命名，如 LYS_Map_XXX）。
+            // 关卡文件用 token 展开去撞（TerrainHeight 内部会做后缀展开）。
+            sb.AppendLine("[TerrainProbe] 本关卡地形 = " + TerrainHeight.Describe(token));
             sb.AppendLine("[TerrainProbe] 地形索引   = " + TerrainHeight.IndexCount + " 张");
             double? hz = null; string picked = null; int cands = 0;
             if (havePlayer)
@@ -64,21 +67,38 @@ internal static class TerrainDebug
                 sb.AppendLine("[TerrainProbe] 地形高度Z  = " + F(hz.Value) + "   ← 取自 " + picked
                     + "（该点共落在 " + cands + " 张重叠地形上，取最贴近玩家高度的）");
                 double d = pz - hz.Value;
+                // 实测统计（59 个真实点）：≤5 米 40.7%，≤10 米 52.5%。
+                // 地标本体常有高度（桥/塔/楼顶/洞口），差值偏大不一定是归位错。
                 sb.AppendLine("[TerrainProbe] 玩家Z-地形Z = " + F(d) + "  (" + F(d / 100) + " 米)  → "
-                    + (Math.Abs(d) <= 300 ? "对得上" : "差值较大（地标本体可能不在裸地形上，如桥/塔/楼顶）"));
+                    + (Math.Abs(d) <= 500 ? "对得上（≤5米）"
+                       : Math.Abs(d) <= 1000 ? "大致对得上（5~10米，可能站在小坡/台阶上）"
+                       : "差值偏大（可能站在桥/塔/楼顶，或该处地形未收录）"));
             }
-            else sb.AppendLine("[TerrainProbe] 地形高度Z  = 取不到（该 XY 无地形覆盖）");
+            else
+            {
+                // 无覆盖时报告"离最近的地形还有多远"，比单纯 null 有用
+                double nd = TerrainHeight.NearestEdgeDistance(px, py, out var nt, out var ns);
+                if (!double.IsNaN(nd))
+                    sb.AppendLine("[TerrainProbe] 地形高度Z  = 取不到（该 XY 无地形覆盖；最近地形 "
+                        + nt + " 还差 " + F(nd / 100) + " 米，按 " + ns + " 方向）");
+                else
+                    sb.AppendLine("[TerrainProbe] 地形高度Z  = 取不到（该 XY 无地形覆盖，附近也没有任何地形）");
+            }
 
             double? slope = havePlayer ? TerrainHeight.GetSlopeAtCurrent(px, py) : null;
             if (slope.HasValue) sb.AppendLine("[TerrainProbe] 脚下坡度   = " + F(slope.Value) + " 度");
 
-            // 最近地标
+            // 最近地标：只按 XY 平面距离，且**优先同章节**（跨章节 XY 会重叠，实测第一章
+            // 的位置会撞上第三章的"列仙窟"）。地标表里坐标全 0 的条目直接跳过。
             if (havePlayer)
             {
-                var near = FindNearestShrine(px, py);
+                int chapter = AreasData.ChapterFromMapName(GameState.CurrentMapName);
+                var near = FindNearestShrine(px, py, chapter);
                 if (near.HasValue)
                     sb.AppendLine("[TerrainProbe] 最近地标   = " + near.Value.Name
-                        + "   距 " + F(near.Value.Dist / 100) + " 米   地标世界XY=(" + F(near.Value.X) + ", " + F(near.Value.Y) + ")");
+                        + "   距 " + F(near.Value.Dist / 100) + " 米"
+                        + (near.Value.SameChapter ? "" : "（非同章节，仅供参考）")
+                        + "   地标世界XY=(" + F(near.Value.X) + ", " + F(near.Value.Y) + ")");
                 else
                     sb.AppendLine("[TerrainProbe] 最近地标   = 无（地标表缺失？路径 " + (_shrinePath ?? "未找到") + "）");
             }
@@ -150,27 +170,50 @@ internal static class TerrainDebug
         return t.Length >= 2 ? t : token;
     }
 
-    /// <summary>最近土地庙（只按 XY 平面距离）。</summary>
-    static (string Name, double X, double Y, double Dist)? FindNearestShrine(double px, double py)
+    /// <summary>
+    /// 最近土地庙（只按 XY 平面距离）。
+    /// 优先同章节：地标表里 chapter 号 = area 第一位（"1004" → 1）。跨章节 XY 会重叠，
+    /// 实测第一章的位置会撞上第三章的"列仙窟"（120 米）——所以必须先按章节筛。
+    /// 坐标全 0 的条目直接跳过（那是没采到的占位）。
+    /// </summary>
+    static (string Name, double X, double Y, double Dist, bool SameChapter)? FindNearestShrine(double px, double py, int chapter)
     {
         LoadShrines();
         if (_shrines == null || _shrines.Count == 0) return null;
-        string best = null; double bx = 0, by = 0, bd = double.MaxValue;
-        foreach (var s in _shrines)
+
+        string best = null; double bx = 0, by = 0, bd = double.MaxValue; bool bestSame = false;
+        // 第一轮：同章节
+        if (chapter > 0)
         {
-            double dx = s.X - px, dy = s.Y - py;
-            double d = Math.Sqrt(dx * dx + dy * dy);
-            if (d < bd) { bd = d; best = s.Name; bx = s.X; by = s.Y; }
+            foreach (var s in _shrines)
+            {
+                if (s.Chapter != chapter) continue;
+                if (s.X == 0 && s.Y == 0) continue;
+                double dx = s.X - px, dy = s.Y - py;
+                double d = Math.Sqrt(dx * dx + dy * dy);
+                if (d < bd) { bd = d; best = s.Name; bx = s.X; by = s.Y; bestSame = true; }
+            }
+        }
+        // 第二轮：同章节没有（或章节未知）时退到全体，但标记 SameChapter=false
+        if (best == null)
+        {
+            foreach (var s in _shrines)
+            {
+                if (s.X == 0 && s.Y == 0) continue;
+                double dx = s.X - px, dy = s.Y - py;
+                double d = Math.Sqrt(dx * dx + dy * dy);
+                if (d < bd) { bd = d; best = s.Name; bx = s.X; by = s.Y; bestSame = false; }
+            }
         }
         if (best == null) return null;
-        return (best, bx, by, bd);
+        return (best, bx, by, bd, bestSame);
     }
 
     static void LoadShrines()
     {
         if (_shrineTried) return;
         _shrineTried = true;
-        _shrines = new List<(string, double, double)>();
+        _shrines = new List<Shrine>();
         string modDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName);
         foreach (var cand in new[]
         {
@@ -194,7 +237,11 @@ internal static class TerrainDebug
                         if (parts.Length < 2) continue;
                         if (!double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var x)) continue;
                         if (!double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var y)) continue;
-                        _shrines.Add((nm, x, y));
+                        // area 形如 "1004" → 章节 1（第一位）
+                        int ch = 0;
+                        string area = JsonField(line, "area");
+                        if (!string.IsNullOrEmpty(area) && area.Length >= 1) int.TryParse(area.Substring(0, 1), out ch);
+                        _shrines.Add(new Shrine { Name = nm, X = x, Y = y, Chapter = ch });
                     }
                 }
                 else
@@ -205,7 +252,8 @@ internal static class TerrainDebug
                         if (nm == null) continue;
                         double x = JsonNum(line, "x"), y = JsonNum(line, "y");
                         if (double.IsNaN(x) || double.IsNaN(y)) continue;
-                        _shrines.Add((nm, x, y));
+                        int ch = (int)JsonNum(line, "map");
+                        _shrines.Add(new Shrine { Name = nm, X = x, Y = y, Chapter = ch });
                     }
                 }
                 if (_shrines.Count > 0) { _shrinePath = cand; A11yLog.Info("[TerrainProbe] 地标表 " + _shrines.Count + " 条 <- " + cand); return; }
@@ -243,5 +291,12 @@ internal static class TerrainDebug
         int j = i;
         while (j < line.Length && (char.IsDigit(line[j]) || line[j] == '-' || line[j] == '+' || line[j] == '.' || line[j] == 'e' || line[j] == 'E')) j++;
         return double.TryParse(line.Substring(i, j - i), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : double.NaN;
+    }
+
+    sealed class Shrine
+    {
+        public string Name;
+        public double X, Y;
+        public int Chapter;
     }
 }
