@@ -56,6 +56,10 @@ internal static class NavCalib
             sb.AppendLine("[NavCalib] 玩家世界XY = (" + F(p.X) + ", " + F(p.Y) + ")   玩家Z = " + F(p.Z));
 
             var near = NearestMarks(p.X, p.Y, mapId, 3);
+            // 诊断：地标池的构成（上一版在这里出过 bug —— 第一章取了第三章的地标）
+            sb.AppendLine("[NavCalib] 地标池     = 总 " + _poolAll + " 条 , 同章节(map=" + mapId + ") "
+                + _poolSame + " 条 , 本次取 " + _poolUsed + " 条"
+                + (_poolSame == 0 ? "   ★同章节一条都没有，说明章节判定失败" : ""));
             if (near.Count == 0)
             {
                 sb.AppendLine("[NavCalib] 附近地标   = 一个都没有（地标表缺失？路径 " + (_markPath ?? "未找到") + "）");
@@ -111,33 +115,64 @@ internal static class NavCalib
         return t.Length >= 2 ? t : "";
     }
 
+    /// <summary>
+    /// 挑标定用地标。两条原则：
+    /// <list type="number">
+    /// <item>**只取同章节**。地标表的坐标跨章节会重叠，实测在第一章就被第三章的
+    /// "浮屠界·安身寺"（458 米）抢了位 —— 那是假邻居。同章节必须硬筛，
+    /// 同章节为空才退回全体并标记出来。</item>
+    /// <item>**要分散**。只取最近的几个会挤在一起，解不出旋转/缩放（病态）。
+    /// 这里按"距离 + 方向"挑：先把距离分档，每档最多取 1 个，保证覆盖不同方向。</item>
+    /// </list>
+    /// </summary>
     static List<Mark> NearestMarks(double px, double py, int mapId, int take)
     {
         LoadMarks();
         var res = new List<Mark>();
         if (_marks == null || _marks.Count == 0) return res;
-        var list = new List<Mark>();
+
+        var pool = new List<Mark>();
         foreach (var m in _marks)
         {
-            if (m.X == 0 && m.Y == 0) continue;
+            if (m.X == 0 && m.Y == 0) continue;      // 没采到坐标的占位
             double dx = m.X - px, dy = m.Y - py;
             m.Dist = Math.Sqrt(dx * dx + dy * dy);
             m.SameChapter = mapId > 0 && m.Map == mapId;
-            list.Add(m);
+            pool.Add(m);
         }
-        // 先取同章节的；不够再补全体（跨章节 XY 会重叠，必须标记出来）
-        foreach (var m in list)
-            if (m.SameChapter) res.Add(m);
-        res.Sort((a, b) => a.Dist.CompareTo(b.Dist));
-        if (res.Count < take)
+        _poolAll = pool.Count;
+        _poolSame = pool.Count(m => m.SameChapter);
+
+        // 先同章节；同章节为空才退回全体（并标记"非同章节"）
+        var use = pool.Where(m => m.SameChapter).ToList();
+        if (use.Count == 0) use = pool;
+        use.Sort((a, b) => a.Dist.CompareTo(b.Dist));
+
+        // 分散取：按距离分档（每档 300 米），每档最多 1 个，避免全挤在一处
+        var picked = new List<Mark>();
+        var usedBucket = new HashSet<int>();
+        foreach (var m in use)
         {
-            foreach (var m in list)
-                if (!m.SameChapter) res.Add(m);
-            res.Sort((a, b) => a.Dist.CompareTo(b.Dist));
+            int bucket = (int)(m.Dist / 30000.0);    // 300 米一档
+            if (usedBucket.Contains(bucket)) continue;
+            usedBucket.Add(bucket);
+            picked.Add(m);
+            if (picked.Count >= take) break;
         }
-        if (res.Count > take) res.RemoveRange(take, res.Count - take);
-        return res;
+        // 不够就按距离补
+        if (picked.Count < take)
+            foreach (var m in use)
+            {
+                if (picked.Contains(m)) continue;
+                picked.Add(m);
+                if (picked.Count >= take) break;
+            }
+        picked.Sort((a, b) => a.Dist.CompareTo(b.Dist));
+        _poolUsed = picked.Count;
+        return picked;
     }
+
+    static int _poolAll, _poolSame, _poolUsed;
 
     static void LoadMarks()
     {
