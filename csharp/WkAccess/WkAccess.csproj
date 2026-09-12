@@ -89,6 +89,9 @@
              生成工具 E:\mod\landextract\ObsExtract2.csproj -->
         <None Include="data\obstacles\**\*" Link="data\obstacles\%(RecursiveDir)%(Filename)%(Extension)"
               CopyToOutputDirectory="PreserveNewest" />
+        <!-- 自动采样目标点（2026-09-13 深夜）：离线生成的空白区坐标清单，Ctrl+D7 自动遍历用。
+             生成工具 E:\mod\landextract\SamplingTargets.csproj -->
+        <None Include="sampling-targets.json" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
     <ItemGroup>

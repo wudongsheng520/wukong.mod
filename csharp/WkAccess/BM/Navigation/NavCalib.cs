@@ -55,6 +55,34 @@ internal static class NavCalib
                 + " , 地图编号(map) = " + mapId);
             sb.AppendLine("[NavCalib] 玩家世界XY = (" + F(p.X) + ", " + F(p.Y) + ")   玩家Z = " + F(p.Z));
 
+            // 离线高度 vs 真实 Z 对比（2026-09-14：每次踩点既是采样又是验证）
+            string hSpeech = "";
+            try
+            {
+                var hOff = TerrainHeight.GetHeightBest(p.X, p.Y, p.Z, out string hTile, out int hCand);
+                if (hOff.HasValue)
+                {
+                    double diff = hOff.Value - p.Z;
+                    sb.AppendLine("[NavCalib] ★采样行: map=" + mapId + " x=" + F(p.X) + " y=" + F(p.Y)
+                        + " z=" + F(p.Z) + " | 离线高 " + F(hOff.Value) + " 真实 " + F(p.Z)
+                        + " 误差 " + F(diff) + "cm (" + F(diff / 100) + "米) 候选层 " + hCand
+                        + " (" + hTile + ")");
+                    hSpeech = "。离线高度 " + (hOff.Value / 100).ToString("F1", CultureInfo.InvariantCulture)
+                        + " 米，差 " + Math.Abs(diff / 100).ToString("F1", CultureInfo.InvariantCulture) + " 米";
+                }
+                else
+                {
+                    sb.AppendLine("[NavCalib] ★采样行: map=" + mapId + " x=" + F(p.X) + " y=" + F(p.Y)
+                        + " z=" + F(p.Z) + " | 离线高 无地形数据（空白区，正需要踩点）");
+                    hSpeech = "。这里离线没有地形数据，正是需要踩点的空白区";
+                }
+            }
+            catch (Exception ex)
+            {
+                sb.AppendLine("[NavCalib] ★采样行: map=" + mapId + " x=" + F(p.X) + " y=" + F(p.Y)
+                    + " z=" + F(p.Z) + " | 高度对比失败: " + ex.Message);
+            }
+
             var near = NearestMarks(p.X, p.Y, mapId, 3);
             // 诊断：地标池的构成（上一版在这里出过 bug —— 第一章取了第三章的地标）
             sb.AppendLine("[NavCalib] 地标池     = 总 " + _poolAll + " 条 , 同章节(map=" + mapId + ") "
@@ -93,6 +121,7 @@ internal static class NavCalib
             string speech = near.Count == 0
                 ? "标定：周围没有地标"
                 : "标定成功。最近地标 " + near[0].Name + "，距离 " + F(near[0].Dist / 100) + " 米";
+            speech += hSpeech;
             A11yTolk.Speak(speech, interrupt: true);
         }
         catch (Exception ex)
