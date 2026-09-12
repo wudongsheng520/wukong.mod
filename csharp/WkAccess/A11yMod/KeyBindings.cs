@@ -60,6 +60,10 @@ internal static class KeyBindings
         // 内存里的真实摆放一按即得。传送到任意土地庙按一次即可，不用走遍每个点。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D6, TerrainDump.Dump);
 
+        // Ctrl+D7 → 自动采样（2026-09-13 深夜新增）：按一次自动瞬移遍历当前章节的空白区
+        // 目标点，每点等流送 3 秒后自动打 ★采样行，全部采完自动传送回原地。再按一次取消。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D7, AutoSampler.Toggle);
+
         // 2026-08-19 稳定版：Ctrl+S/R/M/K（手动记录/录制/标记/清缓存）为开发工具，正式版移除。
         // 路线与跳点提示已全部烘入内置（bundled-paths.json / bundled-marks.json），随包发布。
 
