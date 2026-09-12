@@ -43,6 +43,11 @@ internal static class KeyBindings
         // 有更新自动复制回仓库并 git 提交推送；结果语音播报。仅开发机有效（发布版无仓库路径自动失效）。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.S, SyncLearnedTables);
 
+        // Ctrl+D4 → 地形探针（2026-09-13 新增）：把"当前坐标 + 脚下地形高度 + 坡度 + 最近地标"
+        // 打进日志并播报。用途是把离线解出的地形高度场用真实坐标反解归位——站在任意土地庙前
+        // 按一下，日志里那行 ★样本行 就是归位所需的配对数据。正常游戏不受影响。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D4, TerrainDebug.Dump);
+
         // 2026-08-19 稳定版：Ctrl+S/R/M/K（手动记录/录制/标记/清缓存）为开发工具，正式版移除。
         // 路线与跳点提示已全部烘入内置（bundled-paths.json / bundled-marks.json），随包发布。
 
