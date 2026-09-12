@@ -84,6 +84,13 @@ public static class TerrainHeight
             fj = (VX * dy - VY * dx) / Det;
             return true;
         }
+
+        /// <summary>该世界点是否落在这张地形的范围内（含 1 格容差）。</summary>
+        public bool InBox(double wx, double wy)
+        {
+            if (!TryGrid(wx, wy, out var fi, out var fj)) return false;
+            return fi >= -1 && fj >= -1 && fi <= W && fj <= H;
+        }
     }
 
     static readonly object Lock = new object();
@@ -106,6 +113,60 @@ public static class TerrainHeight
 
     /// <summary>该关卡是否已有地形数据（不要求归位）。</summary>
     public static bool HasData(string level) => Ensure(level) != null;
+
+    /// <summary>地形文件总数（诊断用）。</summary>
+    public static int IndexCount
+    {
+        get { EnsurePathIndex(); lock (Lock) return PathCache.Count; }
+    }
+
+    /// <summary>
+    /// 该 XY 无地形覆盖时，报告离最近的地形边界还有多少世界单位（供诊断）。
+    /// 没找到任何地形返回 NaN。
+    /// </summary>
+    public static double NearestEdgeDistance(double wx, double wy, out string nearestTile, out string side)
+    {
+        nearestTile = null; side = null;
+        double best = double.MaxValue;
+        EnsurePathIndex();
+        List<string> names;
+        lock (Lock) names = new List<string>(PathCache.Keys);
+        foreach (var n in names)
+        {
+            Tile t = null;
+            lock (Lock) Cache.TryGetValue(n, out t);
+            if (t == null) t = PeekHeader(n);
+            if (t == null || !t.Registered) continue;
+            if (Math.Abs(t.Det) < 1e-9) continue;
+            double dx = wx - t.OriginX, dy = wy - t.OriginY;
+            double fi = (dx * t.UY - dy * t.UX) / t.Det;
+            double fj = (t.VX * dy - t.VY * dx) / t.Det;
+            // 到 [0,W]x[0,H] 矩形外的距离（格）
+            double ex = fi < 0 ? -fi : (fi > t.W ? fi - t.W : 0);
+            double ey = fj < 0 ? -fj : (fj > t.H ? fj - t.H : 0);
+            double d = Math.Sqrt(ex * ex + ey * ey);
+            if (d < best)
+            {
+                best = d;
+                nearestTile = t.Level;
+                double lenV = Math.Sqrt(t.VX * t.VX + t.VY * t.VY);
+                side = (d * (lenV > 1 ? lenV : 100.0)).ToString("F0", CultureInfo.InvariantCulture) + " 世界单位";
+            }
+        }
+        if (nearestTile == null) return double.NaN;
+        // 换算成世界单位
+        double lv = 100.0;
+        foreach (var n in names)
+        {
+            if (n != nearestTile) continue;
+            Tile t = null;
+            lock (Lock) Cache.TryGetValue(n, out t);
+            if (t == null) t = PeekHeader(n);
+            if (t != null) { double v = Math.Sqrt(t.VX * t.VX + t.VY * t.VY); if (v > 1) lv = v; }
+            break;
+        }
+        return best * lv;
+    }
 
     /// <summary>指定关卡、指定世界 XY 处的地面世界 Z。取不到返回 null。</summary>
     public static double? GetHeightAt(string level, double wx, double wy)
@@ -158,6 +219,96 @@ public static class TerrainHeight
             (t.W - 1) * Math.Sqrt(t.VX * t.VX + t.VY * t.VY),
             (t.H - 1) * Math.Sqrt(t.UX * t.UX + t.UY * t.UY),
             t.RawMin, t.RawMax, t.Registered ? "已归位" : "未归位（高度不可当世界Z用）");
+    }
+
+    /// <summary>
+    /// ★推荐入口：在**所有**已加载地形里找 (wx,wy) 处地面 Z，取"最接近 hintZ"的那个。
+    ///
+    /// <para>为什么需要 hintZ：一个 XY 会同时落在多张重叠地形上（World Partition 的不同格子、
+    /// <summary>不同精度档、以及 *_GrayBox_* 开发用碰撞档，实测最多 21 张重叠）。读单个文件会随机
+    /// 撞上一张错的。玩家真实高度 hintZ 是最强的消歧依据——实测把命中率翻倍（4/49 → 8/49）。</para>
+    /// </summary>
+    /// <param name="wx">世界 X</param>
+    /// <param name="wy">世界 Y</param>
+    /// <param name="hintZ">消歧用的参考高度（传玩家当前 Z）</param>
+    /// <param name="picked">命中的地形名（诊断用）</param>
+    /// <param name="candidates">同时命中的地形数（诊断用）</param>
+    public static double? GetHeightBest(double wx, double wy, double hintZ, out string picked, out int candidates)
+    {
+        picked = null; candidates = 0;
+        double? best = null; double bestD = double.MaxValue;
+        foreach (var t in CandidateTiles(wx, wy))
+        {
+            if (!t.TryHeight(wx, wy, out var z)) continue;
+            candidates++;
+            double d = Math.Abs(z - hintZ);
+            if (d < bestD) { bestD = d; best = z; picked = t.Level; }
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// 只加载"可能覆盖该点"的地形：先从文件头读包围盒（几 KB），筛掉不相干的再全量加载。
+    /// 258 张地形全量进内存约 340MB，游戏进程受不起——必须先筛。
+    /// </summary>
+    static IEnumerable<Tile> CandidateTiles(double wx, double wy)
+    {
+        EnsurePathIndex();
+        List<string> names;
+        lock (Lock) names = new List<string>(PathCache.Keys);
+
+        foreach (var n in names)
+        {
+            Tile loaded = null;
+            lock (Lock) Cache.TryGetValue(n, out loaded);
+            if (loaded != null)
+            {
+                if (loaded.Registered && loaded.InBox(wx, wy)) yield return loaded;
+                continue;
+            }
+            // 未加载：先读头部拿包围盒（几 KB），命中才全量加载
+            var head = PeekHeader(n);
+            if (head == null || !head.Registered || !head.InBox(wx, wy)) continue;
+            var t = Ensure(n);
+            if (t != null && t.Registered) yield return t;
+        }
+    }
+
+    /// <summary>只读文件头（W/H/origin/v/u/dz），不读像素数据。</summary>
+    static Tile PeekHeader(string level)
+    {
+        try
+        {
+            EnsurePathIndex();
+            if (!PathCache.TryGetValue(level, out var file)) return null;
+            using var fs = File.OpenRead(file);
+            using var gz = new GZipStream(fs, CompressionMode.Decompress);
+            // 头部 = 4(magic) + 4*4(W,H,MinSX,MinSY) + 4*2(rawMin,rawMax) + 8*8(originXYZ,V,U,dz) = 92 字节
+            var head = new byte[92];
+            int got = 0;
+            while (got < head.Length)
+            {
+                int r = gz.Read(head, got, head.Length - got);
+                if (r <= 0) break;
+                got += r;
+            }
+            if (got < head.Length) return null;
+            using var br = new BinaryReader(new MemoryStream(head));
+            if (br.ReadUInt32() != Magic) return null;
+            var t = new Tile { Level = level };
+            t.W = br.ReadInt32(); t.H = br.ReadInt32();
+            t.MinSX = br.ReadInt32(); t.MinSY = br.ReadInt32();
+            t.RawMin = br.ReadInt32(); t.RawMax = br.ReadInt32();
+            t.OriginX = br.ReadDouble(); t.OriginY = br.ReadDouble(); t.OriginZ = br.ReadDouble();
+            t.VX = br.ReadDouble(); t.VY = br.ReadDouble();
+            t.UX = br.ReadDouble(); t.UY = br.ReadDouble();
+            t.DzPerRaw = br.ReadDouble();
+            t.Det = t.VX * t.UY - t.VY * t.UX;
+            t.Registered = (Math.Abs(t.VX) + Math.Abs(t.VY) + Math.Abs(t.UX) + Math.Abs(t.UY)) > 1e-6
+                           && Math.Abs(t.Det) > 1e-9;
+            return t;
+        }
+        catch { return null; }
     }
 
     /// <summary>热重载 / 换图后清空缓存。</summary>

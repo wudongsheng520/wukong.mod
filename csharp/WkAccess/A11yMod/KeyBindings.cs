@@ -48,6 +48,12 @@ internal static class KeyBindings
         // 按一下，日志里那行 ★样本行 就是归位所需的配对数据。正常游戏不受影响。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D4, TerrainDebug.Dump);
 
+        // Ctrl+D5 → 行旅图坐标标定（2026-09-13 新增）：站在任意土地庙/地标旁按一下，
+        // 日志里打出"玩家世界坐标 + 最近两个地标的世界坐标"。pak 里的行旅图可走格子
+        // 用的是像素格号，从格号反推世界坐标差一个平移量（pak 里查不到，精灵图资产
+        // 没有属性流），只能靠游戏内真实坐标反解。按一次就能把该章节钉死。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D5, NavCalib.Dump);
+
         // 2026-08-19 稳定版：Ctrl+S/R/M/K（手动记录/录制/标记/清缓存）为开发工具，正式版移除。
         // 路线与跳点提示已全部烘入内置（bundled-paths.json / bundled-marks.json），随包发布。
 

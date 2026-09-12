@@ -85,6 +85,10 @@
              docs/地形高度图离线提取-实测成功.md；生成工具 E:\mod\landextract\TerrainPack.csproj -->
         <None Include="data\terrain\**\*" Link="data\terrain\%(RecursiveDir)%(Filename)%(Extension)"
               CopyToOutputDirectory="PreserveNewest" />
+        <!-- 障碍物包围盒（2026-09-13）：离线从游戏 pak 解出的空气墙/碰撞盒/静态网格世界包围盒。
+             生成工具 E:\mod\landextract\ObsExtract2.csproj -->
+        <None Include="data\obstacles\**\*" Link="data\obstacles\%(RecursiveDir)%(Filename)%(Extension)"
+              CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
     <ItemGroup>
@@ -165,6 +169,12 @@
             <TerrainFiles Include="$(OutputPath)\data\terrain\*.hgtz" />
         </ItemGroup>
         <Copy SourceFiles="@(TerrainFiles)" DestinationFolder="$(ModFolder)\data\terrain" SkipUnchangedFiles="true" />
+        <!-- 障碍物包围盒：静态数据，每次构建补齐缺失文件 -->
+        <MakeDir Directories="$(ModFolder)\data\obstacles" Condition="!Exists('$(ModFolder)\data\obstacles')" />
+        <ItemGroup>
+            <ObstacleFiles Include="$(OutputPath)\data\obstacles\*.obsz" />
+        </ItemGroup>
+        <Copy SourceFiles="@(ObstacleFiles)" DestinationFolder="$(ModFolder)\data\obstacles" SkipUnchangedFiles="true" />
         <Message Text="Copied DLL + NAudio + hrtf -&gt; $(ModFolder)" Importance="High" />
     </Target>
 
