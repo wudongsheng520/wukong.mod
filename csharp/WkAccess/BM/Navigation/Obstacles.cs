@@ -48,6 +48,8 @@ public static class Obstacles
         // 扁平数组，省内存也省 GC
         public byte[] Kind;
         public float[] MinX, MinY, MinZ, MaxX, MaxY, MaxZ;
+        // 该关卡障碍物的世界 XY 包围盒（用于快速筛"这个层覆盖不覆盖该点"）
+        public float Bx0, Bx1, By0, By1;
         // 空间索引：把世界 XY 按 1000 单位分格，存每格命中的盒子下标
         public double Cell = 1000.0;
         public double OriginX, OriginY;
@@ -57,6 +59,7 @@ public static class Obstacles
 
     static readonly object Lock = new object();
     static readonly Dictionary<string, Layer> Cache = new Dictionary<string, Layer>(StringComparer.OrdinalIgnoreCase);
+    static readonly Dictionary<string, List<string>> TokenIndex = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
     static readonly Dictionary<string, string> PathCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     static bool _indexLoaded;
 
@@ -82,23 +85,26 @@ public static class Obstacles
     /// </summary>
     public static string Describe(double wx, double wy, double wz, double margin)
     {
-        var layer = Ensure(GameState.CurrentMapName);
-        if (layer == null) return "无障碍物数据";
-        var hits = Query(layer, wx, wy, margin);
-        if (hits.Count == 0) return "附近没有障碍物";
+        var layers = LayersFor(wx, wy);
+        if (layers.Count == 0) return "无障碍物数据";
+        var hits = new List<(Layer L, int b)>();
+        foreach (var L in layers)
+            foreach (var b in Query(L, wx, wy, margin))
+                hits.Add((L, b));
+        if (hits.Count == 0) return "附近没有障碍物（查了 " + layers.Count + " 个关卡）";
         var sb = new System.Text.StringBuilder();
         for (int i = 0; i < hits.Count && i < 6; i++)
         {
-            int b = hits[i];
-            double top = layer.MaxZ[b], bot = layer.MinZ[b];
+            var (L, b) = hits[i];
+            double top = L.MaxZ[b], bot = L.MinZ[b];
             string rel = wz < bot ? "在上方 " + M(bot - wz) + " 米"
                        : wz > top ? "在下方 " + M(wz - top) + " 米"
                        : "★正好挡住";
             if (i > 0) sb.Append("；");
-            sb.Append(KindName(layer.Kind[b])).Append(' ').Append(rel);
+            sb.Append(KindName(L.Kind[b])).Append(' ').Append(rel);
         }
         if (hits.Count > 6) sb.Append("；还有 ").Append(hits.Count - 6).Append(" 个");
-        return hits.Count + " 个：" + sb;
+        return hits.Count + " 个（查了 " + layers.Count + " 个关卡：" + DescribeLevels(layers) + "）：" + sb;
     }
 
     /// <summary>
@@ -108,23 +114,99 @@ public static class Obstacles
     /// </summary>
     public static bool? IsBlocked(double wx, double wy, double feetZ, double bodyRadius = 40.0, double bodyHeight = 170.0)
     {
-        var layer = Ensure(GameState.CurrentMapName);
-        if (layer == null) return null;
-        var hits = Query(layer, wx, wy, bodyRadius);
-        for (int i = 0; i < hits.Count; i++)
-        {
-            int b = hits[i];
-            // 竖向重叠判定：障碍物跨过 [feetZ, feetZ+bodyHeight] 就算挡
-            if (layer.MaxZ[b] > feetZ + 5 && layer.MinZ[b] < feetZ + bodyHeight) return true;
-        }
+        var layers = LayersFor(wx, wy);
+        if (layers.Count == 0) return null;
+        foreach (var L in layers)
+            foreach (var b in Query(L, wx, wy, bodyRadius))
+            {
+                // 竖向重叠判定：障碍物跨过 [feetZ, feetZ+bodyHeight] 就算挡
+                if (L.MaxZ[b] > feetZ + 5 && L.MinZ[b] < feetZ + bodyHeight) return true;
+            }
         return false;
     }
 
-    /// <summary>该点附近所有障碍物（供可走图生成用）。</summary>
+    /// <summary>该点附近所有障碍物数量（供可走图生成用）。</summary>
     public static int CountNear(double wx, double wy, double margin)
     {
-        var layer = Ensure(GameState.CurrentMapName);
-        return layer == null ? 0 : Query(layer, wx, wy, margin).Count;
+        int n = 0;
+        foreach (var L in LayersFor(wx, wy)) n += Query(L, wx, wy, margin).Count;
+        return n;
+    }
+
+    /// <summary>该点命中的关卡名（诊断用）。</summary>
+    public static string LevelsAt(double wx, double wy)
+    {
+        var layers = LayersFor(wx, wy);
+        return layers.Count == 0 ? "(无)" : DescribeLevels(layers);
+    }
+
+    // ── 多关卡聚合 ──
+
+    /// <summary>
+    /// 一个章节的障碍物散在十几个地形文件里（HFS01 的墙在 HFS01_Cave / HFS01_Start /
+    /// HFS01_Bamboo / HFS01_Forest …），游戏里它们一起加载，所以必须全部算上，
+    /// 否则会漏掉大量障碍物。这里按"关卡 token"（HFS01）把所有同前缀的层都拉出来，
+    /// 再用世界 XY 包围盒筛出真正覆盖该点的。
+    /// </summary>
+    static List<Layer> LayersFor(double wx, double wy)
+    {
+        Cache_.Clear();
+        EnsurePathIndex();
+        string token = TokenOf(GameState.CurrentMapName);
+        if (token.Length == 0) return Cache_;
+
+        List<string> names;
+        lock (Lock)
+        {
+            if (!TokenIndex.TryGetValue(token, out names))
+            {
+                names = new List<string>();
+                foreach (var k in PathCache.Keys)
+                    if (k.Equals(token, StringComparison.OrdinalIgnoreCase)
+                        || k.StartsWith(token + "_", StringComparison.OrdinalIgnoreCase))
+                        names.Add(k);
+                TokenIndex[token] = names;
+                A11yLog.Info("[Obstacles] token " + token + " 命中 " + names.Count + " 个障碍物文件");
+            }
+        }
+        foreach (var n in names)
+        {
+            var L = Ensure(n);
+            if (L == null) continue;
+            if (wx < L.Bx0 || wx > L.Bx1 || wy < L.By0 || wy > L.By1) continue;
+            Cache_.Add(L);
+        }
+        return Cache_;
+    }
+
+    [ThreadStatic] static List<Layer> _cacheTls;
+    static List<Layer> Cache_ => _cacheTls ??= new List<Layer>(8);
+
+    static string DescribeLevels(List<Layer> ls)
+    {
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < ls.Count && i < 4; i++)
+        {
+            if (i > 0) sb.Append('/');
+            sb.Append(ls[i].Level);
+        }
+        if (ls.Count > 4) sb.Append(" 等 ").Append(ls.Count).Append(" 个");
+        return sb.ToString();
+    }
+
+    /// <summary>从 "…/HFS01/HFS01_PersistentLevel" 取 token "HFS01"；取不到就返回原名。</summary>
+    static string TokenOf(string level)
+    {
+        if (string.IsNullOrEmpty(level)) return "";
+        try
+        {
+            int i = level.LastIndexOf('/');
+            string t = i >= 0 ? level.Substring(i + 1) : level;
+            int sep = t.IndexOf('_');
+            if (sep >= 2) return t.Substring(0, sep);
+            return t;
+        }
+        catch { return level; }
     }
 
     // ── 空间查询 ──
@@ -246,6 +328,7 @@ public static class Obstacles
                 if (L.MaxY[i] > hiY) hiY = L.MaxY[i];
             }
             BuildIndex(L, loX, loY, hiX, hiY);
+            L.Bx0 = (float)loX; L.Bx1 = (float)hiX; L.By0 = (float)loY; L.By1 = (float)hiY;
 
             A11yLog.Info(string.Format(CultureInfo.InvariantCulture,
                 "[Obstacles] 加载 {0}: {1} 个盒子, {2}KB, 索引 {3}x{4}",
