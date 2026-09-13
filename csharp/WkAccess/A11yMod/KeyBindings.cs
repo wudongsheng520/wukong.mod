@@ -64,6 +64,10 @@ internal static class KeyBindings
         // 目标点，每点等流送 3 秒后自动打 ★采样行，全部采完自动传送回原地。再按一次取消。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D7, AutoSampler.Toggle);
 
+        // Ctrl+D8 → 轨迹记录（2026-09-13 深夜新增）：每秒记一次玩家坐标到日志，
+        // 走完内置路线后把日志发回，离线画轨迹与计划路线对比（偏航/撞墙定位）。再按一次停止。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D8, TrajectoryRecorder.Toggle);
+
         // 2026-08-19 稳定版：Ctrl+S/R/M/K（手动记录/录制/标记/清缓存）为开发工具，正式版移除。
         // 路线与跳点提示已全部烘入内置（bundled-paths.json / bundled-marks.json），随包发布。
 
