@@ -438,14 +438,17 @@ internal static class RouteFollower
                 bool spoke = AnnounceTurn(near, walked, remaining);
                 if (!spoke) spoke = AnnounceProgress(remaining, yaw, near);
 
-                // 声呐信标（NavigationBeacon，接自大佬版）：导航中每 0.8 秒一声空间"叮"指向路线前方拐点。
+                // 声呐信标（NavigationBeacon，接自大佬版）：导航中每 0.5 秒一声空间"叮"指向路线前方拐点
+                // （2026-09-14 用户要求半秒一次）。响铃节流在 NavigationBeacon 内部（BeaconPingIntervalMs=500），
+                // 这里每轮都喂一次；循环周期 600→200ms 也是本次改的——原来一轮 600ms，
+                // 内部就算设 500ms 也只能 600ms 才轮到一次，半秒节奏出不来。
                 // 战斗期间循环已整轮静默（CombatGate 闸门），叮自动让位。独立声道，不与扫描/预警叮抢。
                 if (hasPos)
                 {
                     NavigationBeacon.Update(_path, _cumCm, walked, pos, yaw, new FVector(_goalX, _goalY, _goalZ));
                 }
 
-                Thread.Sleep(600);
+                Thread.Sleep(200);   // 循环周期（600→200 于 2026-09-14：让声呐真按 500ms 出声）
             }
         }
         catch (Exception ex)

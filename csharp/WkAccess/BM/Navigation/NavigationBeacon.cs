@@ -11,7 +11,7 @@ namespace WkAccess.BM.Navigation;
 /// 导航结束只 SuspendRoute（闭嘴，总开关仍开着），下次导航自动续上；导航中按 Ctrl+A = 关总开关，声呐彻底退出。
 /// 注意：Ctrl+F5 热重载会重建程序集、静态字段清零 → 总开关回到默认"关"，需重新按一次 Ctrl+A
 /// （2026-09-11 日志实测：108 次 MOD Init() 对应 108 次 HRIR 加载，说明热重载确实是全新静态字段）。
-/// 可调常量先按大佬原样：BeaconPingIntervalMs=800（响一声间隔，2026-09-14 按用户要求由 1000 改为 800）、StraightLeadCm=1200（直路提前量）、
+/// 可调常量先按大佬原样：BeaconPingIntervalMs=500（响一声间隔，2026-09-14 按用户要求由 800 改为 500，即半秒一次）、StraightLeadCm=1200（直路提前量）、
 /// CornerLookaheadCm=1200（弯道探测距离）、AdvanceThresholdCm=180（滚动步距/弯道判定前探）。
 /// </summary>
 internal static class NavigationBeacon
@@ -22,7 +22,7 @@ internal static class NavigationBeacon
 
     private const float AdvanceThresholdCm = 180f;
 
-    private const int BeaconPingIntervalMs = 800;   // 响一声间隔（1800→1000 于 2026-09-11；1000→800 于 2026-09-14 按用户要求）
+    private const int BeaconPingIntervalMs = 500;   // 响一声间隔（1800→1000 于 2026-09-11；1000→800 于 2026-09-14；800→500 于 2026-09-14 按用户要求 = 半秒一次）
 
     private static readonly object Sync = new object();
 
