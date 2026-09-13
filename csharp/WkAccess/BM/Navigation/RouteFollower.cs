@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Threading;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.BM;
 using WkAccess.BM.Battle;
 
 namespace WkAccess.BM.Navigation;
@@ -602,7 +603,12 @@ internal static class RouteFollower
         {
             // ② NavMesh 实时寻路（怪物实际使用的 UE 导航）
             var np = ComputePathOnly(origin, goal, out mode);
-            if (np == null || np.Count < 2)
+            // 部分路径过滤（2026-09-14 实测根因）：目标不可达/超出瓦片流式范围时，
+            // FindPathToLocation 返回"走到最近可达点"的残缺路径（快活林→长生大道实测：
+            // 直达 187m 走到悬崖边、续航连续 3 次只回 3m 死路径）——当作有效路径会把玩家
+            // 领进断崖。只有"终点真的到目标（25m 内）"的直达路径才算有效；
+            // 其余交给接力寻路（短跳+终点校验，每跳都是游戏 NavMesh 真实可走的路）。
+            if (np == null || np.Count < 2 || DistanceCm(np[np.Count - 1], goal) > 2500)
             {
                 // NavMesh 失败 → 备用坐标重试（2026-08-14：Boss 实测坐标在水面/崖下时，换岸边点）
                 if (TryBackupGoal(origin, ref goal, out var bkPath))
@@ -612,17 +618,31 @@ internal static class RouteFollower
                 }
                 else
                 {
-                    // 排队式（2026-08-10 修复）：打断式会掐掉刚播的"已锁定，XX，方位，距离"尾句
-                    SpeakNoPath(origin, goal);
-                    A11yLog.Warning($"[路线跟随] 无路径（NavMesh 寻路失败，且无内置路线/备用坐标）");
-                    return false;
+                    // 接力寻路（2026-09-14）：远目标（几百米外）FindPathToLocation 常因 NavMesh
+                    // 流式截断直接返回 null（实测 快活林→长生大道：直达 187m 后连续 3 次只回 3m 死路径）。
+                    // 沿中间地标（areas.json 传送点）挑接力点先走一段——_goalX/_goalY/_goalZ 不动，
+                    // 到点后"自动续航"继续向真实目标接力，逐跳链到终点（每跳前进>5m 计数自动清零）。
+                    // 接力点走的是游戏 NavMesh 真实寻路，悬崖/断墙 NavMesh 自己过不去，不会再带进崖。
+                    var relay = ComputeRelayHop(origin, goal, out var relayMode);
+                    if (relay != null && relay.Count >= 2)
+                    {
+                        newPath = relay;
+                        mode = relayMode;
+                        A11yTolk.Speak("目标较远，分段接力导航", interrupt: false);
+                    }
+                    else
+                    {
+                        // 排队式（2026-08-10 修复）：打断式会掐掉刚播的"已锁定，XX，方位，距离"尾句
+                        SpeakNoPath(origin, goal);
+                        A11yLog.Warning($"[路线跟随] 无路径（NavMesh 寻路失败，且无内置路线/备用坐标/接力点）");
+                        return false;
+                    }
                 }
             }
             else
             {
                 newPath = np;
-                // NavMesh 有路径但截断（终点离目标 >25m）→ 保留原路径走"截断续航"
-                // （内置路线已在①优先匹配过，此处无需再查）
+                // 直达路径已校验终点在目标 25m 内（2026-09-14）——远目标一律走接力分段
             }
         }
         if (usedCache)
@@ -739,6 +759,103 @@ internal static class RouteFollower
         // 排队式（不掐"已锁定，XX，方位，距离"尾句，2026-08-10 同款）
         A11yTolk.Speak("主目标不可达，改用备用位置", false);
         return true;
+    }
+
+    /// <summary>
+    /// 接力点寻路（2026-09-14）：直连失败时，挑"向目标前进"的中间点先走一段。
+    /// 候选①：当前地图的地标（areas.json 的 teleport/zhixian/dazuo 点，含实测 z）——
+    ///   要求它比起点离目标近 30m+、不在脚下（&gt;15m）、没到目标 50m 内、绕路 &lt;400m，
+    ///   按"绕路代价 = 起点→地标 + 地标→目标"排序取前 3；每个地标先试"朝它走 160 米"的
+    ///   中间点（z 沿程插值），z 投影失败再用玩家当前高度重试；地标 &lt;=180m 时也试地标本点。
+    /// 候选②：起点→目标直线上的分位点（z 插值，同一套重试）。
+    /// 全失败返回 null。接力成功路径仍走游戏 NavMesh——悬崖/断墙 NavMesh 过不去，天然安全。
+    /// </summary>
+    static List<FVector>? ComputeRelayHop(FVector origin, FVector goal, out string mode)
+    {
+        mode = "";
+        float ox = origin.X, oy = origin.Y;
+        float gx = goal.X, gy = goal.Y;
+        double directD = Math.Sqrt((gx - ox) * (gx - ox) + (gy - oy) * (gy - oy));
+        if (directD < 6000) return null;   // 60m 内都直连不上，接力没意义
+
+        // 候选①：当前地图地标
+        var cands = new List<(float X, float Y, float Z, string Name, double Score)>();
+        try
+        {
+            int mapId = AreasData.MapIdFromMapName(GameState.CurrentMapName ?? "");
+            foreach (var pt in AreasData.GetPointsByMap(mapId))
+            {
+                if (pt.Category != "teleport" && pt.Category != "zhixian" && pt.Category != "dazuo") continue;
+                double dx = pt.X - ox, dy = pt.Y - oy;
+                double dO = Math.Sqrt(dx * dx + dy * dy);
+                if (dO < 1500 || dO > 60000) continue;               // 15m~600m 内
+                double gx2 = pt.X - gx, gy2 = pt.Y - gy;
+                double dG = Math.Sqrt(gx2 * gx2 + gy2 * gy2);
+                if (dG > directD - 3000 || dG < 5000) continue;      // 比起点离目标近 30m+，且距目标 >50m
+                double detour = dO + dG - directD;
+                if (detour > 40000) continue;                        // 绕路 >400m 的地标不要
+                cands.Add((pt.X, pt.Y, pt.Z, pt.Name, detour));
+            }
+        }
+        catch { }
+        cands.Sort((a, b) => a.Score.CompareTo(b.Score));
+
+        int tried = 0;
+        // 终点校验（2026-09-14）：FindPathToLocation 对"隔着断崖/墙"的点会返回部分路径
+        // （走到最近可达点为止）——路径终点离接力点 >60m 一律视为失败，换下一个候选。
+        List<FVector>? TryPoint(float tx, float ty, float tz, string tag, out string m)
+        {
+            var p = ComputePathOnly(origin, new FVector(tx, ty, tz), out m);
+            if (p != null && p.Count >= 2)
+            {
+                var end = p[p.Count - 1];
+                double edx = end.X - tx, edy = end.Y - ty;
+                if (Math.Sqrt(edx * edx + edy * edy) <= 6000) m = m + "→" + tag;
+                else { m = m + "✗" + tag; return null; }   // 部分路径：走到崖边/墙边就停了
+            }
+            return p;
+        }
+
+        // 每个地标：先"朝它走一半"、再"朝它走 140 米"、地标 &lt;=180m 时试地标本点
+        foreach (var c in cands)
+        {
+            if (tried >= 6) break;
+            double dx = c.X - ox, dy = c.Y - oy;
+            double dO = Math.Sqrt(dx * dx + dy * dy);
+            // 半程（z 插值）
+            var p = TryPoint(ox + (float)(dx * 0.5), oy + (float)(dy * 0.5),
+                origin.Z + (c.Z - origin.Z) * 0.5f, "接力-" + c.Name, out var m1);
+            tried++;
+            if (p != null && p.Count >= 2) { mode = m1; return p; }
+            // 140 米截点（z 插值，再用玩家当前高度重试）
+            float frac = (float)Math.Min(1.0, 14000.0 / dO);
+            float tx = ox + (float)(dx * frac);
+            float ty = oy + (float)(dy * frac);
+            p = TryPoint(tx, ty, origin.Z + (c.Z - origin.Z) * frac, "接力-" + c.Name, out m1);
+            tried++;
+            if (p != null && p.Count >= 2) { mode = m1; return p; }
+            p = TryPoint(tx, ty, origin.Z, "接力-" + c.Name + "(原高)", out m1);
+            tried++;
+            if (p != null && p.Count >= 2) { mode = m1; return p; }
+            if (dO <= 18000)
+            {
+                p = TryPoint(c.X, c.Y, c.Z, "地标-" + c.Name, out m1);
+                tried++;
+                if (p != null && p.Count >= 2) { mode = m1; return p; }
+            }
+        }
+
+        // 候选②：直线上分位点（离得近时通常已能直连，不用接力）
+        foreach (var f in new[] { 0.2f, 0.35f, 0.5f, 0.65f, 0.8f })
+        {
+            if (tried >= 10) break;
+            float tx = ox + (gx - ox) * f;
+            float ty = oy + (gy - oy) * f;
+            var p = TryPoint(tx, ty, origin.Z + (goal.Z - origin.Z) * f, "直线接力", out var m1);
+            tried++;
+            if (p != null && p.Count >= 2) { mode = m1; return p; }
+        }
+        return null;
     }
 
     /// <summary>无路径播报（2026-08-14 增强）：带目标大致方位/距离——盲人至少能判断往哪边走
