@@ -43,30 +43,26 @@ internal static class KeyBindings
         // 有更新自动复制回仓库并 git 提交推送；结果语音播报。仅开发机有效（发布版无仓库路径自动失效）。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.S, SyncLearnedTables);
 
-        // Ctrl+D4 → 地形探针（2026-09-13 新增）：把"当前坐标 + 脚下地形高度 + 坡度 + 最近地标"
-        // 打进日志并播报。用途是把离线解出的地形高度场用真实坐标反解归位——站在任意土地庙前
-        // 按一下，日志里那行 ★样本行 就是归位所需的配对数据。正常游戏不受影响。
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D4, TerrainDebug.Dump);
-
-        // Ctrl+D5 → 行旅图坐标标定（2026-09-13 新增）：站在任意土地庙/地标旁按一下，
-        // 日志里打出"玩家世界坐标 + 最近两个地标的世界坐标"。pak 里的行旅图可走格子
-        // 用的是像素格号，从格号反推世界坐标差一个平移量（pak 里查不到，精灵图资产
-        // 没有属性流），只能靠游戏内真实坐标反解。按一次就能把该章节钉死。
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D5, NavCalib.Dump);
-
         // Ctrl+D6 → 地形快照（2026-09-13 深夜新增）：枚举玩家当前流送区域内的地形 actor，
         // 把每个地形的摆放变换（原点/朝向/缩放）打进日志（★地形行）。用途：77 张离线
         // 瓦片在 pak 里没有摆放信息、后三章又没有 Z 锚点，钉不回世界坐标——运行时读
         // 内存里的真实摆放一按即得。传送到任意土地庙按一次即可，不用走遍每个点。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D6, TerrainDump.Dump);
 
-        // Ctrl+D7 → 自动采样（2026-09-13 深夜新增）：按一次自动瞬移遍历当前章节的空白区
-        // 目标点，每点等流送 3 秒后自动打 ★采样行，全部采完自动传送回原地。再按一次取消。
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D7, AutoSampler.Toggle);
-
         // Ctrl+D8 → 轨迹记录（2026-09-13 深夜新增）：每秒记一次玩家坐标到日志，
         // 走完内置路线后把日志发回，离线画轨迹与计划路线对比（偏航/撞墙定位）。再按一次停止。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D8, TrajectoryRecorder.Toggle);
+
+        // Ctrl+D9 → 导航网格导出（2026-09-14 深夜新增）：pak 里烘好的 Recast 导航网格是
+        // UE 私有二进制、离线解不开，改走"问运行中的游戏自己要"。按一次做三件事（全程只读）：
+        // ① 沿"快活林→长生大道"每 25 米问一次游戏自己的寻路，报点数/终点差/是否真连通
+        //    —— 直接回答"这段路游戏自己认不认"；再做 8 方向×3 半径径向探测找盆地边界；
+        // ② 列出场景里所有导航对象（RecastNavMesh / NavigationDataChunk / GSNavigation 等）
+        //    的全名、类名、原生地址、数据块包围盒；
+        // ③ 把 RecastNavMesh 的原生内存整块落盘并跟一层堆指针（VirtualQuery 保底，踩不到
+        //    非法页）—— 用来离线挖 FPImplRecastNavMesh → dtNavMesh 的顶点/多边形/邻接，
+        //    那层数据不在任何 UPROPERTY 里。产物在 mod 目录 navdump\ 下。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D9, NavMeshDump.Dump);
 
         // 2026-08-19 稳定版：Ctrl+S/R/M/K（手动记录/录制/标记/清缓存）为开发工具，正式版移除。
         // 路线与跳点提示已全部烘入内置（bundled-paths.json / bundled-marks.json），随包发布。
