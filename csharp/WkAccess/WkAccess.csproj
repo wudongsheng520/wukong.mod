@@ -81,15 +81,8 @@
         <None Include="shrine-coords.bundled.json" CopyToOutputDirectory="PreserveNewest" />
         <!-- 声呐信标自定义导航音效（2026-09-03）：可选，缺失时回退合成"叮" -->
         <None Include="ypdh.wav" CopyToOutputDirectory="PreserveNewest" />
-        <!-- 地形高度场（2026-09-13）：离线从游戏 pak 解出的地形顶点高度，运行时按坐标直查。
-             docs/地形高度图离线提取-实测成功.md；生成工具 E:\mod\landextract\TerrainPack.csproj -->
-        <None Include="data\terrain\**\*" Link="data\terrain\%(RecursiveDir)%(Filename)%(Extension)"
-              CopyToOutputDirectory="PreserveNewest" />
-        <!-- 障碍物包围盒（2026-09-13）：离线从游戏 pak 解出的空气墙/碰撞盒/静态网格世界包围盒。
-             生成工具 E:\mod\landextract\ObsExtract2.csproj -->
-        <None Include="data\obstacles\**\*" Link="data\obstacles\%(RecursiveDir)%(Filename)%(Extension)"
-              CopyToOutputDirectory="PreserveNewest" />
         <!-- 自动采样目标点（2026-09-13 深夜）：离线生成的空白区坐标清单，Ctrl+D7 自动遍历用。
+             2026-09-14：Ctrl+D7 与离线地图标定整套一起移除，本文件保留仅供留档（不再被读取）。
              生成工具 E:\mod\landextract\SamplingTargets.csproj -->
         <None Include="sampling-targets.json" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
@@ -166,18 +159,6 @@
         <Copy SourceFiles="$(OutputPath)\shrine-coords.bundled.json" DestinationFolder="$(ModFolder)" />
         <!-- 声呐信标自定义导航音效（2026-09-03）：可选，缺失时回退合成"叮" -->
         <Copy SourceFiles="$(OutputPath)\ypdh.wav" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
-        <!-- 地形高度场（2026-09-13）：静态数据，每次构建补齐缺失文件（数据量大，用 SkipUnchanged 省时间） -->
-        <MakeDir Directories="$(ModFolder)\data\terrain" Condition="!Exists('$(ModFolder)\data\terrain')" />
-        <ItemGroup>
-            <TerrainFiles Include="$(OutputPath)\data\terrain\*.hgtz" />
-        </ItemGroup>
-        <Copy SourceFiles="@(TerrainFiles)" DestinationFolder="$(ModFolder)\data\terrain" SkipUnchangedFiles="true" />
-        <!-- 障碍物包围盒：静态数据，每次构建补齐缺失文件 -->
-        <MakeDir Directories="$(ModFolder)\data\obstacles" Condition="!Exists('$(ModFolder)\data\obstacles')" />
-        <ItemGroup>
-            <ObstacleFiles Include="$(OutputPath)\data\obstacles\*.obsz" />
-        </ItemGroup>
-        <Copy SourceFiles="@(ObstacleFiles)" DestinationFolder="$(ModFolder)\data\obstacles" SkipUnchangedFiles="true" />
         <Message Text="Copied DLL + NAudio + hrtf -&gt; $(ModFolder)" Importance="High" />
     </Target>
 
