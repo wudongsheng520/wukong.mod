@@ -81,10 +81,6 @@
         <None Include="shrine-coords.bundled.json" CopyToOutputDirectory="PreserveNewest" />
         <!-- 声呐信标自定义导航音效（2026-09-03）：可选，缺失时回退合成"叮" -->
         <None Include="ypdh.wav" CopyToOutputDirectory="PreserveNewest" />
-        <!-- 自动采样目标点（2026-09-13 深夜）：离线生成的空白区坐标清单，Ctrl+D7 自动遍历用。
-             2026-09-14：Ctrl+D7 与离线地图标定整套一起移除，本文件保留仅供留档（不再被读取）。
-             生成工具 E:\mod\landextract\SamplingTargets.csproj -->
-        <None Include="sampling-targets.json" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
     <ItemGroup>

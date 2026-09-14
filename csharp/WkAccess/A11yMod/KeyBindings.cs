@@ -33,36 +33,13 @@ internal static class KeyBindings
         // Ctrl+G → 攻击预警提示音开关（2026-08-22）：怪物/Boss 攻击前响铃提醒闪避。默认开启。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.G, ToggleAttackAlert);
 
-        // Ctrl+A → 声呐信标总开关（2026-08-29；2026-09-11 改为"总开关"语义）：总开关开着时，
-        // 每次发起导航声呐自动跟着响（每 1 秒一声空间"叮"指向路线前方拐点），导航结束只闭嘴、
-        // 总开关仍开着，下次导航自动续上；导航中按 Ctrl+A = 关总开关，声呐彻底退出。战斗自动静默。
-        // 默认关闭；Ctrl+F5 热重载会重置回默认关（静态字段清零，2026-09-11 实测）。
+        // Ctrl+A → 持续信标开关（2026-08-29）：开启后导航中每 2 秒一声空间"叮"指向路线前方，
+        // 战斗自动静默；再按关闭。默认关闭。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.A, ToggleBeacon);
 
         // Ctrl+S → 技能表同步到开发仓库（2026-08-29 开发工具）：审查游戏目录固化技能表，
         // 有更新自动复制回仓库并 git 提交推送；结果语音播报。仅开发机有效（发布版无仓库路径自动失效）。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.S, SyncLearnedTables);
-
-        // Ctrl+D6 → 地形快照（2026-09-13 深夜新增）：枚举玩家当前流送区域内的地形 actor，
-        // 把每个地形的摆放变换（原点/朝向/缩放）打进日志（★地形行）。用途：77 张离线
-        // 瓦片在 pak 里没有摆放信息、后三章又没有 Z 锚点，钉不回世界坐标——运行时读
-        // 内存里的真实摆放一按即得。传送到任意土地庙按一次即可，不用走遍每个点。
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D6, TerrainDump.Dump);
-
-        // Ctrl+D8 → 轨迹记录（2026-09-13 深夜新增）：每秒记一次玩家坐标到日志，
-        // 走完内置路线后把日志发回，离线画轨迹与计划路线对比（偏航/撞墙定位）。再按一次停止。
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D8, TrajectoryRecorder.Toggle);
-
-        // Ctrl+D9 → 导航网格导出（2026-09-14 深夜新增）：pak 里烘好的 Recast 导航网格是
-        // UE 私有二进制、离线解不开，改走"问运行中的游戏自己要"。按一次做三件事（全程只读）：
-        // ① 沿"快活林→长生大道"每 25 米问一次游戏自己的寻路，报点数/终点差/是否真连通
-        //    —— 直接回答"这段路游戏自己认不认"；再做 8 方向×3 半径径向探测找盆地边界；
-        // ② 列出场景里所有导航对象（RecastNavMesh / NavigationDataChunk / GSNavigation 等）
-        //    的全名、类名、原生地址、数据块包围盒；
-        // ③ 把 RecastNavMesh 的原生内存整块落盘并跟一层堆指针（VirtualQuery 保底，踩不到
-        //    非法页）—— 用来离线挖 FPImplRecastNavMesh → dtNavMesh 的顶点/多边形/邻接，
-        //    那层数据不在任何 UPROPERTY 里。产物在 mod 目录 navdump\ 下。
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.D9, NavMeshDump.Dump);
 
         // 2026-08-19 稳定版：Ctrl+S/R/M/K（手动记录/录制/标记/清缓存）为开发工具，正式版移除。
         // 路线与跳点提示已全部烘入内置（bundled-paths.json / bundled-marks.json），随包发布。
@@ -144,15 +121,14 @@ internal static class KeyBindings
         }
     }
 
-    /// <summary>声呐信标总开关（Ctrl+A，接自大佬 NavigationBeacon）：开关状态跨导航保留——
-    /// 开着时每次发起导航声呐自动跟着响，导航结束只闭嘴不改开关（2026-09-11 用户定稿）。</summary>
+    /// <summary>声呐信标开关切换（Ctrl+A，接自大佬 NavigationBeacon）：开启/关闭时播报状态。</summary>
     static void ToggleBeacon()
     {
         try
         {
             bool on = !NavigationBeacon.IsEnabled;
             NavigationBeacon.SetEnabled(on);
-            var text = on ? "声呐已开启，以后每次导航都会跟着响" : "声呐已关闭，导航时也不再响";
+            var text = on ? "声呐导航已开启，导航中前方会有叮声指路" : "声呐导航已关闭";
             A11yLog.Info($"[Beacon] {text}");
             A11yTolk.Speak(text, interrupt: true);
         }

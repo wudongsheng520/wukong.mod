@@ -233,7 +233,7 @@ public sealed class WkAccess : ICSharpMod
         ChapterAwardAnnouncer.Stop();   // 通关结算/章节奖励页播报（2026-08-14）
         LearnLegacyTalentAnnouncer.Stop();   // 根器页播报（2026-08-15）
         RouteFollower.Stop();   // 关键：mod 重载时必须停路线跟随线程，否则残留线程继续播报偏离循环
-        NavigationBeacon.SuspendRoute();   // 声呐闭嘴（总开关不受影响；但 Ctrl+F5 热重载会重建程序集，静态字段清零 → 总开关回到默认"关"，2026-09-11 实测）
+        NavigationBeacon.Stop();   // 声呐信标停（2026-09-03）
         TeleportHelper.Stop();  // 传送延迟任务存活标志关闭（2026-08-18）
         RebirthPointLibrary.Save(force: true);   // 原生坐标库落盘（2026-08-13）
 

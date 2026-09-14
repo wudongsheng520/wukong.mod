@@ -147,18 +147,6 @@ public static class AreasData
     public static int ChapterFromMapId(int mapId)
         => MapToChapter.TryGetValue(mapId, out var c) ? c : -1;
 
-    /// <summary>列出某地图编号的全部点（2026-09-14 接力寻路：挑中间地标当接力点）。</summary>
-    public static List<Point> GetPointsByMap(int mapId)
-    {
-        var res = new List<Point>();
-        if (mapId <= 0) return res;
-        TryLoad();
-        foreach (var a in _areas)
-            if (a.Map == mapId)
-                res.AddRange(a.Points);
-        return res;
-    }
-
     /// <summary>玩家位置所在区域的章节号（FindArea → map → chapter），-1=未知。</summary>
     public static int ChapterFromPosition(float x, float y, float z)
     {
