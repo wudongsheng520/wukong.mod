@@ -14,7 +14,14 @@ namespace WkAccess.A11yMod;
 /// </summary>
 public static class BattleSpeaker
 {
-    // ── 伤害合并窗口（战斗事件 → 窗口累计 → 定时播报）────────────
+    /// <summary>伤害播报开关（Ctrl+K，2026-09-17 用户需求）：关掉后不再播报「命中X」「受击X」
+    /// （蛛海那种固定扣血 32、每半秒一跳的环境伤害，连"连续受击"合并都压不住，
+    /// 每两秒一轮"受击32/连续受击/共受击128血"把读屏全截断）。
+    /// 只管实时伤害播报——击败播报/攻击预警/X 键查状态不受影响。
+    /// 默认开启；热重载保持当前状态（静态字段复用，战斗中不该突然恢复刷屏）。</summary>
+    public static bool Enabled = true;
+
+    /// <summary>伤害合并窗口（战斗事件 → 窗口累计 → 定时播报）────────────
     // 2026-08-11 用户定稿：接受"轻微吞播报"换取跟手（打断式）。
     // 窗口 150ms（探针实锤：连击多段判定间隔 87~133ms、同击双触发 4~24ms——
     // 150ms 窗口把一次连击的多段合并成一句"命中X"（不碎片），独立攻击 150ms 跟手）。
@@ -34,18 +41,29 @@ public static class BattleSpeaker
         _playerBurst.Stop();
     }
 
-    /// <summary>怪物被伤害（我方打怪，游戏线程）。守卫：游戏内 + 无输入型页面。</summary>
+    /// <summary>伤害播报开关切换（Ctrl+K，2026-09-17）。关掉时把挂起的合并窗口/连续串一并丢弃——
+    /// 否则关完还会蹦出最后一句（"命中X"/"共受击X血"）继续截断读屏。</summary>
+    public static void ToggleEnabled()
+    {
+        Enabled = !Enabled;
+        if (!Enabled) Stop();
+    }
+
+    /// <summary>怪物被伤害（我方打怪，游戏线程）。守卫：开关关掉 + 游戏内 + 无输入型页面。</summary>
     public static void OnMonsterDamage(int dmg)
     {
+        if (!Enabled) return;
         if (!CanReport()) return;
         _monsterDirect.Add(dmg);
     }
 
     /// <summary>玩家被伤害（游戏线程）。玩家受击无 DOT 标志，统一走直接窗口；
     /// 连续同值串（中毒等）由 _playerBurst 接管，避免逐跳刷屏。
-    /// 2026-08-27 性能优化（老师方案）：每跳 Info 是战斗期磁盘 IO 大头，改 5s 节流汇总。</summary>
+    /// 2026-08-27 性能优化（老师方案）：每跳 Info 是战斗期磁盘 IO 大头，改 5s 节流汇总。
+    /// 2026-09-17：Ctrl+K 伤害播报开关关掉时整段跳过（蛛海固定扣血实测）。</summary>
     public static void OnPlayerDamage(int dmg)
     {
+        if (!Enabled) return;
         if (!CanReport()) return;
         if (_playerBurst.Add(dmg))
         {

@@ -41,8 +41,13 @@ internal static class KeyBindings
         // 有更新自动复制回仓库并 git 提交推送；结果语音播报。仅开发机有效（发布版无仓库路径自动失效）。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.S, SyncLearnedTables);
 
-        // 2026-08-19 稳定版：Ctrl+S/R/M/K（手动记录/录制/标记/清缓存）为开发工具，正式版移除。
-        // 路线与跳点提示已全部烘入内置（bundled-paths.json / bundled-marks.json），随包发布。
+        // Ctrl+K → 伤害播报开关（2026-09-17 用户需求）：关掉「命中X」「受击X」的实时播报。
+        // 起因：蛛海固定扣血 32、每半秒一跳，"受击32/连续受击/共受击128血"每两秒截断一次读屏。
+        // 默认开启（行为与之前一致）；击败播报/攻击预警/X 键查状态不受影响。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.K, ToggleDamageSpeech);
+
+        // 2026-08-19 稳定版：Ctrl+S/R/M（手动记录/录制/标记）为开发工具，正式版移除；
+        // Ctrl+K 于 2026-09-17 改作"伤害播报开关"（原为清缓存开发键）。
 
         // Y（手柄）→ 朗读当前聚焦背包物品的描述（2026-08-14 实测：RegisterGamePadBind 有效，
         // 保持加载器绑定通道；勿改 XInputPoller 双通道——会双播报）
@@ -135,6 +140,25 @@ internal static class KeyBindings
         catch (Exception ex)
         {
             A11yLog.Error($"[ToggleBeacon] 异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>伤害播报开关切换（Ctrl+K，2026-09-17 用户需求）：开启/关闭时播报状态。
+    /// 关掉 = 不再播报「命中X」「受击X」（蛛海/毒区这类持续扣血环境不再截断读屏）。</summary>
+    static void ToggleDamageSpeech()
+    {
+        try
+        {
+            BattleSpeaker.ToggleEnabled();
+            var text = BattleSpeaker.Enabled
+                ? "伤害播报已开启，会播报命中和受击"
+                : "伤害播报已关闭，命中和受击不再播报";
+            A11yLog.Info($"[BattleSpeaker] {text}");
+            A11yTolk.Speak(text, interrupt: true);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[ToggleDamageSpeech] 异常: {ex.Message}");
         }
     }
 
