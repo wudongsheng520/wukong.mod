@@ -261,6 +261,7 @@
           { "name": "佛手虫", "kind": "boss", "note": "绝想崖，必经" },
           { "name": "盘丝洞-堕龙壁（建议传送）", "kind": "shrine", "hidden": true, "note": "需飞龙鳞片；佛手虫桥→堕龙壁这段是跨层迷宫（+9.5k / -2.7k / -0.7k 三个高度带），走不通就传送过来" },
           { "name": "盘丝洞-底层", "kind": "shrine" },
+          { "name": "波里个波入口", "kind": "interact", "optional": true, "note": "底层裂缝（双向石缝，游戏内交互提示显示的是「黄风庙双向石缝」——那条交互行被复用，名字没改）：钻进去就是波里个波场地。2026-09-16 用户实测传送坐标 143423,-54147,-11098，与关卡数据 PSD_Item_PSDSanCeng 的 InteractTransform/GSInteractSock 完全一致" },
           { "name": "波里个波", "kind": "boss", "optional": true, "note": "底层裂缝" },
           { "name": "盘丝洞-若仙庵", "kind": "shrine", "note": "猪八戒剧情战" },
           { "name": "盘丝洞-濯垢泉", "kind": "shrine" },
