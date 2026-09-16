@@ -40,7 +40,7 @@ public static class XInputPoller
     const long LONG_PRESS_MS = 500;   // 长按阈值（打开/退出导航菜单、锁定）
     const long DOUBLE_PRESS_MS = 400;   // 双击阈值（两次松开间隔 ≤400ms=双击：对应锁的传送询问，08.22.5）
     const long ARM_WINDOW_MS = 900;   // 战斗防误触：武装有效窗口（2026-09-01）
-    const long UP_TRIPLE_GAP_MS = 700;   // 上键三连短按：相邻两次短按的最大间隔（2026-09-16 主动重询路线）
+    const long L3_DOUBLE_MS = 500;   // 左摇杆双击窗口（2026-09-16：导航中双击=主动重询路线）
 
     static volatile Thread? _thread;
     static volatile bool _running;
@@ -55,10 +55,8 @@ public static class XInputPoller
     static long _rightReleasedAt;   // 右键最近一次有效松开时刻（双击判定用，08.22.5）
     static long _upDownAt;
     static bool _upLongFired;
-    // 上键三连短按（2026-09-16 用户要求）：锁定导航中连按三次短按上键 = 主动让 mod 向目标点重询一次路线。
-    // _upShortStreak 记录当前连续短按次数，_upLastShortAt 为上一次短按松开时刻（间隔 > UP_TRIPLE_GAP_MS 则重新计数）。
-    static int _upShortStreak;
-    static long _upLastShortAt;
+    /// <summary>左摇杆（L3）第一次按下时刻（2026-09-16）：导航中用于双击判定，0=无待判定。</summary>
+    static long _l3FirstPressAt;
     // 战斗防误触（2026-09-01）：左/上/右三键战斗中第一次短按只"武装"（静默），
     // 第二次短按(双击)=扫描/方向，紧跟的长按(短+长)=锁定/呼菜单。
     static long _leftArmedAt;   // 左键武装时刻（0=未武装）
@@ -451,15 +449,29 @@ public static class XInputPoller
                     // 守卫：输入型页面（背包/菜单等）打开时不响应，按键透传给游戏。
                     bool dpUpWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_UP) != 0;
 
-                    // ── 玩家属性菜单（L3，仅披挂页，2026-08-10）──
+                    // ── 玩家属性菜单（L3，仅披挂页，2026-08-10）／主动重询路线（L3 双击，2026-09-16）──
                     // L3 按下沿开/关菜单（仅披挂分类生效，守卫在 PlayerAttrMenu 内）；
                     // 菜单打开时上下键按下沿逐项播报——此时披挂页 inputBlocked=true，
                     // 下方原按下沿/长按/松开沿逻辑全部被守卫跳过，与四套按键无冲突。
+                    // 2026-09-16：导航中 L3 双击 = 主动向目标点重询一次路线（原三连上键方案作废，
+                    //   上键短按继续专职方向引导）。只在导航中计时：非导航时 L3 行为完全不变（属性菜单）。
                     bool l3Down = (st.Gamepad.wButtons & BTN_LEFT_THUMB) != 0;
                     bool l3Was = hasPrev && (prev.Gamepad.wButtons & BTN_LEFT_THUMB) != 0;
                     if (l3Down && !l3Was && !_ltCombo)
                     {
-                        FThreading.RunOnGameThread(PlayerAttrMenu.Toggle);
+                        bool l3Double = RouteFollower.IsFollowing && _l3FirstPressAt != 0
+                                        && Environment.TickCount - _l3FirstPressAt <= L3_DOUBLE_MS;
+                        if (l3Double)
+                        {
+                            _l3FirstPressAt = 0;
+                            A11yLog.Debug("[XInputPoller] 左摇杆双击（主动重询路线）");
+                            FThreading.RunOnGameThread(RouteFollower.RequestRepath);
+                        }
+                        else
+                        {
+                            _l3FirstPressAt = RouteFollower.IsFollowing ? Environment.TickCount : 0;
+                            FThreading.RunOnGameThread(PlayerAttrMenu.Toggle);
+                        }
                     }
                     if (PlayerAttrMenu.IsOpen)
                     {
@@ -517,22 +529,8 @@ public static class XInputPoller
                             }
                             else if (NavMenu.CurrentMode != NavMenu.Mode.TeleportConfirm && RouteFollower.IsFollowing)
                             {
-                                // 三连短按（2026-09-16）：第 3 次短按不再只是方向引导，而是主动向目标点重询一次路线。
-                                long upNow = Environment.TickCount;
-                                if (_upShortStreak > 0 && upNow - _upLastShortAt <= UP_TRIPLE_GAP_MS) _upShortStreak++;
-                                else _upShortStreak = 1;
-                                _upLastShortAt = upNow;
-                                if (_upShortStreak >= 3)
-                                {
-                                    _upShortStreak = 0;
-                                    A11yLog.Debug("[XInputPoller] 上键三连短按（主动重询路线）");
-                                    FThreading.RunOnGameThread(RouteFollower.RequestRepath);
-                                }
-                                else
-                                {
-                                    A11yLog.Debug("[XInputPoller] 上键短按（导航朝向引导）");
-                                    FThreading.RunOnGameThread(RouteFollower.SpeakHeadingGuide);
-                                }
+                                A11yLog.Debug("[XInputPoller] 上键短按（导航朝向引导）");
+                                FThreading.RunOnGameThread(RouteFollower.SpeakHeadingGuide);
                             }
                         }
                         _upLongFired = false;

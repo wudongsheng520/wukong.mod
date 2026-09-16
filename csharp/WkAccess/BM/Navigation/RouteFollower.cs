@@ -219,10 +219,10 @@ internal static class RouteFollower
         }
     }
 
-    /// <summary>玩家主动向当前目标重新询问一次路线（2026-09-16 用户要求）。
+    /// <summary>玩家主动向当前目标重新询问一次路线（2026-09-16 用户要求，触发方式：导航中双击左摇杆）。
     /// 由来：盘丝洞上下交错，NavMesh 实时寻路经常在落差口/未加载瓦片处截断，静态中继点又不可靠，
-    /// 改为把"重新问一次路"交给玩家自己掌握时机：锁定导航中连续短按三次上键即发起一次寻路询问。
-    /// 与自动"截断续航"的区别：不受 MaxEndReplans 限制、失败也不中断导航，只播报询问结果。</summary>
+    /// 改为把"重新问一次路"交给玩家自己掌握时机。
+    /// 与自动"截断续航"的区别：不受 MaxEndReplans 限制、失败也不中断导航，只播报一句结果。</summary>
     public static void RequestRepath()
     {
         if (!_running)
@@ -231,8 +231,7 @@ internal static class RouteFollower
             return;
         }
         _needRepath = true;
-        A11yTolk.Speak("重新问路", interrupt: false);   // 即时反馈，确认手势已生效（结果另行播报）
-        A11yLog.Info("[路线跟随] 玩家主动重询路线（三连上键）");
+        A11yLog.Info("[路线跟随] 玩家主动重询路线（左摇杆双击）");
     }
 
     /// <summary>仅当导航由该发起者开启时才停止（锁槽解锁专用：长按哪里解锁就只停哪里的导航，不误停别人的）。</summary>
@@ -382,15 +381,12 @@ internal static class RouteFollower
                         replanned = true;           // 本轮跳过偏离检查（新路径以当前位置为起点）
                         _startTick = Environment.TickCount;   // 抑制重询后立刻的转弯播报
                         _lastProgressM = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
-                        if (newEndGap < ArriveCm)
-                            A11yTolk.Speak($"问到了，距{_targetName}还有{toGoal / 100f:F0}米", interrupt: false);
-                        else
-                            A11yTolk.Speak($"又问了一次，路线尽头距{_targetName}还有{newEndGap / 100f:F0}米，继续走", interrupt: false);
+                        A11yTolk.Speak("导航路线已刷新", interrupt: false);
                         A11yLog.Warning($"[路线跟随] 玩家主动重询: 终点距目标 {oldEndGap / 100f:F0}m -> {newEndGap / 100f:F0}m（距目标 {toGoal / 100f:F0}m）");
                     }
                     else
                     {
-                        A11yTolk.Speak($"这次没问到去{_targetName}的路，先朝提示方向走", interrupt: true);
+                        A11yTolk.Speak("没问到路", interrupt: false);
                         A11yLog.Warning("[路线跟随] 玩家主动重询失败（NavMesh 无路径），保持原路线继续跟随");
                     }
                 }
