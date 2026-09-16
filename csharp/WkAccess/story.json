@@ -320,8 +320,8 @@
       {
         "name": "支线5·马哥",
         "route": [
-          { "name": "盘丝洞-绝想崖", "kind": "shrine", "note": "附近大茧破茧救马哥" },
-          { "name": "马哥", "kind": "npc", "optional": true, "note": "绝想崖附近茧内，破茧救出；第五章变身前置" }
+          { "name": "百足虫", "kind": "boss", "note": "支线5 第1站（2026-09-16 用户指定：马哥前先导航百足虫 boss，再从中转过去救马哥）" },
+          { "name": "马哥", "kind": "npc", "optional": true, "note": "绝想崖附近大茧，破茧救出；第五章变身前置" }
         ]
       },
       {
