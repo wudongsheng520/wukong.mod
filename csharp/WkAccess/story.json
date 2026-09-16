@@ -271,6 +271,7 @@
           { "name": "行蕴", "kind": "interact", "optional": true, "note": "五蕴之一：濯垢泉传送点往前→稍左转到悬崖→往下跳进水池→前方佛像头触摸（第6章五蕴丹要用）" },
           { "name": "盘丝洞-万慈窟（可导航，但建议传送）", "kind": "shrine" },
           { "name": "紫蛛儿", "kind": "boss", "note": "万慈窟，蜘蛛精之母" },
+          { "name": "出口", "kind": "interact", "note": "中转点：蛛海逃亡走廊尽头的剧情触发盒 BP_OverlapBoxForSeq_C_4（147200,34630,-1460，关卡数据 PSD_Volume）。跑到这里触发「四姐所救」剧情，出洞就是黄花观。洞内到黄花观有约 300 米垂直落差，没有可走的坡道——导航/传送若失败，就从紫蛛儿战场一路往东北跑完走廊" },
           { "name": "黄花观-山道", "kind": "shrine" },
           { "name": "黄花观-虎蛇虫林", "kind": "shrine" },
           { "name": "虫总兵", "kind": "boss", "optional": true, "note": "虎蛇虫林附近" },
