@@ -7,27 +7,18 @@ namespace WkAccess.BM;
 /// <summary>
 /// 技能表同步（2026-08-29 开发工具，Ctrl+S 触发）：
 /// 审查游戏目录固化的 4 张数据表（attack-movesets/warnings/skeletons/waves.bundled.json），
-/// 与开发仓库 csharp\WkAccess\ 比对，有更新则复制回仓库、git 提交并 push origin dev。
-/// 后台线程执行（git 操作可能耗时数十秒，不能卡游戏线程），结果由调用方投递回游戏线程播报。
+/// 与开发仓库 csharp\WkAccess\ 比对，有更新则复制回仓库并 git 提交推送 dev。
+/// 后台线程执行（git push 可能耗时数十秒，不能卡游戏线程），结果由调用方投递回游戏线程播报。
+/// 仅开发机可用：仓库路径不存在（发布版玩家机器）时提示后跳过，不影响任何游戏功能。
 ///
-/// ★闸门与推送策略：
-///   ① 启用标记（2026-09-14 老师批复）：必须显式存在 <see cref="EnableMarker"/> 才生效
-///      （默认不存在 = 按了没用，防玩家机/日常游玩误触）。
-///   ② 自动 push（2026-09-17 用户明确要求恢复）：Ctrl+S = 落盘 → 复制回仓库 → 提交 → push origin dev；
-///      推送失败会提示"稍后再按一次 Ctrl+S 补推"，且无新数据时也会补推上次失败的提交。
-///      注意：本机就是开发机，一次误按就会改开发仓库并推远端。
+/// ★没有任何开关（2026-09-17 用户要求）：删除 09-14 加的"启用标记闸门"与"禁止 push"两条限制，
+///   恢复 08-29 的原始行为——Ctrl+S = 落盘 → 复制回仓库 → 提交 → push origin dev。
+///   不要再加回启用标记/闸门一类的限制。
 /// </summary>
 public static class SkillTableSyncer
 {
     /// <summary>开发仓库 mod 目录（本机路径；发布版无此路径，功能自动失效）</summary>
     const string RepoModDir = @"E:\mod\wukong.mod\csharp\WkAccess";
-
-    /// <summary>
-    /// ★开发机启用标记：这个文件**存在**时本工具才工作。
-    /// 默认不存在 → 游戏内按 Ctrl+S 只会听到"已停用"，不碰任何文件、不碰 git。
-    /// 需要同步时手动创建：E:\mod\.skilltable-sync-enabled（空文件即可），用完删掉。
-    /// </summary>
-    const string EnableMarker = @"E:\mod\.skilltable-sync-enabled";
 
     static readonly string[] Files =
     {
@@ -42,13 +33,6 @@ public static class SkillTableSyncer
     {
         try
         {
-            // ★闸门 ①：没有启用标记 → 直接停用（玩家机器/日常游玩永远不会走到下面的逻辑）
-            if (!File.Exists(EnableMarker))
-            {
-                A11yLog.Info($"[SkillTableSync] 已停用（未找到启用标记 {EnableMarker}），本次不做任何事");
-                return "技能表同步已停用（需要开发机标记）";
-            }
-
             if (!Directory.Exists(RepoModDir))
                 return "未找到开发仓库，技能表同步仅限开发机";
 
@@ -92,7 +76,7 @@ public static class SkillTableSyncer
             var msg = $"data: 技能表同步 {DateTime.Now:yyyy-MM-dd HH:mm}（{string.Join("、", changed)}）";
             if (RunProc(git, $"commit -m \"{msg}\"", repoRoot) != 0) return "技能表已复制，但 git 提交失败";
 
-            // 自动 push（2026-09-17 用户要求恢复）：失败不致命，提示再按一次补推
+            // push dev：失败不致命，下次再按 Ctrl+S 会自动补推
             if (RunProc(git, "push origin dev", repoRoot) != 0)
                 return "技能表已提交到本地，推送失败，稍后再按一次 Ctrl+S 补推";
 
