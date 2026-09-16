@@ -279,6 +279,57 @@ public static class EnvironmentScanner
         catch { return null; }
     }
 
+    /// <summary>装备/兵器表名（拾取兵器/变身类：ItemResID 可能落在装备表而非物品表）。</summary>
+    static string? ResolveEquipName(int equipId)
+    {
+        try
+        {
+            var desc = b1.GameDBRuntime.GetEquipDesc(equipId);
+            return B1WidgetResolvers.CleanEquipName(desc?.EquipName);
+        }
+        catch { return null; }
+    }
+
+    // ── 拾取物真名（2026-09-16）────────────────────────────────
+    // 背景：拾取物（DropItem=3）的交互单元行名是开发遗留标签——小黄龙战死后地上那把兵器
+    // （拾取后习得变身"金岚"）挂在 1003「火刀狼武器」行上；同类还有 1024「白衣秀士武器」、
+    // 3004「双头鼠刀」。这几行游戏本地化表里没有条目（FUStInteractiveUnitCommDesc 的
+    // Name 键只有 7 条，不含这些 id）→ 画面上显示的就是这些错名，玩家听到的"火刀狼武器"
+    // 并不是 mod 读错。真名只能从掉落数据解析（与采集物"采集物测试"→"碧藕"、精魄→"幽魂"
+    // 同思路）。
+
+    /// <summary>拾取物掉落物品 ID（BUC_DropItemData.ItemResID）；0 = 无掉落数据。</summary>
+    public static int PickupItemResId(AActor actor)
+    {
+        try
+        {
+            var drop = BGU_DataUtil.GetReadOnlyData<BUC_DropItemData>(actor);
+            return drop == null ? 0 : drop.ItemResID;
+        }
+        catch { return 0; }
+    }
+
+    /// <summary>拾取物真名：掉落数据 ItemResID → 物品表名，回退装备/兵器表名。
+    /// 返回 null = 解析失败（调用方保持游戏原标签）。</summary>
+    public static string? ResolvePickupItemName(AActor actor)
+    {
+        try
+        {
+            int id = PickupItemResId(actor);
+            if (id <= 0) return null;
+            var name = ResolveItemName(id);
+            if (string.IsNullOrEmpty(name)) name = ResolveEquipName(id);
+            return string.IsNullOrEmpty(name) ? null : name;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>武器拾取模板行（行名是"××武器/刀"开发遗留标签，游戏本地化表未覆盖）：
+    /// 掉落数据也解析不出真名时念中性词"兵器"，而不是把错的持有者名字念给玩家。
+    /// 1003 火刀狼武器 / 1024 白衣秀士武器 / 3004 双头鼠刀（三者交互半径与类型 DropItem(3) 相同）。</summary>
+    public static bool IsWeaponLabelUnit(int unitId)
+        => unitId == 1003 || unitId == 1024 || unitId == 3004;
+
     /// <summary>交互物是否已交互/已收集（宝箱已开、佛头眼珠已收集等）：
     /// 只对"一次性、交互后失去价值"的类型判定（宝箱/采集物/剧情道具）：
     /// 已交互 = AfterInactive(3)（宝箱已开）或 BeforeInactive(1)（佛头眼珠已收集、
@@ -354,16 +405,26 @@ public static class EnvironmentScanner
 
         // 具体名（InteractiveUnitCommDesc.name_ 是本地化 key，需 ToFText 解析）
         string? resolved = null;
+        int unitId = 0;
         try
         {
             var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
             if (data?.InteractiveUnitCommDesc != null)
             {
                 resolved = B1WidgetResolvers.ResolveFText(data.InteractiveUnitCommDesc.Name);
+                unitId = data.InteractiveUnitID;
                 if (resolved == "复活点") return "土地庙";
             }
         }
         catch { }
+
+        // 拾取物里"××武器/刀"模板行（1003/1024/3004）：行名是开发遗留标签（详见
+        // ResolvePickupItemName）→ 掉落数据真名优先，解析不到念中性词"兵器"（2026-09-16）
+        if (type == EInteractType.DropItem && IsWeaponLabelUnit(unitId))
+        {
+            var real = ResolvePickupItemName(actor);
+            return AppendDone(string.IsNullOrEmpty(real) ? "兵器" : real!, actor);
+        }
 
         // 占位名（开发遗留"采集物测试"等）→ 采集物真名兜底：优先掉落物品名（"紫芝"），回退采集组名（"普通灵芝"）
         if (string.IsNullOrEmpty(resolved) || resolved.Contains("测试"))

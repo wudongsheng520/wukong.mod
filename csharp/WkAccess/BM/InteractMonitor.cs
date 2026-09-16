@@ -1,5 +1,6 @@
 using b1.ECS;
 using WkAccess.A11y;
+using WkAccess.A11y.UE;
 using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
 
@@ -108,6 +109,19 @@ public static class InteractMonitor
             if (resolved == "复活点") return "土地庙";
         }
         catch { }
+
+        // 拾取物（DropItem=3）：1003「火刀狼武器」/1024「白衣秀士武器」/3004「双头鼠刀」这几行
+        // 的行名是开发遗留标签（游戏本地化表未覆盖，画面显示的就是这些错名——小黄龙战死后
+        // 地上那把兵器（拾取后习得变身"金岚"）就挂在 1003 行上）→ 掉落数据真名优先，
+        // 解析不到念中性词"兵器"（2026-09-16）。非模板行不改动，只留诊断日志。
+        if (commDesc.InteractType == EInteractType.DropItem)
+        {
+            var pickupName = EnvironmentScanner.ResolvePickupItemName(actor);
+            int resId = EnvironmentScanner.PickupItemResId(actor);
+            A11yLog.Info($"[Pickup] 拾取物 unit={data.InteractiveUnitID} cls={WkUtils.GetClassName(actor)} 行名='{resolved}' ItemResID={resId} 真名='{pickupName}'");
+            if (EnvironmentScanner.IsWeaponLabelUnit(data.InteractiveUnitID))
+                return EnvironmentScanner.AppendDone(string.IsNullOrEmpty(pickupName) ? "兵器" : pickupName!, actor);
+        }
 
         // 占位名（开发遗留"采集物测试"等）→ 采集物真名兜底：优先掉落物品名（"紫芝"），回退采集组名（"普通灵芝"）
         if (string.IsNullOrEmpty(resolved) || resolved.Contains("测试"))
