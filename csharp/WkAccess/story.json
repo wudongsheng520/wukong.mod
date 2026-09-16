@@ -308,7 +308,7 @@
         "name": "支线3·小黄龙",
         "route": [
           { "name": "盘丝洞-堕龙壁", "kind": "shrine", "hidden": true, "note": "需飞龙鳞片" },
-          { "name": "小黄龙", "kind": "boss", "hidden": true, "note": "四渎龙之一，需飞龙鳞片" }
+          { "name": "小黄龙", "kind": "boss", "hidden": true, "note": "四渎龙之一，需飞龙鳞片；要打完赤髯龙/小骊龙/青背龙三条前置才解锁（2026-09-16 查证）" }
         ]
       },
       {
