@@ -40,6 +40,7 @@ public static class XInputPoller
     const long LONG_PRESS_MS = 500;   // 长按阈值（打开/退出导航菜单、锁定）
     const long DOUBLE_PRESS_MS = 400;   // 双击阈值（两次松开间隔 ≤400ms=双击：对应锁的传送询问，08.22.5）
     const long ARM_WINDOW_MS = 900;   // 战斗防误触：武装有效窗口（2026-09-01）
+    const long UP_TRIPLE_GAP_MS = 700;   // 上键三连短按：相邻两次短按的最大间隔（2026-09-16 主动重询路线）
 
     static volatile Thread? _thread;
     static volatile bool _running;
@@ -54,6 +55,10 @@ public static class XInputPoller
     static long _rightReleasedAt;   // 右键最近一次有效松开时刻（双击判定用，08.22.5）
     static long _upDownAt;
     static bool _upLongFired;
+    // 上键三连短按（2026-09-16 用户要求）：锁定导航中连按三次短按上键 = 主动让 mod 向目标点重询一次路线。
+    // _upShortStreak 记录当前连续短按次数，_upLastShortAt 为上一次短按松开时刻（间隔 > UP_TRIPLE_GAP_MS 则重新计数）。
+    static int _upShortStreak;
+    static long _upLastShortAt;
     // 战斗防误触（2026-09-01）：左/上/右三键战斗中第一次短按只"武装"（静默），
     // 第二次短按(双击)=扫描/方向，紧跟的长按(短+长)=锁定/呼菜单。
     static long _leftArmedAt;   // 左键武装时刻（0=未武装）
@@ -512,8 +517,22 @@ public static class XInputPoller
                             }
                             else if (NavMenu.CurrentMode != NavMenu.Mode.TeleportConfirm && RouteFollower.IsFollowing)
                             {
-                                A11yLog.Debug("[XInputPoller] 上键短按（导航朝向引导）");
-                                FThreading.RunOnGameThread(RouteFollower.SpeakHeadingGuide);
+                                // 三连短按（2026-09-16）：第 3 次短按不再只是方向引导，而是主动向目标点重询一次路线。
+                                long upNow = Environment.TickCount;
+                                if (_upShortStreak > 0 && upNow - _upLastShortAt <= UP_TRIPLE_GAP_MS) _upShortStreak++;
+                                else _upShortStreak = 1;
+                                _upLastShortAt = upNow;
+                                if (_upShortStreak >= 3)
+                                {
+                                    _upShortStreak = 0;
+                                    A11yLog.Debug("[XInputPoller] 上键三连短按（主动重询路线）");
+                                    FThreading.RunOnGameThread(RouteFollower.RequestRepath);
+                                }
+                                else
+                                {
+                                    A11yLog.Debug("[XInputPoller] 上键短按（导航朝向引导）");
+                                    FThreading.RunOnGameThread(RouteFollower.SpeakHeadingGuide);
+                                }
                             }
                         }
                         _upLongFired = false;

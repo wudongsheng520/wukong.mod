@@ -51,6 +51,7 @@ internal static class RouteFollower
     static bool _endReachedSpoken;          // "已到路线尽头"提示只播一次
     static int _endReplanCount;             // 截断续航次数（2026-08-15：防自动续航死循环）
     static volatile bool _needReplan;       // 目标切换旗子：跟随线程下一轮用新目标重新寻路
+    static volatile bool _needRepath;       // 玩家主动重询旗子（2026-09-16）：三连上键触发，同一目标重新寻路
     static object? _owner;                  // 导航发起者（NavMenu 锁槽引用）：解锁时只停自己发起的导航
 
     const float TurnAheadCm = 1500f;    // 弯道提前 15m 播报
@@ -218,6 +219,22 @@ internal static class RouteFollower
         }
     }
 
+    /// <summary>玩家主动向当前目标重新询问一次路线（2026-09-16 用户要求）。
+    /// 由来：盘丝洞上下交错，NavMesh 实时寻路经常在落差口/未加载瓦片处截断，静态中继点又不可靠，
+    /// 改为把"重新问一次路"交给玩家自己掌握时机：锁定导航中连续短按三次上键即发起一次寻路询问。
+    /// 与自动"截断续航"的区别：不受 MaxEndReplans 限制、失败也不中断导航，只播报询问结果。</summary>
+    public static void RequestRepath()
+    {
+        if (!_running)
+        {
+            A11yTolk.Speak("未在导航中", true);
+            return;
+        }
+        _needRepath = true;
+        A11yTolk.Speak("重新问路", interrupt: false);   // 即时反馈，确认手势已生效（结果另行播报）
+        A11yLog.Info("[路线跟随] 玩家主动重询路线（三连上键）");
+    }
+
     /// <summary>仅当导航由该发起者开启时才停止（锁槽解锁专用：长按哪里解锁就只停哪里的导航，不误停别人的）。</summary>
     public static void StopIfOwner(object? owner)
     {
@@ -343,6 +360,38 @@ internal static class RouteFollower
                     {
                         A11yLog.Warning("[路线跟随] 切换目标后重规划失败，停止");
                         break;
+                    }
+                }
+
+                // 玩家主动重询（2026-09-16 三连上键）：同一目标重新寻路。失败不中断导航——
+                // 盘丝洞落差口本来就常问不到路，玩家要的是"再问一次"而不是"导航被停掉"。
+                if (_needRepath)
+                {
+                    _needRepath = false;
+                    var repathGoal = new FVector(_goalX, _goalY, _goalZ);
+                    float oldEndGap = _path.Count > 0 ? DistanceCm(_path[_path.Count - 1], repathGoal) : float.MaxValue;
+                    if (ComputeRoute(pos))
+                    {
+                        near = NearestIndex(pos);
+                        walked = _cumCm[near];
+                        remaining = _totalCm - walked;
+                        float newEndGap = _path.Count > 0 ? DistanceCm(_path[_path.Count - 1], repathGoal) : float.MaxValue;
+                        float toGoal = DistanceCm(pos, repathGoal);
+                        _endReplanCount = 0;        // 手动重询=玩家主动，重置自动续航计数
+                        _endReachedSpoken = false;  // 允许之后再次播"路线尽头"
+                        replanned = true;           // 本轮跳过偏离检查（新路径以当前位置为起点）
+                        _startTick = Environment.TickCount;   // 抑制重询后立刻的转弯播报
+                        _lastProgressM = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
+                        if (newEndGap < ArriveCm)
+                            A11yTolk.Speak($"问到了，距{_targetName}还有{toGoal / 100f:F0}米", interrupt: false);
+                        else
+                            A11yTolk.Speak($"又问了一次，路线尽头距{_targetName}还有{newEndGap / 100f:F0}米，继续走", interrupt: false);
+                        A11yLog.Warning($"[路线跟随] 玩家主动重询: 终点距目标 {oldEndGap / 100f:F0}m -> {newEndGap / 100f:F0}m（距目标 {toGoal / 100f:F0}m）");
+                    }
+                    else
+                    {
+                        A11yTolk.Speak($"这次没问到去{_targetName}的路，先朝提示方向走", interrupt: true);
+                        A11yLog.Warning("[路线跟随] 玩家主动重询失败（NavMesh 无路径），保持原路线继续跟随");
                     }
                 }
 
