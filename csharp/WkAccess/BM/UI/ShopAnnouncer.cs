@@ -24,7 +24,12 @@ public static class ShopAnnouncer
 
     static bool _active;
     static int _lastTabIdx = -1;   // 当前页签索引（-1=未初始化）
-    static int _lastItemId = -1;   // 当前商品物品 ID
+    static int _lastItemId = -1;   // 上次播报格子的物品 ID（判重第一项，见 RememberCell）
+    // 判重基准（2026-09-16 改造）：旧写法只比物品 ID，商店两条商品条目卖同一物品时
+    // （三冬虫 1500/2500 相邻两格，用户实测实锤）第二格被当成"同一格子重复聚焦"吞掉。
+    static int _lastGoodsId = -1;  // 上次播报格子的商品条目 ID（DSGoodsItem.Id）
+    static int _lastCellRow = -1;  // 上次播报格子的行（-1=位置未知）
+    static int _lastCellCol = -1;  // 上次播报格子的格（-1=位置未知）
     static int _lastShopType = -1; // 顶页签基线（EShopType：Buy=1/Sell=2；-1=未初始化）
     static int _focusedItemId = -1;   // 最近聚焦的格子商品 ID（NotifyCellFocus 写，Y键详情读）
     static object? _focusedGoods;      // 最近聚焦的格子商品数据对象（DSGoodsItem，ReadBuyHint 用）
@@ -143,7 +148,9 @@ public static class ShopAnnouncer
                 if (Environment.TickCount - _tabConfirmAt < TabSettleMs) return;
                 _tabConfirmed = true;
                 _lastTabIdx = ReadSecTabIdx(ds);
-                _lastItemId = ReadGoodsItemId(ReadActiveGoods(topPage)) ?? 0;   // 当前格商品做基线
+                var activeGoods = ReadActiveGoods(topPage);
+                // 当前格商品做基线（位置未知：位置项不参与判重）
+                RememberCell(ReadGoodsItemId(activeGoods) ?? 0, ReadGoodsId(activeGoods), -1, -1);
                 var own = ReadOwnNum(ds);
                 var openText = own > 0 ? $"商店，灵蕴{own}" : "商店";
                 A11yLog.Info($"[ShopAnnouncer] 商店打开(自动): 商品={_lastItemId} 灵蕴={own}");
@@ -158,7 +165,7 @@ public static class ShopAnnouncer
             if (curTab != _lastTabIdx)
             {
                 _lastTabIdx = curTab;
-                _lastItemId = -1;
+                ForgetCell();
                 A11yLog.Info($"[ShopAnnouncer] 分类切换(轮询): idx={curTab}（静默）");
             }
 
@@ -211,6 +218,7 @@ public static class ShopAnnouncer
             object? goods = null;
             try { goods = entry?.GetType().GetField("DataStore", _flags)?.GetValue(entry); } catch { }
             int itemId = ReadGoodsItemId(goods) ?? 0;
+            int goodsId = ReadGoodsId(goods);   // 商品条目 ID（价格同源；判重第二项）
 
             // 缓存聚焦格子商品（Y键详情从这读；面板/ActiveItem 在部分商店会滞后，2026-08-31 石中人沽取实锤）
             _focusedItemId = itemId;
@@ -218,6 +226,18 @@ public static class ShopAnnouncer
 
             // 分类页签（SecTabList.ActiveIdx，买入页下分类切换；顶页签买入/卖出看 ShopType）
             int tabIdx = ReadSecTabIdx(ds);
+
+            // 行列：GetIndexForItem(CurEntryItemObj) 权威索引（-1 回退 GetItemAt 遍历）
+            // （2026-09-16 起提前到「打开/切页签」分支之前算：判重基准与基线都要带位置）
+            string? posText = null;
+            int cellRow = -1, cellCol = -1;
+            var pos = GetCellGridPos(topPage, entry);
+            if (pos != null)
+            {
+                cellRow = pos.Value.Row;
+                cellCol = pos.Value.Col;
+                posText = $"{cellRow}行{cellCol}格，共{pos.Value.Cols}格";
+            }
 
             // ── 打开商店：等页签稳定窗口后一次性播报"商店，灵蕴余额" ──
             // 正常由轮询自动播（2026-08-29，进店不按键也报）；这里保留为手快兜底：
@@ -236,7 +256,7 @@ public static class ShopAnnouncer
                 if (Environment.TickCount - _tabConfirmAt < TabSettleMs) return;
                 _tabConfirmed = true;
                 _lastTabIdx = tabIdx;
-                _lastItemId = itemId;   // 基线=当前格：播完"商店，灵蕴"后下一次聚焦即播格子
+                RememberCell(itemId, goodsId, cellRow, cellCol);   // 基线=当前格：播完"商店，灵蕴"后下一次聚焦即播格子
                 // （2026-08-29 修复：原来聚焦事件驱动下会多吞一格——打开商店的首格聚焦已由
                 // _lastTabIdx<0 分支静默，若再开静默基线则"第二下按键"无播报）
                 var own = ReadOwnNum(ds);
@@ -252,21 +272,16 @@ public static class ShopAnnouncer
             if (tabIdx != _lastTabIdx)
             {
                 _lastTabIdx = tabIdx;
-                _lastItemId = -1;
+                ForgetCell();
                 A11yLog.Info($"[ShopAnnouncer] 分类切换: idx={tabIdx}（静默）");
                 return;
             }
-
-            // 行列：GetIndexForItem(CurEntryItemObj) 权威索引（-1 回退 GetItemAt 遍历）
-            string? posText = null;
-            var pos = GetCellGridPos(topPage, entry);
-            if (pos != null) posText = $"{pos.Value.Row}行{pos.Value.Col}格，共{pos.Value.Cols}格";
 
             // 装备商店（披挂铸造）：格子名+不可用状态，不报价格（材料另算，单报灵蕴价误导），
             // 不设静默基线（与原聚焦链路一致）
             if (isEquipShop)
             {
-                _lastItemId = itemId;
+                RememberCell(itemId, goodsId, cellRow, cellCol);
                 if (itemId > 0) BagItemTracker.UpdateFromShopGoods(itemId);
                 var forgeName = ResolveGoodsName(itemId);
                 if (string.IsNullOrEmpty(forgeName))
@@ -290,7 +305,7 @@ public static class ShopAnnouncer
             // 空格子 → "空，X行Y格，共四格"
             if (itemId <= 0)
             {
-                _lastItemId = 0;
+                RememberCell(0, 0, cellRow, cellCol);
                 if (posText != null)
                 {
                     A11yLog.Info($"[ShopAnnouncer] 空格: {posText}");
@@ -298,9 +313,9 @@ public static class ShopAnnouncer
                 }
                 return;
             }
-            if (itemId == _lastItemId) return;   // 同一格子重复聚焦不重播
+            if (SameCellAsLast(itemId, goodsId, cellRow, cellCol)) return;   // 同一格子重复聚焦不重播
 
-            _lastItemId = itemId;
+            RememberCell(itemId, goodsId, cellRow, cellCol);
 
             var name = ResolveItemName(itemId);
             if (string.IsNullOrEmpty(name)) return;
@@ -314,10 +329,34 @@ public static class ShopAnnouncer
             var text = price > 0 ? $"{name}，{price}灵蕴" : name;
             if (posText != null) text += $"，{posText}";
             if (hint != null) text += "，" + hint;
-            A11yLog.Info($"[ShopAnnouncer] 商品(聚焦): {text}");
+            A11yLog.Info($"[ShopAnnouncer] 商品(聚焦): {text} [item={itemId} goods={goodsId}]");
             OnAnnounce?.Invoke(text!);   // name 已过非空检查，text 必非空
         }
         catch { }
+    }
+
+    /// <summary>记住本次处理格子的身份（判重基准）：物品 ID + 商品条目 ID + 行列。
+    /// 行/格传 -1 表示位置未知，此时位置项不参与判重。</summary>
+    static void RememberCell(int itemId, int goodsId, int row, int col)
+    {
+        _lastItemId = itemId;
+        _lastGoodsId = goodsId;
+        _lastCellRow = row;
+        _lastCellCol = col;
+    }
+
+    /// <summary>清空判重基准（切分类/重开商店 → 下一次聚焦必播）。</summary>
+    static void ForgetCell() => RememberCell(-1, -1, -1, -1);
+
+    /// <summary>是否与上次处理的格子是同一格。2026-09-16 改造：不再只比物品 ID——
+    /// 商店可有两条商品条目卖同一物品（三冬虫 1500/2500 相邻两格），只比物品 ID 会把
+    /// 第二格当成"同一格子重复聚焦"吞掉；加入商品条目 ID 与行列即可分辨。
+    /// 位置任一侧未知（打开商店的基线）时，退化为只比「物品 ID + 商品条目 ID」。</summary>
+    static bool SameCellAsLast(int itemId, int goodsId, int row, int col)
+    {
+        if (itemId != _lastItemId || goodsId != _lastGoodsId) return false;
+        if (row < 0 || col < 0 || _lastCellRow < 0 || _lastCellCol < 0) return true;
+        return row == _lastCellRow && col == _lastCellCol;
     }
 
     static void TryStart()
@@ -325,7 +364,7 @@ public static class ShopAnnouncer
         if (_active) return;
         _active = true;
         _lastTabIdx = -1;
-        _lastItemId = -1;
+        ForgetCell();
         _tabConfirmed = false;
         _inConfirm = false;         // 确认页状态复位（商店重开必为列表页）
         _confirmItemId = -1;
@@ -420,6 +459,21 @@ public static class ShopAnnouncer
         return activeProp?.GetType().GetProperty("Value")?.GetValue(activeProp);
     }
 
+    /// <summary>商品条目 ID（DSGoodsItem.Id，GSUIBiProp 包装；裸 int 兜底）：
+    /// 价格表（ShopItemDesc）与格子判重同源。同一物品可有多条商品条目——三冬虫
+    /// 1500/2500 相邻两格（2026-09-16 用户实测实锤），条目 ID 是唯一能区分它们的字段。</summary>
+    static int ReadGoodsId(object? goods)
+    {
+        if (goods == null) return 0;
+        try
+        {
+            var raw = goods.GetType().GetField("Id", _flags)?.GetValue(goods);
+            if (raw is int i) return i;
+            return ReadBiPropInt(raw) ?? 0;
+        }
+        catch { return 0; }
+    }
+
     /// <summary>从 DSGoodsItem 解析物品 ID（ItemId 包装 → OriginData.mData 裸字段/包装兜底）。
     /// 买入页 mData=ShopItem.itemId_（裸 Int32）；卖出页 mData=RoleItem._ItemId（GSUIBiProp 包装，
     /// 探针实锤 2026-08-11），两种都要支持。</summary>
@@ -455,7 +509,7 @@ public static class ShopAnnouncer
         try
         {
             int shopId = goods.GetType().GetField("ShopId", _flags)?.GetValue(goods) is int si ? si : 0;
-            int goodsId = ReadBiPropInt(goods.GetType().GetField("Id", _flags)?.GetValue(goods)) ?? 0;
+            int goodsId = ReadGoodsId(goods);
             if (shopId <= 0 || goodsId <= 0) return null;
             var stat = DSShop.CalBuyStat(shopId, goodsId);
             return stat switch
@@ -481,8 +535,7 @@ public static class ShopAnnouncer
             var itemDesc = GameDBRuntime.GetItemDesc(itemId);
             return (int)(itemDesc?.SellPrice ?? 0u);
         }
-        int goodsId = ReadBiPropInt(goods.GetType().GetField("Id", _flags)?.GetValue(goods)) ?? 0;
-        var shopDesc = GameDBRuntime.GetShopItemDesc(goodsId);
+        var shopDesc = GameDBRuntime.GetShopItemDesc(ReadGoodsId(goods));
         return shopDesc?.SellMoneyConfigValue ?? 0;
     }
 
