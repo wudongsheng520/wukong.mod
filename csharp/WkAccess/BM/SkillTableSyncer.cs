@@ -7,16 +7,15 @@ namespace WkAccess.BM;
 /// <summary>
 /// 技能表同步（2026-08-29 开发工具，Ctrl+S 触发）：
 /// 审查游戏目录固化的 4 张数据表（attack-movesets/warnings/skeletons/waves.bundled.json），
-/// 与开发仓库 csharp\WkAccess\ 比对，有更新则复制回仓库并 git 提交（**不再自动 push**）。
-/// 后台线程执行（git 操作可能耗时，不能卡游戏线程），结果由调用方投递回游戏线程播报。
+/// 与开发仓库 csharp\WkAccess\ 比对，有更新则复制回仓库、git 提交并 push origin dev。
+/// 后台线程执行（git 操作可能耗时数十秒，不能卡游戏线程），结果由调用方投递回游戏线程播报。
 ///
-/// ★2026-09-14 安全闸门（老师批复，用户点头）：
-///   原实现只靠"仓库路径不存在"来区分开发机与玩家机器 —— 但**用户本机就是开发机**，
-///   等于用户在游戏里误按一下 Ctrl+S 就能改写开发仓库、并且被自动 push 到 origin/dev。
-///   现在改为两条硬约束：
-///     ① 必须显式存在启用标记文件 <see cref="EnableMarker"/> 才生效（默认不存在 = 按了也没用）；
-///     ② **不再调用 git push**：只做本地提交，推送由人手动执行。
-///   需要真正的开发机同步时，手动创建那个标记文件即可（见 EnableMarker 注释）。
+/// ★闸门与推送策略：
+///   ① 启用标记（2026-09-14 老师批复）：必须显式存在 <see cref="EnableMarker"/> 才生效
+///      （默认不存在 = 按了没用，防玩家机/日常游玩误触）。
+///   ② 自动 push（2026-09-17 用户明确要求恢复）：Ctrl+S = 落盘 → 复制回仓库 → 提交 → push origin dev；
+///      推送失败会提示"稍后再按一次 Ctrl+S 补推"，且无新数据时也会补推上次失败的提交。
+///      注意：本机就是开发机，一次误按就会改开发仓库并推远端。
 /// </summary>
 public static class SkillTableSyncer
 {
@@ -71,11 +70,16 @@ public static class SkillTableSyncer
             }
             if (changed.Count == 0)
             {
-                // 无文件更新时：如果本地还有未推送的提交，提醒人手动推（★闸门 ②：本工具不再 push）
+                // 无文件更新时：上次 push 失败会留下"本地已提交、远端没有"的未推送提交，
+                // 不能直接报无更新（否则"再按一次补推"永远不执行，2026-08-29 老师核对）。
                 if (git == null) return "技能表无更新";
                 var (code, output) = RunProcCapture(git, "rev-list --count origin/dev..dev", repoRoot);
                 if (code == 0 && output.Trim() != "0")
-                    return "技能表无新数据（本地有未推送的提交，请手动 push）";
+                {
+                    if (RunProc(git, "push origin dev", repoRoot) == 0)
+                        return "技能表无新数据，已补推上次未推送的提交";
+                    return "技能表无更新（本地有未推送提交，推送仍失败，稍后再按一次）";
+                }
                 return "技能表无更新";
             }
 
@@ -88,9 +92,12 @@ public static class SkillTableSyncer
             var msg = $"data: 技能表同步 {DateTime.Now:yyyy-MM-dd HH:mm}（{string.Join("、", changed)}）";
             if (RunProc(git, $"commit -m \"{msg}\"", repoRoot) != 0) return "技能表已复制，但 git 提交失败";
 
-            // ★闸门 ②：不再自动 push（推送交给人在终端里做，避免游戏内一次误按改写远端）
-            A11yLog.Info($"[SkillTableSync] 已同步并本地提交（未推送）: {string.Join(", ", changed)}");
-            return "技能表已更新并提交到本地（推送请手动执行）";
+            // 自动 push（2026-09-17 用户要求恢复）：失败不致命，提示再按一次补推
+            if (RunProc(git, "push origin dev", repoRoot) != 0)
+                return "技能表已提交到本地，推送失败，稍后再按一次 Ctrl+S 补推";
+
+            A11yLog.Info($"[SkillTableSync] 已同步: {string.Join(", ", changed)}");
+            return "技能表已更新，已提交并推送";
         }
         catch (Exception ex)
         {
@@ -145,7 +152,7 @@ public static class SkillTableSyncer
     /// <summary>同步执行 git 子命令，返回退出码；超时（40s）视为失败。</summary>
     static int RunProc(string git, string args, string cwd) => RunProcCapture(git, args, cwd).Code;
 
-    /// <summary>同步执行 git 子命令并带回标准输出；超时（40s）视为失败。</summary>
+    /// <summary>同步执行 git 子命令并带回标准输出；超时（40s，网络不通时 push 会卡）视为失败。</summary>
     static (int Code, string Output) RunProcCapture(string git, string args, string cwd)
     {
         try
