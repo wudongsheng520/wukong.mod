@@ -671,6 +671,17 @@ public static class EnvironmentScanner
         return fallback;
     }
 
+    /// <summary>锁定点传送用的"实时坐标"（2026-09-17）：土地庙取重生/交互点，其它单位取 actor 位置。
+    /// 起因（用户实测）：左键扫描锁定传送取的是庙的"模型原点"（GetActorLocation），
+    /// 比真实交互点偏 2 米、高 4 米，传过去被碰撞挤下去——濯垢泉两个入口落点差 7 米。
+    /// 扫描播报的距离本来就用重生点，这里统一成同源，与剧情菜单传送口径一致。
+    /// 非土地庙（宝箱/怪等）没有 BUC_RebirthPointData → 原样返回 actor 位置，行为不变。</summary>
+    public static FVector ResolveLiveTargetPos(AActor actor)
+    {
+        var loc = actor.GetActorLocation();
+        return ResolveBuildingPosition(actor, EInteractType.RebirthPoint, loc);
+    }
+
     /// <summary>NPC 真实名字（任务 NPC 用）：读 BUC_InteractData.InteractiveUnitCommDesc.Name
     /// （本地化 key，ToFText 解析）。失败回退"NPC"。</summary>
     public static string ResolveNpcName(AActor actor)

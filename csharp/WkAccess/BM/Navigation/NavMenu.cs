@@ -496,7 +496,7 @@ public static class NavMenu
                     Speak("目标已被击败，传送不了");
                     return;
                 }
-                var p = pending.Actor.GetActorLocation();
+                var p = EnvironmentScanner.ResolveLiveTargetPos(pending.Actor);
                 tx = p.X; ty = p.Y; tz = p.Z;
             }
             // 二次校验（与入口一致）：坐标在当前地图框内才放行（2026-08-18 同图规则）
@@ -633,11 +633,12 @@ public static class NavMenu
             Speak("无法获取玩家位置");
             return;
         }
-        // 目标坐标：动态目标取当前实时位置（同 SpeakTarget 惯例，怪跑了不传旧坐标）
+        // 目标坐标：动态目标取当前实时位置（同 SpeakTarget 惯例，怪跑了不传旧坐标）；
+        // 土地庙取重生/交互点而非模型原点（2026-09-17，与剧情菜单同源）
         float tx = target.X, ty = target.Y, tz = target.Z;
         if (target.Actor != null && !target.Actor.IsDestroyed)
         {
-            var p = target.Actor.GetActorLocation();
+            var p = EnvironmentScanner.ResolveLiveTargetPos(target.Actor);
             tx = p.X; ty = p.Y; tz = p.Z;
         }
         // 同图判定（与剧情传送入口一致，2026-08-18 规则）：框外=跨图不瞬移
