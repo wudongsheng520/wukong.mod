@@ -118,12 +118,23 @@ public static class AreasData
 
     /// <summary>水平距离最近点（限当前地图，2026-09-03 修复跨地图误匹配）：areas.json 各区域坐标是各自地图
     /// 的空间，不分地图搜最近会把其他地图的 Boss/头目点算进来（名字解析失败触发坐标兜底时误报别的图的目标）。
-    /// 取代原不限地图的 GetNearestHorizontal（已删除，防误用）。</summary>
+    /// 取代原不限地图的 GetNearestHorizontal（已删除，防误用）。
+    /// 不限高度（老行为）——需要"同层"过滤请用 GetNearestInCurrentMap。</summary>
     public static Point? GetNearestHorizontalInCurrentMap(float px, float py, ICollection<string>? categories, double maxDistMeters)
+        => GetNearestInCurrentMap(px, py, float.NaN, categories, maxDistMeters, 0);
+
+    /// <summary>同上，多一个可选"同层"过滤（2026-09-17 加）：maxHeightDiffMeters &gt; 0 时，
+    /// 除了水平距离，还要求 |点.Z - pz| ≤ 该值（米）——只比平面距离会让"上一层/下一层"的登记点抢先命中。
+    /// 起因：八戒二战的名字被头顶 112 米的琴螂仙抢走（平面只差 17 米，老逻辑命中它就返回，
+    /// 同层 22 米的【猪八戒】永远轮不到）。maxHeightDiffMeters ≤ 0 = 不限高度（老行为）。</summary>
+    public static Point? GetNearestInCurrentMap(float px, float py, float pz, ICollection<string>? categories,
+                                               double maxDistMeters, double maxHeightDiffMeters)
     {
         string token = CurrentMapCodeToken();
         Point? best = null;
         double bestDist = maxDistMeters * 100.0;   // 米→厘米
+        double maxDz = maxHeightDiffMeters * 100.0;
+        bool zFilter = maxHeightDiffMeters > 0 && !float.IsNaN(pz);
         foreach (var area in _areas)
         {
             if (!string.IsNullOrEmpty(token) && !area.Code.StartsWith(token, StringComparison.OrdinalIgnoreCase))
@@ -131,6 +142,7 @@ public static class AreasData
             foreach (var p in area.Points)
             {
                 if (categories != null && !categories.Contains(p.Category)) continue;
+                if (zFilter && Math.Abs(p.Z - pz) > maxDz) continue;   // 同层过滤：上下层的登记点不算
                 double dx = p.X - px, dy = p.Y - py;
                 double dist = Math.Sqrt(dx * dx + dy * dy);
                 if (dist < bestDist)

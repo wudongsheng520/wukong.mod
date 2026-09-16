@@ -696,7 +696,9 @@ public static class EnvironmentScanner
     /// NPC 型 Boss 念"Boss"：这类单位不挂交互组件、影神图无卡、图鉴未收录，名字三级全空，
     /// 而驻点在 areas.json 登记为 renwu（原只搜 boss/toumu，38m 内也匹配不上）。
     /// 先搜原分类再补搜 renwu：已有 boss/toumu 匹配的行为完全不变，renwu 只当额外救生网；
-    /// 普通小怪不加 renwu（防把任务 NPC 点名字套到路过小怪头上）。</summary>
+    /// 普通小怪不加 renwu（防把任务 NPC 点名字套到路过小怪头上）。
+    /// 2026-09-17：③分两轮——先在"同层"（高度差 ≤ 25 米）登记点里找两类，找不到再整轮退回
+    /// "只比平面距离"的老逻辑（老逻辑永远兜得住，只是会被上下层的点抢名字）。</summary>
     public static string ResolveUnitName(AActor unit, out bool isBossLike)
     {
         isBossLike = false;
@@ -711,24 +713,60 @@ public static class EnvironmentScanner
         var name = EnemyTracker.ResolveEnemyName(unit);
         if (name != "怪物") return name;
         // ③ 坐标兜底（限当前地图 100m 水平匹配，2026-09-03 修跨地图误匹配）
+        //    2026-09-17 分两轮："同层优先" → 再退回"只比平面距离"的老逻辑。
+        //    起因（用户实测）：八戒二战时下键扫怪把满血在打的猪八戒念成"琴螂仙"——
+        //    琴螂仙登记点在上一层（高 112 米）、平面只差 17 米，"头目"类一击命中就返回，
+        //    同层 22 米的【猪八戒】（登记为 renwu）永远轮不到。同一函数也供击败播报使用。
         var pos = unit.GetActorLocation();
-        var near = AreasData.GetNearestHorizontalInCurrentMap(pos.X, pos.Y, new[] { "boss", "toumu" }, 100.0);
-        if (near == null)
+        var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(unit);
+        bool isBig = bar != null && (bar.BarType == BtlShare.EBGUBloodBarType.BossBar ||
+                                     bar.BarType == BtlShare.EBGUBloodBarType.EliteBar);
+        int resId = (unit as BGUCharacterCS)?.GetResID() ?? 0;
+        AreasData.Point? near = null;
+        bool sameFloorHit = false;
+        foreach (bool firstRound in new[] { true, false })
         {
+            double zTol = firstRound ? SameFloorZDiff : 0;   // 第一轮同层，第二轮不限高度（老逻辑）
+            near = AreasData.GetNearestInCurrentMap(pos.X, pos.Y, pos.Z, new[] { "boss", "toumu" }, 100.0, zTol);
             // 2026-09-10 第二段：Boss/精英级单位再搜任务人物点（NPC 型 Boss 驻点登记在 renwu）
-            var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(unit);
-            bool isBig = bar != null && (bar.BarType == BtlShare.EBGUBloodBarType.BossBar ||
-                                         bar.BarType == BtlShare.EBGUBloodBarType.EliteBar);
-            if (isBig)
-                near = AreasData.GetNearestHorizontalInCurrentMap(pos.X, pos.Y, new[] { "renwu" }, 100.0);
+            if (near == null && isBig)
+                near = AreasData.GetNearestInCurrentMap(pos.X, pos.Y, pos.Z, new[] { "renwu" }, 100.0, zTol);
+            if (near != null) { sameFloorHit = firstRound; break; }
         }
         if (near != null)
         {
             isBossLike = near.Category == "boss";
-            A11yLog.Debug($"[Scan] 坐标兜底: {near.Name} (resId={(unit as BGUCharacterCS)?.GetResID()})");
+            double dx = near.X - pos.X, dy = near.Y - pos.Y;
+            double flat = Math.Sqrt(dx * dx + dy * dy) / 100.0;
+            double dz = Math.Abs(near.Z - pos.Z) / 100.0;
+            // 2026-09-17 从 Debug 提到 Info：名字是"借"地图登记点来的，出问题时必须能在日志里看见借了谁
+            LogFallbackOnce(resId,
+                $"[Scan] 坐标兜底: {near.Name}({near.Category}) 平面{flat:F0}米 高度差{dz:F0}米 {(sameFloorHit ? "同层" : "任意层(老逻辑)")} resId={resId}");
             return near.Name;
         }
+        // 兜底也失败：Boss/精英级单位把单位ID+坐标记进日志（手工补"单位ID→名字"表的原始素材）
+        if (isBig)
+            LogFallbackOnce(resId, $"[Scan] 名字解析失败(Boss/精英): resId={resId} 位置=({pos.X:F0},{pos.Y:F0},{pos.Z:F0})");
         return name;   // 兜底失败："怪物"（调用方决定显示什么）
+    }
+
+    /// <summary>"同层"高度容差（米，2026-09-17）：坐标兜底第一轮只收高度差不超过它的登记点。
+    /// 取 25 米——本作关卡分层最密的是小西天（层界间隔 30 米），25 米既不把上下层算成同层，
+    /// 又给登记点的高度噪声留余量；超出就交给第二轮（老逻辑）兜住，不会比原来更差。</summary>
+    const double SameFloorZDiff = 25.0;
+
+    /// <summary>兜底日志去重（resId → 上次那行）：按一次下键最多扫 8 个目标，
+    /// 同一单位同一结果只记一次，防刷屏（2026-09-17）。</summary>
+    static readonly Dictionary<int, string> _fallbackLogged = new();
+
+    static void LogFallbackOnce(int resId, string line)
+    {
+        lock (_fallbackLogged)
+        {
+            if (_fallbackLogged.TryGetValue(resId, out var last) && last == line) return;
+            _fallbackLogged[resId] = line;
+        }
+        A11yLog.Info(line);
     }
 
     static List<ScanTarget> CollectBuildings()
