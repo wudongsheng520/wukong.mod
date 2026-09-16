@@ -258,7 +258,7 @@
           { "name": "盘丝洞-千红窟（从花间桥可导航）", "kind": "shrine", "optional": true, "note": "可选环线；2026-09-16 用户备注：从花间桥就能导航过来" },
           { "name": "盘丝洞-绝想崖（建议传送）", "kind": "shrine" },
           { "name": "佛手虫", "kind": "interact", "note": "2026-09-16 用户实测传送坐标 151177,-52664,-543（游戏内交互名就是【佛手虫】）。放在右手虫 Boss 前面当中转站：先导航到这里，再导航右手虫" },
-          { "name": "右手虫", "kind": "boss", "note": "绝想崖，必经" },
+          { "name": "佛手虫", "kind": "boss", "note": "绝想崖，必经" },
           { "name": "盘丝洞-底层", "kind": "shrine" },
           { "name": "波里个波", "kind": "boss", "optional": true, "note": "底层裂缝" },
           { "name": "盘丝洞-若仙庵", "kind": "shrine", "note": "猪八戒剧情战" },
