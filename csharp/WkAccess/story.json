@@ -260,7 +260,7 @@
           { "name": "佛手虫", "kind": "interact", "note": "2026-09-16 用户实测传送坐标 151177,-52664,-543（游戏内交互名就是【佛手虫】）。放在右手虫 Boss 前面当中转站：先导航到这里，再导航右手虫" },
           { "name": "佛手虫", "kind": "boss", "note": "绝想崖，必经" },
           { "name": "佛手虫桥", "kind": "interact", "note": "打完佛手虫后往战场西出口走，过这座由佛手虫化成的实体桥。坐标用桥东端的过场替身位置 141982,-49118,-1484（PSD_Cpt020_Seq040 的 SeqPerformer_PlayerWuKong_C_2，过场里玩家真实站的位置）" },
-          { "name": "盘丝洞-堕龙壁", "kind": "shrine", "hidden": true, "note": "需飞龙鳞片" },
+          { "name": "盘丝洞-堕龙壁（建议传送）", "kind": "shrine", "hidden": true, "note": "需飞龙鳞片；佛手虫桥→堕龙壁这段是跨层迷宫（+9.5k / -2.7k / -0.7k 三个高度带），走不通就传送过来" },
           { "name": "盘丝洞-底层", "kind": "shrine" },
           { "name": "波里个波", "kind": "boss", "optional": true, "note": "底层裂缝" },
           { "name": "盘丝洞-若仙庵", "kind": "shrine", "note": "猪八戒剧情战" },
