@@ -419,8 +419,11 @@ public static class EnvironmentScanner
         catch { }
 
         // 拾取物里"××武器/刀"模板行（1003/1024/3004）：行名是开发遗留标签（详见
-        // ResolvePickupItemName）→ 掉落数据真名优先，解析不到念中性词"兵器"（2026-09-16）
-        if (type == EInteractType.DropItem && IsWeaponLabelUnit(unitId))
+        // ResolvePickupItemName）→ 掉落数据真名优先，解析不到念中性词"兵器"（2026-09-16）。
+        // 判据用 unitId（BUC_InteractData.InteractiveUnitID）而不是 type：扫描主路径
+        // ResolveInteractName(actor, null) 拿不到 UI 图标对象，type 恒为 null，按 type 判会漏
+        // （2026-09-16 用户实测：右键扫描仍念"火刀狼武器"）。
+        if (IsWeaponLabelUnit(unitId))
         {
             var real = ResolvePickupItemName(actor);
             return AppendDone(string.IsNullOrEmpty(real) ? "兵器" : real!, actor);
