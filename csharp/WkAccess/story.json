@@ -291,7 +291,7 @@
           { "name": "隐-千花谷", "kind": "shrine", "hidden": true },
           { "name": "青冉冉", "kind": "boss", "optional": true, "note": "千花谷" },
           { "name": "隐-绕仙居", "kind": "shrine", "hidden": true },
-          { "name": "毒敌大王", "kind": "boss", "optional": true, "note": "打酒坛触发；前置=先打完四只蝎王子（见支线6）；必须在晦月魔君之前打——打早了毒敌大王会变助战，奖励和材料拿不全" },
+          { "name": "毒敌大王（走到他面前挥棍打碎酒坛触发）", "kind": "boss", "optional": true, "note": "打酒坛触发；前置=先打完四只蝎王子（见支线6）；必须在晦月魔君之前打——打早了毒敌大王会变助战，奖励和材料拿不全。酒缸=关卡 ZYS01_Item_XieZi 的 BP_zys_jiugang_droppable_xiezijing_C_0~9（10 口，可交互+可破坏；6 口就堆在他脚下 1.3~3.7 米、另 4 口在 13~15 米外，Z 都比他低 4.1 米）" },
           { "name": "隐-落花庄", "kind": "shrine", "hidden": true },
           { "name": "靡道人", "kind": "boss", "optional": true, "note": "杀道士掉藕雹" },
           { "name": "隐-巢云顶", "kind": "shrine", "hidden": true },
