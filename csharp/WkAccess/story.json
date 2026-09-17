@@ -287,6 +287,7 @@
         "name": "支线1·紫云山",
         "route": [
           { "name": "隐-芳草坡", "kind": "shrine", "hidden": true, "note": "两次击败黑手道人后，金光苑外山道画壁进入" },
+          { "name": "红衣", "kind": "npc", "unitId": 8001, "note": "紫云山 NPC。游戏内实际名字是「红依」（UnitID=8001，2026-09-17 日志实锤，交互动作=招呼）；站名沿用你的叫法「红衣」，识别靠 unitId，不受拼写影响。实测位置 (10515,-44204,2710)，比旁边 areas.json 的「赤蚺」点高约 5.5 米（站在石台上），传送落点会比它低约 4 米" },
           { "name": "隐-千花谷", "kind": "shrine", "hidden": true },
           { "name": "青冉冉", "kind": "boss", "optional": true, "note": "千花谷" },
           { "name": "隐-绕仙居", "kind": "shrine", "hidden": true },
