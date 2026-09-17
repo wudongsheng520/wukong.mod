@@ -1,6 +1,24 @@
-﻿$ErrorActionPreference = 'Stop'
-$proxy = 'http://127.0.0.1:7890'
-# 1) token 来源：环境变量 GITHUB_TOKEN/GH_TOKEN → git 凭据管理器
+# Upload the packaged stable zip to GitHub Releases (the project's cloud attachment area).
+# Previous behaviour kept: token comes from env GITHUB_TOKEN/GH_TOKEN, else git credential manager.
+# Usage (from repo root):
+#   .\tools\release-upload.ps1 -Version 20260917 [-Name "WkAccess v20260917 稳定版"] [-Body "notes"] [-Proxy http://127.0.0.1:7890]
+# Prereq: tag v<Version> pushed (release is created on that tag), zip built by tools\package-stable.ps1.
+param(
+    [Parameter(Mandatory=$true)][string]$Version,
+    [string]$Name = '',
+    [string]$Body = '',
+    [string]$Proxy = ''
+)
+$ErrorActionPreference = 'Stop'
+
+$tag = 'v' + $Version
+$zipPath = Join-Path $PSScriptRoot ('..\release\WkAccess-deploy-' + $Version + '-stable.zip')
+$zipPath = (Resolve-Path $zipPath).Path
+$file = Get-Item $zipPath
+if (-not $Name) { $Name = 'WkAccess ' + $tag }
+if (-not $Body) { $Body = 'WkAccess ' + $tag + ' stable. See the txt files inside the zip.' }
+
+# 1) token: env GITHUB_TOKEN/GH_TOKEN -> git credential manager
 $token = if ($env:GITHUB_TOKEN) { $env:GITHUB_TOKEN } elseif ($env:GH_TOKEN) { $env:GH_TOKEN } else { '' }
 if (-not $token) {
     $inFile = Join-Path $env:TEMP 'ghcred_in.txt'
@@ -14,23 +32,20 @@ if (-not $token) {
 }
 if (-not $token) { Write-Output 'NO_TOKEN'; exit 2 }
 Write-Output ('TOKEN_LEN=' + $token.Length)
-# 2) 建 release（tag v20260908 已推送）
-$bodyLines = @(
-    '黑神话悟空 无障碍补丁 WkAccess v20260908 稳定版。',
-    '安装说明与更新日志见压缩包内 txt。',
-    '对比 v20260901：导航走偏判定重做（沿路投影）、内置实测路线优先、',
-    '小西天站点按实测重排、第4-6章剧情站点上线、跨图站自动改导备用入口、',
-    '界面与战斗播报一批修复；打包补全导航叮声。'
-)
-$body = @{ tag_name = 'v20260908'; name = 'WkAccess v20260908 稳定版'; body = ($bodyLines -join "`n") } | ConvertTo-Json
+
+$extra = @{}
+if ($Proxy) { $extra['Proxy'] = $Proxy }
+
+# 2) create the release on the existing tag
+$payload = @{ tag_name = $tag; name = $Name; body = $Body; draft = $false; prerelease = $false } | ConvertTo-Json
 $h = @{ Authorization = 'token ' + $token; Accept = 'application/vnd.github+json' }
-$r = Invoke-RestMethod -Uri 'https://api.github.com/repos/wuyu890chat/wukong.mod/releases' -Method Post -Headers $h -Body $body -Proxy $proxy -TimeoutSec 60
+$r = Invoke-RestMethod -Uri 'https://api.github.com/repos/wuyu890chat/wukong.mod/releases' -Method Post -Headers $h -Body $payload @extra -TimeoutSec 60
 Write-Output ('RELEASE_ID=' + $r.id)
-# 3) 上传 zip 附件
-$zip = 'E:\mod\wukong.mod\release\WkAccess-deploy-20260908-stable.zip'
-$file = Get-Item $zip
+Write-Output ('HTML=' + $r.html_url)
+
+# 3) upload the zip attachment
 $url = 'https://uploads.github.com/repos/wuyu890chat/wukong.mod/releases/' + $r.id + '/assets?name=' + $file.Name
 $bytes = [System.IO.File]::ReadAllBytes($file.FullName)
 $uh = @{ Authorization = 'token ' + $token; Accept = 'application/vnd.github+json'; 'Content-Type' = 'application/zip' }
-$asset = Invoke-RestMethod -Uri $url -Method Post -Headers $uh -Body $bytes -Proxy $proxy -TimeoutSec 300
-Write-Output ('ASSET=' + $asset.name + ' size=' + $asset.size)
+$asset = Invoke-RestMethod -Uri $url -Method Post -Headers $uh -Body $bytes @extra -TimeoutSec 300
+Write-Output ('ASSET=' + $asset.name + ' size=' + $asset.size + ' url=' + $asset.browser_download_url)
