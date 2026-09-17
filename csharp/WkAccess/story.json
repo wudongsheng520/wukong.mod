@@ -391,8 +391,8 @@
           { "name": "赤金战车", "kind": "boss", "hidden": true, "note": "第4辆（最后一辆），碧水洞洞门口；皓斧力士力战牺牲" },
           { "name": "波浪浪", "kind": "boss", "hidden": true, "note": "清凉坡洞内左侧" },
           { "name": "隐-洞口", "kind": "shrine", "hidden": true, "note": "牛魔王混铁棍传送进入" },
-          { "name": "兴烘掀、掀烘兴", "kind": "boss", "hidden": true, "note": "洞口左侧，大铁球兄弟" },
-          { "name": "隐-炼魔坑", "kind": "shrine", "hidden": true },
+          { "name": "隐-炼魔坑", "kind": "shrine", "hidden": true, "note": "璧水洞第一座商店庙；庙右边走到头是打坐点" },
+          { "name": "兴烘掀、掀烘兴", "kind": "boss", "hidden": true, "note": "炼魔坑土地庙往左进战斗（大铁球兄弟）；璧水金睛兽前必打" },
           { "name": "隐-洞天深处", "kind": "shrine", "hidden": true },
           { "name": "隐-水火道", "kind": "shrine", "hidden": true },
           { "name": "璧水金睛兽", "kind": "boss", "hidden": true, "note": "碧水洞最终妖王，三段追逐战" }
