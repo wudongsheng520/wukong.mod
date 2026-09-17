@@ -245,7 +245,12 @@ internal static class RouteFollower
             _thread = null;
             _owner = null;
             _backupGoal = null;   // 备用坐标一次性（2026-08-14）
-            NavigationBeacon.Stop();   // 声呐信标停（2026-09-03）
+            // 声呐信标：只挂起本次路线，绝不动 Ctrl+A 总开关（2026-09-18 修复）。
+            // NavigationBeacon.Stop() 内部就是 SetEnabled(false)——那是总开关，不是"停这一条路线"。
+            // 手动解除导航（长按解锁/传送到达/交互物自动解锁）全走这里，于是总开关被悄悄关掉，
+            // 下次发起导航 Update() 直接因 !_enabled 返回：叮声再也不响，只能再按一次 Ctrl+A 才回来。
+            // 到达目标是线程自然收尾、走下面的 SuspendRoute()，所以"自动到达没事、手动解除出事"。
+            NavigationBeacon.SuspendRoute();
             A11yLog.Debug("[路线跟随] 按发起者停止导航");
         }
     }
@@ -260,7 +265,8 @@ internal static class RouteFollower
             _thread = null;
             _owner = null;
             _backupGoal = null;   // 备用坐标一次性（2026-08-14）
-            NavigationBeacon.Stop();   // 声呐信标停（2026-09-03）
+            NavigationBeacon.SuspendRoute();   // 同上：路线级停止只挂起，不动 Ctrl+A 总开关（2026-09-18）
+            // （mod 卸载/重载时 ModMain.DeInit 紧接着会调 NavigationBeacon.Stop() 关总开关，这里不必也不该代替它关）
         }
     }
 
