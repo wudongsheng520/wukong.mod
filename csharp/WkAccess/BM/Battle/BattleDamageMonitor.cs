@@ -1,4 +1,3 @@
-using System.Threading;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
@@ -11,24 +10,47 @@ namespace WkAccess.BM.Battle;
 /// 信号验证结论（2026-08-04 实测）：BBC 行为卡事件（Evt_BBC_OnMonsterBeHurted /
 /// OnPlayerBeHurted）在客户端不触发；Evt_BGW_BeHurt 双向覆盖：
 ///   被击者=玩家 → 受击；攻击者=玩家 → 打怪。
+///
+/// 锁血锁蓝（Ctrl+H）也在这里，2026-09-18 由"轮询"改成"钩子"：
+///   血量：受击事件（Evt_BGW_BeHurt）当场回满；
+///   蓝量：游戏对"蓝少了"不发任何事件（BGW 事件表里没有属性变化类），改用属性容器
+///         自带的变更通知 <c>BUC_AttrContainer.BindOneValueChanged</c>——游戏自己的
+///         Boss 血条就是订阅它刷新的（AttrId 变了就重画）。我们挂同一个钩子：
+///         血/蓝一变就当场回满，零延迟、零轮询。
 /// </summary>
 public static class BattleDamageMonitor
 {
     static BGW_EventCollection? _events;
     static bool _subscribed;
-    static Timer? _lockHpTimer;
 
     /// <summary>秒怪开关（2026-08-11 用户需求：Ctrl+D 切换）。默认关闭 = 正常游戏；
     /// 开启后命中即秒（小怪/Boss/精英一律），跑图不被战斗耽误；关掉不跳剧情。</summary>
     public static bool OneHitKillEnabled;
 
-    /// <summary>锁血开关（2026-08-14 用户需求：Ctrl+H 切换）。默认关闭；开启后玩家血量
-    /// 受击后立即回满（事件通道）+ 每 100ms 轮询兜底（覆盖坠落/持续伤害等非受击来源）。</summary>
-    public static bool LockHpEnabled;
+    /// <summary>锁血锁蓝开关（2026-08-14 用户需求锁血；2026-09-18 用户要求扩成"锁血 + 锁蓝"）。
+    /// 默认关闭；开启后血/蓝一低于上限就当场填满（钩子驱动，不轮询）。教学序章不生效。</summary>
+    public static bool LockVitalsEnabled;
 
-    /// <summary>尝试订阅（与 SceneMonitor/EnemyTracker 同模式，轮询驱动，防重）。</summary>
+    // ── 锁血锁蓝钩子（2026-09-18）────────────────────────────────────────────
+    // 为什么不轮询：轮询是"每 250ms 主动去问一次"，钩子是"游戏自己变了就叫我们"。
+    // 游戏自己的 Boss 血条走的正是 BUC_AttrContainer.BindOneValueChanged，同一个通道。
+    static BUC_AttrContainer? _hookedContainer;        // 当前挂着的属性容器（普通 C# 类，不是 UObject）
+    static AActor? _hookedPawn;                        // 钩子挂在谁的容器上（换角色/变身/切图会换，要重挂）
+    static Action<int, float, float>? _onAttrChanged;  // 强引用保存：取消绑定要传同一个委托实例
+    static int _probeLogs;                             // 诊断：钩子回调日志预算（确认"钩子真会响"）
+    static int _refillLogs;                            // 诊断：回满日志预算（确认"回满真生效"）
+
+    static readonly int HpId = (int)EBGUAttrFloat.Hp;
+    static readonly int MpId = (int)EBGUAttrFloat.Mp;
+
+    /// <summary>尝试订阅（与 SceneMonitor/EnemyTracker 同模式：由场景 tick 反复调用，内部防重）。
+    /// 注意：本方法在游戏线程被调用（订阅事件、挂钩子都要求游戏线程）。</summary>
     public static void TryInit(UObject context)
     {
+        // 锁血锁蓝：换角色/变身/切图后属性容器会换，先保证钩子挂在当前这只 pawn 上。
+        // 没开锁时第一行就 return；开着且没换人时也只做一次引用比对。
+        EnsureVitalsHook();
+
         if (_subscribed) return;
         try
         {
@@ -37,22 +59,6 @@ public static class BattleDamageMonitor
 
             _events.Evt_BGW_BeHurt += OnBeHurt;
             _subscribed = true;
-
-            // 锁血轮询兜底定时器（1000ms，游戏线程）——事件通道之外的非受击伤害源（坠落/持续掉血等）。
-            // 2026-08-27 性能优化（老师方案）：受击来源已由 Evt_BGW_BeHurt 事件通道即时回满，
-            // 轮询只为坠落/持续伤害低频兜底，100ms→1000ms 足够（兜底 1 秒内回满防死亡）。
-            if (_lockHpTimer == null)
-            {
-                _lockHpTimer = new Timer(_ =>
-                {
-                    try
-                    {
-                        if (!LockHpEnabled) return;
-                        FThreading.RunOnGameThread(PollLockHp);
-                    }
-                    catch { }
-                }, null, 1000, 1000);
-            }
 
             A11yLog.Debug("[BattleDamageMonitor] ✅ 伤害事件订阅完成");
         }
@@ -74,18 +80,18 @@ public static class BattleDamageMonitor
         }
         _events = null;
         _subscribed = false;
-        try { _lockHpTimer?.Dispose(); } catch { }
-        _lockHpTimer = null;
+
+        UnhookVitals();
 
         // 热重载复位（2026-08-16 修复）：B1CSharpLoader 热重载时程序集复用，静态字段跨重载保留，
         // 若不清零，上次开启的秒怪/锁血会在 Ctrl+F5 后静默继续生效（玩家会误以为"没开却秒怪"）。
         // 复位到默认关闭，保证热重载后总是回到正常游戏。
         if (OneHitKillEnabled)
             A11yLog.Info("[BattleDamageMonitor] 热重载复位：秒怪开关已关闭");
-        if (LockHpEnabled)
-            A11yLog.Info("[BattleDamageMonitor] 热重载复位：锁血开关已关闭");
+        if (LockVitalsEnabled)
+            A11yLog.Info("[BattleDamageMonitor] 热重载复位：锁血锁蓝开关已关闭");
         OneHitKillEnabled = false;
-        LockHpEnabled = false;
+        LockVitalsEnabled = false;
     }
 
     /// <summary>通用被伤害（主路）：被击者=玩家 → 受击；攻击者=玩家 → 打怪。dmg&lt;=0（格挡/无伤）跳过。</summary>
@@ -100,7 +106,7 @@ public static class BattleDamageMonitor
             if (ReferenceEquals(victim, player))
             {
                 BattleSpeaker.OnPlayerDamage((int)dmg);
-                TryLockHp(player);
+                TryLockVitals(player);
                 return;
             }
             if (ReferenceEquals(attacker, player))
@@ -112,44 +118,144 @@ public static class BattleDamageMonitor
         catch { }
     }
 
-    /// <summary>锁血（事件通道）：玩家受击瞬间回满，防被秒。</summary>
-    static void TryLockHp(AActor player)
+    // ── 锁血锁蓝开关 / 钩子管理 ─────────────────────────────────────────────
+
+    /// <summary>锁血锁蓝开关切换（Ctrl+H 调用）：开 → 挂属性变化钩子，关 → 摘钩子。
+    /// 按键回调不一定在游戏线程，所以挂钩子这一步丢回游戏线程执行（EnsureVitalsHook 幂等）。</summary>
+    public static void SetLockVitals(bool on)
     {
-        try
-        {
-            if (!LockHpEnabled) return;
-            if (GameState.IsTutorialMap) return;
-            RestoreHp(player);
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[LockHp] 异常: {ex.Message}");
-        }
+        LockVitalsEnabled = on;
+        if (on)
+            FThreading.RunOnGameThread(EnsureVitalsHook);
+        else
+            FThreading.RunOnGameThread(UnhookVitals);
     }
 
-    /// <summary>锁血轮询兜底（定时器线程 → 游戏线程）：覆盖坠落/持续伤害等非受击来源。</summary>
-    public static void PollLockHp()
+    /// <summary>确保钩子挂在当前玩家的属性容器上（换角色/变身/切图后容器会换）。
+    /// 幂等：已挂在当前这只 pawn 上就直接返回。调用点都在游戏线程（场景监视器 tick / 受击回调 / 开关）。</summary>
+    static void EnsureVitalsHook()
     {
+        if (!LockVitalsEnabled) return;
         try
         {
-            if (!LockHpEnabled) return;
-            if (GameState.IsTutorialMap) return;
             var player = WkUtils.GetControlledPawn();
             if (player == null || player.IsDestroyed) return;
-            RestoreHp(player);
+            if (ReferenceEquals(player, _hookedPawn) && _hookedContainer != null) return;
+            HookVitals(player);
         }
         catch { }
     }
 
-    /// <summary>血量回满（事件 + 轮询共用）：当前血量低于上限则设回上限。</summary>
-    static void RestoreHp(AActor player)
+    /// <summary>挂钩子：取玩家身上的属性容器，订阅它的"任一属性变化"通知。</summary>
+    static void HookVitals(AActor player)
+    {
+        UnhookVitals();
+        try
+        {
+            var container = BGU_DataUtil.GetReadOnlyData<BUC_AttrContainer>(player);
+            if (container == null)
+            {
+                A11yLog.Warning("[LockVitals] 属性容器读取失败，钩子没挂上（锁血锁蓝这次不生效）");
+                return;
+            }
+            _onAttrChanged = OnAttrChanged;
+            container.BindOneValueChanged(_onAttrChanged);
+            _hookedPawn = player;
+            _hookedContainer = container;
+            _probeLogs = 0;
+            _refillLogs = 0;
+            A11yLog.Info("[LockVitals] ✅ 属性变化钩子已挂上（血/蓝变化由游戏通知，不再轮询）");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[LockVitals] 挂钩子失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>摘钩子（关锁 / 换人 / 热重载 / 卸载）。</summary>
+    static void UnhookVitals()
     {
         try
         {
-            var hpMax = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.HpMax);
-            var hp = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.Hp);
-            if (hpMax > 0 && hp < hpMax)
-                BGUFunctionLibraryCS.BGUSetAttrValue(player, EBGUAttrFloat.Hp, hpMax);
+            if (_hookedContainer != null && _onAttrChanged != null)
+                _hookedContainer.UnBindOneValueChanged(_onAttrChanged);
+        }
+        catch { }
+        _hookedContainer = null;
+        _hookedPawn = null;
+        _onAttrChanged = null;
+    }
+
+    /// <summary>属性变化通知（游戏线程回调）。注意它对"任何属性"都会响（棍势、攻击力、
+    /// 体力……），所以第一件事是按 attrId 过滤，只认血/蓝两条。
+    /// 回调里写回属性会再次触发本回调，但那时新值已等于上限 → 第二次直接返回，不会递归下去。</summary>
+    static void OnAttrChanged(int attrId, float oldValue, float newValue)
+    {
+        try
+        {
+            // 诊断日志（前几条，确认钩子真的会响）：把 attrId 打出来，和血/蓝的编号对照
+            if (_probeLogs < 6)
+            {
+                _probeLogs++;
+                A11yLog.Info($"[LockVitals] 钩子回调: attrId={attrId} {oldValue:F0}→{newValue:F0}（血={HpId} 蓝={MpId}）");
+            }
+
+            if (attrId != HpId && attrId != MpId) return;
+            if (!LockVitalsEnabled) return;
+            if (GameState.IsTutorialMap) return;
+
+            var player = _hookedPawn;
+            if (player == null || player.IsDestroyed) return;
+            RestoreVitals(player);
+        }
+        catch { }
+    }
+
+    /// <summary>锁血（受击事件通道）：玩家受击瞬间回满，防被秒。顺带补挂钩子——
+    /// 挨打是"玩家确实在场"的时刻，这一下能把换人/切图后没跟上的钩子补上。</summary>
+    static void TryLockVitals(AActor player)
+    {
+        try
+        {
+            if (!LockVitalsEnabled) return;
+            if (GameState.IsTutorialMap) return;
+            EnsureVitalsHook();
+            RestoreVitals(player);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[LockVitals] 异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>回满血量和蓝量（钩子回调 + 受击事件共用）：低于上限就设回上限。</summary>
+    static void RestoreVitals(AActor player)
+    {
+        try
+        {
+            // 血量 = Hp/HpMax；蓝量 = Mp/MpMax（X 键状态播报里念的"蓝量"，即法力条）
+            RestoreAttr(player, EBGUAttrFloat.Hp, EBGUAttrFloat.HpMax, "血量");
+            RestoreAttr(player, EBGUAttrFloat.Mp, EBGUAttrFloat.MpMax, "蓝量");
+        }
+        catch { }
+    }
+
+    /// <summary>单条属性回满：当前值低于上限就设回上限（上限 &lt;= 0 = 属性未就绪，跳过）。</summary>
+    static void RestoreAttr(AActor player, EBGUAttrFloat cur, EBGUAttrFloat max, string label)
+    {
+        try
+        {
+            var maxValue = BGUFunctionLibraryCS.GetAttrValue(player, max);
+            var curValue = BGUFunctionLibraryCS.GetAttrValue(player, cur);
+            if (maxValue > 0 && curValue < maxValue)
+            {
+                BGUFunctionLibraryCS.BGUSetAttrValue(player, cur, maxValue);
+                if (_refillLogs < 10)
+                {
+                    _refillLogs++;
+                    A11yLog.Info($"[LockVitals] 回满{label}: {curValue:F0}→{maxValue:F0}");
+                }
+            }
         }
         catch { }
     }

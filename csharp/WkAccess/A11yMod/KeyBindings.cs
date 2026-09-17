@@ -22,9 +22,10 @@ internal static class KeyBindings
         // 跑图不被战斗耽误；再按关闭恢复正常游戏（不跳剧情）。默认关闭。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D, ToggleOneHitKill);
 
-        // Ctrl+H → 锁血开关（2026-08-14 用户需求）：开启后血量受击即回满，不会被秒；
+        // Ctrl+H → 锁血锁蓝开关（2026-08-14 用户需求锁血；2026-09-18 用户要求扩成"锁血 + 锁蓝"，
+        // 仍是这一个键）：开启后血量受击即回满、蓝量（法力）也一直回满，不会被秒也不用省法术；
         // 再按关闭恢复正常。默认关闭（教学序章不生效）。
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.H, ToggleLockHp);
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.H, ToggleLockVitals);
 
         // Ctrl+I → 无限隐身开关（2026-08-16 用户需求）：开启后玩家持续隐身（敌人不可感知/不可锁定），
         // 再按关闭恢复正常。默认关闭。
@@ -94,19 +95,20 @@ internal static class KeyBindings
         }
     }
 
-    /// <summary>锁血开关切换（Ctrl+H）：开启/关闭时播报状态。</summary>
-    static void ToggleLockHp()
+    /// <summary>锁血锁蓝开关切换（Ctrl+H）：开启/关闭时播报状态。</summary>
+    static void ToggleLockVitals()
     {
         try
         {
-            BattleDamageMonitor.LockHpEnabled = !BattleDamageMonitor.LockHpEnabled;
-            var text = BattleDamageMonitor.LockHpEnabled ? "锁血已开启，血量锁定" : "锁血已关闭，恢复正常";
-            A11yLog.Info($"[LockHp] {text}");
+            bool on = !BattleDamageMonitor.LockVitalsEnabled;
+            BattleDamageMonitor.SetLockVitals(on);
+            var text = on ? "锁血锁蓝已开启，血量和蓝量都锁定" : "锁血锁蓝已关闭，恢复正常";
+            A11yLog.Info($"[LockVitals] {text}");
             A11yTolk.Speak(text, interrupt: true);
         }
         catch (Exception ex)
         {
-            A11yLog.Error($"[ToggleLockHp] 异常: {ex.Message}");
+            A11yLog.Error($"[ToggleLockVitals] 异常: {ex.Message}");
         }
     }
 
