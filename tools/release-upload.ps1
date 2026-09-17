@@ -37,9 +37,13 @@ $extra = @{}
 if ($Proxy) { $extra['Proxy'] = $Proxy }
 
 # 2) create the release on the existing tag
+# NOTE: PowerShell 5.1 encodes a string Body as ASCII -> Chinese turns into "?".
+# Always send the JSON as UTF-8 bytes with an explicit charset (2026-09-17 fix).
 $payload = @{ tag_name = $tag; name = $Name; body = $Body; draft = $false; prerelease = $false } | ConvertTo-Json
+$payloadBytes = [System.Text.Encoding]::UTF8.GetBytes($payload)
 $h = @{ Authorization = 'token ' + $token; Accept = 'application/vnd.github+json' }
-$r = Invoke-RestMethod -Uri 'https://api.github.com/repos/wuyu890chat/wukong.mod/releases' -Method Post -Headers $h -Body $payload @extra -TimeoutSec 60
+$r = Invoke-RestMethod -Uri 'https://api.github.com/repos/wuyu890chat/wukong.mod/releases' -Method Post -Headers $h `
+     -ContentType 'application/json; charset=utf-8' -Body $payloadBytes @extra -TimeoutSec 60
 Write-Output ('RELEASE_ID=' + $r.id)
 Write-Output ('HTML=' + $r.html_url)
 
