@@ -29,6 +29,20 @@ public static class ChapterAwardAnnouncer
     static string? _lastItemName;   // 详情面板当前物品名（变化触发播报）
     static bool _endAnnounced;      // 结束页"且听下回分解"提示是否已播（防重）
     static Timer? _timer;
+    /// <summary>场次号（2026-09-18 修摘要双播）：每次启动/停止 +1。
+    /// 延时 1.5s 的任务醒来先对号——页面反复激活时会起多个任务，
+    /// 旧任务醒来看到 _active 又是 true 就会照播（2026-09-18 第四章通关日志实锤：
+    /// 32.837/33.388 两次启动 → 34.355/34.898 两次播报）。</summary>
+    static int _session;
+    /// <summary>摘要播报时刻（TickCount）与"摘要占着喇叭"的时长（2026-09-18 修摘要被抢断）。
+    /// 日志实锤：摘要 +202ms 就被「物品: 获得金光眼眸」抢断（两条都是 interrupt:true）。
+    /// 估时口径：1500ms 起步 + 每字 250ms（保守偏长，宁可晚读奖励格子也不能掐摘要）；
+    /// 真正的放行靠 PollItem 里"页面前进到奖励页"那个条件，所以估长一点不会卡住用户。</summary>
+    static int _summaryTick;
+    static int _summaryMinHoldMs;
+    static int _summaryMaxHoldMs;
+    /// <summary>"暂缓读奖励格子"只记一次日志（防 200ms 轮询刷屏）。</summary>
+    static bool _holdLogged;
 
     static readonly System.Reflection.BindingFlags _flags =
         System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
@@ -45,12 +59,14 @@ public static class ChapterAwardAnnouncer
     public static void Stop()
     {
         _active = false;
+        _session++;          // 作废在途的延时播报任务
         DisposeTimer();
     }
 
     static void StopListening()
     {
         _active = false;
+        _session++;          // 作废在途的延时播报任务
         DisposeTimer();
     }
 
@@ -79,6 +95,7 @@ public static class ChapterAwardAnnouncer
     {
         if (_active) return;
         _active = true;
+        int mySession = ++_session;   // 记下本场次号，延时任务醒来对号
         _lastItemName = null;
         _endAnnounced = false;
         A11yLog.Info("[ChapterAward] 通关结算页监听启动");
@@ -92,7 +109,7 @@ public static class ChapterAwardAnnouncer
             {
                 try
                 {
-                    if (!_active) return;
+                    if (!_active || mySession != _session) return;   // 已被停止/被新一轮取代 → 静默放弃
                     var top = GSG.UIMgr?.GetStackTopUIPage();
                     if (top == null || top.GetType().Name != "UIChapterAward") return;
                     // 摘要只在仍停留在摘要页（Page<3）时播：热重载时用户可能已在物品/结束页，
@@ -104,6 +121,7 @@ public static class ChapterAwardAnnouncer
                         if (!string.IsNullOrEmpty(text))
                         {
                             A11yLog.Info($"[ChapterAward] 播报: {text}");
+                            MarkSummarySpeaking(text!);   // 先登记"摘要占着喇叭"，再开口
                             OnAnnounce?.Invoke(text!);
                         }
                     }
@@ -146,6 +164,22 @@ public static class ChapterAwardAnnouncer
             // 打开行囊查看获得的物品（2026-08-15：结算流程最后一页，F1 实测"确认；查看行囊；且听下回分解"）。
             var ds = ReadField(page, "DataStore");
             int pageIdx = ReadBiPropInt(ReadField(ds, "Page")) ?? 0;
+
+            // 摘要还在念 → 不读奖励格子（2026-09-18 修截断）。
+            // 原实现：摘要播完立刻启动物品轮询，200ms 后就播「获得X」把摘要掐了（日志实锤）。
+            // 放行条件（任一）：①页面前进到奖励页（pageIdx>=3，用户已经翻页，他要听物品）
+            //                  ②估时走完且读屏不再朗读（兜底，防 Page 语义与预期不符时永久不读）
+            if (pageIdx < 3 && SummaryStillSpeaking())
+            {
+                if (!_holdLogged)
+                {
+                    _holdLogged = true;
+                    A11yLog.Info($"[ChapterAward] 摘要播报中（约 {_summaryMinHoldMs / 1000.0:F1}s），暂缓读奖励格子防抢断");
+                }
+                _lastItemName = null;
+                return;
+            }
+
             if (pageIdx >= 4)
             {
                 if (!_endAnnounced)
@@ -229,6 +263,30 @@ public static class ChapterAwardAnnouncer
         catch { return 0; }
     }
 
+    /// <summary>登记摘要播报开始：按字数估一个"占着喇叭"的时长窗。</summary>
+    static void MarkSummarySpeaking(string text)
+    {
+        _summaryTick = Environment.TickCount;
+        int hold = 1500 + 250 * text.Length;
+        if (hold < 4000) hold = 4000;
+        if (hold > 30000) hold = 30000;
+        _summaryMinHoldMs = hold;
+        _summaryMaxHoldMs = hold + 8000;   // 读屏明确还在念时，最多再多等 8 秒
+        _holdLogged = false;
+    }
+
+    /// <summary>摘要是否还占着喇叭。
+    /// 估时窗内一律算"还在念"；过了估时窗，只有读屏**确实报在朗读**才继续等（最多到 maxHold）。
+    /// NVDA 下 IsSpeaking 恒 false（Tolk 的 NVDA 驱动没实现），所以实际就是按估时窗放行。</summary>
+    static bool SummaryStillSpeaking()
+    {
+        int elapsed = Environment.TickCount - _summaryTick;
+        if (elapsed < 0) return false;                 // TickCount 回绕保护
+        if (elapsed < _summaryMinHoldMs) return true;
+        if (elapsed >= _summaryMaxHoldMs) return false;
+        return A11yTolk.IsSpeaking();
+    }
+
     /// <summary>组装摘要文本：章节名 + 等级 + 经验 + 灵光点 + 灵蕴。</summary>
     static string? BuildSummaryText(GSUIPage page)
     {
@@ -257,13 +315,15 @@ public static class ChapterAwardAnnouncer
                 int.TryParse(Clean(ReadFieldText(page, "TxtNumExp"))?.TrimStart('+', '＋'), out addExp);
             if (addExp > 0) parts.Add($"获得经验 {addExp}");
 
-            // 灵光点（widget 直接填充=本次获得值）
+            // 灵光点（widget 直接填充=本次获得值）。2026-09-18 修：原来值是 "0" 就整段跳过，
+            // 用户第四章通关页面明明显示「灵光点 0」却没念（日志实锤）；改成"页面有这段文字就念"，
+            // 页面真没这个字段（读不到文本）才跳过。
             var sp = Clean(ReadFieldText(page, "TxtNumSP"));
-            if (!string.IsNullOrEmpty(sp) && sp != "0") parts.Add($"灵光点 {sp}");
+            if (!string.IsNullOrEmpty(sp)) parts.Add($"灵光点 {sp}");
 
-            // 灵蕴（widget 直接填充=本次获得值）
+            // 灵蕴（widget 直接填充=本次获得值）。同上：原 "0" 过滤一并去掉，口径保持一致。
             var res = Clean(ReadFieldText(page, "TxtNumResource"));
-            if (!string.IsNullOrEmpty(res) && res != "0") parts.Add($"灵蕴 {res}");
+            if (!string.IsNullOrEmpty(res)) parts.Add($"灵蕴 {res}");
 
             if (parts.Count == 0) return null;
             return "通关结算。" + string.Join("。", parts);

@@ -28,6 +28,10 @@ public static class A11yTolk
         [MarshalAs(UnmanagedType.LPWStr)] string str,
         [MarshalAs(UnmanagedType.I1)] bool interrupt);
 
+    [DllImport("Tolk.dll", CharSet = CharSet.Unicode, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    private static extern bool Tolk_IsSpeaking();
+
     static bool _loaded;
     static bool _failedOnce;                      // 是否加载失败过（节流前提，2026-08-11 修复）
     static long _lastFailTick;                    // 加载失败节流（10s 内不重试，防高频播报刷屏）
@@ -60,6 +64,19 @@ public static class A11yTolk
             A11yLog.Warning($"{Prefix} Tolk load failed: {e.GetType().Name}: {e.Message} (Tolk.dll 未找到或版本不匹配)");
             _loaded = false;
         }
+    }
+
+    /// <summary>读屏当前是否在朗读（Tolk_IsSpeaking）。
+    ///
+    /// 用途：长播报（通关结算摘要等）被后续 interrupt:true 播报抢断的防护，见 ChapterAwardAnnouncer。
+    /// **注意不能只靠它判断"念完了"**：NVDA 的 Tolk 驱动没实现 IsSpeaking，实测恒返回 false
+    /// （只有 SAPI 一类驱动会真返回）——所以调用方必须自带"按字数估时"的兜底下限，
+    /// 本函数只用来在它**确实报 true 时延长等待**。</summary>
+    public static bool IsSpeaking()
+    {
+        if (!_loaded) return false;
+        try { return Tolk_IsSpeaking(); }
+        catch { return false; }
     }
 
     public static void Speak(string text, bool interrupt = false)
