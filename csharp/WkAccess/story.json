@@ -364,7 +364,7 @@
           { "name": "石父", "kind": "boss", "note": "灰烬台墙边" },
           { "name": "灰铜战车", "kind": "boss", "note": "第2辆战车" },
           { "name": "萍萍", "kind": "npc", "note": "小狐狸，获救后贯穿剧情" },
-          { "name": "急如风、快如火", "kind": "boss", "note": "双怪守关" },
+          { "name": "急如火、快如风", "kind": "boss", "note": "双怪守关（游戏血条名/影神图名为急如火、快如风；areas.json 同名点已同步改正）" },
           { "name": "灰烬林-火燎二关", "kind": "shrine" },
           { "name": "丹灶谷-谷口", "kind": "shrine" },
           { "name": "云里雾、雾里云", "kind": "boss", "note": "双怪守山道" },
