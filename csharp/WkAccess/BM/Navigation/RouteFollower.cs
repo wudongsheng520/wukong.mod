@@ -29,7 +29,7 @@ internal static class RouteFollower
 {
     static readonly object Lock = new();
     static volatile bool _running;
-    static Thread? _thread;
+    static volatile Thread? _thread;   // 2026-09-18：加 volatile——跟随线程/收尾都要读它判"我是否还是当前路线线程"
     static volatile bool _stop;   // 2026-08-11：volatile——跟随线程无锁读、游戏线程锁内写，防热重载/停止时序读到旧值
 
     // 当前路线（世界坐标路径点）
@@ -524,12 +524,19 @@ internal static class RouteFollower
         }
         finally
         {
-            NavigationBeacon.SuspendRoute();   // 声呐信标挂起（2026-09-03）：导航结束/线程退出后不再响
-            lock (Lock)
+            // 收尾只在自己仍是"当前路线线程"时做（2026-09-18）：StopIfOwner 打旗/清 _thread 后，
+            // 旧线程最多还要 200ms（循环周期）才醒过来。这期间玩家若已重新发起导航，
+            // 旧线程再挂起信标、清 _running/_owner，就会连新路线一起干掉（新导航没叮声）。
+            // 循环条件（上面 while）早就用同一个 _thread 引用判定，这里补齐同一套判定。
+            if (ReferenceEquals(Thread.CurrentThread, _thread))
             {
-                _running = false;
-                _owner = null;   // 导航结束：发起者解除绑定
-                _backupGoal = null;   // 备用坐标一次性（2026-08-14）
+                NavigationBeacon.SuspendRoute();   // 声呐信标挂起（2026-09-03）：导航结束/线程退出后不再响
+                lock (Lock)
+                {
+                    _running = false;
+                    _owner = null;   // 导航结束：发起者解除绑定
+                    _backupGoal = null;   // 备用坐标一次性（2026-08-14）
+                }
             }
         }
     }
