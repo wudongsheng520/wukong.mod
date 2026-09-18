@@ -128,6 +128,18 @@ public static partial class SceneMonitor
         // 战斗闸门轮询（2026-08-21）：内部 1 秒节流，战斗（Boss/头目/小怪）中禁用 左/上/右 辅助键
         CombatGate.Poll();
 
+        // 剧情 CG 状态（2026-09-18）：订阅游戏电影事件（开始/结束），失败下轮重试；内部防重
+        try
+        {
+            var world = WkUtils.GetWorld();
+            if (world != null) CgSpeaker.TryInit(world);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SceneMonitor] CgSpeaker 初始化失败: {ex.Message}");
+        }
+        CgSpeaker.Poll();   // 超时兜底（内部 15 秒节流）：结束事件漏发时不至于把导航永久静默
+
         // 击败播报（2026-09-04 事件驱动）：订阅原生被击杀事件，无需轮询
         try
         {

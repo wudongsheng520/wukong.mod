@@ -4,6 +4,7 @@ using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using WkAccess.A11yMod;   // 2026-08-30：EnvironmentScanSpeaker.SpeechGen（双击作废延迟念词）
 using WkAccess.BM.Battle;
+using WkAccess.BM.UI;     // 2026-09-18：CgSpeaker（剧情 CG 闸门）
 
 namespace WkAccess.BM.Navigation;
 
@@ -52,6 +53,7 @@ internal static class RouteFollower
     static int _endReplanCount;             // 截断续航次数（2026-08-15：防自动续航死循环）
     static volatile bool _needReplan;       // 目标切换旗子：跟随线程下一轮用新目标重新寻路
     static volatile bool _needRepath;       // 玩家主动重询旗子（2026-09-16）：三连上键触发，同一目标重新寻路
+    static volatile bool _repathSilent;     // 本次重询不播报（2026-09-18）：剧情 CG 结束后的自动重询用（用户要求静默）
     static object? _owner;                  // 导航发起者（NavMenu 锁槽引用）：解锁时只停自己发起的导航
 
     const float TurnAheadCm = 1500f;    // 弯道提前 15m 播报
@@ -231,6 +233,7 @@ internal static class RouteFollower
             return;
         }
         _needRepath = true;
+        _repathSilent = false;   // 玩家自己按的：永远要出声（防被 CG 恢复留下的静默标记吞掉播报）
         A11yLog.Info("[路线跟随] 玩家主动重询路线（左摇杆双击）");
     }
 
@@ -315,8 +318,36 @@ internal static class RouteFollower
             // 线程身份校验（2026-08-11 高危修复）：热重载 Stop() 只置旗子不 Join，旧线程若卡在
             // 游戏线程队列里醒来时可能已被新线程顶替（_thread 已指向新线程）——校验"我还是当前
             // 线程"才继续跑，否则安静退出，杜绝双线程双播报/双解锁。
+            bool cgPaused = false;   // 剧情 CG 期间是否已挂起（2026-09-18）：与 CG 闸门配对，防重复挂起/漏恢复
             while (!_stop && ReferenceEquals(Thread.CurrentThread, _thread))
             {
+                // 剧情 CG 闸门（2026-09-18 用户定稿）：CG 期间导航"暂停"——整轮静默（不读坐标、不播报、
+                // 不重规划、不判到达，线程保活）+ 声呐挂起（连正在响的那一声一起掐掉），别盖住 CG。
+                // CG 结束即恢复；若 CG 里玩家已被演出送到目的地，恢复后第一轮就走原有的到达逻辑收尾结束导航
+                // （用户要求：恢复的前提是"确实还没到目的地"——到了就让它正常报到达）。
+                // 放在战斗闸门之前：两个闸门同时开着时先进 CG 分支，挂起/恢复的记账不会错位。
+                if (CgSpeaker.IsInCg)
+                {
+                    if (!cgPaused)
+                    {
+                        cgPaused = true;
+                        NavigationBeacon.SuspendRoute();   // 声呐立即挂起（含停掉专用声道正在响的样本）
+                        A11yLog.Info("[路线跟随] 进入剧情CG：导航挂起（声呐停、播报静默，CG 结束自动恢复）");
+                    }
+                    Thread.Sleep(600);
+                    continue;
+                }
+                if (cgPaused)
+                {
+                    cgPaused = false;
+                    NavigationBeacon.ResetRoute();   // CG 里角色可能被演出挪走：重置声呐锚点，按当前进度重新起叮
+                    // 用户要求（2026-09-18）：CG 打断后恢复时，直接对目标重新问一次路、刷新路线——不播报。
+                    // 复用"玩家主动重询"那条通道（失败保持原路线继续跟随，不会把导航问没了）。
+                    _needRepath = true;
+                    _repathSilent = true;
+                    A11yLog.Info("[路线跟随] 剧情CG结束：导航恢复（自动重询路线，不播报）");
+                }
+
                 // 战斗闸门（2026-08-22 用户需求）：战斗中导航保持存活但整轮静默——
                 // 不读坐标、不播报（弯道/进度/标记/偏离全静音）、不重规划、不判到达，
                 // 线程纯睡眠等脱战（CombatGate 3 秒粘滞）；脱战后下一轮按正常逻辑原样恢复，
@@ -370,9 +401,13 @@ internal static class RouteFollower
 
                 // 玩家主动重询（2026-09-16 三连上键）：同一目标重新寻路。失败不中断导航——
                 // 盘丝洞落差口本来就常问不到路，玩家要的是"再问一次"而不是"导航被停掉"。
+                // 2026-09-18：剧情 CG 结束后也走这条（_repathSilent = 不播报，用户要求恢复时直接刷新路线别出声）。
                 if (_needRepath)
                 {
                     _needRepath = false;
+                    bool silent = _repathSilent;
+                    _repathSilent = false;
+                    string who = silent ? "CG恢复自动重询" : "玩家主动重询";
                     var repathGoal = new FVector(_goalX, _goalY, _goalZ);
                     float oldEndGap = _path.Count > 0 ? DistanceCm(_path[_path.Count - 1], repathGoal) : float.MaxValue;
                     if (ComputeRoute(pos))
@@ -387,13 +422,13 @@ internal static class RouteFollower
                         replanned = true;           // 本轮跳过偏离检查（新路径以当前位置为起点）
                         _startTick = Environment.TickCount;   // 抑制重询后立刻的转弯播报
                         _lastProgressM = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
-                        A11yTolk.Speak("导航路线已刷新", interrupt: false);
-                        A11yLog.Warning($"[路线跟随] 玩家主动重询: 终点距目标 {oldEndGap / 100f:F0}m -> {newEndGap / 100f:F0}m（距目标 {toGoal / 100f:F0}m）");
+                        if (!silent) A11yTolk.Speak("导航路线已刷新", interrupt: false);
+                        A11yLog.Warning($"[路线跟随] {who}: 终点距目标 {oldEndGap / 100f:F0}m -> {newEndGap / 100f:F0}m（距目标 {toGoal / 100f:F0}m）");
                     }
                     else
                     {
-                        A11yTolk.Speak("没问到路", interrupt: false);
-                        A11yLog.Warning("[路线跟随] 玩家主动重询失败（NavMesh 无路径），保持原路线继续跟随");
+                        if (!silent) A11yTolk.Speak("没问到路", interrupt: false);
+                        A11yLog.Warning($"[路线跟随] {who}失败（NavMesh 无路径），保持原路线继续跟随");
                     }
                 }
 

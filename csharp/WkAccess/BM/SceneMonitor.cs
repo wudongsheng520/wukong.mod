@@ -173,6 +173,7 @@ public static partial class SceneMonitor
     static void OnEvtPreLoadMap(string mapName)
     {
         CombatGate.Reset();   // 战斗闸门跨图复位（2026-08-21）：防交战标志残留导致按键长期禁用
+        CgSpeaker.Reset("切场景");   // CG 状态跨图复位（2026-09-18）：防结束事件跨图漏发导致导航永久静默
         PopupSpeaker.ResetGourdBaseline();   // 切图作废葫芦基线（2026-09-09）：换角色属性未就绪会读到垃圾饮数误报
         GameState.SetMapName(mapName);
         WorldEntityScanner.InvalidateCache();   // 世界枚举场景缓存失效（2026-08-27）
@@ -291,9 +292,9 @@ public static partial class SceneMonitor
 
     static void OnEvtSetGamePause(EPauseEvent pauseEvent, bool isPaused)
     {
-        // CG/演出进入瞬间：UIAndBattleInput 瞬时暂停脉冲（3-5ms 恢复，探针实锤 2026-08-10）
-        if (isPaused && pauseEvent == EPauseEvent.UIAndBattleInput)
-            CgSpeaker.NotifyPausePulse();
+        // 2026-09-18：原来这里靠 UIAndBattleInput 瞬时暂停脉冲判"进 CG"（3-5ms 恢复，探针实锤 2026-08-10）。
+        // 该判定已全面废弃——CG 状态改由游戏电影事件驱动（CgSpeaker 订阅 Evt_PlayMovieInstance /
+        // Evt_MovieInstanceFinish），既有开始也有结束，不再需要这个粗糙的脉冲。此处只保留日志。
         A11yLog.Info($"[SceneMonitor] ⏸️ SetGamePause: {pauseEvent} -> {(isPaused ? "暂停" : "恢复")}");
     }
 }
