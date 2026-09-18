@@ -192,27 +192,85 @@ public static class AreasData
         return -1;
     }
 
-    /// <summary>按地图名（关卡代号）匹配地图编号（如 "HFM02" → 20），失败返回 -1。
-    /// 逻辑与 ChapterFromMapName 相同，只是返回 map 编号（MapBoundsProvider 选地图资产用）。</summary>
+    /// <summary>按地图名（关卡名）匹配地图编号（如 ".../HYS01/HYS_PersistentLevel" → 50），失败返回 -1。
+    /// 2026-09-18 改为"最长公共前缀"：老写法先把关卡名截到第一个下划线（"HFM_DuJiaoXian_PersistentLevel"
+    /// → "HFM"），再按前缀取**第一个**命中，于是斯哈里国(HFM_DuJiaoXian…, map=25) 被判成黄风岭(20)。
+    /// 现在拿完整关卡名和各图 code 比公共前缀长度，最长的赢：HYS_PersistentLevel→HYS_PersistentLevel_C_1_1(50)、
+    /// HFM_DuJiaoXian_PersistentLevel→HFM_DuJiaoXian_Persist_C_0(25)。</summary>
     public static int MapIdFromMapName(string mapName)
     {
         try
         {
             if (string.IsNullOrEmpty(mapName)) return -1;
             int idx = mapName.LastIndexOf('/');
-            string levelToken = idx >= 0 ? mapName.Substring(idx + 1) : mapName;
-            int sep = levelToken.IndexOf('_');
-            if (sep > 0) levelToken = levelToken.Substring(0, sep);
-            if (levelToken.Length < 2) return -1;
+            string levelFile = idx >= 0 ? mapName.Substring(idx + 1) : mapName;
+            if (levelFile.Length < 2) return -1;
+            int bestMap = -1, bestLen = 0;
             foreach (var a in _areas)
             {
                 if (string.IsNullOrEmpty(a.Code)) continue;
-                if (a.Code.StartsWith(levelToken, StringComparison.OrdinalIgnoreCase))
-                    return a.Map;
+                int n = CommonPrefixLen(levelFile, a.Code);
+                if (n < 2) continue;   // 至少两个字符才认（HYS/HFM…），防单字符乱配
+                if (n > bestLen) { bestLen = n; bestMap = a.Map; }
             }
+            return bestMap;
         }
         catch { }
         return -1;
+    }
+
+    /// <summary>公共前缀长度（忽略大小写；关卡名在不同平台大小写写法不一致）。</summary>
+    static int CommonPrefixLen(string a, string b)
+    {
+        int n = Math.Min(a.Length, b.Length), i = 0;
+        while (i < n && char.ToUpperInvariant(a[i]) == char.ToUpperInvariant(b[i])) i++;
+        return i;
+    }
+
+    /// <summary>
+    /// 这个名字的点在 areas.json 里登记属于哪张地图（同图判定用，2026-09-18）。
+    /// 关键：**按点名**找归属，不按坐标范围——第 5 章火焰山(50) 与碧水洞(70) 的坐标范围大面积重叠
+    /// （碧水洞-水火道 (96268,-68920) 离火焰山灰铜战车那一片只有 100 多米），按范围判归属必然串图。
+    /// 匹配顺序：整名 → 站名最后一段 → 点名以该段结尾；再用坐标就近（≤300 米）确认，
+    /// 避免"打坐点/宝箱"这类同名点把别的图带进来。
+    /// 命中多张图时：含 preferMapId（当前图）就按当前图算，否则只有唯一一张才算，仍不唯一返回 -1（交给上层兜底）。
+    /// </summary>
+    public static int MapIdOfRegisteredPoint(string name, float x, float y, float z, int preferMapId)
+    {
+        try
+        {
+            var key = NormalizeName(name);
+            if (key.Length == 0) return -1;
+            string seg = key;
+            int cut = key.LastIndexOf('·');
+            if (cut >= 0 && cut < key.Length - 1) seg = key.Substring(cut + 1);
+
+            var near = new List<int>();    // 名字命中 + 坐标就近（强证据）
+            var named = new List<int>();   // 仅名字命中（弱证据）
+            foreach (var a in _areas)
+            {
+                foreach (var p in a.Points)
+                {
+                    var pn = NormalizeName(p.Name);
+                    bool hit = pn == key || pn == seg || (seg.Length >= 2 && pn.EndsWith(seg, StringComparison.Ordinal));
+                    if (!hit) continue;
+                    if (!named.Contains(a.Map)) named.Add(a.Map);
+                    double dx = p.X - x, dy = p.Y - y;
+                    if (Math.Sqrt(dx * dx + dy * dy) <= 30000.0 && !near.Contains(a.Map)) near.Add(a.Map);
+                }
+            }
+            if (near.Count > 0) return PickMap(near, preferMapId);
+            if (named.Count > 0) return PickMap(named, preferMapId);
+        }
+        catch { }
+        return -1;
+    }
+
+    /// <summary>候选地图集合里定夺：含当前图 → 当前图；否则唯一一张才算；多张各执一词 → -1。</summary>
+    static int PickMap(List<int> candidates, int preferMapId)
+    {
+        if (preferMapId > 0 && candidates.Contains(preferMapId)) return preferMapId;
+        return candidates.Count == 1 ? candidates[0] : -1;
     }
 
     /// <summary>名字归一化：去掉空白、" - "与"·"等价、剥掉括号注释（areas.json 条目带

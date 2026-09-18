@@ -422,6 +422,39 @@ public static class RebirthPointLibrary
     }
 
     /// <summary>
+    /// 按剧情站名查该土地庙"属于哪张地图"（原生 FUStRebirthPointDesc.MapID，权威；同图判定用，2026-09-18）。
+    /// 站名常带区域前缀（"灰烬林-春秋寨" vs 游戏名"春秋寨"）：先整名匹配，再取最后一段匹配
+    /// （与 FindPosByStationName 同思路）。返回 -1 = 查不到（不是土地庙 / 名字对不上）。
+    /// 注意：只认土地庙，Boss 首见位置库（_bossPos）没有地图信息。
+    /// </summary>
+    public static int FindMapIdByStationName(string stationName)
+    {
+        try
+        {
+            var key = AreasData.NormalizeName(stationName);
+            if (key.Length == 0) return -1;
+            if (TryGetMapIdByName(key, out int mapId)) return mapId;
+            int idx = key.LastIndexOf('·');
+            if (idx >= 0 && idx < key.Length - 1 && TryGetMapIdByName(key.Substring(idx + 1), out mapId)) return mapId;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[RebirthPointLibrary] 查地图编号异常: {ex.Message}");
+        }
+        return -1;
+    }
+
+    /// <summary>归一化名 → MapID（查不到或 MapID=0 都算没有）。</summary>
+    static bool TryGetMapIdByName(string normalizedName, out int mapId)
+    {
+        mapId = -1;
+        if (!_idByName.TryGetValue(normalizedName, out int id)) return false;
+        if (!_byId.TryGetValue(id, out var e) || e.MapId <= 0) return false;
+        mapId = e.MapId;
+        return true;
+    }
+
+    /// <summary>
     /// 按 Boss/精英站名查原生坐标（2026-08-13）：Boss 无 ConfigID 表，走首见位置库。
     /// 返回 null = 该 Boss 还没见过（未收集）。名字匹配与 StoryData.NameMatch 同思路（最后一段）。
     /// </summary>

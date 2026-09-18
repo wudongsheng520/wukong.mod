@@ -35,12 +35,80 @@ public static class MapBoundsProvider
     }
 
     /// <summary>
-    /// 目标坐标是否落在当前地图边界框内（2026-08-18，传送同图判定用）：
-    /// 落在框内 = 同图（无论该站有无实时实体，都能瞬移）；框外 = 跨图（不瞬移）。
-    /// 边界框来自游戏地图资产（DA_MapArea_Base），解析失败则回退则按玩家距离判断——
-    /// 千级米内视为同图（跨图坐标通常远在万级米外）。
+    /// 传送"同图判定"（2026-09-18 重做）：**先比地图编号，而不是比坐标边界框**。
+    ///
+    /// 老办法（只看 DA_MapArea_Base 边界框）对第 3~6 章不可靠：那些章节的地图资产加载不到
+    /// （实测日志 `[MapBounds] 候选资产ID=50 加载失败(null)`，第 5 章几十次从没成功过），
+    /// 于是退回固定候选表 [10,1,1000,1010,20]，撞上哪张算哪张——玩家在火焰山却被套上黑风山/
+    /// 黄风岭的框，同图的点（如离灰烬台 530 米的春秋寨）被判"不在当前地图，走过去吧"。
+    ///
+    /// 新判定（只用 mod 已有数据，不碰游戏内部接口）：
+    ///   ① 实时目标（世界里有活实体）→ 一定同图，直接放行；
+    ///   ② 目标名能在游戏原生土地庙表查到 → 比 MapID（FUStRebirthPointDesc.MapID，权威）；
+    ///   ③ 目标名在 areas.json 里有登记 → 比它登记的那张图（按点名找，不按坐标范围）；
+    ///   ④ 以上都判不出 → 退回老边界框逻辑（保持原行为，不乱放行）。
+    /// 为什么不能按坐标范围判：火焰山(50) 与碧水洞(70) 的坐标范围大面积重叠（碧水洞-水火道
+    /// (96268,-68920) 距火焰山灰铜战车仅百余米），范围判定必然把两个关卡混成一个。
     /// </summary>
-    public static bool IsPointInCurrentMap(FVector pos)
+    public static bool IsSameMap(FVector pos, string? stationName, bool hasLiveActor)
+    {
+        int cur = CurrentMapId();
+        if (hasLiveActor)
+        {
+            // 活实体是当前世界里的对象，坐标必然同一张图（Boss/宝箱/香炉等动态锁走这条）
+            A11yLog.Info($"[MapCheck] {Tag(stationName)} → 实时目标，同图放行（当前图={cur}）");
+            return true;
+        }
+        int tgt = TargetMapId(pos, stationName, cur);
+        if (cur > 0 && tgt > 0)
+        {
+            bool same = cur == tgt;
+            A11yLog.Info($"[MapCheck] {Tag(stationName)} → 图编号 当前={cur} 目标={tgt} ⇒ {(same ? "同图，可瞬移" : "跨图，不瞬移")}");
+            return same;
+        }
+        bool legacy = IsPointInCurrentMapLegacy(pos);
+        A11yLog.Info($"[MapCheck] {Tag(stationName)} → 判不出图编号（当前={cur} 目标={tgt}），退回边界框：{(legacy ? "放行" : "拒绝")}");
+        return legacy;
+    }
+
+    static string Tag(string? name) => string.IsNullOrEmpty(name) ? "(无名目标)" : name!;
+
+    /// <summary>当前所在地图编号：关卡 ID → 地图名 → 0（未知，交给上层兜底）。
+    /// 两个来源都要求"是已知章节地图"才认，挡住 1000/1010 这类非章节关卡号。</summary>
+    public static int CurrentMapId()
+    {
+        try
+        {
+            int lv = GameState.CurrentLevelId;
+            if (IsKnownMap(lv)) return lv;
+            int byName = AreasData.MapIdFromMapName(GameState.CurrentMapName);
+            if (IsKnownMap(byName)) return byName;
+        }
+        catch { }
+        return 0;
+    }
+
+    static bool IsKnownMap(int mapId) => mapId > 0 && AreasData.ChapterFromMapId(mapId) > 0;
+
+    /// <summary>目标属于哪张图：原生土地庙表 MapID → areas.json 登记归属 → -1（判不出）。</summary>
+    static int TargetMapId(FVector pos, string? stationName, int curMapId)
+    {
+        if (string.IsNullOrEmpty(stationName)) return -1;
+        try
+        {
+            int byShrine = RebirthPointLibrary.FindMapIdByStationName(stationName!);
+            if (byShrine > 0) return byShrine;
+            return AreasData.MapIdOfRegisteredPoint(stationName!, pos.X, pos.Y, pos.Z, curMapId);
+        }
+        catch { return -1; }
+    }
+
+    /// <summary>
+    /// 老边界框判定（2026-08-18 版，2026-09-18 起只当兜底用，见 IsSameMap）：
+    /// 目标坐标是否落在当前地图边界框内：落在框内 = 同图（无论该站有无实时实体，都能瞬移）；框外 = 跨图。
+    /// 边界框来自游戏地图资产（DA_MapArea_Base），解析失败则按玩家距离判断——3km 内视为同图。
+    /// </summary>
+    static bool IsPointInCurrentMapLegacy(FVector pos)
     {
         EnsureResolved();
         if (_resolved)

@@ -408,7 +408,7 @@ public static class NavMenu
     /// <summary>
     /// 剧情菜单传送确认入口（单击右十字，2026-08-18 用户定稿——原双击上键改为单击右键）：
     /// 从剧情菜单进入"是否传送到XX"确认态；锁定点传送走三键双击入口（2026-08-23 起，08.22.5 改双击）。
-    /// 守护：仅 Selecting 态可用；坐标需落在当前地图框内（MapBoundsProvider，2026-08-18 修复）。
+    /// 守护：仅 Selecting 态可用；需同图（MapBoundsProvider.IsSameMap，2026-09-18 图编号判定）。
     /// </summary>
     public static void OnTeleportRequest()
     {
@@ -429,12 +429,11 @@ public static class NavMenu
             Speak($"未找到{st.Name}，走到附近再试");
             return;
         }
-        // 同图判定（2026-08-18 修复）：看目标坐标是否落在当前地图边界框内，而非"有无实时实体"。
-        // Boss 打过/未加载时没有活实体，但坐标（首见位置/areas.json）仍在当前图内 → 照样可瞬移；
-        // 坐标在框外（跨图/未游览）→ 不瞬移（跨图硬传会掉虚空）。
-        if (!MapBoundsProvider.IsPointInCurrentMap(res.Pos))
+        // 同图判定（2026-09-18 重做：比"图编号"，不再只看边界框——第 5 章地图资产加载不到，
+        // 老边界框会拿别章地图的框硬套，把同图的春秋寨判成"不在当前地图"。详见 MapBoundsProvider.IsSameMap）
+        if (!MapBoundsProvider.IsSameMap(res.Pos, st.Name, res.Actor != null))
         {
-            A11yLog.Info($"[NavMenu] 传送：{st.Name} 坐标在当前地图框外（跨图），不瞬移");
+            A11yLog.Info($"[NavMenu] 传送：{st.Name} 跨图（不在当前地图），不瞬移");
             Speak($"{st.Name}不在当前地图，传送不了，走过去吧");
             return;
         }
@@ -499,8 +498,8 @@ public static class NavMenu
                 var p = EnvironmentScanner.ResolveLiveTargetPos(pending.Actor);
                 tx = p.X; ty = p.Y; tz = p.Z;
             }
-            // 二次校验（与入口一致）：坐标在当前地图框内才放行（2026-08-18 同图规则）
-            if (!MapBoundsProvider.IsPointInCurrentMap(new FVector(tx, ty, tz)))
+            // 二次校验（与入口一致）：同图判定（2026-09-18 图编号规则）
+            if (!MapBoundsProvider.IsSameMap(new FVector(tx, ty, tz), pending.Name, pending.Actor != null))
             {
                 A11yLog.Warning($"[NavMenu] 锁定点传送执行失败（跨图）: {pending.Name}");
                 Exit($"{pending.Name}传送不了，走过去吧");
@@ -536,8 +535,8 @@ public static class NavMenu
             return;
         }
         CurrentMode = Mode.Idle;   // 确认传送：先离态，防确认期间多次触发
-        // 二次校验（2026-08-18）：坐标在当前地图框内才放行（同图判定与入口一致；跨图=不瞬移）
-        if (res == null || playerPos == null || !MapBoundsProvider.IsPointInCurrentMap(res.Pos))
+        // 二次校验（2026-09-18 图编号规则，与入口一致；跨图=不瞬移）
+        if (res == null || playerPos == null || !MapBoundsProvider.IsSameMap(res.Pos, st.Name, res.Actor != null))
         {
             A11yLog.Warning($"[NavMenu] 传送执行失败（解析不到/跨图）: {st.Name}");
             Exit("该站传送不了，走过去吧");
@@ -554,7 +553,7 @@ public static class NavMenu
     /// 只认建筑锁（_landmarkLock）；锁空/非空闲态忽略（锁空时双击=两次扫描，静默不打扰）。
     /// 进入传送确认态后左右切确认/取消、A键定、长按上键退出（与剧情菜单传送同款）。
     /// 守护：仅 Idle 态可进入；动态目标已死/已消失不给传；
-    /// 坐标必须落在当前地图框内（沿用 IsPointInCurrentMap，跨图不瞬移）。
+    /// 坐标必须同图（MapBoundsProvider.IsSameMap，跨图不瞬移）。
     /// </summary>
     public static void OnLandmarkTeleportRequest()
     {
@@ -574,7 +573,7 @@ public static class NavMenu
     /// 只认交互物锁（_interactLock）；锁空/非空闲态忽略（锁空时双击=两次扫描，静默不打扰）。
     /// 进入传送确认态后左右切确认/取消、A键定、长按上键退出（与剧情菜单传送同款）。
     /// 守护：仅 Idle 态可进入；动态目标已死/已消失不给传；
-    /// 坐标必须落在当前地图框内（沿用 IsPointInCurrentMap，跨图不瞬移）。
+    /// 坐标必须同图（MapBoundsProvider.IsSameMap，跨图不瞬移）。
     /// </summary>
     public static void OnInteractTeleportRequest()
     {
@@ -641,10 +640,10 @@ public static class NavMenu
             var p = EnvironmentScanner.ResolveLiveTargetPos(target.Actor);
             tx = p.X; ty = p.Y; tz = p.Z;
         }
-        // 同图判定（与剧情传送入口一致，2026-08-18 规则）：框外=跨图不瞬移
-        if (!MapBoundsProvider.IsPointInCurrentMap(new FVector(tx, ty, tz)))
+        // 同图判定（与剧情传送入口一致，2026-09-18 图编号规则）：跨图不瞬移
+        if (!MapBoundsProvider.IsSameMap(new FVector(tx, ty, tz), target.Name, target.Actor != null && !target.Actor.IsDestroyed))
         {
-            A11yLog.Info($"[NavMenu] 锁定点传送：{target.Name} 坐标在当前地图框外（跨图），不瞬移");
+            A11yLog.Info($"[NavMenu] 锁定点传送：{target.Name} 跨图（不在当前地图），不瞬移");
             Speak($"{target.Name}不在当前地图，传送不了");
             return;
         }
