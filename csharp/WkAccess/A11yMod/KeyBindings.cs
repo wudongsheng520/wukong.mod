@@ -215,10 +215,11 @@ internal static class KeyBindings
     {
         try
         {
-            // 影神图（游记 → 影神图；EnPageID.CollectionMain=52）：Y 键读当前卡片的
-            // 「名字。诗：…。故事：…」（2026-09-21 适配，数据链路见 CollectionAnnouncer）。
-            // 放在最前：这页也吃方向键选条目，不能被下面申猴/背包等分支抢走按键。
-            if (GameState.IsPageOpen((int)EnPageID.CollectionMain))
+            // 影神图（游记 → 影神图）：Y 键读当前卡片的「名字。诗：…。故事：…」
+            // （2026-09-21 适配，数据链路见 CollectionAnnouncer）。
+            // 页面判断是"按下那一刻实时查"，不是轮询/状态订阅；
+            // 放在最前：这页也吃方向键选条目，不能被下面申猴/背包等分支抢走 Y 键。
+            if (CollectionAnnouncer.IsCurrentPage())
             {
                 var cardDesc = CollectionAnnouncer.GetCurrentDescription();
                 if (!string.IsNullOrEmpty(cardDesc))

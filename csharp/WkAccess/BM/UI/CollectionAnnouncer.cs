@@ -1,4 +1,5 @@
 using WkAccess.A11y;
+using WkAccess.BM;
 
 namespace WkAccess.BM.UI;
 
@@ -23,6 +24,19 @@ namespace WkAccess.BM.UI;
 /// </summary>
 public static class CollectionAnnouncer
 {
+    /// <summary>是否正在影神图：① 事件驱动的页面打开状态（这页会发 Evt_UIActived，实测有）；
+    /// ② 按下那一刻直接按类型查 UIMgr 的实时判断（热重载后事件不会再补发时兜底）。
+    /// 两路都是"读状态"，不轮询、不订阅定时器。</summary>
+    public static bool IsCurrentPage()
+    {
+        try
+        {
+            if (GameState.IsPageOpen((int)EnPageID.CollectionMain)) return true;
+        }
+        catch { }
+        return B1WidgetExtractors.IsCollectionPageShowing();
+    }
+
     /// <summary>Y 键：当前聚焦卡片的详情；读不到返回 null（调用方报"没有可读条目"）。</summary>
     public static string? GetCurrentDescription()
     {

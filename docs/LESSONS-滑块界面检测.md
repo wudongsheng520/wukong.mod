@@ -568,9 +568,11 @@ UIFocusBuffer 早有诊断日志（`[UI.Focus] 诊断: {className}#{gsid} text='
   `UnlockedStage < 1` 时只念「该条目尚未誊录，暂时没有故事」——**不念表里的真名，防剧透**。
 - `KeyBindings.SpeakCurrentItemDescription`：`GameState.IsPageOpen(CollectionMain)` 分支放在**最前**，
   免得被申猴/背包等分支抢走 Y 键；读不到时报「当前没有可读的影神图条目」。
-- 页面登记：`B1PageCache` 加 `BUI_CollectionMain_C → 52`（热重载后靠 SceneMonitor 3 秒轮询恢复打开状态，
-  否则 Ctrl+F5 后 Y 键会静默）；`SceneMonitor._knownPages` 加 52（不再打"未知页面"）；
+- 页面登记：`SceneMonitor._knownPages` 加 52（不再打"未知页面"）；
   `EnvironmentScanSpeaker.BlockingPages` 加 52（这页方向键移条目，不挡会触发扫怪/扫建筑）。
+  **页面判断不走"打开状态"**：Y 键用 `CollectionAnnouncer.IsCurrentPage()`——事件状态或按下那一刻
+  按类型实时查 `UIMgr`，两路都是读状态，不依赖 `SceneMonitor.Polling` 那个 2 秒后备定时器
+  （热重载后 Evt_UIActived 不会补发，靠定时器补状态等于把 Y 键拴在轮询上）。
 
 ### 规则
 11. **页面 ID 是可以数出来的**：`EnPageID` 是无显式赋值的顺序枚举，反编译后按行数即得
@@ -585,6 +587,10 @@ UIFocusBuffer 早有诊断日志（`[UI.Focus] 诊断: {className}#{gsid} text='
     否则会写出"念两遍故事"或"对着 key 念英文"的代码。**"表字段是本地化 key"不是普适规律**。
 14. **未解锁内容不要剧透**：判据要用游戏自己的（`CollectionStage`），锁着就只报"未誊录"，
     连表里的真名都不能念——游戏在这时才把名字显示成「？？？」。
+15. **页面判断别挂在"打开状态"上**：`GameState.IsPageOpen` 依赖 `Evt_UIActived`，热重载后不会补发；
+    而仓库里补状态的是 `SceneMonitor.Polling` 的 2 秒后备定时器——**按需按键的功能绝不能靠它**
+    （用户明确反对轮询）。做法：事件状态 + 按下那一刻 `GSG.UIMgr` 按类型实时查（`IsActiveShowing()`
+    确认页面自己说在显示），两路都是读状态，零定时器。参考 `ChapterAwardAnnouncer.IsCurrentPage`。
 
 ### 相关文件（附15）
 - `csharp/WkAccess/BM/UI/CollectionAnnouncer.cs` — 影神图 Y 键详情（名字/诗/故事）

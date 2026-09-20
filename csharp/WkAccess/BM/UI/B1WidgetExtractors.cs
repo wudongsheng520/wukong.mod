@@ -1212,6 +1212,17 @@ public static class B1WidgetExtractors
     internal static int CollectionPageUnitId()
         => PageDataInt(FindPageByType("UICollectionMain"), "DataStore", "UnitId");
 
+    /// <summary>影神图页面是否正在显示：Y 键按下那一刻实时查 UIMgr（和 ChapterAwardAnnouncer.IsCurrentPage
+    /// 同思路），不依赖 Evt_UIActived 的打开状态——热重载后事件不会再补发，靠状态会漏。
+    /// 要页面自己说 IsActiveShowing/IsShowing 才算，避免已关闭页面的残留对象误判。</summary>
+    internal static bool IsCollectionPageShowing()
+    {
+        var page = FindPageByType("UICollectionMain");
+        if (page == null) return false;
+        try { if (page.IsActiveShowing()) return true; } catch { }
+        try { return page.IsShowing.Value; } catch { return false; }
+    }
+
     /// <summary>取控件实例名（诊断用）。</summary>
     static string FNameOf(UWidget? w)
     {
