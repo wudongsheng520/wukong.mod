@@ -60,9 +60,6 @@ public static partial class SceneMonitor
         // 教学/技能习得弹窗朗读（热重载兜底，2026-08-10）
         PopupSpeaker.Poll();
 
-        // 土地庙挑战菜单（复战/连战）朗读兜底（热重载后已在页面时补播，2026-09-20）
-        ChallengeMenuAnnouncer.Poll();
-
         // 土地庙商店页朗读（热重载兜底，2026-08-11）
         ShopAnnouncer.Poll();
 

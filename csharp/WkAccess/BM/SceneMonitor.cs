@@ -87,7 +87,6 @@ public static partial class SceneMonitor
     {
         StartFallbackTimer();
         PopupSpeaker.Start();   // 弹窗高频轮询（200ms，2026-08-12：2s 后备定时器错过掉落/教学弹窗瞬态）
-        ChallengeMenuAnnouncer.Start();   // 土地庙挑战菜单（复战/连战）朗读轮询（200ms，2026-09-20）
     }
 
     /// <summary>清理资源（Mod 卸载时调用）。</summary>
@@ -97,7 +96,6 @@ public static partial class SceneMonitor
         _fallbackTimer = null;
         _timerStarted = false;
         PopupSpeaker.Stop();   // 停弹窗高频轮询（2026-08-12）
-        ChallengeMenuAnnouncer.Stop();   // 停挑战菜单轮询（2026-09-20）
         _eventsSubscribed = false;
         UnsubscribeEvents();
         _events = null;
@@ -298,7 +296,6 @@ public static partial class SceneMonitor
             LearnTalentAnnouncer.NotifyPageActivated((EnPageID)pageId);
             GuidePopboxSpeaker.NotifyPageActivated((EnPageID)pageId);   // 弹窗引导自动朗读（2026-08-10）
             PopupSpeaker.NotifyPageActivated((EnPageID)pageId);         // 教学/技能习得弹窗朗读（2026-08-10）
-            ChallengeMenuAnnouncer.NotifyPageActivated((EnPageID)pageId); // 土地庙挑战菜单朗读（2026-09-20）
             EditionAwardSpeaker.NotifyPageActivated((EnPageID)pageId);
             ShopAnnouncer.NotifyPageActivated((EnPageID)pageId);        // 土地庙商店朗读（2026-08-11）
             SoulCollectAnnouncer.NotifyPageActivated((EnPageID)pageId); // 土地庙拾遗=精魂收集朗读（2026-08-13）

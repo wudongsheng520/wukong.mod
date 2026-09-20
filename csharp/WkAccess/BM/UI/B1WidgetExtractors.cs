@@ -56,6 +56,12 @@ public static class B1WidgetExtractors
         register("BI_GearItem_Forge_C",        Extract_GearItemForge);    // 葫芦/酒升阶格子
         register("BI_WineDescItem_V2_C",       Extract_WineDescItem);     // 泡制页仙酿描述项
         register("BI_MaterialListItem_V2_C",   Extract_MaterialListItem); // 泡制页泡酒物槽
+        // 土地庙挑战菜单（复战 ID90 / 连战 ID91，2026-09-20 焦点驱动）：
+        // 难度/禁制的文字不在焦点条目自身（原来只念得出「长按开启挑战」或干脆空），
+        // 改由焦点事件直读条目内控件 + 文案表/数据表，撤掉原 200ms 轮询
+        // （用户实测：轮询的焦点不是游戏自己的，跟手度差、易出 bug）
+        register("BI_BossRush_LevelBtn",       Extract_BossRushLevelBtn);    // 复战难度条目 BI_Difficulty_{id}
+        register("BI_BossRush_DebuffBtn",      Extract_BossRushDebuffBtn);   // 连战禁制条目 BI_BossRush_DebuffBtn_{id}
     }
 
     #region 设置菜单提取器
@@ -966,6 +972,139 @@ public static class B1WidgetExtractors
                 catch { }
             }
         }
+    }
+
+    #endregion
+
+    #region 土地庙挑战菜单（复战/连战，2026-09-20 焦点驱动）
+
+    /// <summary>复战难度条目（实例名 `BI_Difficulty_{id}`，控件类 `BI_BossRush_LevelBtn_{1,2,3}_C`）聚焦播报。
+    /// 用户实测：按 A 进「难度」后移动光标只念得出按钮自身的「长按开启挑战」，难度名/说明全丢。
+    /// 反编译实锤（UIBossReChallengeMain / VIBossReChallengeDifficultyItem / VIBossRushDifficulty）：
+    /// · 难度名 = UIWord(2247+id-1) = BOSS_RECHALLENGE_DIFFICULTY_{id}
+    ///   （页面 BI_DifficultyCore/TxtDifficultyTitle 就是拿条目 Id 这么算的）
+    /// · 难度说明 = 条目内 TxtDifficultyDesc = UIWord(2317+id-1) = ..._DESC_{id}（构造时 SetText，静态）
+    /// · 已通关 = 条目内 MarkerDefeated 可见（UpdateContent：PassedMaxLevel >= GetId()）
+    /// 全部读条目自身/文案表 → 焦点回调里拿到的就是终值，无轮询、无跟手延迟。</summary>
+    static string? Extract_BossRushLevelBtn(UUserWidget w)
+    {
+        try
+        {
+            var item = FindNamedItem(w, "BI_Difficulty_", out var id);
+            var owner = item as UUserWidget ?? w;   // 条目根（找不到命名的条目就退回焦点控件自己）
+            if (id <= 0) id = PageDataInt("UIBossReChallengeMain", "ReChallengeLevel");   // 兜底：数据层当前难度
+
+            var parts = new List<string>();
+            if (id > 0 && id <= 8)
+            {
+                var title = WordText(2247 + id - 1);
+                if (title != null) parts.Add(title);
+            }
+            var desc = B1WidgetResolvers.FindTextByName(owner, "TxtDifficultyDesc");
+            if (!string.IsNullOrEmpty(desc)) parts.Add(desc!);
+            if (IsShown(GSUIUtil.FindChildWidget(owner, "MarkerDefeated"))) parts.Add("已通关");
+            // 按钮自身的「长按开启挑战」放最后：这是唯一能开打的操作提示
+            var hint = B1WidgetResolvers.FindTextByName(owner, "TxtName");
+            if (!string.IsNullOrEmpty(hint) && !parts.Contains(hint!)) parts.Add(hint!);
+            if (parts.Count > 0) return string.Join("，", parts);
+            return UIScreenTextProvider.FindAnyText(w);
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>连战禁制条目（实例名 `BI_BossRush_DebuffBtn_{id}`）聚焦播报。
+    /// 用户实测：光标移到禁制上原来是空的——游戏只把点数写在条目 TxtDebuffLevel，禁制名/说明
+    /// 写在页面 TxtDebuffDescTitle/TxtDifficultyDesc（OnChangeFocusDebuffId），焦点链路读不到。
+    /// 反编译实锤（UIBossIterationsMain / VIBossIterationsDebuffItem）：条目 id 就是
+    /// GameDBRuntime.GetBossRushDebuffDesc(id) 的主键 → 直查数据表取 名字/点数/说明；
+    /// 已挂/未挂读按钮状态（UpdateSelected：选中 Normal，未选 Lock）。</summary>
+    static string? Extract_BossRushDebuffBtn(UUserWidget w)
+    {
+        try
+        {
+            FindNamedItem(w, "BI_BossRush_DebuffBtn_", out var id);
+            if (id <= 0) id = PageDataInt("UIBossIterationsMain", "FocusDebuffId");   // 兜底：数据层当前焦点禁制
+            if (id <= 0) return UIScreenTextProvider.FindAnyText(w);
+
+            var d = GameDBRuntime.GetBossRushDebuffDesc(id);
+            if (d == null) return UIScreenTextProvider.FindAnyText(w);
+
+            var text = $"禁制：{d.DebuffName}，{d.DebuffScore}点";
+            if (!string.IsNullOrEmpty(d.DebuffDesc)) text += $"。{d.DebuffDesc}";
+            var stat = (w as BUI_Button)?.GSButtonStat;
+            if (stat == ButtonStat.Lock) text += "。未挂";
+            else if (stat == ButtonStat.Normal) text += "。已挂";
+            return text;
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>沿控件自身→父链找名为 `前缀{数字}` 的条目控件（反编译实锤：难度条目 =
+    /// FindChildUserWidget($"BI_Difficulty_{Id}")、禁制条目 = $"BI_BossRush_DebuffBtn_{Id}"）。
+    /// 命中即返回该控件（读它的子控件=读本条目的数据，不会误读同级其它条目），id 从名字取。
+    /// 名字取不到（布局不是条目根时）返回 null、id=0，由调用方兜底。</summary>
+    static UWidget? FindNamedItem(UWidget? w, string prefix, out int id)
+    {
+        id = 0;
+        try
+        {
+            var node = w;
+            while (node != null && node.IsValidLowLevel())
+            {
+                var n = node.GetFName().ToString();
+                if (n.StartsWith(prefix, StringComparison.Ordinal)
+                    && int.TryParse(n.Substring(prefix.Length), out var v) && v > 0)
+                {
+                    id = v;
+                    return node;
+                }
+                node = node.GetParent();
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>兜底：挑战页数据层取整数值（`MainData.{字段}` 的 BI 属性）。焦点回调与游戏自身的
+    /// OnGSButtonFocused 同帧（BUI_Button.OnAddedToFocusPath 内先 SetFocusOn → 触发该事件），
+    /// 所以这里读到的就是当前项。</summary>
+    static int PageDataInt(string pageTypeName, string fieldName)
+    {
+        try
+        {
+            var page = GSG.UIMgr?.GetStackTopUIPage();
+            if (page == null || page.GetType().Name != pageTypeName) return 0;
+            var main = ReflectCache.FieldValue(page, "MainData");
+            var v = ReflectCache.BiPropValue(ReflectCache.FieldValue(main, fieldName));
+            if (v == null) return 0;
+            return v is int i ? i : Convert.ToInt32(v);
+        }
+        catch { return 0; }
+    }
+
+    /// <summary>UIWord 文案表取词（游戏自己的 UI 文案，与 GSB1UIUtil.GetUIWordDescFText 同源）。</summary>
+    static string? WordText(int wordId)
+    {
+        try
+        {
+            var s = GSB1UIUtil.GetUIWordDescFText((EUIWordID)wordId)?.ToString();
+            return string.IsNullOrEmpty(s) ? null : s;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>控件是否可见（Collapsed/Hidden 视为不可见）。</summary>
+    static bool IsShown(UWidget? w)
+    {
+        try
+        {
+            if (w == null || !w.IsValidLowLevel()) return false;
+            var v = w.GetVisibility();
+            return v != ESlateVisibility.Collapsed && v != ESlateVisibility.Hidden;
+        }
+        catch { return false; }
     }
 
     #endregion
