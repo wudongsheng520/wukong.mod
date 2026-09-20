@@ -176,6 +176,11 @@ public static class PopupSpeaker
         if (page == null)
         {
             _lastSeenText = null;   // 无弹窗 → 复位（下次内容出现重新朗读）
+            // 掉落展示结束（常驻掉落页已无在用内容）→ 掉落防重键一起清。
+            // 2026-09-21 捕获实锤漏播：连续两次"获得灵蕴×29"，第一次念了、第二次一字没念——
+            // 掉落播完时 FindPopupPage 判空、HandleDropAnnounce 根本不被调用，槽位没机会退场，
+            // 防重键（槽位|文本）残留 → 同样的掉落再进同一槽位就被当成"已播过"。
+            _announcedDropKeys.Clear();
             // 空闲降频（2026-08-21）：连续 10 次（约 2 秒）没弹窗 → 轮询降到 1 秒
             if (!_slowMode && ++_emptyMissCount >= 10) SetPollInterval(1000);
             return;
