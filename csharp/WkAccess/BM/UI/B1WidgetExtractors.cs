@@ -1035,35 +1035,30 @@ public static class B1WidgetExtractors
         {
             var page = FindPageByType("UIBossIterationsMain");
             var item = FindNamedItem(w, "BI_BossRush_DebuffBtn_", out var nameId) as UUserWidget ?? w;
-            // 数据层的当前聚焦禁制（游戏聚焦回调同帧写入）——比控件实例名可信，优先用
+            // id 三条来源，按可信度排：
+            // ① 页面 DebuffItemDic（id → 条目视图）里"这个焦点控件是哪一条"——字典 key 就是 Desc.Id，
+            //    与游戏自身同源，且不看时序（按钮状态/数据层字段可能比焦点事件晚一拍）
+            // ② 控件实例名后缀 BI_BossRush_DebuffBtn_{id}
+            // ③ 数据层 MainData.FocusDebuffId（游戏聚焦回调里写，若走 GFlux 派发可能有延迟）
+            var viewId = DebuffIdByView(page, w);
             var dataId = PageDataInt(page, "MainData", "FocusDebuffId");
+            var id = viewId > 0 ? viewId : (nameId > 0 ? nameId : dataId);
+            var row = id > 0 ? GameDBRuntime.GetBossRushDebuffDesc(id) : null;
 
-            // ① 名字/说明：读游戏自己刚写好的页面文本（与屏幕同源，最稳）
-            var name = PageText(page, "TxtDebuffDescTitle");
-            var desc = PageText(page, "TxtDifficultyDesc");
-            // ② 点数：条目自带的 TxtDebuffLevel（深查找：控件可能嵌在面板里，GSUIUtil.FindChildWidget 不一定挖得到）
-            var score = ParseInt(WidgetText(WidgetTreeDumper.FindChildByName(item, "TxtDebuffLevel")));
-
-            // 页面文本还没写（首帧）时退回数据表；id：数据层 FocusDebuffId → 控件实例名后缀
-            if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(desc) || score <= 0)
-            {
-                var id = dataId > 0 ? dataId : nameId;
-                var d = id > 0 ? GameDBRuntime.GetBossRushDebuffDesc(id) : null;
-                if (d != null)
-                {
-                    // 表字段是本地化 key（BossRushDebuffDesc.3.DebuffName），必须解析成中文
-                    if (string.IsNullOrEmpty(name)) name = B1WidgetResolvers.ResolveLocKey(d.DebuffName);
-                    if (string.IsNullOrEmpty(desc)) desc = B1WidgetResolvers.ResolveLocKey(d.DebuffDesc);
-                    if (score <= 0) score = d.DebuffScore;
-                }
-            }
-            // 页面文本正常已是中文；万一是没解析的 key（本地化没就绪）也兜一下
+            // 名字/说明：优先数据表（id 精确、无时序问题；表字段是本地化 key，要解析成中文），
+            // 解析不出来（还是 key/空）才退回页面控件文本（游戏 OnChangeFocusDebuffId 写的，可能晚一拍）
+            var pageName = PageText(page, "TxtDebuffDescTitle");
+            var pageDesc = PageText(page, "TxtDifficultyDesc");
+            var name = B1WidgetResolvers.ResolveLocKey(row?.DebuffName);
+            var desc = B1WidgetResolvers.ResolveLocKey(row?.DebuffDesc);
+            if (string.IsNullOrEmpty(name) || B1WidgetResolvers.LooksLikeLocKey(name)) name = pageName;
+            if (string.IsNullOrEmpty(desc) || B1WidgetResolvers.LooksLikeLocKey(desc)) desc = pageDesc;
             name = B1WidgetResolvers.ResolveLocKey(name);
             desc = B1WidgetResolvers.ResolveLocKey(desc);
-            // 还是 key = 本地化真解析不出来（用户实测过一次：念出 BossRushDebuffDesc.3.DebuffName）→ 留证
-            if (B1WidgetResolvers.LooksLikeLocKey(name) || B1WidgetResolvers.LooksLikeLocKey(desc))
-                A11yLog.Info($"[BossIterations] 本地化未解析: id(数据)={dataId} id(名)={nameId}"
-                    + $" score={score} name='{name}' desc='{desc}'");
+
+            // 点数：数据表 DebuffScore，取不到用条目自带的 TxtDebuffLevel（深查找：控件可能嵌在面板里）
+            var itemScore = WidgetText(WidgetTreeDumper.FindChildByName(item, "TxtDebuffLevel"));
+            var score = row != null && row.DebuffScore > 0 ? row.DebuffScore : ParseInt(itemScore);
 
             // 名字/说明/点数/选中态（用户要求末尾带「已选中/未选中」）
             var head = string.IsNullOrEmpty(name) ? "禁制" : $"禁制：{CleanWs(name)}";
@@ -1072,19 +1067,64 @@ public static class B1WidgetExtractors
             var parts = new List<string> { head };
             var body = CleanWs(B1WidgetResolvers.CleanRichText(desc));
             if (!string.IsNullOrEmpty(body)) parts.Add(body!);
-            var sel = DebuffSelected(page, dataId) ?? DebuffSelected(page, nameId) ?? StatSelected(w);
+            var sel = DebuffSelected(page, id) ?? StatSelected(w);
             if (sel.HasValue) parts.Add(sel.Value ? "已选中" : "未选中");
 
-            if (!string.IsNullOrEmpty(name) || score > 0) return string.Join("。", parts);
+            var text = string.Join("。", parts);
+            // 临时探针（定位"a→b→a 播报不一致 / 按下与播报不符"；验完删）
+            A11yLog.Info($"[BossIterations] 焦点 fname={FNameOf(w)} viewId={viewId} nameId={nameId} dataId={dataId}"
+                + $" pageName='{pageName}' pageDesc='{Cut(pageDesc)}'"
+                + $" row(id={id}).Name='{row?.DebuffName}' rowScore={row?.DebuffScore} itemScore='{itemScore}'"
+                + $" stat={(w as BUI_Button)?.GSButtonStat} sel={sel} → {text}");
+
+            if (!string.IsNullOrEmpty(name) || score > 0) return text;
 
             // 全空：留一条诊断（正常朗读不打日志），下次实机可直接定位是哪一层断了
             A11yLog.Info($"[BossIterations] 禁制聚焦读不到内容: class={WkUtils.GetClassName(w)}"
-                + $" fname={FNameOf(w)} id(名)={nameId} id(数据)={dataId}"
-                + $" page={(page == null ? "null" : page.GetType().Name)} stat={(w as BUI_Button)?.GSButtonStat}");
+                + $" fname={FNameOf(w)} id={id} page={(page == null ? "null" : page.GetType().Name)}"
+                + $" stat={(w as BUI_Button)?.GSButtonStat}");
             return UIScreenTextProvider.FindAnyText(w);
         }
         catch (Exception ex) { A11yLog.Info($"[BossIterations] 禁制聚焦异常: {ex.Message}"); }
         return null;
+    }
+
+    /// <summary>焦点控件 → 禁制 id：页面 `DebuffItemDic`（Dictionary&lt;int,VIBossIterationsDebuffItem&gt;，
+    /// key 就是游戏用的 Desc.Id）里找"按钮就是这个焦点控件"的那一条。与游戏自身同源，且不看时序
+    /// （数据层 FocusDebuffId / 页面文本可能比焦点事件晚一拍，这正是 a→b→a 播报错位的原因）。
+    /// 匹配用控件的 GSID（框架稳定 id）；GSID 拿不到就退回引用相等。</summary>
+    static int DebuffIdByView(object? page, UWidget w)
+    {
+        if (page == null) return 0;
+        try
+        {
+            var dic = ReflectCache.FieldValue(page, "DebuffItemDic") as System.Collections.IDictionary;
+            if (dic == null) return 0;
+            var gsid = Gsid(w);
+            foreach (System.Collections.DictionaryEntry e in dic)
+            {
+                var view = e.Value;
+                var btn = ReflectCache.FieldValue(view, "MainButton") ?? ReflectCache.FieldValue(view, "RootUserWidget");
+                if (btn is not UWidget bw) continue;
+                if (gsid >= 0 && Gsid(bw) == gsid) return Convert.ToInt32(e.Key);
+                if (ReferenceEquals(bw, w)) return Convert.ToInt32(e.Key);
+            }
+        }
+        catch { }
+        return 0;
+    }
+
+    /// <summary>控件 GSID（拿不到返回 -1）。</summary>
+    static int Gsid(UWidget? w)
+    {
+        try
+        {
+            if (w == null) return -1;
+            var m = ReflectCache.Method(w.GetType(), "GetGSID");
+            var v = m?.Invoke(w, null);
+            return v is int i ? i : -1;
+        }
+        catch { return -1; }
     }
 
     /// <summary>禁制是否已挂（数据层权威）：页面 `CrossData.BossIterationsDebuffList`（GSUIBiList&lt;int&gt;，
@@ -1201,6 +1241,13 @@ public static class B1WidgetExtractors
             return string.IsNullOrEmpty(r) ? null : r;
         }
         catch { return s; }
+    }
+
+    /// <summary>日志用截断（探针里打长文案）。</summary>
+    static string? Cut(string? s, int max = 20)
+    {
+        if (string.IsNullOrEmpty(s)) return s;
+        return s!.Length <= max ? s : s.Substring(0, max) + "…";
     }
 
     /// <summary>沿控件自身→父链找名为 `前缀{数字}` 的条目控件（反编译实锤：难度条目 =
