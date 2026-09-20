@@ -1017,32 +1017,176 @@ public static class B1WidgetExtractors
         return null;
     }
 
-    /// <summary>连战禁制条目（实例名 `BI_BossRush_DebuffBtn_{id}`）聚焦播报。
-    /// 用户实测：光标移到禁制上原来是空的——游戏只把点数写在条目 TxtDebuffLevel，禁制名/说明
-    /// 写在页面 TxtDebuffDescTitle/TxtDifficultyDesc（OnChangeFocusDebuffId），焦点链路读不到。
-    /// 反编译实锤（UIBossIterationsMain / VIBossIterationsDebuffItem）：条目 id 就是
-    /// GameDBRuntime.GetBossRushDebuffDesc(id) 的主键 → 直查数据表取 名字/点数/说明；
-    /// 已挂/未挂读按钮状态（UpdateSelected：选中 Normal，未选 Lock）。</summary>
+    /// <summary>连战禁制条目（控件类 `BI_BossRush_DebuffBtn_C`，实例名 `BI_BossRush_DebuffBtn_{id}`）聚焦播报。
+    /// 用户实测：光标移到禁制上完全没有播报（通用兜底也读不出东西——条目的唯一文本 TxtDebuffLevel
+    /// 不在 FindAnyText 的控件名清单里）。禁制名/说明不在焦点条目自身：游戏写在页面控件上。
+    /// 反编译实锤（UIBossIterationsMain / VIBossIterationsDebuffItem / GenABossIterationsMain）：
+    /// · 聚焦回调 `OnGSButtonFocused → SetFocusDebuffId(Desc.Id)`（第三参 Reason 默认 UiClick，不是 UiInit）
+    ///   → `OnChangeFocusDebuffId` 同帧把 TxtDebuffDescTitle 设成 DebuffName、TxtDifficultyDesc 设成 DebuffDesc
+    ///   （`GameDBRuntime.GetBossRushDebuffDesc(NewValue)`）；BUI_Button.OnAddedToFocusPath 里先
+    ///   SetFocusOn 再返回，所以焦点回调里读到的一定是当前项（旧轮询日志也证明这两个字段在聚焦时就被写好）。
+    /// · 点数在条目自己的 TxtDebuffLevel（ctor：SetText(DebuffScore)）。
+    /// · 选中态：`VIBossIterationsDebuffItem.UpdateSelected(bool)` → `SwitchButtonStat(选中 ? Normal : Lock)`；
+    ///   权威来源是页面 `CrossData.BossIterationsDebuffList`（GSUIBiList&lt;int&gt;，OnAdd/OnRemove 维护）。
+    /// 因此**不依赖 id 也能念全**（名字/说明/点数/选中态各有一条 id 无关的取法），id 只用于兜底查表。</summary>
     static string? Extract_BossRushDebuffBtn(UUserWidget w)
     {
         try
         {
-            FindNamedItem(w, "BI_BossRush_DebuffBtn_", out var id);
-            if (id <= 0) id = PageDataInt("UIBossIterationsMain", "FocusDebuffId");   // 兜底：数据层当前焦点禁制
-            if (id <= 0) return UIScreenTextProvider.FindAnyText(w);
+            var page = FindPageByType("UIBossIterationsMain");
+            var item = FindNamedItem(w, "BI_BossRush_DebuffBtn_", out var nameId) as UUserWidget ?? w;
+            // 数据层的当前聚焦禁制（游戏聚焦回调同帧写入）——比控件实例名可信，优先用
+            var dataId = PageDataInt(page, "MainData", "FocusDebuffId");
 
-            var d = GameDBRuntime.GetBossRushDebuffDesc(id);
-            if (d == null) return UIScreenTextProvider.FindAnyText(w);
+            // ① 名字/说明：读游戏自己刚写好的页面文本（与屏幕同源，最稳）
+            var name = PageText(page, "TxtDebuffDescTitle");
+            var desc = PageText(page, "TxtDifficultyDesc");
+            // ② 点数：条目自带的 TxtDebuffLevel
+            var score = ParseInt(B1WidgetResolvers.FindTextByName(item, "TxtDebuffLevel"));
 
-            var text = $"禁制：{d.DebuffName}，{d.DebuffScore}点";
-            if (!string.IsNullOrEmpty(d.DebuffDesc)) text += $"。{d.DebuffDesc}";
-            var stat = (w as BUI_Button)?.GSButtonStat;
-            if (stat == ButtonStat.Lock) text += "。未挂";
-            else if (stat == ButtonStat.Normal) text += "。已挂";
-            return text;
+            // 页面文本还没写（首帧）时退回数据表；id：数据层 FocusDebuffId → 控件实例名后缀
+            if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(desc) || score <= 0)
+            {
+                var id = dataId > 0 ? dataId : nameId;
+                var d = id > 0 ? GameDBRuntime.GetBossRushDebuffDesc(id) : null;
+                if (d != null)
+                {
+                    if (string.IsNullOrEmpty(name)) name = d.DebuffName;
+                    if (string.IsNullOrEmpty(desc)) desc = d.DebuffDesc;
+                    if (score <= 0) score = d.DebuffScore;
+                }
+            }
+
+            // 名字/说明/点数/选中态（用户要求末尾带「已选中/未选中」）
+            var head = string.IsNullOrEmpty(name) ? "禁制" : $"禁制：{CleanWs(name)}";
+            if (score > 0) head += $"，{score}点";
+
+            var parts = new List<string> { head };
+            var body = CleanWs(B1WidgetResolvers.CleanRichText(desc));
+            if (!string.IsNullOrEmpty(body)) parts.Add(body!);
+            var sel = DebuffSelected(page, dataId) ?? DebuffSelected(page, nameId) ?? StatSelected(w);
+            if (sel.HasValue) parts.Add(sel.Value ? "已选中" : "未选中");
+
+            if (!string.IsNullOrEmpty(name) || score > 0) return string.Join("。", parts);
+
+            // 全空：留一条诊断（正常朗读不打日志），下次实机可直接定位是哪一层断了
+            A11yLog.Info($"[BossIterations] 禁制聚焦读不到内容: class={WkUtils.GetClassName(w)}"
+                + $" fname={FNameOf(w)} id(名)={nameId} id(数据)={dataId}"
+                + $" page={(page == null ? "null" : page.GetType().Name)} stat={(w as BUI_Button)?.GSButtonStat}");
+            return UIScreenTextProvider.FindAnyText(w);
+        }
+        catch (Exception ex) { A11yLog.Info($"[BossIterations] 禁制聚焦异常: {ex.Message}"); }
+        return null;
+    }
+
+    /// <summary>禁制是否已挂（数据层权威）：页面 `CrossData.BossIterationsDebuffList`（GSUIBiList&lt;int&gt;，
+    /// 由 OnAddDebuffList/OnRemoveDebuffList 维护）。id 取不到或读不到列表返回 null（不念状态，不瞎猜）。</summary>
+    static bool? DebuffSelected(object? page, int id)
+    {
+        if (page == null || id <= 0) return null;
+        try
+        {
+            var cross = ReflectCache.FieldValue(page, "CrossData");
+            var listObj = ReflectCache.FieldValue(cross, "BossIterationsDebuffList");
+            if (ReflectCache.PropValue(listObj, "ValueList") is List<int> ids) return ids.Contains(id);
         }
         catch { }
         return null;
+    }
+
+    /// <summary>禁制是否已挂（控件兜底）：`VIBossIterationsDebuffItem.UpdateSelected(bool)`
+    /// → `SwitchButtonStat(选中 ? Normal : Lock)`。</summary>
+    static bool? StatSelected(UWidget w)
+    {
+        try
+        {
+            if (w is BUI_Button b)
+            {
+                var st = b.GSButtonStat;
+                if (st == ButtonStat.Normal) return true;
+                if (st == ButtonStat.Lock) return false;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>按类型名找正在显示的页面（GetAllShowingPage 优先，兜底栈顶）。
+    /// 挑战页的难度/禁制面板都在页面自己的子控件里，但栈顶未必就是这个页面，
+    /// 只认 GetStackTopUIPage 会读不到（2026-09-20 连战静默的排查点之一）。</summary>
+    static GSUIPage? FindPageByType(string typeName)
+    {
+        try
+        {
+            var mgr = GSG.UIMgr;
+            if (mgr == null) return null;
+            var pages = mgr.GetAllShowingPage();
+            if (pages != null)
+                foreach (var p in pages)
+                    if (p != null && p.GetType().Name == typeName) return p;
+            var top = mgr.GetStackTopUIPage();
+            if (top != null && top.GetType().Name == typeName) return top;
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>页面字段里的文本控件取值（UTextBlock / 通用 GetText / Text 属性 / 裸字符串）。</summary>
+    static string? PageText(object? page, string fieldName)
+    {
+        if (page == null) return null;
+        try
+        {
+            var v = ReflectCache.FieldValue(page, fieldName);
+            if (v == null) return null;
+            if (v is UTextBlock tb) return CleanWs(tb.GetText()?.ToString());
+            if (v is UWidget uw && uw.IsValidLowLevel())
+            {
+                var m = ReflectCache.Method(uw.GetType(), "GetText");
+                var s = m?.Invoke(uw, null)?.ToString();
+                if (!string.IsNullOrEmpty(s)) return CleanWs(s);
+                var p = ReflectCache.Prop(uw.GetType(), "Text");
+                s = p?.GetValue(uw)?.ToString();
+                if (!string.IsNullOrEmpty(s)) return CleanWs(s);
+            }
+            if (v is string str) return CleanWs(str);
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>挑战页页面文本读取入口（连战禁制勾选播报取禁制名用）。</summary>
+    internal static string? BossRushPageText(string pageTypeName, string fieldName)
+        => PageText(FindPageByType(pageTypeName), fieldName);
+
+    /// <summary>取控件实例名（诊断用）。</summary>
+    static string FNameOf(UWidget? w)
+    {
+        try { return w == null ? "null" : w.GetFName().ToString(); } catch { return "?"; }
+    }
+
+    /// <summary>数字文本 → int（"3" / "3点" / 富文本都吃）。</summary>
+    static int ParseInt(string? s)
+    {
+        if (string.IsNullOrEmpty(s)) return 0;
+        try
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(s!, @"\d+");
+            return m.Success && int.TryParse(m.Value, out var v) ? v : 0;
+        }
+        catch { return 0; }
+    }
+
+    /// <summary>去掉所有空白（多行文案 + 中文朗读都不需要空白/换行）。</summary>
+    static string? CleanWs(string? s)
+    {
+        if (string.IsNullOrEmpty(s)) return null;
+        try
+        {
+            var r = System.Text.RegularExpressions.Regex.Replace(s!, @"\s+", "");
+            return string.IsNullOrEmpty(r) ? null : r;
+        }
+        catch { return s; }
     }
 
     /// <summary>沿控件自身→父链找名为 `前缀{数字}` 的条目控件（反编译实锤：难度条目 =
@@ -1071,18 +1215,17 @@ public static class B1WidgetExtractors
         return null;
     }
 
-    /// <summary>兜底：挑战页数据层取整数值（`MainData.{字段}`）。字段可能是 GSUIBiProp 包装
-    /// （如 `UIState`/`FocusDebuffId`），也可能是**普通字段**（如 `EReChallengeLevel ReChallengeLevel`
+    /// <summary>兜底：挑战页数据层取整数值（页面 + 存储字段 + 字段名）。字段可能是 GSUIBiProp 包装
+    /// （如 `FocusDebuffId`），也可能是**普通字段**（如 `EReChallengeLevel ReChallengeLevel`
     /// ——2026-09-20 实锤：BiPropValue 读普通字段恒 null，必须回退原值，否则难度名永远取不到）。
     /// 焦点回调与游戏自身的 OnGSButtonFocused 同帧（BUI_Button.OnAddedToFocusPath 内先
     /// SetFocusOn → 触发该事件），所以这里读到的就是当前项。</summary>
-    static int PageDataInt(string pageTypeName, string fieldName)
+    static int PageDataInt(object? page, string dataField, string fieldName)
     {
         try
         {
-            var page = GSG.UIMgr?.GetStackTopUIPage();
-            if (page == null || page.GetType().Name != pageTypeName) return 0;
-            var main = ReflectCache.FieldValue(page, "MainData");
+            if (page == null) return 0;
+            var main = ReflectCache.FieldValue(page, dataField);
             var raw = ReflectCache.FieldValue(main, fieldName);
             var v = ReflectCache.BiPropValue(raw) ?? raw;   // BI 属性解包；普通字段/枚举直接用原值
             if (v == null) return 0;
@@ -1090,6 +1233,10 @@ public static class B1WidgetExtractors
         }
         catch { return 0; }
     }
+
+    /// <summary>兜底：按页面类型名取数据层整数（复战难度用）。</summary>
+    static int PageDataInt(string pageTypeName, string fieldName)
+        => PageDataInt(FindPageByType(pageTypeName), "MainData", fieldName);
 
     /// <summary>UIWord 文案表取词（游戏自己的 UI 文案，与 GSB1UIUtil.GetUIWordDescFText 同源）。
     /// 去掉换行/空白：难度说明是多行文案，直接念会把换行当停顿。</summary>

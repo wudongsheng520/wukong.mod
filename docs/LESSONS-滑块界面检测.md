@@ -473,3 +473,39 @@ UIFocusBuffer 早有诊断日志（`[UI.Focus] 诊断: {className}#{gsid} text='
 ### 相关文件
 - `csharp/WkAccess/BM/UI/B1WidgetExtractors.cs` — Extract_BossRushLevelBtn / Extract_BossRushDebuffBtn / FindNamedItem
 - `csharp/WkAccess/BM/SceneMonitor.cs`、`BM/SceneMonitor.Polling.cs` — 撤掉挑战菜单轮询接线
+
+## 附14：连战禁制（2026-09-20）——文本在页面上、勾选态要挂游戏的数据回调
+
+### 现象与数据（全部反编译实锤）
+- 焦点条目类是 `BI_BossRush_DebuffBtn_C`，条目里唯一的文本是 `TxtDebuffLevel`（点数）——
+  **它不在 `FindAnyText` 的控件名清单里**，所以通用兜底读出空字符串 → 光标移上去一声不响。
+- 禁制名/说明不在条目上，游戏写在**页面**控件：`UIBossIterationsMain.OnChangeFocusDebuffId`
+  → `TxtDebuffDescTitle = DebuffName`、`TxtDifficultyDesc = DebuffDesc`
+  （`GameDBRuntime.GetBossRushDebuffDesc(NewValue)`）；触发链
+  `OnGSButtonFocused → GenABossIterationsMain.SetFocusDebuffId(Desc.Id)`，
+  第三参 `Reason` 默认值是 **UiClick 不是 UiInit**，所以焦点回调里这两个字段已经是当前项的值。
+  （旧轮询日志里读到的「打斗中，携带的丹药均无法取用。只当温汤」正是这两个字段拼出来的。）
+- 勾选态：`VIBossIterationsDebuffItem.UpdateSelected(bool)` → `SwitchButtonStat(选中?Normal:Lock)`；
+  权威来源是页面 `CrossData.BossIterationsDebuffList`（`GSUIBiList<int>`，`ValueList`/`Contains`）。
+- 勾选/取消是**原地按键**，没有焦点事件：`OnGSButtonActived`/`OnGSButtonLockActived`
+  → `CrossData.UpdateBossIterationsDebuffList(ChangeReason.UiClick, Desc.Id)`
+  → `GSUIBiList.OnAdd/OnRemove` → 页面私有方法 `OnAddDebuffList`/`OnRemoveDebuffList`。
+
+### 落地
+- 聚焦播报直接读页面那两个文本字段 + 条目 `TxtDebuffLevel` + 选中态（数据层列表 → 按钮状态兜底），
+  **四样都不依赖 id**；id（数据层 `FocusDebuffId` → 控件实例名后缀）只用于退回数据表查名字/说明。
+- 勾选播报用 Harmony postfix 挂 `OnAddDebuffList`/`OnRemoveDebuffList`，只放行
+  `Reason == ChangeReason.UiClick`（页面初始化回填走 UiInit，放行会进页面刷一串）。
+
+### 规则
+6. **"页面级文本"也是焦点驱动的好数据源**：焦点条目自身没文本时，先看游戏在同帧把文字写到了哪个
+   页面/兄弟控件（`OnChangeFocusDebuffId` 这类回调），读它 = 读屏幕，比查表稳。
+7. **原地按键类操作，挂游戏自己的数据回调**：`GSUIBiList.OnAdd/OnRemove`、`GenA*.Set*` 这些
+   数据层事件就是"用户干了什么"的权威信号，比焦点事件全、比轮询准；记得过滤 `UiInit`（初始化回填）。
+8. **别只认 `GetStackTopUIPage`**：页面对象用 `GetAllShowingPage()` 按类型名找，栈顶兜底——
+   子面板/弹窗压在上面时栈顶未必是目标页。`GetFName()`（实例名）和 `GetClass().GetName()`（类名）
+   在日志里都要打出来，前者是 `BI_BossRush_DebuffBtn_{id}`、后者是 `BI_BossRush_DebuffBtn_C`。
+
+### 相关文件（附14）
+- `csharp/WkAccess/BM/UI/BossIterationsDebuffAnnouncer.cs` — 勾选/取消播报
+- `csharp/WkAccess/A11yMod/Patches/BossIterationsDebuffSelect.cs` — 挂 OnAdd/OnRemoveDebuffList
