@@ -492,19 +492,39 @@ UIFocusBuffer 早有诊断日志（`[UI.Focus] 诊断: {className}#{gsid} text='
   → `GSUIBiList.OnAdd/OnRemove` → 页面私有方法 `OnAddDebuffList`/`OnRemoveDebuffList`。
 
 ### 落地
-- 聚焦播报直接读页面那两个文本字段 + 条目 `TxtDebuffLevel` + 选中态（数据层列表 → 按钮状态兜底），
-  **四样都不依赖 id**；id（数据层 `FocusDebuffId` → 控件实例名后缀）只用于退回数据表查名字/说明。
+- 聚焦播报（`Extract_BossRushDebuffBtn`）：先拿**精确 id**，再**查数据表**出名字/说明/点数，
+  页面文本只当兜底：
+  1. id：页面 `DebuffItemDic`（`Dictionary<int,VIBossIterationsDebuffItem>`，key 就是游戏用的
+     `Desc.Id`）里反查"按钮就是这个焦点控件"的那一条（比控件 GSID）；拿不到才退回控件实例名后缀
+     → 数据层 `MainData.FocusDebuffId`。
+  2. 名字/说明：`GameDBRuntime.GetBossRushDebuffDesc(id)` 的 `DebuffName`/`DebuffDesc` ——
+     **这两个字段是本地化 key**（`BossRushDebuffDesc.3.DebuffName`），必须走 `ResolveLocKey`
+     （= `ToFText()`，只在"看着像 key"时解析）才是中文；解析不出来才退回页面控件文本。
+  3. 点数：表的 `DebuffScore`；取不到才读条目自带的 `TxtDebuffLevel`（深查找
+     `WidgetTreeDumper.FindChildByName`，浅查找挖不到）。
+  4. 选中态：`CrossData.BossIterationsDebuffList.ValueList.Contains(id)`，兜底按钮
+     `GSButtonStat`（`Normal`=选中、`Lock`=未选中）。末尾念「已选中/未选中」。
 - 勾选播报用 Harmony postfix 挂 `OnAddDebuffList`/`OnRemoveDebuffList`，只放行
   `Reason == ChangeReason.UiClick`（页面初始化回填走 UiInit，放行会进页面刷一串）。
 
 ### 规则
-6. **"页面级文本"也是焦点驱动的好数据源**：焦点条目自身没文本时，先看游戏在同帧把文字写到了哪个
-   页面/兄弟控件（`OnChangeFocusDebuffId` 这类回调），读它 = 读屏幕，比查表稳。
-7. **原地按键类操作，挂游戏自己的数据回调**：`GSUIBiList.OnAdd/OnRemove`、`GenA*.Set*` 这些
+6. **"晚一拍"是这个页面的坑（2026-09-20 实测踩过）**：`FocusDebuffId`（数据层）和
+   `TxtDebuffDescTitle`/`TxtDifficultyDesc`（页面控件）都是游戏**通过 `GFlux` 派发**写的，
+   比"焦点事件到我手上"可能晚一拍。当时以页面文本为首选，结果 a→b→a 每次念的都是**上一个**禁制，
+   按 A（走表、id 精确）又念对了 → 用户听到"按下的和播报的不是同一个"。**结论：焦点播报优先用
+   与控件直接绑定的数据**（条目字典反查 id + 数据表），不要优先读"会被异步派发刷新"的字段/控件。
+7. **表字段常常是本地化 key，不是文本**：`DebuffName`/`DebuffDesc` 直读会念出
+   `BossRushDebuffDesc.3.DebuffName`。统一走 `B1WidgetResolvers.ResolveLocKey`（像 key 才 `ToFText`，
+   已是中文原样返回——对中文再解析有风险，不在表里的 key 会解析成空）。
+8. **原地按键类操作，挂游戏自己的数据回调**：`GSUIBiList.OnAdd/OnRemove`、`GenA*.Set*` 这些
    数据层事件就是"用户干了什么"的权威信号，比焦点事件全、比轮询准；记得过滤 `UiInit`（初始化回填）。
-8. **别只认 `GetStackTopUIPage`**：页面对象用 `GetAllShowingPage()` 按类型名找，栈顶兜底——
+9. **别只认 `GetStackTopUIPage`**：页面对象用 `GetAllShowingPage()` 按类型名找，栈顶兜底——
    子面板/弹窗压在上面时栈顶未必是目标页。`GetFName()`（实例名）和 `GetClass().GetName()`（类名）
    在日志里都要打出来，前者是 `BI_BossRush_DebuffBtn_{id}`、后者是 `BI_BossRush_DebuffBtn_C`。
+10. **排查这类"串台"最省事的办法**：在提取器里临时打一条把**所有候选来源**都列出来的探针
+   （控件实例名 / 各自算出的 id / 页面文本 / 表里那一行的值 / 最终念的文本），一条日志就能看出
+   是哪一路错了（本次就是靠"按 A 的日志 id=6 → 表名剖腹还平"和"页面文本永远差一个"定位的）。
+   定位完立刻删掉（用户明确要求不留探针）。
 
 ### 相关文件（附14）
 - `csharp/WkAccess/BM/UI/BossIterationsDebuffAnnouncer.cs` — 勾选/取消播报

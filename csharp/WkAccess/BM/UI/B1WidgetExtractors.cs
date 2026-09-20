@@ -1071,17 +1071,12 @@ public static class B1WidgetExtractors
             if (sel.HasValue) parts.Add(sel.Value ? "已选中" : "未选中");
 
             var text = string.Join("。", parts);
-            // 临时探针（定位"a→b→a 播报不一致 / 按下与播报不符"；验完删）
-            A11yLog.Info($"[BossIterations] 焦点 fname={FNameOf(w)} viewId={viewId} nameId={nameId} dataId={dataId}"
-                + $" pageName='{pageName}' pageDesc='{Cut(pageDesc)}'"
-                + $" row(id={id}).Name='{row?.DebuffName}' rowScore={row?.DebuffScore} itemScore='{itemScore}'"
-                + $" stat={(w as BUI_Button)?.GSButtonStat} sel={sel} → {text}");
-
             if (!string.IsNullOrEmpty(name) || score > 0) return text;
 
             // 全空：留一条诊断（正常朗读不打日志），下次实机可直接定位是哪一层断了
             A11yLog.Info($"[BossIterations] 禁制聚焦读不到内容: class={WkUtils.GetClassName(w)}"
-                + $" fname={FNameOf(w)} id={id} page={(page == null ? "null" : page.GetType().Name)}"
+                + $" fname={FNameOf(w)} viewId={viewId} nameId={nameId} dataId={dataId}"
+                + $" page={(page == null ? "null" : page.GetType().Name)}"
                 + $" stat={(w as BUI_Button)?.GSButtonStat}");
             return UIScreenTextProvider.FindAnyText(w);
         }
@@ -1241,13 +1236,6 @@ public static class B1WidgetExtractors
             return string.IsNullOrEmpty(r) ? null : r;
         }
         catch { return s; }
-    }
-
-    /// <summary>日志用截断（探针里打长文案）。</summary>
-    static string? Cut(string? s, int max = 20)
-    {
-        if (string.IsNullOrEmpty(s)) return s;
-        return s!.Length <= max ? s : s.Substring(0, max) + "…";
     }
 
     /// <summary>沿控件自身→父链找名为 `前缀{数字}` 的条目控件（反编译实锤：难度条目 =
