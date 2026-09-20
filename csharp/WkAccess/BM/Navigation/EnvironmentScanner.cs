@@ -330,33 +330,6 @@ public static class EnvironmentScanner
     public static bool IsWeaponLabelUnit(int unitId)
         => unitId == 1003 || unitId == 1024 || unitId == 3004;
 
-    /// <summary>交互物是否已交互/已收集（宝箱已开、佛头眼珠已收集等）：
-    /// 只对"一次性、交互后失去价值"的类型判定（宝箱/采集物/剧情道具）：
-    /// 已交互 = AfterInactive(3)（宝箱已开）或 BeforeInactive(1)（佛头眼珠已收集、
-    /// 已开大门、已摇拨浪鼓）；未交互 = BeforeActive(2) 或 Default(0)，两者都不判定
-    /// → 未摇拨浪鼓/未开大门不再误报。
-    /// （2026-09-05 探针实锤：拨浪鼓已摇、鼠村出口门已开均 BeforeInactive(1)；
-    ///  未开大门/未收集采集物均 BeforeActive(2)；InteractCounter 恒 1 不可靠。
-    ///  2026-08-30 起演进：AfterInactive → != BeforeActive → 类型白名单 → 现 state 两值精确判定。）</summary>
-    public static bool IsInteractDone(AActor actor)
-    {
-        try
-        {
-            var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
-            if (data == null) return false;
-            var type = data.InteractiveUnitCommDesc?.InteractType;
-
-            // 宝箱/采集物/剧情道具：已交互 = AfterInactive(3) 或 BeforeInactive(1)
-            // 未交互 = BeforeActive(2) 或 Default(0)，两者都不判定 → 拨浪鼓/大门不再误报
-            if (type == EInteractType.StandardObj || type == EInteractType.StrangeBox || type == EInteractType.Collection)
-                return data.InteractUnitStatePersistent == EBGUInteractUnitState.AfterInactive
-                    || data.InteractUnitStatePersistent == EBGUInteractUnitState.BeforeInactive;
-
-            return false;
-        }
-        catch { return false; }
-    }
-
     /// <summary>
     /// 采集物真名兜底（2026-08-06 反编译确认）：本地化名是开发占位名（"采集物测试"）时，
     /// 优先掉落物品名（"紫芝"），回退采集组名（"普通灵芝"）。
@@ -502,14 +475,20 @@ public static class EnvironmentScanner
     static List<ScanTarget> CollectEnemies()
     {
         var result = new List<ScanTarget>();
+        var enemyList = new List<AActor>();
         try
         {
             AreasData.TryLoad();
             var playerPos = GetPlayerPosition();
-            if (playerPos == null) return result;
+            if (playerPos == null)
+            {
+                A11yLog.Info("[Scan] 怪物扫描: 读不到玩家位置（GetControlledPawn 为空）");
+                return result;
+            }
 
             // UWorld 全量枚举：站桩怪物同样可扫到（不依赖战斗血条）
-            foreach (var unit in WorldEntityScanner.GetEnemyActors())
+            enemyList = WorldEntityScanner.GetEnemyActors();
+            foreach (var unit in enemyList)
             {
                 try
                 {
@@ -521,7 +500,12 @@ public static class EnvironmentScanner
                     var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(unit);
                     bool isBoss = bar != null && (bar.BarType == BtlShare.EBGUBloodBarType.BossBar ||
                                                   bar.BarType == BtlShare.EBGUBloodBarType.EliteBar);
+                    // 血量：血条数据被游戏点亮时用血条字段；第六章花果山那类"没点亮"的单位
+                    // （BarType=None）血条字段恒为 0，照念会念成"0%"——改用游戏属性口径 Hp/HpMax
+                    // （读不到给 -1，播报自动省略血量段）。2026-09-20 修。
                     float hpPct = bar != null ? bar.BloodBarPercent * 100f : -1f;
+                    if (bar == null || bar.BarType == BtlShare.EBGUBloodBarType.None)
+                        hpPct = WorldEntityScanner.ReadHpPercent(unit);
 
                     // 名字：先运行时解析，再查地图静态表（Boss/头目 坐标匹配，2026-08-11 修复：
                     // 实测坐标偏差可达 40+ 米（广智 areas.json 记录 vs story-coords 实测 ≈ 45 米），
@@ -551,6 +535,13 @@ public static class EnvironmentScanner
 
         result.Sort((a, b) => a.Distance.CompareTo(b.Distance));
         if (result.Count > MaxTargets) result.RemoveRange(MaxTargets, result.Count - MaxTargets);
+        // 扫怪结果进日志（与建筑扫描同款：名字@距离(血量%)）——"下键说附近没有怪物"这类反馈
+        // 事后要能复盘，光靠播报是查不出来的（2026-09-20 花果山那次的教训）。
+        A11yLog.Info($"[Scan] 怪物扫描: 敌人列表={enemyList.Count} 半径{EnemyScanRadius:F0}米内={result.Count}" +
+                     (result.Count > 0
+                        ? ": " + string.Join(" | ", result.Select(t =>
+                            $"{t.Name}@{t.Distance:F0}m{(t.HealthPercent >= 0 ? $"({t.HealthPercent:F0}%)" : "")}"))
+                        : ""));
         return result;
     }
 
