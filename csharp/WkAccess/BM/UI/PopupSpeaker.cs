@@ -88,19 +88,12 @@ public static class PopupSpeaker
     static bool _pollTimerRunning;
     static long _lastFullPollTick;      // 全量 TryAnnounce 节流（200ms）
     static long _lastDsBindCheckTick;   // DropSpecial 视图绑定快检节流（100ms）
-    static long _lastDropNameDiagTick;  // 掉落条目读不出名的诊断日志节流（5s，2026-08-12）
     static long _lastEmptyTextDiagTick; // "页面在但读不到文本"诊断节流（3s，2026-09-20）
     /// <summary>空闲降频（2026-08-21 性能优化）：连续 10 次（2 秒）没找到弹窗 → 定时器
     /// 从 200ms 降到 1s；一旦出现弹窗立即切回 200ms。FindPopupPage 每次都要遍历所有
     /// 显示中的页面，空闲时纯属白干；有弹窗时的内容 diff 节奏完全不变。</summary>
     static bool _slowMode;
     static int _emptyMissCount;
-    /// <summary>掉落组已播物品键集合（2026-08-12 修复重复播报）：宝箱多物品分槽位逐个展示，
-    /// 槽位播完（HideComplete）退场时剩余组合文本变短，原全文 diff 误判"内容变化"→ 重复朗读
-    /// 剩余物品（实测：开宝箱播"碎金片×2。精石×3"后 5s 又播"精石×3"）。键 = "槽位索引|物品文本"：
-    /// 只播新增键；槽位未在用（Min/HideComplete）时移除其键（槽位复用后重新播报——
-    /// 连续采同种药材场景）；全部槽位清空时集合自然清空。</summary>
-    static readonly HashSet<string> _announcedDropKeys = new();
 
     // ── 打坐奖励播报（2026-08-27 方案 A，老师改法）──
     // 背景：打坐奖励（经验/灵光点/等级）是"一帧瞬态"——UIMDropMain.MeditationDropData
@@ -176,11 +169,6 @@ public static class PopupSpeaker
         if (page == null)
         {
             _lastSeenText = null;   // 无弹窗 → 复位（下次内容出现重新朗读）
-            // 掉落展示结束（常驻掉落页已无在用内容）→ 掉落防重键一起清。
-            // 2026-09-21 捕获实锤漏播：连续两次"获得灵蕴×29"，第一次念了、第二次一字没念——
-            // 掉落播完时 FindPopupPage 判空、HandleDropAnnounce 根本不被调用，槽位没机会退场，
-            // 防重键（槽位|文本）残留 → 同样的掉落再进同一槽位就被当成"已播过"。
-            _announcedDropKeys.Clear();
             // 空闲降频（2026-08-21）：连续 10 次（约 2 秒）没弹窗 → 轮询降到 1 秒
             if (!_slowMode && ++_emptyMissCount >= 10) SetPollInterval(1000);
             return;
@@ -553,12 +541,12 @@ public static class PopupSpeaker
     {
         var page = FindPopupPage();
         if (page == null) return;
-        // 掉落组（UIMDropMain）专用路径：按物品键防重（2026-08-12，详见 HandleDropAnnounce）
-        if ((EnPageID)page.PageID == EnPageID.MDropMain)
-        {
-            HandleDropAnnounce(page);
-            return;
-        }
+        // 掉落组（UIMDropMain）：2026-09-21 起**不再**从面板读——物品播报整体改由数据侧
+        // DropAnnouncer（DSDropMain.DoASetDropItem）负责。原因：这条面板路径会被教学横幅页
+        // （GuideNormal 65，一/二/三级优先全中）整段饿死，掉落页是常驻页只排第四级兜底
+        // → 实机"土地庙一次给两件、锣响两声、mod 一个字没念"。
+        // 这里保留早退：避免 BuildText 走通用字段兜底把面板文字又念一遍（重复播报）。
+        if ((EnPageID)page.PageID == EnPageID.MDropMain) return;
         var text = BuildText();
         if (string.IsNullOrEmpty(text))
         {
@@ -589,185 +577,12 @@ public static class PopupSpeaker
         A11yTolk.Speak(text, interrupt: true);
     }
 
-    /// <summary>掉落组朗读（UIMDropMain 专用，2026-08-12）：按"槽位索引|物品文本"键防重——
-    /// 只播新增物品；槽位播完退场（物品减少）不重播；槽位未在用（Min/HideComplete）时移除
-    /// 其键，槽位复用后同物品可重新播报（连续采同种药材场景）。全空时集合自然清空。</summary>
-    static void HandleDropAnnounce(GSUIPage page)
-    {
-        try
-        {
-            var keys = BuildDropItemKeys(page);
-            if (keys.Count == 0) return;   // 无在用槽位（_announcedDropKeys 已在 BuildDropItemKeys 内清空）
-            var fresh = new List<string>();
-            foreach (var k in keys)
-            {
-                if (!_announcedDropKeys.Contains(k))
-                {
-                    fresh.Add(k.Substring(k.IndexOf('|') + 1));   // 剥掉"槽位索引|"前缀
-                    _announcedDropKeys.Add(k);
-                }
-            }
-            if (fresh.Count == 0) return;   // 只有物品退场、无新增 → 不播
-            var text = string.Join("。", fresh);
-            A11yLog.Info($"[Popup] 朗读: {text}");
-            A11yTolk.Speak(text, interrupt: true);
-        }
-        catch { }
-    }
-
-    /// <summary>读取 UIMDropMain 当前在用槽位的掉落键列表（"槽位索引|获得名×N"）。
-    /// 2026-08-12 从 BuildText 的 UIMDropMain 分支抽出，供掉落组独立防重使用；
-    /// 未在用槽位（Min/HideComplete）同时从 _announcedDropKeys 移除对应键。</summary>
-    static List<string> BuildDropItemKeys(GSUIPage page)
-    {
-        var keys = new List<string>();
-        try
-        {
-            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
-                        | System.Reflection.BindingFlags.Instance;
-            var list = EnumerateFieldList(page, flags, "DropItemList");
-            // 2026-08-14 诊断：DropItemList 枚举为空（字段名变化/结构不同）时留痕——
-            // 仙藤采摘无播报排查：枚举为空 = 掉落数据在别的字段/路径（UIDropSpecial 等），
-            // 与"槽位未 Show"是两种原因，日志区分便于定位。
-            if (list.Count == 0)
-            {
-                if (Environment.TickCount - _lastDropNameDiagTick > 5000)
-                {
-                    _lastDropNameDiagTick = Environment.TickCount;
-                    A11yLog.Warning($"[Popup] UIMDropMain DropItemList 枚举为空（掉落数据可能走其他展示路径）");
-                }
-            }
-            for (int i = 0; i < list.Count; i++)
-            {
-                var e = list[i];
-                if (e is not UnrealEngine.UMG.UWidget ew || !ew.IsValidLowLevel())
-                {
-                    _announcedDropKeys.Remove($"s{i}");
-                    continue;
-                }
-                // 池中槽位复用，只读在用条目（探针实锤 2026-08-12：在用槽位 ShowState="Show"，
-                // 未用槽位 "Min"、播完 "HideComplete"；IsShow 字段未实测可靠）
-                var state = ReadFieldText(ew, flags, "ShowState");
-                if (state != "Show" && !ReadBoolField(ew, flags, "IsShow"))
-                {
-                    // 槽位未在用/播完：移除该槽位的已播键（复用后重新播报——
-                    // 连续采同种药材：上一件播完清键，新掉落同物品可再播）
-                    _announcedDropKeys.Remove($"s{i}");
-                    continue;
-                }
-                // 2026-08-14 诊断：槽位状态异常（非 Show/Min/HideComplete 的未知值）也要留痕——
-                // 仙藤采摘无播报排查：若状态是未知字符串（"None"/空等），这里静默跳过会让人
-                // 以为掉落没发生；打一条 5 秒节流日志便于定位。
-                if (state != "Show" && state != "Min" && state != "HideComplete")
-                {
-                    if (Environment.TickCount - _lastDropNameDiagTick > 5000)
-                    {
-                        _lastDropNameDiagTick = Environment.TickCount;
-                        A11yLog.Warning($"[Popup] 掉落槽位状态异常: State='{state}' IsShow={ReadBoolField(ew, flags, "IsShow")} CurItemID={ReadIntField(ew, flags, "CurItemID")}（未知状态，按在用处理）");
-                    }
-                }
-                var nm = ReadFieldText(ew, flags, "TxtName");
-                if (string.IsNullOrEmpty(nm))
-                {
-                    int id = ReadIntField(ew, flags, "CurItemID");
-                    if (id > 0) nm = BagItemTracker.ResolveItemName(id);
-                }
-                if (string.IsNullOrEmpty(nm))
-                {
-                    // 2026-08-12 诊断：在用条目读不出物品名（采集"土地婆炼丹材料"未播报排查）
-                    if (Environment.TickCount - _lastDropNameDiagTick > 5000)
-                    {
-                        _lastDropNameDiagTick = Environment.TickCount;
-                        A11yLog.Warning($"[Popup] 掉落条目读不出物品名: State={state} IsShow={ReadBoolField(ew, flags, "IsShow")} CurItemID={ReadIntField(ew, flags, "CurItemID")}");
-                    }
-                    continue;
-                }
-                // 数量：TxtNum 文本（"×2"/"2"）优先，读不到用 AllIncreaseNum 兜底；
-                // 数量为 1 也播报（×1）——2026-08-12 用户反馈：掉 1 颗时只念"获得龙胆"，
-                // 听不出是否漏报数量
-                string? num = null;
-                var numTxt = ReadFieldText(ew, flags, "TxtNum");
-                if (!string.IsNullOrEmpty(numTxt)) num = numTxt;
-                else
-                {
-                    float inc = ReadFloatField(ew, flags, "AllIncreaseNum");
-                    if (inc > 0) num = inc.ToString("0.##");
-                }
-                string text;
-                if (num != null)
-                {
-                    // 清理"×"/"x"前缀后统一拼"×N"（TxtNum 可能自带乘号，原拼接出"××2"）
-                    var n = num.Trim().TrimStart('×', 'x', 'X');
-                    text = n.Length > 0 ? $"获得{nm}×{n}" : $"获得{nm}";
-                }
-                else
-                {
-                    text = $"获得{nm}";
-                }
-                keys.Add($"s{i}|{text}");
-            }
-
-            // ── 中件/精魄掉落（2026-08-14 补）：开宝箱等获得灵蕴大额/特殊物品走
-            // DropMiddleItem（GainPerformance=Small）、精魄走 SpiritItem（ItemType==1），
-            // 原只读 DropItemList（GainPerformance=Min）→ 宝箱/精魄掉落漏报。──
-            AddMiddleDropKey(page, flags, keys);
-            AddSpiritDropKey(page, flags, keys);
-        }
-        catch { }
-        return keys;
-    }
-
-    /// <summary>中件掉落键（DropMiddleItem：GainPerformance=Small 的单件展示——灵蕴大额/特殊物品，
-    /// 2026-08-14 补：开宝箱获得灵蕴等走此通道，原只读 DropItemList 漏报）。
-    /// 展示中（ShowState==Show）读 CurItemData（ItemOne 的 id_/num_），未展示时移除其键。</summary>
-    static void AddMiddleDropKey(GSUIPage page, System.Reflection.BindingFlags flags, List<string> keys)
-    {
-        try
-        {
-            var mid = ReadField(page, flags, "DropMiddleItem");
-            if (mid == null) { RemoveKeyByPrefix("mid|"); return; }
-
-            // ShowState 在基类 BI_DropAdvanceCS（protected），沿继承链读
-            var state = ReadFieldTextHierarchy(mid, flags, "ShowState");
-            if (state != "Show") { RemoveKeyByPrefix("mid|"); return; }
-
-            var cur = ReadField(mid, flags, "CurItemData");   // ItemOne 结构体（装箱）
-            int id = ReadIntField(cur, flags, "id_");
-            if (id <= 0) { RemoveKeyByPrefix("mid|"); return; }
-            int num = ReadIntField(cur, flags, "num_");
-
-            var nm = BagItemTracker.ResolveItemName(id);
-            if (string.IsNullOrEmpty(nm)) { RemoveKeyByPrefix("mid|"); return; }
-
-            keys.Add($"mid|{BuildGainText(nm!, num)}");
-        }
-        catch { }
-    }
-
-    /// <summary>精魄掉落键（SpiritItem：ItemType==1 精魄，2026-08-14 补）。
-    /// 读 CurItemID（Reset 时清 0，非 0 即展示中）→ 精魄名 + AllIncreaseNum 累计数量。</summary>
-    static void AddSpiritDropKey(GSUIPage page, System.Reflection.BindingFlags flags, List<string> keys)
-    {
-        try
-        {
-            var sp = ReadField(page, flags, "SpiritItem");
-            if (sp == null) { RemoveKeyByPrefix("spirit|"); return; }
-
-            int id = ReadIntField(sp, flags, "CurItemID");
-            if (id <= 0) { RemoveKeyByPrefix("spirit|"); return; }
-
-            var nm = BagItemTracker.ResolveSoulSkillName(id) ?? BagItemTracker.ResolveItemName(id);
-            if (string.IsNullOrEmpty(nm)) { RemoveKeyByPrefix("spirit|"); return; }
-
-            int num = (int)ReadFloatField(sp, flags, "AllIncreaseNum");
-            keys.Add($"spirit|{BuildGainText(nm!, num)}");
-        }
-        catch { }
-    }
-
-    /// <summary>获得文本：数量&gt;1 拼"×N"，否则只报"获得名字"（与 DropItemList 分支同语义）。</summary>
-    static string BuildGainText(string name, int num)
-        => num > 1 ? $"获得{name}×{num}" : $"获得{name}";
+    // 2026-09-21 删除：原"掉落组朗读"整条面板路径（HandleDropAnnounce / BuildDropItemKeys /
+    // AddMiddleDropKey / AddSpiritDropKey / BuildGainText / RemoveKeyByPrefix / ReadFloatField
+    // 及 _announcedDropKeys、_lastDropNameDiagTick 两个字段）。
+    // 原因见 DropAnnouncer 头注：物品播报已整体改到数据侧（DSDropMain.DoASetDropItem），
+    // 面板那条路既会被教学页饿死，数量口径也和数据侧不一致（面板疑似念累计数）。
+    // 留下的 HasActiveDropContent 仍用于 FindPopupPage 的常驻页判定，不动。
 
     /// <summary>沿继承链取字段**原始值**（2026-09-20）：ReflectCache.FieldValue 只查对象自身类型，
     /// private 基类字段取不到（`Type.GetField` 不返回基类 private）——UINewGamePlusGuide 这类
@@ -803,10 +618,6 @@ public static class PopupSpeaker
         catch { return false; }
     }
 
-    /// <summary>反射读字段原始值（不解析文本/不拆 GSUIBiProp；句柄走 ReflectCache 缓存，2026-08-27）。</summary>
-    static object? ReadField(object? obj, System.Reflection.BindingFlags flags, string name)
-        => ReflectCache.FieldValue(obj, name);
-
     /// <summary>沿继承链按字段名读文本（2026-08-14：BI_DropMiddleItemCS.ShowState 声明在基类
     /// BI_DropAdvanceCS，GetField 默认不搜基类 → 逐层 BaseType 查找；每层类型走 ReflectCache 缓存）。</summary>
     static string? ReadFieldTextHierarchy(object? obj, System.Reflection.BindingFlags flags, string name)
@@ -827,19 +638,6 @@ public static class PopupSpeaker
         }
         catch { }
         return null;
-    }
-
-    /// <summary>按前缀移除已播键（中件/精魄展示结束时清键，下次同物品可再播）。</summary>
-    static void RemoveKeyByPrefix(string prefix)
-    {
-        try
-        {
-            var toRemove = new List<string>();
-            foreach (var k in _announcedDropKeys)
-                if (k.StartsWith(prefix, StringComparison.Ordinal)) toRemove.Add(k);
-            foreach (var k in toRemove) _announcedDropKeys.Remove(k);
-        }
-        catch { }
     }
 
     /// <summary>占位文本特征：UMG 设计器默认占位（标题/引导文本本本本/Text Block/None）。</summary>
@@ -992,8 +790,9 @@ public static class PopupSpeaker
             }
 
             // 2.7) 特殊掉落/习得展示数据读取（UIDropSpecial 专用，2026-08-11 用户需求）。
-            // 掉落/获得展示（UIMDropMain DropItemList）已整体移入 HandleDropAnnounce（TryAnnounce
-            // 特判接管，按物品键防重防重复播报，2026-08-12）；此处仅 UIDropSpecial 的数据路径：
+            // 掉落/获得展示（UIMDropMain）不在这里读：2026-09-21 起物品播报整体移出本类，
+            // 改由数据侧 DropAnnouncer（DSDropMain.DoASetDropItem）负责（详见其头注）；
+            // TryAnnounce 对 MDropMain 直接早退。此处仅 UIDropSpecial 的数据路径：
             // 数据/文本在视图（DropSpecial 字段 = VIDropSpecial）上——页面实例 CurItemID 恒 0
             // （F2 探针 2026-08-12 实证），视图 CurItemID=5101 才是真值。激活瞬间数据可能未就绪
             // → 空文本不设防重，Poll 持续重试。
@@ -1167,20 +966,6 @@ public static class PopupSpeaker
         }
         catch { }
         return false;
-    }
-
-    /// <summary>反射读 Float 字段（含 GSUIBiProp 包装解包），读不到返回 0。</summary>
-    static float ReadFloatField(object? obj, System.Reflection.BindingFlags flags, string name)
-    {
-        if (obj == null) return 0;
-        try
-        {
-            var v = ReflectCache.FieldValue(obj, name);
-            if (v is float fv) return fv;
-            if (v != null && ReflectCache.BiPropValue(v) is float pfv) return pfv;
-        }
-        catch { }
-        return 0;
     }
 
     /// <summary>枚举对象上的列表字段（字段值可能是 List 或 GSUIBiList 包装；解包句柄走 ReflectCache）。</summary>

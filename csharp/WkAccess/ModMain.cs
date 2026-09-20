@@ -133,6 +133,10 @@ public sealed class WkAccess : ICSharpMod
         // （组 ID → 节点 ID → GetGuideNodeDesc 的标题/正文）。目标类 internal，同样按名字挂。
         GuideTipSpeaker.Apply(_harmony);
 
+        // 获得物品播报改到数据侧（DSDropMain.DoASetDropItem）：不再轮询掉落面板，
+        // 教学横幅页把面板顶掉也照念（2026-09-21 用户拍板）
+        DropAnnouncer.Apply(_harmony);
+
         A11yLog.Info($"{ModNameFull} Init END.");
     }
 
@@ -255,6 +259,7 @@ public sealed class WkAccess : ICSharpMod
         RebirthPointLibrary.Save(force: true);   // 原生坐标库落盘（2026-08-13）
         CaptureProbe.Stop();   // 战斗捕获（Ctrl+W）：卸载/热重载时关闭并冲刷捕获文件（2026-09-21）
         GuideTipSpeaker.Stop();   // 教学提示条朗读（ID=65）：卸载后旧代码不再开口（2026-09-21）
+        DropAnnouncer.Stop();     // 获得物品播报（数据侧）：作废在途批次（2026-09-21）
 
         A11yLog.Deinit();
     }
