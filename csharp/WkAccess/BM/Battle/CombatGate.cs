@@ -41,6 +41,11 @@ namespace WkAccess.BM.Battle;
 /// 🦗 行和 ⚔️ 行打在同一毫秒就是铁证。现在认人结果分三态（Unknown/Real/ExemptOnly），
 /// 只有蟋蟀 → 直接放行；真认不出时才兜底算战斗（唯一例外：身边 200 米内有蟋蟀 → 也算它干的）。
 /// 每次判到"有单位带 Boss 战标志"还会按 10 秒节流写一行 🔎 诊断，把单位名和是否豁免记进日志。
+/// 2026-09-21 环境生物豁免（用户实测：2.0 神之猎场猎物兔子/鹤/鹿/鸡/犀牛/乌龟）：这批生物有血条数据
+/// 组件（于是进了敌人列表、下键也扫得到），但游戏里**打不了也打不着**，只丰富环境；它们一靠近
+/// 就把 mod 推进小怪战斗闸门 → 跑图时 左/上/右 静默、导航被暂停。判据两条任一命中即豁免：
+/// ① 已知猎物单位ID（EnemyTracker.IsAmbientPrey，4180~4185，精确）；② 游戏口径敌我
+/// （BGUIsEnemyTeam(玩家,它)=false，通用）。真怪两条都不命中，行为一字不变。
 /// </summary>
 public static class CombatGate
 {
@@ -273,17 +278,28 @@ public static class CombatGate
         return true;
     }
 
-    /// <summary>战斗豁免单位（2026-09-19 用户需求，第六章凤翅将军）：
+    /// <summary>战斗豁免单位（"不是要打的架"的单位 → 不计战斗）：
+    /// ① 环境生物（2026-09-21，神之猎场猎物兔子等）：见 IsAmbientCreature；
+    /// ② 骑乘/特殊杂交单位（2026-09-19 用户需求，第六章凤翅将军）：
     /// 它一靠近游戏就进 Boss 战 → 十字键左/上/右进战斗静默（右键要"两短一长"）、菜单被自动关、
     /// 导航因"战斗中"暂停——可它根本不是要打的架，是骑上去抓的坐骑，抓它那几秒钟全废。
     /// 判据两条同时满足（宁可漏豁免，不可错豁免）：
-    ///   ① 敌人 + 带交互数据（骑乘/剧情杂交单位的指纹；普通小怪没有交互数据）
-    ///   ② 游戏给它的名字里带"蟋蟀"（游戏自己叫它"蟋蟀击杀点"，这名字不在我们的数据文件里）
+    ///   ⓐ 敌人 + 带交互数据（骑乘/剧情杂交单位的指纹；普通小怪没有交互数据）
+    ///   ⓑ 游戏给它的名字里带"蟋蟀"（游戏自己叫它"蟋蟀击杀点"，这名字不在我们的数据文件里）
     /// 读不到名字/读不出交互数据 → 照旧算战斗。</summary>
     static bool IsExemptFromCombat(AActor actor)
     {
         try
         {
+            // ① 环境生物（2026-09-21 用户实测：神之猎场猎物兔子/鹤/鹿/鸡/犀牛/乌龟）。
+            //    它们有血条数据组件（所以进了敌人列表、下键扫得到），但游戏里打不了也打不着，
+            //    只是丰富环境；mod 却因此进战斗闸门 → 跑图时 左/上/右 全静默、导航被暂停。
+            if (IsAmbientCreature(actor, out var why))
+            {
+                LogExemptThrottled(why);
+                return true;
+            }
+            // ② 骑乘/特殊杂交单位（蟋蟀，2026-09-19）：见下面的注释
             if (BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor) == null) return false;   // 先查便宜的那条
             var name = AreasData.NormalizeName(EnvironmentScanner.ResolveUnitName(actor, out _));
             if (string.IsNullOrEmpty(name) || !name.Contains("蟋蟀")) return false;
@@ -296,6 +312,37 @@ public static class CombatGate
             return true;
         }
         catch { return false; }
+    }
+
+    /// <summary>环境生物判定（2026-09-21，神之猎场猎物）：两条判据任一命中即豁免。
+    ///   ① 已知环境猎物单位ID（<see cref="EnemyTracker.IsAmbientPrey"/>）——精确，零误伤；
+    ///   ② 游戏口径敌我：玩家和它**不在敌对阵营**（BGUFunctionLibraryCS.BGUIsEnemyTeam 为 false）
+    ///      ——通用兜底，以后游戏再往地图上撒环境生物（鸟/兽/虫）也能自动认出来。
+    /// 真怪（敌对阵营）两条都不命中 → 照旧算战斗，行为一字不变；玩家读不到/异常 → 也算战斗（宁慢不错）。</summary>
+    static bool IsAmbientCreature(AActor actor, out string why)
+    {
+        why = "";
+        try
+        {
+            int resId = (actor as BGUCharacterCS)?.GetResID() ?? 0;
+            if (EnemyTracker.IsAmbientPrey(resId)) { why = "猎场猎物"; return true; }
+
+            var player = WkUtils.GetControlledPawn();
+            if (player == null || player.IsDestroyed) return false;
+            if (!BGUFunctionLibraryCS.BGUIsEnemyTeam(player, actor)) { why = "非敌对阵营"; return true; }
+        }
+        catch { }
+        return false;
+    }
+
+    /// <summary>环境生物豁免日志（10 秒节流）：把"念得出的名字 + 判据"记进日志，
+    /// 以后调判据/查"谁在挑事"就看这几行。名字解析花钱，所以放节流之后。</summary>
+    static void LogExemptThrottled(string why)
+    {
+        long now = Environment.TickCount;
+        if (now - _lastExemptLogMs <= EXEMPT_LOG_INTERVAL_MS) return;
+        _lastExemptLogMs = now;
+        A11yLog.Info($"[CombatGate] 🐇 场上环境生物（{why}）：不计战斗，十字键/导航照常");
     }
 
     /// <summary>小怪是否近身交战（3D 距离 ≤ 门槛；UE 单位厘米 /100 = 米）。</summary>

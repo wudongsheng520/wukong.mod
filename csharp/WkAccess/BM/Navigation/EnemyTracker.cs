@@ -119,6 +119,17 @@ public static class EnemyTracker
         { 4711, "凤翅将军" },      // 471101
     };
 
+    /// <summary>2.0「神之猎场(SZLC)」环境猎物（2026-09-21 用户实测）：有血条数据组件、下键能扫到，
+    /// 但游戏里**打不了也打不着**，只是丰富环境的生物——一靠近却会把 mod 推进战斗闸门
+    /// （左/上/右 静默、导航暂停），跑图时很烦。判据只有单位ID（4180~4185，资产名
+    /// SZLC_chicken / rhinoceros / Crane / rabbit / deer / tortoise），精确零误伤。
+    /// 只给 CombatGate 判"算不算战斗"用，不影响扫描与名字。</summary>
+    public static bool IsAmbientPrey(int resId) => resId switch
+    {
+        4180 or 4181 or 4182 or 4183 or 4184 or 4185 => true,
+        _ => false,
+    };
+
     /// <summary>进游戏时主动加载名字表（避免首次扫描才加载导致第一只怪没名字）。
     /// 2026-08-11 修复：只有成功解析出文件才置位——原"先置位后加载"在文件系统未就绪
     /// （加载早期调用）时首次失败后名字表永久缺失，所有怪回退"怪物"/"Boss"。</summary>
