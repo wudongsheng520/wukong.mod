@@ -530,7 +530,7 @@ UIFocusBuffer 早有诊断日志（`[UI.Focus] 诊断: {className}#{gsid} text='
 - `csharp/WkAccess/BM/UI/BossIterationsDebuffAnnouncer.cs` — 勾选/取消播报
 - `csharp/WkAccess/A11yMod/Patches/BossIterationsDebuffSelect.cs` — 挂 OnAdd/OnRemoveDebuffList
 
-## 附15：影神图 Y 键读故事（2026-09-21）——反编译定链路 + 掏表全量核对
+## 附15：影神图 Y 键读故事（2026-09-20）——反编译定链路 + 掏表全量核对
 
 ### 现象
 - 影神图里光标移条目能念出名字（条目控件自带的 `TxtName` 被通用兜底捞到），

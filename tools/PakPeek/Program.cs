@@ -1,5 +1,5 @@
 // PakPeek —— 《黑神话：悟空》pak 解包 → 攻击骨架 / 官方预警时刻表提取器（2026-08-26 全怪物化；
-//            2026-09-21 起弹波只统计不产表——mod 侧波提醒 08-27 已下线，attack-waves.bundled.json 已删）
+//            2026-09-20 起弹波只统计不产表——mod 侧波提醒 08-27 已下线，attack-waves.bundled.json 已删）
 //
 // 用法:
 //   E:\dotnet10\dotnet.exe run -c Release -- --list        # 只枚举动画清单与原型分布(不解析,秒级)
@@ -498,7 +498,7 @@ foreach (var r in ordered)
         skelSb.AppendLine("{\"k\":\"" + r.Anim + "\",\"v\":\"" + string.Join(":", r.Sweeps.Select(t => t.ToString("F3", System.Globalization.CultureInfo.InvariantCulture))) + "\"}");
         skelRows++;
     }
-    if (r.Waves.Count > 0) waveRows++;   // 2026-09-21：弹波只统计不再产表（波提醒功能已下线）
+    if (r.Waves.Count > 0) waveRows++;   // 2026-09-20：弹波只统计不再产表（波提醒功能已下线）
     if (r.Warns.Count > 0)
     {
         warnSb.AppendLine("{\"k\":\"" + r.Anim + "\",\"v\":\"" + string.Join(":", r.Warns.Select(t => t.ToString("F3", System.Globalization.CultureInfo.InvariantCulture))) + "\"}");

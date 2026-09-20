@@ -148,7 +148,7 @@ public static class EnvironmentScanSpeaker
         (int)EnPageID.BossIterationsMain,  // 91 连战（挑对手列表）
         (int)EnPageID.BossRushSettlement,  // 92 结算屏（FuncSelectMenuHelper 菜单，方向键移动）
         (int)EnPageID.BossIterationsAward, // 94 连战奖励（VIBossRushAward 奖励展示）
-        (int)EnPageID.CollectionMain,      // 52 影神图（游记 → 影神图，方向键移动条目列表，2026-09-21）
+        (int)EnPageID.CollectionMain,      // 52 影神图（游记 → 影神图，方向键移动条目列表，2026-09-20）
         // MapTips(32) 已移除：传送/开地图后的短暂提示页，不暂停游戏、不抢按键，
         // 残留会挡死 X 键查询和战斗预警（两次踩坑，2026-08-04）
     };

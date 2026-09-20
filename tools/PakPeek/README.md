@@ -1,6 +1,6 @@
 # PakPeek —— 攻击骨架 / 官方预警时刻表提取器
 
-从《黑神话：悟空》加密 pak 中提取**所有怪物**的攻击判定框(`BANS_GSSweepCheck`)与官方红圈预警(`BANS_GSAttackWarnning`)触发时刻,生成 mod 内置 JSONL 表(`csharp/WkAccess/attack-*.bundled.json`)。弹波(`BANS_GSSpawnBullets`)只在覆盖统计里计数,不再产表(2026-09-21:mod 侧波提醒 08-27 已下线,`attack-waves.bundled.json` 已删除)。
+从《黑神话：悟空》加密 pak 中提取**所有怪物**的攻击判定框(`BANS_GSSweepCheck`)与官方红圈预警(`BANS_GSAttackWarnning`)触发时刻,生成 mod 内置 JSONL 表(`csharp/WkAccess/attack-*.bundled.json`)。弹波(`BANS_GSSpawnBullets`)只在覆盖统计里计数,不再产表(2026-09-20:mod 侧波提醒 08-27 已下线,`attack-waves.bundled.json` 已删除)。
 
 ## 环境
 

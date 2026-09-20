@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """预警数据表自动同步（2026-08-29 建立，配合定时任务使用）
 把游戏目录 mod 实时固化的 3 张数据表与开发仓库对比，有更新则复制回仓库并 git 提交推送 dev。
-（2026-09-21：attack-waves.bundled.json 已随波提醒功能下线一并移除）
+（2026-09-20：attack-waves.bundled.json 已随波提醒功能下线一并移除）
 用法: python tools/sync-learned.py   （仓库根目录下执行）
 """
 import hashlib

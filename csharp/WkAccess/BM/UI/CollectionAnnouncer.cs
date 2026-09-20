@@ -7,7 +7,7 @@ namespace WkAccess.BM.UI;
 /// 影神图（游记 → 影神图；页面 EnPageID.CollectionMain=52，C# 类 UICollectionMain，
 /// UE 类 BUI_CollectionMain_C）的 Y 键详情：「名字。诗：…。故事：…」。
 ///
-/// 数据链路（反编译实锤，2026-09-21）：
+/// 数据链路（反编译实锤，2026-09-20）：
 ///   ① 当前卡片 ID = GSG.DStoreSvc.GetDSCollectionComm().FocusUnitId
 ///      —— 由 UICollectionMain.OnSecContentInit 里 BUI_Button.OnGSButtonFocused 回调
 ///      `GenACollectionComm.SetFocusUnitId(item.UnitId)` 写入（UICollectionMain.cs:796-809），

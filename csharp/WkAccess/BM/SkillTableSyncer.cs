@@ -15,7 +15,7 @@ namespace WkAccess.BM;
 ///   恢复 08-29 的原始行为——Ctrl+S = 落盘 → 复制回仓库 → 提交 → push origin dev。
 ///   不要再加回启用标记/闸门一类的限制。
 ///
-/// ★2026-09-21 清理：attack-waves.bundled.json 从清单移除——波提醒功能 2026-08-27 已按用户要求
+/// ★2026-09-20 清理：attack-waves.bundled.json 从清单移除——波提醒功能 2026-08-27 已按用户要求
 ///   整体下线（弹波提示不再响），该表在运行时零读者，只剩搬运；文件与其它搬运点一并删除。
 /// </summary>
 public static class SkillTableSyncer

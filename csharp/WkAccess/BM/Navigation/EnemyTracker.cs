@@ -11,7 +11,7 @@ namespace WkAccess.BM.Navigation;
 /// 1) CardDesc（影神图卡片表）的 CardIndexId 映射（全怪含小怪，进游戏时加载）；
 /// 2) B2D 图鉴表查询（运行时可能为空）；
 /// 3) 单位战斗信息扩展表（BGW_GameDB.GetUnitBattleInfoExtendDesc(GetFinalBattleInfoExtendID(单位)).UnitName，
-///    2026-09-21 加）——2.0 新内容（神之猎场/试炼）单位没有影神图卡，名字在这张表里；
+///    2026-09-20 加）——2.0 新内容（神之猎场/试炼）单位没有影神图卡，名字在这张表里；
 /// 4) 手工 resId 兜底表 _resIdFallback；
 /// 5) 兜底"怪物"。
 /// Boss 判定不在此处：统一走 BUC_UnitBarInfoData.BarType（EnvironmentScanner/RouteFollower/StoryData 同源，
@@ -74,7 +74,7 @@ public static class EnemyTracker
         { 5003, "猪八戒" },        // TAMER_PSD_ZhuBaJie_01B
         { 5005, "百眼魔君" },      // TAMER_PSD_BaiYanMoJun_01
         { 5100, "猪八戒" },        // TAMER_psd_zhubajie_02a（二阶段，游戏里血条仍叫猪八戒）
-        // ── 2026-09-21 四次补充：2.0「神之猎场(SZLC)」猎物（游戏数据里连名字字段都是空的） ──────────
+        // ── 2026-09-20 四次补充：2.0「神之猎场(SZLC)」猎物（游戏数据里连名字字段都是空的） ──────────
         // 依据：官方表 FUStUnitDeadDesc.data 里 418001~418501 的死亡配置资产路径逐个指出身份——
         //   Online/SZLC/SZLC_chicken_M（鸡）、SZLC_rhinoceros_M（犀牛）、SZLC_Crane（鹤）、
         //   SZLC_rabbit（兔子）、SZLC_deer_M（鹿）、SZLC_tortoise（龟）；
@@ -88,7 +88,7 @@ public static class EnemyTracker
         { 4183, "兔子" },          // SZLC_rabbit
         { 4184, "鹿" },            // SZLC_deer_M
         { 4185, "乌龟" },          // SZLC_tortoise
-        // ── 2026-09-21 五次补充：官方「单位战斗信息扩展（SZ 补充表）」里有名字、影神图卡表里没有的条目 ──
+        // ── 2026-09-20 五次补充：官方「单位战斗信息扩展（SZ 补充表）」里有名字、影神图卡表里没有的条目 ──
         // 来源：`PakNav --dump "PBTable/NoneRuntime/FUStUnitBattleInfoExtendDesc-SZ"` → 逐条把
         // ID（resId*100+序号）折算成 resId 后，和 CardDesc 的 164 条映射对差集，下面这些是**卡表里没有**的。
         // 这批是 2.0 新内容（神之猎场试炼 / 连战变体）单位，正常应该由上面第 4 条运行时那条链念出来
@@ -119,7 +119,7 @@ public static class EnemyTracker
         { 4711, "凤翅将军" },      // 471101
     };
 
-    /// <summary>2.0「神之猎场(SZLC)」环境猎物（2026-09-21 用户实测）：有血条数据组件、下键能扫到，
+    /// <summary>2.0「神之猎场(SZLC)」环境猎物（2026-09-20 用户实测）：有血条数据组件、下键能扫到，
     /// 但游戏里**打不了也打不着**，只是丰富环境的生物——一靠近却会把 mod 推进战斗闸门
     /// （左/上/右 静默、导航暂停），跑图时很烦。判据只有单位ID（4180~4185，资产名
     /// SZLC_chicken / rhinoceros / Crane / rabbit / deer / tortoise），精确零误伤。
@@ -279,7 +279,7 @@ public static class EnemyTracker
             // 3) B2D 表查询
             var comm = BGW_GameDB.GetB2DUnitCommDesc(resId);
             if (comm != null && !string.IsNullOrEmpty(comm.Name)) return comm.Name;
-            // 4) 游戏自己的「单位战斗信息扩展表」（2026-09-21 新增）：
+            // 4) 游戏自己的「单位战斗信息扩展表」（2026-09-20 新增）：
             //    起因（用户实测）：2.0 新增内容（神之猎场/SZLC 等）的单位没有影神图卡——
             //    CardDesc 203 张卡全量核对过，4180~4185 这类压根不在里面，GM 表也没有，
             //    于是名字三级全空，下键扫怪只念「怪物」（当时靠攻击技能号 418355 反推才认出 resId=4183）。
@@ -299,7 +299,7 @@ public static class EnemyTracker
                     {
                         // 这张表的 UnitName 有两种：直接是中文（如 740101 石猿），或者是本地化 key
                         // （"UnitBattleInfoExtendDesc.418301.UnitName"）。key 必须走本地化解析；
-                        // **解析不出来时绝不能把 key 念出去**——2026-09-21 实机就是念出了
+                        // **解析不出来时绝不能把 key 念出去**——2026-09-20 实机就是念出了
                         // "UnitBattleInfoExtendDesc.418301.UnitName，100%，左方，15米"（六只猎场猎物
                         // 在 zh locres 里根本没有对应词条，key 指向空）。解析不出就落到手工表按 resId 念。
                         var resolved = B1WidgetResolvers.ResolveLocKey(raw);

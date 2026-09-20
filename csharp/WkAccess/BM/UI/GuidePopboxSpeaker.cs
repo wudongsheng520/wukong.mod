@@ -146,7 +146,7 @@ public static class GuidePopboxSpeaker
     /// <summary>清理富文本标签与多余空白（换行合并为空格），并把按键图标装饰器翻成人话。
     /// 2026-08-12：追加剥离按键动作名（B1HeavyAttack 等 B1+动作名——输入引导富文本里
     /// 按键图标名泄漏进朗读，实测"重棍蓄力"弹窗读成"…棍势。。B1HeavyAttack 按住蓄力积攒棍势"）。
-    /// 2026-09-21：改治本——游戏引导富文本 FUStGuideNodeDesc（pak 官方表全量核对）只有两种按键装饰器：
+    /// 2026-09-20：改治本——游戏引导富文本 FUStGuideNodeDesc（pak 官方表全量核对）只有两种按键装饰器：
     ///   &lt;IA&gt;动作名&lt;/&gt;   = 按键图标（动作名是 B1XXX / GSUIStart 这类内部枚举，玩家看到的是图标）
     ///   &lt;KB&gt;W&lt;/&gt; / &lt;GP&gt;Gamepad_FaceButton_Right&lt;/&gt; = 键鼠/手柄的具体按键
     /// 原来只剥标签、再补刀 B1 系动作名，就漏了 GSUI 系：实测"修行·灵光点"弹窗读成
