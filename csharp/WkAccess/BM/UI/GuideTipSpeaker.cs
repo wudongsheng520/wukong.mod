@@ -142,13 +142,23 @@ public static class GuideTipSpeaker
         return "教学：" + string.Join("。", parts);
     }
 
-    /// <summary>清洗（复用弹窗朗读器那套装饰器处理：IA 删、KB/GP 翻成中文按键名）+ 去尾句号后入列。</summary>
+    /// <summary>清洗（复用弹窗朗读器那套装饰器处理：IA 删、KB/GP 翻成中文按键名）+ 去尾句号后入列。
+    /// 2026-09-21 实机修正：表字段取出来是**本地化 key**（如 <c>FUStGuideNodeDesc.100601.GuideTitle</c>，
+    /// 实机播报过一串英文 key）——必须先走 <see cref="B1WidgetResolvers.ResolveLocKey"/> 翻中文，
+    /// 翻不出来宁可不出声（绝不把 key 念给玩家听）。</summary>
     static void AddPart(List<string> parts, string? raw)
     {
         try
         {
             if (string.IsNullOrEmpty(raw)) return;
-            var t = GuidePopboxSpeaker.Clean(raw!).TrimEnd('。', ' ');
+            var resolved = B1WidgetResolvers.ResolveLocKey(raw);
+            if (string.IsNullOrEmpty(resolved)) return;
+            if (B1WidgetResolvers.LooksLikeLocKey(resolved))
+            {
+                A11yLog.Warning($"[GuideTip] 本地化 key 没翻出来，跳过不念: {resolved}");
+                return;
+            }
+            var t = GuidePopboxSpeaker.Clean(resolved!).TrimEnd('。', ' ');
             if (t.Length > 0) parts.Add(t);
         }
         catch { }
