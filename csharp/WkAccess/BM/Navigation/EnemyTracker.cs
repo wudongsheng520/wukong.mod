@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using b1.Protobuf.DataAPI;
 using WkAccess.A11y;
+using WkAccess.BM.UI;
 
 namespace WkAccess.BM.Navigation;
 
@@ -282,7 +283,18 @@ public static class EnemyTracker
                 if (battleInfoId > 0)
                 {
                     var extend = BGW_GameDB.GetUnitBattleInfoExtendDesc(battleInfoId);
-                    if (extend != null && !string.IsNullOrEmpty(extend.UnitName)) return extend.UnitName;
+                    var raw = extend?.UnitName;
+                    if (!string.IsNullOrEmpty(raw))
+                    {
+                        // 这张表的 UnitName 有两种：直接是中文（如 740101 石猿），或者是本地化 key
+                        // （"UnitBattleInfoExtendDesc.418301.UnitName"）。key 必须走本地化解析；
+                        // **解析不出来时绝不能把 key 念出去**——2026-09-21 实机就是念出了
+                        // "UnitBattleInfoExtendDesc.418301.UnitName，100%，左方，15米"（六只猎场猎物
+                        // 在 zh locres 里根本没有对应词条，key 指向空）。解析不出就落到手工表按 resId 念。
+                        var resolved = B1WidgetResolvers.ResolveLocKey(raw);
+                        if (!string.IsNullOrEmpty(resolved) && !B1WidgetResolvers.LooksLikeLocKey(resolved))
+                            return resolved!;
+                    }
                 }
             }
             catch { }
