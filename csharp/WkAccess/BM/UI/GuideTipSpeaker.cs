@@ -101,6 +101,7 @@ public static class GuideTipSpeaker
             _lastAt = now;
 
             A11yLog.Info($"[GuideTip] 朗读: {text}");
+            SpeechHistory.Add(text);   // 复查记录（Ctrl+L）
             A11yTolk.Speak(text!, interrupt: false);
         }
         catch (Exception ex)

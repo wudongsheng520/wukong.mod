@@ -55,6 +55,23 @@ internal static class KeyBindings
         // 目的：搞清"打死怪几秒后那一声游戏音效在提示什么"，以后好让 mod 把内容念出来。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.W, ToggleCapture);
 
+        // Ctrl+L → 复查播报记录（2026-09-21 用户方案）：开门/关门。开着的期间拿上下光标翻条目，
+        // 被抢断的掉落/教学/弹窗播报都能翻回来听（记录本身落盘在 mod 目录"复查记录.txt"）。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.L, ReviewMode.Toggle);
+
+        // Ctrl+Shift+L → 清空复查记录（清内存 + 删记录文件）。**只在复查门内生效**，
+        // 防平时误按把刚打完的记录洗掉；两条 L 绑定用"按没按着 Shift"互相区分，防同时命中。
+        var reviewClear = Utils.RegisterKeyBind(ModifierKeys.Control | ModifierKeys.Shift, Key.L, ReviewMode.ClearAll);
+
+        // 上下光标 → 复查门内翻条目（不在门内时静默什么也不做）。
+        // 键盘方向键在游戏里没绑功能（用户 2026-09-21 实机确认），可以安全借用。
+        var reviewPrev = Utils.RegisterKeyBind(Key.UP, ReviewMode.Prev);
+        var reviewNext = Utils.RegisterKeyBind(Key.DOWN, ReviewMode.Next);
+        // 注册结果留一行日志：实机若翻页没反应，先看这里有没有注册上
+        A11yLog.Info("[Review] 键位已注册: 清空=" + reviewClear.KeyString
+                     + " 上一条=" + reviewPrev.KeyString
+                     + " 下一条=" + reviewNext.KeyString);
+
         // 2026-08-19 稳定版：Ctrl+S/R/M（手动记录/录制/标记）为开发工具，正式版移除；
         // Ctrl+K 于 2026-09-17 改作"伤害播报开关"（原为清缓存开发键）。
 

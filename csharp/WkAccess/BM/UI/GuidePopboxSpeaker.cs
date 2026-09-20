@@ -81,6 +81,7 @@ public static class GuidePopboxSpeaker
         if (text == _lastSeenText) return;   // 内容没变 → 不重读（防轮询刷屏）
         _lastSeenText = text;
         A11yLog.Info($"[GuidePopbox] 朗读: {text}");
+        SpeechHistory.Add(text);   // 复查记录（Ctrl+L）
         A11yTolk.Speak(text, interrupt: true);
     }
 

@@ -109,6 +109,8 @@ public static class DropAnnouncer
                 }
                 if (!_alive || string.IsNullOrEmpty(text)) return;
                 A11yLog.Info($"[Drop] 朗读: {text}");
+                // 复查记录（Ctrl+L）：记"当时真念出去的那一句"（合并后的整句算一条）
+                SpeechHistory.Add(text);
                 FThreading.RunOnGameThread(() =>
                 {
                     try { if (_alive) A11yTolk.Speak(text!, interrupt: true); } catch { }
@@ -127,6 +129,8 @@ public static class DropAnnouncer
         if (string.IsNullOrEmpty(name))
         {
             A11yLog.Warning($"[Drop] 物品 {itemId}（×{num}）名字解不出来，本次不念");
+            // 复查记录兜底（2026-09-21 用户要求）：念不出来也要留一笔，翻记录时至少知道当时漏了东西
+            SpeechHistory.Add($"获得未知物品×{num}");
             return null;
         }
         return (num > 1 || IsStackable(itemId)) ? $"获得{name}×{num}" : $"获得{name}";

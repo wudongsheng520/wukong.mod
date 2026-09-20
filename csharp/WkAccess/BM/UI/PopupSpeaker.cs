@@ -250,6 +250,7 @@ public static class PopupSpeaker
             }
             var text = string.Join("，", parts);
             A11yLog.Info($"[Meditation] 打坐奖励: {text}");
+            SpeechHistory.Add(text);   // 复查记录（Ctrl+L）：打坐奖励属于"获得"
             A11yTolk.Speak(text, interrupt: true);
         }
         catch { }
@@ -287,6 +288,7 @@ public static class PopupSpeaker
         if (parts.Count == 0) return;
         var text = string.Join("，", parts);
         A11yLog.Info($"[LevelUp] 播报: {text}");
+        SpeechHistory.Add(text);   // 复查记录（Ctrl+L）：升级/灵光点属于"获得"
         A11yTolk.Speak(text, interrupt: true);
     }
 
@@ -574,6 +576,9 @@ public static class PopupSpeaker
         if (text == _lastSeenText) return;   // 内容没变 → 不重读（防轮询刷屏）
         _lastSeenText = text;
         A11yLog.Info($"[Popup] 朗读: {text}");
+        // 复查记录（Ctrl+L）：只记"游戏自己冒出来的弹窗"（掉落面板/奖励/特殊掉落/教学弹窗等）。
+        // 页面名、按键触发的详情朗读、喝葫芦回复都不走这里，按用户要求一律不记。
+        SpeechHistory.Add(text);
         A11yTolk.Speak(text, interrupt: true);
     }
 

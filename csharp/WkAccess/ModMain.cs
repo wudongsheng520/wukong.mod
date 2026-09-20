@@ -68,6 +68,10 @@ public sealed class WkAccess : ICSharpMod
         SpatialBeep.TryInit(modDir);
         SpatialBeep.TryLoadSample(Path.Combine(modDir, "ypdh.wav"));   // 声呐信标自定义导航音效（可选，缺失回退合成"叮"，2026-09-03）
         CaptureLog.Init(modDir);   // 战斗捕获日志（Ctrl+W）写 mod 目录，独立文件（2026-09-21 用户需求）
+        // 复查播报记录（Ctrl+L）：读回 mod 目录"复查记录.txt"（热重载/重装 mod 都不丢，
+        // 2026-09-21 用户方案）。必须早于下面各处播报，否则开局那几句会记不上。
+        SpeechHistory.Init(modDir);
+        ReviewMode.Start();
         EnvironmentScanSpeaker.SetAlive();   // 扫描后台任务存活标志（热重载复位，2026-08-11）
         TalentOverviewSpeaker.SetAlive();    // 灵光点修正任务存活标志（热重载复位，2026-08-11）
         XInputPoller.Start();
@@ -260,6 +264,8 @@ public sealed class WkAccess : ICSharpMod
         CaptureProbe.Stop();   // 战斗捕获（Ctrl+W）：卸载/热重载时关闭并冲刷捕获文件（2026-09-21）
         GuideTipSpeaker.Stop();   // 教学提示条朗读（ID=65）：卸载后旧代码不再开口（2026-09-21）
         DropAnnouncer.Stop();     // 获得物品播报（数据侧）：作废在途批次（2026-09-21）
+        ReviewMode.Stop();        // 复查播报记录：旧程序集不再响应按键回调（记录文件保留）
+        SpeechHistory.Stop();     // 复查记录缓存清空（文件已在每条记录时逐条落盘，不会丢）
 
         A11yLog.Deinit();
     }
