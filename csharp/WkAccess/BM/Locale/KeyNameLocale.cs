@@ -187,6 +187,58 @@ internal static class KeyNameLocale
         { "Gamepad", "(手柄)" },
     };
 
+    /// <summary>引导弹窗富文本装饰器 &lt;KB&gt;…&lt;/&gt; / &lt;GP&gt;…&lt;/&gt; 里的原始键名 → 中文按键名。
+    /// 数据实锤：pak 官方引导表 FUStGuideNodeDesc 全表只有这两种装饰器，出现过的键名是
+    /// W/S/A/D（键盘）与 Gamepad_Left2D / Left2D / Gamepad_FaceButton_Right（手柄，后者＝B＝闪身/翻滚）；
+    /// 其余按 UE 标准 FKey 名补全（面键/肩键/扳机/摇杆/十字键/Start/Back）。</summary>
+    internal static readonly Dictionary<string, string> InputKeyMap = new()
+    {
+        // ── 手柄（UE 标准 FKey 名）──
+        { "Gamepad_FaceButton_Bottom", "A键(手柄)" },
+        { "Gamepad_FaceButton_Right", "B键(手柄)" },
+        { "Gamepad_FaceButton_Left", "X键(手柄)" },
+        { "Gamepad_FaceButton_Top", "Y键(手柄)" },
+        { "Gamepad_LeftShoulder", "LB键(手柄)" },
+        { "Gamepad_RightShoulder", "RB键(手柄)" },
+        { "Gamepad_LeftTrigger", "LT键(手柄)" },
+        { "Gamepad_RightTrigger", "RT键(手柄)" },
+        { "Gamepad_LeftThumbstick", "左摇杆按下(手柄)" },
+        { "Gamepad_RightThumbstick", "右摇杆按下(手柄)" },
+        { "Gamepad_Left2D", "左摇杆(手柄)" },
+        { "Left2D", "左摇杆(手柄)" },
+        { "Gamepad_Right2D", "右摇杆(手柄)" },
+        { "Right2D", "右摇杆(手柄)" },
+        { "Gamepad_DPad_Up", "十字键上(手柄)" },
+        { "Gamepad_DPad_Down", "十字键下(手柄)" },
+        { "Gamepad_DPad_Left", "十字键左(手柄)" },
+        { "Gamepad_DPad_Right", "十字键右(手柄)" },
+        { "Gamepad_Special_Right", "Start键(手柄)" },
+        { "Gamepad_Special_Left", "Back键(手柄)" },
+
+        // ── 键盘（引导表里给的是裸键名或 UE 名）──
+        { "SpaceBar", "空格键" },
+        { "Space", "空格键" },
+        { "LeftShift", "左Shift键" },
+        { "LeftControl", "左Ctrl键" },
+        { "LeftAlt", "左Alt键" },
+        { "Enter", "回车键" },
+        { "Escape", "Esc键" },
+        { "Tab", "Tab键" },
+    };
+
+    /// <summary>&lt;KB&gt;/&lt;GP&gt; 装饰器内容 → 可朗读文本（游戏 UI 画的是按键图标，内容不是给玩家看的文本）。
+    /// 认得 → 中文按键名；单个字母/数字（W、1）→ "W键"；含中日韩字符（万一被当普通文本包起来）→ 原样返回；
+    /// 其余纯英文图标名 → ""（调用方整段删，绝不把英文念给玩家）。</summary>
+    internal static string TranslateInputKeyName(string? raw)
+    {
+        var k = (raw ?? "").Trim();
+        if (k.Length == 0) return "";
+        if (InputKeyMap.TryGetValue(k, out var name)) return name;
+        if (k.Length == 1 && char.IsLetterOrDigit(k[0])) return char.ToUpperInvariant(k[0]) + "键";
+        foreach (var ch in k) if (ch >= '\u2e80') return k;
+        return "";
+    }
+
     /// <summary>控件名 → 中文按键名（GSInputActionIcon 的 FName）</summary>
     internal static string? MapWidgetName(string? widgetName)
         => widgetName switch

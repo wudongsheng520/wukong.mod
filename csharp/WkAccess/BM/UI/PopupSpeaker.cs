@@ -1267,9 +1267,17 @@ public static class PopupSpeaker
     }
 
     /// <summary>清理富文本标签（&lt;IA&gt;xxx&lt;/&gt;、&lt;zhy id="ia" txt="..."&gt; 等，含属性）与多余空白（换行合并为空格）。
-    /// 2026-08-12 修复：原正则不匹配带属性标签，拾取窗口朗读残留 &lt;zhy id="ia" txt="注音测试"&gt;。</summary>
+    /// 2026-08-12 修复：原正则不匹配带属性标签，拾取窗口朗读残留 &lt;zhy id="ia" txt="注音测试"&gt;。
+    /// 2026-09-21：按键图标装饰器按 GuidePopboxSpeaker 同款处理——&lt;IA&gt;动作名&lt;/&gt; 整段删、
+    /// &lt;KB&gt;/&lt;GP&gt; 翻成中文按键名（本类也读 UIGuidePopbox 子类弹窗，如"再入轮回"，
+    /// 同一张官方引导表的文本格式；只剥标签会把 GSUIStart 这类内部动作名念出去）。</summary>
     static string Clean(string s)
     {
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"<IA>[A-Za-z0-9_, ]*</>", "");
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"<KB>([^<>]*)</>",
+                m => Locale.KeyNameLocale.TranslateInputKeyName(m.Groups[1].Value));
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"<GP>([^<>]*)</>",
+                m => Locale.KeyNameLocale.TranslateInputKeyName(m.Groups[1].Value));
         s = System.Text.RegularExpressions.Regex.Replace(s, @"</?[A-Za-z0-9_]+(\s+[^>]*)?>", "");
         s = System.Text.RegularExpressions.Regex.Replace(s, @"\s+", " ").Trim();
         return s;
