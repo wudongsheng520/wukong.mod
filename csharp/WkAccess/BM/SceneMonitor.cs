@@ -36,6 +36,10 @@ public static partial class SceneMonitor
         EnPageID.ChapterAward,                   // 通关结算/章节奖励（2026-08-14 适配）
         EnPageID.LearnLegacyTalent,              // 根器（2026-08-15 适配）
         EnPageID.NewGamePlusGuide,               // 二周目引导=「再入轮回」弹窗（2026-09-20 适配，主菜单）
+        EnPageID.BossReChallengeMain,            // 复战（土地庙挑战菜单，2026-09-20）
+        EnPageID.BossIterationsMain,             // 连战（同上）
+        EnPageID.BossRushSettlement,             // 挑战结算屏
+        EnPageID.BossIterationsAward,            // 连战奖励页
     };
 
     // ── 公开 API ──

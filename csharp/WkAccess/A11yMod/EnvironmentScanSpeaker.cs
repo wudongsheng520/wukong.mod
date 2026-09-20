@@ -140,6 +140,14 @@ public static class EnvironmentScanSpeaker
         (int)EnPageID.SoulSkillStrength, // 73 土地庙炼精=精魂强化（方向键移动格子，2026-08-16）
         (int)EnPageID.ChapterAward,     // 53 通关结算/章节奖励（方向键移动奖励格子，2026-08-14）
         (int)EnPageID.LearnLegacyTalent, // 31 根器（方向键/摇杆移动强化选项，2026-08-15）
+        // 土地庙挑战菜单（2026-09-20 用户实测）：复战/连战挑 Boss 时光标键（方向键）会触发
+        // 扫怪/扫建筑播报，挡住。BossRushTime(93 计时) 是纯 HUD 计时器（只有 BossRushData/
+        // TimeData/AnimTimeOutWarning 三个字段），**战斗中全程可见，绝不能挡**（挡了打架时
+        // 下键扫怪就废了）；BossRushStartFight(95 开战) 同理先不挡，实测有干扰再加。
+        (int)EnPageID.BossReChallengeMain, // 90 复战（挑对手列表）
+        (int)EnPageID.BossIterationsMain,  // 91 连战（挑对手列表）
+        (int)EnPageID.BossRushSettlement,  // 92 结算屏（FuncSelectMenuHelper 菜单，方向键移动）
+        (int)EnPageID.BossIterationsAward, // 94 连战奖励（VIBossRushAward 奖励展示）
         // MapTips(32) 已移除：传送/开地图后的短暂提示页，不暂停游戏、不抢按键，
         // 残留会挡死 X 键查询和战斗预警（两次踩坑，2026-08-04）
     };

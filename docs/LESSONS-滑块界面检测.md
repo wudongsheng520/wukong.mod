@@ -390,3 +390,36 @@ UIFocusBuffer 早有诊断日志（`[UI.Focus] 诊断: {className}#{gsid} text='
 - `csharp/WkAccess/BM/UI/BagItemTracker.cs` — TryGetEntryDataStore / TryGetIdFromDataStore
 - `csharp/WkAccess/BM/UI/B1WidgetExtractors.cs` — Extract_EquipItem 二级条目解析
 - `csharp/WkAccess/A11y/UI/UIScreenTextProvider.cs` — 通用列表条目兜底
+
+---
+
+## 附12：新菜单页漏进输入守卫黑名单——光标键变成"扫怪键"（2026-09-20，土地庙复战/连战）
+
+### 背景
+打完一轮后土地庙出现挑战菜单：**复战**（`UIBossReChallengeMain`，ID=90）与**连战**
+（`UIBossIterationsMain`，ID=91）。挑对手时光标键（方向键）会触发 mod 的扫怪/扫建筑播报
+——因为这两个页面从未进 `EnvironmentScanSpeaker.BlockingPages`。
+
+日志一眼定位（`WkAccess.log`）：
+```
+11:38:34.760 未知页面激活: BossReChallengeMain (ID=90) ← 新弹窗候选
+11:38:43.649 未知页面激活: BossIterationsMain  (ID=91) ← 新弹窗候选
+```
+"未知页面激活"= 不在 `_knownPages` → 也必然不在任何守卫名单里。中文名早在
+`EnumLocale.cs` 就有（`BossReChallengeMain => "Boss复战"` / `BossIterationsMain => "Boss连战"`），
+缺的只是"登记"这一步。
+
+### 规则
+1. **看到 `未知页面激活` 且新页面吃方向键，第一件事就是查 `BlockingPages`**——否则光标键
+   会穿透到游戏玩法层触发扫怪（同款已踩：申猴菜单/铸造/种植/炼精/根器）。
+2. **一页一查，别整族照抄**：BossRush 族 6 个页面里必须区别对待——
+   黑名单加 90/91 + 92 结算（`FuncSelectMenuHelper` 菜单）+ 94 连战奖励（`VIBossRushAward`）；
+   **93 `BossRushTime` 绝不能加**（只有 `BossRushData`/`TimeData`/`AnimTimeOutWarning`，
+   是战斗中全程可见的计时 HUD，加了打架时下键扫怪就废了）；95 `BossRushStartFight`
+   （只有 `IsNeedResumePause` 一个布尔，疑为开战/恢复暂停过渡页）先不加，实测有干扰再说。
+3. **登记页面的两个地方一起改**：`EnvironmentScanSpeaker.BlockingPages`（真正挡按键/扫描）
+   + `SceneMonitor._knownPages`（只是日志，不再打"未知页面"）——只改前者，日志会一直报未知页。
+
+### 相关文件
+- `csharp/WkAccess/A11yMod/EnvironmentScanSpeaker.cs` — BlockingPages / IsInputPageBlocked
+- `csharp/WkAccess/BM/SceneMonitor.cs` — _knownPages
