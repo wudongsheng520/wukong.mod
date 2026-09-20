@@ -21,8 +21,7 @@ public static class BagItemTracker
     }
 
     static BagFocusKind _currentKind = BagFocusKind.None;
-    static int _currentItemId;
-    static int _currentEquipId;
+    static int _currentItemId;    static int _currentEquipId;
     static int _currentTalentId;
     static int _currentSoulSkillId;
 
@@ -902,6 +901,12 @@ public static class BagItemTracker
 
             var desc = GameDBRuntime.GetEquipDesc(equipId);
             var parts = new List<string>();
+            // 0) 品阶（2026-09-19 用户需求）：披挂页/行囊页 Y 键原本不念品阶，两套「大圣套装」
+            //    名字完全一样，只能靠品阶区分（凡品 vs 神珍）。品阶是 ItemDesc.Quality
+            //    （GetUIWordDescFText(505+Quality) 链路，与法宝分支同一函数），放最前面——
+            //    与游戏详情面板排版一致（名字下面第一行就是品阶），也让人第一耳朵就听到。
+            var tier = NpcInteractAnnouncer.ResolveItemTier(equipId);
+            if (!string.IsNullOrEmpty(tier)) parts.Add(tier!);
             // 1) 基础属性数值（始终优先，游戏 UI 详情同款链路）
             if (desc != null && desc.AttrEffectId > 0)
             {
