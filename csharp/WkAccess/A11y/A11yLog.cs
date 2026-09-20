@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -156,7 +156,6 @@ public class A11yLog
 
     public enum LogType
     {
-        Off,
         Error,
         Warning,
         Info,
