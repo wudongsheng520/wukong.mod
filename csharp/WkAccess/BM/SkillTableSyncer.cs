@@ -6,7 +6,7 @@ namespace WkAccess.BM;
 
 /// <summary>
 /// 技能表同步（2026-08-29 开发工具，Ctrl+S 触发）：
-/// 审查游戏目录固化的 4 张数据表（attack-movesets/warnings/skeletons/waves.bundled.json），
+/// 审查游戏目录固化的 3 张数据表（attack-movesets/warnings/skeletons.bundled.json），
 /// 与开发仓库 csharp\WkAccess\ 比对，有更新则复制回仓库并 git 提交推送 dev。
 /// 后台线程执行（git push 可能耗时数十秒，不能卡游戏线程），结果由调用方投递回游戏线程播报。
 /// 仅开发机可用：仓库路径不存在（发布版玩家机器）时提示后跳过，不影响任何游戏功能。
@@ -14,6 +14,9 @@ namespace WkAccess.BM;
 /// ★没有任何开关（2026-09-17 用户要求）：删除 09-14 加的"启用标记闸门"与"禁止 push"两条限制，
 ///   恢复 08-29 的原始行为——Ctrl+S = 落盘 → 复制回仓库 → 提交 → push origin dev。
 ///   不要再加回启用标记/闸门一类的限制。
+///
+/// ★2026-09-21 清理：attack-waves.bundled.json 从清单移除——波提醒功能 2026-08-27 已按用户要求
+///   整体下线（弹波提示不再响），该表在运行时零读者，只剩搬运；文件与其它搬运点一并删除。
 /// </summary>
 public static class SkillTableSyncer
 {
@@ -25,7 +28,6 @@ public static class SkillTableSyncer
         "attack-movesets.bundled.json",
         "attack-warnings.bundled.json",
         "attack-skeletons.bundled.json",
-        "attack-waves.bundled.json",
     };
 
     /// <summary>审查 + 同步，返回播报文本。后台线程调用。</summary>
@@ -69,7 +71,7 @@ public static class SkillTableSyncer
 
             if (git == null) return "技能表已复制到开发仓库，但找不到 git 命令，无法提交";
 
-            // git add 只加这 4 张表（不带仓库里其它未提交改动）
+            // git add 只加这 3 张表（不带仓库里其它未提交改动）
             var adds = string.Join(" ", Files.Select(f => "csharp/WkAccess/" + f));
             if (RunProc(git, $"add {adds}", repoRoot) != 0) return "技能表已复制，但 git 提交失败";
 

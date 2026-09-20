@@ -1,4 +1,5 @@
-// PakPeek —— 《黑神话：悟空》pak 解包 → 攻击骨架 / 弹波时刻表提取器（2026-08-26 全怪物化）
+// PakPeek —— 《黑神话：悟空》pak 解包 → 攻击骨架 / 官方预警时刻表提取器（2026-08-26 全怪物化；
+//            2026-09-21 起弹波只统计不产表——mod 侧波提醒 08-27 已下线，attack-waves.bundled.json 已删）
 //
 // 用法:
 //   E:\dotnet10\dotnet.exe run -c Release -- --list        # 只枚举动画清单与原型分布(不解析,秒级)
@@ -8,7 +9,7 @@
 //
 // 输出(默认 <仓库根>/csharp/WkAccess):
 //   attack-skeletons.bundled.json  判定框时刻表 JSONL {"k":"AM_动画名","v":"t1:t2:..."} (250ms 合并)
-//   attack-waves.bundled.json      弹波时刻表 JSONL (60ms 合并)
+//   attack-warnings.bundled.json   官方红圈预警时刻表 JSONL (250ms 合并)
 //   _extract/attack-coverage.txt   按原型(怪物)的覆盖统计
 //   _extract/extract-failures.txt  解析失败明细
 //
@@ -487,7 +488,6 @@ Parallel.ForEach(montages, options, path =>
 // ---- 输出(按路径排序保证可复现/可对比) ----
 var ordered = results.OrderBy(r => r.Path, StringComparer.Ordinal).ToList();
 var skelSb = new StringBuilder();
-var waveSb = new StringBuilder();
 var warnSb = new StringBuilder();
 int skelRows = 0, waveRows = 0, warnRows = 0;
 foreach (var r in ordered)
@@ -498,11 +498,7 @@ foreach (var r in ordered)
         skelSb.AppendLine("{\"k\":\"" + r.Anim + "\",\"v\":\"" + string.Join(":", r.Sweeps.Select(t => t.ToString("F3", System.Globalization.CultureInfo.InvariantCulture))) + "\"}");
         skelRows++;
     }
-    if (r.Waves.Count > 0)
-    {
-        waveSb.AppendLine("{\"k\":\"" + r.Anim + "\",\"v\":\"" + string.Join(":", r.Waves.Select(t => t.ToString("F3", System.Globalization.CultureInfo.InvariantCulture))) + "\"}");
-        waveRows++;
-    }
+    if (r.Waves.Count > 0) waveRows++;   // 2026-09-21：弹波只统计不再产表（波提醒功能已下线）
     if (r.Warns.Count > 0)
     {
         warnSb.AppendLine("{\"k\":\"" + r.Anim + "\",\"v\":\"" + string.Join(":", r.Warns.Select(t => t.ToString("F3", System.Globalization.CultureInfo.InvariantCulture))) + "\"}");
@@ -511,12 +507,9 @@ foreach (var r in ordered)
 }
 
 string skelPath = Path.Combine(outDir, "attack-skeletons.bundled.json");
-string wavePath = Path.Combine(outDir, "attack-waves.bundled.json");
 // 失败防护: 结果为空时绝不覆写旧表(曾把好表写成 0 字节)
 if (skelRows > 0) { File.WriteAllText(skelPath, skelSb.ToString(), new UTF8Encoding(false)); Console.WriteLine($"骨架表 {skelRows} 行 → {skelPath} ({new FileInfo(skelPath).Length} 字节)"); }
 else Console.WriteLine($"骨架表为空 → 未覆写 {skelPath}（保护）");
-if (waveRows > 0) { File.WriteAllText(wavePath, waveSb.ToString(), new UTF8Encoding(false)); Console.WriteLine($"弹波表 {waveRows} 行 → {wavePath} ({new FileInfo(wavePath).Length} 字节)"); }
-else Console.WriteLine($"弹波表为空 → 未覆写 {wavePath}（保护）");
 string warnPath = Path.Combine(outDir, "attack-warnings.bundled.json");
 if (warnRows > 0) { File.WriteAllText(warnPath, warnSb.ToString(), new UTF8Encoding(false)); Console.WriteLine($"预警表 {warnRows} 行 → {warnPath} ({new FileInfo(warnPath).Length} 字节)"); }
 else Console.WriteLine($"预警表为空 → 未覆写 {warnPath}（保护）");

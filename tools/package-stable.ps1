@@ -1,4 +1,4 @@
-﻿# 稳定版打包脚本（2026-08-22 建立，替代手工拼包）
+# 稳定版打包脚本（2026-08-22 建立，替代手工拼包）
 # 用法（在仓库根目录）:
 #   Set-ExecutionPolicy -Scope Process Bypass -Force; .\tools\package-stable.ps1 -Version 20260822
 #
@@ -64,7 +64,7 @@ $mod = Join-Path $loader 'Mods\WkAccess'
 Copy-Item "$mod\WkAccess.dll", "$mod\NAudio.Core.dll", "$mod\NAudio.Wasapi.dll", "$mod\NAudio.WinMM.dll", `
           "$mod\NAudio.dll", "$mod\areas.json", "$mod\story.json", "$mod\bundled-paths.json", "$mod\bundled-marks.json", `
           "$mod\attack-movesets.bundled.json", "$mod\attack-skeletons.bundled.json", `
-          "$mod\attack-warnings.bundled.json", "$mod\attack-waves.bundled.json", "$mod\shrine-coords.bundled.json", `
+          "$mod\attack-warnings.bundled.json", "$mod\shrine-coords.bundled.json", `
           "$mod\ypdh.wav" $modDst
 Copy-Item "$mod\hrtf" "$modDst\hrtf" -Recurse
 
