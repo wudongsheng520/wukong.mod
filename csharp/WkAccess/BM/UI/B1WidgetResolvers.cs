@@ -76,6 +76,33 @@ internal static class B1WidgetResolvers
     }
 
     /// <summary>
+    /// 只在"看起来是本地化 key"时才解析：ASCII 点分串（如 "BossRushDebuffDesc.3.DebuffName"）→ 中文；
+    /// 已经是中文/普通文本的原样返回。2026-09-20 实锤：连战禁制表字段 `DebuffName`/`DebuffDesc` 是 key，
+    /// 直接念会读出 "BossRushDebuffDesc.3.DebuffName"；而控件里（游戏 ToFText 过）已经是中文，
+    /// 对中文再走一遍 ToFText 有风险（不在本地化表里的 key 会解析成空——SpellBuildAnnouncer 探针实锤）。
+    /// </summary>
+    public static string? ResolveLocKey(string? raw)
+    {
+        if (string.IsNullOrEmpty(raw)) return null;
+        try
+        {
+            if (!LooksLikeLocKey(raw)) return raw;
+            var s = ResolveFText(raw);
+            return string.IsNullOrEmpty(s) ? raw : s;
+        }
+        catch { return raw; }
+    }
+
+    /// <summary>是否形如本地化 key（ASCII 点分串，如 "BossRushDebuffDesc.3.DebuffName"）。
+    /// 用来判断 ResolveLocKey 是不是没解析成功（解析不了会原样返回 key → 得换别的数据源）。</summary>
+    public static bool LooksLikeLocKey(string? raw)
+    {
+        if (string.IsNullOrEmpty(raw)) return false;
+        try { return System.Text.RegularExpressions.Regex.IsMatch(raw!, @"^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$"); }
+        catch { return false; }
+    }
+
+    /// <summary>
     /// 清理描述类富文本：剥 &lt;...&gt; 富文本标签（游戏 AllRichRegex=&lt;[^&lt;&gt;]+&gt;|&lt;/&gt;）、
     /// 剥 {} / [] 占位符、剥 "B1Xxx" 输入动作 token（棍法/技能描述里的按键图标标记，
     /// 游戏用 UGSInputRichTextBlock 渲染成图标，直接读文本会漏出 "B1HeavyAttack" 等英文枚举名）。

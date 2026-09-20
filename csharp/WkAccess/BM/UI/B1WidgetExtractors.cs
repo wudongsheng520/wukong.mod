@@ -1041,8 +1041,8 @@ public static class B1WidgetExtractors
             // ① 名字/说明：读游戏自己刚写好的页面文本（与屏幕同源，最稳）
             var name = PageText(page, "TxtDebuffDescTitle");
             var desc = PageText(page, "TxtDifficultyDesc");
-            // ② 点数：条目自带的 TxtDebuffLevel
-            var score = ParseInt(B1WidgetResolvers.FindTextByName(item, "TxtDebuffLevel"));
+            // ② 点数：条目自带的 TxtDebuffLevel（深查找：控件可能嵌在面板里，GSUIUtil.FindChildWidget 不一定挖得到）
+            var score = ParseInt(WidgetText(WidgetTreeDumper.FindChildByName(item, "TxtDebuffLevel")));
 
             // 页面文本还没写（首帧）时退回数据表；id：数据层 FocusDebuffId → 控件实例名后缀
             if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(desc) || score <= 0)
@@ -1051,11 +1051,19 @@ public static class B1WidgetExtractors
                 var d = id > 0 ? GameDBRuntime.GetBossRushDebuffDesc(id) : null;
                 if (d != null)
                 {
-                    if (string.IsNullOrEmpty(name)) name = d.DebuffName;
-                    if (string.IsNullOrEmpty(desc)) desc = d.DebuffDesc;
+                    // 表字段是本地化 key（BossRushDebuffDesc.3.DebuffName），必须解析成中文
+                    if (string.IsNullOrEmpty(name)) name = B1WidgetResolvers.ResolveLocKey(d.DebuffName);
+                    if (string.IsNullOrEmpty(desc)) desc = B1WidgetResolvers.ResolveLocKey(d.DebuffDesc);
                     if (score <= 0) score = d.DebuffScore;
                 }
             }
+            // 页面文本正常已是中文；万一是没解析的 key（本地化没就绪）也兜一下
+            name = B1WidgetResolvers.ResolveLocKey(name);
+            desc = B1WidgetResolvers.ResolveLocKey(desc);
+            // 还是 key = 本地化真解析不出来（用户实测过一次：念出 BossRushDebuffDesc.3.DebuffName）→ 留证
+            if (B1WidgetResolvers.LooksLikeLocKey(name) || B1WidgetResolvers.LooksLikeLocKey(desc))
+                A11yLog.Info($"[BossIterations] 本地化未解析: id(数据)={dataId} id(名)={nameId}"
+                    + $" score={score} name='{name}' desc='{desc}'");
 
             // 名字/说明/点数/选中态（用户要求末尾带「已选中/未选中」）
             var head = string.IsNullOrEmpty(name) ? "禁制" : $"禁制：{CleanWs(name)}";
@@ -1135,10 +1143,16 @@ public static class B1WidgetExtractors
     static string? PageText(object? page, string fieldName)
     {
         if (page == null) return null;
+        try { return WidgetText(ReflectCache.FieldValue(page, fieldName)); }
+        catch { return null; }
+    }
+
+    /// <summary>控件/值 → 文本（UTextBlock / GetText / Text 属性 / 裸字符串）。</summary>
+    static string? WidgetText(object? v)
+    {
+        if (v == null) return null;
         try
         {
-            var v = ReflectCache.FieldValue(page, fieldName);
-            if (v == null) return null;
             if (v is UTextBlock tb) return CleanWs(tb.GetText()?.ToString());
             if (v is UWidget uw && uw.IsValidLowLevel())
             {

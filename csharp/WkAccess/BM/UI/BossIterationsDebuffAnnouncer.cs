@@ -25,9 +25,13 @@ public static class BossIterationsDebuffAnnouncer
     {
         try
         {
-            var name = debuffId > 0 ? GameDBRuntime.GetBossRushDebuffDesc(debuffId)?.DebuffName : null;
-            if (string.IsNullOrEmpty(name))
-                name = B1WidgetExtractors.BossRushPageText("UIBossIterationsMain", "TxtDebuffDescTitle");
+            // 表字段 DebuffName 是本地化 key（BossRushDebuffDesc.3.DebuffName）→ 必须解析成中文；
+            // 万一本机解析不出来（还是 key），退回页面 TxtDebuffDescTitle（游戏 ToFText 过，必是中文）
+            var name = debuffId > 0
+                ? B1WidgetResolvers.ResolveLocKey(GameDBRuntime.GetBossRushDebuffDesc(debuffId)?.DebuffName)
+                : null;
+            if (string.IsNullOrEmpty(name) || B1WidgetResolvers.LooksLikeLocKey(name))
+                name = B1WidgetExtractors.BossRushPageText("UIBossIterationsMain", "TxtDebuffDescTitle") ?? name;
 
             var state = selected ? "已选中" : "已取消";
             var text = string.IsNullOrEmpty(name) ? $"禁制{state}" : $"禁制：{name}，{state}";
