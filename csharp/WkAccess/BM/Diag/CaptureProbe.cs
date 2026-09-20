@@ -15,7 +15,10 @@ namespace WkAccess.BM.Diag;
 /// 开关期间把"打怪/打 Boss 前后的一切"写进 <c>WkAccess-capture.log</c>：
 ///
 /// ① 游戏音效（<b>本次排查的核心</b>）：挂钩游戏 UI 音效唯一入口 <c>B1UI.Script.GSUI.Util.GSUIAudioUtil</c>
-///    的 6 个方法，记下 Wwise 事件名 + 调用方类.方法——"那一声神秘音效"到底叫什么、谁放的，一抓就知道。
+///    的 6 个方法，记下 Wwise 事件名 + 调用方类.方法；再兜一层底层 <c>UAkGameplayStatics</c> 的
+///    PostEvent/PostEventAtLocation/PostEventOnDummyObj（连事件资产名一起记）——掉落/拾取那类音效
+///    在 C# UI 层没有调用点（UIMDropMain 里一条音频代码都没有），只挂 UI 入口会漏。
+///    这样"那一声神秘音效"到底叫什么、谁放的，一抓就知道。
 /// ② 教学引导：挂 <c>DSGuide.DoAUpdateNodeGuideState / DoAUpdateGroupGuideState</c>，拿节点 ID，
 ///    再用 <c>GameDBRuntime.GetGuideNodeDesc</c> 把标题/正文取出来（页 ID=65 那个"读不到文本"的
 ///    普通引导页，内容从这条链路能拿到——UI 控件树读不到不等于数据拿不到）。
@@ -145,8 +148,8 @@ public static class CaptureProbe
 
     // ───────────────────────────── 埋点：音效 / 教学 / 掉落（补丁回调） ─────────────────────────────
 
-    /// <summary>游戏 UI 音效（GSUIAudioUtil 补丁回调）：只记事件名 + 调用方。</summary>
-    public static void LogSound(string? eventName)
+    /// <summary>游戏音效：记事件名 + 调用方。<paramref name="source"/> 区分"UI 音效入口"和"底层 Wwise 静态入口"。</summary>
+    public static void LogSound(string? eventName, string source = "UI")
     {
         if (!CaptureLog.Enabled || string.IsNullOrEmpty(eventName)) return;
         try
@@ -155,7 +158,7 @@ public static class CaptureProbe
             if (eventName == _lastSound && now - _lastSoundMs < SOUND_DEDUP_MS) { _lastSoundMs = now; return; }
             _lastSound = eventName!;
             _lastSoundMs = now;
-            CaptureLog.Log("音效", $"event={eventName} 调用方={Caller()}");
+            CaptureLog.Log("音效", $"{source} event={eventName} 调用方={Caller()}");
         }
         catch { }
     }
@@ -461,6 +464,17 @@ public static class CaptureProbe
                     catch (Exception ex) { A11yLog.Warning($"[Capture] 音效入口 {name}({sig.Length}参) 挂载失败: {ex.Message}"); }
                 }
             }
+
+            // 底层兜底：C# 侧所有 Wwise 事件都从 UAkGameplayStatics 的这三个静态方法走
+            // （掉落/拾取那类音效在 C# UI 层没有调用点——UIMDropMain 里一条音频代码都没有，
+            //  所以只挂 UI 入口会漏；这里连资产名一起记，尽量把"那一声"抓全）。
+            var akPrefix = new HarmonyMethod(AccessTools.Method(typeof(CaptureProbe), nameof(PrefixAkEvent)));
+            n += PatchPrefix(harmony, typeof(UAkGameplayStatics), "PostEventOnDummyObj",
+                new[] { typeof(UAkAudioEvent), typeof(string) }, akPrefix);
+            n += PatchPrefix(harmony, typeof(UAkGameplayStatics), "PostEventAtLocation",
+                new[] { typeof(UAkAudioEvent), typeof(FVector), typeof(FRotator), typeof(string), typeof(UObject) }, akPrefix);
+            n += PatchPrefix(harmony, typeof(UAkGameplayStatics), "PostEvent",
+                new[] { typeof(UAkAudioEvent), typeof(AActor), typeof(int), typeof(FOnAkPostEventCallback), typeof(bool), typeof(string) }, akPrefix);
             return n;
         }
         catch (Exception ex)
@@ -505,12 +519,50 @@ public static class CaptureProbe
         }
     }
 
+    static int PatchPrefix(Harmony harmony, Type type, string methodName, Type[] sig, HarmonyMethod prefix)
+    {
+        try
+        {
+            var target = AccessTools.Method(type, methodName, sig);
+            if (target == null)
+            {
+                A11yLog.Warning($"[Capture] 找不到 {type.Name}.{methodName}/{sig.Length}参（该音效入口未挂）");
+                return 0;
+            }
+            harmony.Patch(target, prefix: prefix);
+            return 1;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[Capture] 挂 {type.Name}.{methodName} 失败: {ex.Message}");
+            return 0;
+        }
+    }
+
     /// <summary>音效入口前置补丁：只记第一个参数（事件名）。用 <c>__args</c> 取参不按形参名绑定——
     /// 6 个挂载点的首参都是 eventName，位置取法最稳（形参名对不上会整批挂载失败）。</summary>
     static void PrefixSound(object[] __args)
     {
         if (__args == null || __args.Length == 0) return;
-        if (__args[0] is string name) LogSound(name);
+        if (__args[0] is string name) LogSound(name, "UI");
+    }
+
+    /// <summary>底层 Wwise 入口前置补丁（UAkGameplayStatics）：参数里挑事件名（字符串），
+    /// 没有名字就记事件资产名——掉落/拾取那类不走 UI 音效入口的音效靠这条兜住。</summary>
+    static void PrefixAkEvent(object[] __args)
+    {
+        if (!CaptureLog.Enabled || __args == null || __args.Length == 0) return;
+        string? name = null, asset = null;
+        foreach (var a in __args)
+        {
+            if (name == null && a is string s && !string.IsNullOrEmpty(s)) name = s;
+            if (asset == null && a is UAkAudioEvent ev)
+            {
+                try { asset = ev.GetName(); } catch { }
+            }
+        }
+        if (name != null) LogSound(name, "底层");
+        else if (!string.IsNullOrEmpty(asset)) LogSound(asset, "底层资产");
     }
 
     /// <summary>教学引导节点状态更新（节点 ID + 官方表里的标题/正文）。</summary>
