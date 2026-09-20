@@ -1208,6 +1208,10 @@ public static class B1WidgetExtractors
     internal static string? BossRushPageText(string pageTypeName, string fieldName)
         => PageText(FindPageByType(pageTypeName), fieldName);
 
+    /// <summary>影神图页面当前卡片 ID（Y 键详情兜底；正常走 GSG.DStoreSvc 的 DSCollectionComm.FocusUnitId）。</summary>
+    internal static int CollectionPageUnitId()
+        => PageDataInt(FindPageByType("UICollectionMain"), "DataStore", "UnitId");
+
     /// <summary>取控件实例名（诊断用）。</summary>
     static string FNameOf(UWidget? w)
     {

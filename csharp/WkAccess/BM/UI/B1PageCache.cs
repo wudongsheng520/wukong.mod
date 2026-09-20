@@ -12,6 +12,7 @@ public static class B1PageCache
         { "BUI_TalentMain_C",       (int)EnPageID.TalentMain },       // 29
         { "BUI_LearnTalent_C",      (int)EnPageID.LearnTalent },      // 30
         { "BUI_TravelNotesMain_C",  (int)EnPageID.TravelNotesMain },  // 55
+        { "BUI_CollectionMain_C",   (int)EnPageID.CollectionMain },   // 52 影神图（2026-09-21 Y 键详情适配；热重载时靠 3 秒轮询兜底恢复打开状态）
         { "BUI_RoleMain_C",         (int)EnPageID.RoleMain },         // 12
         { "BUI_ChapterAward_C",     (int)EnPageID.ChapterAward },     // 53 通关结算（不走 Evt_UIActived，需轮询兜底注册，2026-08-14）
     };

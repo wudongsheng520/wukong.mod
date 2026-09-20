@@ -529,3 +529,65 @@ UIFocusBuffer 早有诊断日志（`[UI.Focus] 诊断: {className}#{gsid} text='
 ### 相关文件（附14）
 - `csharp/WkAccess/BM/UI/BossIterationsDebuffAnnouncer.cs` — 勾选/取消播报
 - `csharp/WkAccess/A11yMod/Patches/BossIterationsDebuffSelect.cs` — 挂 OnAdd/OnRemoveDebuffList
+
+## 附15：影神图 Y 键读故事（2026-09-21）——反编译定链路 + 掏表全量核对
+
+### 现象
+- 影神图里光标移条目能念出名字（条目控件自带的 `TxtName` 被通用兜底捞到），
+  但**详情面板的描述念不出来**（面板正文是 `URichTextBlock`，不在提取器覆盖范围）。
+- 页面本身没适配过：日志里一直是 `🔔 未知页面激活: CollectionMain (ID=52) ← 新弹窗候选`。
+
+### 数据链路（全部反编译实锤）
+- 页面：`EnPageID.CollectionMain`（**52**，枚举顺序数出来的）/ C# 类 `UICollectionMain` /
+  UE 类 `BUI_CollectionMain_C`。**它不是「游记」(TravelNotesMain=55) 的子页，是并列的角色子页**
+  （`UICollectionMain : UIRolePage`），只是入口在游记里。大类页签（小妖/头目/妖王/人物）来自
+  `DSCollectionMain.InitAccordionData()` 依次 `AddFirItemList(Minion/Elite/Boss/Npc)`，
+  标题文案 = `GSB1UIUtil.GetUIWordDescFText((EUIWordID)(1155 + MonsterType))`
+  （`ResB1.MonsterType`: Boss=0/Minion=1/Elite=2/Npc=3）。
+- 当前卡片 ID：`GSG.DStoreSvc.GetDSCollectionComm().FocusUnitId`
+  —— 由 `UICollectionMain.OnSecContentInit` 里 `BUI_Button.OnGSButtonFocused` 回调
+  `GenACollectionComm.SetFocusUnitId(item.UnitId)` 写入（`UICollectionMain.cs:796-809`），
+  **与焦点播报同源同帧**（不是 GFlux 异步派发，不存在附14 那种"晚一拍"）；
+  切大类页签 `OnFirClassBtnActived` 会先置 **-1**。
+- 卡片数据：`b1.GameDBRuntime.GetCardDesc(int)` → `ResB1.CardDesc.UnitName/UnitPoetry/StoryBrief/CardStory[]`
+  （还有现成便利方法 `GetCardStory(cardId, ECollectionStage)`）。
+- 解锁进度：`GSG.GamePlayer.PlayerUtil.FindMonsterCollectionDS(id).StoryStatus.CollectionStage`
+  （`CommB1.DSMonsterCollection` → `CommB1.DSCardStoryStatus`，`ECollectionStage` 在 `GSE.ProtobufDB.dll`，
+  项目已引用）。游戏自己的判据：`CheckHasStory` 为真但 `FinalStage == FirstSight(0)` 时，
+  名字/诗**全部显示成「？？？」**、故事块 `IsLock=true`；`>= Story1(1)` 才显示真名与正文
+  （`UICollectionMain.UpdateDetail` / `UpdateStoryStat`）。
+- 表数据（`PakNav --dump "PBTable/Runtime/CardDesc" <dir> data` 掏出 `.data` 后手工解 protobuf，
+  **203 张卡全量核对**）：每张卡**只有一段 `CardStory`（stage=Story1）**，`UnitStory` 是完整故事正文；
+  `StoryBrief` 是正文开头 + 「……」的预览（游戏详情面板显示的就是它，别念两遍）。
+  字段值是**字面中文**（不是本地化 key）——附14 的"表字段都是 key"在这里不成立，
+  所以统一走 `ResolveLocKey`（像 key 才 `ToFText`，中文原样返回）才两边都安全。
+
+### 落地
+- 新 `BM/UI/CollectionAnnouncer.cs`：`GetCurrentDescription()` = 「名字。诗：…。故事：…」，
+  故事按 `CollectionStage ∈ [1, 已解锁阶段]` 挑（表里只有 Story1 一段，但判据跟游戏一致）；
+  `UnlockedStage < 1` 时只念「该条目尚未誊录，暂时没有故事」——**不念表里的真名，防剧透**。
+- `KeyBindings.SpeakCurrentItemDescription`：`GameState.IsPageOpen(CollectionMain)` 分支放在**最前**，
+  免得被申猴/背包等分支抢走 Y 键；读不到时报「当前没有可读的影神图条目」。
+- 页面登记：`B1PageCache` 加 `BUI_CollectionMain_C → 52`（热重载后靠 SceneMonitor 3 秒轮询恢复打开状态，
+  否则 Ctrl+F5 后 Y 键会静默）；`SceneMonitor._knownPages` 加 52（不再打"未知页面"）；
+  `EnvironmentScanSpeaker.BlockingPages` 加 52（这页方向键移条目，不挡会触发扫怪/扫建筑）。
+
+### 规则
+11. **页面 ID 是可以数出来的**：`EnPageID` 是无显式赋值的顺序枚举，反编译后按行数即得
+   （`CollectionMain=52`、`ChapterAward=53`、`TravelNotesMain=55`）；UE 类名有现成换算约定
+   `UIXxx → BUI_Xxx_C`（`SceneMonitor.Polling.cs:288` 就是这么推的，与 DLL 里的字符串对得上）。
+12. **"当前项"优先找游戏自己写的那个数据**：这类列表页普遍是
+   条目 `OnGSButtonFocused` 回调里 `GenA*.SetFocusUnitId(...)`——用它能拿到**权威 id**，
+    再去查表；不要去读会被动画/异步刷新的面板控件文本。**记得处理切页签置 -1 的中间态**
+    （Y 键兜底读页面 `DataStore.UnitId`）。
+13. **写播报前先把整张表掏出来核对**（`.data` 就在 paks 里，PakNav `--dump` 一把出）：
+    本次靠全量解析才发现"每张卡只有一段故事""StoryBrief 只是预览""字段是字面中文"，
+    否则会写出"念两遍故事"或"对着 key 念英文"的代码。**"表字段是本地化 key"不是普适规律**。
+14. **未解锁内容不要剧透**：判据要用游戏自己的（`CollectionStage`），锁着就只报"未誊录"，
+    连表里的真名都不能念——游戏在这时才把名字显示成「？？？」。
+
+### 相关文件（附15）
+- `csharp/WkAccess/BM/UI/CollectionAnnouncer.cs` — 影神图 Y 键详情（名字/诗/故事）
+- `csharp/WkAccess/A11yMod/KeyBindings.cs` — Y 键分支（放最前）
+- `csharp/WkAccess/BM/UI/B1WidgetExtractors.cs` — `CollectionPageUnitId()` 兜底取卡片 ID
+- `csharp/WkAccess/BM/UI/B1PageCache.cs` / `BM/SceneMonitor.cs` / `A11yMod/EnvironmentScanSpeaker.cs` — 页面登记

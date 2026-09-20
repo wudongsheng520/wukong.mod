@@ -40,6 +40,7 @@ public static partial class SceneMonitor
         EnPageID.BossIterationsMain,             // 连战（同上）
         EnPageID.BossRushSettlement,             // 挑战结算屏
         EnPageID.BossIterationsAward,            // 连战奖励页
+        EnPageID.CollectionMain,                 // 影神图（游记 → 影神图，Y 键读名字/诗/故事，2026-09-21）
     };
 
     // ── 公开 API ──
