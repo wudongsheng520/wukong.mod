@@ -151,7 +151,8 @@ public static class GuidePopboxSpeaker
     ///   &lt;KB&gt;W&lt;/&gt; / &lt;GP&gt;Gamepad_FaceButton_Right&lt;/&gt; = 键鼠/手柄的具体按键
     /// 原来只剥标签、再补刀 B1 系动作名，就漏了 GSUI 系：实测"修行·灵光点"弹窗读成
     /// "…灵光点不会随还魂散失。GSUIStart 打开修行参悟天赋"。现在 IA 整段删、KB/GP 翻成中文按键名。</summary>
-    static string Clean(string s)
+    /// 2026-09-21：改 internal 供 GuideTipSpeaker（教学横幅朗读）复用同一套装饰器处理。</summary>
+    internal static string Clean(string s)
     {
         s = System.Text.RegularExpressions.Regex.Replace(s, @"<IA>[A-Za-z0-9_, ]*</>", "");
         s = System.Text.RegularExpressions.Regex.Replace(s, @"<KB>([^<>]*)</>",
