@@ -133,7 +133,7 @@ public static class CaptureProbe
             string kname = killer == null || killer.IsDestroyed ? "?" : Safe(() => EnvironmentScanner.ResolveUnitName(killer, out _), "?");
             double dist = Dist(WkUtils.GetControlledPawn()?.GetActorLocation(), victim.GetActorLocation());
             CaptureLog.Log("击杀",
-                $"被击杀={name} res={resId} 血条={bar?.BarType} 交战={bar?.IsInBattle} 环境生物={EnemyTracker.IsAmbientPrey(resId)} 距玩家={dist:F0}m 击杀者={kname}");
+                $"被击杀={name} res={resId} 血条={bar?.BarType} 交战={bar?.IsInBattle} 环境生物={EnemyTracker.IsAmbientPrey(resId)} 距玩家={dist:F0}m 击杀者={kname} 经验={Xp()}");
         }
         catch (Exception ex) { CaptureLog.Log("击杀", $"记录异常: {ex.Message}"); }
     }
@@ -158,7 +158,7 @@ public static class CaptureProbe
             if (eventName == _lastSound && now - _lastSoundMs < SOUND_DEDUP_MS) { _lastSoundMs = now; return; }
             _lastSound = eventName!;
             _lastSoundMs = now;
-            CaptureLog.Log("音效", $"{source} event={eventName} 调用方={Caller()}");
+            CaptureLog.Log("音效", $"{source} event={eventName} 经验={Xp()} 调用方={Caller()}");
         }
         catch { }
     }
