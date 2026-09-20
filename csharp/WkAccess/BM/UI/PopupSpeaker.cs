@@ -24,6 +24,14 @@ public static class PopupSpeaker
         EnPageID.GuideNormal,     // 65 普通引导
         EnPageID.CommTipsBlock,   // 40 阻塞式通用提示
         EnPageID.SimpleTips,      // 50 简单提示
+        EnPageID.NewGamePlusGuide,// 84 二周目引导＝主菜单的「再入轮回」弹窗（2026-09-20 用户实测：
+                                  //    打完结局回主菜单时弹，11:17:38 日志里是"未知页面激活 ID=84 /
+                                  //    轮询发现未知顶层页面 UINewGamePlusGuide"）。
+                                  //    ILSpy 实锤：UINewGamePlusGuide 是空壳子类（internal class
+                                  //    UINewGamePlusGuide : UIGuidePopbox {}，零字段），文字全在基类
+                                  //    UIGuidePopbox 的 private TxtTitle/TxtGuide/TxtInputGuide 里
+                                  //    （private → 子类 GetField 找不到）→ 原 BuildText 只读子类自己的
+                                  //    字段，恒空 → 一个字没念。现按继承链读（见 BuildText 第 ①步）
     };
 
     /// <summary>常见文本字段名（按标题→类型→正文→按钮顺序）。</summary>
@@ -81,6 +89,7 @@ public static class PopupSpeaker
     static long _lastFullPollTick;      // 全量 TryAnnounce 节流（200ms）
     static long _lastDsBindCheckTick;   // DropSpecial 视图绑定快检节流（100ms）
     static long _lastDropNameDiagTick;  // 掉落条目读不出名的诊断日志节流（5s，2026-08-12）
+    static long _lastEmptyTextDiagTick; // "页面在但读不到文本"诊断节流（3s，2026-09-20）
     /// <summary>空闲降频（2026-08-21 性能优化）：连续 10 次（2 秒）没找到弹窗 → 定时器
     /// 从 200ms 降到 1s；一旦出现弹窗立即切回 200ms。FindPopupPage 每次都要遍历所有
     /// 显示中的页面，空闲时纯属白干；有弹窗时的内容 diff 节奏完全不变。</summary>
@@ -550,6 +559,14 @@ public static class PopupSpeaker
         {
             // 无内容：展示结束（掉落组复位——同内容新掉落重新朗读，2026-08-12 用户反馈
             // 连续采集同药材只读第一次）或内容未绑定（教学弹窗晚绑定，Poll 下轮再试）
+            // 2026-09-20 追加诊断：白名单弹窗页"明明在显示却一直读不到文本"原来完全静默
+            // （再入轮回弹窗一字不念、日志也没有任何痕迹）→ 节流 3s 留一条痕，便于区分
+            // "页面没被轮询看见"与"看见了但字段读空"。
+            if (Environment.TickCount - _lastEmptyTextDiagTick >= 3000)
+            {
+                _lastEmptyTextDiagTick = Environment.TickCount;
+                A11yLog.Info($"[Popup] 页面 {page.GetType().Name} (ID={page.PageID}) 在显示中但未读到文本（字段/控件树皆空）");
+            }
             _lastSeenText = null;
             return;
         }
@@ -747,6 +764,40 @@ public static class PopupSpeaker
     static string BuildGainText(string name, int num)
         => num > 1 ? $"获得{name}×{num}" : $"获得{name}";
 
+    /// <summary>沿继承链取字段**原始值**（2026-09-20）：ReflectCache.FieldValue 只查对象自身类型，
+    /// private 基类字段取不到（`Type.GetField` 不返回基类 private）——UINewGamePlusGuide 这类
+    /// "空壳子类 + 基类持 private 字段"的页面必须逐层 BaseType 找 FieldInfo。
+    /// 找不到返回 null。</summary>
+    static object? FieldValueHierarchy(object? obj, string name)
+    {
+        if (obj == null) return null;
+        try
+        {
+            for (var t = obj.GetType(); t != null; t = t.BaseType)
+            {
+                var f = ReflectCache.Field(t, name);
+                if (f == null) continue;
+                return f.GetValue(obj);
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>控件是否"没在显示"（Collapsed/Hidden，2026-09-20）。非 UWidget / 读不到可见性时
+    /// 一律按"在显示"处理（放行），避免误吞真实文本。</summary>
+    static bool IsWidgetHidden(object? v)
+    {
+        if (v is not UnrealEngine.UMG.UWidget w || !w.IsValidLowLevel()) return false;
+        try
+        {
+            var vis = w.GetVisibility();
+            return vis == UnrealEngine.UMG.ESlateVisibility.Collapsed
+                   || vis == UnrealEngine.UMG.ESlateVisibility.Hidden;
+        }
+        catch { return false; }
+    }
+
     /// <summary>反射读字段原始值（不解析文本/不拆 GSUIBiProp；句柄走 ReflectCache 缓存，2026-08-27）。</summary>
     static object? ReadField(object? obj, System.Reflection.BindingFlags flags, string name)
         => ReflectCache.FieldValue(obj, name);
@@ -807,10 +858,20 @@ public static class PopupSpeaker
             var parts = new List<string>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
 
-            // 1) 按常见命名读
+            // 1) 按常见命名读（找不到再沿继承链逐层找，2026-09-20）：
+            //    弹窗常写成"空壳子类 + 基类持字段"（实锤：UINewGamePlusGuide : UIGuidePopbox 零字段，
+            //    TxtTitle/TxtGuide/TxtInputGuide 全在基类且是 private）。ReflectCache.FieldValue 走
+            //    Type.GetField，private 基类字段不会被返回 → 子类页面恒读空、一个字不念。
+            //    逐层 BaseType 拿 FieldInfo 就能读到（与 ReadFieldTextHierarchy 同法）。
             foreach (var fn in _fieldNames)
             {
-                var t = ReadFieldText(topPage, flags, fn);
+                // 折叠/隐藏的控件＝本次没显示 → 不念。防"页面复用残留"：UIGuidePopbox 复用同一个
+                // 页面实例，本次节点若没有按键引导（InputAction 空），游戏只把 TxtInputGuide
+                // Collapsed 掉、**不清文本**（ILSpy 实锤 UpdatePageContent）——照读会念出上一次
+                // 弹窗的旧串。「再入轮回」节点正好没有 InputAction（FUStGuideNodeDesc 实锤）。
+                if (IsWidgetHidden(FieldValueHierarchy(topPage, fn))) continue;
+                var t = ReadFieldText(topPage, flags, fn)
+                        ?? ReadFieldTextHierarchy(topPage, flags, fn);
                 if (!string.IsNullOrEmpty(t)) AddPart(parts, seen, t!);
             }
 
