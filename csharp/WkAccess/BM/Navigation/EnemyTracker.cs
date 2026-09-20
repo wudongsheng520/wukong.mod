@@ -9,7 +9,10 @@ namespace WkAccess.BM.Navigation;
 /// 怪物/Boss 名字解析：
 /// 1) CardDesc（影神图卡片表）的 CardIndexId 映射（全怪含小怪，进游戏时加载）；
 /// 2) B2D 图鉴表查询（运行时可能为空）；
-/// 3) 兜底"怪物"。
+/// 3) 单位战斗信息扩展表（BGW_GameDB.GetUnitBattleInfoExtendDesc(GetFinalBattleInfoExtendID(单位)).UnitName，
+///    2026-09-21 加）——2.0 新内容（神之猎场/试炼）单位没有影神图卡，名字在这张表里；
+/// 4) 手工 resId 兜底表 _resIdFallback；
+/// 5) 兜底"怪物"。
 /// Boss 判定不在此处：统一走 BUC_UnitBarInfoData.BarType（EnvironmentScanner/RouteFollower/StoryData 同源，
 /// 2026-08-09 移除血条池备用通道——GetEnemies 无消费方，且事件订阅可能不触发）。
 /// </summary>
@@ -70,6 +73,49 @@ public static class EnemyTracker
         { 5003, "猪八戒" },        // TAMER_PSD_ZhuBaJie_01B
         { 5005, "百眼魔君" },      // TAMER_PSD_BaiYanMoJun_01
         { 5100, "猪八戒" },        // TAMER_psd_zhubajie_02a（二阶段，游戏里血条仍叫猪八戒）
+        // ── 2026-09-21 四次补充：2.0「神之猎场(SZLC)」猎物（游戏数据里连名字字段都是空的） ──────────
+        // 依据：官方表 FUStUnitDeadDesc.data 里 418001~418501 的死亡配置资产路径逐个指出身份——
+        //   Online/SZLC/SZLC_chicken_M（鸡）、SZLC_rhinoceros_M（犀牛）、SZLC_Crane（鹤）、
+        //   SZLC_rabbit（兔子）、SZLC_deer_M（鹿）、SZLC_tortoise（龟）；
+        //   这六个在 FUStUnitBattleInfoExtendDesc-SZ 里的 UnitName 字段是**空**的（同表里别的 SZ 单位
+        //   有名字，如 413501 试炼甲虫总兵 / 413701 游魂 / 412101 大石敢当）→ 游戏自己也没给它们起中文名，
+        //   只能按资产名念。实锤：用户 2026-09-20 20:27 在牯护院一带下键扫怪，扫到的兔子（resId=4183，
+        //   攻击技能号 418355）被念成「怪物」。
+        { 4180, "鸡" },            // SZLC_chicken_M
+        { 4181, "犀牛" },          // SZLC_rhinoceros_M
+        { 4182, "鹤" },            // SZLC_Crane
+        { 4183, "兔子" },          // SZLC_rabbit
+        { 4184, "鹿" },            // SZLC_deer_M
+        { 4185, "乌龟" },          // SZLC_tortoise
+        // ── 2026-09-21 五次补充：官方「单位战斗信息扩展（SZ 补充表）」里有名字、影神图卡表里没有的条目 ──
+        // 来源：`PakNav --dump "PBTable/NoneRuntime/FUStUnitBattleInfoExtendDesc-SZ"` → 逐条把
+        // ID（resId*100+序号）折算成 resId 后，和 CardDesc 的 164 条映射对差集，下面这些是**卡表里没有**的。
+        // 这批是 2.0 新内容（神之猎场试炼 / 连战变体）单位，正常应该由上面第 4 条运行时那条链念出来
+        // （BGW_GameDB.GetUnitBattleInfoExtendDesc → UnitName），这里只是保险：万一运行时不合并 SZ 补充表，
+        // 也不至于再念「怪物」。用户实测踩过：4020（皓斧力士，03:53）与 4121（大石敢当，03:16，63 次起手）
+        // 当时全念「怪物」。名字照抄官方表 Name 字段，不改写。
+        { 1125, "青牛精" },        // 112501
+        { 4020, "皓斧力士" },      // 402001（HYS_NiuMo）
+        { 4119, "守山大妖" },      // 411901
+        { 4121, "大石敢当" },      // 412101
+        { 4123, "青冉冉" },        // 412301
+        { 4125, "大树精" },        // 412501
+        { 4129, "孢子石精" },      // 412901
+        { 4130, "锁链甲" },        // 413001
+        { 4131, "锁链乙" },        // 413101
+        { 4135, "试炼甲虫总兵" },  // 413501
+        { 4136, "试炼僧面" },      // 413601
+        { 4137, "游魂" },          // 413701
+        { 4138, "沙大郎" },        // 413801
+        { 4139, "黑风大王" },      // 413901
+        { 4140, "虎先锋" },        // 414001
+        { 4141, "白衣秀士" },      // 414101
+        { 4146, "青牛精" },        // 414601
+        { 4156, "广智" },          // 415601
+        { 4164, "破败百眼魔君" },  // 416401
+        { 4169, "魔化百眼魔君" },  // 416901
+        { 4172, "两界山蜘蛛" },    // 417201
+        { 4711, "凤翅将军" },      // 471101
     };
 
     /// <summary>进游戏时主动加载名字表（避免首次扫描才加载导致第一只怪没名字）。
@@ -221,7 +267,26 @@ public static class EnemyTracker
             // 3) B2D 表查询
             var comm = BGW_GameDB.GetB2DUnitCommDesc(resId);
             if (comm != null && !string.IsNullOrEmpty(comm.Name)) return comm.Name;
-            // 4) 手工兜底（2026-09-20）：游戏数据三级全空时，按单位ID念名字（隐梅山决战区四大天王/二郎神等）
+            // 4) 游戏自己的「单位战斗信息扩展表」（2026-09-21 新增）：
+            //    起因（用户实测）：2.0 新增内容（神之猎场/SZLC 等）的单位没有影神图卡——
+            //    CardDesc 203 张卡全量核对过，4180~4185 这类压根不在里面，GM 表也没有，
+            //    于是名字三级全空，下键扫怪只念「怪物」（当时靠攻击技能号 418355 反推才认出 resId=4183）。
+            //    游戏自己这张表里有中文名：BGU_DataUtil.GetFinalBattleInfoExtendID(单位) → ID，
+            //    BGW_GameDB.GetUnitBattleInfoExtendDesc(ID).UnitName（BtlShare.FUStUnitBattleInfoExtendDesc）。
+            //    官方补充表 FUStUnitBattleInfoExtendDesc-SZ.data 里那些新内容名字（试炼甲虫总兵 / 试炼僧面 /
+            //    游魂 / 两界山蜘蛛 / 大石敢当 / 天将 …）就走这条链念出来，以后再加新内容也自动跟上。
+            //    放在手工表之前：游戏自己的数据优先，手工表只当最后一张救生网。
+            try
+            {
+                int battleInfoId = BGU_DataUtil.GetFinalBattleInfoExtendID(unit);
+                if (battleInfoId > 0)
+                {
+                    var extend = BGW_GameDB.GetUnitBattleInfoExtendDesc(battleInfoId);
+                    if (extend != null && !string.IsNullOrEmpty(extend.UnitName)) return extend.UnitName;
+                }
+            }
+            catch { }
+            // 5) 手工兜底（2026-09-20）：游戏数据全空时，按单位ID念名字（隐梅山决战区四大天王/二郎神等）
             if (_resIdFallback.TryGetValue(resId, out var fb) && !string.IsNullOrEmpty(fb)) return fb;
         }
         catch { }

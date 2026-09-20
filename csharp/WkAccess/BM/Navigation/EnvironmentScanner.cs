@@ -539,10 +539,33 @@ public static class EnvironmentScanner
         // 事后要能复盘，光靠播报是查不出来的（2026-09-20 花果山那次的教训）。
         A11yLog.Info($"[Scan] 怪物扫描: 敌人列表={enemyList.Count} 半径{EnemyScanRadius:F0}米内={result.Count}" +
                      (result.Count > 0
-                        ? ": " + string.Join(" | ", result.Select(t =>
-                            $"{t.Name}@{t.Distance:F0}m{(t.HealthPercent >= 0 ? $"({t.HealthPercent:F0}%)" : "")}"))
+                        ? ": " + string.Join(" | ", result.Select(DescribeEnemy))
                         : ""));
         return result;
+    }
+
+    /// <summary>扫描日志里单个怪物目标的描述。名字落到通用词（怪物/Boss/头目）时补上单位ID与类名——
+    /// 2026-09-21：新内容单位没有影神图卡时只念「怪物」，事后日志里什么线索都没有（那次神之猎场兔子
+    /// 只能靠攻击技能号 418355 反推 resId=4183）。正常解析出名字的目标不加后缀，日志不啰嗦。</summary>
+    static string DescribeEnemy(ScanTarget t)
+    {
+        var s = $"{t.Name}@{t.Distance:F0}m{(t.HealthPercent >= 0 ? $"({t.HealthPercent:F0}%)" : "")}";
+        if (t.Name == "怪物" || t.Name == "Boss" || t.Name == "头目")
+        {
+            int resId = 0;
+            string cls = "";
+            try
+            {
+                if (t.Actor != null)
+                {
+                    resId = (t.Actor as BGUCharacterCS)?.GetResID() ?? 0;
+                    cls = WkUtils.GetClassName(t.Actor);
+                }
+            }
+            catch { }
+            s += $"(res={resId} {cls})";
+        }
+        return s;
     }
 
     // ── 指针步进（按一次播一个，循环）──────────────────────────
