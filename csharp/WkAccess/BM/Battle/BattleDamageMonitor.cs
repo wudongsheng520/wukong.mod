@@ -11,12 +11,17 @@ namespace WkAccess.BM.Battle;
 /// OnPlayerBeHurted）在客户端不触发；Evt_BGW_BeHurt 双向覆盖：
 ///   被击者=玩家 → 受击；攻击者=玩家 → 打怪。
 ///
-/// 锁血锁蓝（Ctrl+H）也在这里，2026-09-18 由"轮询"改成"钩子"：
+/// 锁血锁蓝锁体力（Ctrl+H）也在这里，2026-09-18 由"轮询"改成"钩子"：
 ///   血量：受击事件（Evt_BGW_BeHurt）当场回满；
-///   蓝量：游戏对"蓝少了"不发任何事件（BGW 事件表里没有属性变化类），改用属性容器
+///   气力/体力：游戏对"它们少了"不发任何事件（BGW 事件表里没有属性变化类），改用属性容器
 ///         自带的变更通知 <c>BUC_AttrContainer.BindOneValueChanged</c>——游戏自己的
 ///         Boss 血条就是订阅它刷新的（AttrId 变了就重画）。我们挂同一个钩子：
-///         血/蓝一变就当场回满，零延迟、零轮询。
+///         三条一变就当场回满，零延迟、零轮询。
+///   体力另加一道"闸"（2026-09-18 用户要求）：游戏自带的
+///         <c>EBGUSimpleState.StaminaLock</c> 会让所有体力消耗直接失效，
+///         这是游戏 GM 指令 b.LockStamina 用的同一个开关。钩子回满只在"值变了之后"补救，
+///         而体力归零会当场触发 BUS_StaminaComp.OnStaminaDepleted（骑蟋蟀时等于被甩下来），
+///         可能赶不上；加了闸就是"先扣不动"，双保险。
 /// </summary>
 public static class BattleDamageMonitor
 {
@@ -27,11 +32,12 @@ public static class BattleDamageMonitor
     /// 开启后命中即秒（小怪/Boss/精英一律），跑图不被战斗耽误；关掉不跳剧情。</summary>
     public static bool OneHitKillEnabled;
 
-    /// <summary>锁血锁蓝开关（2026-08-14 用户需求锁血；2026-09-18 用户要求扩成"锁血 + 锁蓝"）。
-    /// 默认关闭；开启后血/蓝一低于上限就当场填满（钩子驱动，不轮询）。教学序章不生效。</summary>
+    /// <summary>锁血锁蓝锁体力开关（2026-08-14 用户需求锁血；2026-09-18 用户要求扩成"锁血 + 锁蓝"，
+    /// 同日再扩加体力）。默认关闭；开启后血/气力/体力一低于上限就当场填满（钩子驱动，不轮询），
+    /// 体力另挂游戏自带的 StaminaLock 让消耗直接失效。教学序章不生效。</summary>
     public static bool LockVitalsEnabled;
 
-    // ── 锁血锁蓝钩子（2026-09-18）────────────────────────────────────────────
+    // ── 锁血锁蓝锁体力钩子（2026-09-18）───────────────────────────────────────
     // 为什么不轮询：轮询是"每 250ms 主动去问一次"，钩子是"游戏自己变了就叫我们"。
     // 游戏自己的 Boss 血条走的正是 BUC_AttrContainer.BindOneValueChanged，同一个通道。
     static BUC_AttrContainer? _hookedContainer;        // 当前挂着的属性容器（普通 C# 类，不是 UObject）
@@ -42,13 +48,14 @@ public static class BattleDamageMonitor
 
     static readonly int HpId = (int)EBGUAttrFloat.Hp;
     static readonly int MpId = (int)EBGUAttrFloat.Mp;
+    static readonly int StaminaId = (int)EBGUAttrFloat.Stamina;
 
     /// <summary>尝试订阅（与 SceneMonitor/EnemyTracker 同模式：由场景 tick 反复调用，内部防重）。
     /// 注意：本方法在游戏线程被调用（订阅事件、挂钩子都要求游戏线程）。</summary>
     public static void TryInit(UObject context)
     {
-        // 锁血锁蓝：换角色/变身/切图后属性容器会换，先保证钩子挂在当前这只 pawn 上。
-        // 没开锁时第一行就 return；开着且没换人时也只做一次引用比对。
+        // 锁血锁蓝锁体力：换角色/变身/切图后属性容器会换，先保证钩子挂在当前这只 pawn 上。
+        // 没开锁时第一行就 return；开着且没换人时也只做一次引用比对（外加体力那道闸的幂等补挂）。
         EnsureVitalsHook();
 
         if (_subscribed) return;
@@ -89,7 +96,7 @@ public static class BattleDamageMonitor
         if (OneHitKillEnabled)
             A11yLog.Info("[BattleDamageMonitor] 热重载复位：秒怪开关已关闭");
         if (LockVitalsEnabled)
-            A11yLog.Info("[BattleDamageMonitor] 热重载复位：锁血锁蓝开关已关闭");
+            A11yLog.Info("[BattleDamageMonitor] 热重载复位：锁血锁蓝锁体力开关已关闭");
         OneHitKillEnabled = false;
         LockVitalsEnabled = false;
     }
@@ -118,10 +125,10 @@ public static class BattleDamageMonitor
         catch { }
     }
 
-    // ── 锁血锁蓝开关 / 钩子管理 ─────────────────────────────────────────────
+    // ── 锁血锁蓝锁体力开关 / 钩子管理 ───────────────────────────────────────
 
-    /// <summary>锁血锁蓝开关切换（Ctrl+H 调用）：开 → 挂属性变化钩子，关 → 摘钩子。
-    /// 按键回调不一定在游戏线程，所以挂钩子这一步丢回游戏线程执行（EnsureVitalsHook 幂等）。</summary>
+    /// <summary>锁血锁蓝锁体力开关切换（Ctrl+H 调用）：开 → 挂属性变化钩子 + 挂体力闸，关 → 全摘。
+    /// 按键回调不一定在游戏线程，所以挂/摘这一步丢回游戏线程执行（EnsureVitalsHook 幂等）。</summary>
     public static void SetLockVitals(bool on)
     {
         LockVitalsEnabled = on;
@@ -132,7 +139,9 @@ public static class BattleDamageMonitor
     }
 
     /// <summary>确保钩子挂在当前玩家的属性容器上（换角色/变身/切图后容器会换）。
-    /// 幂等：已挂在当前这只 pawn 上就直接返回。调用点都在游戏线程（场景监视器 tick / 受击回调 / 开关）。</summary>
+    /// 幂等：已挂在当前这只 pawn 上就直接返回，只做一次引用比对（顺手补一下体力那道闸，
+    /// 游戏在复活/切图后可能把 simpleState 清掉）。调用点都在游戏线程
+    /// （场景监视器 tick / 受击回调 / 开关）。</summary>
     static void EnsureVitalsHook()
     {
         if (!LockVitalsEnabled) return;
@@ -140,13 +149,54 @@ public static class BattleDamageMonitor
         {
             var player = WkUtils.GetControlledPawn();
             if (player == null || player.IsDestroyed) return;
-            if (ReferenceEquals(player, _hookedPawn) && _hookedContainer != null) return;
+            if (ReferenceEquals(player, _hookedPawn) && _hookedContainer != null)
+            {
+                EnsureStaminaLock();
+                return;
+            }
             HookVitals(player);
         }
         catch { }
     }
 
-    /// <summary>挂钩子：取玩家身上的属性容器，订阅它的"任一属性变化"通知。</summary>
+    /// <summary>体力闸（幂等）：挂上游戏自带的 EBGUSimpleState.StaminaLock，
+    /// 所有体力消耗（BUACStaminaCost）直接失效，体力根本扣不下去。
+    /// 和游戏自己的 GM 指令 b.LockStamina 走同一个通道。</summary>
+    static void EnsureStaminaLock()
+    {
+        try
+        {
+            var player = _hookedPawn;
+            if (player == null || player.IsDestroyed) return;
+            if (BGUFunctionLibraryCS.BGUHasUnitSimpleState(player, EBGUSimpleState.StaminaLock)) return;
+            BGUFunctionLibraryCS.BGUSetUnitSimpleState(player, EBGUSimpleState.StaminaLock, false);
+            A11yLog.Info("[LockVitals] 🛡 体力闸已挂上（StaminaLock，体力不再被消耗）");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[LockVitals] 体力闸挂载失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>摘体力闸（关锁 / 换人 / 热重载 / 卸载）。只认我们记着的那个人，
+     /// 不去查当前 pawn——换人瞬间查到的可能是新 pawn，旧 pawn 上那道闸就摘不掉了。</summary>
+    static void RemoveStaminaLock()
+    {
+        try
+        {
+            var player = _hookedPawn;
+            if (player == null || player.IsDestroyed) return;
+            if (!BGUFunctionLibraryCS.BGUHasUnitSimpleState(player, EBGUSimpleState.StaminaLock)) return;
+            BGUFunctionLibraryCS.BGUSetUnitSimpleState(player, EBGUSimpleState.StaminaLock, true);
+            A11yLog.Info("[LockVitals] 体力闸已摘掉（体力恢复正常消耗）");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[LockVitals] 体力闸摘除失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>挂钩子：取玩家身上的属性容器，订阅它的"任一属性变化"通知；顺手挂体力闸。</summary>
     static void HookVitals(AActor player)
     {
         UnhookVitals();
@@ -155,7 +205,7 @@ public static class BattleDamageMonitor
             var container = BGU_DataUtil.GetReadOnlyData<BUC_AttrContainer>(player);
             if (container == null)
             {
-                A11yLog.Warning("[LockVitals] 属性容器读取失败，钩子没挂上（锁血锁蓝这次不生效）");
+                A11yLog.Warning("[LockVitals] 属性容器读取失败，钩子没挂上（锁血锁蓝锁体力这次不生效）");
                 return;
             }
             _onAttrChanged = OnAttrChanged;
@@ -164,7 +214,8 @@ public static class BattleDamageMonitor
             _hookedContainer = container;
             _probeLogs = 0;
             _refillLogs = 0;
-            A11yLog.Info("[LockVitals] ✅ 属性变化钩子已挂上（血/蓝变化由游戏通知，不再轮询）");
+            A11yLog.Info("[LockVitals] ✅ 属性变化钩子已挂上（血/气力/体力变化由游戏通知，不再轮询）");
+            EnsureStaminaLock();
         }
         catch (Exception ex)
         {
@@ -172,9 +223,11 @@ public static class BattleDamageMonitor
         }
     }
 
-    /// <summary>摘钩子（关锁 / 换人 / 热重载 / 卸载）。</summary>
+    /// <summary>摘钩子 + 摘体力闸（关锁 / 换人 / 热重载 / 卸载）。</summary>
     static void UnhookVitals()
     {
+        // 先摘闸再清引用：RemoveStaminaLock 要靠 _hookedPawn 才知道去摘谁身上的闸
+        RemoveStaminaLock();
         try
         {
             if (_hookedContainer != null && _onAttrChanged != null)
@@ -187,20 +240,20 @@ public static class BattleDamageMonitor
     }
 
     /// <summary>属性变化通知（游戏线程回调）。注意它对"任何属性"都会响（棍势、攻击力、
-    /// 体力……），所以第一件事是按 attrId 过滤，只认血/蓝两条。
+    /// 体力……），所以第一件事是按 attrId 过滤，只认血/气力/体力三条。
     /// 回调里写回属性会再次触发本回调，但那时新值已等于上限 → 第二次直接返回，不会递归下去。</summary>
     static void OnAttrChanged(int attrId, float oldValue, float newValue)
     {
         try
         {
-            // 诊断日志（前几条，确认钩子真的会响）：把 attrId 打出来，和血/蓝的编号对照
+            // 诊断日志（前几条，确认钩子真的会响）：把 attrId 打出来，和三条的编号对照
             if (_probeLogs < 6)
             {
                 _probeLogs++;
-                A11yLog.Info($"[LockVitals] 钩子回调: attrId={attrId} {oldValue:F0}→{newValue:F0}（血={HpId} 蓝={MpId}）");
+                A11yLog.Info($"[LockVitals] 钩子回调: attrId={attrId} {oldValue:F0}→{newValue:F0}（血={HpId} 气力={MpId} 体力={StaminaId}）");
             }
 
-            if (attrId != HpId && attrId != MpId) return;
+            if (attrId != HpId && attrId != MpId && attrId != StaminaId) return;
             if (!LockVitalsEnabled) return;
             if (GameState.IsTutorialMap) return;
 
@@ -228,14 +281,16 @@ public static class BattleDamageMonitor
         }
     }
 
-    /// <summary>回满血量和蓝量（钩子回调 + 受击事件共用）：低于上限就设回上限。</summary>
+    /// <summary>回满血量、气力和体力（钩子回调 + 受击事件共用）：低于上限就设回上限。</summary>
     static void RestoreVitals(AActor player)
     {
         try
         {
-            // 血量 = Hp/HpMax；蓝量 = Mp/MpMax（X 键状态播报里念的"蓝量"，即法力条）
+            // 血量 = Hp/HpMax；气力 = Mp/MpMax（法术条，X 键状态播报里念的"蓝量"）；
+            // 体力 = Stamina/StaminaMax（冲刺翻滚重击那条，158/8）
             RestoreAttr(player, EBGUAttrFloat.Hp, EBGUAttrFloat.HpMax, "血量");
-            RestoreAttr(player, EBGUAttrFloat.Mp, EBGUAttrFloat.MpMax, "蓝量");
+            RestoreAttr(player, EBGUAttrFloat.Mp, EBGUAttrFloat.MpMax, "气力");
+            RestoreAttr(player, EBGUAttrFloat.Stamina, EBGUAttrFloat.StaminaMax, "体力");
         }
         catch { }
     }

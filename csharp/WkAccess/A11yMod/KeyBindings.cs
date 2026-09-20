@@ -22,8 +22,9 @@ internal static class KeyBindings
         // 跑图不被战斗耽误；再按关闭恢复正常游戏（不跳剧情）。默认关闭。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D, ToggleOneHitKill);
 
-        // Ctrl+H → 锁血锁蓝开关（2026-08-14 用户需求锁血；2026-09-18 用户要求扩成"锁血 + 锁蓝"，
-        // 仍是这一个键）：开启后血量受击即回满、蓝量（法力）也一直回满，不会被秒也不用省法术；
+        // Ctrl+H → 锁血锁蓝锁体力开关（2026-08-14 用户需求锁血；2026-09-18 用户要求扩成"锁血 + 锁蓝"，
+        // 同日再扩加体力，仍是这一个键）：开启后血量受击即回满、气力（法术条）也一直回满，
+        // 体力（冲刺/翻滚/重击那条）不但回满，还挂游戏自带的 StaminaLock 让消耗直接失效；
         // 再按关闭恢复正常。默认关闭（教学序章不生效）。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.H, ToggleLockVitals);
 
@@ -65,7 +66,8 @@ internal static class KeyBindings
         try
         {
             BattleDamageMonitor.OneHitKillEnabled = !BattleDamageMonitor.OneHitKillEnabled;
-            var text = BattleDamageMonitor.OneHitKillEnabled ? "秒怪已开启，打中即死" : "秒怪已关闭，恢复正常战斗";
+            // 2026-09-20 用户要求：播报改短为「开启秒怪」/「关闭秒怪」。
+            var text = BattleDamageMonitor.OneHitKillEnabled ? "开启秒怪" : "关闭秒怪";
             A11yLog.Info($"[OneHitKill] {text}");
             A11yTolk.Speak(text, interrupt: true);
         }
@@ -85,7 +87,8 @@ internal static class KeyBindings
                 FThreading.RunOnGameThread(InvisibleMonitor.PollInvisible);
             else
                 FThreading.RunOnGameThread(InvisibleMonitor.RemoveInvisible);
-            var text = InvisibleMonitor.InvisibleEnabled ? "无限隐身已开启，敌人不会发现你" : "隐身已关闭，恢复正常";
+            // 2026-09-20 用户要求：播报改短为「开启隐身」/「关闭隐身」。
+            var text = InvisibleMonitor.InvisibleEnabled ? "开启隐身" : "关闭隐身";
             A11yLog.Info($"[Invisible] {text}");
             A11yTolk.Speak(text, interrupt: true);
         }
@@ -95,14 +98,17 @@ internal static class KeyBindings
         }
     }
 
-    /// <summary>锁血锁蓝开关切换（Ctrl+H）：开启/关闭时播报状态。</summary>
+    /// <summary>锁血锁蓝锁体力开关切换（Ctrl+H）：开启/关闭时播报状态。</summary>
     static void ToggleLockVitals()
     {
         try
         {
             bool on = !BattleDamageMonitor.LockVitalsEnabled;
             BattleDamageMonitor.SetLockVitals(on);
-            var text = on ? "锁血锁蓝已开启，血量和蓝量都锁定" : "锁血锁蓝已关闭，恢复正常";
+            // 2026-09-20 用户要求：播报改成「开启无敌模式」/「关闭无敌模式」。
+            var text = on
+                ? "开启无敌模式"
+                : "关闭无敌模式";
             A11yLog.Info($"[LockVitals] {text}");
             A11yTolk.Speak(text, interrupt: true);
         }
