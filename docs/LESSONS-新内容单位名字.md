@@ -89,3 +89,24 @@ if (extend != null && !string.IsNullOrEmpty(extend.UnitName)) return extend.Unit
 * `4441 / 4442`（HP 30 万的连战变体，2026-09-20 11:59 打了 12/39 次起手）在任何官方表里都没有名字字段
   （`FUStUnitBattleInfoExtendDesc` 基础表 + SZ 表都是空名，`FUStUnitDeadDesc` 也没有），暂时念
   「Boss/怪物」，没敢乱起名。
+
+## 六、环境生物不该算战斗（2026-09-21 用户实测，同日修）
+
+兔子这批猎物有血条数据组件（`BUC_UnitBarInfoData`），于是：
+* 进得了 `WorldEntityScanner` 的敌人列表 → 下键扫得到（**这个保留**：用户要听"周围有什么"）；
+* 但 `CombatGate` 的"小怪战"判据（近身 + `IsInBattle`）也被它们满足 → 一靠近就进战斗闸门：
+  左/上/右 静默、剧情菜单被退、`RouteFollower` 整轮静默（**导航暂停**）。用户跑图时被这个卡住。
+
+游戏里它们**打不了也打不着**，只是丰富环境 → 不该算战斗。
+
+**修法**：复用 2026-09-19 为凤翅将军/蟋蟀做的那套「豁免」机制（`CombatGate.IsExemptFromCombat`），
+加两条判据（任一命中即豁免）：
+
+1. `EnemyTracker.IsAmbientPrey(resId)`：4180~4185（鸡/犀牛/鹤/兔/鹿/龟）—— 精确，零误伤；
+2. 游戏口径敌我：`BGUFunctionLibraryCS.BGUIsEnemyTeam(玩家, 单位) == false` —— 通用，
+   以后游戏再往地图上撒环境生物也能自动认出来。
+
+命中时按 10 秒节流写一行 `[CombatGate] 🐇 场上环境生物（判据）：不计战斗，十字键/导航照常`。
+真怪两条都不命中 → 行为一字不变；玩家 pawn 读不到/异常 → 照旧算战斗（宁慢不错）。
+扫描与名字完全不受影响（兔子照样扫得到、念「兔子」）。
+
