@@ -439,7 +439,7 @@ UIFocusBuffer 早有诊断日志（`[UI.Focus] 诊断: {className}#{gsid} text='
 ### 真正的数据在哪（ILSpy 实锤）
 | 页面 | 焦点条目（实例名/类名） | 文本真正所在 |
 |---|---|---|
-| 复战 难度 | `BI_Difficulty_{id}` / `BI_BossRush_LevelBtn_{1,2,3}_C` | 条目内 `TxtDifficultyDesc`（构造时 `SetText(UIWord(2317+id-1))`，静态）；难度名 = `UIWord(2247+id-1)`；`MarkerDefeated` 可见 = 该难度已通关 |
+| 复战 难度 | `BI_Difficulty_{id}` / `BI_BossRush_LevelBtn_{1,2,3}_C` | 难度名/说明**全在文案表**：`for (i=1; i&lt;4; i++) DifficultyDataList.Add(new DSLongPressBtnV2(i, UIWord(2247+i-1)))`，说明 = 条目 `TxtDifficultyDesc` = `UIWord(2317+id-1)`；`MarkerDefeated` 可见 = 该难度已通关；id 来自条目名后缀或数据层 `MainData.ReChallengeLevel` |
 | 连战 禁制 | `BI_BossRush_DebuffBtn_{id}` / `BI_BossRush_DebuffBtn_C` | 条目内只有点数 `TxtDebuffLevel`；名字/说明要走 `GameDBRuntime.GetBossRushDebuffDesc(id)`（`DebuffName`/`DebuffScore`/`DebuffDesc`，id 就是条目名后缀）；已挂/未挂 = 按钮状态（`UpdateSelected`：选中 `Normal`，未选 `Lock`） |
 
 关键点：这两个页面的"点进去之后的文字"是**游戏在聚焦回调里同步写出来的**
@@ -463,6 +463,12 @@ UIFocusBuffer 早有诊断日志（`[UI.Focus] 诊断: {className}#{gsid} text='
 3. **文案表可以直接用**：`GSB1UIUtil.GetUIWordDescFText((EUIWordID)(基准 + 序号 - 1))` —— 游戏自己的
    UI 文案表，`EUIWordID` 的枚举值可用 `tools/cecilprobe` 从 `BtlSvr.Main.dll` 里 dump
    （例：`BOSS_RECHALLENGE_DIFFICULTY_1=2247`、`BOSS_RECHALLENGE_DIFFICULTY_DESC_1=2317`）。
+4. **数据层字段有两种，别只认 BI 属性**：`GSUIBiProp<T>` 要 `BiPropValue` 解包，但同一份数据里
+   混着**普通字段**（`EReChallengeLevel ReChallengeLevel` / `ECooperativeStatus AssociationState`）。
+   用 `BiPropValue(FieldValue(...))` 读普通字段**恒 null**——本次难度名读不出来就是这么栽的
+   （`ReflectCache.BiPropValue(raw) ?? raw` 才通吃）。读不到值先怀疑这里，别急着加探针。
+5. **文案表通常比控件稳**：屏幕上那两个字（难度名）可能是美术字/富文本/绑定文本，控件名猜不准；
+   但游戏自己就是拿 `UIWord(xxx)` 填进去的，直接读同一张表 = 与屏幕同源，还免了控件名依赖。
 
 ### 相关文件
 - `csharp/WkAccess/BM/UI/B1WidgetExtractors.cs` — Extract_BossRushLevelBtn / Extract_BossRushDebuffBtn / FindNamedItem

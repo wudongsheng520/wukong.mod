@@ -979,13 +979,15 @@ public static class B1WidgetExtractors
     #region 土地庙挑战菜单（复战/连战，2026-09-20 焦点驱动）
 
     /// <summary>复战难度条目（实例名 `BI_Difficulty_{id}`，控件类 `BI_BossRush_LevelBtn_{1,2,3}_C`）聚焦播报。
-    /// 用户实测：按 A 进「难度」后移动光标只念得出按钮自身的「长按开启挑战」，难度名/说明全丢。
-    /// 反编译实锤（UIBossReChallengeMain / VIBossReChallengeDifficultyItem / VIBossRushDifficulty）：
-    /// · 难度名 = UIWord(2247+id-1) = BOSS_RECHALLENGE_DIFFICULTY_{id}
-    ///   （页面 BI_DifficultyCore/TxtDifficultyTitle 就是拿条目 Id 这么算的）
-    /// · 难度说明 = 条目内 TxtDifficultyDesc = UIWord(2317+id-1) = ..._DESC_{id}（构造时 SetText，静态）
-    /// · 已通关 = 条目内 MarkerDefeated 可见（UpdateContent：PassedMaxLevel >= GetId()）
-    /// 全部读条目自身/文案表 → 焦点回调里拿到的就是终值，无轮询、无跟手延迟。</summary>
+    /// 用户实测：按 A 进「难度」后上下挑难度只念得出按钮自己的「长按开启挑战」，难度名/说明全丢。
+    /// 反编译实锤（UIBossReChallengeMain / DSBossReChallengeMain / VIBossRushDifficulty）：
+    /// · 难度只有 3 档：`for (i = 1; i &lt; 4; i++) DifficultyDataList.Add(new DSLongPressBtnV2(i,
+    ///   GetUIWordDescFText((EUIWordID)(2247 + i - 1))))` → 难度名 = UIWord(2247+id-1) = BOSS_RECHALLENGE_DIFFICULTY_{id}
+    /// · 难度说明 = 条目内 TxtDifficultyDesc，构造时 SetText(UIWord(2317+id-1)) = ..._DESC_{id}（静态）
+    /// · 已通关 = MarkerDefeated 可见（UpdateContent：PassedMaxLevel >= GetId()）
+    /// · id 取法：条目实例名后缀 → 兜底数据层 `MainData.ReChallengeLevel`（游戏的聚焦回调里
+    ///   `MainData.ReChallengeLevel = (EReChallengeLevel)BtnBase.Id.Value` 是同步赋值，焦点回调里已是新值）。
+    /// 难度名/说明直接读文案表，不依赖条目里到底叫什么控件名（用户实测通用兜底只认得出 TxtName）。</summary>
     static string? Extract_BossRushLevelBtn(UUserWidget w)
     {
         try
@@ -1000,7 +1002,9 @@ public static class B1WidgetExtractors
                 var title = WordText(2247 + id - 1);
                 if (title != null) parts.Add(title);
             }
-            var desc = B1WidgetResolvers.FindTextByName(owner, "TxtDifficultyDesc");
+            // 说明优先读文案表（与游戏 SetText 同源同下标），表里没有才退回条目控件
+            var desc = (id > 0 && id <= 8 ? WordText(2317 + id - 1) : null)
+                       ?? B1WidgetResolvers.FindTextByName(owner, "TxtDifficultyDesc");
             if (!string.IsNullOrEmpty(desc)) parts.Add(desc!);
             if (IsShown(GSUIUtil.FindChildWidget(owner, "MarkerDefeated"))) parts.Add("已通关");
             // 按钮自身的「长按开启挑战」放最后：这是唯一能开打的操作提示
@@ -1067,9 +1071,11 @@ public static class B1WidgetExtractors
         return null;
     }
 
-    /// <summary>兜底：挑战页数据层取整数值（`MainData.{字段}` 的 BI 属性）。焦点回调与游戏自身的
-    /// OnGSButtonFocused 同帧（BUI_Button.OnAddedToFocusPath 内先 SetFocusOn → 触发该事件），
-    /// 所以这里读到的就是当前项。</summary>
+    /// <summary>兜底：挑战页数据层取整数值（`MainData.{字段}`）。字段可能是 GSUIBiProp 包装
+    /// （如 `UIState`/`FocusDebuffId`），也可能是**普通字段**（如 `EReChallengeLevel ReChallengeLevel`
+    /// ——2026-09-20 实锤：BiPropValue 读普通字段恒 null，必须回退原值，否则难度名永远取不到）。
+    /// 焦点回调与游戏自身的 OnGSButtonFocused 同帧（BUI_Button.OnAddedToFocusPath 内先
+    /// SetFocusOn → 触发该事件），所以这里读到的就是当前项。</summary>
     static int PageDataInt(string pageTypeName, string fieldName)
     {
         try
@@ -1077,19 +1083,23 @@ public static class B1WidgetExtractors
             var page = GSG.UIMgr?.GetStackTopUIPage();
             if (page == null || page.GetType().Name != pageTypeName) return 0;
             var main = ReflectCache.FieldValue(page, "MainData");
-            var v = ReflectCache.BiPropValue(ReflectCache.FieldValue(main, fieldName));
+            var raw = ReflectCache.FieldValue(main, fieldName);
+            var v = ReflectCache.BiPropValue(raw) ?? raw;   // BI 属性解包；普通字段/枚举直接用原值
             if (v == null) return 0;
             return v is int i ? i : Convert.ToInt32(v);
         }
         catch { return 0; }
     }
 
-    /// <summary>UIWord 文案表取词（游戏自己的 UI 文案，与 GSB1UIUtil.GetUIWordDescFText 同源）。</summary>
+    /// <summary>UIWord 文案表取词（游戏自己的 UI 文案，与 GSB1UIUtil.GetUIWordDescFText 同源）。
+    /// 去掉换行/空白：难度说明是多行文案，直接念会把换行当停顿。</summary>
     static string? WordText(int wordId)
     {
         try
         {
             var s = GSB1UIUtil.GetUIWordDescFText((EUIWordID)wordId)?.ToString();
+            if (string.IsNullOrEmpty(s)) return null;
+            s = System.Text.RegularExpressions.Regex.Replace(s!, @"\s+", "");
             return string.IsNullOrEmpty(s) ? null : s;
         }
         catch { return null; }
