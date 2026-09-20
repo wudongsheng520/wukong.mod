@@ -72,6 +72,9 @@ public static class RebirthPointLibrary
                     }
                 }
                 if (name == "") continue;
+                // 原点脏数据不入库（2026-09-19 王灵官）：没出生的占位 Boss 单位挂在 (0,0,0)，
+                // 早期版本把它的"首见位置"存进了 game-coords.json，导航直接指向全世界原点。
+                if (!IsValidPos(new FVector((float)x, (float)y, (float)z))) continue;
                 if (t == "boss")
                 {
                     _bossPos[AreasData.NormalizeName(name)] = new FVector((float)x, (float)y, (float)z);
@@ -331,6 +334,9 @@ public static class RebirthPointLibrary
                     var nm = AreasData.NormalizeName(EnemyTracker.ResolveEnemyName(actor));
                     if (nm == "") continue;
                     if (_bossPos.ContainsKey(nm)) continue;   // 只记首见
+                    // 原点占位单位（没出生的 Boss 挂在 (0,0,0)）不记：记了等于把该 Boss 的
+                    // 坐标钉在全世界原点，之后菜单一直报"一千多米"（2026-09-19 王灵官实测）
+                    if (!IsValidPos(actor.GetActorLocation())) continue;
                     _bossPos[nm] = actor.GetActorLocation();
                     bossChanged = true;
                     A11yLog.Debug($"[RebirthPointLibrary] 记录Boss首见位置: {nm}");
@@ -396,6 +402,7 @@ public static class RebirthPointLibrary
                     }
                 }
                 if (name == "") continue;
+                if (!IsValidPos(new FVector((float)x, (float)y, (float)z))) continue;   // 原点脏数据不迁移
                 // 先试土地庙（ID 索引），再试 Boss（名字索引）
                 if (_idByName.TryGetValue(AreasData.NormalizeName(name), out int id))
                 {
@@ -461,11 +468,18 @@ public static class RebirthPointLibrary
     public static FVector? FindBossPosByStationName(string stationName)
     {
         var key = AreasData.NormalizeName(stationName);
-        if (_bossPos.TryGetValue(key, out var pos)) return pos;
+        // 原点坐标一律当"没见过"（2026-09-19 王灵官）：内存里若还留着历史脏数据，
+        // 放它出去就是导航到全世界原点（菜单报一千多米）
+        if (_bossPos.TryGetValue(key, out var pos) && IsValidPos(pos)) return pos;
         int idx = key.LastIndexOf('·');
-        if (idx >= 0 && idx < key.Length - 1 && _bossPos.TryGetValue(key.Substring(idx + 1), out pos)) return pos;
+        if (idx >= 0 && idx < key.Length - 1 && _bossPos.TryGetValue(key.Substring(idx + 1), out pos) && IsValidPos(pos)) return pos;
         return null;
     }
+
+    /// <summary>坐标是否有效（2026-09-19）：世界原点附近 = 没出生的占位单位 / 取位置失败。
+    /// 全库统一门槛，任何一处（加载/收集/迁移/查询）都不放原点坐标出去。</summary>
+    static bool IsValidPos(FVector p)
+        => System.Math.Abs(p.X) + System.Math.Abs(p.Y) + System.Math.Abs(p.Z) > 100f;
 
     /// <summary>按剧情站名查原生坐标（站名最后一段与游戏名一致即匹配，与 StoryData.NameMatch 同思路）。
     /// 返回 null = 该站坐标还没收集到（地图没游览过）。</summary>
@@ -474,14 +488,14 @@ public static class RebirthPointLibrary
         var key = AreasData.NormalizeName(stationName);
         if (_idByName.TryGetValue(key, out int id))
         {
-            if (_byId.TryGetValue(id, out var e) && e.Pos != null) return e.Pos;
+            if (_byId.TryGetValue(id, out var e) && e.Pos != null && IsValidPos(e.Pos.Value)) return e.Pos;
             return null;
         }
         // 站名带区域前缀（如"苍狼林-林外"）：最后一段匹配
         int idx = key.LastIndexOf('·');
         if (idx >= 0 && idx < key.Length - 1 && _idByName.TryGetValue(key.Substring(idx + 1), out id))
         {
-            if (_byId.TryGetValue(id, out var e) && e.Pos != null) return e.Pos;
+            if (_byId.TryGetValue(id, out var e) && e.Pos != null && IsValidPos(e.Pos.Value)) return e.Pos;
         }
         return null;
     }

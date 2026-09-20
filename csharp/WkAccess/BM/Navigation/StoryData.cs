@@ -23,6 +23,9 @@ public static class StoryData
         public string Note = "";
         public int UnitId = 0;   // 任务NPC的 InteractiveUnitID（别名NPC用：黄袍员外=朱子真 2008）
         public string NavBackup = "";   // 备用导航点名：主坐标在隐藏地图内不可达时改导到入口（如藏龙洞→沙瀑入口）
+        public float LiveRadius = 0;    // 邻近活体兜底半径（米，0=关闭）：名字对不上、又不是血条 Boss 的"特殊活体"
+                                        // （2026-09-19 第六章凤翅将军：会跑的骑乘怪）用"离静态坐标近 + 有交互数据"认它
+        public FVector? Pos;     // 站点自带实测坐标（story.json 直接写 x/y/z，取自实机传送日志）——固定不动的门/洞口最可靠
     }
 
     public class StoryLine
@@ -109,9 +112,15 @@ public static class StoryData
         return fallback;
     }
 
+    /// <summary>坐标是否有效（2026-09-19）：世界原点附近 = 没出生的占位单位 / 取位置失败。
+    /// 记进去会把站点导航到 (0,0,0)（story-coords.json 里就躺着一条"王灵官":0,0,0）。</summary>
+    static bool IsValidPos(FVector p)
+        => System.Math.Abs(p.X) + System.Math.Abs(p.Y) + System.Math.Abs(p.Z) > 100f;
+
     /// <summary>记录实测坐标（位置变化 &gt;3m 才写，落盘 5 秒防抖）。</summary>
     static void RecordKnownPos(string key, FVector pos)
     {
+        if (!IsValidPos(pos)) return;   // 原点坐标不学（2026-09-19 王灵官脏数据根治）
         bool changed = !_knownPos.TryGetValue(key, out var old) ||
                        System.Math.Abs(old.X - pos.X) + System.Math.Abs(old.Y - pos.Y) > 300;
         if (!changed) return;
@@ -179,36 +188,79 @@ public static class StoryData
     }
 
     /// <summary>
-    /// 当前剧情章节（需游戏线程）：
-    /// ① 地图名关卡代号 → areas.json code 匹配（最可靠，2026-08-10 修复：位置匹配在
-    ///    苍狼林-林外附近被重叠 range 误判为第 4 章，导致"剧情数据加载失败"）；
-    /// ② 玩家位置 → 区域 → map → 章节（兜底）；
-    /// ③ 事件值（Evt_NextChapterTravelBegin）最后兜底（若在 1-6 范围）。
-    /// 位置与事件值不一致时记日志（实机确认事件编号制式用）。
+    /// 当前剧情章节（需游戏线程）。四层，按证据强度从强到弱：
+    /// ① 地图名（关卡文件名）→ 章节：内置关卡代号表 + areas.json code 前缀（最可靠）；
+    /// ② 关卡编号 GameState.CurrentLevelId → 章节（与传送同图判定同源；主图编号就是 areas.json 的 map 值）；
+    /// ③ 章节旅行事件的原始值 GameState.CurrentChapter → 章节：**实锤它是图编号制式**
+    ///    （日志 `📖 NextChapterTravelBegin: Chapter=40 / 50`，与 areas.json 的 map 值同尺度），
+    ///    所以先按图编号解释。走隐藏子图（浮屠塔是从通用门进去的，不触发章节旅行）时它仍停在
+    ///    "你最后旅行到的主图"，正好是本关的章节——比坐标兜底靠谱得多；
+    /// ④ 玩家位置 → 区域 → map → 章节（最后兜底：areas.json 各 range 大面积重叠，最不可靠）。
+    ///
+    /// 2026-09-20 浮屠塔实机修复：站在浮屠塔里长按上键，菜单报"第4章 盘丝岭"（实际第 3 章）。
+    /// 链路：关卡名 FTT02 不在 areas.json（无 FTT 条目）→ ①落空；旧代码紧接着就掉进④坐标判定，
+    /// 实机位 (54971,88960,-16492) 同时落在 4 个 range 框里，而"黄花观"(map 40) 的框中心
+    /// (561m) 比"小西天-6"(592m) 更近 → 判成第 4 章（模拟复算一致）。
+    /// 修法：①补关卡代号表（不再依赖 areas.json 完整性，碧水洞同类问题一并免疫）；
+    /// ②③提到坐标之前（旧代码把③写死成"1~6 才认"，而事件值是 10/20/30/40/50/70/98，一直是死分支）。
     /// </summary>
     public static int GetCurrentChapter()
     {
-        int mapChapter = AreasData.ChapterFromMapName(GameState.CurrentMapName);
+        string mapName = GameState.CurrentMapName;
+        int mapChapter = AreasData.ChapterFromMapName(mapName);
         if (mapChapter > 0) return mapChapter;
 
-        int posChapter = -1;
+        // ② 关卡编号（主图编号 = areas.json 的 map 值；浮屠塔这类独立子图编号未登记，会落空）
+        int lv = GameState.CurrentLevelId;
+        int lvChapter = AreasData.ChapterFromMapId(lv);
+        if (lvChapter > 0)
+        {
+            A11yLog.Info($"[StoryData] 章节判定: 关卡名[{ShortMapName(mapName)}]认不出，"
+                         + $"改按关卡编号 {lv} → 第{lvChapter}章");
+            return lvChapter;
+        }
+
+        // ③ 章节旅行事件值（图编号制式）
+        int ev = GameState.CurrentChapter;
+        int evChapter = AreasData.ChapterFromMapId(ev);
+        if (evChapter <= 0 && ev >= 1 && ev <= 6) evChapter = ev;   // 兼容"事件直接给章节号"的旧设想
+        if (evChapter > 0)
+        {
+            int posChk = PosChapter();
+            if (posChk > 0 && posChk != evChapter)
+                A11yLog.Warning($"[StoryData] 章节不一致: 事件值 {ev} 推导={evChapter}, 位置推导={posChk}"
+                                + $"（位置受 range 重叠干扰，以事件值为准；关卡名={ShortMapName(mapName)}）");
+            A11yLog.Info($"[StoryData] 章节判定: 关卡名[{ShortMapName(mapName)}]/关卡编号[{lv}]都认不出，"
+                         + $"改按章节事件值 {ev} → 第{evChapter}章");
+            return evChapter;
+        }
+
+        // ④ 坐标兜底
+        int posChapter = PosChapter();
+        A11yLog.Info($"[StoryData] 章节判定: 关卡名[{ShortMapName(mapName)}]/关卡编号[{lv}]/事件值[{ev}]全认不出，"
+                     + $"退回坐标判定 → 第{posChapter}章（range 重叠，可能不准）");
+        return posChapter;
+    }
+
+    /// <summary>玩家位置所在区域的章节（-1=未知）。坐标兜底专用（range 重叠，仅最后手段）。</summary>
+    static int PosChapter()
+    {
         try
         {
             var player = WkUtils.GetControlledPawn();
-            if (player != null && !player.IsDestroyed)
-            {
-                var p = player.GetActorLocation();
-                posChapter = AreasData.ChapterFromPosition(p.X, p.Y, p.Z);
-            }
+            if (player == null || player.IsDestroyed) return -1;
+            var p = player.GetActorLocation();
+            return AreasData.ChapterFromPosition(p.X, p.Y, p.Z);
         }
-        catch { }
+        catch { return -1; }
+    }
 
-        int ev = GameState.CurrentChapter;
-        if (posChapter > 0 && ev >= 1 && ev <= 6 && ev != posChapter)
-            A11yLog.Warning($"[StoryData] 章节不一致: 位置推导={posChapter}, 事件值={ev}（实机确认事件制式）");
-        if (posChapter > 0) return posChapter;
-        if (ev >= 1 && ev <= 6) return ev;
-        return -1;
+    /// <summary>日志用短关卡名（"…/FTT02/FTT02_persistentlevel" → "FTT02_persistentlevel"）。</summary>
+    static string ShortMapName(string mapName)
+    {
+        if (string.IsNullOrEmpty(mapName)) return "空";
+        int idx = mapName.LastIndexOf('/');
+        return idx >= 0 && idx < mapName.Length - 1 ? mapName.Substring(idx + 1) : mapName;
     }
 
     /// <summary>站点名与游戏名匹配（2026-08-10 修复：areas.json 社区名带区域前缀"苍狼林-林外"，
@@ -232,6 +284,15 @@ public static class StoryData
     public static StationResolve? ResolveStation(StoryStation st, float px, float py, float pz)
     {
         var key = AreasData.NormalizeName(st.Name);
+
+        // 站点自带实测坐标（story.json 直接写 x/y/z，取自实机传送日志）：固定不动的点（门/洞口/机关）
+        // 直接采信——不做实时匹配、也不走 areas.json 兜底，所以不会播"坐标可能不准"。
+        // 带 UnitID 的站另有"实时优先"路径（见 interact 分支），这里只兜没写 UnitID 的站。2026-09-18
+        if (st.Pos.HasValue && st.UnitId <= 0)
+        {
+            A11yLog.Debug($"[StoryData] {st.Name} 用站点自带实测坐标");
+            return new StationResolve { Pos = st.Pos.Value, BackupPos = ResolveBackupPos(st, new[] { "teleport" }) };
+        }
 
         if (st.Kind == "shrine")
         {
@@ -333,6 +394,45 @@ public static class StoryData
         // 而位置固定——静态坐标最省事可靠；CoordsFallback 会播"坐标可能不准"诚实提示。
         if (st.Kind == "interact")
         {
+            // ① 带 UnitID 的交互物（门/机关，如第五章「大型通用门」=2019）：按 UnitID 找实时 actor。
+            //    候选源与 npc 站同源（近身交互清单 + 全场景交互物 + 血条单位）；UnitID 精确匹配即身份，
+            //    不做类型闸——门的交互类型不是 TaskNpc（2026-09-18）。
+            //    好处：解析成实时目标后，导航/传送的"同图判定"直接放行，不受跨图误判影响。
+            if (st.UnitId > 0)
+            {
+                var seenI = new HashSet<AActor>(new ActorRefComparer());
+                var cands = new List<AActor>(WorldEntityScanner.GetInteractableActors(cached: true));
+                cands.AddRange(WorldEntityScanner.GetEnemyActors(cached: true));
+                AActor? hit = null;
+                double hitD2 = double.MaxValue;
+                foreach (var actor in cands)
+                {
+                    if (actor == null || actor.IsDestroyed || !seenI.Add(actor)) continue;
+                    var idata = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
+                    if (idata == null || idata.InteractiveUnitID != st.UnitId) continue;
+                    // UnitID 可能只是"类型号"（同类型多实例）→ 取离站点自带坐标（没写就离玩家）最近的那个
+                    var refPos = st.Pos ?? new FVector(px, py, pz);
+                    double d2 = Dist2(actor.GetActorLocation(), refPos);
+                    if (d2 < hitD2) { hitD2 = d2; hit = actor; }
+                }
+                if (hit != null && (!st.Pos.HasValue || hitD2 <= 10000f * 10000f))
+                {
+                    var ip = hit.GetActorLocation();
+                    A11yLog.Info($"[StoryData] {st.Name} 用实时交互物（UnitID={st.UnitId}）@ ({ip.X:F0},{ip.Y:F0},{ip.Z:F0})");
+                    return new StationResolve { Pos = ip, Actor = hit, BackupPos = ResolveBackupPos(st, new[] { "teleport" }) };
+                }
+                if (hit != null)
+                    A11yLog.Warning($"[StoryData] {st.Name} UnitID={st.UnitId} 命中的交互物离自带坐标 {System.Math.Sqrt(hitD2) / 100:F0} 米，"
+                                    + "判为同类型号误配 → 改用自带坐标");
+            }
+
+            // ② 站点自带实测坐标（x/y/z）：固定不动的门/洞口，实测坐标就是准的
+            if (st.Pos.HasValue)
+            {
+                A11yLog.Debug($"[StoryData] {st.Name} 用站点自带实测坐标");
+                return new StationResolve { Pos = st.Pos.Value, BackupPos = ResolveBackupPos(st, new[] { "teleport" }) };
+            }
+
             var pt = AreasData.FindPointByName(st.Name, new[] { "zhixian" });
             // 2026-09-10：zhixian 查不到就放开类别。地面过渡点/洞口在第三方数据里多为 start
             //    （井底入口/浮屠塔入口/小雷音寺入口是 zhixian，盘丝洞入口是 start），点名字全图
@@ -358,6 +458,15 @@ public static class StoryData
             // 锁站永远走静态坐标，角色挪窝（战后换位置）后导航指空位。真 Boss 卡片表早命中，行为不变。
             if (!NameMatch(key, AreasData.NormalizeName(EnvironmentScanner.ResolveUnitName(actor, out _)))) continue;
             var p = actor.GetActorLocation();
+            // 2026-09-19（第六章王灵官实测）：没出生的占位 Boss 单位挂在世界原点 (0,0,0)，
+            // 名字匹配得上、血条类型也对，于是被当成"活体真身"——日志实锤 6 次
+            // "[StoryData] 记录Boss真实位置: 王灵官 @ (0,0,0)"，导航目标变全世界原点
+            // （菜单报"左前方 1491 米"）。原点坐标一律跳过，继续往下走真身坐标。
+            if (!IsValidPos(p))
+            {
+                A11yLog.Info($"[StoryData] {st.Name} 跳过原点占位单位（未出生，坐标 0,0,0）");
+                continue;
+            }
             double dx = p.X - px, dy = p.Y - py, dz = p.Z - pz;
             double d = dx * dx + dy * dy + dz * dz;
             if (d < bestD) { bestD = d; best = actor; }
@@ -369,6 +478,45 @@ public static class StoryData
             A11yLog.Info($"[StoryData] 记录Boss真实位置: {st.Name} @ ({bp.X:F0},{bp.Y:F0},{bp.Z:F0})");
             return new StationResolve { Pos = bp, Actor = best, BackupPos = FindAreasPos(st.Name, new[] { "boss", "toumu" }) };
         }
+        // ①b 邻近活体兜底（2026-09-19 第六章凤翅将军）：
+        //    它不是 BossBar/EliteBar 血条 Boss（你是骑上去抓它、不是打死它），名字也对不上
+        //    （游戏里没卡没名，扫描按"最近的 areas.json 点"叫它"蟋蟀击杀点"），所以 ① 永远匹配不到
+        //    → 站点一路静态坐标，追不上它。这里给"会跑的特殊活体"一条路：
+        //    在站点静态坐标 liveRadius 米内找一个"敌人 + 带交互数据"的活体（骑乘/剧情杂交单位的指纹，
+        //    普通小怪没有交互数据），找到就用它的实时坐标 → 站点从此实时追踪它。
+        //    只在 story.json 显式写了 liveRadius 的站生效（别的站行为完全不变）。
+        if (st.LiveRadius > 0)
+        {
+            var anchor = AreasData.FindPointByName(st.Name, new[] { "boss", "toumu" });
+            if (anchor != null)
+            {
+                var anchorPos = new FVector(anchor.X, anchor.Y, anchor.Z);
+                double r2 = (double)st.LiveRadius * 100.0 * ((double)st.LiveRadius * 100.0);   // 米 → 厘米²
+                AActor? near = null;
+                double nearD2 = double.MaxValue;
+                var seenLive = new HashSet<AActor>(new ActorRefComparer());
+                foreach (var actor in WorldEntityScanner.GetEnemyActors(cached: true))
+                {
+                    if (actor == null || actor.IsDestroyed || !seenLive.Add(actor)) continue;
+                    // 指纹：带交互数据的敌人（骑乘/杂交特殊单位）；普通小怪没有交互数据，不会误配
+                    if (BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor) == null) continue;
+                    var ap = actor.GetActorLocation();
+                    if (!IsValidPos(ap)) continue;
+                    double d2 = Dist2(ap, anchorPos);
+                    if (d2 > r2) continue;
+                    if (d2 < nearD2) { nearD2 = d2; near = actor; }
+                }
+                if (near != null)
+                {
+                    var np = near.GetActorLocation();
+                    RecordKnownPos(key, np);
+                    A11yLog.Info($"[StoryData] {st.Name} 邻近活体兜底命中: @ ({np.X:F0},{np.Y:F0},{np.Z:F0})"
+                                 + $"（距静态点 {System.Math.Sqrt(nearD2) / 100:F0} 米，半径 {st.LiveRadius:F0} 米）");
+                    return new StationResolve { Pos = np, Actor = near, BackupPos = FindAreasPos(st.Name, new[] { "boss", "toumu" }) };
+                }
+                A11yLog.Info($"[StoryData] {st.Name} 邻近活体兜底：半径 {st.LiveRadius:F0} 米内没找到带交互数据的活体");
+            }
+        }
         // ② 原生坐标库 Boss 首见位置（2026-08-13：见过的 Boss 统一入库，跨会话可用）
         var bNative = RebirthPointLibrary.FindBossPosByStationName(st.Name);
         if (bNative.HasValue)
@@ -377,7 +525,8 @@ public static class StoryData
             return new StationResolve { Pos = bNative.Value, BackupPos = FindAreasPos(st.Name, new[] { "boss", "toumu" }) };
         }
         // ③ 本会话见过真实位置（比 areas.json 准，实测位置不带"可能不准"提示）
-        if (_knownPos.TryGetValue(key, out var bknown))
+        //    原点坐标除外（历史脏数据，如 story-coords.json 里的"王灵官":0,0,0）
+        if (_knownPos.TryGetValue(key, out var bknown) && IsValidPos(bknown))
         {
             A11yLog.Debug($"[StoryData] {st.Name} 用本会话见过的真实位置");
             return new StationResolve { Pos = bknown, BackupPos = FindAreasPos(st.Name, new[] { "boss", "toumu" }) };
@@ -395,6 +544,13 @@ public static class StoryData
             };
         }
         return null;
+    }
+
+    /// <summary>两点距离平方（比较远近用，省一次开方）。</summary>
+    static double Dist2(FVector a, FVector b)
+    {
+        double dx = a.X - b.X, dy = a.Y - b.Y, dz = a.Z - b.Z;
+        return dx * dx + dy * dy + dz * dz;
     }
 
     /// <summary>查 areas.json 坐标（备用坐标用；查不到返回 null）。</summary>
@@ -476,6 +632,8 @@ public static class StoryData
     static StoryStation ParseStation(Dictionary<string, object> rd)
     {
         var st = new StoryStation();
+        double sx = 0, sy = 0, sz = 0;
+        bool hasX = false, hasY = false;
         foreach (var rk in rd)
         {
             switch (rk.Key)
@@ -487,9 +645,14 @@ public static class StoryData
                 case "final": st.Final = rk.Value is bool b3 && b3; break;
                 case "note": st.Note = rk.Value as string ?? ""; break;
                 case "unitId": st.UnitId = (int)Num(rk.Value); break;
+                case "liveRadius": st.LiveRadius = (float)Num(rk.Value); break;
                 case "navBackup": st.NavBackup = rk.Value as string ?? ""; break;
+                case "x": sx = Num(rk.Value); hasX = true; break;
+                case "y": sy = Num(rk.Value); hasY = true; break;
+                case "z": sz = Num(rk.Value); break;
             }
         }
+        if (hasX && hasY) st.Pos = new FVector((float)sx, (float)sy, (float)sz);
         return st;
     }
 

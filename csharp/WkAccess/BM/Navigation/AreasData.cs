@@ -116,11 +116,12 @@ public static class AreasData
         catch { return ""; }
     }
 
-    /// <summary>水平距离最近点（限当前地图，2026-09-03 修复跨地图误匹配）：areas.json 各区域坐标是各自地图
+    /// <summary>当前地图内按水平距离找最近点（2026-09-03 修复跨地图误匹配）：areas.json 各区域坐标是各自地图
     /// 的空间，不分地图搜最近会把其他地图的 Boss/头目点算进来（名字解析失败触发坐标兜底时误报别的图的目标）。
     /// 取代原不限地图的 GetNearestHorizontal（已删除，防误用）。
-    /// 不限高度（老行为）——需要"同层"过滤请用 GetNearestInCurrentMap。</summary>
-    public static Point? GetNearestHorizontalInCurrentMap(float px, float py, ICollection<string>? categories, double maxDistMeters)
+    /// 不限高度（老行为）——需要"同层"过滤请用下面这个带 maxHeightDiffMeters 的重载。</summary>
+    public static Point? GetNearestInCurrentMap(float px, float py, ICollection<string>? categories,
+                                                double maxDistMeters)
         => GetNearestInCurrentMap(px, py, float.NaN, categories, maxDistMeters, 0);
 
     /// <summary>同上，多一个可选"同层"过滤（2026-09-17 加）：maxHeightDiffMeters &gt; 0 时，
@@ -167,9 +168,41 @@ public static class AreasData
     }
 
     /// <summary>
-    /// 按地图名（关卡代号）匹配章节——最可靠（2026-08-10 修复：位置匹配受重叠 range 干扰，
+    /// 关卡文件名前缀 → 章节（2026-09-20 浮屠塔实机修复）。
+    /// 为什么不只靠 areas.json 的 code：那张表是第三方小地图数据，**缺独立子图**——
+    /// 浮屠塔在游戏里是独立关卡文件（实机日志 `Map=/Game/00Main/Maps/FTT02/FTT02_persistentlevel`），
+    /// areas.json 里没有任何 FTT 条目 → "按地图名匹配"落空 → 掉进坐标兜底被大同小异的 range 框
+    /// 判成第 4 章。碧水洞当年同款（areas.json code 写 BSD01、真实关卡名 BSD02），当时靠改数据补掉；
+    /// 这里改成一份不依赖数据完整性的代号表兜底，取**最长的**命中前缀
+    /// （`LYS_paintingworld_01` 同时命中 LYS，长的更稳）。
+    /// 2026-09-20 二次修复：隐·梅山（`End_B01_PersistentLevel`）同样不在表里 → 在梅山里呼出主线菜单
+    /// 被判成第 6 章花果山（实机日志 `章节判定: 关卡名[End_B01_PersistentLevel]/关卡编号[-1]/事件值[-1]`，
+    /// 该图连 LevelId 都读不到、也没有章节事件，三条线索全空只能靠坐标猜）→ 补 ("End_B01", 3)。
+    /// 2026-09-20 三次修复：石中境（`EndA02_PersistentLevel`）同样全空 → 在石中境里呼出主线菜单
+    /// 被判成第 4 章盘丝岭（实机日志 `章节判定: 关卡名[EndA02_PersistentLevel]/关卡编号[61]/事件值[-1]`
+    /// 全认不出 → 坐标兜底落进盘丝岭 range）→ 补 ("EndA02", 6)。
+    /// End_A02 = 石中境 = 结局场地（关卡里只有两只实体：`TAMER_mgd_yuan`=石猿 与 `TAMER_mgd_jsds`=大圣残躯，
+    /// 外加 EndA02_Seq_Cpt020/030/040 三段结局剧情），游戏里的终局之战就在这儿，算第 6 章（未竟）。
+    /// 教训：这张表要按"日志里出现过的所有地图名"核一遍，别只补手里正在看的那张图。
+    /// </summary>
+    static readonly (string Token, int Chapter)[] LevelTokenToChapter =
+    {
+        ("HFS", 1),
+        ("HFM_DuJiaoXian", 2), ("HFM", 2),
+        ("LYS", 3), ("FTT", 3),   // FTT = 浮屠塔/浮屠界（小西天的独立子图，areas.json 未登记）
+        ("End_B01", 3),           // End_B01 = 隐·梅山（浮屠塔画卷进的独立图，实机 2026-09-20；story.json 的「支线8·隐梅山」挂第 3 章）
+        ("PSD", 4), ("ZYS", 4),
+        ("HYS", 5), ("BSD", 5),   // BSD = 碧水洞（火焰山隐藏图，code 写 BSD01/BSD02 都能认）
+        ("BYS", 6), ("EndA02", 6),// EndA02 = 石中境（结局场地：石猿 + 大圣残躯，实机 2026-09-20）
+    };
+
+    /// <summary>
+    /// 按地图名（关卡文件名）匹配章节——最可靠（2026-08-10 修复：位置匹配受重叠 range 干扰，
     /// 实测在苍狼林-林外附近被误判为第 4 章盘丝洞）。地图名形如
-    /// "/Game/00Main/Maps/HFS01/HFS01_PersistentLevel" → 关卡 token "HFS01" → areas.json code 前缀匹配。
+    /// "/Game/00Main/Maps/HFS01/HFS01_PersistentLevel"。
+    /// ① 关卡代号表（LevelTokenToChapter，含 areas.json 未登记的独立子图：浮屠塔 FTT02 / 隐·梅山 End_B01 —— 2026-09-20）；
+    /// ② areas.json code 最长公共前缀（老逻辑，改成最长前缀：旧写法先把关卡名截到第一个下划线，
+    ///    "HFM_DuJiaoXian_…" 被截成 "HFM" 从而命中黄风岭主图，同名次子图会串）。
     /// </summary>
     public static int ChapterFromMapName(string mapName)
     {
@@ -177,16 +210,28 @@ public static class AreasData
         {
             if (string.IsNullOrEmpty(mapName)) return -1;
             int idx = mapName.LastIndexOf('/');
-            string levelToken = idx >= 0 ? mapName.Substring(idx + 1) : mapName;
-            int sep = levelToken.IndexOf('_');
-            if (sep > 0) levelToken = levelToken.Substring(0, sep);
-            if (levelToken.Length < 2) return -1;
+            string levelFile = idx >= 0 ? mapName.Substring(idx + 1) : mapName;
+            if (levelFile.Length < 2) return -1;
+
+            int bestCh = -1, bestLen = 0;
+            foreach (var (token, chapter) in LevelTokenToChapter)
+            {
+                if (token.Length <= bestLen) continue;
+                if (!levelFile.StartsWith(token, StringComparison.OrdinalIgnoreCase)) continue;
+                bestLen = token.Length;
+                bestCh = chapter;
+            }
+            if (bestCh > 0) return bestCh;
+
             foreach (var a in _areas)
             {
                 if (string.IsNullOrEmpty(a.Code)) continue;
-                if (a.Code.StartsWith(levelToken, StringComparison.OrdinalIgnoreCase))
-                    return ChapterFromMapId(a.Map);
+                int n = CommonPrefixLen(levelFile, a.Code);
+                if (n < 3 || n <= bestLen) continue;
+                bestLen = n;
+                bestCh = ChapterFromMapId(a.Map);
             }
+            if (bestCh > 0) return bestCh;
         }
         catch { }
         return -1;
