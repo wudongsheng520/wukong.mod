@@ -8,6 +8,9 @@ namespace WkAccess.BM.Navigation;
 /// 世界实体全量枚举（2026-08-10 起统一使用 UWorld 官方 GetAllActorsOfClassList 枚举）：
 /// 怪物/Boss 按 BUC_UnitBarInfoData（BarType ∈ Boss/Enemy/Elite）过滤，
 /// 交互物按 BUC_InteractData 过滤，土地庙按 BGURebirthPointBase 过滤。
+/// 2026-09-20：血条数据没被游戏点亮的单位（BarType=None，第六章花果山的天兵就是这类）
+/// 追加游戏口径判敌（BGUIsEnemyTeam + BGUIsUnitDead）——这类单位血条字段全是空的，
+/// 只靠血条过滤会"看着怪打你却扫不到"（用户实测），详见 EnsureCache 的补漏分支。
 /// 2026-08-28：任务 NPC 兼挂血条+交互组件时（如马面），同时进敌人与交互物两列表，
 /// 右键交互扫描与下十字怪物扫描都能扫到。
 /// 之前用 ECS 反射枚举（BGW_ECSWorld → EntityManager → Archetype → Chunk）不稳定会漏单位，
@@ -101,6 +104,24 @@ public static class WorldEntityScanner
                             }
                         }
 
+                        // 2026-09-20 补漏（第六章花果山"没血条的天兵"，用户实测 + 探针实锤）：
+                        // 血条口径失灵的单位（没有血条数据 / BarType=None）问游戏自己的敌我判断。
+                        // 起因：花果山犬天兵（resId=1888）血条数据组件在，但整条数据没被游戏点亮
+                        // （BarType=None、BloodBarPercent=0、IsInBattle=False、IsDead=False），
+                        // 上面那套血条过滤永远收不到 → 下键说"附近没有怪物"、战斗闸门也不进战斗。
+                        // 游戏口径对照实锤（2026-09-20 06:17 花果山，同一帧）：
+                        //   犬天兵 8/16/34/41m  BGUIsEnemyTeam=True  BGUIsUnitDead=False  → 收
+                        //   尸体   2m          BGUIsEnemyTeam=True  BGUIsUnitDead=True   → 不收
+                        //   猪八戒 5m(resId=5099) BGUIsEnemyTeam=False                    → 不收（友军不误报）
+                        // 只在血条口径失灵时才走这条路：条型正常的单位（1~5 章全部怪）行为一字不变。
+                        if ((bar == null || bar.BarType == BtlShare.EBGUBloodBarType.None)
+                            && HasPlayerPawn() && playerPawn is AActor pawnActor
+                            && actor is BGUCharacterCS chrAct && IsHostileAlive(pawnActor, chrAct))
+                        {
+                            enemies.Add(actor);
+                            continue;
+                        }
+
                         // 交互物：有 BUC_InteractData 组件
                         var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
                         if (data != null && data.InteractiveUnitCommDesc != null) interactables.Add(actor);
@@ -134,6 +155,10 @@ public static class WorldEntityScanner
     /// <remarks>
     /// 过滤条件：有 BUC_UnitBarInfoData（战斗单位）且 BarType ∈ {BossBar, EnemyBar, EliteBar}。
     /// 站桩怪物同样有血条组件（只是血条 UI 不显示），因此无需进入战斗。
+    /// 2026-09-20 追加第二条口径（血条口径失灵时）：血条数据没被游戏点亮的单位
+    /// （没有血条数据 / BarType=None，实测第六章花果山的天兵就是这类）改问游戏自己——
+    /// BGUIsEnemyTeam(玩家, 单位) 判敌 + BGUIsUnitDead 排尸体。条型正常的单位仍走血条口径，
+    /// 行为与从前一字不差。详见 EnsureCache 里的补漏分支。
     /// 2026-08-10 修复：改用 UWorld 官方全量枚举（GetAllActorsOfClassList）替代 ECS 反射枚举——
     /// 探针实锤 ECS ArchList 枚举不稳定（同一位置两次枚举实体数 282/275，牯护院 EliteBar 时有时无，
     /// 导致"怪物就在眼前却扫不到"）；World Actor 枚举每次稳定抓到全部单位（含 Boss/精英）。
@@ -151,4 +176,46 @@ public static class WorldEntityScanner
         EnsureCache(cached);
         return _cacheLandmarks ?? new List<AActor>();
     }
+
+    // ── 游戏口径判敌 / 判交战 / 读血（2026-09-20 第六章花果山"没血条的天兵"）──────────
+    // 这三支都是游戏自己暴露的 API（BtlSvr.Main 的 BGUFunctionLibraryCS），
+    // 用于血条数据（BUC_UnitBarInfoData）没被点亮的单位——那类单位上全套血条字段恒为
+    // None/0/False，靠血条判敌判交战全都失灵。
+
+    /// <summary>游戏口径判敌且活着：BGUIsEnemyTeam(玩家, 单位) 为真 且 BGUIsUnitDead 为假。
+    /// 实锤（2026-09-20 花果山）：犬天兵 True/False，猪八戒 False，尸体 True/True。</summary>
+    public static bool IsHostileAlive(AActor player, BGUCharacterCS unit)
+    {
+        try
+        {
+            if (!BGUFunctionLibraryCS.BGUIsEnemyTeam(player, unit)) return false;
+            return !BGUFunctionLibraryCS.BGUIsUnitDead(unit);
+        }
+        catch { return false; }
+    }
+
+    /// <summary>单位是否在交战：血条数据（能读到时）优先，读不到或没点亮时问游戏自己。
+    /// 第六章花果山实锤：犬天兵肉搏时 BGUIsUnitInBattle=True，玩家自己也 True，
+    /// 所以这条只能当"是否在打"用，敌我仍要靠 IsHostileAlive。</summary>
+    public static bool IsUnitInBattle(AActor unit, BUC_UnitBarInfoData? bar)
+    {
+        if (bar != null && bar.IsInBattle) return true;
+        try { return BGUFunctionLibraryCS.BGUIsUnitInBattle(unit); }
+        catch { return false; }
+    }
+
+    /// <summary>血量百分比（游戏属性口径）：BUC_UnitBarInfoData 没被点亮的单位（第六章天兵）
+    /// 血条字段恒为 0，扫怪不能照念"0%"——改用属性 Hp/HpMax。读不到返回 -1（播报自动省略血量段）。</summary>
+    public static float ReadHpPercent(AActor unit)
+    {
+        try
+        {
+            float hp = BGUFunctionLibraryCS.GetAttrValue(unit, BtlShare.EBGUAttrFloat.Hp);
+            float max = BGUFunctionLibraryCS.GetAttrValue(unit, BtlShare.EBGUAttrFloat.HpMax);
+            if (max <= 0f) return -1f;
+            return Math.Max(0f, Math.Min(100f, hp / max * 100f));
+        }
+        catch { return -1f; }
+    }
+
 }

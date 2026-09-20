@@ -43,6 +43,11 @@ public static class DefeatSpeaker
         }
     }
 
+    /// <summary>Boss/头目被击败（参数=击败者名，未解析出来时为"头目"）。
+    /// 导航侧订阅它做"打完就收工"（2026-09-19 第六章王灵官实测：击败只播报不通导航，
+    /// 剧情 CG 把玩家挪到下一站后，剧情锁还指着旧竞技场坐标，声呐会把玩家往回带）。</summary>
+    public static event Action<string>? Defeated;
+
     /// <summary>被击杀回调：A=被击杀者，B=击杀者（玩家）。只播 Boss/头目，小怪静默。</summary>
     static void OnBeKilled(AActor victim, AActor killer)
     {
@@ -60,6 +65,7 @@ public static class DefeatSpeaker
             if (name == "怪物" || name == "NPC") name = "头目";   // 名字都没解析出来，退而求其次
             string speakText = $"已击败 {name}";
             A11yLog.Info($"[DefeatSpeaker] 已击败 {name}");
+            try { Defeated?.Invoke(name); } catch (Exception ex) { A11yLog.Warning($"[DefeatSpeaker] 击败通知异常: {ex.Message}"); }
 
             // 延迟 3.5s 播报：避开击杀瞬间的结算播报潮（等级提升/获得灵魄/掉落互相抢断）
             int gen = ++_speechGen;

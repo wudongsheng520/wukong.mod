@@ -22,10 +22,25 @@ namespace WkAccess.BM.Battle;
 ///
 /// 1.5 秒粘滞：脱战/仇恨丢失短暂抖动不误恢复按键（Boss 转阶段、小怪拉脱都覆盖）。
 /// 2026-08-30：3 秒 → 1.5 秒（用户实测脱战恢复太慢）。
+/// 2026-09-20 扩口径（第六章花果山"没血条的天兵"）：花果山的犬天兵（resId=1888）血条数据组件在，
+/// 但整条数据没被游戏点亮（BarType=None、血量 0、IsInBattle=False），血条口径判敌判交战全失灵——
+/// 打起来不进战斗、下键还说"附近没有怪物"。现在敌人列表补上游戏口径 BGUIsEnemyTeam/BGUIsUnitDead，
+/// 交战判据补上 BGUIsUnitInBattle 兜底（探针实锤：犬天兵肉搏时=True，友方猪八戒也 True，
+/// 所以它只当"是否在打"，敌我仍由列表保证）。1~5 章条型正常的单位行为一字未变。
 /// 2026-08-22：进入战斗不再终止导航——NavMenu 只退菜单（OnCombatStarted），
 /// RouteFollower 跟随循环看到本闸自行整轮静默（线程保活），脱战自动续上。
 /// 游戏线程轮询（SceneMonitor.OnTick 驱动，内部 1 秒节流）；IsActive 为 volatile，
 /// XInputPoller 轮询线程只读。进入/退出只写日志不播报——战斗正是要安静的时候。
+///
+/// 2026-09-19 豁免单位（第六章凤翅将军）：它一靠近游戏就进 Boss 战，可它根本不是"要打的架"
+/// （骑上去抓触须的坐骑），战斗静默反而把抓它那几秒全废——右键要"两短一长"才锁得上，它早飞了。
+/// 现在判战斗时把它排除：敌人 + 带交互数据 + 游戏名里带"蟋蟀"（游戏叫它"蟋蟀击杀点"）三条同时满足
+/// 才算豁免；认不出来照旧按战斗算（宁慢不错）；混战（还有别的怪在打你）也照旧算战斗。
+/// 2026-09-19 二改（首版实测无效）：首版把"只有蟋蟀带着 Boss 战标志"和"一个单位都没认领标志"
+/// 一起返回，调用方看到这个值就走了"认不出 → 照旧算 Boss 战"的兜底，豁免被吃掉——日志里
+/// 🦗 行和 ⚔️ 行打在同一毫秒就是铁证。现在认人结果分三态（Unknown/Real/ExemptOnly），
+/// 只有蟋蟀 → 直接放行；真认不出时才兜底算战斗（唯一例外：身边 200 米内有蟋蟀 → 也算它干的）。
+/// 每次判到"有单位带 Boss 战标志"还会按 10 秒节流写一行 🔎 诊断，把单位名和是否豁免记进日志。
 /// </summary>
 public static class CombatGate
 {
@@ -39,8 +54,25 @@ public static class CombatGate
     /// 2026-08-30：3000 → 1500（用户实测脱战恢复太慢）。</summary>
     const int HYSTERESIS_MS = 1500;
 
-    /// <summary>轮询节流（毫秒）：OnTick 每 2 秒驱动，节流后约 1 秒一次。</summary>
+    /// <summary>刷新节流（毫秒）：OnTick 每 2 秒驱动，节流后约 1 秒一次。</summary>
     const int POLL_INTERVAL_MS = 1000;
+
+    /// <summary>Boss 战认人时，缓存列表认不出单位 → 要一次最新全量列表的最小间隔（2026-09-19）。
+    /// 蟋蟀刚冒出来时场景缓存（3 秒一刷）里可能还没有它，但也不能每次轮询都全量枚举。</summary>
+    const int FRESH_BOSS_SCAN_MS = 2000;
+
+    /// <summary>豁免单位日志节流（毫秒）：蟋蟀在场时每 10 秒最多写一行，不刷屏。</summary>
+    const int EXEMPT_LOG_INTERVAL_MS = 10000;
+
+    /// <summary>"认不出是谁挑事"时，判定附近豁免单位（蟋蟀）的半径（米）。蟋蟀会飞、巡逻范围大，给得宽松。</summary>
+    const double EXEMPT_NEARBY_RADIUS_M = 500.0;
+
+    /// <summary>最近一次"要最新列表认 Boss"的时刻。</summary>
+    static long _lastFreshBossScanMs;
+    /// <summary>最近一次写"豁免单位"日志的时刻。</summary>
+    static long _lastExemptLogMs;
+    /// <summary>最近一次写"Boss 战标志单位"诊断日志的时刻。</summary>
+    static long _lastDiagLogMs;
 
     /// <summary>小怪交战距离门槛（3D 米）：超过此距离的仇恨不计战斗。
     /// 用 3D（含高低差）是因为这个 bug 正是"独木桥下/水潭里"的高度差场景；阈值可调。</summary>
@@ -97,26 +129,173 @@ public static class CombatGate
         bool havePlayer = player != null && !player.IsDestroyed;
 
         // ① 玩家自己的 Boss 战标志（游戏每帧维护，最省事）。Boss 战不加距离门槛。
+        //    2026-09-19：这个标志只说"你在 Boss 战里"，不说"跟谁打"——要认人得看场上单位（见 IsExemptFromCombat）。
+        bool playerBossFlag = false;
         if (havePlayer)
         {
             var playerBar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(player);
-            if (playerBar != null && playerBar.PlayerInBossBattle) return CombatKind.Boss;
+            playerBossFlag = playerBar != null && playerBar.PlayerInBossBattle;
         }
 
-        // ② 场上怪物：Boss 条 → Boss 战；交战（IsInBattle）且近身 → 小怪战。
+        // ② 场上怪物：Boss 条/精英条 → Boss 战；交战（IsInBattle）且近身 → 小怪战。
         //    玩家 IsInBattle 只是"仇恨"标志，远处怪亮血条也会置位——必须加距离门槛，
         //    远处仇恨不算战斗（2026-08-30 修复：独木桥/悬崖边远处怪误禁键）。
         //    枚举用 cached=true（场景缓存由 AttackAlertMonitor 每 3 秒刷新，够新且省性能）。
         FVector? playerPos = havePlayer ? player.GetActorLocation() : (FVector?)null;
         foreach (var actor in WorldEntityScanner.GetEnemyActors(cached: true))
         {
+            if (actor == null || actor.IsDestroyed) continue;
             var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
-            if (bar == null) continue;
-            if (bar.PlayerInBossBattle) return CombatKind.Boss;
-            if (bar.IsInBattle && playerPos.HasValue && IsInCombatRange(playerPos.Value, actor))
-                return CombatKind.Regular;
+            if (bar != null && bar.PlayerInBossBattle) continue;   // Boss 战单位单独处理（见 ③，要认人）
+            if (!playerPos.HasValue) continue;
+            if (!IsInCombatRange(playerPos.Value, actor)) continue;
+            // 交战判据（2026-09-20 扩口径）：血条数据的 IsInBattle 优先；第六章花果山那类
+            // "血条数据整个没被游戏点亮"的天兵（BarType=None、血量 0、IsInBattle 恒 False）
+            // 退到游戏自己的 BGUIsUnitInBattle 兜底。敌我仍由敌人列表保证：
+            // 血条口径 + （血条失灵时）BGUIsEnemyTeam 游戏口径，见 WorldEntityScanner.IsHostileAlive。
+            if (!WorldEntityScanner.IsUnitInBattle(actor, bar)) continue;
+            if (IsExemptFromCombat(actor)) continue;   // 蟋蟀型（骑乘/特殊单位）：不算战斗
+            return CombatKind.Regular;
         }
-        return CombatKind.None;
+
+        // ③ Boss 战：认一下是谁在打——只有豁免单位（蟋蟀）挑起的，不算战斗（2026-09-19 用户需求）
+        if (playerBossFlag)
+        {
+            switch (JudgeBossFight(allowFreshScan: true, logDiag: true))
+            {
+                case BossJudge.Real:
+                    return CombatKind.Boss;
+                case BossJudge.ExemptOnly:
+                    // 2026-09-19 二改：以前这条和"认不出"共用返回值，结果豁免被兜底吃掉了
+                    return CombatKind.None;
+                default:
+                    // 认不出是谁在挑事（标志只挂在玩家身上、场上没人认领）：宁慢不错 → 算 Boss 战。
+                    // 唯一例外：身边就蹲着一只豁免单位（蟋蟀）→ 那就是它干的，不算战斗。
+                    if (HasExemptNearby(playerPos)) return CombatKind.None;
+                    return CombatKind.Boss;
+            }
+        }
+
+        // ④ 玩家标志没亮，但场上有单位带着 Boss 战标志（标志同步少见滞后）→ 按单位判（不额外全量枚举）
+        return JudgeBossFight(allowFreshScan: false, logDiag: false) == BossJudge.Real
+            ? CombatKind.Boss : CombatKind.None;
+    }
+
+    /// <summary>Boss 战认人结果（2026-09-19 二改：三态——"只有蟋蟀"和"谁都没认出来"必须分开，
+    /// 前者放行、后者照旧算战斗）。</summary>
+    enum BossJudge
+    {
+        /// <summary>场上没有任何单位认领 Boss 战标志 → 不知道是谁挑的事。</summary>
+        Unknown,
+        /// <summary>有非豁免单位带着标志 → 真 Boss 战。</summary>
+        Real,
+        /// <summary>只有豁免单位（蟋蟀）带着标志 → 不算战斗。</summary>
+        ExemptOnly,
+    }
+
+    /// <summary>Boss 战认人：场上有非豁免单位带着 Boss 战标志 → Real；只有豁免单位（蟋蟀）→ ExemptOnly；
+    /// 一个单位都没认到 → Unknown。场景缓存里没人认领标志时，allowFreshScan=true 才要一次最新全量列表（节流 2 秒）。</summary>
+    static BossJudge JudgeBossFight(bool allowFreshScan, bool logDiag)
+    {
+        var judge = ScanBossFlagUnits(WorldEntityScanner.GetEnemyActors(cached: true), logDiag);
+        if (judge != BossJudge.Unknown) return judge;
+        if (!allowFreshScan) return BossJudge.Unknown;
+        long now = Environment.TickCount;
+        if (now - _lastFreshBossScanMs < FRESH_BOSS_SCAN_MS) return BossJudge.Unknown;
+        _lastFreshBossScanMs = now;
+        return ScanBossFlagUnits(WorldEntityScanner.GetEnemyActors(cached: false), logDiag);
+    }
+
+    /// <summary>扫一遍列表里"带着 Boss 战标志"的单位。logDiag 时按 10 秒节流写一行诊断
+    /// （把认到的单位名和是否豁免写进日志——这张表就是以后排查"到底谁在挑事"的唯一依据）。</summary>
+    static BossJudge ScanBossFlagUnits(List<AActor> list, bool logDiag)
+    {
+        bool anyFlag = false, anyReal = false;
+        string names = null;
+        foreach (var actor in list)
+        {
+            if (actor == null || actor.IsDestroyed) continue;
+            var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
+            if (bar == null || !bar.PlayerInBossBattle) continue;
+            anyFlag = true;
+            bool exempt = IsExemptFromCombat(actor);
+            if (!exempt) anyReal = true;
+            if (logDiag)
+            {
+                var n = EnvironmentScanner.ResolveUnitName(actor, out _);
+                if (string.IsNullOrEmpty(n)) n = actor.GetName();
+                names = names == null ? $"{n}{(exempt ? "(豁免)" : "")}"
+                                      : $"{names}, {n}{(exempt ? "(豁免)" : "")}";
+            }
+            if (anyReal) break;   // 已经确定是真 Boss 战，后面的名字不用再查
+        }
+        if (logDiag && anyFlag && ThrottleDiag())
+            A11yLog.Info($"[CombatGate] 🔎 Boss 战标志单位: {names} → {(anyReal ? "判真 Boss 战" : "判豁免放行")}");
+        if (anyReal) return BossJudge.Real;
+        return anyFlag ? BossJudge.ExemptOnly : BossJudge.Unknown;
+    }
+
+    /// <summary>认不出是谁挑事时的兜底：方圆（默认 500 米内）有没有豁免单位（蟋蟀）。
+    /// 蟋蟀会飞、巡逻范围大，半径给得宽松；只有"敌人 + 带交互数据 + 游戏名含蟋蟀"三合一的单位才算，
+    /// 所以不会把别的 Boss 战误判成豁免。命中时按 10 秒节流写一行带距离的日志（方便以后调半径）。</summary>
+    static bool HasExemptNearby(FVector? playerPos)
+    {
+        if (!playerPos.HasValue) return false;
+        double r2 = EXEMPT_NEARBY_RADIUS_M * 100.0;
+        r2 *= r2;
+        foreach (var actor in WorldEntityScanner.GetEnemyActors(cached: true))
+        {
+            if (actor == null || actor.IsDestroyed) continue;
+            if (!IsExemptFromCombat(actor)) continue;
+            try
+            {
+                var p = actor.GetActorLocation();
+                double dx = p.X - playerPos.Value.X, dy = p.Y - playerPos.Value.Y, dz = p.Z - playerPos.Value.Z;
+                double d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 > r2) continue;
+                if (ThrottleDiag())
+                {
+                    A11yLog.Info($"[CombatGate] 🦗 豁免单位在 {Math.Sqrt(d2) / 100.0:F0} 米内，且没人认领 Boss 战标志 → 判豁免放行");
+                }
+                return true;
+            }
+            catch { }
+        }
+        return false;
+    }
+
+    /// <summary>诊断日志节流（10 秒一行）。</summary>
+    static bool ThrottleDiag()
+    {
+        long now = Environment.TickCount;
+        if (now - _lastDiagLogMs < EXEMPT_LOG_INTERVAL_MS) return false;
+        _lastDiagLogMs = now;
+        return true;
+    }
+
+    /// <summary>战斗豁免单位（2026-09-19 用户需求，第六章凤翅将军）：
+    /// 它一靠近游戏就进 Boss 战 → 十字键左/上/右进战斗静默（右键要"两短一长"）、菜单被自动关、
+    /// 导航因"战斗中"暂停——可它根本不是要打的架，是骑上去抓的坐骑，抓它那几秒钟全废。
+    /// 判据两条同时满足（宁可漏豁免，不可错豁免）：
+    ///   ① 敌人 + 带交互数据（骑乘/剧情杂交单位的指纹；普通小怪没有交互数据）
+    ///   ② 游戏给它的名字里带"蟋蟀"（游戏自己叫它"蟋蟀击杀点"，这名字不在我们的数据文件里）
+    /// 读不到名字/读不出交互数据 → 照旧算战斗。</summary>
+    static bool IsExemptFromCombat(AActor actor)
+    {
+        try
+        {
+            if (BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor) == null) return false;   // 先查便宜的那条
+            var name = AreasData.NormalizeName(EnvironmentScanner.ResolveUnitName(actor, out _));
+            if (string.IsNullOrEmpty(name) || !name.Contains("蟋蟀")) return false;
+            long now = Environment.TickCount;
+            if (now - _lastExemptLogMs > EXEMPT_LOG_INTERVAL_MS)
+            {
+                _lastExemptLogMs = now;
+                A11yLog.Info($"[CombatGate] 🦗 {name} 是豁免单位（骑乘/特殊）：不计战斗，十字键照常可用");
+            }
+            return true;
+        }
+        catch { return false; }
     }
 
     /// <summary>小怪是否近身交战（3D 距离 ≤ 门槛；UE 单位厘米 /100 = 米）。</summary>
