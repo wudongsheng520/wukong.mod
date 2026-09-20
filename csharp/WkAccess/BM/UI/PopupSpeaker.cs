@@ -611,6 +611,7 @@ public static class PopupSpeaker
             var text = string.Join("。", fresh);
             A11yLog.Info($"[Popup] 朗读: {text}");
             A11yTolk.Speak(text, interrupt: true);
+            SoundHintSpeaker.NoteDropAnnounced();   // 灵蕴提示音只做兜底，别把这句重复念第二遍（2026-09-21）
         }
         catch { }
     }

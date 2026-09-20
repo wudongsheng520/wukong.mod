@@ -129,6 +129,9 @@ public sealed class WkAccess : ICSharpMod
         // 战斗捕获的音效入口（Ctrl+W 用）：目标类 internal，PatchAll 挂不上，跟 CloudMoveGate 一样按名字挂
         CaptureProbe.ApplyPatches(_harmony);
 
+        // HUD 提示音 → 播报含义（2026-09-21 捕获定性：经验/游记/灵蕴）：目标类同样是 internal
+        SoundHintSpeaker.Apply(_harmony);
+
         A11yLog.Info($"{ModNameFull} Init END.");
     }
 
@@ -250,6 +253,7 @@ public sealed class WkAccess : ICSharpMod
         TeleportHelper.Stop();  // 传送延迟任务存活标志关闭（2026-08-18）
         RebirthPointLibrary.Save(force: true);   // 原生坐标库落盘（2026-08-13）
         CaptureProbe.Stop();   // 战斗捕获（Ctrl+W）：卸载/热重载时关闭并冲刷捕获文件（2026-09-21）
+        SoundHintSpeaker.Stop();   // 提示音播报（2026-09-21）：退订经验绑定 + 作废在途攒稿
 
         A11yLog.Deinit();
     }
