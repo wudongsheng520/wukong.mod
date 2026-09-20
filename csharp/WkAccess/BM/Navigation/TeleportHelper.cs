@@ -41,8 +41,10 @@ public static class TeleportHelper
     /// <summary>
     /// 执行一次传送（调用方已确认同图+已解析坐标；游戏线程）。
     /// 完成后回调 NavMenu.OnTeleportArrived（解除导航/解锁/退出）。
+    /// interactTarget（2026-09-19）：目标若是交互物/会交互的怪，落地后自动转向它的交互点
+    /// （游戏要求"人在它正面 90° 内"才给交互提示，盲人没法自己转；实测不转就没提示）。
     /// </summary>
-    public static void StartTeleport(string name, float x, float y, float z, float offsetCm = 200f)
+    public static void StartTeleport(string name, float x, float y, float z, float offsetCm = 200f, AActor? interactTarget = null)
     {
         try
         {
@@ -53,7 +55,7 @@ public static class TeleportHelper
                 return;
             }
 
-            A11yLog.Info($"[传送] 开始: {name} @ ({x:F0},{y:F0},{z:F0})");
+            A11yLog.Info($"[传送] 开始: {name} @ ({x:F0},{y:F0},{z:F0}) 落点偏移{offsetCm / 100.0:F1}米");
             Speak($"正在前往{name}");
 
             // 坐标瞬移（延时后执行，先播"正在前往"再咻）+ 落地核验/自动补踢（2026-08-19）
@@ -79,8 +81,10 @@ public static class TeleportHelper
                         }
                     });
 
-                    // 落点偏移（2026-08-31）：往玩家传送前位置方向退 2 米，避免与目标（宝箱/交互物）
-                    // 重叠导致贴脸无法交互。方向取"目标→玩家"，落在玩家来向一侧。
+                    // 落点偏移（2026-08-31 加；2026-09-19 起由调用方给值）：沿"目标→玩家传送前位置"
+                    // 方向退 offsetCm，避免与目标（宝箱/交互物/怪物）重叠导致贴脸无法交互。
+                    // 默认 2 米；活体敌人 5 米（大个子身体半径大，2 米会落在它身上卡死，见 NavMenu.LockedTargetOffsetCm）。
+                    // 方向取"目标→玩家"，落在玩家来向一侧。
                     double landX = x, landY = y;
                     if (haveBefore)
                     {
@@ -163,6 +167,7 @@ public static class TeleportHelper
                         {
                             if (!_alive) return;
                             var p = WkUtils.GetControlledPawn();
+                            string arrival;
                             if (p != null && !p.IsDestroyed)
                             {
                                 var cur = p.GetActorLocation();
@@ -175,12 +180,18 @@ public static class TeleportHelper
                                     double az = EnvironmentScanner.RecalcAzimuth(target);
                                     NavMenu.PlayNearBeep(target, az, dist);
                                 }
-                                Speak(dist < 80 ? $"已到达{name}" : $"已到达{name}，距离目标{Math.Max(0, (int)dist)}米");
+                                arrival = dist < 80 ? $"已到达{name}" : $"已到达{name}，距离目标{Math.Max(0, (int)dist)}米";
                             }
                             else
                             {
-                                Speak($"已到达{name}");
+                                arrival = $"已到达{name}";
                             }
+                            // 交互目标（2026-09-19）：落地后把镜头/角色转向交互点——游戏的交互提示要求
+                            // "你在它正面 90° 内"，盲人没法自己转；实测（06:00 日志）不转就没有提示、转了提示就出来。
+                            // 只转向、不播报交互范围状态（2026-09-19 用户要求：只要精准传送，不要一堆播报）。
+                            if (interactTarget != null && !interactTarget.IsDestroyed)
+                                FaceInteractTarget(interactTarget);
+                            Speak(arrival);
                         }
                         catch { Speak($"已到达{name}"); }
                         NavMenu.OnTeleportArrived();
@@ -224,5 +235,28 @@ public static class TeleportHelper
     {
         try { A11yTolk.Speak(text, interrupt: true); }
         catch (Exception ex) { A11yLog.Error($"[传送] 播报异常: {ex.Message}"); }
+    }
+
+    /// <summary>把镜头/角色转过去正面朝向交互点（2026-09-19）。
+    /// 依据：游戏挑交互目标时要求"玩家正面与目标夹角 ≤90°"（BPS_PlayerInteractComp.GetBestInteractiveActor，
+    /// 除非该交互物设了 IgnorePlayerOrientation）；站在它旁边但背对它 → 游戏压根不选它 → 没有交互提示。
+    /// 只改 yaw，俯仰角保持玩家原样；拿不到控制器/锚点就静默跳过（不影响落点与到达播报）。</summary>
+    static bool FaceInteractTarget(AActor target)
+    {
+        try
+        {
+            if (!InteractLanding.TryGetFacingYaw(target, out float yaw)) return false;
+            var ctrl = WkUtils.GetPlayerController();
+            if (ctrl == null) return false;
+            var cur = ctrl.GetControlRotation();
+            ctrl.SetControlRotation(new FRotator(cur.Pitch, yaw, 0f));
+            A11yLog.Info($"[传送] 已转向交互点（yaw={yaw:F1}）");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[传送] 转向交互点失败: {ex.Message}");
+            return false;
+        }
     }
 }

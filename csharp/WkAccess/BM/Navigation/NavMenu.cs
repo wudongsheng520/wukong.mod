@@ -8,14 +8,17 @@ namespace WkAccess.BM.Navigation;
 /// <summary>
 /// 导航锁定与剧情路线菜单（2026-08-10 定稿）：
 /// 长按上键 → 弹出剧情路线菜单：当前章节全部站点按主线顺序列出（第X站/共Y站/类型/标记/方位距离），
-/// 上下键翻站，A 键锁定并自动导航，再长按上键退出。
+/// 十字键上下翻站，A 键锁定并自动导航，再长按上键退出。
 /// 不做任何进度记录/死亡判定（血条"死"信号不可靠，玩家自己掌握进度，乱跳站自行承担路线断裂）。
 /// 四个独立锁定槽（左键建筑/下键怪物/右键交互/上键剧情），互不读写：
 /// 长按哪个键锁定，就只有长按同一个键才能解锁；解锁只停自己发起的导航（RouteFollower.StopIfOwner）。
-/// 剧情菜单（Selecting）打开期间：只有上/下键挑选、A 键确认、上键长按退出有效，其余按键全部忽略。
+/// 剧情菜单（Selecting）打开期间有效按键：十字键上/下=翻站、右=传送询问、左=重播当前项、
+/// A 键确认、上键长按退出（2026-09-19 恢复十字键；当日早些时候因第六章十字键"下"会召唤筋斗云
+/// 曾临时改到左摇杆，后由 CloudMoveGate 接管招云——菜单/确认框开着时闸门一律不放行招云，
+/// 误触风险消失，摇杆那套菜单操作已按用户要求清理）。
 /// 传送确认（TeleportConfirm）两来源（2026-08-23；08.22.5 入口改双击）：剧情菜单选定站（菜单传送）
 /// + 锁定点双击对应键（左=建筑锁/右=交互锁/下=怪物锁，_teleportPending 非空=锁定点来源）；
-/// 左右键切确认/取消，A 键定，长按上键退出，
+/// 十字键左右选确认/取消，A 键定，长按上键退出，
 /// 传送完成自动解除导航与四个锁定槽（OnTeleportArrived）。
 /// </summary>
 public static class NavMenu
@@ -51,6 +54,66 @@ public static class NavMenu
                 catch { }
             });
         };
+
+        // Boss 被击败 → 若正是当前锁定目标，就地收工（2026-09-19 王灵官：详见 OnBossDefeated）
+        Battle.DefeatSpeaker.Defeated += OnBossDefeated;
+
+        // 剧情把玩家挪走了（CG 里被演出送到下一站）→ 导航侧已自行停止，这里把锁槽也解开，
+        // 免得锁槽一直挂着"已锁定"、下次短按上键还提示在导航（2026-09-19）
+        RouteFollower.AutoStopped += reason =>
+        {
+            FThreading.RunOnGameThread(() =>
+            {
+                try
+                {
+                    var owner = RouteFollower.CurrentOwner as NavPoint;
+                    if (owner != null) UnlockSlot(owner);
+                }
+                catch { }
+            });
+        };
+    }
+
+    /// <summary>Boss 被击败 → 若它正是当前锁定的导航目标，就地收工（2026-09-19 第六章王灵官实测）。
+    /// 由来：剧情站多为"静态坐标兜底"（锁槽 Actor=空），巡检的自动解锁对静态坐标目标直接跳过；
+    /// "已击败"又只播报不通导航 → 打完 Boss、剧情 CG 把玩家挪到下一站后，锁还指着旧竞技场坐标，
+    /// CG 结束的"自动重询"接力出一个落脚点、声呐朝反方向响，要把玩家带回空场地。
+    /// 现在击败谁就只收谁那一趟（按名字比对，收工按 owner 引用停，不误停别的锁）。</summary>
+    static void OnBossDefeated(string defeatedName)
+    {
+        FThreading.RunOnGameThread(() =>
+        {
+            try
+            {
+                if (NameHits(_storyLock, defeatedName))
+                {
+                    A11yLog.Info($"[NavMenu] {defeatedName} 已击败：剧情锁收工");
+                    // 名字不重复念：DefeatSpeaker 3.5 秒后自己会播"已击败 XXX"
+                    AutoUnlock(_storyLock, "目标已击败，导航结束");
+                }
+                if (NameHits(_enemyLock, defeatedName))
+                {
+                    A11yLog.Info($"[NavMenu] {defeatedName} 已击败：怪物锁收工");
+                    AutoUnlock(_enemyLock, "目标已击败，导航结束");
+                }
+            }
+            catch (Exception ex) { A11yLog.Warning($"[NavMenu] 击败收工异常: {ex.Message}"); }
+        });
+    }
+
+    /// <summary>锁定目标名与击败名是不是同一个目标：归一化后整名相等，或去掉区域前缀（"·" 前）后相等
+    /// （兼容"灰烬林-火燎一关" vs 单位名"火燎一关"、"王灵官" vs "王灵官·真身"）。</summary>
+    static bool NameHits(NavPoint? t, string defeatedName)
+    {
+        if (t == null || string.IsNullOrEmpty(t.Name) || string.IsNullOrEmpty(defeatedName)) return false;
+        var a = AreasData.NormalizeName(t.Name);
+        var b = AreasData.NormalizeName(defeatedName);
+        if (a == "" || b == "") return false;
+        if (a == b) return true;
+        int ia = a.LastIndexOf('·'), ib = b.LastIndexOf('·');
+        if (ia >= 0 && a.Substring(ia + 1) == b) return true;
+        if (ib >= 0 && b.Substring(ib + 1) == a) return true;
+        return false;
     }
 
     public class NavPoint
@@ -58,9 +121,20 @@ public static class NavMenu
         public string Name = "";
         public float X, Y, Z;
         public AActor? Actor;   // 动态目标（怪物/Boss）实时跟踪用
+        public StoryData.StoryStation? Station;   // 剧情站（2026-09-19）：短按上键实时播报时重新解析，Boss 出生后能拿到真身
         public int InteractCounterAtLock = -1;   // 交互物锁定时的交互计数（-1=非交互物锁定）
         public EBGUInteractUnitState? InteractStateAtLock;   // 锁定时的持久状态（null=未记录；2026-08-31 门解锁修复）
+        /// <summary>重捕次数（2026-09-19 锁定自愈）：目标销毁后自动找同名的重捕了几次。
+        /// 0 = 从没丢过。用在日志和"重捕上限"判断上。</summary>
+        public int ReacquireCount;
+        /// <summary>上次尝试重捕的时刻（TickCount）。节流用，别每 500ms 巡检都全量枚举。</summary>
+        public int LastReacquireMs;
+        /// <summary>丢了多少次（含"这次又丢了"）。到上限就不再重捕，免得永久卡着一个死目标。</summary>
+        public int LostCount;
     }
+
+    /// <summary>最近锁定的那个槽（2026-09-19）：同时锁了多个时，短按上键优先报"刚锁的那个"。</summary>
+    static NavPoint? _lastLockSlot;
 
     // ── 剧情路线菜单状态（两级菜单 2026-08-31：线路表 + 站点表）──
     static int _menuCount;                        // 当前列表项数（线路表=线路数；站点表=当前线路站数）
@@ -73,12 +147,15 @@ public static class NavMenu
     static bool _inStations;                     // false=在线路表选线路；true=在站点表选站点
 
     // ── 传送确认状态（2026-08-18；锁定点来源 2026-08-23）──
-    /// <summary>传送确认当前选中的选项：true=确认，false=取消（左右键切换）。</summary>
+    /// <summary>传送确认当前选中的选项：true=确认，false=取消（十字键左右指定，2026-09-19 二改恢复十字键）。</summary>
     static bool _teleportChoice;
     /// <summary>待传送的锁定目标（2026-08-23）：非 null = 传送确认来自"锁定点短按右键"（锁定点传送；
     /// 剧情来源时此值为 null，走 _menuChapter/_sel）。所有退出确认的路径（A键/长按上/开背包/战斗开始）
     /// 都必须清空，防止下次剧情传送误判来源。</summary>
     static NavPoint? _teleportPending;
+    /// <summary>本次锁定点传送是否按"大个子活体"给远落点（2026-09-19）：下键怪物锁来的为 true →
+    /// 落点退 5 米，别落在怪身上卡住（凤翅将军实测）。与 _teleportPending 同生命周期。</summary>
+    static bool _teleportPendingFar;
 
     // ── 四个独立锁定槽（互不冲突：长按哪里锁定，就长按哪里解锁）──
     static NavPoint? _landmarkLock;   // 左键：坐标（土地庙/打坐等）
@@ -87,6 +164,27 @@ public static class NavMenu
     static NavPoint? _storyLock;      // 上键：剧情菜单 A 确认的剧情站（2026-08-10 独立槽，不再复用建筑槽）
 
     public static bool IsEnemyLocked => _enemyLock != null;
+
+    /// <summary>怪物锁"还活着、还能用"吗（2026-09-19 招云手势分流用）：锁在 + 目标没消失没判死 = true。
+    /// 只在游戏线程刷新（PollLockedTarget 每 ~500ms 一次），其它线程只读这个结果
+    /// —— UE 接口不能从轮询线程摸（同款教训见 InvisibleMonitor/RouteFollower）。</summary>
+    public static volatile bool EnemyLockUsable;
+
+    /// <summary>刷新 EnemyLockUsable（游戏线程）。锁的目标已消失/已判死 → false，
+    /// 让"双击下键"从"怪物传送询问"让位给"招云"（不然打完一只小怪就飞不起来了）。</summary>
+    static void RefreshEnemyLockUsable()
+    {
+        var t = _enemyLock;
+        if (t == null) { EnemyLockUsable = false; return; }
+        if (t.Actor == null) { EnemyLockUsable = true; return; }   // 静态坐标锁：没有活体可查，按能用算
+        try
+        {
+            if (t.Actor.IsDestroyed) { EnemyLockUsable = false; return; }
+            var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(t.Actor);
+            EnemyLockUsable = !(bar != null && bar.IsDead);
+        }
+        catch { EnemyLockUsable = true; }
+    }
 
     /// <summary>是否已锁定建筑（左键双击传送询问入口判断用，08.22.5）。</summary>
     public static bool IsLandmarkLocked => _landmarkLock != null;
@@ -158,7 +256,7 @@ public static class NavMenu
     }
 
     /// <summary>
-    /// 剧情路线菜单（2026-08-10 定稿）：列出当前章节全部站点（主线顺序），上下键翻站、A 键锁定导航。
+    /// 剧情路线菜单（2026-08-10 定稿）：列出当前章节全部站点（主线顺序），十字键上下翻站、A 键锁定导航。
     /// 不做任何进度记录——玩家自己掌握进度，乱跳站自行承担路线断裂。
     /// </summary>
     static void OpenStoryMenu()
@@ -337,7 +435,9 @@ public static class NavMenu
             Name = st.Name,
             X = res.Pos.X, Y = res.Pos.Y, Z = res.Pos.Z,
             Actor = res.Actor,
+            Station = st,   // 短按上键实时播报时重新解析用（Boss 出生后能拿到真身坐标，2026-09-19）
         };
+        _lastLockSlot = _storyLock;
         _lastMenuIndex = _sel;   // 会话内记住菜单位置（下次打开定位到这里）
         CurrentMode = Mode.Idle;
         _menuCount = 0;
@@ -413,7 +513,12 @@ public static class NavMenu
     public static void OnTeleportRequest()
     {
         if (CurrentMode != Mode.Selecting || _menuCount == 0 || _menuChapter == null) return;
-        if (!_inStations) return;   // 线路表态不响应传送询问
+        if (!_inStations)
+        {
+            // 2026-09-19：菜单里十字键右=传送询问，线路表上还没有选中站点 → 给句提示，别让玩家摸黑
+            Speak("先选线路（十字键上/下），按A键进入");
+            return;
+        }
         var st = CurrentStation;
         if (st == null) return;
         var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
@@ -440,16 +545,18 @@ public static class NavMenu
         A11yLog.Info($"[NavMenu] 传送确认: {st.Name}");
         _teleportChoice = true;
         CurrentMode = Mode.TeleportConfirm;
-        Speak($"是否传送至{st.Name}？左右键选择确认或取消，按A键确定");
+        Speak($"是否传送至{st.Name}？十字键左右选确认或取消，按A键确定");
     }
 
-    /// <summary>左右键切换传送确认/取消（任一方向都在两选项间来回切，简单直接）。</summary>
-    public static void OnTeleportChoiceToggle()
+    /// <summary>直接指定传送选项（十字键左=取消 / 右=确认；2026-09-19 二改由十字键调用，
+    /// 当日早些时候曾是左摇杆左右推的入口，摇杆那套已按用户要求清理）。
+    /// 每次都播报一次，听得见当前选的是哪个；A 键仍然定夺。</summary>
+    public static void OnTeleportChoiceSet(bool confirm)
     {
         if (CurrentMode != Mode.TeleportConfirm) return;
-        _teleportChoice = !_teleportChoice;
-        Speak(_teleportChoice ? "确认" : "取消");
-        A11yLog.Debug($"[NavMenu] 传送确认切换: {(_teleportChoice ? "确认" : "取消")}");
+        _teleportChoice = confirm;
+        Speak(confirm ? "确认" : "取消");
+        A11yLog.Debug($"[NavMenu] 传送确认选项: {(confirm ? "确认" : "取消")}");
     }
 
     /// <summary>A 键：确认当前传送选项（确认→执行传送；取消→按来源退回）。
@@ -463,7 +570,9 @@ public static class NavMenu
         var pending = _teleportPending;
         if (pending != null)
         {
+            bool farLanding = _teleportPendingFar;   // 下键怪物锁：落点按"大个子活体"退 5 米
             _teleportPending = null;   // 先清：确认态必定退出（无论取消/确认/失败）
+            _teleportPendingFar = false;
             if (!_teleportChoice)
             {
                 // 取消：回空闲，锁定与导航全部保留（只有传送完成才解除导航）
@@ -506,9 +615,23 @@ public static class NavMenu
                 return;
             }
             A11yLog.Info($"[NavMenu] 锁定点传送执行: {pending.Name} ({(pending.Actor != null ? "实时目标" : "静态坐标")})");
-            // 传送落点偏移统一退 2 米（2026-09-04 改：交互物锁原退 8 米——宝箱/采集物贴墙夹层
-            // 走位需求已实测不需要那么大，与普通传送一致即可）
-            TeleportHelper.StartTeleport(pending.Name, tx, ty, tz, 200f);
+            // 传送落点偏移（2026-09-19 改）：活体敌人（怪物/Boss）退 5 米，其余（交互物/NPC/建筑）保持 2 米。
+            // 起因：凤翅将军（第六章巨型蟋蟀）锁它传送到 2 米，直接落在它背上卡住动不了、交互键也没反应——
+            // 活体目标的 Z 是它身上的高度、XY 是它的身体中心，而大个子身体半径远超 2 米。
+            // 交互物/NPC 不能跟着放大：5 米会超出它们自己的交互距离（2026-09-04 已从 8 米收到 2 米的经验）。
+            float offsetCm = LockedTargetOffsetCm(pending, farLanding);
+
+            // 交互落点优先（2026-09-19 二改）：目标带交互数据时，用游戏自己的"交互锚点 + 范围 R×0.8"算落点，
+            // 比从模型原点退固定米数准（R 小的时候原方案反而站范围外）；此时不再叠加固定偏移。
+            if (pending.Actor != null && !pending.Actor.IsDestroyed &&
+                InteractLanding.TryComputeLanding(pending.Actor, playerPosNow.Value, out var land, out var diag))
+            {
+                A11yLog.Info($"[NavMenu] 交互落点: {pending.Name} {diag}");
+                tx = land.X; ty = land.Y; tz = land.Z;
+                offsetCm = 0f;
+            }
+
+            TeleportHelper.StartTeleport(pending.Name, tx, ty, tz, offsetCm, pending.Actor);
             return;
         }
 
@@ -544,6 +667,26 @@ public static class NavMenu
         }
         A11yLog.Info($"[NavMenu] 传送执行: {st.Name}");
         TeleportHelper.StartTeleport(st.Name, res.Pos.X, res.Pos.Y, res.Pos.Z);
+    }
+
+    /// <summary>锁定点传送的落点偏移（厘米）：活体敌人（怪物/Boss）退 500=5 米，
+    /// 其余（交互物/NPC/建筑/静态坐标）保持 200=2 米。
+    /// 走 5 米的两条路（任一满足）：① 下键怪物锁来的（farLanding，2026-09-19 用户明确要求）；
+    /// ② 目标身上挂着血条数据（怪物/Boss 的指纹，防别的入口锁到怪时还按 2 米落）。
+    /// 2026-09-19 起因：凤翅将军（第六章巨型蟋蟀）锁它传送 2 米，人直接落在它背上卡死、交互键无反应——
+    /// 活体目标的坐标是它的身体中心 + 它所在的高度，大个子身体半径远超 2 米，
+    /// 落点必须躲开它的碰撞体；而交互物（宝箱/采集/NPC）反过来怕远，5 米会超出它们自己的交互距离。</summary>
+    static float LockedTargetOffsetCm(NavPoint p, bool farLanding)
+    {
+        if (farLanding) return 500f;
+        try
+        {
+            if (p.Actor != null && !p.Actor.IsDestroyed &&
+                BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(p.Actor) != null)
+                return 500f;
+        }
+        catch { }
+        return 200f;
     }
 
     // ── 锁定点传送询问（2026-08-23 用户需求；08.22.5 改入口：三键双击各管各的锁）──
@@ -604,11 +747,14 @@ public static class NavMenu
             return;
         }
         A11yLog.Debug("[NavMenu] 怪物传送询问");
-        RequestLockTeleport(_enemyLock);
+        // 落点按"大个子活体"退 5 米（2026-09-19 用户要求）：怪的身体中心 + 它所在高度，
+        // 2 米落点会直接落在怪身上卡住（凤翅将军实测）。
+        RequestLockTeleport(_enemyLock, farLanding: true);
     }
 
-    /// <summary>传送询问共用逻辑（2026-08-23 初版，08.22.4 抽取复用）：存活校验 → 实时坐标 → 同图判定 → 进入传送确认态。</summary>
-    static void RequestLockTeleport(NavPoint? target)
+    /// <summary>传送询问共用逻辑（2026-08-23 初版，08.22.4 抽取复用）：存活校验 → 实时坐标 → 同图判定 → 进入传送确认态。
+    /// farLanding（2026-09-19）= 落点退 5 米（怪物锁），否则按目标类型自动判（见 LockedTargetOffsetCm）。</summary>
+    static void RequestLockTeleport(NavPoint? target, bool farLanding = false)
     {
         if (target == null) return;
         // 动态目标存活校验（已死/已消失不给传；槽位清理由 PollLockedTarget 巡检负责）
@@ -648,10 +794,11 @@ public static class NavMenu
             return;
         }
         _teleportPending = target;
+        _teleportPendingFar = farLanding;
         _teleportChoice = true;
         CurrentMode = Mode.TeleportConfirm;
         A11yLog.Info($"[NavMenu] 锁定点传送确认: {target.Name} ({(target.Actor != null ? "实时目标" : "静态坐标")})");
-        Speak($"是否传送至{target.Name}？左右键选择确认或取消，按A键确定");
+        Speak($"是否传送至{target.Name}？十字键左右选确认或取消，按A键确定");
     }
 
     /// <summary>
@@ -685,7 +832,7 @@ public static class NavMenu
     }
 
     /// <summary>输入型页面打开时自动退出剧情菜单（剧情菜单只能在战斗主界面使用，2026-08-11）。
-    /// 场景：呼出菜单后开背包/修行页，菜单若不退出，上下键会继续翻站。
+    /// 场景：呼出菜单后开背包/修行页，菜单若不退出，摇杆会继续翻站。
     /// 2026-08-18：传送确认态同样退出（确认状态回到空闲，防误触发）。</summary>
     public static void ExitMenuOnUiOpen()
     {
@@ -737,6 +884,7 @@ public static class NavMenu
             Z = t.Position.Z,
             Actor = t.Actor,
         };
+        _lastLockSlot = _landmarkLock;
         A11yLog.Debug($"[NavMenu] 锁定建筑: {t.Name}");
         Speak($"已锁定，{t.Name}");
         // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长），owner=建筑锁（只有左键长按能停）
@@ -798,6 +946,7 @@ public static class NavMenu
             X = t.Position.X, Y = t.Position.Y, Z = t.Position.Z,
             Actor = actor,
         };
+        _lastLockSlot = _enemyLock;
         A11yLog.Debug($"[NavMenu] 锁定怪物: {_enemyLock.Name}");
         Speak("已锁定");
         // 2026-08-17 用户要求：怪物锁改为锁定即导航（原仅追踪播报）。
@@ -827,6 +976,7 @@ public static class NavMenu
             X = t.Position.X, Y = t.Position.Y, Z = t.Position.Z,
             Actor = actor,
         };
+        _lastLockSlot = _interactLock;
         // 记录锁定时的交互计数 + 持久状态快照：打开/拾取后计数或状态变化 → 自动解锁
         // （状态快照 2026-08-31：门/机关等"计数不变、本体不动"的交互物靠状态变化识别）
         try
@@ -851,6 +1001,7 @@ public static class NavMenu
     {
         try
         {
+            RefreshEnemyLockUsable();   // 招云手势分流用（2026-09-19）：怪物锁是否还活着可用
             PollSlot(_landmarkLock, kind: "坐标");
             PollSlot(_enemyLock, kind: "怪物");
             PollSlot(_interactLock, kind: "交互物");
@@ -870,6 +1021,10 @@ public static class NavMenu
             var actor = t.Actor;
             if (actor.IsDestroyed)
             {
+                // 锁定自愈（2026-09-19）：目标销毁 ≠ 它走了。凤翅将军（巨型蟋蟀）飞到第三个点会
+                // 销毁重建，一重建锁定就断——而它一圈要 45 秒，锁不住就没法"长按锁定跟一圈"。
+                // 先试着重捕同名活体，捕到就悄悄换壳继续锁，不播报不打断。
+                if (kind == "怪物" && TryReacquireEnemy(t)) return;
                 AutoUnlock(t, $"{t.Name}已消失");
                 return;
             }
@@ -929,6 +1084,67 @@ public static class NavMenu
         Speak(msg, interrupt: false);   // 排队，不打断"获得物品"播报
     }
 
+    // ── 锁定自愈（2026-09-19）───────────────────────────────────────────────
+
+    /// <summary>重捕节流（毫秒）：两次尝试之间至少隔这么久，别让 500ms 的巡检每次都全量枚举。
+    /// 最坏情况（目标一直捕不到）也只多花 2 秒才自动解锁，人感觉不出来。</summary>
+    const int ReacquireIntervalMs = 2000;
+
+    /// <summary>重捕总次数上限：兜底，防止"目标反复销毁重建"时无限重捕。
+    /// 蟋蟀一圈最多销毁一次，给 20 次足够跑完十几圈。</summary>
+    const int ReacquireMax = 20;
+
+    /// <summary>目标销毁后，重新找一只同名的活体把锁接过去（静默：不播报、不打断导航）。
+    /// 判据：世界全量枚举里，单位名归一化后完全相等（蟋蟀击杀点 → 蟋蟀击杀点）。
+    /// 找不到 / 节流中 / 超上限 → false，交回给 AutoUnlock 走正常解锁。</summary>
+    static bool TryReacquireEnemy(NavPoint t)
+    {
+        try
+        {
+            if (t.ReacquireCount >= ReacquireMax) return false;
+
+            long now = Environment.TickCount;
+            if (t.LastReacquireMs != 0 && now - t.LastReacquireMs < ReacquireIntervalMs) return true;   // 节流中：先不解锁，等下一轮
+            t.LastReacquireMs = (int)now;
+
+            var want = AreasData.NormalizeName(t.Name);
+            if (string.IsNullOrEmpty(want)) return false;
+
+            AActor? found = null;
+            var world = WkUtils.GetWorld();
+            if (world == null) return false;
+            foreach (var u in world.GetAllActorsOfClassList<AActor>())
+            {
+                try
+                {
+                    if (u == null || u.IsDestroyed) continue;
+                    // 判据和怪物扫描一致（有血条数据才算"单位"），省掉全图无关 actor 的名字解析
+                    if (BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(u) == null) continue;
+                    var n = AreasData.NormalizeName(EnvironmentScanner.ResolveUnitName(u, out _));
+                    if (n == want) { found = u; break; }
+                }
+                catch { }
+            }
+            if (found == null) return false;
+
+            // 换壳：锁还是那把锁（导航 owner 引用不变，RouteFollower 不用重启），只换 Actor 和坐标
+            var p = found.GetActorLocation();
+            t.Actor = found;
+            t.X = p.X; t.Y = p.Y; t.Z = p.Z;
+            t.ReacquireCount++;
+            t.LostCount++;
+
+            // 静默换壳：不播报、不启动导航——玩家只是要"锁还在"，不需要每次都被打断
+            A11yLog.Info($"[NavMenu] 🔄 锁定自愈: {t.Name} 换壳成功（第 {t.ReacquireCount} 次），新位置=({p.X / 100:F0},{p.Y / 100:F0},{p.Z / 100:F0})");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[NavMenu] 锁定自愈异常: {ex.Message}");
+            return false;
+        }
+    }
+
     /// <summary>按引用解锁对应锁定槽（四个槽互不干扰）。</summary>
     static void UnlockSlot(NavPoint? t)
     {
@@ -982,6 +1198,75 @@ public static class NavMenu
     // （2026-08-23）SpeakInteractLocked 曾移除：锁定中短按右键恢复"交互物扫描"，导航方向引导统一走短按上键。
     // 2026-08-30 方案二重新启用：导航到达后交互锁保留，短按右键 = 复读锁定宝箱实时方位/距离，
     // 不再走扫描循环（XInputPoller 锁定时分流到本方法）。
+
+    /// <summary>短按上键（Idle）：导航中 → 路线朝向引导；没在导航 → 播报当前锁定目标的实时方位/距离。
+    /// 2026-09-19 用户要求：问不到路（接力也没找到落脚点）时导航根本起不来，短按上键照样要知道
+    /// 目标此刻在哪、多远，好朝那儿走几步重新锁。</summary>
+    public static void OnUpShortPress()
+    {
+        if (RouteFollower.IsFollowing)
+        {
+            RouteFollower.SpeakHeadingGuide();
+            return;
+        }
+        SpeakCurrentLockLive();
+    }
+
+    /// <summary>播报当前锁定目标"此刻"的方位/距离（复用各锁定槽短按时的同款播报）。
+    /// 剧情站先重新解析一次：Boss 出生/挪窝后能拿到真身坐标，顺手把锁更新成实时目标，
+    /// 之后锁定巡检也能接管（消失即自动解锁）。没有锁定目标才说"未在导航中"。</summary>
+    public static void SpeakCurrentLockLive()
+    {
+        var t = CurrentLock();
+        if (t == null)
+        {
+            Speak("未在导航中", true);
+            return;
+        }
+        // 剧情站 + 目标不是活体（静态坐标兜底）：重新解析一次，尽量换成实时目标
+        if (t.Station != null && (t.Actor == null || t.Actor.IsDestroyed))
+        {
+            try
+            {
+                var ppos = WkUtils.GetControlledPawn()?.GetActorLocation();
+                if (ppos != null)
+                {
+                    var res = StoryData.ResolveStation(t.Station, ppos.Value.X, ppos.Value.Y, ppos.Value.Z);
+                    if (res != null)
+                    {
+                        t.X = res.Pos.X; t.Y = res.Pos.Y; t.Z = res.Pos.Z;
+                        if (res.Actor != null) t.Actor = res.Actor;
+                        A11yLog.Info($"[NavMenu] 上键实时播报：{t.Name} 重新解析 ({t.X:F0},{t.Y:F0},{t.Z:F0})，"
+                                     + $"活体={(res.Actor != null)}");
+                    }
+                }
+            }
+            catch (Exception ex) { A11yLog.Warning($"[NavMenu] 上键实时播报解析异常: {ex.Message}"); }
+        }
+        // 日志留坐标：排查"报的距离不对"时能直接对账（用户听不到坐标，纯给开发看）
+        try
+        {
+            var ppos = WkUtils.GetControlledPawn()?.GetActorLocation();
+            if (ppos != null)
+            {
+                double dx = t.X - ppos.Value.X, dy = t.Y - ppos.Value.Y;
+                A11yLog.Info($"[NavMenu] 上键实时播报: {t.Name} @ ({t.X:F0},{t.Y:F0},{t.Z:F0})"
+                             + $" 距 {System.Math.Sqrt(dx * dx + dy * dy) / 100.0:F0}m 活体={(t.Actor != null && !t.Actor.IsDestroyed)}");
+            }
+        }
+        catch { }
+        SpeakTarget(t);
+    }
+
+    /// <summary>当前锁定槽：优先"最近锁定的那个"（还锁着才算），否则按剧情/怪物/建筑/交互顺序取第一个。</summary>
+    static NavPoint? CurrentLock()
+    {
+        if (_lastLockSlot != null &&
+            (ReferenceEquals(_lastLockSlot, _storyLock) || ReferenceEquals(_lastLockSlot, _enemyLock) ||
+             ReferenceEquals(_lastLockSlot, _landmarkLock) || ReferenceEquals(_lastLockSlot, _interactLock)))
+            return _lastLockSlot;
+        return _storyLock ?? _enemyLock ?? _landmarkLock ?? _interactLock;
+    }
 
     /// <summary>导航播报：锁定目标的方向/距离/血量（近距 HRTF 叮）。各锁定槽短按各自键调用。</summary>
     static void SpeakTarget(NavPoint? target)

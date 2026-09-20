@@ -19,6 +19,19 @@ namespace WkAccess.BM.Navigation;
 /// 无对应锁时双击=两次扫描，静默不打扰。短按一律=扫描（08-21 原契约，锁定/导航中照常扫）；
 /// 战斗中左/上/右全部静默透传（08.22.4 战斗窄例外已删除），下键战斗全家桶照常（扫描/锁定/双击传送）。
 /// 右十字分模式：Selecting=剧情站传送询问；TeleportConfirm=切选项；Idle 短按=交互物扫描/双击=交互锁传送询问。
+/// 2026-09-19 菜单按键（用户方案，含当日二改恢复并清理）：剧情菜单翻站=十字键上/下，
+/// 传送询问=十字键右，重播当前项=十字键左，确认框选项=十字键左/右，长按上键=退出/返回。
+/// 由来与回收：当日早些时候因第六章十字键"下"是召唤筋斗云、菜单翻站会误触，曾把菜单挑选全挪到左摇杆、
+/// 十字键装聋；随后筋斗云闸门（见下）接管了招云，且闸门第一道就是"菜单/确认框开着时一律不放行招云"，
+/// 误触风险消失 → 十字键按用户要求恢复原职，左摇杆那套菜单操作同日按用户要求**整段清理**（已无代码）。
+/// 2026-09-19 筋斗云闸门（用户方案 A，当日三改）：第六章十字键"下"=召唤筋斗云，与 mod 的扫怪/锁怪抢同一个键 →
+/// 下键现在只认"连按三下=上云/落云"（游戏那个招云动作由 A11yMod.Patches.CloudMoveGate 拦着），
+/// 单击扫怪 / 长按锁怪 的手感一个字没动；锁着"还活着的怪"时双击仍是怪物传送询问
+/// （靠 NavMenu.EnemyLockUsable 分流：锁的目标死了就让位给招云，不然打完一只小怪就飞不起来）。
+/// 2026-09-20：左/上/右 的**切棍式闸门整体删除**（用户要求）——这三键恢复游戏原样，按一下切一下，
+/// mod 既不拦也不复核播报；"非战斗连按三下才切"那套（含第 2 下起静默、ConsumeStanceGesture 领牌子）
+/// 随之作废，左/上/右 的松开沿一律走原来的扫描/引导播报。
+/// 下键招云闸门**不受影响**：仍然只认"连按三下=上云/落云"，牌子由 ConsumeCloudPress 领。
 /// LT 已无独立 mod 功能（2026-08-21 交互物扫描/导航迁至右十字，LT 留给战斗组合键），
 /// 只保留组合静默：LT+任意键两键组合（定身术 LT+X、法术/技能 LT+方向/A/B/Y 等）
 /// 同时按住期间 mod 全部静默透传（战斗零干扰）。
@@ -57,6 +70,7 @@ public static class XInputPoller
     static bool _upLongFired;
     /// <summary>左摇杆（L3）第一次按下时刻（2026-09-16）：导航中用于双击判定，0=无待判定。</summary>
     static long _l3FirstPressAt;
+
     // 战斗防误触（2026-09-01）：左/上/右三键战斗中第一次短按只"武装"（静默），
     // 第二次短按(双击)=扫描/方向，紧跟的长按(短+长)=锁定/呼菜单。
     static long _leftArmedAt;   // 左键武装时刻（0=未武装）
@@ -163,13 +177,16 @@ public static class XInputPoller
                     // 看到本闸自行暂停静音，脱战自动续上（2026-08-22 用户需求）。
                     // 08.22.5：08.22.4 战斗窄例外（战中锁怪→右键短按=怪物传送询问）已删除——
                     // 战斗中下键本就不静默，锁怪后直接双击下键弹怪物传送询问，战里战外同一套规矩。
-                    // 08.22.6（用户实测修正）：战斗中传送询问框打开时，左右键（切确认/取消）与
-                    // 长按上键（退出）临时解禁——mod 自己的菜单打开时菜单键归 mod（同剧情菜单契约），
-                    // 框一关（确认/取消/退出任一）立即恢复战斗静默；解禁期间左右键只切选项、不扫描。
+                    // 08.22.6（用户实测修正）：战斗中传送询问框打开时，长按上键（退出）临时解禁，
+                    // mod 自己的菜单键归 mod；框一关（确认/取消/退出任一）立即恢复战斗静默。
+                    // 2026-09-19 二改：框里的确认/取消选项归十字键左/右（当日早些时候曾改左摇杆，已清理）；
+                    // 十字键左/右在框里不看战斗闸门——只要确认框开着就能选，战斗中同理
+                    // （右十字的传送询问入口下面带 combatConfirmOpen 例外，左十字同理）。
                     bool combatGate = CombatGate.IsActive;
                     bool combatConfirmOpen = combatGate && NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm;
 
-                    // 下十字：长按锁定怪物并导航（2026-08-17 起，原仅追踪播报），短按怪物扫描（菜单模式下短按下=下移选择）
+                    // 下十字：长按锁定怪物并导航（2026-08-17 起，原仅追踪播报），短按怪物扫描
+                    // （菜单里=下一站，2026-09-19 二改恢复；招云已由筋斗云闸门接管，菜单里不会误触）
                     bool dpDownWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_DOWN) != 0;
                     if (dpDown && !dpDownWas)
                     {
@@ -187,12 +204,16 @@ public static class XInputPoller
                     if (!dpDown && dpDownWas)
                     {
                         // 下键松开沿分发（08.22.5 增双击）：Idle+已锁怪物+两次松开间隔≤400ms → 怪物传送询问；
-                        // 否则单击：剧情菜单 → 下一站；传送确认中 → 忽略（防翻站）；怪物已锁定 → 播报锁定目标；Idle → 怪物循环扫描
+                        // 否则单击：剧情菜单 → 下一站（2026-09-19 二改恢复）；传送确认中 → 忽略（防翻站）；怪物已锁定 → 播报锁定目标；Idle → 怪物循环扫描
                         // 属性菜单打开时下键只属于属性菜单（松开沿不扫怪，2026-08-11 修复双触发）
                         // 战斗下键不静默（08-21 定稿）→ 双击判定同战斗外，战里战外同一套传送规矩
                         long nowRel = Environment.TickCount;
+                        // 双击下键（2026-09-19 改A方案，三改维持）：锁着"还活着的怪" → 怪物传送询问
+                        // （用户 2026-09-19 选的方案 A：这条不改，所以锁怪时三击招云也会被第 2 下弹框挡掉）；
+                        // 没有可用的怪锁 → 双击只是"连按三下手势"的前半截，由 CloudMoveGate 拦着，
+                        // 满三下那一下才放行招云/落云（见下面的 ConsumeCloudPress）
                         bool downDouble = !_ltCombo && !_downLongFired && !inputBlocked && !PlayerAttrMenu.IsOpen
-                                          && NavMenu.CurrentMode == NavMenu.Mode.Idle && NavMenu.IsEnemyLocked
+                                          && NavMenu.CurrentMode == NavMenu.Mode.Idle && NavMenu.EnemyLockUsable
                                           && _downReleasedAt != 0 && nowRel - _downReleasedAt <= DOUBLE_PRESS_MS;
                         // 长按/组合/输入页/菜单/属性页里的松开不参与双击计时（防跨场景误判：长按锁定后紧接单击）
                         if (_downLongFired || _ltCombo || inputBlocked || PlayerAttrMenu.IsOpen || NavMenu.CurrentMode != NavMenu.Mode.Idle)
@@ -203,6 +224,9 @@ public static class XInputPoller
                         {
                             if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
                             {
+                                // 2026-09-19 二改（用户要求恢复）：招云已由 CloudMoveGate 接管，
+                                // 且闸门第一道就是"菜单/确认框开着时一律不招云" → 误触风险消失，下键恢复"下一站"
+                                A11yLog.Debug("[XInputPoller] 下十字短按（剧情菜单：下一站）");
                                 FThreading.RunOnGameThread(NavMenu.OnDown);
                             }
                             else if (downDouble)
@@ -214,6 +238,16 @@ public static class XInputPoller
                                     EnvironmentScanSpeaker.CancelCurrentScan();
                                     NavMenu.OnEnemyTeleportRequest();
                                 });
+                            }
+                            else if (A11yMod.Patches.CloudMoveGate.ConsumeCloudPress(out bool isCloudFire))
+                            {
+                                // 连按招云手势（2026-09-19 三改）：云那边已放行/已拦下，这里只掐掉扫怪播报。
+                                // 中间那下（第 2 下）**不掐**前一下的播报——用户定的是"只听第 1 下的扫怪 +
+                                // 最后一下的上云/落云"，中间那下就掐会把第 1 下掐成半声叮、什么都听不见；
+                                // 招云那下（第 3 下）才顺带取消挂起的叮声/念词（承接 2026-08-30 的写法）。
+                                A11yLog.Debug($"[XInputPoller] 下十字连按招云（第{(isCloudFire ? "3" : "2")}下）：跳过本次扫怪");
+                                if (isCloudFire)
+                                    FThreading.RunOnGameThread(EnvironmentScanSpeaker.CancelCurrentScan);
                             }
                             else if (NavMenu.CurrentMode != NavMenu.Mode.TeleportConfirm && NavMenu.IsEnemyLocked && !inputBlocked)
                             {
@@ -298,8 +332,9 @@ public static class XInputPoller
                         {
                             if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
                             {
-                                A11yLog.Debug("[XInputPoller] 左十字短按（传送确认切换）");
-                                FThreading.RunOnGameThread(NavMenu.OnTeleportChoiceToggle);
+                                // 2026-09-19 二改（用户要求恢复）：十字键左=选"取消"
+                                A11yLog.Debug("[XInputPoller] 左十字短按（传送确认：取消）");
+                                FThreading.RunOnGameThread(() => NavMenu.OnTeleportChoiceSet(false));
                             }
                             else if (leftDouble)
                             {
@@ -408,13 +443,15 @@ public static class XInputPoller
                             {
                                 if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
                                 {
-                                    A11yLog.Debug("[XInputPoller] 右十字短按（传送确认入口）");
+                                    // 2026-09-19 二改（用户要求恢复）：十字键右=传送询问
+                                    A11yLog.Debug("[XInputPoller] 右十字短按（剧情菜单：传送询问）");
                                     FThreading.RunOnGameThread(NavMenu.OnTeleportRequest);
                                 }
                                 else if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
                                 {
-                                    A11yLog.Debug("[XInputPoller] 右十字短按（传送确认切换）");
-                                    FThreading.RunOnGameThread(NavMenu.OnTeleportChoiceToggle);
+                                    // 2026-09-19 二改（用户要求恢复）：十字键右=选"确认"
+                                    A11yLog.Debug("[XInputPoller] 右十字短按（传送确认：确认）");
+                                    FThreading.RunOnGameThread(() => NavMenu.OnTeleportChoiceSet(true));
                                 }
                                 else if (rightDouble)
                                 {
@@ -525,12 +562,16 @@ public static class XInputPoller
                         {
                             if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
                             {
+                                // 2026-09-19 二改（用户要求恢复）：十字键上=上一站（长按上仍是退出菜单，不受影响）
+                                A11yLog.Debug("[XInputPoller] 上十字短按（剧情菜单：上一站）");
                                 FThreading.RunOnGameThread(NavMenu.OnUp);
                             }
-                            else if (NavMenu.CurrentMode != NavMenu.Mode.TeleportConfirm && RouteFollower.IsFollowing)
+                            else if (NavMenu.CurrentMode != NavMenu.Mode.TeleportConfirm)
                             {
-                                A11yLog.Debug("[XInputPoller] 上键短按（导航朝向引导）");
-                                FThreading.RunOnGameThread(RouteFollower.SpeakHeadingGuide);
+                                // 导航中 → 路线朝向引导；没在导航（例：问不到路、接力也没落脚点）→
+                                // 播报当前锁定目标的实时方位/距离（2026-09-19 用户要求）
+                                A11yLog.Debug("[XInputPoller] 上键短按（导航朝向引导 / 锁定目标实时播报）");
+                                FThreading.RunOnGameThread(NavMenu.OnUpShortPress);
                             }
                         }
                         _upLongFired = false;
