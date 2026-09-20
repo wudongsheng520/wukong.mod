@@ -287,6 +287,7 @@ public static partial class SceneMonitor
 
     static void OnEvtUIActived(int pageId, bool active)
     {
+        Diag.CaptureProbe.LogPage(pageId, active);   // 战斗捕获（Ctrl+W）：捕获期间记全部页面开关
         if (active)
         {
             if (!_knownPages.Contains((EnPageID)pageId))

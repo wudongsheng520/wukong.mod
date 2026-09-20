@@ -5,6 +5,7 @@ using WkAccess.A11yMod;
 using WkAccess.A11yMod.Patches;
 using WkAccess.BM;
 using WkAccess.BM.Battle;
+using WkAccess.BM.Diag;
 using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
 
@@ -66,6 +67,7 @@ public sealed class WkAccess : ICSharpMod
         var modDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName);
         SpatialBeep.TryInit(modDir);
         SpatialBeep.TryLoadSample(Path.Combine(modDir, "ypdh.wav"));   // 声呐信标自定义导航音效（可选，缺失回退合成"叮"，2026-09-03）
+        CaptureLog.Init(modDir);   // 战斗捕获日志（Ctrl+W）写 mod 目录，独立文件（2026-09-21 用户需求）
         EnvironmentScanSpeaker.SetAlive();   // 扫描后台任务存活标志（热重载复位，2026-08-11）
         TalentOverviewSpeaker.SetAlive();    // 灵光点修正任务存活标志（热重载复位，2026-08-11）
         XInputPoller.Start();
@@ -123,6 +125,9 @@ public sealed class WkAccess : ICSharpMod
         // 单击扫怪、长按锁怪不受影响（第 2 下起静默，中间那下不掐第 1 下的播报）。
         // 目标同样是 internal 类（b1.BUIAToggleCloudMove），单独按名字挂。
         CloudMoveGate.Apply(_harmony);
+
+        // 战斗捕获的音效入口（Ctrl+W 用）：目标类 internal，PatchAll 挂不上，跟 CloudMoveGate 一样按名字挂
+        CaptureProbe.ApplyPatches(_harmony);
 
         A11yLog.Info($"{ModNameFull} Init END.");
     }
@@ -244,6 +249,7 @@ public sealed class WkAccess : ICSharpMod
         NavigationBeacon.Stop();   // 声呐信标停（2026-09-03）
         TeleportHelper.Stop();  // 传送延迟任务存活标志关闭（2026-08-18）
         RebirthPointLibrary.Save(force: true);   // 原生坐标库落盘（2026-08-13）
+        CaptureProbe.Stop();   // 战斗捕获（Ctrl+W）：卸载/热重载时关闭并冲刷捕获文件（2026-09-21）
 
         A11yLog.Deinit();
     }

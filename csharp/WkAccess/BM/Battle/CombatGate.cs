@@ -364,6 +364,7 @@ public static class CombatGate
     {
         if (active == _prevActive) return;
         _prevActive = IsActive = active;
+        Diag.CaptureProbe.LogCombat(active, kind == CombatKind.Boss ? "Boss" : "小怪");   // 捕获期间记进捕获文件（Ctrl+W）
         if (active)
         {
             A11yLog.Info(kind == CombatKind.Boss

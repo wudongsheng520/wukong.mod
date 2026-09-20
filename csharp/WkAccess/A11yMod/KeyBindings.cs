@@ -2,6 +2,7 @@ using CSharpModBase.Input;
 using WkAccess.A11y;
 using WkAccess.BM;
 using WkAccess.BM.Battle;
+using WkAccess.BM.Diag;
 using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
 
@@ -47,6 +48,12 @@ internal static class KeyBindings
         // 起因：蛛海固定扣血 32、每半秒一跳，"受击32/连续受击/共受击128血"每两秒截断一次读屏。
         // 默认开启（行为与之前一致）；击败播报/攻击预警/X 键查状态不受影响。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.K, ToggleDamageSpeech);
+
+        // Ctrl+W → 战斗捕获开关（2026-09-21 用户需求）：打怪/打 Boss 前按开、打完按关，
+        // 期间把"打怪前后的一切"（游戏音效事件名+调用方、教学引导节点、掉落数据、击杀单位、
+        // 敌人与玩家快照、界面全字段转储）写进 mod 目录下 WkAccess-capture.log。
+        // 目的：搞清"打死怪几秒后那一声游戏音效在提示什么"，以后好让 mod 把内容念出来。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.W, ToggleCapture);
 
         // 2026-08-19 稳定版：Ctrl+S/R/M（手动记录/录制/标记）为开发工具，正式版移除；
         // Ctrl+K 于 2026-09-17 改作"伤害播报开关"（原为清缓存开发键）。
@@ -167,6 +174,17 @@ internal static class KeyBindings
         catch (Exception ex)
         {
             A11yLog.Error($"[ToggleDamageSpeech] 异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>战斗捕获开关（Ctrl+W，2026-09-21 用户需求）：开/关时播报状态。
+    /// 真正的内容采集在 <see cref="CaptureProbe"/>（游戏侧）与 CaptureLog（写盘）。</summary>
+    static void ToggleCapture()
+    {
+        try { CaptureProbe.Toggle(); }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[ToggleCapture] 异常: {ex.Message}");
         }
     }
 
