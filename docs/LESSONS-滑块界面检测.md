@@ -423,3 +423,47 @@ UIFocusBuffer 早有诊断日志（`[UI.Focus] 诊断: {className}#{gsid} text='
 ### 相关文件
 - `csharp/WkAccess/A11yMod/EnvironmentScanSpeaker.cs` — BlockingPages / IsInputPageBlocked
 - `csharp/WkAccess/BM/SceneMonitor.cs` — _knownPages
+
+---
+
+## 附13：挑战菜单"点进去没动静"——轮询能出声，但跟手度差，一律改回焦点驱动（2026-09-20 同日，复战难度/连战禁制）
+
+### 背景与弯路
+附12 把按键守卫修好后，用户实测：对手名能读（焦点链路），**按 A 进难度/禁制一声不响**。
+当时的判断是"页面级文本控件不在焦点条目上，焦点链路提取不到"，于是新写了
+`ChallengeMenuAnnouncer`：200ms 定时器轮询页面字段（`RichTxtNameDifficulty` / `TxtDifficultyDesc` /
+`TxtDebuffDescTitle`…）做差分朗读。禁制确实读出来了，但用户当场否决这条路：
+**"轮询的焦点不是游戏自己的，跟手度总会差很多，而且很容易出 bug"**（商店页已有先例）。
+日志也印证：差分朗读与光标错位（同一句连报两遍、条目名被轮询重复念「广智。广智」）。
+
+### 真正的数据在哪（ILSpy 实锤）
+| 页面 | 焦点条目（实例名/类名） | 文本真正所在 |
+|---|---|---|
+| 复战 难度 | `BI_Difficulty_{id}` / `BI_BossRush_LevelBtn_{1,2,3}_C` | 条目内 `TxtDifficultyDesc`（构造时 `SetText(UIWord(2317+id-1))`，静态）；难度名 = `UIWord(2247+id-1)`；`MarkerDefeated` 可见 = 该难度已通关 |
+| 连战 禁制 | `BI_BossRush_DebuffBtn_{id}` / `BI_BossRush_DebuffBtn_C` | 条目内只有点数 `TxtDebuffLevel`；名字/说明要走 `GameDBRuntime.GetBossRushDebuffDesc(id)`（`DebuffName`/`DebuffScore`/`DebuffDesc`，id 就是条目名后缀）；已挂/未挂 = 按钮状态（`UpdateSelected`：选中 `Normal`，未选 `Lock`） |
+
+关键点：这两个页面的"点进去之后的文字"是**游戏在聚焦回调里同步写出来的**
+（`vIBossReChallengeDifficultyItem.GetBUIButton().OnGSButtonFocused += DifficultyData.UpdateDifficulty(id)`；
+`VIBossIterationsDebuffItem.OnGSButtonFocused += SetFocusDebuffId`），而
+`BUI_Button.OnAddedToFocusPath_Implementation` 内部先 `SetFocusOn()`（触发 `OnGSButtonFocused`）
+才返回 —— 所以 **Harmony postfix 里读到的就是终值**，根本不需要等、不需要轮询。
+
+### 落地
+- `B1WidgetExtractors` 新增焦点提取器：`BI_BossRush_LevelBtn`（难度名 + 说明 + 已通关 + 「长按开启挑战」）、
+  `BI_BossRush_DebuffBtn`（禁制：名字，点数。说明。已挂/未挂）。
+- 条目定位用 `FindNamedItem`：从焦点控件**沿父链找名字形如 `前缀{id}` 的条目**（`BI_Difficulty_{id}` /
+  `BI_BossRush_DebuffBtn_{id}`），再读该条目的子控件——不猜层级（条目根=焦点控件或它的祖先都能命中），
+  也不会误读同级其它条目。
+- `ChallengeMenuAnnouncer` 整个删除，`SceneMonitor` 的 Start/Stop/NotifyPageActivated/Poll 四处接线一并撤掉。
+
+### 规则
+1. **UI 文本优先焦点驱动**：焦点事件是游戏自己发的，时序、去重、跟手都对；轮询只是"没辙时的兜底"
+   （`PopupSpeaker` 那种瞬态弹窗才值得轮询）。要写轮询前先反编译看清楚数据是谁、什么时候写的。
+2. **先看 `GetBUIButton().OnGSButtonFocused` 都干了什么**：它写出来的字段/控件，焦点回调里已经是新值。
+3. **文案表可以直接用**：`GSB1UIUtil.GetUIWordDescFText((EUIWordID)(基准 + 序号 - 1))` —— 游戏自己的
+   UI 文案表，`EUIWordID` 的枚举值可用 `tools/cecilprobe` 从 `BtlSvr.Main.dll` 里 dump
+   （例：`BOSS_RECHALLENGE_DIFFICULTY_1=2247`、`BOSS_RECHALLENGE_DIFFICULTY_DESC_1=2317`）。
+
+### 相关文件
+- `csharp/WkAccess/BM/UI/B1WidgetExtractors.cs` — Extract_BossRushLevelBtn / Extract_BossRushDebuffBtn / FindNamedItem
+- `csharp/WkAccess/BM/SceneMonitor.cs`、`BM/SceneMonitor.Polling.cs` — 撤掉挑战菜单轮询接线
