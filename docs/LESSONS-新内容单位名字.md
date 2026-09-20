@@ -1,0 +1,84 @@
+# LESSONS：新内容单位的名字念不出来（神之猎场兔子念成「怪物」）
+
+> 2026-09-21 排查 + 修复。用户反馈原话：「你现在全量看一下我现在游戏在用的Mod的下键扫怪的代码，
+> 怎么老是出这样那样的问题？居然连第一章的怪物都识别不到了？怪物，100%，左方，15米」
+
+## 一、现象与证据链
+
+日志（`Mods\WkAccess\WkAccess.log`）：
+
+```
+20:27:31 [AttackAlert] 🔇撞车延迟 怪物 技能=418355（350ms闸，120ms后重试）
+20:27:36 [Scan] 怪物扫描: 敌人列表=4 半径60米内=2: 怪物@5m(100%) | 怪物@15m(100%)
+20:30:36 [Scan] 怪物扫描: 敌人列表=4 半径60米内=1: 怪物@15m(100%)
+```
+
+1. 全日志里 `怪物@` 这种通用名**第一次出现**就是 2026-09-20 20:27（此前 19:5x 同一带还能念出
+   狼校卫/狼剑客/小呱呱/狼力士/狼斥候/牯护院）→ 不是回归，而是**新单位**。
+2. 攻击技能号是 `resId*100+序号`（已验证：狼斥候 1002→100205、牯护院 1101→110104、犬天兵 1888→188801），
+   所以 `技能=418355` → **resId=4183**（这个单位只有这一次攻击记录，全日志独一份）。
+3. resId 4183 不在影神图卡表：`CardDesc.data` 203 张卡全量解析（用游戏自己的 protobuf 类
+   `ResB1.TBCardDesc` + 反射）→ 164 条 `CardIndexId/100` 映射，**没有 4183**（4xxx 段只有
+   4002/4003/4007…4163/4201）；官方 GM 表（`gm-points-extended.json` 2529 条）也没有 res 4183。
+4. 身份从官方表反查：`FUStUnitDeadDesc.data` 里 `418301,4183` 的死亡配置资产路径是
+   `00MainHZ/Characters/Enemy/Online/SZLC/SZLC_rabbit/UDDC_szlc_rabbit` → **4183 = 兔子**。
+   同批六条（4180~4185）依次是鸡/犀牛/鹤/兔/鹿/龟，都是 2.0 新内容
+   `Online/SZLC`（LevelDesc 里 `99 = 神之猎场`，关卡文件 `SZLC01_persistentlevel`）的猎物。
+   **为什么地图读出来还是 HFS01**：SceneMonitor 后备读的是世界存档名（`world.GetOutermost().GetName()`），
+   猎场挂在黑风山这套坐标/BGM 上（LevelDesc 的 BGM 配置就是 `DA_HFS_BGMConfig`），
+   所以 areas.json 的「牯护院」点还在 50 米内 —— 用户以为还在第一章。
+
+## 二、根因
+
+`EnemyTracker.ResolveEnemyName` 当时只有三条链：影神图卡表 → B2D 图鉴 → 手工 resId 表。
+新内容单位**没有影神图卡**（游戏就没给它们出卡），B2D 也没收录，手工表更没有 → 一律念「怪物」。
+顺带一个**念错**的坑：`EnvironmentScanner.ResolveUnitName` 第③级「坐标兜底」会把 100 米内 boss/toumu
+登记点的名字**借**给认不出的单位 —— 这只兔子 19:58 就被借成了「牯护院」（日志
+`坐标兜底: 牯护院(toumu) 平面46米 … resId=4183`）。名字源补齐后这一借就用不上了。
+
+## 三、修复（2026-09-21，`EnemyTracker.cs`）
+
+新增第 4 级名字源（**游戏自己的表，以后再加新内容自动跟上**）：
+
+```csharp
+int battleInfoId = BGU_DataUtil.GetFinalBattleInfoExtendID(unit);          // 单位 → 战斗信息扩展ID
+var extend = BGW_GameDB.GetUnitBattleInfoExtendDesc(battleInfoId);         // 官方 FUStUnitBattleInfoExtendDesc
+if (extend != null && !string.IsNullOrEmpty(extend.UnitName)) return extend.UnitName;
+```
+
+* 类型/签名（Cecil 实查 `BtlSvr.Main.dll`）：`b1.BGU_DataUtil::GetFinalBattleInfoExtendID(AActor)->Int32`、
+  `b1.BGW_GameDB::GetUnitBattleInfoExtendDesc(Int32)->FUStUnitBattleInfoExtendDesc`；
+  字段 `BtlShare.FUStUnitBattleInfoExtendDesc.UnitName`（`GSE.ProtobufDB.dll`）。
+* 该表的 **SZ 补充表** `PBTable/NoneRuntime/FUStUnitBattleInfoExtendDesc-SZ.data` 里就是新内容名字：
+  `412101 大石敢当`、`413501 试炼甲虫总兵`、`413601 试炼僧面`、`413701 游魂`、`417201 两界山蜘蛛` …
+* 兜底再补手工表（`_resIdFallback`，游戏数据全空时才用）：
+  * 六只猎物（SZ 表里 `UnitName` 字段本身就是空的，只能按资产名念）：4180 鸡 / 4181 犀牛 / 4182 鹤 /
+    4183 兔子 / 4184 鹿 / 4185 乌龟；
+  * SZ 补充表里有名字、影神图卡表里没有的 22 条：1125 青牛精、4020 皓斧力士、4119 守山大妖、
+    4121 大石敢当、4123 青冉冉、4125 大树精、4129 孢子石精、4130 锁链甲、4131 锁链乙、
+    4135 试炼甲虫总兵、4136 试炼僧面、4137 游魂、4138 沙大郎、4139 黑风大王、4140 虎先锋、
+    4141 白衣秀士、4146 青牛精、4156 广智、4164 破败百眼魔君、4169 魔化百眼魔君、4172 两界山蜘蛛、
+    4711 凤翅将军（用户 03:16 打 4121「大石敢当」63 次起手、03:53 打 4020 时都被念成「怪物」）。
+* **待实机确认**：游戏运行时到底有没有把 `-SZ` 补充表并进 `GetUnitBattleInfoExtendDesc` 的库，离线查不出来
+  （DLL 里没有 `-SZ` 字面量，表名清单不在托管侧）。验证办法：进神之猎场打一只试炼 Boss（大石敢当/试炼甲虫总兵），
+  看日志念不念得出名字 —— 念得出=并了（手工表那 22 条就是保险），还是「Boss/怪物」=没并。
+* **日志可诊断**（`EnvironmentScanner.DescribeEnemy`）：名字落到通用词（怪物/Boss/头目）时，扫描日志补
+  `(res=xxxx 类名)`，例如 `怪物@15m(100%)(res=4183 TAMER_SZLC_rabbit_C)`。以后不用再靠技能号反推。
+
+## 四、复查手段（下次再来一批新内容）
+
+1. 掏表：`PakNav.exe --dump "PBTable/NoneRuntime/FUStUnitBattleInfoExtendDesc" <输出目录>`，
+   再从 `FUStUnitDeadDesc.data` 拿资产路径确认身份。
+2. 解析 `.data`（没有生成类的表）：`Protobuf.RunTime.dll` / `GSE.ProtobufDB.dll` 里有游戏自己的
+   protobuf 生成类，`Assembly.LoadFrom` 后取类型静态属性 `Parser`，反射调 `ParseFrom(byte[])`，
+   再反射遍历属性即可（反射版几十行；直接 `ToString()` 只给类名，没用）。
+3. 找 API：`CecilProbe.exe <关键字> <dll> --dump <GameDll目录>`（注意本机 GameDll 路径要显式传末位参数）。
+
+## 五、遗留（未改，留给用户定夺）
+
+* 「坐标兜底借名字」对**小怪**仍然生效：认不出的单位若站在 boss/toumu 登记点 100 米内，会念成那个
+  boss 的名字（兔子那次就是）。名字源补齐后触发概率低很多，但没根治；要根治就是只让
+  Boss/精英级单位借名字（小怪不借）。
+* `4441 / 4442`（HP 30 万的连战变体，2026-09-20 11:59 打了 12/39 次起手）在任何官方表里都没有名字字段
+  （`FUStUnitBattleInfoExtendDesc` 基础表 + SZ 表都是空名，`FUStUnitDeadDesc` 也没有），暂时念
+  「Boss/怪物」，没敢乱起名。
