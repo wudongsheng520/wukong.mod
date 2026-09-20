@@ -116,6 +116,13 @@ public sealed class WkAccess : ICSharpMod
         UIFocusBuffer.Init();
         UIFocusSpeaker.Init();
         _harmony.PatchAll();
+        // 棍式切换闸门已于 2026-09-20 按用户要求**整体删除**（StanceSwitchGate.cs 已从仓库移除）：
+        // 左/上/右 十字键的切棍式恢复游戏原样（按一下切一下），mod 不再拦、不再复核播报，
+        // 也不再向 XInputPoller 领"连按手势"的静默牌子。这里不留任何残留调用。
+        // 筋斗云闸门（2026-09-19 用户方案 A，当日三改）：下键只认"连按三下=上云/落云"，
+        // 单击扫怪、长按锁怪不受影响（第 2 下起静默，中间那下不掐第 1 下的播报）。
+        // 目标同样是 internal 类（b1.BUIAToggleCloudMove），单独按名字挂。
+        CloudMoveGate.Apply(_harmony);
 
         A11yLog.Info($"{ModNameFull} Init END.");
     }
