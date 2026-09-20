@@ -1,4 +1,5 @@
 using WkAccess.A11y;
+using WkAccess.A11y.UE;
 using WkAccess.BM.Battle;
 using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
@@ -34,6 +35,7 @@ public static partial class SceneMonitor
         EnPageID.MedicineRecipe, EnPageID.Alchemy, // 炼丹-药方/炼丹主页（2026-08-18 适配）
         EnPageID.ChapterAward,                   // 通关结算/章节奖励（2026-08-14 适配）
         EnPageID.LearnLegacyTalent,              // 根器（2026-08-15 适配）
+        EnPageID.NewGamePlusGuide,               // 二周目引导=「再入轮回」弹窗（2026-09-20 适配，主菜单）
     };
 
     // ── 公开 API ──
@@ -173,12 +175,27 @@ public static partial class SceneMonitor
     static void OnEvtPreLoadMap(string mapName)
     {
         CombatGate.Reset();   // 战斗闸门跨图复位（2026-08-21）：防交战标志残留导致按键长期禁用
-        CgSpeaker.Reset("切场景");   // CG 状态跨图复位（2026-09-18）：防结束事件跨图漏发导致导航永久静默
+        CgSpeaker.OnSceneChanged("切场景");   // CG：退订旧图的事件集 + 状态复位（2026-09-20：电影事件集随 GameState
+                                              // 重建，不退订就永远攥着旧图那张哑巴集子 → CG 进闸门全瞎，详见 CgSpeaker 类注释）
         PopupSpeaker.ResetGourdBaseline();   // 切图作废葫芦基线（2026-09-09）：换角色属性未就绪会读到垃圾饮数误报
         GameState.SetMapName(mapName);
         WorldEntityScanner.InvalidateCache();   // 世界枚举场景缓存失效（2026-08-27）
         A11yLog.Debug($"[SceneMonitor] 📍 PreLoadMap: {mapName}");
         UpdateScene(GameState.GameScene.Loading);
+    }
+
+    /// <summary>新世界就绪后立刻补挂 CG 电影事件订阅（2026-09-20 浮屠塔实机修复配套）：
+    /// CG 事件集挂在 GameState 上（随地图重建），而 OnTick 兜底通道有 ~2 秒周期——
+    /// 只靠兜底的话，落地就放的那段过场（如 00:54 那种在加载画面里放的）会漏掉开始事件。
+    /// 这里立刻重订一次；取不到集子（世界还没就绪）不影响，OnTick 照旧兜底。</summary>
+    static void RebindCgOnNewWorld()
+    {
+        try
+        {
+            var world = WkUtils.GetWorld();
+            if (world != null) CgSpeaker.TryInit(world);
+        }
+        catch (Exception ex) { A11yLog.Warning($"[SceneMonitor] CG 新世界重订异常: {ex.Message}"); }
     }
 
     static void OnEvtPostLoadMapWithWorld()
@@ -187,6 +204,7 @@ public static partial class SceneMonitor
         RebirthPointLibrary.NotifySceneReady();   // 进图即收集土地庙（2026-08-21 性能优化：不再每 2 秒全图扫）
         InvisibleMonitor.ResumeAfterSceneChange();   // 隐身状态过场被清，切场景即时重设（2026-08-27）
         WorldEntityScanner.InvalidateCache();   // 2026-08-27
+        RebindCgOnNewWorld();   // CG 事件集随新世界重订（2026-09-20）
     }
 
     static void OnEvtSeamlessTravelStart(string travelUrl)
@@ -198,6 +216,7 @@ public static partial class SceneMonitor
         RebirthPointLibrary.NotifySceneReady();   // 无缝过渡落地后重扫土地庙（2026-08-21）
         InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27
         WorldEntityScanner.InvalidateCache();   // 2026-08-27
+        RebindCgOnNewWorld();   // CG 事件集随新世界重订（2026-09-20）
     }
 
     static void OnEvtOpenLevelFinished()
@@ -206,6 +225,7 @@ public static partial class SceneMonitor
         RebirthPointLibrary.NotifySceneReady();   // OpenLevel 完成后重扫土地庙（2026-08-21）
         InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27
         WorldEntityScanner.InvalidateCache();   // 2026-08-27
+        RebindCgOnNewWorld();   // CG 事件集随新世界重订（2026-09-20）
     }
 
     static void OnEvtLeavingMap()
@@ -293,8 +313,9 @@ public static partial class SceneMonitor
     static void OnEvtSetGamePause(EPauseEvent pauseEvent, bool isPaused)
     {
         // 2026-09-18：原来这里靠 UIAndBattleInput 瞬时暂停脉冲判"进 CG"（3-5ms 恢复，探针实锤 2026-08-10）。
-        // 该判定已全面废弃——CG 状态改由游戏电影事件驱动（CgSpeaker 订阅 Evt_PlayMovieInstance /
-        // Evt_MovieInstanceFinish），既有开始也有结束，不再需要这个粗糙的脉冲。此处只保留日志。
+        // 该判定已全面废弃——CG 状态改由游戏电影实例状态机的事件驱动（CgSpeaker 订阅
+        // Evt_NotifyMovieBegin / Evt_NotifyMovieEnd），既有开始也有结束，不再需要这个粗糙的脉冲。
+        // 此处只保留日志（这行还能当"CG 前后"的时间戳线索用）。
         A11yLog.Info($"[SceneMonitor] ⏸️ SetGamePause: {pauseEvent} -> {(isPaused ? "暂停" : "恢复")}");
     }
 }
