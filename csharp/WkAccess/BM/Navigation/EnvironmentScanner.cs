@@ -564,12 +564,16 @@ public static class EnvironmentScanner
         return result;
     }
 
-    /// <summary>环境生物判定（"下键扫不扫它"，2026-09-21 Ctrl+Q 开关用）：两条判据任一命中即算环境生物。
+    /// <summary>环境生物判定（"下键扫不扫它"，2026-09-21 Ctrl+Q 开关用）：三条判据任一命中即算环境生物。
     ///   ① 已知猎场猎物单位ID（<see cref="EnemyTracker.IsAmbientPrey"/>，4180~4185，资产名 rabbit / Crane /
     ///      chicken / deer / rhinoceros / tortoise）——精确，零误伤；
-    ///   ② 游戏口径敌我：玩家和它**不在敌对阵营**（<c>BGUFunctionLibraryCS.BGUIsEnemyTeam</c> 为 false），
-    ///      且它**没有交互数据** —— 通用兜底：以后游戏再往地图上撒环境生物（鸟/兽/虫/青蛙）也能自动认出来，
-    ///      而带交互数据的非敌对单位（第六章蟋蟀那类骑乘/剧情单位）不算环境生物、照旧扫得到。
+    ///   ② 用户实机认定的环境生物 <c>4718</c>（UNIT_szlc_Bullfrog_02_C，「青蛙」，2026-09-21 蛇径实机
+    ///      用户要求下键别再念它）。**注意它跟 ① 那批不同：实机里它会起手打人**（17:14:01 日志
+    ///      技能=471801，17:14:02 mod 进战斗），所以只从"扫描列表"里滤掉——战斗闸门（左/上/右 静默）
+    ///      与攻击预警仍按原判据走，安全兜底不动；
+    ///   ③ 游戏口径敌我：玩家和它**不在敌对阵营**（<c>BGUFunctionLibraryCS.BGUIsEnemyTeam</c> 为 false），
+    ///      且它**没有交互数据** —— 通用兜底，以后游戏再撒环境生物能自动认出来；
+    ///      带交互数据的非敌对单位（第六章蟋蟀那类骑乘/剧情单位）不算环境生物、照旧扫得到。
     /// 判据与 <see cref="Battle.CombatGate"/> 的 IsAmbientCreature 同源（那边只判"算不算战斗"）；
     /// 读不到玩家/异常 → 返回 false（宁可多扫，不可漏掉真怪）。</summary>
     static bool IsAmbientForScan(AActor unit, AActor? player)
@@ -578,6 +582,7 @@ public static class EnvironmentScanner
         {
             int resId = (unit as BGUCharacterCS)?.GetResID() ?? 0;
             if (EnemyTracker.IsAmbientPrey(resId)) return true;
+            if (resId == AmbientScanExtraResId) return true;   // ② 青蛙（见注释）
 
             if (player == null || player.IsDestroyed) return false;
             if (BGUFunctionLibraryCS.BGUIsEnemyTeam(player, unit)) return false;   // 敌对 → 是真怪
@@ -587,6 +592,10 @@ public static class EnvironmentScanner
         }
         catch { return false; }
     }
+
+    /// <summary>扫描口径额外算环境生物的单位ID（用户实机认定；与 CombatGate 的"不计战斗"名单分开，
+    /// 免得把会打人的单位也从战斗闸门里豁免掉）。目前只有 2026-09-21 认定的「青蛙」。</summary>
+    const int AmbientScanExtraResId = 4718;   // UNIT_szlc_Bullfrog_02_C
 
     /// <summary>扫描日志里单个怪物目标的描述。名字落到通用词（怪物/Boss/头目）时补上单位ID与类名——
     /// 2026-09-20：新内容单位没有影神图卡时只念「怪物」，事后日志里什么线索都没有（那次神之猎场兔子
