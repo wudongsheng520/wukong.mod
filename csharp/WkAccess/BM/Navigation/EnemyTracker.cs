@@ -89,19 +89,21 @@ public static class EnemyTracker
         { 4183, "兔子" },          // SZLC_rabbit
         { 4184, "鹿" },            // SZLC_deer_M
         { 4185, "乌龟" },          // SZLC_tortoise
-        // ── 2026-09-21 补充：同族的 2.0 环境生物「牛蛙」 ────────────────────────────────
+        // ── 2026-09-21 补充：同族的 2.0 环境生物「青蛙」 ────────────────────────────────
         // 依据（用户 2026-09-21 14:48 第一章苍狼林下键扫怪实测）：日志
         //   `怪物@45m(100%)(res=4718 UNIT_szlc_Bullfrog_02_C)`
         //   ——名字四级全空（影神图卡表无、B2D 无、战斗信息扩展表无/空、手工表无），只念「怪物」；
         //   同轮还有 5 只这种单位被坐标兜底借成了「广智」「赤髯龙」（见 EnvironmentScanner 2026-09-21 注释）。
         // 身份依据：pak 文件清单里同族资产是
         //   `00Main/Animation/Online/SZLC/SZLC_Frog/AmericanBullfrog/...`（AmericanBullfrog = 牛蛙）。
-        // 与 4180~4185 六只猎物同源（SZLC 补充表 UnitName 为空、zh locres 没有词条、影神图无卡），
-        // 只能按资产名念。**同批还有 UNIT_szlc_Wa_01 / hema_01 / xishuai_01 / tanglang_01 /
-        // WildBoar / Hedgehog / Scorpion / mouse 等**：资产名对应的中文名定不下来（hema 可能是蛤蟆、
-        // 也可能被当成河马），宁可不写、让它照实念「怪物」，也不写错名。以后遇到就按日志里的
-        // `(res=xxxx 类名)` 逐条补。
-        { 4718, "牛蛙" },          // UNIT_szlc_Bullfrog_02_C（SZLC_Frog/AmericanBullfrog）
+        // **念什么由用户 2026-09-21 定**：起先按资产名念「牛蛙」，用户实机听到后确认链路没错，并要求
+        // 改用游戏自己的词——zh locres 全文计数：**「青蛙」28 次、「牛蛙」0 次**（游戏压根没说过"牛蛙"），
+        // 于是改成「青蛙」。与 4180~4185 六只猎物同源（SZLC 补充表 UnitName 为空、zh locres 没有对应
+        // 词条、影神图无卡），只能按资产名+游戏用词念。**同批还有 UNIT_szlc_Wa_01 / hema_01 /
+        // xishuai_01 / tanglang_01 / WildBoar / Hedgehog / Scorpion / mouse 等**：中文名定不下来或
+        // 游戏文本里没有对应词的（鼠奴守 0 次、鹰嘴鹭 0 次）一律不写，宁可不写、让它照实念「怪物」，
+        // 也不写错名。以后遇到就按日志里的 `(res=xxxx 类名)` 逐条补。
+        { 4718, "青蛙" },          // UNIT_szlc_Bullfrog_02_C（SZLC_Frog/AmericanBullfrog）
         // ── 2026-09-20 五次补充：官方「单位战斗信息扩展（SZ 补充表）」里有名字、影神图卡表里没有的条目 ──
         // 来源：`PakNav --dump "PBTable/NoneRuntime/FUStUnitBattleInfoExtendDesc-SZ"` → 逐条把
         // ID（resId*100+序号）折算成 resId 后，和 CardDesc 的 164 条映射对差集，下面这些是**卡表里没有**的。
@@ -154,7 +156,7 @@ public static class EnemyTracker
     static readonly Dictionary<string, string> _assetWords = new(StringComparer.OrdinalIgnoreCase)
     {
         // 2.0「神之猎场(SZLC)」野生动物：六只猎物的中文名本来也是按资产名念的
-        { "Bullfrog",   "牛蛙" },   // SZLC_Frog/AmericanBullfrog（实机类名 UNIT_szlc_Bullfrog_02_C）
+        { "Bullfrog",   "青蛙" },   // SZLC_Frog/AmericanBullfrog（实机类名 UNIT_szlc_Bullfrog_02_C；用户定名「青蛙」）
         { "chicken",    "鸡" },     // SZLC_chicken_M
         { "rabbit",     "兔子" },   // SZLC_rabbit
         { "deer",       "鹿" },     // SZLC_deer_M
@@ -183,6 +185,24 @@ public static class EnemyTracker
         { "YouHun",     "幽魂" },   // GYCY_YouHun（「幽魂」1 次；resId 1039 在扩展表里没名字）
         { "baiyanmojun", "百眼魔君" }, // UNIT_szlc_baiyanmojun_01（「百眼魔君」10 次）
         { "daoshi",     "道士" },   // UNIT_szlc_daoshi_01/03/04（「道士」113 次；具体是哪位道人认不出时才用这个通用词）
+        // ── 2026-09-21 三次补充：拿"判决段"（unit-names-dump.txt 的 D 段）剩下的 41 个**有资产路径**
+        //    却仍念「怪物」的单位，按资产物种词逐个核（游戏文本计数见行尾）。剩下 101 个连资产路径
+        //    都没有（游戏数据里没有死亡配置，基本是内部/未启用单位），认不出物种 → 继续念「怪物」。
+        { "Lang",       "狼" },     // GYCY_Lang_01A/03/04/05/06/08（「狼」165 次；第一章那群狼的未收录变体）
+        { "Xiong",      "熊" },     // GYCY_Xiong_02（「熊」46 次）
+        { "Seng",       "僧" },     // GYCY_Seng_01/03（「僧」137 次）
+        { "TianJiang",  "天将" },   // HGS_TianJiang_01（「天将」22 次）
+        { "ShiBing",    "士兵" },   // FTT_ShiBing_01（「士兵」2 次）
+        { "SengMian",   "僧面" },   // LYS_SengMian（「僧面」1 次；试炼僧面同族）
+        { "lingzhijing", "灵芝精" }, // PDS_lingzhijing_01a（「灵芝精」3 次）
+        { "xiezijing",  "蝎子精" }, // PSD_xiezijing_01（「蝎子精」3 次）
+        { "chongluan",  "虫卵" },   // PSD_chongluan_01（「虫卵」5 次）
+        { "princexiaozhang", "小张太子" }, // LYS_princexiaozhang（「小张太子」6 次）
+        // 以下是**故意不收**的（要么中文定不下来，要么游戏文本里没这个词）：
+        //   HFM_ShuNuShou（鼠奴守 0 次，也可能是"鼠弩手"）、HFM_RouBianFu（蝙蝠 0 次）、
+        //   LYS_yaoseng（妖僧 0 次）、LYS_KJL_Patrol（缩写 KJL，不猜）、LYS_RuYiLong（如意龙 0 次）、
+        //   HYS_TuDi_01（4441/4442 那两个没名字的连战变体，见 LESSONS 文档"没敢乱起名"）、
+        //   HYS_JJShou / PSD_YouYan / GYCY_YanJianXi / HFM_ShiTongLing / HFM_ShanZhen(山魈 0 次)。
     };
 
     /// <summary>按物种词表翻译一段资产名/类名文本（整词匹配，长词优先）。认不出返回 null。
