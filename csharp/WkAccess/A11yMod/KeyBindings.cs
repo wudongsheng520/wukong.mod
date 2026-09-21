@@ -2,7 +2,9 @@ using CSharpModBase.Input;
 using WkAccess.A11y;
 using WkAccess.BM;
 using WkAccess.BM.Battle;
-using WkAccess.BM.Diag;
+#if !WKA_STABLE
+using WkAccess.BM.Diag;   // 战斗捕获（Ctrl+W，开发功能，稳定版整块不编译）
+#endif
 using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
 
@@ -49,11 +51,14 @@ internal static class KeyBindings
         // 默认开启（行为与之前一致）；击败播报/攻击预警/X 键查状态不受影响。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.K, ToggleDamageSpeech);
 
+#if !WKA_STABLE
         // Ctrl+W → 战斗捕获开关（2026-09-21 用户需求）：打怪/打 Boss 前按开、打完按关，
         // 期间把"打怪前后的一切"（游戏音效事件名+调用方、教学引导节点、掉落数据、击杀单位、
         // 敌人与玩家快照、界面全字段转储）写进 mod 目录下 WkAccess-capture.log。
         // 目的：搞清"打死怪几秒后那一声游戏音效在提示什么"，以后好让 mod 把内容念出来。
+        // 稳定版（-p:Stable=true）不编译这个开发功能，玩家包里没有这个键。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.W, ToggleCapture);
+#endif
 
         // Ctrl+L → 复查播报记录（2026-09-21 用户方案）：开门/关门。开着的期间拿上下光标翻条目，
         // 被抢断的掉落/教学/弹窗播报都能翻回来听（记录本身落盘在 mod 目录"复查记录.txt"）。
@@ -194,8 +199,10 @@ internal static class KeyBindings
         }
     }
 
+#if !WKA_STABLE
     /// <summary>战斗捕获开关（Ctrl+W，2026-09-21 用户需求）：开/关时播报状态。
-    /// 真正的内容采集在 <see cref="CaptureProbe"/>（游戏侧）与 CaptureLog（写盘）。</summary>
+    /// 真正的内容采集在 <see cref="CaptureProbe"/>（游戏侧）与 CaptureLog（写盘）。
+    /// 稳定版不编译（见 WkAccess.csproj 的 Stable 开关）。</summary>
     static void ToggleCapture()
     {
         try { CaptureProbe.Toggle(); }
@@ -204,6 +211,7 @@ internal static class KeyBindings
             A11yLog.Error($"[ToggleCapture] 异常: {ex.Message}");
         }
     }
+#endif
 
     static volatile bool _syncingTables;
 

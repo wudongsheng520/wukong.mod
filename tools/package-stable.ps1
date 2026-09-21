@@ -1,6 +1,13 @@
 ﻿# 稳定版打包脚本（2026-08-22 建立，替代手工拼包）
 # 用法（在仓库根目录）:
-#   Set-ExecutionPolicy -Scope Process Bypass -Force; .\tools\package-stable.ps1 -Version 20260822
+#   Set-ExecutionPolicy -Scope Process Bypass -Force; .\tools\package-stable.ps1 -Version 9.21.1
+#
+# 本脚本自己构建稳定版 DLL（dotnet build -p:Stable=true）：
+#   · 编译期整个排除开发用的"战斗捕获"（Ctrl+W：A11y\CaptureLog.cs + BM\Diag\CaptureProbe.cs
+#     连 Harmony 补丁一起不进包，见 WkAccess.csproj 的 Stable 开关）；
+#   · 这份 DLL 不会被部署进游戏目录——开发机的 mod 目录照旧留着带 Ctrl+W 的调试版。
+# 其余文件（加载器框架 / NAudio / json 数据 / hrtf / ypdh.wav）仍从游戏目录镜像：
+# 游戏目录里的 attack-movesets.bundled.json 等是玩家实机跑出来的最新学习数据，比仓库副本新。
 #
 # 产物: release\WkAccess-deploy-<Version>-stable.zip
 # 结构（开箱即用，缺一不可）:
@@ -11,8 +18,9 @@
 #   b1\Binaries\Win64\CSharpLoader\b1cs.ini 玩家配置：Console=0（不弹黑窗口；仅控制台显示开关，不影响加载）
 #   b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\  mod 本体（DLL+NAudio4+json4+hrtf+ypdh.wav，不含玩家日志/坐标数据）
 #   安装说明.txt / 更新日志.txt             来自 release\（打包前请先写好）
+#   文件校验.txt                            本脚本按打包内容生成的 MD5 清单（完整性核对用）
 #
-# 前置: 先跑过 csharp\build.ps1（会把最新 DLL + runtime 钩子部署进游戏目录）。
+# 打完包自检（2026-09-21 加）：重新打开 zip 逐条目比大小 + MD5，再断言包里没有 CaptureProbe/CaptureLog。
 # 注意: 本文件必须保存为带 BOM 的 UTF-8（PowerShell 5.1 对无 BOM 的 UTF-8 按 GBK 解码，中文会把代码行吃掉）。
 
 param(
@@ -33,6 +41,20 @@ $stage = Join-Path $repo "release\staging\WkAccess-deploy-$Version-stable"
 $zip   = Join-Path $repo "release\WkAccess-deploy-$Version-stable.zip"
 
 if (-not (Test-Path $bin64)) { throw "游戏目录不可用: $bin64（先确认 GameDir 软链接）" }
+
+# ⓪ 构建稳定版 DLL（关键：包里的 DLL 必须由源码现场构建，不能拿游戏目录里的调试版）
+try { $dotnet = Get-Command dotnet -ErrorAction Stop }
+catch {
+    $userDotnet = Join-Path $env:USERPROFILE '.dotnet\dotnet.exe'
+    if (Test-Path $userDotnet) { $dotnet = Get-Item $userDotnet }
+    else { throw '未找到 dotnet SDK（PATH 和 %USERPROFILE%\.dotnet 都没有）' }
+}
+$proj      = Join-Path $repo 'csharp\WkAccess\WkAccess.csproj'
+$stableDll = Join-Path $repo 'csharp\WkAccess\bin\Debug\net472\WkAccess.dll'
+Write-Host "[BUILD] 稳定版 DLL（-p:Stable=true，排除 Ctrl+W 战斗捕获）..." -ForegroundColor Yellow
+& $dotnet build $proj -c Debug -p:Stable=true -v minimal
+if ($LASTEXITCODE -ne 0) { throw "稳定版构建失败（exit code $LASTEXITCODE）" }
+if (-not (Test-Path $stableDll)) { throw "找不到构建产物: $stableDll" }
 
 $loaderDst = Join-Path $stage 'b1\Binaries\Win64\CSharpLoader'
 $modDst    = Join-Path $loaderDst 'Mods\WkAccess'
@@ -59,9 +81,10 @@ Console=0
 EnableJit=1
 "@ | Set-Content -Path "$loaderDst\b1cs.ini" -Encoding ASCII
 
-# ④ mod 本体（剔除玩家数据: 日志/坐标缓存；ypdh.wav=导航提示叮声，可选随包）
+# ④ mod 本体（DLL 取刚构建的稳定版；数据文件取游戏目录最新镜像；剔除玩家数据: 日志/坐标缓存）
 $mod = Join-Path $loader 'Mods\WkAccess'
-Copy-Item "$mod\WkAccess.dll", "$mod\NAudio.Core.dll", "$mod\NAudio.Wasapi.dll", "$mod\NAudio.WinMM.dll", `
+Copy-Item $stableDll "$modDst\WkAccess.dll"
+Copy-Item "$mod\NAudio.Core.dll", "$mod\NAudio.Wasapi.dll", "$mod\NAudio.WinMM.dll", `
           "$mod\NAudio.dll", "$mod\areas.json", "$mod\story.json", "$mod\bundled-paths.json", "$mod\bundled-marks.json", `
           "$mod\attack-movesets.bundled.json", "$mod\attack-skeletons.bundled.json", `
           "$mod\attack-warnings.bundled.json", "$mod\shrine-coords.bundled.json", `
@@ -71,10 +94,67 @@ Copy-Item "$mod\hrtf" "$modDst\hrtf" -Recurse
 # ⑤ 玩家文档（release\ 下，打包前写好）
 Copy-Item (Join-Path $repo 'release\安装说明.txt'), (Join-Path $repo 'release\更新日志.txt') $stage
 
-# ⑥ 压缩
+# ⑥ 生成 MD5 校验清单（跟着包一起发出去，谁都能核对文件完整性）
+$staged = Get-ChildItem $stage -Recurse -File | Sort-Object FullName
+$manifest = @(
+    "WkAccess $Version 稳定版 文件校验清单（MD5）",
+    "生成时间: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')",
+    "文件数  : $($staged.Count)",
+    "核对方法: certutil -hashfile <文件名> MD5   （或 PowerShell: Get-FileHash <文件名> -Algorithm MD5）",
+    ""
+)
+foreach ($f in $staged) {
+    $rel = $f.FullName.Substring($stage.Length + 1)
+    $manifest += ("{0}  {1}  {2}" -f (Get-FileHash $f.FullName -Algorithm MD5).Hash, $f.Length, $rel)
+}
+Set-Content -Path "$stage\文件校验.txt" -Value $manifest -Encoding UTF8
+
+# ⑦ 压缩（压缩前先记住清单外的文件数，自检时要对上）
 Remove-Item $zip -ErrorAction SilentlyContinue
 Compress-Archive -Path "$stage\*" -DestinationPath $zip
-Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 
+# ⑧ 自检一：逐个条目重开 zip 比大小 + MD5（必须与 staging 源文件一致）
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$za = [System.IO.Compression.ZipFile]::OpenRead($zip)
+$bad = New-Object System.Collections.ArrayList
+$checked = 0
+$dllBytes = $null
+foreach ($e in $za.Entries) {
+    if ($e.Length -eq 0) { continue }                       # 目录项
+    $rel = $e.FullName -replace '/', '\'
+    $src = Join-Path $stage $rel
+    if (-not (Test-Path $src)) { [void]$bad.Add("缺源文件: $rel"); continue }
+    $ms = New-Object System.IO.MemoryStream
+    $es = $e.Open(); $es.CopyTo($ms); $es.Close()
+    $bytes = $ms.ToArray(); $ms.Dispose()
+    if ($bytes.Length -ne (Get-Item $src).Length) { [void]$bad.Add("大小不一致: $rel") }
+    $h1 = [BitConverter]::ToString([System.Security.Cryptography.MD5]::Create().ComputeHash($bytes)) -replace '-', ''
+    $h2 = (Get-FileHash $src -Algorithm MD5).Hash
+    if ($h1 -ne $h2) { [void]$bad.Add("MD5 不一致: $rel") }
+    if ($rel -like '*Mods\WkAccess\WkAccess.dll') { $dllBytes = $bytes }
+    $checked++
+}
+$za.Dispose()
+$stagedCount = $staged.Count + 1                             # +1 = 文件校验.txt
+if ($checked -ne $stagedCount) { [void]$bad.Add("条目数不对: zip=$checked staging=$stagedCount") }
+
+# ⑨ 自检二：稳定包里绝不能出现开发功能（CaptureProbe/CaptureLog 是类型名，在 .NET 元数据里是 UTF-8 字节串，
+#    所以直接搜字节就能查；只要这两个类的名字在，就说明 Stable 开关没生效）
+if ($null -eq $dllBytes) { [void]$bad.Add('zip 里没有 WkAccess.dll') }
+else {
+    $latin = [System.Text.Encoding]::GetEncoding(28591).GetString($dllBytes)
+    foreach ($forbidden in 'CaptureProbe', 'CaptureLog') {
+        if ($latin.Contains($forbidden)) { [void]$bad.Add("稳定包里混进了开发功能: $forbidden") }
+    }
+}
+
+if ($bad.Count -gt 0) {
+    $bad | ForEach-Object { Write-Host "  [X] $_" -ForegroundColor Red }
+    throw "打包自检失败（$($bad.Count) 项）"
+}
+
+Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 $z = Get-Item $zip
 Write-Host "打包完成: $($z.FullName)  $([math]::Round($z.Length/1KB,1)) KB" -ForegroundColor Green
+Write-Host "  自检通过: 条目 $checked 个（逐个比对大小 + MD5）；无 CaptureProbe/CaptureLog" -ForegroundColor Green
+Write-Host "  DLL MD5 : $((Get-FileHash $stableDll -Algorithm MD5).Hash)" -ForegroundColor Green

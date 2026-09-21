@@ -5,7 +5,9 @@ using WkAccess.A11yMod;
 using WkAccess.A11yMod.Patches;
 using WkAccess.BM;
 using WkAccess.BM.Battle;
-using WkAccess.BM.Diag;
+#if !WKA_STABLE
+using WkAccess.BM.Diag;   // 战斗捕获（Ctrl+W，开发功能，稳定版整块不编译）
+#endif
 using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
 
@@ -67,7 +69,9 @@ public sealed class WkAccess : ICSharpMod
         var modDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName);
         SpatialBeep.TryInit(modDir);
         SpatialBeep.TryLoadSample(Path.Combine(modDir, "ypdh.wav"));   // 声呐信标自定义导航音效（可选，缺失回退合成"叮"，2026-09-03）
+#if !WKA_STABLE
         CaptureLog.Init(modDir);   // 战斗捕获日志（Ctrl+W）写 mod 目录，独立文件（2026-09-21 用户需求）
+#endif
         // 复查播报记录（Ctrl+L）：读回 mod 目录"复查记录.txt"（热重载/重装 mod 都不丢，
         // 2026-09-21 用户方案）。必须早于下面各处播报，否则开局那几句会记不上。
         SpeechHistory.Init(modDir);
@@ -130,8 +134,10 @@ public sealed class WkAccess : ICSharpMod
         // 目标同样是 internal 类（b1.BUIAToggleCloudMove），单独按名字挂。
         CloudMoveGate.Apply(_harmony);
 
+#if !WKA_STABLE
         // 战斗捕获的音效入口（Ctrl+W 用）：目标类 internal，PatchAll 挂不上，跟 CloudMoveGate 一样按名字挂
         CaptureProbe.ApplyPatches(_harmony);
+#endif
 
         // 教学提示条（页面 ID=65 UIGuideNormal）朗读：控件树读不到文字，改走官方引导表
         // （组 ID → 节点 ID → GetGuideNodeDesc 的标题/正文）。目标类 internal，同样按名字挂。
@@ -261,7 +267,9 @@ public sealed class WkAccess : ICSharpMod
         NavigationBeacon.Stop();   // 声呐信标停（2026-09-03）
         TeleportHelper.Stop();  // 传送延迟任务存活标志关闭（2026-08-18）
         RebirthPointLibrary.Save(force: true);   // 原生坐标库落盘（2026-08-13）
+#if !WKA_STABLE
         CaptureProbe.Stop();   // 战斗捕获（Ctrl+W）：卸载/热重载时关闭并冲刷捕获文件（2026-09-21）
+#endif
         GuideTipSpeaker.Stop();   // 教学提示条朗读（ID=65）：卸载后旧代码不再开口（2026-09-21）
         DropAnnouncer.Stop();     // 获得物品播报（数据侧）：作废在途批次（2026-09-21）
         ReviewMode.Stop();        // 复查播报记录：旧程序集不再响应按键回调（记录文件保留）

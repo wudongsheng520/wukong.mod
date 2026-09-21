@@ -55,9 +55,11 @@ public static class DefeatSpeaker
         {
             if (victim == null || victim.IsDestroyed) return;
 
+#if !WKA_STABLE
             // 战斗捕获（Ctrl+W）：小怪在正常玩法里是静默的，捕获期间连小怪一起记进捕获文件
             // （名字/ResID/血条类型/距离/是否环境生物），供"打死怪之后发生了什么"复盘（2026-09-21）
             Diag.CaptureProbe.LogKill(victim, killer);
+#endif
 
             // 只播 Boss/头目（BossBar/EliteBar），小怪（EnemyBar）静默
             var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(victim);
