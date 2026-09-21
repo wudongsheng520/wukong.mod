@@ -36,6 +36,17 @@ public static class A11yTolk
     static bool _failedOnce;                      // 是否加载失败过（节流前提，2026-08-11 修复）
     static long _lastFailTick;                    // 加载失败节流（10s 内不重试，防高频播报刷屏）
 
+    // ── 自估"这句还要念到什么时候"（2026-09-22，排队播报用）──────────────────────
+    // 由来：NVDA 下 Tolk_IsSpeaking 恒 false（见 IsSpeaking 注释），"念完没有"根本问不到；
+    // 排队播报（SpeechQueue）必须知道什么时候轮到它，只能按字数估一个截止时刻。
+    // 经验值与 NavMenu 雷达同一套（300ms 基准 + 170ms/字），再加 250ms 余量——估短了会
+    // 提前插嘴把上一句尾巴切掉，估长了只是多等一会儿，所以宁松不紧。
+    const int EST_BASE_MS = 300;
+    const int EST_CHAR_MS = 170;
+    const int EST_PAD_MS = 250;
+    static int _busyUntilMs;                      // 自估截止时刻（TickCount）
+    static bool _spokenOnce;                      // 没开口过就不算"正在念"（TickCount 可为负，不能用 0 当哨兵）
+
     static void EnsureLoaded()
     {
         if (_loaded) return;
@@ -79,6 +90,18 @@ public static class A11yTolk
         catch { return false; }
     }
 
+    /// <summary>按字数自估一句要念多久（毫秒，含余量）。</summary>
+    public static int EstimateSpeechMs(string? text)
+        => EST_BASE_MS + (text == null ? 0 : text.Length) * EST_CHAR_MS + EST_PAD_MS;
+
+    /// <summary>自估"读屏大概还占着嗓子"（离上次开口还没到自估截止时刻）。
+    ///
+    /// 为什么不用 <see cref="IsSpeaking"/>：NVDA 驱动没实现它，恒 false，问了等于没问。
+    /// 用途：<see cref="SpeechQueue"/> 排队时判断"能不能轮到我"。
+    /// 注意：只统计走本类的播报，读屏自己去念别的东西（浏览网页等）不在内。</summary>
+    public static bool IsLikelySpeaking
+        => _spokenOnce && Environment.TickCount - _busyUntilMs < 0;
+
     public static void Speak(string text, bool interrupt = false)
     {
         if (string.IsNullOrEmpty(text)) return;
@@ -93,6 +116,13 @@ public static class A11yTolk
 
         try
         {
+            // 记自估截止时刻（只被排队/让路逻辑读，不改任何现有播报行为）：
+            // 抢断式从现在起算；排队式（interrupt=false，NVDA 自己排在后面）接在当前这句之后。
+            int now = Environment.TickCount;
+            int start = interrupt ? now : Math.Max(now, _busyUntilMs);
+            _busyUntilMs = start + EstimateSpeechMs(text);
+            _spokenOnce = true;
+
             if (!Tolk_Speak(text, interrupt))
             {
                 A11yLog.Warning($"{Prefix} Tolk_Speak returned false: \"{text}\"");

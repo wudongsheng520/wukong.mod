@@ -27,6 +27,9 @@ namespace WkAccess.BM.UI;
 /// 名字：<see cref="BagItemTracker.ResolveItemName"/>（装备/物品/精魄都能解），精魄再走
 /// <see cref="BagItemTracker.ResolveSoulSkillName"/> 兜底；灵蕴是货币（物品表里查不到）单独特判。
 /// 名字解不出来的**不念**（念"物品8033"等于没念），但写一条 Warning 留痕，方便回头补。
+///
+/// 2026-09-22（用户拍板"先弄排队看看"）：念的那一下从"直接抢断"改成走 <see cref="SpeechQueue"/>
+/// 排队线——"获得X"不再把正在念的弹窗/教学内容从中间截断。没人念时行为与原来一致。
 /// </summary>
 public static class DropAnnouncer
 {
@@ -111,10 +114,11 @@ public static class DropAnnouncer
                 A11yLog.Info($"[Drop] 朗读: {text}");
                 // 复查记录（Ctrl+L）：记"当时真念出去的那一句"（合并后的整句算一条）
                 SpeechHistory.Add(text);
-                FThreading.RunOnGameThread(() =>
-                {
-                    try { if (_alive) A11yTolk.Speak(text!, interrupt: true); } catch { }
-                });
+                // 2026-09-22 用户拍板"先弄排队看看"：走 SpeechQueue 而不是直接抢断——
+                // "获得X"不再把正在念的弹窗/教学内容截断，没人念时照旧立刻开口（听感不变）。
+                // 排队线程无要求，直接在本任务线程上入队（原来包的 FThreading.RunOnGameThread
+                // 是为了给 Tolk 让到游戏线程，实际 Tolk 调用不限线程，这里去掉少一层延迟）。
+                SpeechQueue.Say(text!, "掉落");
             }
             catch { }
         });
