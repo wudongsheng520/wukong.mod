@@ -949,6 +949,7 @@ public static class NavMenu
         _lastLockSlot = _enemyLock;
         A11yLog.Debug($"[NavMenu] 锁定怪物: {_enemyLock.Name}");
         Speak("已锁定");
+        _lastEnemyTrackMs = Environment.TickCount;   // 雷达节拍从锁定时刻起算：3 秒后念第一句实时位置
         // 2026-08-17 用户要求：怪物锁改为锁定即导航（原仅追踪播报）。
         // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长），owner=怪物锁（只有下键长按能停）
         StealNavigation(_enemyLock);   // 导航归别人 → 撕旧票（锁与导航一一对应）
@@ -1006,10 +1007,78 @@ public static class NavMenu
             PollSlot(_enemyLock, kind: "怪物");
             PollSlot(_interactLock, kind: "交互物");
             PollSlot(_storyLock, kind: "剧情");
+            TickEnemyTracker();   // 战斗中锁定怪：每 3 秒念一次实时方位/距离（2026-09-22）
         }
         catch (Exception ex)
         {
             A11yLog.Warning($"[NavMenu] 锁定巡检异常: {ex.Message}");
+        }
+    }
+
+    // ── 锁定怪实时位置雷达（战斗中每 3 秒一次，2026-09-22 用户需求）────────────
+
+    /// <summary>雷达播报间隔（毫秒）："锁定怪物时每 3 秒播报一次实时位置"。</summary>
+    const int EnemyTrackIntervalMs = 3000;
+
+    /// <summary>上次雷达播报时刻（0=还没播过，会立刻补一次）。只在游戏线程读写
+    /// （PollLockedTarget 全程 RunOnGameThread；LockEnemy 也在游戏线程）。</summary>
+    static long _lastEnemyTrackMs;
+
+    /// <summary>上一句雷达"自估还没念完"的截止时刻（毫秒）。Tolk 的 IsSpeaking 在 NVDA 下恒为 false
+    /// （见 A11yTolk 注释），所以按字数自估兜底：上一句没念完就跳过本轮、不排队——
+    /// 排队会让念出来的位置越来越旧，还会堵住别的播报。</summary>
+    static long _enemyTrackBusyUntilMs;
+
+    /// <summary>按字数估一句中文播报占喇叭多久（毫秒）：默认语速约 5~6 字/秒，
+    /// 取 170ms/字 + 300ms 起播余量（只用来"别挤掉上一句"，宁可估长一点）。</summary>
+    static int EstimateSpeechMs(string text) => 300 + text.Length * 170;
+
+    /// <summary>战斗中锁着怪 → 每 3 秒念一次它"此刻"的方位/距离。跟着 <see cref="PollLockedTarget"/>
+    /// 的 ~500ms 巡检节拍走（节拍够密，3 秒误差最多半秒）。
+    /// 只在战斗中生效的理由：脱战时"锁定即导航"，RouteFollower 全程在报路线（弯道/进度/偏离/到达），
+    /// 再插一路 3 秒播报只会互相打断；战斗中导航整轮静默（RouteFollower 看 CombatGate），
+    /// 声道正好空出来给它。念不完/正在念别的 → 本轮跳过，下个 500ms 巡检再试。</summary>
+    static void TickEnemyTracker()
+    {
+        var t = _enemyLock;
+        if (t == null || !Battle.CombatGate.IsActive)
+        {
+            _lastEnemyTrackMs = 0;   // 解锁/脱战清零 → 下次锁上（或再进战斗）立刻恢复节拍
+            _enemyTrackBusyUntilMs = 0;
+            return;
+        }
+        long now = Environment.TickCount;
+        if (_lastEnemyTrackMs != 0 && now - _lastEnemyTrackMs < EnemyTrackIntervalMs) return;
+        // 开着背包/设置等输入型页面、或正在弹传送询问 → 让位（别跟菜单朗读抢喇叭）。
+        // 放在节拍判断之后：这几种状态下不消耗节拍，关掉页面后最多半秒就接着念。
+        if (CurrentMode != Mode.Idle || EnvironmentScanSpeaker.IsInputPageBlocked()) return;
+        if (A11yTolk.IsSpeaking() || now < _enemyTrackBusyUntilMs) return;   // 让位，不打断也不排队
+        _lastEnemyTrackMs = now;
+        AnnounceEnemyLive(t);
+    }
+
+    /// <summary>念一次锁定怪此刻的方位/距离（雷达用：只念位置，不念血量——血量短按下键随时可问）。
+    /// 目标消失/读不到玩家位置 → 静默返回，解锁交给锁定巡检（TryReacquireEnemy/AutoUnlock）。</summary>
+    static void AnnounceEnemyLive(NavPoint t)
+    {
+        try
+        {
+            if (t.Actor == null || t.Actor.IsDestroyed) return;
+            var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
+            if (playerPos == null) return;
+            var p = t.Actor.GetActorLocation();
+            double dx = p.X - playerPos.Value.X, dy = p.Y - playerPos.Value.Y;
+            double dist = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
+            var dir = EnvironmentScanner.AzimuthToWord(CalcAzimuth(playerPos.Value, p.X, p.Y));
+            var text = EnvironmentScanner.FormatAliveTarget(t.Name, -1f, dir, dist);
+            _enemyTrackBusyUntilMs = (long)Environment.TickCount + EstimateSpeechMs(text);
+            // 日志留实时坐标：排查"报的位置不对"时能跟玩家朝向对账（用户听不到坐标，纯给开发看）
+            A11yLog.Debug($"[NavMenu] 锁定怪雷达: {text} (坐标 {p.X:F0},{p.Y:F0},{p.Z:F0})");
+            Speak(text, interrupt: false);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[NavMenu] 锁定怪雷达异常: {ex.Message}");
         }
     }
 
