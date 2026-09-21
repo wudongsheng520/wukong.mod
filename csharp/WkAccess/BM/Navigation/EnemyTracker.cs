@@ -88,6 +88,19 @@ public static class EnemyTracker
         { 4183, "兔子" },          // SZLC_rabbit
         { 4184, "鹿" },            // SZLC_deer_M
         { 4185, "乌龟" },          // SZLC_tortoise
+        // ── 2026-09-21 补充：同族的 2.0 环境生物「牛蛙」 ────────────────────────────────
+        // 依据（用户 2026-09-21 14:48 第一章苍狼林下键扫怪实测）：日志
+        //   `怪物@45m(100%)(res=4718 UNIT_szlc_Bullfrog_02_C)`
+        //   ——名字四级全空（影神图卡表无、B2D 无、战斗信息扩展表无/空、手工表无），只念「怪物」；
+        //   同轮还有 5 只这种单位被坐标兜底借成了「广智」「赤髯龙」（见 EnvironmentScanner 2026-09-21 注释）。
+        // 身份依据：pak 文件清单里同族资产是
+        //   `00Main/Animation/Online/SZLC/SZLC_Frog/AmericanBullfrog/...`（AmericanBullfrog = 牛蛙）。
+        // 与 4180~4185 六只猎物同源（SZLC 补充表 UnitName 为空、zh locres 没有词条、影神图无卡），
+        // 只能按资产名念。**同批还有 UNIT_szlc_Wa_01 / hema_01 / xishuai_01 / tanglang_01 /
+        // WildBoar / Hedgehog / Scorpion / mouse 等**：资产名对应的中文名定不下来（hema 可能是蛤蟆、
+        // 也可能被当成河马），宁可不写、让它照实念「怪物」，也不写错名。以后遇到就按日志里的
+        // `(res=xxxx 类名)` 逐条补。
+        { 4718, "牛蛙" },          // UNIT_szlc_Bullfrog_02_C（SZLC_Frog/AmericanBullfrog）
         // ── 2026-09-20 五次补充：官方「单位战斗信息扩展（SZ 补充表）」里有名字、影神图卡表里没有的条目 ──
         // 来源：`PakNav --dump "PBTable/NoneRuntime/FUStUnitBattleInfoExtendDesc-SZ"` → 逐条把
         // ID（resId*100+序号）折算成 resId 后，和 CardDesc 的 164 条映射对差集，下面这些是**卡表里没有**的。

@@ -723,7 +723,9 @@ public static class EnvironmentScanner
     /// 先搜原分类再补搜 renwu：已有 boss/toumu 匹配的行为完全不变，renwu 只当额外救生网；
     /// 普通小怪不加 renwu（防把任务 NPC 点名字套到路过小怪头上）。
     /// 2026-09-17：③分两轮——先在"同层"（高度差 ≤ 25 米）登记点里找两类，找不到再整轮退回
-    /// "只比平面距离"的老逻辑（老逻辑永远兜得住，只是会被上下层的点抢名字）。</summary>
+    /// "只比平面距离"的老逻辑（老逻辑永远兜得住，只是会被上下层的点抢名字）。
+    /// 2026-09-21：③**只对 Boss/精英级单位（BossBar/EliteBar）生效**，小怪与环境生物一律不借名字
+    /// ——认不出就照实念「怪物」（详见 ③ 处注释与 docs/LESSONS-新内容单位名字.md 第五节）。</summary>
     public static string ResolveUnitName(AActor unit, out bool isBossLike)
     {
         isBossLike = false;
@@ -742,11 +744,19 @@ public static class EnvironmentScanner
         //    起因（用户实测）：八戒二战时下键扫怪把满血在打的猪八戒念成"琴螂仙"——
         //    琴螂仙登记点在上一层（高 112 米）、平面只差 17 米，"头目"类一击命中就返回，
         //    同层 22 米的【猪八戒】（登记为 renwu）永远轮不到。同一函数也供击败播报使用。
+        //    2026-09-21 收紧：**只给 Boss/精英级单位借名字**（isBig），小怪/环境生物一律不借。
+        //    起因（用户实测，第一章苍狼林）：2.0 环境生物牛蛙（resId=4718 Unit_szlc_Bullfrog_02_C，
+        //    游戏自己的名字表里没有它）蹲在广智/赤髯龙登记点 74~99 米外，被借成了「广智」「赤髯龙」
+        //    ——用户下键听到「广智，100%，左方，19米」，可广智早打死了、坐标也对不上（同一轮 5 只
+        //    牛蛙全被借名：1 只广智 + 4 只赤髯龙）。同一批踩坑还有 4441/4442：在 1000 米高度差外
+        //    被借成「火焰山土地/阴阳鱼」。小怪没有名字源就该念「怪物」；借 80~100 米外的 Boss 名
+        //    是**编造**，比没名字更糟。（LESSONS-新内容单位名字.md 第五节「遗留」的根治做法。）
         var pos = unit.GetActorLocation();
         var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(unit);
         bool isBig = bar != null && (bar.BarType == BtlShare.EBGUBloodBarType.BossBar ||
                                      bar.BarType == BtlShare.EBGUBloodBarType.EliteBar);
         int resId = (unit as BGUCharacterCS)?.GetResID() ?? 0;
+        if (!isBig) return name;   // 小怪/环境生物：不借 Boss 登记点的名字（2026-09-21）
         AreasData.Point? near = null;
         bool sameFloorHit = false;
         foreach (bool firstRound in new[] { true, false })
@@ -754,7 +764,7 @@ public static class EnvironmentScanner
             double zTol = firstRound ? SameFloorZDiff : 0;   // 第一轮同层，第二轮不限高度（老逻辑）
             near = AreasData.GetNearestInCurrentMap(pos.X, pos.Y, pos.Z, new[] { "boss", "toumu" }, 100.0, zTol);
             // 2026-09-10 第二段：Boss/精英级单位再搜任务人物点（NPC 型 Boss 驻点登记在 renwu）
-            if (near == null && isBig)
+            if (near == null)
                 near = AreasData.GetNearestInCurrentMap(pos.X, pos.Y, pos.Z, new[] { "renwu" }, 100.0, zTol);
             if (near != null) { sameFloorHit = firstRound; break; }
         }
@@ -770,8 +780,7 @@ public static class EnvironmentScanner
             return near.Name;
         }
         // 兜底也失败：Boss/精英级单位把单位ID+坐标记进日志（手工补"单位ID→名字"表的原始素材）
-        if (isBig)
-            LogFallbackOnce(resId, $"[Scan] 名字解析失败(Boss/精英): resId={resId} 位置=({pos.X:F0},{pos.Y:F0},{pos.Z:F0})");
+        LogFallbackOnce(resId, $"[Scan] 名字解析失败(Boss/精英): resId={resId} 位置=({pos.X:F0},{pos.Y:F0},{pos.Z:F0})");
         return name;   // 兜底失败："怪物"（调用方决定显示什么）
     }
 
