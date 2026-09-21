@@ -81,11 +81,21 @@ if (extend != null && !string.IsNullOrEmpty(extend.UnitName)) return extend.Unit
    再反射遍历属性即可（反射版几十行；直接 `ToString()` 只给类名，没用）。
 3. 找 API：`CecilProbe.exe <关键字> <dll> --dump <GameDll目录>`（注意本机 GameDll 路径要显式传末位参数）。
 
-## 五、遗留（未改，留给用户定夺）
+## 五、「坐标兜底借名字」——已根治（2026-09-21）
 
-* 「坐标兜底借名字」对**小怪**仍然生效：认不出的单位若站在 boss/toumu 登记点 100 米内，会念成那个
-  boss 的名字（兔子那次就是）。名字源补齐后触发概率低很多，但没根治；要根治就是只让
-  Boss/精英级单位借名字（小怪不借）。
+* **根治做法**：`EnvironmentScanner.ResolveUnitName` 第③级「坐标兜底」现在只对 **Boss/精英级**单位
+  （`BossBar`/`EliteBar`）生效；小怪与环境生物认不出名字就照实念「怪物」，不再借 100 米内
+  boss/toumu 登记点的名字。名字表补齐才是正解——借名字 = 编造。
+* 压垮它的最后一根稻草（用户实测 2026-09-21 14:48~14:52，第一章苍狼林）：2.0 环境生物**牛蛙**
+  （`resId=4718`、类名 `UNIT_szlc_Bullfrog_02_C`、游戏自己的名字表里没有它）一口气 5 只被借成
+  「广智」（平面 82 米）/「赤髯龙」（平面 74~99 米）——用户听到「广智，100%，左方，19米」，
+  可广智早打死了、坐标也对不上；同一轮另一只牛蛙念「怪物」。日志一一对应：扫描行里 5 个借名
+  = 同一毫秒的 5 行 `坐标兜底 … resId=4718`。更早还有 `4441/4442` 在 1000 米高度差外
+  （「任意层(老逻辑)」那一轮）被借成「火焰山土地/阴阳鱼」。
+* 牛蛙已补进 `_resIdFallback`（依据：pak 清单同族资产 `00Main/Animation/Online/SZLC/SZLC_Frog/
+  AmericanBullfrog`，AmericanBullfrog = 牛蛙）；同批 `wa / hema / xishuai / tanglang / WildBoar /
+  Hedgehog / Scorpion / mouse` 等资产名对应的中文名定不下来 → **不收**，宁可念「怪物」。
+  以后再遇到新单位，看扫描日志里的 `(res=xxxx 类名)` 逐条补。
 * `4441 / 4442`（HP 30 万的连战变体，2026-09-20 11:59 打了 12/39 次起手）在任何官方表里都没有名字字段
   （`FUStUnitBattleInfoExtendDesc` 基础表 + SZ 表都是空名，`FUStUnitDeadDesc` 也没有），暂时念
   「Boss/怪物」，没敢乱起名。
