@@ -1057,8 +1057,10 @@ public static class NavMenu
         AnnounceEnemyLive(t);
     }
 
-    /// <summary>念一次锁定怪此刻的方位/距离（雷达用：只念位置，不念血量——血量短按下键随时可问）。
-    /// 目标消失/读不到玩家位置 → 静默返回，解锁交给锁定巡检（TryReacquireEnemy/AutoUnlock）。</summary>
+    /// <summary>念一次锁定怪此刻的血量/方位/距离（雷达用；血量口径与扫怪完全一致，2026-09-22 用户要求带上血量）。
+    /// 目标消失/读不到玩家位置 → 静默返回，解锁交给锁定巡检（TryReacquireEnemy/AutoUnlock）。
+    /// 这里**不看** bar.IsDead（那个标志不可靠，见 PollSlot 里 2026-08-10 的教训：战前就会标死，
+    /// 照它闭嘴会让雷达整场不响）；真死了血量念成 0%，巡检该解锁照旧解锁。</summary>
     static void AnnounceEnemyLive(NavPoint t)
     {
         try
@@ -1070,7 +1072,15 @@ public static class NavMenu
             double dx = p.X - playerPos.Value.X, dy = p.Y - playerPos.Value.Y;
             double dist = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
             var dir = EnvironmentScanner.AzimuthToWord(CalcAzimuth(playerPos.Value, p.X, p.Y));
-            var text = EnvironmentScanner.FormatAliveTarget(t.Name, -1f, dir, dist);
+            // 血量：血条被游戏点亮时用血条字段；第六章花果山那类"没点亮"的单位（BarType=None）
+            // 血条字段恒为 0，照念会念成 0%——改用游戏属性口径 Hp/HpMax（读不到给 -1，播报自动省略血量段）。
+            // 与 EnvironmentScanner.CollectEnemies 同款口径（2026-09-20 修）。
+            var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(t.Actor);
+            float hpPct = bar != null ? bar.BloodBarPercent * 100f : -1f;
+            if (bar == null || bar.BarType == BtlShare.EBGUBloodBarType.None)
+                hpPct = WorldEntityScanner.ReadHpPercent(t.Actor);
+
+            var text = EnvironmentScanner.FormatAliveTarget(t.Name, hpPct, dir, dist);
             _enemyTrackBusyUntilMs = (long)Environment.TickCount + EstimateSpeechMs(text);
             // 日志留实时坐标：排查"报的位置不对"时能跟玩家朝向对账（用户听不到坐标，纯给开发看）
             A11yLog.Debug($"[NavMenu] 锁定怪雷达: {text} (坐标 {p.X:F0},{p.Y:F0},{p.Z:F0})");
