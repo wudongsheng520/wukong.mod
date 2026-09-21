@@ -1,0 +1,32 @@
+﻿WkAccess 随包第三方组件与许可证说明
+====================================
+整理日期：2026-09-22
+
+本 mod 的语音播报依赖下列第三方组件，发布包里随附它们的二进制文件。
+按各自许可证的要求，这里附上许可证全文与来源，方便核查。
+
+1) Tolk.dll —— 屏幕朗读抽象层（语音"转接头"）
+   构建版本：tolk-x64-RelWithDebInfo+20250821+1f6ca39
+             （对应提交 1f6ca39，2025-08-10）
+   来源仓库：https://github.com/sig-a11y/tolk
+   许可证  ：GNU LGPL v3 —— 全文见本目录 Tolk-LGPLv3.txt
+   源码获取：https://github.com/sig-a11y/tolk （提交见上）
+   说明    ：LGPLv3 允许以动态链接方式随非自由软件分发，但需附许可证全文，
+             并提供对应源码的获取途径（上面仓库地址即是）。
+
+2) nvdaControllerClient64.dll —— NVDA 对外客户端接口
+   来源    ：随 sig-a11y/tolk 发布包分发（libs/x64/）
+   上游    ：https://github.com/nvaccess/nvda （extras/controllerClient）
+   许可证  ：GNU LGPL v2.1 —— 全文见本目录 nvdaControllerClient-LGPLv2.1.txt
+
+3) SAAPI64.dll —— System Access 读屏接口（该读屏已停止开发）
+   来源    ：随 sig-a11y/tolk 发布包分发（libs/x64/），上游未单独声明许可证
+
+4) BoyCtrl-x64.dll —— 保益悦听朗读 API（国内读屏）
+   来源    ：随 sig-a11y/tolk 发布包分发（libs/x64/）
+   上游说明：https://github.com/sig-a11y/BoyCtrl-API （仓库未声明许可证）
+
+备注：
+- 上面 3)、4) 只在玩家使用对应读屏时才会被 Tolk 加载；用 NVDA 时不会加载它们。
+  如果只面向 NVDA 用户，删掉这两个 DLL 不影响 mod 使用。
+- Tolk.dll 与 nvdaControllerClient64.dll 是 mod 发声的必需品，请勿删除。

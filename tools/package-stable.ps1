@@ -19,6 +19,9 @@
 #   b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\  mod 本体（DLL+NAudio4+json4+hrtf+ypdh.wav，不含玩家日志/坐标数据）
 #   安装说明.txt / 更新日志.txt             来自 release\（打包前请先写好）
 #   文件校验.txt                            本脚本按打包内容生成的 MD5 清单（完整性核对用）
+#   licenses\                               第三方许可证 + 来源说明（2026-09-22 补）：
+#                                           Tolk=LGPLv3、nvdaControllerClient=LGPLv2.1。
+#                                           LGPL 随包分发二进制必须附许可证全文，放包根好找。
 #
 # 打完包自检（2026-09-21 加）：重新打开 zip 逐条目比大小 + MD5，再断言包里没有 CaptureProbe/CaptureLog。
 # 注意: 本文件必须保存为带 BOM 的 UTF-8（PowerShell 5.1 对无 BOM 的 UTF-8 按 GBK 解码，中文会把代码行吃掉）。
@@ -93,6 +96,13 @@ Copy-Item "$mod\hrtf" "$modDst\hrtf" -Recurse
 
 # ⑤ 玩家文档（release\ 下，打包前写好）
 Copy-Item (Join-Path $repo 'release\安装说明.txt'), (Join-Path $repo 'release\更新日志.txt') $stage
+
+# ⑤.5 第三方许可证 + 来源说明（2026-09-22 补）：Tolk 是 LGPLv3、nvdaControllerClient 是
+#     LGPLv2.1，随包分发二进制必须附许可证全文；放包根 licenses\，玩家解压就能看到。
+#     不放 bin64（那是游戏目录，不塞杂文件）。源在 csharp\WkAccess\runtime\licenses\。
+$licenses = Join-Path $repo 'csharp\WkAccess\runtime\licenses'
+if (-not (Test-Path $licenses)) { throw "找不到许可证目录: $licenses（缺了它发布包不合规，不能打包）" }
+Copy-Item $licenses $stage -Recurse
 
 # ⑥ 生成 MD5 校验清单（跟着包一起发出去，谁都能核对文件完整性）
 $staged = Get-ChildItem $stage -Recurse -File | Sort-Object FullName
