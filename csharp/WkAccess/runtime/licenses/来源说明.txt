@@ -22,11 +22,14 @@
 3) SAAPI64.dll —— System Access 读屏接口（该读屏已停止开发）
    来源    ：随 sig-a11y/tolk 发布包分发（libs/x64/），上游未单独声明许可证
 
-4) BoyCtrl-x64.dll —— 保益悦听朗读 API（国内读屏）
-   来源    ：随 sig-a11y/tolk 发布包分发（libs/x64/）
-   上游说明：https://github.com/sig-a11y/BoyCtrl-API （仓库未声明许可证）
+4) BoyCtrl-x64.dll —— 保益悦听朗读 API（国内读屏）【已于 2026-09-22 移出发布包，见下】
 
 备注：
-- 上面 3)、4) 只在玩家使用对应读屏时才会被 Tolk 加载；用 NVDA 时不会加载它们。
-  如果只面向 NVDA 用户，删掉这两个 DLL 不影响 mod 使用。
+- 保益那个 DLL（BoyCtrl-x64.dll，402 KB）2026-09-22 按用户要求移出发布包：它的上游仓库
+  （https://github.com/sig-a11y/BoyCtrl-API）没有声明任何许可证，随包分发不合规；
+  而玩家用 NVDA 时它也根本不会被加载。
+  影响：Tolk 加载不到这个桥 DLL 就跳过保益读屏（驱动里每一步都判空，不会报错也不会崩），
+  NVDA / 争渡 不受影响。要恢复保益支持，把该 DLL 放回游戏 bin64 根目录即可。
+- 上面 3) SAAPI64.dll 只在玩家使用 System Access 读屏时才会被 Tolk 加载；用 NVDA 时不会加载。
+  该读屏已停止开发，若要进一步精简，删掉它和这一条说明即可。
 - Tolk.dll 与 nvdaControllerClient64.dll 是 mod 发声的必需品，请勿删除。

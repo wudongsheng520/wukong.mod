@@ -13,7 +13,9 @@
 # 结构（开箱即用，缺一不可）:
 #   b1\Binaries\Win64\version.dll           加载器注入钩子（游戏更新可能清掉，必须随包）
 #   b1\Binaries\Win64\Tolk.dll              语音引擎（同随包；Tolk 按进程目录搜索依赖）
-#   b1\Binaries\Win64\nvdaControllerClient64.dll / SAAPI64.dll / BoyCtrl-x64.dll
+#   b1\Binaries\Win64\nvdaControllerClient64.dll / SAAPI64.dll
+#                                          各家读屏的桥。2026-09-22 起不再随包保益的
+#                                          BoyCtrl-x64.dll（上游未声明许可证；用 NVDA 时也不会加载）
 #   b1\Binaries\Win64\CSharpLoader\...      加载器框架（0Harmony/CSharpManager.bin/CSharpModBase.dll/Mono.Cecil x4/SharpDX x2）
 #   b1\Binaries\Win64\CSharpLoader\b1cs.ini 玩家配置：Console=0（不弹黑窗口；仅控制台显示开关，不影响加载）
 #   b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\  mod 本体（DLL+NAudio4+json4+hrtf+ypdh.wav，不含玩家日志/坐标数据）
@@ -65,8 +67,10 @@ $modDst    = Join-Path $loaderDst 'Mods\WkAccess'
 Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $modDst | Out-Null
 
-# ① bin64 根: 注入钩子 + 语音四件套（本机由 csproj 构建目标从 runtime\ 补齐，这里直接镜像）
-Copy-Item "$bin64\version.dll", "$bin64\Tolk.dll", "$bin64\nvdaControllerClient64.dll", "$bin64\SAAPI64.dll", "$bin64\BoyCtrl-x64.dll" "$stage\b1\Binaries\Win64"
+# ① bin64 根: 注入钩子 + 语音三件套（本机由 csproj 构建目标从 runtime\ 补齐，这里直接镜像）
+#    2026-09-22 去掉了保益的 BoyCtrl-x64.dll（用户要求）：上游仓库没声明许可证，随包分发不合规；
+#    玩家用 NVDA 时 Tolk 也不会加载它。要恢复保益支持，把该 DLL 放回 bin64 根即可。
+Copy-Item "$bin64\version.dll", "$bin64\Tolk.dll", "$bin64\nvdaControllerClient64.dll", "$bin64\SAAPI64.dll" "$stage\b1\Binaries\Win64"
 
 # ② 加载器框架
 $loader = Join-Path $bin64 'CSharpLoader'

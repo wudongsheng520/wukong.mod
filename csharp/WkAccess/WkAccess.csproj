@@ -134,7 +134,8 @@
         <MakeDir Directories="$(ModFolder)" Condition="!Exists('$(ModFolder)')" />
         <!-- 游戏 bin64 根目录运行时挂钩（2026-08-22 修复"开箱即用"）： -->
         <!-- version.dll = 加载器注入钩子（游戏更新会清空 bin64 非游戏文件，丢了它 mod 根本不加载）； -->
-        <!-- Tolk 四件套 = 语音引擎（Tolk 内部 LoadLibrary 按进程目录搜索，必须放 bin64 根；缺了没声音）。 -->
+        <!-- Tolk 三件套 = 语音引擎（Tolk 内部 LoadLibrary 按进程目录搜索，必须放 bin64 根；缺了没声音）。
+             2026-09-22 起不再带保益的 BoyCtrl-x64.dll（上游没声明许可证；用 NVDA 时也不会加载）。 -->
         <!-- 源头在 runtime\ 目录（已随仓库存档），每次构建自动补齐。 -->
         <ItemGroup>
             <RuntimeHooks Include="runtime\*.dll" />
