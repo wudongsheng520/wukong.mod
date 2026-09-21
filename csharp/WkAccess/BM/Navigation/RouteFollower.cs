@@ -365,7 +365,7 @@ internal static class RouteFollower
             }
 
             // 2) 首次寻路（NavMesh 实时寻路）
-            if (!ComputeRoute(origin))
+            if (!ComputeRoute(origin, reason: "发起导航"))
             {
                 lock (Lock) _running = false;
                 return;
@@ -480,7 +480,7 @@ internal static class RouteFollower
                 if (_needReplan)
                 {
                     _needReplan = false;
-                    if (ComputeRoute(pos))
+                    if (ComputeRoute(pos, reason: "切换目标"))
                     {
                         replanned = true;   // 本轮跳过偏离检查（新路径下玩家必然"离路远"）
                         near = NearestIndex(pos);
@@ -505,7 +505,7 @@ internal static class RouteFollower
                     string who = silent ? "CG恢复自动重询" : "玩家主动重询";
                     var repathGoal = new FVector(_goalX, _goalY, _goalZ);
                     float oldEndGap = _path.Count > 0 ? DistanceCm(_path[_path.Count - 1], repathGoal) : float.MaxValue;
-                    if (ComputeRoute(pos))
+                    if (ComputeRoute(pos, reason: who))
                     {
                         near = NearestIndex(pos);
                         walked = _cumCm[near];
@@ -546,7 +546,7 @@ internal static class RouteFollower
                     A11yLog.Info($"[路线跟随] 接力第{_interimHops}段落脚点到（距{_targetName}还有 {toFinal / 100f:F0}m），再问一次路");
                     _interimMode = false;
                     _goalX = _finalX; _goalY = _finalY; _goalZ = _finalZ;   // 换回真目标
-                    if (!ComputeRoute(pos, fromInterimArrival: true))
+                    if (!ComputeRoute(pos, fromInterimArrival: true, reason: "接力到达"))
                     {
                         A11yLog.Warning("[路线跟随] 接力再问失败，停止");
                         break;   // ComputeRoute 内部已播"没有可走路径"
@@ -601,7 +601,7 @@ internal static class RouteFollower
                             A11yLog.Warning($"[接力点] {_relayList.Count} 个点全部走完，最后一段回真目标 {_targetName}");
                             A11yTolk.Speak($"接力点走完，最后一段前往{_targetName}", interrupt: false);
                         }
-                        if (!ComputeRoute(pos))
+                        if (!ComputeRoute(pos, reason: "接力点下一段"))
                         {
                             A11yLog.Warning("[接力点] 下一段规划失败，停止");
                             break;
@@ -641,7 +641,7 @@ internal static class RouteFollower
                         _endReplanCount++;
                         A11yTolk.Speak("自动续航", interrupt: true);
                         
-                        if (!ComputeRoute(pos))
+                        if (!ComputeRoute(pos, reason: "截断续航"))
                         {
                             A11yLog.Warning("[路线跟随] 截断续航重规划失败，停止");
                             break;
@@ -709,7 +709,7 @@ internal static class RouteFollower
                         break;
                     }
                     A11yTolk.Speak("已偏离路线，正在重新规划", true);
-                    if (!ComputeRoute(pos))
+                    if (!ComputeRoute(pos, reason: "偏离重规划"))
                     {
                         A11yLog.Warning("[路线跟随] 重规划失败，停止");
                         break;
@@ -1250,7 +1250,9 @@ internal static class RouteFollower
     /// fromInterimArrival（2026-09-19）：本次调用是"走到接力落脚点之后的再问一次"，
     /// 只影响再接力时的播报用词。
     /// </summary>
-    static bool ComputeRoute(FVector origin, bool fromInterimArrival = false)
+    /// <param name="reason">本次寻路的由头（发起导航/截断续航/玩家重询/CG恢复自动重询/偏离重规划…），
+    /// 只用于开发版路线录制（Ctrl+E）里标注每条路线是怎么来的。</param>
+    static bool ComputeRoute(FVector origin, bool fromInterimArrival = false, string reason = "")
     {
         // 接力模式下发起的重规划（玩家重询/CG 恢复/截断续航）一律问"真目标"——
         // 用户要的是"现在能不能直接到王灵官"，能就换回全程路线（2026-09-19）
@@ -1387,6 +1389,12 @@ internal static class RouteFollower
         _lastAnnouncedTurnNow = -1;
         _lastProgressM = 9999;
         A11yLog.Warning($"[路线跟随] 寻路模式={mode} 全长={total / 100f:F0}m 路径点={_path.Count}");
+#if !WKA_STABLE
+        // 开发版路线录制（Ctrl+E 开/关，2026-09-21 用户方案）：把这一次问出来并采纳的路线整条落盘，
+        // 供事后固化成 bundled-paths.json 内置路线（NavMesh 断口处靠"从通的那一侧"录一条反向复用）。
+        Diag.RouteRecorder.Record(reason, _targetName, mode, origin,
+            new FVector(_goalX, _goalY, _goalZ), _path);
+#endif
         return true;
     }
 

@@ -58,6 +58,15 @@ internal static class KeyBindings
         // 目的：搞清"打死怪几秒后那一声游戏音效在提示什么"，以后好让 mod 把内容念出来。
         // 稳定版（-p:Stable=true）不编译这个开发功能，玩家包里没有这个键。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.W, ToggleCapture);
+
+        // Ctrl+E → 路线录制开关（2026-09-21 用户方案）：打开发起导航后，每次 mod 向游戏导航函数问出
+        // 并被采纳的路线（发起导航/切换目标/玩家重询/CG 恢复重询/接力换段/走到尽头后的"截断续航"
+        // 再规划/偏离重规划）都连路径点一起写进 mod 目录 route-record.jsonl —— 用来在 NavMesh
+        // 断口处从"通的那一侧"录一条真实可走路线，事后固化成 bundled-paths.json。
+        // Ctrl+Shift+E → 清空录制（计数归零 + 删记录文件）。两条绑定用"按没按着 Shift"区分。
+        // 稳定版（-p:Stable=true）同样不编译这组开发功能，玩家包里没有这两个键。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.E, RouteRecorder.Toggle);
+        Utils.RegisterKeyBind(ModifierKeys.Control | ModifierKeys.Shift, Key.E, RouteRecorder.Clear);
 #endif
 
         // Ctrl+L → 复查播报记录（2026-09-21 用户方案）：开门/关门。开着的期间拿上下光标翻条目，
