@@ -167,6 +167,22 @@ public static class EnemyTracker
         { "WildBoar",   "野猪" },   // AM_SZLC_WildBoar_01_Attack_*（attack-skeletons 表）
         { "mouse",      "老鼠" },   // UNIT_szlc_mouse_01
         { "XiShuai",    "蟋蟀" },   // 实机类名 Unit_SZLC_XiShuai_01_C；游戏叫它「蟋蟀击杀点」
+        // ── 2026-09-21 二次补充：拿"单位清单"（unit-names-dump.txt，581 行 / 422 个 resId）对出来的
+        //    2.0 单位。每个词都先确认**游戏自己的中文文本里真的用这个词**（zh locres 全文计数，见行尾），
+        //    再收；游戏文本里没有的词（鼠奴守 0 次、鹰嘴鹭 0 次、牛蛙 0 次）一律不收。
+        { "tanglang01", "螳螂" },   // UNIT_szlc_tanglang01（游戏文本「螳螂」3 次）
+        { "hema",       "蛤蟆" },   // UNIT_szlc_hema_01/02（「蛤蟆」2 次；「河马」0 次 → 不是河马）
+        { "zizhuer",    "蜘蛛" },   // UNIT_szlc_zizhuer_01（「蜘蛛」20 次；「蜘蛛儿」0 次 → 用「蜘蛛」）
+        { "shujing",    "鼠精" },   // UNIT_szlc_shujing_01~03（「鼠精」4 次）
+        { "shijing",    "石精" },   // UNIT_szlc_shijing_01a（「石精」44 次）
+        { "XunShanGui", "巡山鬼" },  // HFM_XunShanGui_01a（「巡山鬼」4 次）
+        { "GanShi",     "干尸" },   // HFM_GanShi_01A（「干尸」1 次）
+        { "XueHou",     "雪猴" },   // LYS_XueHou_P（「雪猴」1 次）
+        { "Wanglingguan", "王灵官" }, // TAMER_szlc_wanglingguan_01（「王灵官」13 次；resId 4712 本身有官方名）
+        { "LingXuZi",   "灵虚子" },  // GYCY_LingXuZi_01（「灵虚子」15 次；resId 1007 在扩展表里没名字）
+        { "YouHun",     "幽魂" },   // GYCY_YouHun（「幽魂」1 次；resId 1039 在扩展表里没名字）
+        { "baiyanmojun", "百眼魔君" }, // UNIT_szlc_baiyanmojun_01（「百眼魔君」10 次）
+        { "daoshi",     "道士" },   // UNIT_szlc_daoshi_01/03/04（「道士」113 次；具体是哪位道人认不出时才用这个通用词）
     };
 
     /// <summary>按物种词表翻译一段资产名/类名文本（整词匹配，长词优先）。认不出返回 null。
@@ -235,6 +251,10 @@ public static class EnemyTracker
         }
         catch { return null; }
     }
+
+    /// <summary>手工兜底表里的名字（清单导出/排查用；没有返回 null）。不参与运行期名字链。</summary>
+    public static string? PeekManualName(int resId)
+        => _resIdFallback.TryGetValue(resId, out var n) && !string.IsNullOrEmpty(n) ? n : null;
 
     /// <summary>影神图卡表里的名字（清单导出/排查用；没有返回 null）。不参与运行期名字链。</summary>
     public static string? PeekCardName(int resId)
