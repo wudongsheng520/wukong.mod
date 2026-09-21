@@ -135,14 +135,19 @@ public static class EnemyTracker
         { 4711, "凤翅将军" },      // 471101
     };
 
-    /// <summary>2.0「神之猎场(SZLC)」环境猎物（2026-09-20 用户实测）：有血条数据组件、下键能扫到，
-    /// 但游戏里**打不了也打不着**，只是丰富环境的生物——一靠近却会把 mod 推进战斗闸门
-    /// （左/上/右 静默、导航暂停），跑图时很烦。判据只有单位ID（4180~4185，资产名
-    /// SZLC_chicken / rhinoceros / Crane / rabbit / deer / tortoise），精确零误伤。
-    /// 只给 CombatGate 判"算不算战斗"用，不影响扫描与名字。</summary>
+    /// <summary>2.0「神之猎场(SZLC)」环境生物（2026-09-20 用户实测，2026-09-21 补青蛙）：有血条数据组件、
+    /// 下键能扫到，但游戏里**打不了也打不着**（用户实机确认：它们不会打人），只是丰富环境的生物——
+    /// 可一靠近就会把 mod 推进战斗闸门（左/上/右 静默、导航暂停），跑图时很烦。
+    /// 判据只有单位ID（精确零误伤）：4180~4185 六只猎场猎物（资产名 SZLC_chicken / rhinoceros / Crane /
+    /// rabbit / deer / tortoise）+ 4718 青蛙（UNIT_szlc_Bullfrog_02_C）。
+    /// **注意**：这批单位游戏都给挂了"敌对"阵营旗（BGUIsEnemyTeam 为 true），所以"非敌对阵营"那条
+    /// 通用判据对它们没用，只能靠这张ID表——青蛙当初漏在表外，就是因此在蛇径被当成敌人
+    /// （靠近进战斗 + 下键念出来，2026-09-21 实机）。
+    /// 用途：① CombatGate 判"算不算战斗"；② 下键怪物扫描判"扫不扫"（Ctrl+Q 开关）。</summary>
     public static bool IsAmbientPrey(int resId) => resId switch
     {
         4180 or 4181 or 4182 or 4183 or 4184 or 4185 => true,
+        4718 => true,   // 青蛙 UNIT_szlc_Bullfrog_02_C（用户 2026-09-21 实机确认不会打人）
         _ => false,
     };
 
