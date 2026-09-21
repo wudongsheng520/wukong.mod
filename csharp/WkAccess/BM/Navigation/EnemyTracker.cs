@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using b1.Protobuf.DataAPI;
 using WkAccess.A11y;
+using WkAccess.A11y.UE;
 using WkAccess.BM.UI;
 
 namespace WkAccess.BM.Navigation;
@@ -143,6 +144,107 @@ public static class EnemyTracker
         _ => false,
     };
 
+    // ── 资产名 → 中文（名字链最后一级，2026-09-21）───────────────────────────────
+    /// <summary>物种词表：认 actor 类名 / 资产路径里的**整段单词**（`UNIT_szlc_Bullfrog_02_C` → Bullfrog → 牛蛙；
+    /// `.../SZLC_rabbit/UDDC_szlc_rabbit` → rabbit → 兔子），不做模糊猜词。
+    /// 用途：游戏自己的名字表里**压根没有**这只单位时（2.0 环境生物那批：SZ 补充表 UnitName 为空、
+    /// zh locres 没词条、影神图没卡、手工表也没有）至少念出"是什么东西"，而不是「怪物」。
+    /// 纪律：每个词都要有出处（注释里写明资产路径或实机日志）；**中文定不下来的一律不收**——
+    /// 宁可念「怪物」也不写错名（docs/LESSONS-新内容单位名字.md）。</summary>
+    static readonly Dictionary<string, string> _assetWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        // 2.0「神之猎场(SZLC)」野生动物：六只猎物的中文名本来也是按资产名念的
+        { "Bullfrog",   "牛蛙" },   // SZLC_Frog/AmericanBullfrog（实机类名 UNIT_szlc_Bullfrog_02_C）
+        { "chicken",    "鸡" },     // SZLC_chicken_M
+        { "rabbit",     "兔子" },   // SZLC_rabbit
+        { "deer",       "鹿" },     // SZLC_deer_M
+        { "rhinoceros", "犀牛" },   // SZLC_rhinoceros_M
+        { "tortoise",   "乌龟" },   // SZLC_tortoise
+        { "turtle",     "乌龟" },   // SZLC_turtle（另一种拼法的龟）
+        { "Crane",      "鹤" },     // SZLC_Crane
+        { "Hedgehog",   "刺猬" },   // UNIT_szlc_Hedgehog_01（pak 资产清单）
+        { "Scorpion",   "蝎子" },   // UNIT_szlc_Scorpion_01
+        { "WildBoar",   "野猪" },   // AM_SZLC_WildBoar_01_Attack_*（attack-skeletons 表）
+        { "mouse",      "老鼠" },   // UNIT_szlc_mouse_01
+        { "XiShuai",    "蟋蟀" },   // 实机类名 Unit_SZLC_XiShuai_01_C；游戏叫它「蟋蟀击杀点」
+    };
+
+    /// <summary>按物种词表翻译一段资产名/类名文本（整词匹配，长词优先）。认不出返回 null。
+    /// 运行期名字链与"单位清单导出"共用这一支，保证两边口径一致。</summary>
+    public static string? TranslateAssetName(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return null;
+        foreach (var word in text!.Split('_', ' ', '/', '\\', '.'))
+        {
+            if (word.Length == 0) continue;
+            if (_assetWords.TryGetValue(word, out var cn)) return cn;
+            // 复合词（如 AmericanBullfrog）：整词里含长度 ≥ 6 的词表项才算，防短词乱命中
+            foreach (var kv in _assetWords)
+            {
+                if (kv.Key.Length >= 6 && word.IndexOf(kv.Key, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return kv.Value;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>资产名兜底（2026-09-21，名字链第 6 级）：先认 actor 类名，认不出再拿游戏死亡表里的
+    /// 资产路径认一次（`BGW_GameDB.GetUnitDeadDescDicByUnitResID` → `DeathDispConfigPath`）。
+    /// 结果按类名缓存（含"认不出"的负结果），扫描热路径不重复算；每次新类名记一行日志，
+    /// 以后要补词表就看日志里这一行。</summary>
+    static readonly Dictionary<string, string?> _assetNameCache = new();
+
+    static string? ResolveByAssetName(AActor? actor)
+    {
+        try
+        {
+            if (actor == null) return null;
+            string cls = "";
+            try { cls = WkUtils.GetClassName(actor); } catch { }
+            if (string.IsNullOrEmpty(cls)) return null;
+            lock (_assetNameCache)
+            {
+                if (_assetNameCache.TryGetValue(cls, out var cached)) return cached;   // cached 可能是 null（认不出）
+            }
+
+            var hit = TranslateAssetName(cls);
+            if (hit == null && actor is BGUCharacterCS unit)
+            {
+                // 类名认不出 → 用游戏自己的死亡配置资产路径再认一次
+                string? path = null;
+                try
+                {
+                    var dic = BGW_GameDB.GetUnitDeadDescDicByUnitResID(unit.GetResID());
+                    if (dic != null)
+                        foreach (var kv in dic)
+                        {
+                            path = kv.Value?.DeathDispConfigPath;
+                            if (string.IsNullOrEmpty(path)) path = kv.Value?.DeadPAPath;
+                            if (!string.IsNullOrEmpty(path)) break;
+                        }
+                }
+                catch { }
+                if (!string.IsNullOrEmpty(path)) hit = TranslateAssetName(path);
+            }
+
+            lock (_assetNameCache) _assetNameCache[cls] = hit;
+            // 只记一行/类名：认出来了记"翻译成啥"，认不出记"下次照这个类名补词表"
+            if (hit != null) A11yLog.Info($"[EnemyTracker] 资产名认物种: {cls} → {hit}");
+            else A11yLog.Info($"[EnemyTracker] 资产名认不出（念「怪物」）: {cls}");
+            return hit;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>影神图卡表里的名字（清单导出/排查用；没有返回 null）。不参与运行期名字链。</summary>
+    public static string? PeekCardName(int resId)
+    {
+        lock (_resIdToName)
+        {
+            return _resIdToName.TryGetValue(resId, out var n) && !string.IsNullOrEmpty(n) ? n : null;
+        }
+    }
+
     /// <summary>进游戏时主动加载名字表（避免首次扫描才加载导致第一只怪没名字）。
     /// 2026-08-11 修复：只有成功解析出文件才置位——原"先置位后加载"在文件系统未就绪
     /// （加载早期调用）时首次失败后名字表永久缺失，所有怪回退"怪物"/"Boss"。</summary>
@@ -239,6 +341,9 @@ public static class EnemyTracker
                 if (comm != null && !string.IsNullOrEmpty(comm.Name)) return comm.Name;
                 if (_resIdFallback.TryGetValue(resId, out var fb0) && !string.IsNullOrEmpty(fb0)) return fb0;
             }
+            // 资产名兜底（2026-09-21）：反射拿不到 ResID 的单位也认一次资产名
+            var byAsset0 = ResolveByAssetName(actor);
+            if (byAsset0 != null) return byAsset0;
         }
         catch { }
         return "怪物";
@@ -324,6 +429,9 @@ public static class EnemyTracker
             catch { }
             // 5) 手工兜底（2026-09-20）：游戏数据全空时，按单位ID念名字（隐梅山决战区四大天王/二郎神等）
             if (_resIdFallback.TryGetValue(resId, out var fb) && !string.IsNullOrEmpty(fb)) return fb;
+            // 6) 资产名兜底（2026-09-21）：连手工表都没有的单位（2.0 环境生物等），认资产名里的物种
+            var byAsset = ResolveByAssetName(unit);
+            if (byAsset != null) return byAsset;
         }
         catch { }
         return "怪物";
