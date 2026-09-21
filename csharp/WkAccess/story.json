@@ -11,6 +11,7 @@
       { "name": "广智", "kind": "boss" },
       { "name": "赤髯龙", "kind": "boss", "hidden": true, "note": "隐藏，需飞龙鳞片：第二章不济谷沙大郎身后佛墙获取，回苍狼林-林外瀑布" },
       { "name": "幽魂", "kind": "boss", "optional": true },
+      { "name": "观音禅院门口", "kind": "interact", "x": 2110, "y": 8320, "z": 1470, "note": "2026-09-21 新增：观音禅院进门前的长剧情CG触发盒。坐标=官方关卡解包 HFS01_Map_Item/HFS01_Cpt050_Seq.umap 的 BP_SceneItem_WeakPerformance_C_0（actor 与 BoxComp 同坐标 2110,8320,1470；Cpt050 即观音禅院剧情段）。实机日志核对：导航「苍狼林-观音禅院」时路线在距目标40m截断（15:01:14 路径尽头但未到目标），往前几步 15:01:26 触发长CG seq=10105201（16秒），CG 结束路线自动接通、剩33m到庙——该盒中心距观音禅院土地庙(1322,12000,1121)水平37.8米，正对截断点。同关卡另一盒 BP_SceneItem_WeakPerformance_C_1(1140,11400,1290) 距庙仅6.3米，对应上香后的 seq=10000000，不是这个。站点坐标未经实机传送验证" },
       { "name": "苍狼林-观音禅院", "kind": "shrine" },
       { "name": "灵虚子", "kind": "boss" },
       { "name": "翠竹林-后山", "kind": "shrine" },
