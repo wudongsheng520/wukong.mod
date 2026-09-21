@@ -51,6 +51,12 @@ internal static class KeyBindings
         // 默认开启（行为与之前一致）；击败播报/攻击预警/X 键查状态不受影响。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.K, ToggleDamageSpeech);
 
+        // Ctrl+Q → 环境生物扫描开关（2026-09-21 用户需求）：默认关——下键怪物扫描不念环境生物
+        // （兔子/鹤/鹿/鸡/犀牛/乌龟/青蛙那类非敌对小动物：有血条数据所以以前会一个个念，
+        // 但游戏里打不了也打不着，跑图时纯噪音）；按一下开 → 下键连它们一起念（也能长按锁定/导航），
+        // 再按关。开关状态都语音播报。判据见 EnvironmentScanner.IsAmbientForScan。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.Q, ToggleScanAmbient);
+
 #if !WKA_STABLE
         // Ctrl+W → 战斗捕获开关（2026-09-21 用户需求）：打怪/打 Boss 前按开、打完按关，
         // 期间把"打怪前后的一切"（游戏音效事件名+调用方、教学引导节点、掉落数据、击杀单位、
@@ -205,6 +211,25 @@ internal static class KeyBindings
         catch (Exception ex)
         {
             A11yLog.Error($"[ToggleDamageSpeech] 异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>环境生物扫描开关（Ctrl+Q，2026-09-21 用户需求）：开/关时播报当前口径。
+    /// 关（默认）= 下键怪物扫描过滤掉环境生物；开 = 连环境生物一起扫（可长按锁定/导航）。</summary>
+    static void ToggleScanAmbient()
+    {
+        try
+        {
+            EnvironmentScanner.ScanAmbientCreatures = !EnvironmentScanner.ScanAmbientCreatures;
+            var text = EnvironmentScanner.ScanAmbientCreatures
+                ? "下键扫描：含环境生物"
+                : "下键扫描：不含环境生物";
+            A11yLog.Info($"[ScanAmbient] {text}");
+            A11yTolk.Speak(text, interrupt: true);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[ToggleScanAmbient] 异常: {ex.Message}");
         }
     }
 

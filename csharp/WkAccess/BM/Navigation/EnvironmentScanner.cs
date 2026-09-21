@@ -34,6 +34,11 @@ public static class EnvironmentScanner
     public const double EnemyScanRadius = 60.0;   // 怪物扫描半径（米）
     public const int MaxTargets = 8;         // 单轮播报上限
 
+    /// <summary>下键怪物扫描是否包含"环境生物"（Ctrl+Q 开关，2026-09-21 用户需求）：默认 <c>false</c> = 不扫。
+    /// 环境生物＝非敌对阵营的小动物（兔子/鹤/鹿/鸡/犀牛/乌龟/青蛙那类，判据见 <see cref="IsAmbientForScan"/>）：
+    /// 有血条数据所以以前下键会一个个念出来，可游戏里打不了也打不着，跑图时纯噪音。</summary>
+    public static bool ScanAmbientCreatures;
+
     // 指针状态（两个独立循环）
     static int _interactPtr;
     static int _enemyPtr;
@@ -480,6 +485,7 @@ public static class EnvironmentScanner
     {
         var result = new List<ScanTarget>();
         var enemyList = new List<AActor>();
+        int ambientFiltered = 0;   // 被"环境生物"开关挡掉的数量（只进日志，便于复盘）
         try
         {
             AreasData.TryLoad();
@@ -489,6 +495,7 @@ public static class EnvironmentScanner
                 A11yLog.Info("[Scan] 怪物扫描: 读不到玩家位置（GetControlledPawn 为空）");
                 return result;
             }
+            var player = WkUtils.GetControlledPawn();   // 环境生物判据要用（敌我阵营）
 
             // UWorld 全量枚举：站桩怪物同样可扫到（不依赖战斗血条）
             enemyList = WorldEntityScanner.GetEnemyActors();
@@ -500,6 +507,14 @@ public static class EnvironmentScanner
                     var pos = unit.GetActorLocation();
                     var dist = HorizontalDistance(playerPos.Value, pos);
                     if (dist > EnemyScanRadius) continue;
+
+                    // 环境生物开关（Ctrl+Q，默认不扫）：关着的时候小动物直接不进列表——
+                    // 既不念、也不能长按下键锁定（2026-09-21 用户需求）
+                    if (!ScanAmbientCreatures && IsAmbientForScan(unit, player))
+                    {
+                        ambientFiltered++;
+                        continue;
+                    }
 
                     var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(unit);
                     bool isBoss = bar != null && (bar.BarType == BtlShare.EBGUBloodBarType.BossBar ||
@@ -542,10 +557,35 @@ public static class EnvironmentScanner
         // 扫怪结果进日志（与建筑扫描同款：名字@距离(血量%)）——"下键说附近没有怪物"这类反馈
         // 事后要能复盘，光靠播报是查不出来的（2026-09-20 花果山那次的教训）。
         A11yLog.Info($"[Scan] 怪物扫描: 敌人列表={enemyList.Count} 半径{EnemyScanRadius:F0}米内={result.Count}" +
+                     (ambientFiltered > 0 ? $"（已滤环境生物 {ambientFiltered} 个，Ctrl+Q 可含）" : "") +
                      (result.Count > 0
                         ? ": " + string.Join(" | ", result.Select(DescribeEnemy))
                         : ""));
         return result;
+    }
+
+    /// <summary>环境生物判定（"下键扫不扫它"，2026-09-21 Ctrl+Q 开关用）：两条判据任一命中即算环境生物。
+    ///   ① 已知猎场猎物单位ID（<see cref="EnemyTracker.IsAmbientPrey"/>，4180~4185，资产名 rabbit / Crane /
+    ///      chicken / deer / rhinoceros / tortoise）——精确，零误伤；
+    ///   ② 游戏口径敌我：玩家和它**不在敌对阵营**（<c>BGUFunctionLibraryCS.BGUIsEnemyTeam</c> 为 false），
+    ///      且它**没有交互数据** —— 通用兜底：以后游戏再往地图上撒环境生物（鸟/兽/虫/青蛙）也能自动认出来，
+    ///      而带交互数据的非敌对单位（第六章蟋蟀那类骑乘/剧情单位）不算环境生物、照旧扫得到。
+    /// 判据与 <see cref="Battle.CombatGate"/> 的 IsAmbientCreature 同源（那边只判"算不算战斗"）；
+    /// 读不到玩家/异常 → 返回 false（宁可多扫，不可漏掉真怪）。</summary>
+    static bool IsAmbientForScan(AActor unit, AActor? player)
+    {
+        try
+        {
+            int resId = (unit as BGUCharacterCS)?.GetResID() ?? 0;
+            if (EnemyTracker.IsAmbientPrey(resId)) return true;
+
+            if (player == null || player.IsDestroyed) return false;
+            if (BGUFunctionLibraryCS.BGUIsEnemyTeam(player, unit)) return false;   // 敌对 → 是真怪
+            // 非敌对但带交互数据（骑乘/剧情单位）→ 不算环境生物
+            if (BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(unit) != null) return false;
+            return true;
+        }
+        catch { return false; }
     }
 
     /// <summary>扫描日志里单个怪物目标的描述。名字落到通用词（怪物/Boss/头目）时补上单位ID与类名——
