@@ -376,6 +376,10 @@ public static class CombatGate
             // 四个锁槽与导航全部保留（2026-08-22 改版）——RouteFollower 跟随循环检测本闸
             // 自行整轮静默（线程保活），脱战（1.5 秒粘滞）后自动续上，无需重新呼菜单。
             NavMenu.OnCombatStarted();
+            // 2026-09-22 用户需求：进战斗"刷新一次扫怪"——下键指针回零，战斗中第一下下键
+            // 念的必定是距离最近的怪（跑图时按到一半的指针不会带进战斗）。
+            EnvironmentScanner.ResetEnemyPointer();
+            A11yLog.Info("[CombatGate] 扫怪指针已重置：下键从最近的怪开始");
         }
         else
         {

@@ -626,6 +626,12 @@ public static class EnvironmentScanner
         return t;
     }
 
+    /// <summary>怪物指针回零（下键下一次从"最近的那只"开始）。
+    /// 2026-09-22 用户需求：进入战斗时由 <see cref="Battle.CombatGate"/> 重置一次——
+    /// 战斗里第一下下键必定念贴脸那只，不会顺着跑图时按到一半的指针从中间某只念起。
+    /// 只动怪物指针，交互物/建筑指针不受影响（指针本来是纯 mod 侧状态，与游戏锁定无关）。</summary>
+    public static void ResetEnemyPointer() => _enemyPtr = 0;
+
     /// <summary>怪物指针步进，返回当前要播报的目标（null=无目标）。</summary>
     public static ScanTarget? NextEnemyTarget()
     {
