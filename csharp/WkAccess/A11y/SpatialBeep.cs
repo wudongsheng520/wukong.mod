@@ -440,7 +440,19 @@ internal class SpatialPingProvider : ISampleProvider
 
     public int Read(float[] buffer, int offset, int count)
     {
+        // 2026-09-23 M2 修（实机反馈："扫交互物没声音"）：原实现是"写完 → break → return 0"，
+        // 这违反 ISampleProvider 契约。NAudio 的 WaveOutBuffer.OnDone 拿到 0 就当"流已结束"，
+        // **不用 waveOutWrite 把这块缓冲送声卡**（NAudio.WinMM/WaveOutBuffer.cs：
+        // `bytes = waveStream.Read(...); if (bytes == 0) return false;`），
+        // 于是刚写进去的声音连同整块缓冲一起被丢掉。
+        // 一个缓冲 = DesiredLatency / NumberOfBuffers = 300/2 = 150ms，所以只有
+        // **比 150ms 还短**的音会彻底没声 —— 轻嗒 0.08s（含 512 尾巴≈92ms）正是唯一一个
+        // （闷咚 0.35s、尖嘀 0.15s 能在第一个缓冲里凑满 150ms，所以照样响）。
+        // 正确做法：如实上报这次写出去的样本数；尾巴交完了，下一次调用才 return 0 报结束。
+        // 顺带保住"wav 覆盖"这条路：玩家自备的短音（<150ms）原来也会被无声吞掉。
+        if (_finished) return 0;
         int frames = count / 2;
+        int written = 0;
         double g = _gain * _gainScale;   // 距离衰减 × 该类音量（M2 §5.3）
         for (int i = 0; i < frames; i++)
         {
@@ -480,15 +492,15 @@ internal class SpatialPingProvider : ISampleProvider
 
             buffer[offset + i * 2] = outL * (float)g;
             buffer[offset + i * 2 + 1] = outR * (float)g;
+            written++;   // 已交出去的帧数：必须如实上报，否则 NAudio 丢掉整块
 
             if (_sampleIdx >= _ping.Length + 512)
             {
-                _finished = true;
+                _finished = true;   // 尾巴也交出去了；下一轮 Read 才报"结束"
                 break;
             }
         }
-        if (_finished) return 0;   // 结束（NAudio 会停止）
-        return frames * 2;
+        return written * 2;
     }
 }
 
