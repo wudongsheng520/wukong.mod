@@ -192,6 +192,14 @@ public static class SettingsMenu
         {
             case 0:
             {
+                // 「复查记录」这种"入口型"组：回车直接执行，不往下钻
+                if (CurrentGroup.EnterAction != null)
+                {
+                    A11yLog.Info($"[SettingsMenu] 组动作: {CurrentGroup.Name}");
+                    try { CurrentGroup.EnterAction(); }
+                    catch (Exception ex) { A11yLog.Error($"[SettingsMenu] 组动作异常 {CurrentGroup.Name}: {ex.Message}"); }
+                    return;
+                }
                 var items = CurrentItems;
                 if (items.Count == 0)
                 {
@@ -330,7 +338,9 @@ public static class SettingsMenu
         {
             case 0:
                 var g = SettingsRegistry.Groups[_groupIdx];
-                return $"{_groupIdx + 1}/{SettingsRegistry.Groups.Count}，{g.Name}";
+                // 入口型组（复查记录）明确告诉用户"回车打开"，否则盲人不知道这一条要不要进去
+                var hint = g.EnterAction != null ? "，回车打开" : "";
+                return $"{_groupIdx + 1}/{SettingsRegistry.Groups.Count}，{g.Name}{hint}";
             case 1:
             {
                 var d = CurrentItem;

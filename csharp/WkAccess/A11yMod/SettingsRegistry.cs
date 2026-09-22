@@ -39,6 +39,10 @@ public sealed class SettingGroup
     /// 静态组用 Items，两边互斥。</summary>
     public Func<List<SettingDef>>? ItemsProvider;
 
+    /// <summary>本组「回车就直接执行」的动作：非空 = 这一组不是往下钻的列表，而是一个入口/开关。
+    /// 目前只有「复查记录」用（2026-09-23 用户要求单开一条主菜单）：首页选中它按回车 → 关面板、开复查门。</summary>
+    public Action? EnterAction;
+
     /// <summary>本组当前的条目列表（静态组直接给 Items，动态组现算）。</summary>
     public List<SettingDef> ResolveItems() => ItemsProvider?.Invoke() ?? Items;
 }
@@ -66,6 +70,9 @@ public static class SettingsRegistry
 
     /// <summary>「剧情站点」组（不是设置项，是搬进面板的剧情导航入口；条目随当前章节线路变）。</summary>
     public static SettingGroup StoryGroup = null!;
+
+    /// <summary>「复查记录」组（2026-09-23 用户要求单开一条主菜单：不跟战斗设置混在一起）。</summary>
+    public static SettingGroup ReviewGroup = null!;
 
     public static void Init()
     {
@@ -107,6 +114,16 @@ public static class SettingsRegistry
 
         _groups.Add(battle);
         _groups.Add(nav);
+
+        // 复查播报记录（2026-09-23 用户定稿）：**不跟战斗设置混在一起**，在首页单开一条。
+        // 这一组下面不挂条目 —— 选中它按回车就直接进复查门（EnterAction）。
+        // 注意：这里只给它多一个入口，**ReviewMode 本身一个字都没改**（Ctrl+L、↑↓ 口径原样）。
+        ReviewGroup = new SettingGroup
+        {
+            Name = "复查记录",
+            EnterAction = () => { SettingsMenu.HandOff(); ReviewMode.Toggle(); },
+        };
+        _groups.Add(ReviewGroup);
 
         // 「剧情站点」（计划 §2.2 第三组）：条目不是设置项，是当前章节的线路（主线/支线1…），
         // 回车进站点列表 → 回车选「导航／传送」。数据与长按上键那套同源（StoryData.GetLines），
