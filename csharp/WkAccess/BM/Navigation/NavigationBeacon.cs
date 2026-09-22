@@ -18,7 +18,20 @@ internal static class NavigationBeacon
 
     private const float AdvanceThresholdCm = 180f;
 
-    private const int BeaconPingIntervalMs = 500;   // 响一声间隔（1800→500 于 2026-09-14 按用户要求 = 半秒一次；本分支基线为 9.11 稳定版）
+    private static int _beaconPingIntervalMs = 500;   // 响一声间隔（1800→500 于 2026-09-14 按用户要求 = 半秒一次；本分支基线为 9.11 稳定版）；设置菜单可调
+
+    /// <summary>声呐响铃间隔（毫秒），设置菜单可调。</summary>
+    public static int BeaconIntervalMs
+    {
+        get { lock (Sync) { return _beaconPingIntervalMs; } }
+    }
+
+    /// <summary>设置声呐响铃间隔（毫秒；设置菜单调用）。与 Update 内读取共用同一把锁，无撕裂。</summary>
+    public static void SetBeaconIntervalMs(int ms)
+    {
+        lock (Sync) { _beaconPingIntervalMs = ms; }
+        A11yLog.Info($"[NavigationBeacon] 响铃间隔改为 {ms}ms");
+    }
 
     private static readonly object Sync = new object();
 
@@ -147,7 +160,7 @@ internal static class NavigationBeacon
                 num4 = (_anchorCm = Math.Min(num5, num3));
             }
             long num6 = DateTime.UtcNow.Ticks / 10000;
-            int num7 = BeaconPingIntervalMs;
+            int num7 = _beaconPingIntervalMs;
             if (num6 - _lastPing < num7)
             {
                 return;

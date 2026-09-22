@@ -49,6 +49,13 @@ public static class BattleSpeaker
         if (!Enabled) Stop();
     }
 
+    /// <summary>伤害播报开关设置（设置菜单/快捷键共用入口）。关掉时丢弃挂起的合并窗口。</summary>
+    public static void SetEnabled(bool on)
+    {
+        Enabled = on;
+        if (!on) Stop();
+    }
+
     /// <summary>怪物被伤害（我方打怪，游戏线程）。守卫：开关关掉 + 游戏内 + 无输入型页面。</summary>
     public static void OnMonsterDamage(int dmg)
     {

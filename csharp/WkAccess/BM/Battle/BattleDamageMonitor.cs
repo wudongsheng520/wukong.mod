@@ -138,6 +138,9 @@ public static class BattleDamageMonitor
             FThreading.RunOnGameThread(UnhookVitals);
     }
 
+    /// <summary>秒怪开关设置（设置菜单/快捷键共用入口；快捷键切换 = Set(!当前值)）。</summary>
+    public static void SetOneHitKill(bool on) => OneHitKillEnabled = on;
+
     /// <summary>确保钩子挂在当前玩家的属性容器上（换角色/变身/切图后容器会换）。
     /// 幂等：已挂在当前这只 pawn 上就直接返回，只做一次引用比对（顺手补一下体力那道闸，
     /// 游戏在复活/切图后可能把 simpleState 清掉）。调用点都在游戏线程

@@ -47,6 +47,9 @@ public static class AttackAlertMonitor
     // ── 开关与参数 ──
     /// <summary>提示音总开关（Ctrl+G）。默认开启。</summary>
     public static volatile bool Enabled = true;
+
+    /// <summary>攻击预警提示音开关设置（设置菜单/快捷键共用入口）。</summary>
+    public static void SetEnabled(bool on) => Enabled = on;
     /// <summary>提前量：命中前多少毫秒响"躲"音。
     /// 2026-08-22 广智锁血实测：用户铃→按键反应中位约 600ms（范围 494~876ms），
     /// 500ms 提前量偏紧（精准铃到命中仅 ~450ms 来不及），上调至 700ms 留出按键+闪避起手余量。</summary>

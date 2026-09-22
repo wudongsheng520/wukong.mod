@@ -48,6 +48,12 @@ public static class ReviewMode
         _open = false;
     }
 
+    /// <summary>关闭复查门（设置菜单开门时互斥关闭；静默，不播报）。</summary>
+    public static void Close()
+    {
+        if (_open) { _open = false; A11yLog.Info("[Review] 复查被设置菜单关闭"); }
+    }
+
     /// <summary>Ctrl+L：开门/关门。按着 Shift 时不响应（那是清空键）。</summary>
     public static void Toggle()
     {

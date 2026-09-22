@@ -39,6 +39,9 @@ public static class EnvironmentScanner
     /// 有血条数据所以以前下键会一个个念出来，可游戏里打不了也打不着，跑图时纯噪音。</summary>
     public static bool ScanAmbientCreatures;
 
+    /// <summary>环境生物扫描开关设置（设置菜单/快捷键共用入口）。</summary>
+    public static void SetScanAmbient(bool on) => ScanAmbientCreatures = on;
+
     // 指针状态（两个独立循环）
     static int _interactPtr;
     static int _enemyPtr;
