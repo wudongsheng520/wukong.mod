@@ -129,3 +129,25 @@ if (extend != null && !string.IsNullOrEmpty(extend.UnitName)) return extend.Unit
 真怪两条都不命中 → 行为一字不变；玩家 pawn 读不到/异常 → 照旧算战斗（宁慢不错）。
 扫描与名字完全不受影响（兔子照样扫得到、念「兔子」）。
 
+## 七、补充（2026-09-23）：老鼠也是环境生物，可 resId 掏不出来 → 加「资产名词表」判据
+
+用户实测反馈原话：「实际上老鼠就是环境怪」。日志证据：Ctrl+Q 关着照念
+`[Scan] 怪物扫描: 马面@2m(100%) | 老鼠@10m(100%) | …`，且同一轮**没有**「已滤环境生物 N 个」。
+
+* **为什么漏在表外**：`UNIT_szlc_mouse_01_C` 在官方死亡表 `FUStUnitDeadDesc` 里**没有资产路径**
+  （`unit-names-dump.txt` B 段全量核对：4180~4185、4718、4713 螳螂、4709 野猪等都有 UDDConfig，
+  mouse 一条都没有）→ 掏不出 resId → 进不了 `IsAmbientPrey` 的 ID 表；
+  而游戏照样给这批猎物挂了"敌对"旗 → 通用判据②（`BGUIsEnemyTeam`）也认不出它。
+  **ID 表和通用判据都够不着，这就是漏网的机制。**
+* **修法**（`EnemyTracker.IsAmbientPreyByName`）：新增**环境生物资产词表** `_ambientAssetWords`，
+  按类名整词匹配（`UNIT_szlc_mouse_01_C` → `mouse`），命中即算环境生物。首批只收 `mouse`。
+  三个调用点同步接入：`EnvironmentScanner.IsAmbientForScan`（Ctrl+Q 扫不扫）、
+  `CombatGate.IsAmbientCreature`（算不算战斗/导航静音）、`AttackAlertMonitor`（排不排预警铃）。
+* **自证式日志**：命中时落一行
+  `[EnemyTracker] 环境生物（按资产名认）: UNIT_szlc_mouse_01_C resId=xxxx → 归环境生物`
+  —— 拿到真实 resId 后应当把它挪进 ID 表（那时这条词表兜底可以删）。
+* **纪律不变**：词表只收用户实机确认过"不会打人"的。同批还有
+  `Hedgehog 刺猬 / Scorpion 蝎子 / WildBoar 野猪 / XiShuai 蟋蟀 / tanglang 螳螂 / hema 蛤蟆`
+  以及 `4705 yingzuilu（鹰嘴鹭，游戏文本里没这个词）` **未收**——它们**有攻击动作**（attack 表里有），
+  疑似能打或会还手，等用户实测确认再定，宁可不收。
+
