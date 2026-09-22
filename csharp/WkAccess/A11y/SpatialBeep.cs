@@ -63,8 +63,12 @@ public static class SpatialBeep
     /// <summary>初始化：加载 HRIR + 生成"叮"。dataDir = mod 目录（含 hrtf/ 子目录）。</summary>
     public static bool TryInit(string dataDir)
     {
-        // 热重载守卫（2026-08-22）：静态字段跨重载保留——HRIR/音色已加载就跳过，
-        // 避免连按 Ctrl+F5 时反复读 144 个 wav 并重建音频设备（连按几次就重建几次，易引发设备抖动）
+        // 热重载守卫（2026-08-22）：HRIR/音色已加载就跳过，避免同一次 Init 里反复读 144 个 wav
+        // 并重建音频设备（连按几次就重建几次，易引发设备抖动）。
+        // ⚠️ 更正（2026-09-23）：原注释写"静态字段跨重载保留"，**这是错的**。日志实证：
+        // WkAccess.log 里 "Constructor called" 与 "HRIR 加载完成" 次数完全相等（各 16 次），
+        // 从没走过这条捷径 —— 说明每次 Ctrl+F5 都是全新程序集、静态字段全部重置。
+        // 保留这个分支只是防御性写法（万一加载器将来改成复用程序集）。
         if (IsReady)
         {
             EnsureScanTones();          // M2 新增音色：老静态状态上来时补齐，否则扫描变哑巴
