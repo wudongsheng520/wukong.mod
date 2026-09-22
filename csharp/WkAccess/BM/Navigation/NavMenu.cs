@@ -1447,11 +1447,13 @@ public static class NavMenu
         });
     }
 
-    /// <summary>近距 HRTF 方位"叮"：900ms 内跟随目标方位刷新（<100m 听声辩位用）。</summary>
+    /// <summary>近距 HRTF 方位"叮"：900ms 内跟随目标方位刷新（<100m 听声辩位用）。
+    /// 2026-09-23 M2（计划 §5.4）：音色改用**尖嘀**（与"扫怪"同一个音），牵动下面四处一起变——
+    /// 锁定剧情站 / 播报锁定目标(锁怪雷达) / 接近目标 / 传送落点（用户已确认可接受）。</summary>
     internal static void PlayNearBeep(FVector targetPos, double az, double dist)
     {
         int gen = EnvironmentScanSpeaker.SpeechGen;   // 捕获代际（2026-08-30：双击取消后旧循环不再盘方向）
-        SpatialBeep.Play(az, dist);
+        SpatialBeep.PlayRadar(az, dist);
         System.Threading.Tasks.Task.Run(() =>
         {
             try
