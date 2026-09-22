@@ -54,7 +54,6 @@ public sealed class SettingGroup
 public static class SettingsRegistry
 {
     static readonly List<SettingGroup> _groups = new();
-    static bool _built;
 
     public static IReadOnlyList<SettingGroup> Groups => _groups;
 
@@ -67,6 +66,10 @@ public static class SettingsRegistry
     public static SettingDef ScanAmbient = null!;
     public static SettingDef Beacon = null!;
     public static SettingDef BeaconInterval = null!;
+    // 三类扫描音量（2026-09-23 M2）
+    public static SettingDef ScanVolEnemy = null!;
+    public static SettingDef ScanVolBuilding = null!;
+    public static SettingDef ScanVolInteract = null!;
 
     /// <summary>「剧情站点」组（不是设置项，是搬进面板的剧情导航入口；条目随当前章节线路变）。</summary>
     public static SettingGroup StoryGroup = null!;
@@ -85,8 +88,11 @@ public static class SettingsRegistry
 
     static void Build()
     {
-        if (_built) return;
-        _built = true;
+        // 2026-09-23 M2：不再用 `_built` 早退，改成**每次都先清空再重建**——
+        // 静态字段跨热重载保留（见 SpatialBeep.TryInit 同款注释），
+        // 早退会让新加的条目（如三类扫描音量）在 Ctrl+F5 之后永远注册不上。
+        // 重建很便宜（几个对象），且 SettingsMenu 每次都是现读 Groups（不缓存），所以安全。
+        _groups.Clear();
 
         var battle = new SettingGroup { Name = "战斗辅助" };
         var nav = new SettingGroup { Name = "导航辅助" };
@@ -111,6 +117,18 @@ public static class SettingsRegistry
         BeaconInterval = Int(nav, "nav.beaconInterval", "声呐响铃间隔",
             500, 100, 2000, 100, "秒",
             () => NavigationBeacon.BeaconIntervalMs, NavigationBeacon.SetBeaconIntervalMs);
+
+        // 三类扫描音量（2026-09-23 M2，计划 §5.3）：乘在已有的距离衰减之上，三类互不影响；
+        // 调到 0 = 该类彻底静音（其余两类照旧）。
+        ScanVolEnemy = Int(nav, "nav.scanVolEnemy", "扫怪音量",
+            100, 0, 100, 1, "%",
+            () => SpatialBeep.ScanVolumeEnemy, v => SpatialBeep.SetScanVolume(ScanKind.Enemy, v));
+        ScanVolBuilding = Int(nav, "nav.scanVolBuilding", "扫建筑音量",
+            100, 0, 100, 1, "%",
+            () => SpatialBeep.ScanVolumeBuilding, v => SpatialBeep.SetScanVolume(ScanKind.Building, v));
+        ScanVolInteract = Int(nav, "nav.scanVolInteract", "扫交互物音量",
+            100, 0, 100, 1, "%",
+            () => SpatialBeep.ScanVolumeInteract, v => SpatialBeep.SetScanVolume(ScanKind.Interact, v));
 
         _groups.Add(battle);
         _groups.Add(nav);
