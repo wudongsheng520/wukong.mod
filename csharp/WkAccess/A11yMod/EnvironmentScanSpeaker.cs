@@ -54,7 +54,7 @@ public static class EnvironmentScanSpeaker
             }
             var t = EnvironmentScanner.NextInteractTarget();
             if (t == null) return;
-            SpeakTarget(t);
+            SpeakTarget(t, ScanKind.Interact);
         }
         catch (Exception ex)
         {
@@ -78,7 +78,7 @@ public static class EnvironmentScanSpeaker
             }
             var t = EnvironmentScanner.NextEnemyTarget();
             if (t == null) return;
-            SpeakTarget(t);
+            SpeakTarget(t, ScanKind.Enemy);
         }
         catch (Exception ex)
         {
@@ -102,7 +102,7 @@ public static class EnvironmentScanSpeaker
             }
             var t = EnvironmentScanner.NextBuildingTarget();
             if (t == null) return;
-            SpeakTarget(t);
+            SpeakTarget(t, ScanKind.Building);
         }
         catch (Exception ex)
         {
@@ -184,16 +184,18 @@ public static class EnvironmentScanSpeaker
         return false;
     }
 
-    /// <summary>播报一个目标：HRTF"叮"（动态方位）→ 0.3s → TTS 名字。</summary>
-    static void SpeakTarget(ScanTarget t)
+    /// <summary>播报一个目标：HRTF 扫描音（动态方位，音色按扫描类型分，计划 §5.1）→ 0.3s → TTS 名字。
+    /// kind = 本次扫描类型（怪/建筑/交互物），决定响哪个音色、用哪一档音量。</summary>
+    static void SpeakTarget(ScanTarget t, ScanKind kind)
     {
         int gen = ++SpeechGen;   // 本次扫描代际：连按时旧代际任务全部作废
 
-        if (SpatialBeep.IsReady)
+        // PlayScan 返回 false = 没响（该类音量为 0 或引擎没就绪）→ 不起"跟方位"循环：
+        // 空转会把别人的叮声拖到自己这个方位上（2026-09-23 M2）。
+        if (SpatialBeep.PlayScan(kind, t.Azimuth, t.Distance))
         {
             // 叮：约 1 秒，期间每 50ms 重算方位（转视角声音跟着动）
             var targetPos = t.Position;
-            SpatialBeep.Play(t.Azimuth, t.Distance);
             Task.Run(() =>
             {
                 try
