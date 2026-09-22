@@ -62,6 +62,8 @@ public sealed class WkAccess : ICSharpMod
         _alive = true;   // 热重载复位生命周期标志
 
         KeyBindings.RegisterAll();
+        SettingsMenu.Stop();          // 热重载复位菜单打开状态与静音闸
+        SettingsRegistry.Init();      // 建注册表 + 读 WkConfig.json + 应用持久化设置
         InvisibleMonitor.TryInit();   // 无限隐身轮询兜底（Ctrl+I，2026-08-16）
         B1WidgetExtractors.RegisterAll(UIScreenTextProvider.Register);
 
@@ -276,6 +278,7 @@ public sealed class WkAccess : ICSharpMod
         SpeechQueue.Stop();       // 播报排队线：停轮询 + 作废在队的话（2026-09-22）
         ReviewMode.Stop();        // 复查播报记录：旧程序集不再响应按键回调（记录文件保留）
         SpeechHistory.Stop();     // 复查记录缓存清空（文件已在每条记录时逐条落盘，不会丢）
+        SettingsMenu.Stop();      // 设置菜单：复位打开状态 + 解除全局静音闸
 
         A11yLog.Deinit();
     }

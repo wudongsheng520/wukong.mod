@@ -77,7 +77,7 @@ internal static class KeyBindings
 
         // Ctrl+L → 复查播报记录（2026-09-21 用户方案）：开门/关门。开着的期间拿上下光标翻条目，
         // 被抢断的掉落/教学/弹窗播报都能翻回来听（记录本身落盘在 mod 目录"复查记录.txt"）。
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.L, ReviewMode.Toggle);
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.L, ToggleReview);
 
         // Ctrl+Shift+L → 清空复查记录（清内存 + 删记录文件）。**只在复查门内生效**，
         // 防平时误按把刚打完的记录洗掉；两条 L 绑定用"按没按着 Shift"互相区分，防同时命中。
@@ -85,12 +85,20 @@ internal static class KeyBindings
 
         // 上下光标 → 复查门内翻条目（不在门内时静默什么也不做）。
         // 键盘方向键在游戏里没绑功能（用户 2026-09-21 实机确认），可以安全借用。
-        var reviewPrev = Utils.RegisterKeyBind(Key.UP, ReviewMode.Prev);
-        var reviewNext = Utils.RegisterKeyBind(Key.DOWN, ReviewMode.Next);
+        var reviewPrev = Utils.RegisterKeyBind(Key.UP, OnUpOrReviewPrev);
+        var reviewNext = Utils.RegisterKeyBind(Key.DOWN, OnDownOrReviewNext);
         // 注册结果留一行日志：实机若翻页没反应，先看这里有没有注册上
         A11yLog.Info("[Review] 键位已注册: 清空=" + reviewClear.KeyString
                      + " 上一条=" + reviewPrev.KeyString
                      + " 下一条=" + reviewNext.KeyString);
+
+        // 设置菜单（M1 能听版）：Ctrl+Z 呼出/关闭；门内 ↑↓ 选、←→ 调数值、回车开关/进入/动作、退格返回。
+        // ↑↓ 与复查记录共用，由 OnUpOrReviewPrev/OnDownOrReviewNext 按"菜单优先"分发。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.Z, SettingsMenu.Toggle);
+        Utils.RegisterKeyBind(Key.ENTER, SettingsMenu.OnEnter);
+        Utils.RegisterKeyBind(Key.BACK, SettingsMenu.OnBack);
+        Utils.RegisterKeyBind(Key.LEFT, SettingsMenu.OnLeft);
+        Utils.RegisterKeyBind(Key.RIGHT, SettingsMenu.OnRight);
 
         // 2026-08-19 稳定版：Ctrl+S/R/M（手动记录/录制/标记）为开发工具，正式版移除；
         // Ctrl+K 于 2026-09-17 改作"伤害播报开关"（原为清缓存开发键）。
@@ -107,130 +115,77 @@ internal static class KeyBindings
     /// <summary>秒怪开关切换（Ctrl+D）：开启/关闭时播报状态。</summary>
     static void ToggleOneHitKill()
     {
-        try
-        {
-            BattleDamageMonitor.OneHitKillEnabled = !BattleDamageMonitor.OneHitKillEnabled;
-            // 2026-09-20 用户要求：播报改短为「开启秒怪」/「关闭秒怪」。
-            var text = BattleDamageMonitor.OneHitKillEnabled ? "开启秒怪" : "关闭秒怪";
-            A11yLog.Info($"[OneHitKill] {text}");
-            A11yTolk.Speak(text, interrupt: true);
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Error($"[ToggleOneHitKill] 异常: {ex.Message}");
-        }
+        try { SettingsRegistry.ToggleBool(SettingsRegistry.OneHitKill); }
+        catch (Exception ex) { A11yLog.Error($"[ToggleOneHitKill] 异常: {ex.Message}"); }
     }
 
     /// <summary>无限隐身开关切换（Ctrl+I）：开启/关闭时播报状态。</summary>
     static void ToggleInvisible()
     {
-        try
-        {
-            InvisibleMonitor.InvisibleEnabled = !InvisibleMonitor.InvisibleEnabled;
-            if (InvisibleMonitor.InvisibleEnabled)
-                FThreading.RunOnGameThread(InvisibleMonitor.PollInvisible);
-            else
-                FThreading.RunOnGameThread(InvisibleMonitor.RemoveInvisible);
-            // 2026-09-20 用户要求：播报改短为「开启隐身」/「关闭隐身」。
-            var text = InvisibleMonitor.InvisibleEnabled ? "开启隐身" : "关闭隐身";
-            A11yLog.Info($"[Invisible] {text}");
-            A11yTolk.Speak(text, interrupt: true);
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Error($"[ToggleInvisible] 异常: {ex.Message}");
-        }
+        try { SettingsRegistry.ToggleBool(SettingsRegistry.Invisible); }
+        catch (Exception ex) { A11yLog.Error($"[ToggleInvisible] 异常: {ex.Message}"); }
     }
 
     /// <summary>锁血锁蓝锁体力开关切换（Ctrl+H）：开启/关闭时播报状态。</summary>
     static void ToggleLockVitals()
     {
-        try
-        {
-            bool on = !BattleDamageMonitor.LockVitalsEnabled;
-            BattleDamageMonitor.SetLockVitals(on);
-            // 2026-09-20 用户要求：播报改成「开启无敌模式」/「关闭无敌模式」。
-            var text = on
-                ? "开启无敌模式"
-                : "关闭无敌模式";
-            A11yLog.Info($"[LockVitals] {text}");
-            A11yTolk.Speak(text, interrupt: true);
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Error($"[ToggleLockVitals] 异常: {ex.Message}");
-        }
+        try { SettingsRegistry.ToggleBool(SettingsRegistry.LockVitals); }
+        catch (Exception ex) { A11yLog.Error($"[ToggleLockVitals] 异常: {ex.Message}"); }
     }
 
     /// <summary>攻击预警提示音开关切换（Ctrl+G）：开启/关闭时播报状态。</summary>
     static void ToggleAttackAlert()
     {
-        try
-        {
-            AttackAlertMonitor.Enabled = !AttackAlertMonitor.Enabled;
-            var text = AttackAlertMonitor.Enabled ? "攻击预警提示音已开启" : "攻击预警提示音已关闭";
-            A11yLog.Info($"[AttackAlert] {text}");
-            A11yTolk.Speak(text, interrupt: true);
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Error($"[ToggleAttackAlert] 异常: {ex.Message}");
-        }
+        try { SettingsRegistry.ToggleBool(SettingsRegistry.AttackAlert); }
+        catch (Exception ex) { A11yLog.Error($"[ToggleAttackAlert] 异常: {ex.Message}"); }
     }
 
     /// <summary>声呐信标开关切换（Ctrl+A，接自大佬 NavigationBeacon）：开启/关闭时播报状态。</summary>
     static void ToggleBeacon()
     {
-        try
-        {
-            bool on = !NavigationBeacon.IsEnabled;
-            NavigationBeacon.SetEnabled(on);
-            var text = on ? "声呐导航已开启，导航中前方会有叮声指路" : "声呐导航已关闭";
-            A11yLog.Info($"[Beacon] {text}");
-            A11yTolk.Speak(text, interrupt: true);
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Error($"[ToggleBeacon] 异常: {ex.Message}");
-        }
+        try { SettingsRegistry.ToggleBool(SettingsRegistry.Beacon); }
+        catch (Exception ex) { A11yLog.Error($"[ToggleBeacon] 异常: {ex.Message}"); }
     }
 
     /// <summary>伤害播报开关切换（Ctrl+K，2026-09-17 用户需求）：开启/关闭时播报状态。
     /// 关掉 = 不再播报「命中X」「受击X」（蛛海/毒区这类持续扣血环境不再截断读屏）。</summary>
     static void ToggleDamageSpeech()
     {
-        try
-        {
-            BattleSpeaker.ToggleEnabled();
-            var text = BattleSpeaker.Enabled
-                ? "伤害播报已开启，会播报命中和受击"
-                : "伤害播报已关闭，命中和受击不再播报";
-            A11yLog.Info($"[BattleSpeaker] {text}");
-            A11yTolk.Speak(text, interrupt: true);
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Error($"[ToggleDamageSpeech] 异常: {ex.Message}");
-        }
+        try { SettingsRegistry.ToggleBool(SettingsRegistry.DamageSpeech); }
+        catch (Exception ex) { A11yLog.Error($"[ToggleDamageSpeech] 异常: {ex.Message}"); }
     }
 
     /// <summary>环境生物扫描开关（Ctrl+Q，2026-09-21 用户需求）：开/关时播报当前口径。
     /// 关（默认）= 下键怪物扫描过滤掉环境生物；开 = 连环境生物一起扫（可长按锁定/导航）。</summary>
     static void ToggleScanAmbient()
     {
+        try { SettingsRegistry.ToggleBool(SettingsRegistry.ScanAmbient); }
+        catch (Exception ex) { A11yLog.Error($"[ToggleScanAmbient] 异常: {ex.Message}"); }
+    }
+
+    /// <summary>Ctrl+L：先与设置菜单互斥（菜单开着先关菜单），再切复查。</summary>
+    static void ToggleReview()
+    {
         try
         {
-            EnvironmentScanner.ScanAmbientCreatures = !EnvironmentScanner.ScanAmbientCreatures;
-            var text = EnvironmentScanner.ScanAmbientCreatures
-                ? "下键扫描：含环境生物"
-                : "下键扫描：不含环境生物";
-            A11yLog.Info($"[ScanAmbient] {text}");
-            A11yTolk.Speak(text, interrupt: true);
+            if (SettingsMenu.IsOpen) SettingsMenu.Close();
+            ReviewMode.Toggle();
         }
-        catch (Exception ex)
-        {
-            A11yLog.Error($"[ToggleScanAmbient] 异常: {ex.Message}");
-        }
+        catch (Exception ex) { A11yLog.Error($"[Review] 开关异常: {ex.Message}"); }
+    }
+
+    /// <summary>↑：设置菜单开着 → 菜单上一项；否则复查上一条。</summary>
+    static void OnUpOrReviewPrev()
+    {
+        if (SettingsMenu.IsOpen) SettingsMenu.OnUp();
+        else ReviewMode.Prev();
+    }
+
+    /// <summary>↓：设置菜单开着 → 菜单下一项；否则复查下一条。</summary>
+    static void OnDownOrReviewNext()
+    {
+        if (SettingsMenu.IsOpen) SettingsMenu.OnDown();
+        else ReviewMode.Next();
     }
 
 #if !WKA_STABLE

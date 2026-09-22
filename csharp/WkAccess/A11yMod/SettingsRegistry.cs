@@ -1,0 +1,191 @@
+using WkAccess.A11y;
+using WkAccess.BM.Battle;
+using WkAccess.BM.Navigation;
+using WkAccess.BM.UI;
+
+namespace WkAccess.A11yMod;
+
+public enum SettingKind { Bool, Int, Action }
+
+/// <summary>单条设置元数据：Key、中文名、类型、默认值、读/写回调。唯一真相源（模块字段仍是运行时真值）。</summary>
+public sealed class SettingDef
+{
+    public string Key = "";
+    public string Name = "";
+    public SettingKind Kind;
+    // 开关
+    public bool DefaultBool;
+    public string OnText = "开";
+    public string OffText = "关";
+    public Func<bool>? ReadBool;
+    public Action<bool>? ApplyBool;
+    // 数值
+    public int DefaultInt;
+    public int Min;
+    public int Max;
+    public int Step = 1;
+    public string Unit = "";      // "秒" / "%"
+    public Func<int>? ReadInt;
+    public Action<int>? ApplyInt;
+    // 动作
+    public Action? RunAction;
+}
+
+public sealed class SettingGroup
+{
+    public string Name = "";
+    public List<SettingDef> Items = new();
+}
+
+/// <summary>
+/// 设置注册表：所有设置的元数据 + 唯一"改值"入口。快捷键与设置菜单都从这里改，
+/// 改完统一①写模块字段（生效）②写 WkConfig.json（持久化）③播报「名称：值」。
+/// </summary>
+public static class SettingsRegistry
+{
+    static readonly List<SettingGroup> _groups = new();
+    static bool _built;
+
+    public static IReadOnlyList<SettingGroup> Groups => _groups;
+
+    // 各条目静态引用（KeyBindings / SettingsMenu 直接用，避免按字符串查找）
+    public static SettingDef OneHitKill = null!;
+    public static SettingDef LockVitals = null!;
+    public static SettingDef Invisible = null!;
+    public static SettingDef AttackAlert = null!;
+    public static SettingDef DamageSpeech = null!;
+    public static SettingDef ScanAmbient = null!;
+    public static SettingDef Review = null!;
+    public static SettingDef Beacon = null!;
+    public static SettingDef BeaconInterval = null!;
+
+    public static void Init()
+    {
+        Build();
+        WkConfig.Load();
+        foreach (var g in _groups)
+            foreach (var d in g.Items)
+                ApplyLoaded(d);
+    }
+
+    static void Build()
+    {
+        if (_built) return;
+        _built = true;
+
+        var battle = new SettingGroup { Name = "战斗辅助" };
+        var nav = new SettingGroup { Name = "导航辅助" };
+
+        OneHitKill = Bool(battle, "battle.oneHitKill", "秒怪", false,
+            () => BattleDamageMonitor.OneHitKillEnabled, BattleDamageMonitor.SetOneHitKill);
+        LockVitals = Bool(battle, "battle.lockVitals", "无敌", false,
+            () => BattleDamageMonitor.LockVitalsEnabled, BattleDamageMonitor.SetLockVitals);
+        Invisible = Bool(battle, "battle.invisible", "隐身", false,
+            () => InvisibleMonitor.InvisibleEnabled, InvisibleMonitor.SetInvisible);
+        AttackAlert = Bool(battle, "battle.attackAlert", "攻击预警提示音", true,
+            () => AttackAlertMonitor.Enabled, AttackAlertMonitor.SetEnabled);
+        DamageSpeech = Bool(battle, "battle.damageSpeech", "伤害播报", true,
+            () => BattleSpeaker.Enabled, BattleSpeaker.SetEnabled);
+        ScanAmbient = Bool(battle, "battle.scanAmbient", "环境生物扫描", false,
+            () => EnvironmentScanner.ScanAmbientCreatures, EnvironmentScanner.SetScanAmbient);
+        Review = new SettingDef
+        {
+            Key = "battle.review", Name = "复查播报记录", Kind = SettingKind.Action,
+            RunAction = ReviewMode.Toggle,
+        };
+
+        Beacon = Bool(nav, "nav.beacon", "声呐导航", false,
+            () => NavigationBeacon.IsEnabled, NavigationBeacon.SetEnabled);
+        BeaconInterval = Int(nav, "nav.beaconInterval", "声呐响铃间隔",
+            500, 100, 2000, 100, "秒",
+            () => NavigationBeacon.BeaconIntervalMs, NavigationBeacon.SetBeaconIntervalMs);
+
+        _groups.Add(battle);
+        _groups.Add(nav);
+    }
+
+    static SettingDef Bool(SettingGroup g, string key, string name, bool def, Func<bool> read, Action<bool> apply)
+    {
+        var d = new SettingDef { Key = key, Name = name, Kind = SettingKind.Bool, DefaultBool = def, ReadBool = read, ApplyBool = apply };
+        g.Items.Add(d);
+        return d;
+    }
+
+    static SettingDef Int(SettingGroup g, string key, string name, int def, int min, int max, int step, string unit,
+        Func<int> read, Action<int> apply)
+    {
+        var d = new SettingDef
+        {
+            Key = key, Name = name, Kind = SettingKind.Int,
+            DefaultInt = def, Min = min, Max = max, Step = step, Unit = unit,
+            ReadInt = read, ApplyInt = apply,
+        };
+        g.Items.Add(d);
+        return d;
+    }
+
+    /// <summary>启动时把持久化值应用到模块（静默，不播报）。</summary>
+    static void ApplyLoaded(SettingDef d)
+    {
+        try
+        {
+            switch (d.Kind)
+            {
+                case SettingKind.Bool:
+                    if (WkConfig.TryGetBool(d.Key, out var b)) d.ApplyBool?.Invoke(b);
+                    break;
+                case SettingKind.Int:
+                    if (WkConfig.Has(d.Key)) d.ApplyInt?.Invoke(WkConfig.TryGetInt(d.Key, d.DefaultInt));
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SettingsRegistry] 应用配置失败 {d.Key}: {ex.Message}");
+        }
+    }
+
+    public static bool ReadBool(SettingDef d) => d.ReadBool?.Invoke() ?? d.DefaultBool;
+    public static int ReadInt(SettingDef d) => d.ReadInt?.Invoke() ?? d.DefaultInt;
+
+    /// <summary>条目"当前值"显示文本（开/关 或 数值+单位）。</summary>
+    public static string ValueText(SettingDef d)
+    {
+        switch (d.Kind)
+        {
+            case SettingKind.Bool: return ReadBool(d) ? d.OnText : d.OffText;
+            case SettingKind.Int:
+                var v = ReadInt(d);
+                if (d.Unit == "秒") return (v / 1000.0).ToString("0.#") + " 秒";
+                if (d.Unit == "%") return v + "%";
+                return v.ToString();
+            default: return "";
+        }
+    }
+
+    /// <summary>统一播报：名称 + 值。</summary>
+    public static void SpeakValue(SettingDef d)
+    {
+        A11yTolk.Speak($"{d.Name}：{ValueText(d)}", interrupt: true, bypassSuppress: true);
+    }
+
+    /// <summary>开关切换（快捷键/菜单共用）。</summary>
+    public static void ToggleBool(SettingDef d) => SetBool(d, !ReadBool(d));
+
+    public static void SetBool(SettingDef d, bool v)
+    {
+        d.ApplyBool?.Invoke(v);
+        WkConfig.SetBool(d.Key, v);
+        A11yLog.Info($"[Settings] {d.Key} = {v}");
+        SpeakValue(d);
+    }
+
+    public static void SetInt(SettingDef d, int v)
+    {
+        v = Math.Max(d.Min, Math.Min(d.Max, v));
+        d.ApplyInt?.Invoke(v);
+        WkConfig.SetInt(d.Key, v);
+        A11yLog.Info($"[Settings] {d.Key} = {v}");
+        SpeakValue(d);
+    }
+}
