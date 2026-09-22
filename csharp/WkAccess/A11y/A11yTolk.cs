@@ -51,6 +51,9 @@ public static class A11yTolk
     static int _busyUntilMs;                      // 自估截止时刻（TickCount）
     static bool _spokenOnce;                      // 没开口过就不算"正在念"（TickCount 可为负，不能用 0 当哨兵）
 
+    /// <summary>全局播报静音闸（设置菜单开门时置 true，其余播报闭嘴；菜单自己的播报走 bypassSuppress）。</summary>
+    public static volatile bool Suppressed;
+
     static void EnsureLoaded()
     {
         if (_loaded) return;
@@ -106,9 +109,10 @@ public static class A11yTolk
     public static bool IsLikelySpeaking
         => _spokenOnce && Environment.TickCount - _busyUntilMs < 0;
 
-    public static void Speak(string text, bool interrupt = false)
+    public static void Speak(string text, bool interrupt = false, bool bypassSuppress = false)
     {
         if (string.IsNullOrEmpty(text)) return;
+        if (Suppressed && !bypassSuppress) return;   // 菜单开门：非菜单播报静音
 
         EnsureLoaded();
         if (!_loaded)
