@@ -224,6 +224,10 @@ public static class NavMenu
     public static void OnUpLongPress()
     {
         if (TutorialBlocked()) return;
+        // 设置菜单开着 → 不开这一套剧情菜单（2026-09-22）：两套菜单同时在门里会各认一半按键、
+        // 玩家不知道自己在跟谁说话。设置菜单里的「剧情站点」是同一个 _storyLock 槽，
+        // 关掉设置菜单再长按上键，看到的还是它锁的那个站（状态不分叉）。
+        if (SettingsMenu.IsOpen) return;
         if (CurrentMode == Mode.TeleportConfirm)
         {
             A11yLog.Info("[NavMenu] 传送确认长按上键：回剧情菜单");
@@ -335,10 +339,18 @@ public static class NavMenu
 
         var st = CurrentStation;
         if (st == null) return "";
+        return StationText(st, _sel, _menuCount);
+    }
+
+    /// <summary>站点播报文本（菜单与设置面板共用，2026-09-22 从 SpeakCurrentText 抽出）：
+    /// 「第X站，共Y站，名字，类型，标记，方位，距离」。两套入口念法必须一致，否则同一个站两个说法。
+    /// 解析不到站点（没走到附近/actor 没出生）时只报名称与标记。</summary>
+    public static string StationText(StoryData.StoryStation st, int index, int total)
+    {
         var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
 
         var sb = new System.Text.StringBuilder();
-        sb.Append("第").Append(_sel + 1).Append("站，共").Append(_menuCount).Append("站，").Append(st.Name);
+        sb.Append("第").Append(index + 1).Append("站，共").Append(total).Append("站，").Append(st.Name);
         sb.Append('，').Append(st.Kind == "boss" ? "Boss" : st.Kind == "npc" ? "NPC" : st.Kind == "interact" ? "交互点" : "土地庙");
         if (st.Optional) sb.Append("，可打可不打");
         if (st.Hidden) sb.Append("，隐藏站");
@@ -415,6 +427,27 @@ public static class NavMenu
 
         var st = CurrentStation;
         if (st == null) return;
+        _lastMenuIndex = _sel;   // 会话内记住菜单位置（下次打开定位到这里）
+        var menuChapter = _menuChapter;
+        ExitMenuState();         // 先收菜单再锁站（原逻辑：锁定播报时菜单已经不在门里）
+        LockStationCore(st, menuChapter);
+    }
+
+    /// <summary>收菜单态（不播报、不动锁与导航）。</summary>
+    static void ExitMenuState()
+    {
+        CurrentMode = Mode.Idle;
+        _menuCount = 0;
+        _menuChapter = null;
+        _lines = null;
+        _inStations = false;
+    }
+
+    /// <summary>锁定剧情站并开始导航：菜单 A 键与设置面板「剧情站点 → 导航」共用（2026-09-22 抽出）。
+    /// 两套入口必须是同一段代码——不然同一个站会念出两种说法、锁定行为也会各写一份。
+    /// 站点解析不到 → 已播报原因并返回 false。</summary>
+    static bool LockStationCore(StoryData.StoryStation st, StoryData.StoryChapter? chapter)
+    {
         var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
         StoryData.StationResolve? res = null;
         if (playerPos != null)
@@ -424,9 +457,9 @@ public static class NavMenu
         }
         if (res == null || playerPos == null)
         {
-            A11yLog.Warning($"[NavMenu] 剧情点未匹配: {st.Name} (chapter={_menuChapter.ChapterId})");
+            A11yLog.Warning($"[NavMenu] 剧情点未匹配: {st.Name} (chapter={chapter?.ChapterId ?? 0})");
             Speak($"未找到{st.Name}，走到附近再试");
-            return;
+            return false;
         }
 
         // 剧情锁独立槽（2026-08-10：不再复用建筑槽——剧情导航只能由长按上键解锁）
@@ -438,15 +471,8 @@ public static class NavMenu
             Station = st,   // 短按上键实时播报时重新解析用（Boss 出生后能拿到真身坐标，2026-09-19）
         };
         _lastLockSlot = _storyLock;
-        _lastMenuIndex = _sel;   // 会话内记住菜单位置（下次打开定位到这里）
-        CurrentMode = Mode.Idle;
-        _menuCount = 0;
-        var menuChapter = _menuChapter;
-        _menuChapter = null;
-        _lines = null;
-        _inStations = false;
 
-        A11yLog.Info($"[NavMenu] 锁定剧情第{menuChapter.ChapterId}章站点: {st.Name} ({(res.Actor != null ? "实时目标" : "静态坐标兜底")})");
+        A11yLog.Info($"[NavMenu] 锁定剧情第{chapter?.ChapterId ?? 0}章站点: {st.Name} ({(res.Actor != null ? "实时目标" : "静态坐标兜底")})");
 
         double dx = res.Pos.X - playerPos.Value.X;
         double dy = res.Pos.Y - playerPos.Value.Y;
@@ -471,16 +497,41 @@ public static class NavMenu
         StealNavigation(_storyLock);   // 导航归别人 → 撕旧票（锁与导航一一对应）
         // backup = 备用坐标（areas.json 岸边点）：主坐标（Boss 实测水面位置）寻路失败时重试用（2026-08-14）
         RouteFollower.StartFollowTo(st.Name, res.Pos.X, res.Pos.Y, res.Pos.Z, _storyLock, res.BackupPos);
+        return true;
+    }
+
+    /// <summary>面板路径（设置菜单 →「剧情站点」→ 导航）：等价于在剧情菜单里对当前站按 A 键。
+    /// 与长按上键那套**共用同一个 _storyLock 槽和同一段锁定代码**，两套看到的是同一个状态（计划 §2.3①）。</summary>
+    public static bool TryLockStation(StoryData.StoryStation st)
+        => LockStationCore(st, StoryData.GetChapter(StoryData.GetCurrentChapter()));
+
+    /// <summary>面板路径（设置菜单 →「剧情站点」→ 传送）：**直接传送，不再二次确认**（计划 §2.3②）。
+    /// 同图才传（MapBoundsProvider.IsSameMap）；跨图/解析不到 → 已播报原因并返回 false。
+    /// 传送本身不动锁定与导航（与菜单路径口径一致，传送落地由 OnTeleportArrived 收尾）。</summary>
+    public static bool TryTeleportStation(StoryData.StoryStation st)
+    {
+        var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
+        StoryData.StationResolve? res = null;
+        if (playerPos != null)
+        {
+            try { res = StoryData.ResolveStation(st, playerPos.Value.X, playerPos.Value.Y, playerPos.Value.Z); }
+            catch { }
+        }
+        if (res == null || playerPos == null || !MapBoundsProvider.IsSameMap(res.Pos, st.Name, res.Actor != null))
+        {
+            A11yLog.Warning($"[NavMenu] 传送执行失败（解析不到/跨图）: {st.Name}");
+            Speak("该站传送不了，走过去吧");
+            return false;
+        }
+        A11yLog.Info($"[NavMenu] 传送执行: {st.Name}");
+        TeleportHelper.StartTeleport(st.Name, res.Pos.X, res.Pos.Y, res.Pos.Z);
+        return true;
     }
 
     /// <summary>退出菜单（可带提示语）。也清空锁定点传送目标（2026-08-23：开背包等公共清理路径）。</summary>
     static void Exit(string msg)
     {
-        CurrentMode = Mode.Idle;
-        _menuCount = 0;
-        _menuChapter = null;
-        _lines = null;
-        _inStations = false;
+        ExitMenuState();
         _teleportPending = null;
         if (!string.IsNullOrEmpty(msg)) Speak(msg);
     }
@@ -639,13 +690,6 @@ public static class NavMenu
         if (_menuCount == 0 || _menuChapter == null || !_inStations) return;
         var st = CurrentStation;
         if (st == null) return;
-        var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
-        StoryData.StationResolve? res = null;
-        if (playerPos != null)
-        {
-            try { res = StoryData.ResolveStation(st, playerPos.Value.X, playerPos.Value.Y, playerPos.Value.Z); }
-            catch { }
-        }
         if (!_teleportChoice)
         {
             // 取消：回剧情菜单（保留 _menuCount/_menuChapter 和当前选中站）。
@@ -658,15 +702,9 @@ public static class NavMenu
             return;
         }
         CurrentMode = Mode.Idle;   // 确认传送：先离态，防确认期间多次触发
-        // 二次校验（2026-09-18 图编号规则，与入口一致；跨图=不瞬移）
-        if (res == null || playerPos == null || !MapBoundsProvider.IsSameMap(res.Pos, st.Name, res.Actor != null))
-        {
-            A11yLog.Warning($"[NavMenu] 传送执行失败（解析不到/跨图）: {st.Name}");
-            Exit("该站传送不了，走过去吧");
-            return;
-        }
-        A11yLog.Info($"[NavMenu] 传送执行: {st.Name}");
-        TeleportHelper.StartTeleport(st.Name, res.Pos.X, res.Pos.Y, res.Pos.Z);
+        // 执行体与设置面板「剧情站点 → 传送」共用同一个 TryTeleportStation（2026-09-22 抽出）：
+        // 里面的"解析不到/跨图"二次校验与播报口径完全一致，别再抄一份。
+        if (!TryTeleportStation(st)) ExitMenuState();
     }
 
     /// <summary>锁定点传送的落点偏移（厘米）：活体敌人（怪物/Boss）退 500=5 米，
