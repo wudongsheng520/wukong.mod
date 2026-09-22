@@ -380,7 +380,20 @@ public static class StoryData
                 var np = actor.GetActorLocation();
                 return new StationResolve { Pos = np, Actor = actor };
             }
-            // ② 已移除：跨章 NPC（袁守诚/戌狗等）的 known pos 会用错章节坐标
+            // ② 站点自带实测坐标（2026-09-23 新增。第二章「双头鼠」实机暴露的坑）
+            //    以前 npc 站只有两条路：活体 → areas.json 第三方坐标，**story.json 里写的 x/y/z 被整段忽略**。
+            //    而 NPC 往往是"玩家靠近才刷"的（TAMER 生成器按距离出怪）：在菜单里选站时玩家还在百米外，
+            //    活体压根没生成 → 匹配必落空 → 只能掉到 areas.json。
+            //    第二章双头鼠就是活教材：站点里写了官方解包坐标 (-23265,-20956,2858)，用户传过去却仍被送到
+            //    第三方点 (-32436,-19346,1544)——离真身 93 米，来回三趟都没找到（日志 "(静态坐标兜底)"）。
+            //    层级顺序与 boss/interact 站对齐：活体 > 站点自带坐标 > areas.json 兜底。
+            if (st.Pos.HasValue)
+            {
+                A11yLog.Info($"[StoryData] {st.Name} 无实时活体，改用站点自带坐标 "
+                             + $"({st.Pos.Value.X:F0},{st.Pos.Value.Y:F0},{st.Pos.Value.Z:F0})");
+                return new StationResolve { Pos = st.Pos.Value };
+            }
+            // ②b 已移除：跨章 NPC（袁守诚/戌狗等）的 known pos 会用错章节坐标
             // ③ areas.json 第三方小地图"人物"坐标兜底（社区数据，可能偏差 30-40 米；
             //    同名多地点 NPC 选离玩家最近的一处）
             var pt = AreasData.FindNearestPointByName(st.Name, new[] { "renwu" }, px, py, pz);
