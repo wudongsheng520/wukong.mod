@@ -47,7 +47,7 @@
           { "name": "沙国王/沙二郎", "kind": "boss", "note": "双Boss，先打国王或先打二郎结局不同" },
           { "name": "地狼", "kind": "boss", "note": "沙门村大院里，进院需钻墙缝" },
           { "name": "马哥", "kind": "npc", "note": "大院亭子里被绑，多章串场" },
-          { "name": "双头鼠", "kind": "npc", "note": "沙门村鼠都尉，可对话；在沙国王父子之前" },
+          { "name": "双头鼠", "kind": "npc", "unitId": 2016, "x": -23265, "y": -20956, "z": 2858, "note": "沙门村鼠都尉，可对话；在沙国王父子之前。坐标=2026-09-23 第二章关卡解包（PakNav --map HFM02 --grep ShuangTouShu）：HFM02_Village_Monster.umap 的生成器 actor「TAMER_hfm_shuangtoushu_empty_C_0」@(-23264.6,-20955.5,2857.6)。官方 GM 静态表里同一条（TAMER_hfm_shuangtoushu_empty_C_1，CategoryName=TAMER Hfm Shuangtoushu Empty，ResId=2501=可对话那只 NPC 版；ActorLocation 与关卡 actor 一字不差，TransformLocation=(-22964.6,-20955.5,2857.6) 比 actor 原点偏 +3.0 米，应是真正出生点）。UnitID=2016 取自 FUStInteractiveUnitCommDesc（id 2016 → 双头鼠；同表 id 2222 → 马面，正好对上实机日志 [Interact] 马面，招呼 (UnitID=2222)，说明 f1 就是交互单位号），所以本站现在既能按 UnitID 抓活体、又能用这组官方坐标兜底。旧坐标为什么错：areas.json 的「双头鼠」人物点 (-32436,-19346,1544) 其实就是游戏自带 GM 传送锚点「双头鼠：村里」(-32436,-19346,1714)，是开发者观察位、离真身 93 米——2026-09-23 05:47 实机传送到该点后，60 米内只有鼠校卫/鼠弩手，没有双头鼠。实机互证：05:40:12 扫到「鼠弩手@19m + 双头鼠@34m」，而鼠弩手锁定点 (-27891,-23521,2912) 到本 spawner 正好 52.9 米 ≈ 19+34（三点共线），到另两个双头鼠 spawner 则是 87 米/136 米，对不上。备注：村里另有两只敌对双头鼠（ResId 2015=鼠都尉，生成器 TAMER_hfm_shuangtoushu_01a_C_0 @(-39393,-16267,1896)、_C_2 @(-33148,-16772,1774)）；任务表 FUStTaskStageDesc 里写的是「干掉巡逻/发呆/池塘双头鼠」「干掉鼠村全部三只双头鼠」，本站按原意只指「可对话」的那只" },
           { "name": "沙门村-不济谷", "kind": "shrine" },
           { "name": "沙大郎", "kind": "boss", "note": "谷底，撞佛墙拿飞龙鳞片" },
           { "name": "卧虎寺-寺门", "kind": "shrine" },
