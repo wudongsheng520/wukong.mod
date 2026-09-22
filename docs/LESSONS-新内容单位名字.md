@@ -146,8 +146,37 @@ if (extend != null && !string.IsNullOrEmpty(extend.UnitName)) return extend.Unit
 * **自证式日志**：命中时落一行
   `[EnemyTracker] 环境生物（按资产名认）: UNIT_szlc_mouse_01_C resId=xxxx → 归环境生物`
   —— 拿到真实 resId 后应当把它挪进 ID 表（那时这条词表兜底可以删）。
-* **纪律不变**：词表只收用户实机确认过"不会打人"的。同批还有
-  `Hedgehog 刺猬 / Scorpion 蝎子 / WildBoar 野猪 / XiShuai 蟋蟀 / tanglang 螳螂 / hema 蛤蟆`
-  以及 `4705 yingzuilu（鹰嘴鹭，游戏文本里没这个词）` **未收**——它们**有攻击动作**（attack 表里有），
-  疑似能打或会还手，等用户实测确认再定，宁可不收。
+* **纪律不变**：词表只收用户实机确认过"不会打人"的（详见下面的待补清单）。
+
+### 7.1 待补清单（**用户 2026-09-23 定：遇到哪个再叫加哪个**）
+
+同一批 2.0「神之猎场」野生动物还没收的，**先不猜、等实机确认**：
+
+| 资产词（要加进 `_ambientAssetWords` 的字符串） | 资产名 / resId（已知的） | 现状 |
+|---|---|---|
+| `mouse` | `UNIT_szlc_mouse_01_C` | ✅ **已加**（2026-09-23，用户确认） |
+| `Hedgehog` | `UNIT_szlc_Hedgehog_01` | ⏳ 未加（有攻击动作） |
+| `Scorpion` | `UNIT_szlc_Scorpion_01` | ⏳ 未加（有攻击动作） |
+| `WildBoar` | `SZLC_WildBoar_M`（resId 4709，官方名「野猪」） | ⏳ 未加（有攻击动作） |
+| `XiShuai` | `Unit_SZLC_XiShuai_01_C` | ⏳ 未加（**注意**：第六章那种带交互数据的蟋蟀是骑乘/剧情单位，按现行判据不算环境生物） |
+| `tanglang01` | `UNIT_szlc_tanglang01`（resId 4713） | ⏳ 未加（有攻击动作） |
+| `hema` | `UNIT_szlc_hema_01/02`（resId 4714，官方名「蛤蟆」） | ⏳ 未加（有攻击动作） |
+| （无中文词） | `SZLC_yingzuilu_01`（resId 4705 鹰嘴鹭） | ⏳ 未加（**游戏文本里没这个词**，要加得先定名字口径） |
+
+**补的时候怎么做（四步）**：
+
+1. `EnemyTracker._ambientAssetWords` 里加一行词（整词匹配类名，别写半个词）；
+2. 重新构建部署：`cd csharp; dotnet build WkAccess\WkAccess.csproj`（基线 0 错误 / 38 警告）；
+3. 验：`Ctrl+Q` 关着 → 下十字扫它**扫不到**（日志出现「已滤环境生物 N 个」）；走近它
+   **不进战斗闸门**（导航不暂停、十字键不静音）；日志有
+   `[EnemyTracker] 环境生物（按资产名认）: 类名 resId=xxxx`；
+4. **反向也验一遍**：它是真怪的话，别加——线索看 `[CombatGate]` 与 `[AttackAlert]` 有没有它、
+   以及 scans 里它是否**主动打玩家**。
+
+**给用户的自测判据（一句话）**：站它旁边十几秒——**它会不会打你？你的攻击能不能打到它？**
+不会打 + 打不着 = 环境怪（加）；会打或能打死 = 真怪（不加）。
+
+> **顺带一个 TODO**：词表兜底只是过渡。等日志拿到 `mouse` 的真实 resId（上面那行日志里有），
+> 把它挪进 `IsAmbientPrey` 的 ID 表（精确零误伤），然后这条 `mouse` 词表条目就可以删掉。
+
 
