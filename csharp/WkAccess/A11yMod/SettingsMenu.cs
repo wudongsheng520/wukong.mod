@@ -56,7 +56,13 @@ public static class SettingsMenu
     public static void Open()
     {
         if (_open) return;
-        if (ReviewMode.IsOpen) ReviewMode.Close();   // 与复查互斥
+        // 复查记录开着就不开菜单（2026-09-23 用户明确要求**不要动复查**：原来这里调
+        // ReviewMode.Close() 替用户关复查，属于越权改别人的状态。现在改成"你先把复查关了"。
+        if (ReviewMode.IsOpen)
+        {
+            Speak("复查记录开着，先按 Ctrl+L 关掉它再开设置菜单");
+            return;
+        }
         _open = true;
         _level = 0;
         _groupIdx = 0;

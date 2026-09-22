@@ -77,7 +77,9 @@ internal static class KeyBindings
 
         // Ctrl+L → 复查播报记录（2026-09-21 用户方案）：开门/关门。开着的期间拿上下光标翻条目，
         // 被抢断的掉落/教学/弹窗播报都能翻回来听（记录本身落盘在 mod 目录"复查记录.txt"）。
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.L, ToggleReview);
+        // 2026-09-23：恢复成直接绑 ReviewMode.Toggle（原来包了一层"先关设置菜单"的壳，
+        // 属越权替用户改复查状态，按用户要求撤掉）。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.L, ReviewMode.Toggle);
 
         // Ctrl+Shift+L → 清空复查记录（清内存 + 删记录文件）。**只在复查门内生效**，
         // 防平时误按把刚打完的记录洗掉；两条 L 绑定用"按没按着 Shift"互相区分，防同时命中。
@@ -85,6 +87,8 @@ internal static class KeyBindings
 
         // 上下光标 → 复查门内翻条目（不在门内时静默什么也不做）。
         // 键盘方向键在游戏里没绑功能（用户 2026-09-21 实机确认），可以安全借用。
+        // 2026-09-23 顺序改回"复查优先"：复查门开着就翻记录（与加设置菜单之前**完全一样**），
+        // 只有复查关着、设置菜单开着时才归菜单。两个门不会同时开（Open() 会拒绝）。
         var reviewPrev = Utils.RegisterKeyBind(Key.UP, OnUpOrReviewPrev);
         var reviewNext = Utils.RegisterKeyBind(Key.DOWN, OnDownOrReviewNext);
         // 注册结果留一行日志：实机若翻页没反应，先看这里有没有注册上
@@ -163,29 +167,18 @@ internal static class KeyBindings
         catch (Exception ex) { A11yLog.Error($"[ToggleScanAmbient] 异常: {ex.Message}"); }
     }
 
-    /// <summary>Ctrl+L：先与设置菜单互斥（菜单开着先关菜单），再切复查。</summary>
-    static void ToggleReview()
-    {
-        try
-        {
-            if (SettingsMenu.IsOpen) SettingsMenu.Close();
-            ReviewMode.Toggle();
-        }
-        catch (Exception ex) { A11yLog.Error($"[Review] 开关异常: {ex.Message}"); }
-    }
-
-    /// <summary>↑：设置菜单开着 → 菜单上一项；否则复查上一条。</summary>
+    /// <summary>↑：复查门开着 → 复查上一条（与加设置菜单之前一致）；否则设置菜单开着 → 菜单上一项。</summary>
     static void OnUpOrReviewPrev()
     {
-        if (SettingsMenu.IsOpen) SettingsMenu.OnUp();
-        else ReviewMode.Prev();
+        if (ReviewMode.IsOpen) ReviewMode.Prev();
+        else if (SettingsMenu.IsOpen) SettingsMenu.OnUp();
     }
 
-    /// <summary>↓：设置菜单开着 → 菜单下一项；否则复查下一条。</summary>
+    /// <summary>↓：复查门开着 → 复查下一条；否则设置菜单开着 → 菜单下一项。</summary>
     static void OnDownOrReviewNext()
     {
-        if (SettingsMenu.IsOpen) SettingsMenu.OnDown();
-        else ReviewMode.Next();
+        if (ReviewMode.IsOpen) ReviewMode.Next();
+        else if (SettingsMenu.IsOpen) SettingsMenu.OnDown();
     }
 
 #if !WKA_STABLE

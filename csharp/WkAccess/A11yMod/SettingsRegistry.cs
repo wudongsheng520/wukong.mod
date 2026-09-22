@@ -61,7 +61,6 @@ public static class SettingsRegistry
     public static SettingDef AttackAlert = null!;
     public static SettingDef DamageSpeech = null!;
     public static SettingDef ScanAmbient = null!;
-    public static SettingDef Review = null!;
     public static SettingDef Beacon = null!;
     public static SettingDef BeaconInterval = null!;
 
@@ -97,17 +96,8 @@ public static class SettingsRegistry
             () => BattleSpeaker.Enabled, BattleSpeaker.SetEnabled);
         ScanAmbient = Bool(battle, "battle.scanAmbient", "环境生物扫描", false,
             () => EnvironmentScanner.ScanAmbientCreatures, EnvironmentScanner.SetScanAmbient);
-        Review = new SettingDef
-        {
-            Key = "battle.review", Name = "复查播报记录", Kind = SettingKind.Action,
-            // 面板里按回车 → 先静默关面板再开复查门（2026-09-22）：两套都吃 ↑↓，
-            // 不关门就是"谁在跟谁说话"不清楚（Ctrl+L 那条路也是先关面板再开复查）。
-            RunAction = () => { SettingsMenu.HandOff(); ReviewMode.Toggle(); },
-        };
-        // 2026-09-23 实机日志抓到的 bug：上面这条只 new 出来、**忘了加进组**，
-        // 所以「复查播报记录」从来没在面板里出现过（战斗辅助只有 6 项，计划写的是 7 项）。
-        // 教训：Bool()/Int() 两个 helper 会自己 Add，手写的条目必须自己 Add，别以为注册表里有字段就等于进了菜单。
-        battle.Items.Add(Review);
+        // 复查播报记录**不进面板**（2026-09-23 用户明确要求）：它继续只用 Ctrl+L 一条路，
+        // 面板与复查不共享任何状态。原来这里挂过一个"复查播报记录"动作条目，已按用户要求撤掉。
 
         Beacon = Bool(nav, "nav.beacon", "声呐导航", false,
             () => NavigationBeacon.IsEnabled, NavigationBeacon.SetEnabled);
