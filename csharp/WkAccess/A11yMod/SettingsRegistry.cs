@@ -81,74 +81,23 @@ public static class SettingsRegistry
     {
         Build();
 
-        // 2026-09-23（用户要求）：**热重载要把设置复位成默认值**，只有游戏重启才读回 WkConfig.json。
-        // 原委：M1 接了持久化之后，每次 Init 都用文件里的值把模块字段贴回去，于是 Ctrl+F5 之后
-        // 「无敌/隐身/秒怪」这些还是上次留下的开着状态；而接持久化之前热重载 = 全新程序集 = 全部回默认，
-        // 用户的肌肉记忆就是拿热重载当"恢复干净状态"用。
-        // 判据为什么放 AppDomain 上：mod 与游戏同进程同 AppDomain（要打 Harmony 补丁、直接碰游戏对象），
-        // 但**静态字段在热重载时会被重置**（日志实证：16 次构造 = 16 次完整加载 HRIR，从没走过
-        // "已就绪就跳过"那条捷径），所以静态标记区分不了"刚开游戏"和"按了 Ctrl+F5"。
-        // AppDomain 数据跨程序集重载保留、随进程退出消失 —— 正好是要的语义。
-        IsHotReload = TakeHotReloadFlag();
-
-        // 注意：热重载时也照常读文件。不读的话 _values 是空的，之后面板/热键改任何一项，
-        // Save() 会把整个文件重写成"只剩这一项"，等于悄悄抹掉用户其他已保存设置。
+        // 2026-09-23（用户定稿）：**热重载不复位设置**，冷启动与 Ctrl+F5 走同一条路 ——
+        // 先把 WkConfig.json 读进来，再按文件里的值贴回各模块字段。
+        //
+        // 为什么不需要区分"冷启动"和"热重载"：改设置的唯一入口是 SetBool / SetInt
+        // （组合键与面板共用同一条路），它每次都会立刻 Save() 落盘，
+        // 所以"内存里的值"和"文件里的值"永远一致 —— 热重载等于照文件再贴一遍，
+        // 贴完还是用户最后设定的那个状态，既不会分叉，也没什么可复位的。
+        //
+        // 历史：2026-09-23 早先曾按用户要求加过"热重载复位为默认值"（用 AppDomain 标记区分两者），
+        // 同日用户要求撤掉。想恢复默认值就直接改 / 删 WkConfig.json。
         WkConfig.Load();
 
         foreach (var g in _groups)
             foreach (var d in g.Items)
-            {
-                if (IsHotReload) ResetToDefault(d);   // 热重载：回默认（不动 WkConfig.json）
-                else ApplyLoaded(d);                  // 冷启动：应用文件里的值
-            }
+                ApplyLoaded(d);
 
-        if (IsHotReload)
-        {
-            A11yLog.Info("[SettingsRegistry] 热重载：设置全部复位为默认值（WkConfig.json 未改动）");
-            A11yTolk.Speak("Mod 已热重载，设置复位为默认值", interrupt: true, bypassSuppress: true);
-        }
-        else
-        {
-            A11yLog.Info("[SettingsRegistry] 冷启动：已应用 WkConfig.json");
-        }
-    }
-
-    /// <summary>本次 Init 是"热重载（Ctrl+F5）"而不是"游戏刚启动"。</summary>
-    public static bool IsHotReload { get; private set; }
-
-    const string InitedKey = "WkAccess.SettingsRegistry.Inited";
-
-    /// <summary>取"这个进程里已经初始化过"的标记：返回 true = 之前 Init 过（= 热重载）。</summary>
-    static bool TakeHotReloadFlag()
-    {
-        try
-        {
-            bool before = AppDomain.CurrentDomain.GetData(InitedKey) != null;
-            AppDomain.CurrentDomain.SetData(InitedKey, true);
-            return before;
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[SettingsRegistry] 热重载检测失败（按冷启动处理）: {ex.Message}");
-            return false;
-        }
-    }
-
-    /// <summary>复位为默认值（只改模块字段，**不写 WkConfig.json** —— 用户文件保持原样）。</summary>
-    static void ResetToDefault(SettingDef d)
-    {
-        try
-        {
-            switch (d.Kind)
-            {
-                case SettingKind.Bool: d.ApplyBool?.Invoke(d.DefaultBool); break;
-                case SettingKind.Int: d.ApplyInt?.Invoke(d.DefaultInt); break;
-            }
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[SettingsRegistry] 复位默认值失败 {d.Key}: {ex.Message}");
-        }
+        A11yLog.Info("[SettingsRegistry] 已应用 WkConfig.json（冷启动与热重载同一条路）");
     }
 
     static void Build()
