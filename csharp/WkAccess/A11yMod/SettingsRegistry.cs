@@ -115,7 +115,14 @@ public static class SettingsRegistry
         _groups.Add(battle);
         _groups.Add(nav);
 
-        // 复查播报记录（2026-09-23 用户定稿）：**不跟战斗设置混在一起**，在首页单开一条。
+        // 「剧情站点」（计划 §2.2 第三组）：条目不是设置项，是当前章节的线路（主线/支线1…），
+        // 回车进站点列表 → 回车选「导航／传送」。数据与长按上键那套同源（StoryData.GetLines），
+        // 执行也走 NavMenu 同一段代码、同一个剧情锁槽（计划 §2.3①，防两套状态分叉）。
+        // **保持第 3 组**（用户已经记住"3 = 剧情站点"，别插队把它的位置挤掉）。
+        StoryGroup = new SettingGroup { Name = "剧情站点", ItemsProvider = BuildStoryItems };
+        _groups.Add(StoryGroup);
+
+        // 复查播报记录（2026-09-23 用户定稿）：**不跟战斗设置混在一起**，在首页单开一条（第 4 条）。
         // 这一组下面不挂条目 —— 选中它按回车就直接进复查门（EnterAction）。
         // 注意：这里只给它多一个入口，**ReviewMode 本身一个字都没改**（Ctrl+L、↑↓ 口径原样）。
         ReviewGroup = new SettingGroup
@@ -124,12 +131,6 @@ public static class SettingsRegistry
             EnterAction = () => { SettingsMenu.HandOff(); ReviewMode.Toggle(); },
         };
         _groups.Add(ReviewGroup);
-
-        // 「剧情站点」（计划 §2.2 第三组）：条目不是设置项，是当前章节的线路（主线/支线1…），
-        // 回车进站点列表 → 回车选「导航／传送」。数据与长按上键那套同源（StoryData.GetLines），
-        // 执行也走 NavMenu 同一段代码、同一个剧情锁槽（计划 §2.3①，防两套状态分叉）。
-        StoryGroup = new SettingGroup { Name = "剧情站点", ItemsProvider = BuildStoryItems };
-        _groups.Add(StoryGroup);
     }
 
     /// <summary>「剧情站点」组的条目 = 当前章节的线路。空列表 = 判不出章节（不在游戏内/story.json 没加载），
