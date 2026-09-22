@@ -35,6 +35,12 @@ public sealed class SettingGroup
 {
     public string Name = "";
     public List<SettingDef> Items = new();
+    /// <summary>动态条目提供者：非空时用它（「剧情站点」组的条目 = 当前章节的线路，随章节变）。
+    /// 静态组用 Items，两边互斥。</summary>
+    public Func<List<SettingDef>>? ItemsProvider;
+
+    /// <summary>本组当前的条目列表（静态组直接给 Items，动态组现算）。</summary>
+    public List<SettingDef> ResolveItems() => ItemsProvider?.Invoke() ?? Items;
 }
 
 /// <summary>
@@ -58,6 +64,9 @@ public static class SettingsRegistry
     public static SettingDef Review = null!;
     public static SettingDef Beacon = null!;
     public static SettingDef BeaconInterval = null!;
+
+    /// <summary>「剧情站点」组（不是设置项，是搬进面板的剧情导航入口；条目随当前章节线路变）。</summary>
+    public static SettingGroup StoryGroup = null!;
 
     public static void Init()
     {
@@ -91,7 +100,9 @@ public static class SettingsRegistry
         Review = new SettingDef
         {
             Key = "battle.review", Name = "复查播报记录", Kind = SettingKind.Action,
-            RunAction = ReviewMode.Toggle,
+            // 面板里按回车 → 先静默关面板再开复查门（2026-09-22）：两套都吃 ↑↓，
+            // 不关门就是"谁在跟谁说话"不清楚（Ctrl+L 那条路也是先关面板再开复查）。
+            RunAction = () => { SettingsMenu.HandOff(); ReviewMode.Toggle(); },
         };
 
         Beacon = Bool(nav, "nav.beacon", "声呐导航", false,
@@ -102,6 +113,40 @@ public static class SettingsRegistry
 
         _groups.Add(battle);
         _groups.Add(nav);
+
+        // 「剧情站点」（计划 §2.2 第三组）：条目不是设置项，是当前章节的线路（主线/支线1…），
+        // 回车进站点列表 → 回车选「导航／传送」。数据与长按上键那套同源（StoryData.GetLines），
+        // 执行也走 NavMenu 同一段代码、同一个剧情锁槽（计划 §2.3①，防两套状态分叉）。
+        StoryGroup = new SettingGroup { Name = "剧情站点", ItemsProvider = BuildStoryItems };
+        _groups.Add(StoryGroup);
+    }
+
+    /// <summary>「剧情站点」组的条目 = 当前章节的线路。空列表 = 判不出章节（不在游戏内/story.json 没加载），
+    /// 由设置菜单负责播报"不知道现在在第几章"。</summary>
+    static List<SettingDef> BuildStoryItems()
+    {
+        var list = new List<SettingDef>();
+        try
+        {
+            var chapter = StoryData.GetChapter(StoryData.GetCurrentChapter());
+            if (chapter == null) return list;
+            foreach (var line in StoryData.GetLines(chapter))
+            {
+                var captured = line;   // 闭包捕获：别在循环里直接用 line（C# 5+ 其实安全，但明确点）
+                list.Add(new SettingDef
+                {
+                    Key = "story.line",
+                    Name = captured.Name,
+                    Kind = SettingKind.Action,
+                    RunAction = () => SettingsMenu.EnterStations(captured),
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SettingsRegistry] 剧情线路表构建失败: {ex.Message}");
+        }
+        return list;
     }
 
     static SettingDef Bool(SettingGroup g, string key, string name, bool def, Func<bool> read, Action<bool> apply)
