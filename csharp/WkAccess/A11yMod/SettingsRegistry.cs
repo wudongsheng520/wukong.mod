@@ -104,6 +104,10 @@ public static class SettingsRegistry
             // 不关门就是"谁在跟谁说话"不清楚（Ctrl+L 那条路也是先关面板再开复查）。
             RunAction = () => { SettingsMenu.HandOff(); ReviewMode.Toggle(); },
         };
+        // 2026-09-23 实机日志抓到的 bug：上面这条只 new 出来、**忘了加进组**，
+        // 所以「复查播报记录」从来没在面板里出现过（战斗辅助只有 6 项，计划写的是 7 项）。
+        // 教训：Bool()/Int() 两个 helper 会自己 Add，手写的条目必须自己 Add，别以为注册表里有字段就等于进了菜单。
+        battle.Items.Add(Review);
 
         Beacon = Bool(nav, "nav.beacon", "声呐导航", false,
             () => NavigationBeacon.IsEnabled, NavigationBeacon.SetEnabled);
