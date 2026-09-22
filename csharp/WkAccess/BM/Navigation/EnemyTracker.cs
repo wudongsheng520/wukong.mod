@@ -138,8 +138,9 @@ public static class EnemyTracker
     /// <summary>2.0「神之猎场(SZLC)」环境生物（2026-09-20 用户实测，2026-09-21 补青蛙）：有血条数据组件、
     /// 下键能扫到，但游戏里**打不了也打不着**（用户实机确认：它们不会打人），只是丰富环境的生物——
     /// 可一靠近就会把 mod 推进战斗闸门（左/上/右 静默、导航暂停），跑图时很烦。
-    /// 判据只有单位ID（精确零误伤）：4180~4185 六只猎场猎物（资产名 SZLC_chicken / rhinoceros / Crane /
-    /// rabbit / deer / tortoise）+ 4718 青蛙（UNIT_szlc_Bullfrog_02_C）。
+    /// 判据：单位ID（精确零误伤）为主 —— 4180~4185 六只猎场猎物（资产名 SZLC_chicken / rhinoceros / Crane /
+    /// rabbit / deer / tortoise）+ 4718 青蛙（UNIT_szlc_Bullfrog_02_C）；拿不到 ID 的同批野生动物
+    /// （老鼠，2026-09-23 补）走 <see cref="IsAmbientPreyByName"/> 那条资产名词表判据。
     /// **注意**：这批单位游戏都给挂了"敌对"阵营旗（BGUIsEnemyTeam 为 true），所以"非敌对阵营"那条
     /// 通用判据对它们没用，只能靠这张ID表——青蛙当初漏在表外，就是因此在蛇径被当成敌人
     /// （靠近进战斗 + 下键念出来，2026-09-21 实机）。
@@ -150,6 +151,49 @@ public static class EnemyTracker
         4718 => true,   // 青蛙 UNIT_szlc_Bullfrog_02_C（用户 2026-09-21 实机确认不会打人）
         _ => false,
     };
+
+    /// <summary>环境生物「资产词表」——**第二判据**（2026-09-23 补老鼠）：
+    /// resId 不在上表、又拿不到 resId 的同批 2.0 猎场野生动物，靠资产名里的整词认。
+    /// 为什么老鼠只能走这条：`UNIT_szlc_mouse_01_C` 在官方死亡表 `FUStUnitDeadDesc` 里**没有资产路径**
+    /// （unit-names-dump.txt 的 B 段全量查过，4180~4185/4718 都有、mouse 没有），
+    /// 所以掏不出 resId；而游戏给这批猎物都挂了"敌对"旗，`BGUIsEnemyTeam` 也认不出它们。
+    /// **纪律：只收用户实机确认过"不会打人"的词**，宁可多扫，不可把真怪滤掉。
+    /// 词按整词匹配类名（`UNIT_szlc_mouse_01_C` → mouse），不做模糊猜词。</summary>
+    static readonly HashSet<string> _ambientAssetWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "mouse",   // UNIT_szlc_mouse_01_C（2026-09-23 用户实机确认：跟鸡/兔子/青蛙同批，是环境怪，不会打人）
+    };
+
+    static readonly HashSet<string> _ambientNameLogged = new(StringComparer.Ordinal);
+
+    /// <summary>环境生物判定（第二判据：按资产名里的词认）。命中时记一行日志把类名 + resId 落下来，
+    /// 以后拿到 resId 就能把它挪进上面的 ID 表（那时这条兜底可以删）。</summary>
+    public static bool IsAmbientPreyByName(AActor? actor)
+    {
+        try
+        {
+            if (actor == null) return false;
+            string cls = WkUtils.GetClassName(actor);
+            if (string.IsNullOrEmpty(cls)) return false;
+
+            bool hit = false;
+            foreach (var word in cls.Split('_', ' ', '/', '\\', '.'))
+                if (word.Length > 0 && _ambientAssetWords.Contains(word)) { hit = true; break; }
+            if (!hit) return false;
+
+            lock (_ambientNameLogged)
+            {
+                if (_ambientNameLogged.Add(cls))
+                {
+                    int resId = (actor as BGUCharacterCS)?.GetResID() ?? 0;
+                    A11yLog.Info($"[EnemyTracker] 环境生物（按资产名认）: {cls} resId={resId} " +
+                                 $"→ 归环境生物：Ctrl+Q 关着不扫、不算战斗");
+                }
+            }
+            return true;
+        }
+        catch { return false; }
+    }
 
     // ── 资产名 → 中文（名字链最后一级，2026-09-21）───────────────────────────────
     /// <summary>物种词表：认 actor 类名 / 资产路径里的**整段单词**（`UNIT_szlc_Bullfrog_02_C` → Bullfrog → 牛蛙；

@@ -314,10 +314,12 @@ public static class CombatGate
         catch { return false; }
     }
 
-    /// <summary>环境生物判定（2026-09-20，神之猎场猎物）：两条判据任一命中即豁免。
+    /// <summary>环境生物判定（2026-09-20，神之猎场猎物）：三条判据任一命中即豁免。
     ///   ① 已知环境猎物单位ID（<see cref="EnemyTracker.IsAmbientPrey"/>）——精确，零误伤；
     ///   ② 游戏口径敌我：玩家和它**不在敌对阵营**（BGUFunctionLibraryCS.BGUIsEnemyTeam 为 false）
-    ///      ——通用兜底，以后游戏再往地图上撒环境生物（鸟/兽/虫）也能自动认出来。
+    ///      ——通用兜底，以后游戏再往地图上撒环境生物（鸟/兽/虫）也能自动认出来；
+    ///   ③ 资产名里的物种词命中环境生物词表（<see cref="EnemyTracker.IsAmbientPreyByName"/>，
+    ///      2026-09-23 补老鼠：同批猎物拿不到 resId、又被游戏挂了"敌对"旗，①②都认不出它）。
     /// 真怪（敌对阵营）两条都不命中 → 照旧算战斗，行为一字不变；玩家读不到/异常 → 也算战斗（宁慢不错）。</summary>
     static bool IsAmbientCreature(AActor actor, out string why)
     {
@@ -326,6 +328,8 @@ public static class CombatGate
         {
             int resId = (actor as BGUCharacterCS)?.GetResID() ?? 0;
             if (EnemyTracker.IsAmbientPrey(resId)) { why = "猎场猎物"; return true; }
+            // 第二判据（2026-09-23 补老鼠）：拿不到 resId 的同批 2.0 猎场野生动物，按资产名认
+            if (EnemyTracker.IsAmbientPreyByName(actor)) { why = "猎场野生动物"; return true; }
 
             var player = WkUtils.GetControlledPawn();
             if (player == null || player.IsDestroyed) return false;

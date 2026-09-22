@@ -567,13 +567,15 @@ public static class EnvironmentScanner
         return result;
     }
 
-    /// <summary>环境生物判定（"下键扫不扫它"，2026-09-21 Ctrl+Q 开关用）：两条判据任一命中即算环境生物。
+    /// <summary>环境生物判定（"下键扫不扫它"，2026-09-21 Ctrl+Q 开关用）：三条判据任一命中即算环境生物。
     ///   ① 已知 2.0 猎场环境生物单位ID（<see cref="EnemyTracker.IsAmbientPrey"/>，4180~4185 六只猎物 +
     ///      4718 青蛙）——精确，零误伤。**这批游戏都挂了"敌对"阵营旗**（用户实机确认它们不会打人），
     ///      所以只能靠ID表，② 那条对它们不生效；
     ///   ② 游戏口径敌我：玩家和它**不在敌对阵营**（<c>BGUFunctionLibraryCS.BGUIsEnemyTeam</c> 为 false），
     ///      且它**没有交互数据** —— 通用兜底，以后游戏再撒"非敌对"的环境生物能自动认出来；
-    ///      带交互数据的非敌对单位（第六章蟋蟀那类骑乘/剧情单位）不算环境生物、照旧扫得到。
+    ///      带交互数据的非敌对单位（第六章蟋蟀那类骑乘/剧情单位）不算环境生物、照旧扫得到；
+    ///   ③ 资产名里的物种词命中「环境生物词表」（<see cref="EnemyTracker.IsAmbientPreyByName"/>，
+    ///      2026-09-23 补老鼠）——同批 2.0 猎场野生动物里，死亡表没有资产路径、拿不到 resId 的那些。
     /// 判据与 <see cref="Battle.CombatGate"/> 的 IsAmbientCreature 同源（那边判"算不算战斗"，用同一张ID表）；
     /// 读不到玩家/异常 → 返回 false（宁可多扫，不可漏掉真怪）。</summary>
     static bool IsAmbientForScan(AActor unit, AActor? player)
@@ -582,6 +584,7 @@ public static class EnvironmentScanner
         {
             int resId = (unit as BGUCharacterCS)?.GetResID() ?? 0;
             if (EnemyTracker.IsAmbientPrey(resId)) return true;
+            if (EnemyTracker.IsAmbientPreyByName(unit)) return true;   // 第二判据：老鼠等拿不到 resId 的同批野生动物（2026-09-23）
 
             if (player == null || player.IsDestroyed) return false;
             if (BGUFunctionLibraryCS.BGUIsEnemyTeam(player, unit)) return false;   // 敌对 → 是真怪

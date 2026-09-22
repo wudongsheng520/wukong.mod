@@ -495,7 +495,8 @@ public static class AttackAlertMonitor
             // 它们不会打人，可游戏给它们挂了"敌对"旗、也会抛"放技能"事件 → 以前会把青蛙这类
             // 动作当成起手排预警铃（实机日志：🔇撞车延迟 青蛙 技能=471801）。这里直接不排铃，
             // 也不订阅它的预警事件（订阅在下面按需做）。名字表见 EnemyTracker.IsAmbientPrey。
-            if (EnemyTracker.IsAmbientPrey((actor as BGUCharacterCS)?.GetResID() ?? 0))
+            if (EnemyTracker.IsAmbientPrey((actor as BGUCharacterCS)?.GetResID() ?? 0) ||
+                EnemyTracker.IsAmbientPreyByName(actor))
             {
                 A11yLog.Debug($"[AttackAlert] 🐇 环境生物放技能：不排预警铃（技能={skillId}）");
                 return;
