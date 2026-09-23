@@ -443,8 +443,8 @@ public static class EnvironmentScanner
     /// 拨浪鼓已摇）。白名单只认 宝箱(StandardObj/StrangeBox)/采集物(Collection)——
     /// TaskNpc(马面)/boss 等即使 state 落 AfterInactive/BeforeInactive 也不算
     /// （血条单位死亡也落这档，不能当成"已激活"）。
-    /// 2026-09-24 加：传送落点微调靠它跳过已开过的目标——游戏对已交互的目标压根不会再给提示，
-    /// 为它挨个站位白折腾纯属浪费（用户实测：传一个【已激活】的宝箱，mod 还在找开箱提示）。</summary>
+    /// 2026-09-24 加：扫描播报给这类目标加"【已激活】"后缀，玩家一眼（一耳朵）知道不用再跑一趟。
+    /// （原先还被传送落点微调用来跳过已开过的目标；那套微调已于 2026-09-24 晚撤掉。）</summary>
     public static bool IsInteractDone(AActor actor)
     {
         try

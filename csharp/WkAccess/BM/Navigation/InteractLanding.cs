@@ -9,7 +9,10 @@ namespace WkAccess.BM.Navigation;
 /// 调用方（2026-09-24 起统一）：**只有 TeleportHelper.StartTeleport 一个入口**——
 /// 所有传送（剧情站点、设置面板站点、锁定点传送）都经它算落点，拿不到交互数据才退回固定偏移；
 /// 落空（人掉到落点下方）由 TeleportHelper 改用"目标原点 + 0 偏移"重踢；
-/// 落点还不给提示时由 TeleportHelper.RefineToInteractPrompt 拿游戏自己的判定当裁判换站位。
+/// 落地后由 TeleportHelper.FaceInteractTarget 代转朝向（游戏要求"人在它正面 90° 内"）。
+/// 2026-09-24 晚：原先还有一层"落地后没提示就绕着锚点换站位"的微调（RefineToInteractPrompt），
+/// 已按用户要求撤掉——实测同一落点三次结果不同，提示都是晚 1~2 秒自己弹出来的，
+/// 属于"落地动画没结束、游戏暂时不给判"，换站位没意义。现在就用这套按游戏配置算的落点。
 /// 起因：浮屠界-上层站点用固定 2 米偏移落在平台外，人当场掉下去摔了 420 血。
 ///
 /// ── 关键事实①：落点的"距离"该用哪个数（2026-09-24 反编译 b1.BUS_InteractCompImpl 实锤）──
@@ -72,14 +75,14 @@ public static class InteractLanding
     }
 
     /// <summary>交互落点方案（2026-09-24）：把"锚点 + 方向 + 落点 + 两个口径"整套交出去，
-    /// 供 TeleportHelper 落点、朝向、微调三处共用同一口径。</summary>
+    /// 供 TeleportHelper 落点与朝向共用同一口径。</summary>
     public struct LandingPlan
     {
         public FVector Anchor;          // 交互锚点世界坐标
         public double Ux, Uy;           // 落点方向（水平单位向量）
         public double DistCm;           // 落点距锚点
         public FVector Landing;         // 落点
-        public double UxAlt, UyAlt;     // 备用方向（两个口径里没用上的那个；微调最后一轮会试它）
+        public double UxAlt, UyAlt;     // 备用方向（两个口径里没用上的那个；诊断/备用）
         public double DistAltCm;
         public double InteractCm;       // 能互动距离（日志/诊断用）
         public double AngleDeg;         // 正面扇形总角（日志/诊断用）
@@ -231,8 +234,7 @@ public static class InteractLanding
         return true;
     }
 
-    /// <summary>从锚点沿给定水平单位方向取一个落点（Z 取锚点高度——首次落点与微调站位共用同一口径）。
-    /// 微调站位靠 (ux,uy) 绕锚点旋转得到，见 TeleportHelper.RefineToInteractPrompt。</summary>
+    /// <summary>从锚点沿给定水平单位方向取一个落点（Z 取锚点高度）。</summary>
     public static FVector LandingFromAnchor(FVector anchor, double ux, double uy, double distCm)
         => new FVector(anchor.X + (float)(ux * distCm), anchor.Y + (float)(uy * distCm), anchor.Z);
 

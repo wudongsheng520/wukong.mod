@@ -45,17 +45,10 @@ public static class BattleDamageMonitor
     static Action<int, float, float>? _onAttrChanged;  // 强引用保存：取消绑定要传同一个委托实例
     static int _probeLogs;                             // 诊断：钩子回调日志预算（确认"钩子真会响"）
     static int _refillLogs;                            // 诊断：回满日志预算（确认"回满真生效"）
-    static int _staminaLogs;                           // 诊断：体力基准日志预算（确认"体力真的在扣"，见 OnAttrChanged）
-
-    /// <summary>体力诊断基准（2026-09-24 用户要求"看看不锁体力是否生效"）：
-    /// 挂上钩子那一刻的体力上限与当前值。之后每见体力下降就记一行（前几条），
-    /// 用日志证明"体力在扣"——比肉眼盯体力条可靠，也方便事后复查。</summary>
-    static float _staminaMaxAtHook;
-    static float _staminaLastSeen;
 
     static readonly int HpId = (int)EBGUAttrFloat.Hp;
     static readonly int MpId = (int)EBGUAttrFloat.Mp;
-    static readonly int StaminaId = (int)EBGUAttrFloat.Stamina;   // 只用于诊断日志，不参与回满
+    static readonly int StaminaId = (int)EBGUAttrFloat.Stamina;   // 只用来"认出体力并跳过"，不回满
 
     /// <summary>尝试订阅（与 SceneMonitor/EnemyTracker 同模式：由场景 tick 反复调用，内部防重）。
     /// 注意：本方法在游戏线程被调用（订阅事件、挂钩子都要求游戏线程）。</summary>
@@ -208,9 +201,6 @@ public static class BattleDamageMonitor
             _hookedContainer = container;
             _probeLogs = 0;
             _refillLogs = 0;
-            _staminaLogs = 0;
-            _staminaMaxAtHook = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.StaminaMax);
-            _staminaLastSeen = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.Stamina);
             A11yLog.Info("[LockVitals] ✅ 属性变化钩子已挂上（血/气力变化由游戏通知，不再轮询；体力不锁）");
             ReleaseStaminaLock(player);
         }
@@ -236,9 +226,8 @@ public static class BattleDamageMonitor
         _onAttrChanged = null;
     }
 
-    /// <summary>属性变化通知（游戏线程回调）。注意它对"任何属性"都会响（棍势、攻击力、
-    /// 体力……），所以第一件事是按 attrId 过滤：血/气力两条会回满，体力（2026-09-24 起不锁）
-    /// 只记一行消耗日志当证据。
+    /// <summary>属性变化通知（游戏线程回调）。注意它对"任何属性"都会响（棍势、攻击力、体力…），
+    /// 所以第一件事是按 attrId 过滤：血/气力两条回满，其余（含体力）直接不管。
     /// 回调里写回属性会再次触发本回调，但那时新值已等于上限 → 第二次直接返回，不会递归下去。</summary>
     static void OnAttrChanged(int attrId, float oldValue, float newValue)
     {
@@ -258,33 +247,10 @@ public static class BattleDamageMonitor
             var player = _hookedPawn;
             if (player == null || player.IsDestroyed) return;
 
-            // 体力只记日志、不回满（2026-09-24 用户要求）——顺带把"是否真在消耗"写进日志，
-            // 既是给用户看的证据，也能在以后有人问"是不是又偷偷锁回去了"时一句话查清。
-            if (attrId == StaminaId)
-            {
-                LogStaminaDrop(newValue);
-                return;
-            }
+            // 体力：只认出来跳过（不回满、不记日志）——2026-09-24 用户要求体力照常消耗。
+            if (attrId == StaminaId) return;
 
             RestoreVitals(player);
-        }
-        catch { }
-    }
-
-    /// <summary>体力消耗诊断（前几条）：体力比上次低就记一行，附上限与百分比。
-    /// 只在开锁期间记，且只在"下降"时记，不吃日志量。</summary>
-    static void LogStaminaDrop(float newValue)
-    {
-        try
-        {
-            if (newValue >= _staminaLastSeen) { _staminaLastSeen = newValue; return; }
-            float max = _staminaMaxAtHook;
-            if (max <= 0) max = BGUFunctionLibraryCS.GetAttrValue(_hookedPawn!, EBGUAttrFloat.StaminaMax);
-            _staminaLastSeen = newValue;
-            if (_staminaLogs >= 8) return;
-            _staminaLogs++;
-            A11yLog.Info($"[LockVitals] 体力消耗生效: →{newValue:F0}/{(max > 0 ? max.ToString("F0") : "?")}"
-                         + $"（体力不锁，正常扣除）");
         }
         catch { }
     }
