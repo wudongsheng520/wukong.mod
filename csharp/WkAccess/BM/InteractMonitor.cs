@@ -5,7 +5,6 @@ using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
 
 namespace WkAccess.BM;
-
 /// <summary>
 /// 可交互物品无障碍检测 — 挂钩 BPS_PlayerInteractComp.TickForInteractiveActor，
 /// 当最佳交互目标变化时播报物品类别和交互动作。
@@ -25,6 +24,7 @@ public static class InteractMonitor
     static AActor? _bestActor;
     static string _bestLabel = "";
     static bool _reannouncePending;
+    static string _bestSpot = "";   // 提示弹出那一刻，玩家相对交互锚点的站位（诊断用，见 CaptureSpot）
 
     /// <summary>这个 actor 现在就是游戏选中的最佳交互目标（= 屏幕上正弹着它的交互提示）。
     /// 比对用引用相等：actor 包装来自同一套 ECS（InteractTracker 的去重也用引用相等，见 ActorRefComparer）。</summary>
@@ -33,6 +33,12 @@ public static class InteractMonitor
 
     /// <summary>当前最佳交互目标的名字（诊断日志用；没有目标时是空串）。</summary>
     public static string BestLabel => _bestLabel;
+
+    /// <summary>提示弹出那一刻的玩家站位（诊断日志用）。2026-09-24 加：
+    /// 同一套落点，同一次传送有时弹提示、有时不弹（04:03 棺材01 实锤），光靠日志分不出
+    /// 是"落点不对"还是"落地动画/翻滚还没结束游戏不给判"。这里记下游戏真正认的那一刻
+    /// 玩家站在锚点的哪个方位多少米，微调口径就有实据可依。</summary>
+    public static string BestSpot => _bestSpot;
 
     /// <summary>传送落点微调收尾用（2026-09-24）：把当前最佳交互目标的提示补报一次。
     /// 为什么需要：微调过程中那句提示已经念过，但紧接着的"已到达X"也是抢断式、会把它掐掉，
@@ -67,6 +73,7 @@ public static class InteractMonitor
         _lastUnitId = -1;
         _bestActor = null;
         _bestLabel = "";
+        _bestSpot = "";
         _reannouncePending = false;
     }
 
@@ -76,6 +83,7 @@ public static class InteractMonitor
         _lastUnitId = -1;
         _bestActor = null;
         _bestLabel = "";
+        _bestSpot = "";
         _reannouncePending = false;
     }
 
@@ -90,6 +98,7 @@ public static class InteractMonitor
             _lastUnitId = -1;
             _bestActor = null;
             _bestLabel = "";
+            _bestSpot = "";
             _reannouncePending = false;
             return;
         }
@@ -115,9 +124,10 @@ public static class InteractMonitor
 
         var text = BuildSpeakText(data, actor);
         _bestLabel = text ?? "";
+        _bestSpot = CaptureSpot(data);   // 诊断：游戏认的是哪个站位（见 BestSpot 注释）
         if (!string.IsNullOrEmpty(text))
         {
-            A11yLog.Info($"[Interact] {text} (UnitID={data.InteractiveUnitID})");
+            A11yLog.Info($"[Interact] {text} (UnitID={data.InteractiveUnitID}){_bestSpot}");
             if (_reannouncePending)
             {
                 // 传送后补报（2026-09-24）：走排队线，别抢断"已到达X"
@@ -127,6 +137,28 @@ public static class InteractMonitor
             }
             else OnInteractTextChanged?.Invoke(text!);
         }
+    }
+
+    /// <summary>诊断：提示弹出这一帧，玩家相对交互锚点站在哪（方位角 + 距离 + 高度差）。
+    /// 只写日志、不参与任何判定；读不到就返回空串。用来回答"游戏到底认哪个点"这个问题：
+    /// 若某次落点没弹提示、而玩家原地站着过两秒才弹，这行会告诉我们那时人站在哪里、
+    /// 和微调换的那 5 个站位差多少，从而分清"落点不对"还是"时机不对"。</summary>
+    static string CaptureSpot(BUC_InteractData data)
+    {
+        try
+        {
+            var pawn = WkUtils.GetControlledPawn();
+            if (pawn == null || pawn.IsDestroyed) return "";
+            var anchor = pawn.GetActorLocation();
+            var a = data.QAInteractRangeAnchor;      // 交互范围锚点（和落点计算同一个点）
+            if (a != null) anchor = a.GetWorldLocation();
+            var p = pawn.GetActorLocation();
+            double dx = p.X - anchor.X, dy = p.Y - anchor.Y;
+            double d = Math.Sqrt(dx * dx + dy * dy) / 100.0;
+            double deg = Math.Atan2(dy, dx) * 180.0 / Math.PI;
+            return $" [站位=距锚点{d:F2}米 方位{deg:F0}° 高差{(p.Z - anchor.Z) / 100.0:F2}米]";
+        }
+        catch { return ""; }
     }
 
     static string? BuildSpeakText(BUC_InteractData data, AActor actor)

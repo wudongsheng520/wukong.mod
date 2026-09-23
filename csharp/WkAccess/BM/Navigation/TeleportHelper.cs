@@ -27,6 +27,9 @@ namespace WkAccess.BM.Navigation;
 ///   ③ 落点微调（同一需求的下半段）：锚点落点保证"站得住"，但不保证"提示弹得出来"——
 ///      用户实测宝箱落点距锚点 5 米、也自动转向了，游戏就是不给提示，得自己摸过去试。
 ///      所以落定之后再拿游戏自己的最佳交互目标当裁判，没提示就绕着锚点换几个站位，见 RefineToInteractPrompt。
+///      2026-09-24 晚修正：换站位之前先"等站稳"——同一落点三次结果不同（没提示/没提示/有提示），
+///      而"没提示"那两次提示都晚 1~2 秒才自己弹出来，说明主要矛盾是落地动画没结束、游戏不给判，
+///      不是落点不对。详见 RefineToInteractPrompt 的注释。
 ///
 /// 2026-08-19 实测修复"第一次传送原地不动、第二次才成功"（玩家反馈两种目标均复现）：
 /// ①"坐标已就位"立即 GetActorLocation 读到的是瞬移前旧位置——游戏的落地是异步的，
@@ -45,12 +48,17 @@ public static class TeleportHelper
     const int ArriveThresholdM = 200;  // 距目标 ≤ 此值 = 已落地（容忍坐标兜底误差）
     const int MovedThresholdM = 150;   // 距瞬移前位置 ≥ 此值 = 已离开原地
     const double FallCm = 250;         // 人已掉到落点下方 ≥ 此值 = 锚点落点悬空，改保底落点重踢（2026-09-24）
-    const int RefineWaitMs = 4000;     // "已到达"最多等落点微调这么久（2026-09-24；正常传送早就跑完，等于没等）
+    const int RefineWaitMs = 7000;     // "已到达"最多等落点微调这么久（2026-09-24 首版 4000；
+                                       // 09-24 晚调大：微调现在会先等"站稳"最多 2.8 秒再看提示，
+                                       // 4 秒会把还在等站稳的微调直接掐断，于是"说了到了、提示随后才弹"）
+    const double SettleEpsCm = 20;     // 判定"人已经站稳"的 Z 抖动容差（见 StableOnGround）
+
+    static float _lastSrcZ;            // 上一次采样时玩家的 Z（StableOnGround 用；0 = 还没采过）
 
     static volatile bool _alive = true;
 
     /// <summary>mod 初始化/热重载时调用（静态字段复用必须复位，2026-08-18）。</summary>
-    public static void SetAlive() => _alive = true;
+    public static void SetAlive() { _alive = true; _lastSrcZ = 0; }
 
     /// <summary>mod 卸载时调用：后续延迟任务放弃执行（防残留播报/清导航，2026-08-18）。</summary>
     public static void Stop() => _alive = false;
@@ -228,7 +236,10 @@ public static class TeleportHelper
                         if (EnvironmentScanner.IsInteractDone(interactTarget))
                             A11yLog.Info($"[传送] 微调跳过: {name} 已交互过（游戏不会再给交互提示）");
                         else
+                        {
+                            _lastSrcZ = 0;   // 清掉上一次的 Z 基准：站稳判定要从这一次落地重新起算
                             await RefineToInteractPrompt(name, interactTarget, plan);
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -335,12 +346,17 @@ public static class TeleportHelper
     /// 正常情况落地就有提示、这里一步不挪。只有算出来的落点仍然弹不出提示时才动——
     /// 拿**游戏自己的判定当裁判**：BPS_PlayerInteractComp 每帧算出的 BestInteractEntityRef
     /// （<see cref="InteractMonitor.IsBest"/>）就是"屏幕上弹着谁"的唯一真相。
-    /// 绕着锚点换几个站位（沿落点方向由远及近 → 左右侧面 → 背面 → 备用方向即"来向那一侧"），
-    /// 每到一处先转正面向、等两三拍再看，一到就停。
     ///
-    /// 全程静默（只写日志）：声音交给"已到达X"之后的交互补报（<see cref="InteractMonitor.ForceReannounce"/>）；
-    /// 全都失败且当前在战斗中，才补一句"战斗中不能交互"（游戏 CheckInBattle 会把提示直接掐掉，挪也没用）。
-    /// 时间代价只落在"落地没提示"这一种情况（最多约 3 秒）；落地就有提示时只看不挪。
+    /// ── 2026-09-24 实机修正：为什么"同一个落点有时弹、有时不弹" ──
+    /// 用户反馈"还是得挪好几次"。查日志（棺材01，04:03）发现落点**每次都是同一个点、也都转向了**，
+    /// 三次结果却是：没提示 → 没提示 → 有提示；而"没提示"那两次，提示都在落定 1~2 秒之后自己弹了出来
+    /// （04:03:29 补报、04:03:43 弹出）。说明问题多半不在落点，而在**等得不够**：
+    /// 瞬移之后角色还在空中/落地翻滚，游戏"攻击/跳跃/被击退/翻滚中不给交互"这道门还没开，
+    /// 这时换站位纯属白挪（还把人挪到别处，用户体感就是"挪了好几次还要自己找"）。
+    /// 所以这里先**等站稳**（<see cref="StableOnGround"/>：Z 不再变化 = 落地了、不是下落中），
+    /// 站稳之前不判提示也不换站位；等稳了再看，一到就停。
+    ///
+    /// 全程静默（只写日志）：声音交给"已到达X"之后的交互补报（<see cref="InteractMonitor.ForceReannounce"/>）。
     /// 悬空保护同首次落点：站过去脚下空 2.5 米就退回原处并放弃，别再往里送。
     /// </summary>
     static async System.Threading.Tasks.Task<bool> RefineToInteractPrompt(string name, AActor target, InteractLanding.LandingPlan plan)
@@ -356,18 +372,36 @@ public static class TeleportHelper
         {
             // 朝向必须先给：游戏挑交互目标要求"玩家正面与它夹角 ≤90°"，盲人自己转不了。
             FaceInteractTarget(target);
-            // 先看当前落点有没有提示——落点按真判据算好后，绝大多数传送到这儿就结束（一步不挪）
-            for (int i = 0; i < 3; i++)
+
+            // 先看当前落点有没有提示——落点按真判据算好后，绝大多数传送到这儿就结束（一步不挪）。
+            // 但"落定瞬间"往往还在下落/翻滚中（那时游戏按规则不给提示），所以这里边等站稳边看：
+            // 没站稳就先不判、也不换站位；最多等 StallWaitMs（超时按站稳处理，别为浮空平台卡死）。
+            const int StallWaitMs = 2800;
+            int waited = 0;
+            while (waited < StallWaitMs)
             {
-                await System.Threading.Tasks.Task.Delay(i == 0 ? 200 : 250);
+                await System.Threading.Tasks.Task.Delay(200);
                 if (!_alive) return false;
+                waited += 200;
+
                 if (InteractMonitor.IsBest(target))
                 {
                     A11yLog.Info($"[传送] 微调: {name} 落点已有交互提示（{InteractMonitor.BestLabel}）");
                     return true;
                 }
+                if (StableOnGround()) break;   // 站稳了，提示还是没有 → 落点确实不行，开始换站位
             }
-            A11yLog.Info($"[传送] 微调: {name} 落点没提示（当前提示目标={BestLabelOrNone()}），开始换站位");
+
+            if (InteractMonitor.IsBest(target))
+            {
+                A11yLog.Info($"[传送] 微调: {name} 落点已有交互提示（{InteractMonitor.BestLabel}）");
+                return true;
+            }
+            if (waited >= 200)
+                A11yLog.Info($"[传送] 微调: {name} 落点等了 {waited / 1000.0:F1} 秒仍没提示"
+                             + $"，开始换站位（提示目标={BestLabelOrNone()}）");
+            else
+                A11yLog.Info($"[传送] 微调: {name} 落点没提示（当前提示目标={BestLabelOrNone()}），开始换站位");
 
             // 候选站位 = 绕锚点旋转的几档 + 最后一档"备用方向"（两个落点口径里没用上的那个）
             var cands = new List<(double Ux, double Uy, double Dist, string Label)>();
@@ -467,6 +501,30 @@ public static class TeleportHelper
 
     static string BestLabelOrNone()
         => string.IsNullOrEmpty(InteractMonitor.BestLabel) ? "无" : InteractMonitor.BestLabel;
+
+    /// <summary>人是否已经站稳在地上（2026-09-24 加，落点微调用）。
+    /// 判据只有一条：**这次采样的 Z 和上次比几乎没变**（容差 20cm）——竖直方向不动了，
+    /// 说明人已经落地、不再下落，也不是被瞬移后的补间/翻滚带着走。
+    /// 为什么只看 Z：XY 会被人自己按方向键影响，Z 不会；瞬移后的"还在空中"必然是 Z 在变。
+    /// 采样在游戏线程做（GetActorLocation 要求），每次调用推进一次采样。
+    /// 第一次调用（没有基准）不算稳，返回 false。</summary>
+    static bool StableOnGround()
+    {
+        bool stable = false;
+        FThreading.RunOnGameThread(() =>
+        {
+            try
+            {
+                var p = WkUtils.GetControlledPawn();
+                if (p == null || p.IsDestroyed) return;
+                float z = p.GetActorLocation().Z;
+                if (_lastSrcZ != 0 && System.Math.Abs(z - _lastSrcZ) <= SettleEpsCm) stable = true;
+                _lastSrcZ = z;
+            }
+            catch { }
+        });
+        return stable;
+    }
 
     /// <summary>把镜头/角色转过去正面朝向交互点（2026-09-19）。
     /// 依据：游戏挑交互目标时要求"玩家正面与目标夹角 ≤90°"（BPS_PlayerInteractComp.GetBestInteractiveActor，
