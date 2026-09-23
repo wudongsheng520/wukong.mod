@@ -112,7 +112,7 @@
           { "name": "斯哈里国-沙门关", "kind": "shrine", "hidden": true },
           { "name": "斯哈里国-沙门界", "kind": "shrine", "hidden": true },
           { "name": "黄风怪", "kind": "npc", "hidden": true, "note": "蝜蝂门前的对话NPC（攻略里叫「黄风大圣」），先对话才解锁蝜蝂" },
-          { "name": "蝜蝂", "kind": "boss", "hidden": true, "note": "掉定风珠；先跟黄风怪对话解锁" }
+          { "name": "独角仙", "kind": "boss", "hidden": true, "alsoAt": ["蝜蝂"], "note": "掉定风珠；先跟黄风怪（游戏活体名「黄风大圣」）对话解锁。2026-09-23 用户实机扫到：游戏血条/扫描念「独角仙」（14:09:03 [Scan] 独角仙@17m(100%)、[CombatGate] Boss 战标志单位: 独角仙 → 判真 Boss 战），而 unit-names-dump 的卡表里 resId 6001 写的是「蝜蝂」——两个名都指同一只（AttackAlert 招式档按 resId 6001 仍归「蝜蝂」）。站名按用户要求取游戏活体名「独角仙」，alsoAt 留「蝜蝂」供 areas.json（map 25 那条 boss 点）与原生表兜底" }
         ]
       },
       {

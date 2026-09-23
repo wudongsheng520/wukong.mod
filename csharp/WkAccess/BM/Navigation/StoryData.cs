@@ -281,15 +281,26 @@ public static class StoryData
     /// <summary>活体名是否算这一站：站点名 + alsoAt 别名逐个比（2026-09-23 移动NPC 改名支持）。
     /// 场景：朱子真（黄袍员外）剧情搬家后重新生成，UnitID 可能对不上，名字仍是"朱子真"。</summary>
     static bool NpcNameHit(StoryStation st, AActor actor)
+        => StationNameMatch(st, AreasData.NormalizeName(EnvironmentScanner.ResolveNpcName(actor)));
+
+    /// <summary>Boss 用的同款名字匹配（站点名 + alsoAt）。2026-09-23：独角仙/蝜蝂 同名两写法。</summary>
+    static bool BossNameHit(StoryStation st, AActor actor)
+        => StationNameMatch(st, AreasData.NormalizeName(EnvironmentScanner.ResolveUnitName(actor, out _)));
+
+    /// <summary>站点名 + alsoAt 别名（站名排第一）。</summary>
+    static IEnumerable<string> StationNames(StoryStation st)
     {
-        var live = AreasData.NormalizeName(EnvironmentScanner.ResolveNpcName(actor));
-        if (live.Length == 0) return false;
-        if (NameMatch(AreasData.NormalizeName(st.Name), live)) return true;
-        foreach (var alt in st.AlsoAt)
-        {
-            if (string.IsNullOrEmpty(alt)) continue;
-            if (NameMatch(AreasData.NormalizeName(alt), live)) return true;
-        }
+        yield return st.Name;
+        foreach (var a in st.AlsoAt)
+            if (!string.IsNullOrEmpty(a)) yield return a;
+    }
+
+    /// <summary>归一化后的名字算不算这一站（站名或别名任一命中）。</summary>
+    static bool StationNameMatch(StoryStation st, string normName)
+    {
+        if (string.IsNullOrEmpty(normName)) return false;
+        foreach (var n in StationNames(st))
+            if (NameMatch(AreasData.NormalizeName(n), normName)) return true;
         return false;
     }
 
@@ -520,7 +531,7 @@ public static class StoryData
             // 2026-09-10 治本：名字匹配改 ResolveUnitName 全链路（交互真名→卡片表→坐标兜底），
             // 不只查卡片表——辰龙类"Boss血条+剧情交互"杂交单位无卡无名，旧匹配恒落空 →
             // 锁站永远走静态坐标，角色挪窝（战后换位置）后导航指空位。真 Boss 卡片表早命中，行为不变。
-            if (!NameMatch(key, AreasData.NormalizeName(EnvironmentScanner.ResolveUnitName(actor, out _)))) continue;
+            if (!BossNameHit(st, actor)) continue;
             var p = actor.GetActorLocation();
             // 2026-09-19（第六章王灵官实测）：没出生的占位 Boss 单位挂在世界原点 (0,0,0)，
             // 名字匹配得上、血条类型也对，于是被当成"活体真身"——日志实锤 6 次
@@ -540,7 +551,7 @@ public static class StoryData
             var bp = best.GetActorLocation();
             RecordKnownPos(key, bp);
             A11yLog.Info($"[StoryData] 记录Boss真实位置: {st.Name} @ ({bp.X:F0},{bp.Y:F0},{bp.Z:F0})");
-            return new StationResolve { Pos = bp, Actor = best, BackupPos = FindAreasPos(st.Name, new[] { "boss", "toumu" }) };
+            return new StationResolve { Pos = bp, Actor = best, BackupPos = FindAreasPosAlias(st, new[] { "boss", "toumu" }) };
         }
         // ①b 邻近活体兜底（2026-09-19 第六章凤翅将军）：
         //    它不是 BossBar/EliteBar 血条 Boss（你是骑上去抓它、不是打死它），名字也对不上
@@ -551,7 +562,7 @@ public static class StoryData
         //    只在 story.json 显式写了 liveRadius 的站生效（别的站行为完全不变）。
         if (st.LiveRadius > 0)
         {
-            var anchor = AreasData.FindPointByName(st.Name, new[] { "boss", "toumu" });
+            var anchor = FindAreasPointAlias(st, new[] { "boss", "toumu" });
             if (anchor != null)
             {
                 var anchorPos = new FVector(anchor.X, anchor.Y, anchor.Z);
@@ -576,27 +587,33 @@ public static class StoryData
                     RecordKnownPos(key, np);
                     A11yLog.Info($"[StoryData] {st.Name} 邻近活体兜底命中: @ ({np.X:F0},{np.Y:F0},{np.Z:F0})"
                                  + $"（距静态点 {System.Math.Sqrt(nearD2) / 100:F0} 米，半径 {st.LiveRadius:F0} 米）");
-                    return new StationResolve { Pos = np, Actor = near, BackupPos = FindAreasPos(st.Name, new[] { "boss", "toumu" }) };
+                    return new StationResolve { Pos = np, Actor = near, BackupPos = FindAreasPosAlias(st, new[] { "boss", "toumu" }) };
                 }
                 A11yLog.Info($"[StoryData] {st.Name} 邻近活体兜底：半径 {st.LiveRadius:F0} 米内没找到带交互数据的活体");
             }
         }
         // ② 原生坐标库 Boss 首见位置（2026-08-13：见过的 Boss 统一入库，跨会话可用）
-        var bNative = RebirthPointLibrary.FindBossPosByStationName(st.Name);
+        //    2026-09-23：站名查不到就按 alsoAt 别名再查（独角仙/蝜蝂）
+        FVector? bNative = null;
+        foreach (var n in StationNames(st))
+        {
+            bNative = RebirthPointLibrary.FindBossPosByStationName(n);
+            if (bNative.HasValue) break;
+        }
         if (bNative.HasValue)
         {
             A11yLog.Debug($"[StoryData] {st.Name} 用原生坐标库Boss位置");
-            return new StationResolve { Pos = bNative.Value, BackupPos = FindAreasPos(st.Name, new[] { "boss", "toumu" }) };
+            return new StationResolve { Pos = bNative.Value, BackupPos = FindAreasPosAlias(st, new[] { "boss", "toumu" }) };
         }
         // ③ 本会话见过真实位置（比 areas.json 准，实测位置不带"可能不准"提示）
         //    原点坐标除外（历史脏数据，如 story-coords.json 里的"王灵官":0,0,0）
         if (_knownPos.TryGetValue(key, out var bknown) && IsValidPos(bknown))
         {
             A11yLog.Debug($"[StoryData] {st.Name} 用本会话见过的真实位置");
-            return new StationResolve { Pos = bknown, BackupPos = FindAreasPos(st.Name, new[] { "boss", "toumu" }) };
+            return new StationResolve { Pos = bknown, BackupPos = FindAreasPosAlias(st, new[] { "boss", "toumu" }) };
         }
-        // ④ areas.json 静态坐标兜底（过时社区数据，可能偏差 40 米）
-        var bp2 = AreasData.FindPointByName(st.Name, new[] { "boss", "toumu" });
+        // ④ areas.json 静态坐标兜底（过时社区数据，可能偏差 40 米；站名查不到按 alsoAt 别名再查）
+        var bp2 = FindAreasPointAlias(st, new[] { "boss", "toumu" });
         if (bp2 != null)
         {
             A11yLog.Debug($"[StoryData] {st.Name} 无存活Boss，回退areas.json坐标");
@@ -626,6 +643,25 @@ public static class StoryData
             return pt != null ? new FVector(pt.X, pt.Y, pt.Z) : null;
         }
         catch { return null; }
+    }
+
+    /// <summary>别名版 areas.json 查询（2026-09-23）：站名查不到就按 alsoAt 别名逐个再查。
+    /// 用途：站点改名后（黄袍员外→朱子真、蝜蝂→独角仙）仍能对上数据表里的老名字。</summary>
+    static AreasData.Point? FindAreasPointAlias(StoryStation st, string[] categories)
+    {
+        foreach (var n in StationNames(st))
+        {
+            var p = AreasData.FindPointByName(n, categories);
+            if (p != null) return p;
+        }
+        return null;
+    }
+
+    /// <summary>FindAreasPos 的别名版（返回 FVector）。</summary>
+    static FVector? FindAreasPosAlias(StoryStation st, string[] categories)
+    {
+        var p = FindAreasPointAlias(st, categories);
+        return p != null ? new FVector(p.X, p.Y, p.Z) : null;
     }
 
     /// <summary>站的备用导航坐标：story.json 配了 navBackup 点名（隐藏地图入口）就优先用，
