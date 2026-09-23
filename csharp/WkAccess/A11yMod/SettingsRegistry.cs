@@ -61,6 +61,7 @@ public static class SettingsRegistry
     public static SettingDef OneHitKill = null!;
     public static SettingDef LockVitals = null!;
     public static SettingDef Invisible = null!;
+    public static SettingDef SummonKeeper = null!;
     public static SettingDef AttackAlert = null!;
     public static SettingDef DamageSpeech = null!;
     public static SettingDef ScanAmbient = null!;
@@ -116,6 +117,12 @@ public static class SettingsRegistry
             () => BattleDamageMonitor.LockVitalsEnabled, BattleDamageMonitor.SetLockVitals);
         Invisible = Bool(battle, "battle.invisible", "隐身", false,
             () => InvisibleMonitor.InvisibleEnabled, InvisibleMonitor.SetInvisible);
+        // 群殴模式（2026-09-24 用户需求，A 方案）：开着 = 自己召唤出来的身外身法毛猴不会「时间到」消失，
+        // 直到关掉开关（关掉即按游戏自己的消失流程收回）。只按寿命，不改数值、不自动补召。
+        // 注意：这里的字段名与本类同名的类会冲突，所以下面的回调写全名 global::WkAccess.BM.Battle.SummonKeeper。
+        SummonKeeper = Bool(battle, "battle.summonKeeper", "群殴模式", false,
+            () => global::WkAccess.BM.Battle.SummonKeeper.Enabled,
+            global::WkAccess.BM.Battle.SummonKeeper.SetEnabled);
         AttackAlert = Bool(battle, "battle.attackAlert", "攻击预警提示音", true,
             () => AttackAlertMonitor.Enabled, AttackAlertMonitor.SetEnabled);
         DamageSpeech = Bool(battle, "battle.damageSpeech", "伤害播报", true,

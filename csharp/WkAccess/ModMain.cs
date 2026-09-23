@@ -65,6 +65,7 @@ public sealed class WkAccess : ICSharpMod
         SettingsMenu.Stop();          // 热重载复位菜单打开状态与静音闸
         SettingsRegistry.Init();      // 建注册表 + 读 WkConfig.json + 应用持久化设置
         InvisibleMonitor.TryInit();   // 无限隐身轮询兜底（Ctrl+I，2026-08-16）
+        SummonKeeper.TryInit();       // 群殴模式轮询（Ctrl+B，2026-09-24 用户需求 A 方案：毛猴常驻）
         B1WidgetExtractors.RegisterAll(UIScreenTextProvider.Register);
 
         // 空间音效引擎（HRTF 数据在 mod 目录 hrtf/ 下）
@@ -250,6 +251,8 @@ public sealed class WkAccess : ICSharpMod
         DefeatSpeaker.Stop();   // 击败播报（2026-09-03）：退订事件 + 清空关注表
         CgSpeaker.Stop();   // 剧情 CG 状态（2026-09-18）：退订游戏电影事件 + 复位（防热重载后残留"CG 中"把导航静默死）
         InvisibleMonitor.Stop();   // 无限隐身轮询（2026-08-16）：停轮询并移除隐身状态
+        SummonKeeper.Stop();       // 群殴模式轮询（Ctrl+B，2026-09-24）：只停轮询，不放开已按住的毛猴寿命
+                                   // （热重载后新实例会立刻重新接管；放开反而会让毛猴当场消失）
         BattleSpeaker.Stop();
         SceneMonitor.Stop();
         XInputPoller.Stop();
