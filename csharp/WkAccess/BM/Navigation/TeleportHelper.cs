@@ -443,16 +443,12 @@ public static class TeleportHelper
                 FaceInteractTarget(target);   // 站到新位置后重新转正（方向变了）
             }
 
-            // 全都失败：把"战斗门"状态带上——游戏的 CheckInBattle 会把交互提示直接掐掉（挪到哪儿都没用），
-            // 这时候得明确告诉用户原因（排队播报，不抢断"已到达X"），否则他按 X 没反应只会以为 mod 坏了。
+            // 全都失败：把"战斗门"状态带上——游戏的 CheckInBattle 会把交互提示直接掐掉（挪到哪儿都没用）。
+            // 只写日志，不播报（2026-09-24 用户明确说不要这句提示）。
             bool inCombat = false;
             try { inCombat = CombatGate.IsActive; } catch { }
             A11yLog.Warning($"[传送] 微调未命中: {name} 换了 {index} 个站位仍没有交互提示"
                             + $"（当前提示目标={BestLabelOrNone()} 战斗门={inCombat}），落点保持原地");
-            if (inCombat)
-            {
-                try { SpeechQueue.Say("附近有敌人，战斗中不能交互", "交互提示"); } catch { }
-            }
             return false;
         }
         catch (Exception ex)
