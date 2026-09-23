@@ -221,8 +221,15 @@ public static class TeleportHelper
 
                     // ── 落点微调（2026-09-24，用户需求"精准传到交互提示弹出的位置"，宝箱尤甚）──
                     // 只在"锚点落点 + 有交互目标"时做：拿游戏自己的最佳交互目标当裁判，没有提示就往目标跟前挪。
+                    // 已交互过的目标（宝箱已开/采集物已采/大门已开）直接跳过——游戏对它们压根不会再给提示，
+                    // 挨个站位纯属白折腾（2026-09-24 用户实测：传一个【已激活】的宝箱，mod 还在找开箱提示）。
                     if (_alive && anchorLanding && interactTarget != null && !interactTarget.IsDestroyed)
-                        await RefineToInteractPrompt(name, interactTarget, plan);
+                    {
+                        if (EnvironmentScanner.IsInteractDone(interactTarget))
+                            A11yLog.Info($"[传送] 微调跳过: {name} 已交互过（游戏不会再给交互提示）");
+                        else
+                            await RefineToInteractPrompt(name, interactTarget, plan);
+                    }
                 }
                 catch (Exception ex)
                 {

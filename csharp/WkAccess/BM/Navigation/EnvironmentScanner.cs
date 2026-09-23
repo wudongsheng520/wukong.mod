@@ -434,25 +434,30 @@ public static class EnvironmentScanner
     /// <summary>已交互/已失去价值的交互物追加标记（2026-09-05 措辞统一为【已激活】）：
     /// AfterInactive(3) 或 BeforeInactive(1) 均视为已交互（宝箱已开/佛头眼珠已收集/
     /// 已开大门/已摇拨浪鼓都落这两档，细分措辞对大门念"已收集"会很怪，统一【已激活】）。
-    /// 只对宝箱/采集物/剧情道具加标记（与 IsInteractDone 白名单一致）——
-    /// TaskNpc(马面)/boss 等即使 state 落 AfterInactive/BeforeInactive 也不加（2026-09-05 加固）。</summary>
+    /// 判定口径见 <see cref="IsInteractDone"/>（白名单：只认宝箱/采集物/剧情道具，
+    /// TaskNpc(马面)/boss 等即使 state 落 AfterInactive/BeforeInactive 也不加）。</summary>
     public static string AppendDone(string name, AActor actor)
+        => IsInteractDone(actor) ? $"{name}【已激活】" : name;
+
+    /// <summary>这个交互物是不是"已经交互过、再也没价值了"（宝箱已开 / 采集物已采 / 大门已开 /
+    /// 拨浪鼓已摇）。白名单只认 宝箱(StandardObj/StrangeBox)/采集物(Collection)——
+    /// TaskNpc(马面)/boss 等即使 state 落 AfterInactive/BeforeInactive 也不算
+    /// （血条单位死亡也落这档，不能当成"已激活"）。
+    /// 2026-09-24 加：传送落点微调靠它跳过已开过的目标——游戏对已交互的目标压根不会再给提示，
+    /// 为它挨个站位白折腾纯属浪费（用户实测：传一个【已激活】的宝箱，mod 还在找开箱提示）。</summary>
+    public static bool IsInteractDone(AActor actor)
     {
         try
         {
             var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
-            if (data == null) return name;
-            // 只对宝箱/采集物/剧情道具加标记（与 IsInteractDone 白名单一致）——
-            // TaskNpc(马面)/boss 等即使 state 落 AfterInactive/BeforeInactive 也不加【已激活】
+            if (data == null) return false;
             var type = data.InteractiveUnitCommDesc?.InteractType;
             if (type != EInteractType.StandardObj && type != EInteractType.StrangeBox && type != EInteractType.Collection)
-                return name;
+                return false;
             var st = data.InteractUnitStatePersistent;
-            if (st == EBGUInteractUnitState.AfterInactive) return $"{name}【已激活】";     // 宝箱已开等
-            if (st == EBGUInteractUnitState.BeforeInactive) return $"{name}【已激活】";    // 佛头眼珠/大门/拨浪鼓已交互等
-            return name;
+            return st == EBGUInteractUnitState.AfterInactive || st == EBGUInteractUnitState.BeforeInactive;
         }
-        catch { return name; }
+        catch { return false; }
     }
 
     /// <summary>方位角 → 中文方向词（8 方位）。</summary>
