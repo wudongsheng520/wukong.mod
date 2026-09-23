@@ -23,6 +23,9 @@ public static class StoryData
         public string Note = "";
         public int UnitId = 0;   // 任务NPC的 InteractiveUnitID（别名NPC用：黄袍员外=朱子真 2008）
         public string NavBackup = "";   // 备用导航点名：主坐标在隐藏地图内不可达时改导到入口（如藏龙洞→沙瀑入口）
+        public List<string> AlsoAt = new();   // 该站点在 areas.json 里的其它名字（同一移动NPC的多处落脚点）：
+                                              // 活体扫不到时在"站点名 + alsoAt"这些候选里取**离玩家最近**的一处。
+                                              // 2026-09-23 新增（朱子真/黄袍员外：枕石坪给醒酒石 → 卧虎寺院内给碧藕）
         public float LiveRadius = 0;    // 邻近活体兜底半径（米，0=关闭）：名字对不上、又不是血条 Boss 的"特殊活体"
                                         // （2026-09-19 第六章凤翅将军：会跑的骑乘怪）用"离静态坐标近 + 有交互数据"认它
         public FVector? Pos;     // 站点自带实测坐标（story.json 直接写 x/y/z，取自实机传送日志）——固定不动的门/洞口最可靠
@@ -275,6 +278,28 @@ public static class StoryData
         return false;
     }
 
+    /// <summary>活体名是否算这一站：站点名 + alsoAt 别名逐个比（2026-09-23 移动NPC 改名支持）。
+    /// 场景：朱子真（黄袍员外）剧情搬家后重新生成，UnitID 可能对不上，名字仍是"朱子真"。</summary>
+    static bool NpcNameHit(StoryStation st, AActor actor)
+    {
+        var live = AreasData.NormalizeName(EnvironmentScanner.ResolveNpcName(actor));
+        if (live.Length == 0) return false;
+        if (NameMatch(AreasData.NormalizeName(st.Name), live)) return true;
+        foreach (var alt in st.AlsoAt)
+        {
+            if (string.IsNullOrEmpty(alt)) continue;
+            if (NameMatch(AreasData.NormalizeName(alt), live)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>点到玩家的平方距离（厘米²）——只用来比大小选最近，不开根号。</summary>
+    static double Dist2(AreasData.Point p, float px, float py, float pz)
+    {
+        double dx = p.X - px, dy = p.Y - py, dz = p.Z - pz;
+        return dx * dx + dy * dy + dz * dz;
+    }
+
     /// <summary>
     /// 解析站点目标（需游戏线程）：
     /// shrine → 实时土地庙 actor（按名匹配）→ areas.json teleport 兜底；
@@ -358,27 +383,32 @@ public static class StoryData
             var seen = new HashSet<AActor>(new ActorRefComparer());
             var candidates = new List<AActor>(WorldEntityScanner.GetInteractableActors(cached: true));
             candidates.AddRange(WorldEntityScanner.GetEnemyActors(cached: true));
+            AActor? nameHit = null;   // UnitID 没命中时的"名字命中"备选（2026-09-23 新增，见下）
             foreach (var actor in candidates)
             {
                 if (actor == null || actor.IsDestroyed || !seen.Add(actor)) continue;
                 var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
                 if (data?.InteractiveUnitCommDesc == null) continue;
 
-                if (st.UnitId > 0)
+                if (st.UnitId > 0 && data.InteractiveUnitID == st.UnitId)
                 {
                     // UnitID 精确匹配即身份（别名NPC同款，黄袍员外=朱子真）：杂交角色的交互类型
                     // 未必是 TaskNpc（辰龙"交付"），不再被 TaskNpc 类型闸误杀（2026-09-10）
-                    if (data.InteractiveUnitID != st.UnitId) continue;
-                }
-                else
-                {
-                    // 无 UnitID：维持 TaskNpc 类型闸 + 名字匹配（防 Boss 站桩杂交互数据误配）
-                    if (data.InteractiveUnitCommDesc.InteractType != EInteractType.TaskNpc) continue;
-                    if (!NameMatch(key, AreasData.NormalizeName(EnvironmentScanner.ResolveNpcName(actor)))) continue;
+                    var np = actor.GetActorLocation();
+                    return new StationResolve { Pos = np, Actor = actor };
                 }
 
-                var np = actor.GetActorLocation();
-                return new StationResolve { Pos = np, Actor = actor };
+                // 名字命中（第二机会，2026-09-23 朱子真/黄袍员外改名时加）：UnitID 对不上时按活体名认人
+                // ——同一个人换实例/换 UnitID（剧情搬家后重新生成）时，UnitID 会落空，名字却还是那个名字。
+                // 仍保留 TaskNpc 类型闸（防 Boss 站桩杂交互数据误配），且**整轮扫完没有 UnitID 命中才采用**，
+                // 不抢 UnitID 精确匹配的位置。
+                if (data.InteractiveUnitCommDesc.InteractType != EInteractType.TaskNpc) continue;
+                if (nameHit == null && NpcNameHit(st, actor)) nameHit = actor;
+            }
+            if (nameHit != null)
+            {
+                A11yLog.Info($"[StoryData] {st.Name} UnitID={st.UnitId} 这一轮没命中，改用名字命中的活体（第二机会）");
+                return new StationResolve { Pos = nameHit.GetActorLocation(), Actor = nameHit };
             }
             // ② 站点自带实测坐标（2026-09-23 新增。第二章「双头鼠」实机暴露的坑）
             //    以前 npc 站只有两条路：活体 → areas.json 第三方坐标，**story.json 里写的 x/y/z 被整段忽略**。
@@ -394,11 +424,32 @@ public static class StoryData
                 return new StationResolve { Pos = st.Pos.Value };
             }
             // ②b 已移除：跨章 NPC（袁守诚/戌狗等）的 known pos 会用错章节坐标
-            // ③ areas.json 第三方小地图"人物"坐标兜底（社区数据，可能偏差 30-40 米；
-            //    同名多地点 NPC 选离玩家最近的一处）
-            var pt = AreasData.FindNearestPointByName(st.Name, new[] { "renwu" }, px, py, pz);
-            if (pt != null)
-                return new StationResolve { Pos = new FVector(pt.X, pt.Y, pt.Z), CoordsFallback = true };
+            // ③ areas.json 第三方小地图"人物"坐标兜底（社区数据，可能偏差 30-40 米）：
+            //    站点名 + alsoAt 别名一起当候选，**取离玩家最近的一处**。
+            //    2026-09-23：移动 NPC 会随剧情搬家（朱子真=黄袍员外：枕石坪给醒酒石 → 卧虎寺院内给碧藕），
+            //    areas.json 两处都记着，但只按站名查永远只拿到第一处（"黄袍员外（酒猪）"=枕石坪）→
+            //    玩家站在卧虎寺时被导去 895 米外的老位置（实机日志：锁定播报"(静态坐标兜底)"，
+            //    路线全长 77 米却"终点距目标 852 米"）。两处相隔 895 米，取最近即可选对。
+            var npPt = AreasData.FindNearestPointByName(st.Name, new[] { "renwu" }, px, py, pz);
+            string npName = npPt != null ? st.Name : "";
+            double npD = npPt != null ? Dist2(npPt, px, py, pz) : double.MaxValue;
+            foreach (var alt in st.AlsoAt)
+            {
+                if (string.IsNullOrEmpty(alt)) continue;
+                var pa = AreasData.FindNearestPointByName(alt, null, px, py, pz);   // null=不限类别（别名可能是 zhixian）
+                if (pa == null) continue;
+                double d = Dist2(pa, px, py, pz);
+                if (d < npD) { npD = d; npName = alt; npPt = pa; }
+            }
+            if (npPt != null)
+            {
+                if (st.AlsoAt.Count > 0)
+                    A11yLog.Info($"[StoryData] {st.Name} 无实时活体，静态候选取最近: {npName} "
+                                 + $"({npPt.X:F0},{npPt.Y:F0},{npPt.Z:F0}) 距玩家 {System.Math.Sqrt(npD) / 100:F0} 米");
+                else
+                    A11yLog.Debug($"[StoryData] {st.Name} 无实时actor，回退areas.json坐标");
+                return new StationResolve { Pos = new FVector(npPt.X, npPt.Y, npPt.Z), CoordsFallback = true };
+            }
             return null;
         }
 
@@ -660,6 +711,11 @@ public static class StoryData
                 case "unitId": st.UnitId = (int)Num(rk.Value); break;
                 case "liveRadius": st.LiveRadius = (float)Num(rk.Value); break;
                 case "navBackup": st.NavBackup = rk.Value as string ?? ""; break;
+                case "alsoAt":
+                    if (rk.Value is List<object> al)
+                        foreach (var av in al)
+                            if (av is string asName && asName.Length > 0) st.AlsoAt.Add(asName);
+                    break;
                 case "x": sx = Num(rk.Value); hasX = true; break;
                 case "y": sy = Num(rk.Value); hasY = true; break;
                 case "z": sz = Num(rk.Value); break;
