@@ -14,10 +14,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-# 2026-09-23 乱码修复：中文标题/正文**别**从命令行或 Get-Content 传进来。
-# PowerShell 5.1 的 Get-Content 默认按系统 ANSI（GBK）解码 UTF-8 文件，
-# 中文会变成"绋冲畾鐗?"这种乱码再传上 GitHub（附件区 v9.21.1 那条就是这么坏的）。
-# 一律用 -NameFile / -BodyFile 指定文件，本脚本自己按 UTF-8 读。
+# 2026-09-23：中文标题/正文建议走文件（-NameFile / -BodyFile），本脚本按 UTF-8 读。
+# 预防性措施：PowerShell 5.1 的 Get-Content 默认按系统 ANSI(GBK) 解码 UTF-8 文件，
+# 万一把这种被误解码的字符串再传上去，GitHub 上就会显示成"绋冲畾鐗?"这类乱码。
+# （复核结论：附件区现有 4 条 release 的正文都是好的，脚本本身没这个 bug，这条只是防患。）
 if ($NameFile) { $Name = [System.IO.File]::ReadAllText((Resolve-Path $NameFile).Path, [System.Text.Encoding]::UTF8) }
 if ($BodyFile) { $Body = [System.IO.File]::ReadAllText((Resolve-Path $BodyFile).Path, [System.Text.Encoding]::UTF8) }
 
