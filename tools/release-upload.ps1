@@ -1,15 +1,25 @@
-# Upload the packaged stable zip to GitHub Releases (the project's cloud attachment area).
+﻿# Upload the packaged stable zip to GitHub Releases (the project's cloud attachment area).
 # Previous behaviour kept: token comes from env GITHUB_TOKEN/GH_TOKEN, else git credential manager.
 # Usage (from repo root):
 #   .\tools\release-upload.ps1 -Version 20260917 [-Name "WkAccess v20260917 稳定版"] [-Body "notes"] [-Proxy http://127.0.0.1:7890]
+#   中文标题/正文请走文件（推荐）：-NameFile <utf8.txt> -BodyFile <utf8.txt>
 # Prereq: tag v<Version> pushed (release is created on that tag), zip built by tools\package-stable.ps1.
 param(
     [Parameter(Mandatory=$true)][string]$Version,
     [string]$Name = '',
     [string]$Body = '',
+    [string]$NameFile = '',
+    [string]$BodyFile = '',
     [string]$Proxy = ''
 )
 $ErrorActionPreference = 'Stop'
+
+# 2026-09-23 乱码修复：中文标题/正文**别**从命令行或 Get-Content 传进来。
+# PowerShell 5.1 的 Get-Content 默认按系统 ANSI（GBK）解码 UTF-8 文件，
+# 中文会变成"绋冲畾鐗?"这种乱码再传上 GitHub（附件区 v9.21.1 那条就是这么坏的）。
+# 一律用 -NameFile / -BodyFile 指定文件，本脚本自己按 UTF-8 读。
+if ($NameFile) { $Name = [System.IO.File]::ReadAllText((Resolve-Path $NameFile).Path, [System.Text.Encoding]::UTF8) }
+if ($BodyFile) { $Body = [System.IO.File]::ReadAllText((Resolve-Path $BodyFile).Path, [System.Text.Encoding]::UTF8) }
 
 $tag = 'v' + $Version
 $zipPath = Join-Path $PSScriptRoot ('..\release\WkAccess-deploy-' + $Version + '-stable.zip')
