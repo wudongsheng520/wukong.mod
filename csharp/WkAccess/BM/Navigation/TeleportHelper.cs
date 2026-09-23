@@ -23,6 +23,9 @@ namespace WkAccess.BM.Navigation;
 ///   ② 落空保护：锚点落点靠"锚点高度=地板高度"这个假设，一旦核验时发现人已掉到落点下方
 ///      FallCm 以上，就判定那块是空的 → 改用"目标原点 + 0 偏移"重踢（土地庙的目标原点
 ///      就是游戏自己的重生点，最保险）。
+///   ③ 落点微调（同一需求的下半段）：锚点落点保证"站得住"，但不保证"提示弹得出来"——
+///      用户实测宝箱落点距锚点 5 米、也自动转向了，游戏就是不给提示，得自己摸过去试。
+///      所以落定之后再拿游戏自己的最佳交互目标当裁判，没提示就绕着锚点换几个站位，见 RefineToInteractPrompt。
 ///
 /// 2026-08-19 实测修复"第一次传送原地不动、第二次才成功"（玩家反馈两种目标均复现）：
 /// ①"坐标已就位"立即 GetActorLocation 读到的是瞬移前旧位置——游戏的落地是异步的，
@@ -41,6 +44,7 @@ public static class TeleportHelper
     const int ArriveThresholdM = 200;  // 距目标 ≤ 此值 = 已落地（容忍坐标兜底误差）
     const int MovedThresholdM = 150;   // 距瞬移前位置 ≥ 此值 = 已离开原地
     const double FallCm = 250;         // 人已掉到落点下方 ≥ 此值 = 锚点落点悬空，改保底落点重踢（2026-09-24）
+    const int RefineWaitMs = 4000;     // "已到达"最多等落点微调这么久（2026-09-24；正常传送早就跑完，等于没等）
 
     static volatile bool _alive = true;
 
@@ -55,7 +59,8 @@ public static class TeleportHelper
     /// 完成后回调 NavMenu.OnTeleportArrived（解除导航/解锁/退出）。
     /// interactTarget（2026-09-19 加，2026-09-24 起要求所有入口都传）：
     ///   ① 落点：它带交互数据就用游戏自己的交互锚点算落点（见类注释 ①，这是统一后的主路径）；
-    ///   ② 朝向：落地后自动转向它的交互点（游戏要求"人在它正面 90° 内"才给交互提示，盲人没法自己转）。
+    ///   ② 朝向：落地后自动转向它的交互点（游戏要求"人在它正面 90° 内"才给交互提示，盲人没法自己转）；
+    ///   ③ 微调：落地后若游戏没把提示弹到它身上，就绕着交互锚点换几个站位把它"站"出来（见类注释 ③）。
     /// offsetCm：只在"拿不到交互锚点"时生效的固定偏移（默认 2 米；活体敌人由调用方给 5 米）。
     /// </summary>
     public static void StartTeleport(string name, float x, float y, float z, float offsetCm = 200f, AActor? interactTarget = null)
@@ -74,13 +79,15 @@ public static class TeleportHelper
             float landX = x, landY = y, landZ = z;
             bool anchorLanding = false;
             float offset = offsetCm;
+            InteractLanding.LandingPlan plan = default;
             try
             {
                 var ppos = pawn.GetActorLocation();
                 if (interactTarget != null && !interactTarget.IsDestroyed &&
-                    InteractLanding.TryComputeLanding(interactTarget, ppos, out var land, out var diag))
+                    InteractLanding.TryComputeLanding(interactTarget, ppos, out var p, out var diag))
                 {
-                    landX = land.X; landY = land.Y; landZ = land.Z;
+                    plan = p;
+                    landX = p.Landing.X; landY = p.Landing.Y; landZ = p.Landing.Z;
                     offset = 0f;
                     anchorLanding = true;
                     A11yLog.Info($"[传送] 交互落点: {name} {diag}");
@@ -93,7 +100,8 @@ public static class TeleportHelper
             Speak($"正在前往{name}");
 
             // 坐标瞬移（延时后执行，先播"正在前往"再咻）+ 落地核验/自动补踢（2026-08-19）
-            System.Threading.Tasks.Task.Run(async () =>
+            // 末尾接落点微调（2026-09-24）：核验落地之后、播"已到达"之前，把交互提示"站"出来。
+            var landTask = System.Threading.Tasks.Task.Run(async () =>
             {
                 try
                 {
@@ -206,6 +214,11 @@ public static class TeleportHelper
                                 A11yLog.Info($"[传送] 落地核验: {name} @ ({cur.X:F0},{cur.Y:F0},{cur.Z:F0}) 距目标{d:F0}米{drop}");
                         }
                     });
+
+                    // ── 落点微调（2026-09-24，用户需求"精准传到交互提示弹出的位置"，宝箱尤甚）──
+                    // 只在"锚点落点 + 有交互目标"时做：拿游戏自己的最佳交互目标当裁判，没有提示就往目标跟前挪。
+                    if (_alive && anchorLanding && interactTarget != null && !interactTarget.IsDestroyed)
+                        await RefineToInteractPrompt(name, interactTarget, plan);
                 }
                 catch (Exception ex)
                 {
@@ -220,6 +233,11 @@ public static class TeleportHelper
                 {
                     await System.Threading.Tasks.Task.Delay(PreDelayMs + PostDelayMs);
                     if (!_alive) return;   // mod 已卸载/重载：放弃执行（2026-08-18）
+                    // 等落点微调收尾（最多再 RefineWaitMs）：播报里的距离/提示音/朝向都要用最终站位，
+                    // 否则会出现"说到了、其实还在挪"的自相矛盾。正常传送这时早就跑完了，等于没等。
+                    try { await System.Threading.Tasks.Task.WhenAny(landTask, System.Threading.Tasks.Task.Delay(RefineWaitMs)); }
+                    catch { }
+                    if (!_alive) return;
                     FThreading.RunOnGameThread(() =>
                     {
                         try
@@ -251,6 +269,9 @@ public static class TeleportHelper
                             if (interactTarget != null && !interactTarget.IsDestroyed)
                                 FaceInteractTarget(interactTarget);
                             Speak(arrival);
+                            // 微调期间弹过的交互提示会被这句"已到达"抢断——到达之后再补报一遍
+                            // （走排队线，接在这句后面念，见 InteractMonitor.ForceReannounce）。
+                            InteractMonitor.ForceReannounce();
                         }
                         catch { Speak($"已到达{name}"); }
                         NavMenu.OnTeleportArrived();
@@ -295,6 +316,136 @@ public static class TeleportHelper
         try { A11yTolk.Speak(text, interrupt: true); }
         catch (Exception ex) { A11yLog.Error($"[传送] 播报异常: {ex.Message}"); }
     }
+
+    /// <summary>
+    /// 落点微调（2026-09-24，用户需求："能不能精准传到交互提示弹出的位置，宝箱尤其"）。
+    ///
+    /// 问题：交互提示不是"进了范围就有"。用户实机日志（03:16:52 / 03:18:09 / 03:20:45 / 03:21:17
+    /// 四次传送到宝箱06）：落点距交互锚点 5 米、也已自动转向，游戏就是不给提示，
+    /// 只能人自己摸过去试（03:17–03:18 那段"宝箱06，前方，4米"来回试探）。
+    /// 说明"锚点 + R×0.8 + 正面朝向"之外还有我们算不出来的条件（遮挡/角度/站位面…）。
+    ///
+    /// 所以这里不猜条件，改用**游戏自己的判定当裁判**：BPS_PlayerInteractComp 每帧算出的
+    /// BestInteractEntityRef（<see cref="InteractMonitor.IsBest"/>）就是"屏幕上弹着谁"的唯一真相。
+    /// 落地先看提示在不在目标身上；不在就绕着锚点由远及近换几个站位（同侧近一点 → 贴到 1.3 米
+    /// → 左/右侧面 → 对侧），每到一处先转正面向、等两三拍再看，一到就停。
+    ///
+    /// 全程静默（只写日志）：声音交给"已到达X"之后的交互补报（<see cref="InteractMonitor.ForceReannounce"/>）。
+    /// 时间代价只落在"落地没提示"这一种情况（最多约 2.7 秒）；落地就有提示时只看不挪。
+    /// 悬空保护同首次落点：站过去脚下空 2.5 米就退回原处并放弃，别再往里送。
+    /// </summary>
+    static async System.Threading.Tasks.Task<bool> RefineToInteractPrompt(string name, AActor target, InteractLanding.LandingPlan plan)
+    {
+        const double FallCmLocal = 250;
+        const double MinCm = 120;      // 再近就贴进物件碰撞里了
+        var spots = new (double Dist, double Deg)[]
+        {
+            (250, 0), (130, 0), (180, 90), (180, -90), (200, 180),
+        };
+
+        try
+        {
+            // 朝向必须先给：游戏挑交互目标要求"玩家正面与它夹角 ≤90°"，盲人自己转不了。
+            FaceInteractTarget(target);
+            // 先看当前落点有没有提示——大多数传送到这儿就结束（一步不挪）
+            for (int i = 0; i < 3; i++)
+            {
+                await System.Threading.Tasks.Task.Delay(i == 0 ? 200 : 250);
+                if (!_alive) return false;
+                if (InteractMonitor.IsBest(target))
+                {
+                    A11yLog.Info($"[传送] 微调: {name} 落点已有交互提示（{InteractMonitor.BestLabel}）");
+                    return true;
+                }
+            }
+            A11yLog.Info($"[传送] 微调: {name} 落点没提示（当前提示目标={BestLabelOrNone()}），开始换站位");
+
+            int index = 0;
+            foreach (var (dist0, deg) in spots)
+            {
+                if (!_alive) return false;
+                // 站位距离不超过首次落点（别越挪越远），也不近于 MinCm
+                double dist = System.Math.Min(dist0, System.Math.Max(plan.DistCm, MinCm));
+                double rad = deg * System.Math.PI / 180.0;
+                double cos = System.Math.Cos(rad), sin = System.Math.Sin(rad);
+                double ux = plan.Ux * cos - plan.Uy * sin;
+                double uy = plan.Ux * sin + plan.Uy * cos;
+                var land = InteractLanding.LandingFromAnchor(plan.Anchor, ux, uy, dist);
+
+                // 挪之前先记下"现在站的地方"：一是用来跳过重复站位，二是悬空时退回这儿
+                double bx = 0, by = 0, bz = 0;
+                bool haveBefore = false;
+                FThreading.RunOnGameThread(() =>
+                {
+                    var p = WkUtils.GetControlledPawn();
+                    if (p == null || p.IsDestroyed) return;
+                    var l = p.GetActorLocation();
+                    bx = l.X; by = l.Y; bz = l.Z; haveBefore = true;
+                });
+                if (haveBefore)
+                {
+                    double gx = land.X - bx, gy = land.Y - by;
+                    if (System.Math.Sqrt(gx * gx + gy * gy) < 40) continue;   // 跟现在站的地方几乎一样，不用挪
+                }
+                double backX = bx, backY = by, backZ = bz;   // 悬空退回点（上面那份"挪之前"的站位，之后不再改）
+
+                index++;
+                FThreading.RunOnGameThread(() =>
+                {
+                    if (!_alive) return;
+                    var p = WkUtils.GetControlledPawn();
+                    if (p == null || p.IsDestroyed) return;
+                    b1.BGUFuncLibActorTransformCS.BGUSetActorLocation(p, land, false, true, false, false);
+                });
+                A11yLog.Info($"[传送] 微调#{index}: {name} 站位=距锚点{dist / 100.0:F1}米/角度{deg:F0}°");
+
+                // 两拍观察：先判脚下有没有地板（同首次落点的悬空保护），再看提示出来没有
+                bool dropped = false;
+                for (int i = 0; i < 2; i++)
+                {
+                    await System.Threading.Tasks.Task.Delay(i == 0 ? 200 : 300);
+                    if (!_alive) return false;
+                    FThreading.RunOnGameThread(() =>
+                    {
+                        var p = WkUtils.GetControlledPawn();
+                        if (p == null || p.IsDestroyed) return;
+                        var cur = p.GetActorLocation();
+                        if (cur.Z < land.Z - FallCmLocal) dropped = true;
+                    });
+                    if (dropped)
+                    {
+                        A11yLog.Warning($"[传送] 微调#{index} 站位悬空（脚下空），退回原处并放弃微调: {name}");
+                        FThreading.RunOnGameThread(() =>
+                        {
+                            var p = WkUtils.GetControlledPawn();
+                            if (p == null || p.IsDestroyed) return;
+                            b1.BGUFuncLibActorTransformCS.BGUSetActorLocation(
+                                p, new FVector((float)backX, (float)backY, (float)backZ), false, true, false, false);
+                        });
+                        return false;
+                    }
+                    if (InteractMonitor.IsBest(target))
+                    {
+                        A11yLog.Info($"[传送] 微调命中: {name} 交互提示已弹出（{InteractMonitor.BestLabel}）");
+                        return true;
+                    }
+                }
+                FaceInteractTarget(target);   // 站到新位置后重新转正（方向变了）
+            }
+
+            A11yLog.Warning($"[传送] 微调未命中: {name} 换了 {index} 个站位仍没有交互提示"
+                            + $"（当前提示目标={BestLabelOrNone()}），落点保持原地");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[传送] 落点微调异常: {ex.GetType().Name}: {ex.Message}");
+            return false;
+        }
+    }
+
+    static string BestLabelOrNone()
+        => string.IsNullOrEmpty(InteractMonitor.BestLabel) ? "无" : InteractMonitor.BestLabel;
 
     /// <summary>把镜头/角色转过去正面朝向交互点（2026-09-19）。
     /// 依据：游戏挑交互目标时要求"玩家正面与目标夹角 ≤90°"（BPS_PlayerInteractComp.GetBestInteractiveActor，

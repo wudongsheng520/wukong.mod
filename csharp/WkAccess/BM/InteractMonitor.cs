@@ -18,6 +18,33 @@ public static class InteractMonitor
     static EntitySharedRef? _lastBestRef;
     static int _lastUnitId = -1;
 
+    // ── 当前"最佳交互目标"缓存（2026-09-24 加）──────────────────────────────
+    // 用途：传送落点微调要拿"游戏自己认不认这个目标"当裁判——提示有没有弹出来，
+    // 游戏比我们清楚（见 TeleportHelper.RefineToInteractPrompt）。
+    // 只在"最佳目标变了"那一帧解析 actor/文本，不新增每帧开销（本类原有的性能约束）。
+    static AActor? _bestActor;
+    static string _bestLabel = "";
+    static bool _reannouncePending;
+
+    /// <summary>这个 actor 现在就是游戏选中的最佳交互目标（= 屏幕上正弹着它的交互提示）。
+    /// 比对用引用相等：actor 包装来自同一套 ECS（InteractTracker 的去重也用引用相等，见 ActorRefComparer）。</summary>
+    public static bool IsBest(AActor? actor)
+        => actor != null && !actor.IsDestroyed && ReferenceEquals(_bestActor, actor);
+
+    /// <summary>当前最佳交互目标的名字（诊断日志用；没有目标时是空串）。</summary>
+    public static string BestLabel => _bestLabel;
+
+    /// <summary>传送落点微调收尾用（2026-09-24）：把当前最佳交互目标的提示补报一次。
+    /// 为什么需要：微调过程中那句提示已经念过，但紧接着的"已到达X"也是抢断式、会把它掐掉，
+    /// 于是用户听不到"现在能按 X 开这个箱子"。清空去重缓存 → 下一帧当作"最佳目标变了"，
+    /// 这一遍走排队线（SpeechQueue），接在"已到达X"念完之后出声。</summary>
+    public static void ForceReannounce()
+    {
+        _reannouncePending = true;
+        _lastBestRef = null;
+        _lastUnitId = -1;
+    }
+
     static readonly Dictionary<EInteractType, string> _typeNames = new()
     {
         { EInteractType.RebirthPoint,     "土地庙" },
@@ -38,12 +65,18 @@ public static class InteractMonitor
     {
         _lastBestRef = null;
         _lastUnitId = -1;
+        _bestActor = null;
+        _bestLabel = "";
+        _reannouncePending = false;
     }
 
     public static void Stop()
     {
         _lastBestRef = null;
         _lastUnitId = -1;
+        _bestActor = null;
+        _bestLabel = "";
+        _reannouncePending = false;
     }
 
     public static void OnBestInteractChanged(EntitySharedRef? newRef)
@@ -55,12 +88,18 @@ public static class InteractMonitor
         {
             // 离开交互目标：重置 UnitID，允许下次靠近同一目标时重新播报
             _lastUnitId = -1;
+            _bestActor = null;
+            _bestLabel = "";
+            _reannouncePending = false;
             return;
         }
-        if (!GameState.IsInGame) return;
 
-        var actor = newRef.Actor();
-        if (actor.IsNullOrDestroyed()) return;
+        AActor? actor = null;
+        try { actor = newRef.Actor(); } catch { }
+        if (actor == null || actor.IsDestroyed) { _bestActor = null; _bestLabel = ""; return; }
+        _bestActor = actor;   // 2026-09-24：传送微调的裁判基准（只在"最佳目标变了"这一帧写）
+
+        if (!GameState.IsInGame) return;
 
         var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
         if (data == null) return;
@@ -75,10 +114,18 @@ public static class InteractMonitor
             PopupSpeaker.ArmMeditationSnapshot();
 
         var text = BuildSpeakText(data, actor);
+        _bestLabel = text ?? "";
         if (!string.IsNullOrEmpty(text))
         {
             A11yLog.Info($"[Interact] {text} (UnitID={data.InteractiveUnitID})");
-            OnInteractTextChanged?.Invoke(text!);
+            if (_reannouncePending)
+            {
+                // 传送后补报（2026-09-24）：走排队线，别抢断"已到达X"
+                _reannouncePending = false;
+                A11yLog.Info($"[Interact] 传送后补报（排队）: {text}");
+                SpeechQueue.Say(text!, "交互补报");
+            }
+            else OnInteractTextChanged?.Invoke(text!);
         }
     }
 
