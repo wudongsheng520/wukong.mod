@@ -25,10 +25,10 @@ internal static class KeyBindings
         // 跑图不被战斗耽误；再按关闭恢复正常游戏（不跳剧情）。默认关闭。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.D, ToggleOneHitKill);
 
-        // Ctrl+H → 锁血锁蓝锁体力开关（2026-08-14 用户需求锁血；2026-09-18 用户要求扩成"锁血 + 锁蓝"，
-        // 同日再扩加体力，仍是这一个键）：开启后血量受击即回满、气力（法术条）也一直回满，
-        // 体力（冲刺/翻滚/重击那条）不但回满，还挂游戏自带的 StaminaLock 让消耗直接失效；
-        // 再按关闭恢复正常。默认关闭（教学序章不生效）。
+        // Ctrl+H → 无敌开关（2026-08-14 用户需求锁血；2026-09-18 用户要求扩成"锁血 + 锁蓝"，
+        // 同日又加过锁体力，2026-09-24 用户要求**去掉锁体力**）：开启后血量受击即回满、
+        // 气力（法术条）也一直回满；体力（冲刺/翻滚/重击那条）不锁——照常消耗、照常回复，
+        // 旧版本残留的 StaminaLock 会被主动摘掉。再按关闭恢复正常。默认关闭（教学序章不生效）。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.H, ToggleLockVitals);
 
         // Ctrl+I → 无限隐身开关（2026-08-16 用户需求）：开启后玩家持续隐身（敌人不可感知/不可锁定），
@@ -130,7 +130,7 @@ internal static class KeyBindings
         catch (Exception ex) { A11yLog.Error($"[ToggleInvisible] 异常: {ex.Message}"); }
     }
 
-    /// <summary>锁血锁蓝锁体力开关切换（Ctrl+H）：开启/关闭时播报状态。</summary>
+    /// <summary>无敌开关切换（Ctrl+H，锁血 + 锁蓝，不锁体力）：开启/关闭时播报状态。</summary>
     static void ToggleLockVitals()
     {
         try { SettingsRegistry.ToggleBool(SettingsRegistry.LockVitals); }
