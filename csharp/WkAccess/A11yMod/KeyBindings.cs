@@ -35,10 +35,11 @@ internal static class KeyBindings
         // 再按关闭恢复正常。默认关闭。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.I, ToggleInvisible);
 
-        // Ctrl+B → 群殴模式开关（2026-09-24 用户需求，A 方案）：开着 = 自己召唤出来的身外身法毛猴
+        // Ctrl+X → 群殴模式开关（2026-09-24 用户需求，A 方案）：开着 = 自己召唤出来的身外身法毛猴
         // 不会因「时间到」消失，直到再按一次关掉（关掉即按游戏自己的消失流程收回）。
         // 只按住毛猴寿命（bCantAliveTimeOver），不改数值、不自动补召、不碰别的召唤物。默认关闭。
-        Utils.RegisterKeyBind(ModifierKeys.Control, Key.B, ToggleSummonKeeper);
+        // 2026-09-24 当日用户要求：由 Ctrl+B 改为 Ctrl+X（原键位已撤销，不留双绑定）。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.X, ToggleSummonKeeper);
 
         // Ctrl+G → 攻击预警提示音开关（2026-08-22）：怪物/Boss 攻击前响铃提醒闪避。默认开启。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.G, ToggleAttackAlert);
@@ -135,7 +136,7 @@ internal static class KeyBindings
         catch (Exception ex) { A11yLog.Error($"[ToggleInvisible] 异常: {ex.Message}"); }
     }
 
-    /// <summary>群殴模式开关切换（Ctrl+B，2026-09-24 用户需求 A 方案）：开启 = 自己召唤出来的
+    /// <summary>群殴模式开关切换（Ctrl+X，2026-09-24 用户需求 A 方案）：开启 = 自己召唤出来的
     /// 身外身法毛猴不会「时间到」消失（补一句"已接管N只"）；关闭 = 当场收回。
     /// 生效逻辑见 <see cref="SummonKeeper"/>，只按住毛猴寿命，不改数值、不自动补召。</summary>
     static void ToggleSummonKeeper()

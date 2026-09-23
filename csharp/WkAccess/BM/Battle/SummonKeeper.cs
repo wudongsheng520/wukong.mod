@@ -112,7 +112,7 @@ public static class SummonKeeper
         A11yLog.Info("[SummonKeeper] 群殴模式轮询已停止");
     }
 
-    /// <summary>开关入口（设置菜单与 Ctrl+B 共用，走 SettingsRegistry.SetBool → 这里）。
+    /// <summary>开关入口（设置菜单与 Ctrl+X 共用，走 SettingsRegistry.SetBool → 这里）。
     /// 改完立刻在游戏线程跑一趟：开 = 当场接管场上已有的毛猴；关 = 当场放开（它们按游戏自己的流程散去）。</summary>
     public static void SetEnabled(bool on)
     {
