@@ -74,6 +74,10 @@ public static class DefeatSpeaker
             try { Defeated?.Invoke(name); } catch (Exception ex) { A11yLog.Warning($"[DefeatSpeaker] 击败通知异常: {ex.Message}"); }
 
             // 延迟 3.5s 播报：避开击杀瞬间的结算播报潮（等级提升/获得灵魄/掉落互相抢断）
+            // 2026-09-23 改走排队线（原来 interrupt:true 抢断）：实机日志 08:43:32.133 掉落排队线
+            // 刚开口念「获得受蕴×1。获得玲珑内丹×1。获得铁石心×1」（自估 4.5 秒），
+            // 32.156（=本行日志 +3.5s）这句抢断式开口，把掉落从第 23 毫秒处掐掉——用户"最后几个
+            // 播报全没了"就是这个。现在它排队等掉落念完，不会掐别人；被抢也由排队线补念。
             int gen = ++_speechGen;
             System.Threading.Tasks.Task.Run(async () =>
             {
@@ -81,7 +85,7 @@ public static class DefeatSpeaker
                 {
                     await System.Threading.Tasks.Task.Delay(3500);
                     if (gen != _speechGen || !_alive) return;   // 被新播报顶替 / mod 卸载 → 放弃
-                    FThreading.RunOnGameThread(() => A11yTolk.Speak(speakText, interrupt: true));
+                    FThreading.RunOnGameThread(() => SpeechQueue.Say(speakText, "击败"));
                 }
                 catch { }
             });

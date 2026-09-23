@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace WkAccess.A11y;
 
@@ -50,6 +51,22 @@ public static class A11yTolk
     const int EST_PAD_MS = 250;
     static int _busyUntilMs;                      // 自估截止时刻（TickCount）
     static bool _spokenOnce;                      // 没开口过就不算"正在念"（TickCount 可为负，不能用 0 当哨兵）
+
+    // ── 抢断留痕（2026-09-23，为"掉落被念一半就没了"定位用）───────────────────
+    // 由来：08:43 实机日志里掉落排队线 32.133 刚开口念「获得受蕴×1。获得玲珑内丹×1。获得铁石心×1」，
+    // 32.156（=击杀日志 +3.5s）DefeatSpeaker 的延迟"已击败"抢断式开口，把掉落从第 23 毫秒处掐掉，
+    // 而且它永不重念 —— 用户只能靠复查记录 Ctrl+L 找回来。日志里当时完全看不出是谁掐的（延迟播报
+    // 的开口时刻跟它的日志行差 3.5 秒）。所以这里补两笔留痕：谁抢断、静音闸挡了谁。
+    static int _interruptSeq;                     // 抢断代际：每有一次抢断式开口 +1（排队线据此判"我被掐了"）
+    static volatile string _lastText = "";        // 上一句文本（只为日志取前 20 字）
+    /// <summary>抢断代际（原子读）。排队线开口时读一次，之后变了就说明有人插嘴。</summary>
+    public static int InterruptSeq => Interlocked.CompareExchange(ref _interruptSeq, 0, 0);
+    /// <summary>上一句自估念完的时刻（TickCount）。排队线用它算"还剩多少没念完"。</summary>
+    public static int EstimatedEndMs => _busyUntilMs;
+
+    /// <summary>日志里只留开头，免得一条抢断日志把整句长文本抄一遍。</summary>
+    static string Head(string? t, int n = 20)
+        => string.IsNullOrEmpty(t) ? "" : (t!.Length > n ? t.Substring(0, n) + "…" : t);
 
     /// <summary>全局播报静音闸（设置菜单开门时置 true，其余播报闭嘴；菜单自己的播报走 bypassSuppress）。</summary>
     public static volatile bool Suppressed;
@@ -112,7 +129,13 @@ public static class A11yTolk
     public static void Speak(string text, bool interrupt = false, bool bypassSuppress = false)
     {
         if (string.IsNullOrEmpty(text)) return;
-        if (Suppressed && !bypassSuppress) return;   // 菜单开门：非菜单播报静音
+        if (Suppressed && !bypassSuppress)
+        {
+            // 2026-09-23：静音闸挡下的播报原来完全没痕迹——日志照写"朗读"，实际一个字没出，
+            // 事后查不出"当时到底念没念"。补一条留痕（Info 级，菜单期间最多一条一条列）。
+            A11yLog.Info($"{Prefix} 🔇 静音闸挡下（设置菜单开着，未出声）: \"{Head(text)}\"");
+            return;
+        }
 
         EnsureLoaded();
         if (!_loaded)
@@ -128,8 +151,18 @@ public static class A11yTolk
             // 抢断式从现在起算；排队式（interrupt=false，NVDA 自己排在后面）接在当前这句之后。
             int now = Environment.TickCount;
             int start = interrupt ? now : Math.Max(now, _busyUntilMs);
+
+            // 抢断留痕（2026-09-23）：抢断式开口时上一句自估还没念完 → 这次的开口就是"截断源"，记名字。
+            if (interrupt && _spokenOnce && now - _busyUntilMs < 0)
+            {
+                A11yLog.Warning($"{Prefix} ⚡抢断：上一句自估还剩 {(_busyUntilMs - now) / 1000.0:F1}s 没念完"
+                                + $"（\"{Head(_lastText)}\"）——这次开口会把它截断");
+            }
+
             _busyUntilMs = start + EstimateSpeechMs(text);
             _spokenOnce = true;
+            _lastText = text;
+            if (interrupt) Interlocked.Increment(ref _interruptSeq);
 
             if (!Tolk_Speak(text, interrupt))
             {

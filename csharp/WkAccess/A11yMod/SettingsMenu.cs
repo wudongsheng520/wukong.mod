@@ -73,6 +73,8 @@ public static class SettingsMenu
         _stationIdx = 0;
         _actionIdx = 0;
         A11yTolk.Suppressed = true;                  // 静音其他播报
+        // 2026-09-23 留痕：以前开/关菜单不写日志，事后没法判断"某句没声"是不是被静音闸挡的
+        A11yLog.Info("[SettingsMenu] 打开（静音闸 ON：除菜单自身外的播报全部静音；A11yTolk 会逐条留痕）");
         Speak("设置菜单，" + CurrentText());
     }
 
@@ -82,6 +84,7 @@ public static class SettingsMenu
         _open = false;
         Speak("设置菜单关闭");
         A11yTolk.Suppressed = false;
+        A11yLog.Info("[SettingsMenu] 关闭（静音闸 OFF）");
     }
 
     /// <summary>卸载/热重载：静默复位（不播报、解除静音闸）。</summary>
@@ -89,6 +92,7 @@ public static class SettingsMenu
     {
         _open = false;
         A11yTolk.Suppressed = false;
+        A11yLog.Info("[SettingsMenu] Stop（热重载/卸载）：静音闸复位 OFF");
     }
 
     /// <summary>静默关门，把话筒让给接下来的动作（剧情导航/传送、复查播报记录）。
@@ -98,6 +102,7 @@ public static class SettingsMenu
     {
         _open = false;
         A11yTolk.Suppressed = false;
+        A11yLog.Info("[SettingsMenu] 静默让位（静音闸 OFF）");
     }
 
     // ── 第 2 层入口（注册表里线路条目的动作回调）─────────────────

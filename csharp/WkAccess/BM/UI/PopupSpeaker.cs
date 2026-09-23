@@ -289,7 +289,9 @@ public static class PopupSpeaker
         var text = string.Join("，", parts);
         A11yLog.Info($"[LevelUp] 播报: {text}");
         SpeechHistory.Add(text);   // 复查记录（Ctrl+L）：升级/灵光点属于"获得"
-        A11yTolk.Speak(text, interrupt: true);
+        // 2026-09-23：改走排队线（原来 interrupt:true 抢断）。它跟掉落/击败同属"结算簇"，
+        // 抢断式开口一样会把正在念的那句从中间掐掉；进排队线后大家按顺序念完。
+        SpeechQueue.Say(text, "等级提升");
     }
 
     /// <summary>场景切换/换玩家角色时作废葫芦基线（SceneMonitor 调用，2026-09-09）：
