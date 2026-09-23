@@ -4,101 +4,230 @@ using WkAccess.A11y.UE;
 namespace WkAccess.BM.Navigation;
 
 /// <summary>
-/// 交互点落点与朝向（2026-09-19 用户需求"精准传到交互点旁边"，2026-09-19 二改：
-/// 用户要求撤掉一切交互范围播报，只留"精准传送"这一个功能——所以本类只算落点和朝向，不参与任何播报）。
+/// 交互点落点与朝向（2026-09-19 用户需求"精准传到交互点旁边"；2026-09-24 反编译出游戏真判据后重写口径）。
 ///
 /// 调用方（2026-09-24 起统一）：**只有 TeleportHelper.StartTeleport 一个入口**——
 /// 所有传送（剧情站点、设置面板站点、锁定点传送）都经它算落点，拿不到交互数据才退回固定偏移；
-/// 落空（人掉到落点下方）由 TeleportHelper 改用"目标原点 + 0 偏移"重踢。
+/// 落空（人掉到落点下方）由 TeleportHelper 改用"目标原点 + 0 偏移"重踢；
+/// 落点还不给提示时由 TeleportHelper.RefineToInteractPrompt 拿游戏自己的判定当裁判换站位。
 /// 起因：浮屠界-上层站点用固定 2 米偏移落在平台外，人当场掉下去摔了 420 血。
 ///
-/// 关键事实（反编译 b1-Managed 实锤，BUS_InteractCompImpl / BUC_InteractData / BPS_PlayerInteractComp）：
-///   ① 交互范围是"**离交互锚点**几米"，不是"离模型原点几米"——
-///      锚点 = BUC_InteractData.QAInteractRangeAnchor 的世界坐标（没设才退回 actor 位置）；
-///   ② 范围半径 R = BUC_InteractData.TrueActivableDistance（配置 ActivableDistance，可被关卡实例覆盖）。
-///      实测蟋蟀 R=26 米——那是"多远还能激活"，不是"该站哪儿"；按 0.8R 落点会被推到 20.8 米外，
-///      提示反而出不来（05:56 日志）。所以落点封顶 5 米。
-///   ③ 游戏的交互提示还要求"玩家正面与目标夹角 ≤90°"（除非该交互物设了 IgnorePlayerOrientation）：
-///      站在旁边但背对它 → 游戏压根不选它 → 没有提示（05:56 日志：进范围、它也没停，就是没提示）。
-///      所以落地后由 mod 代转 yaw（06:00 日志：转了之后立刻出"抓住"提示）。
-///   ④ 但"进了范围 + 转了正面"仍不保证有提示（2026-09-24 用户实机：宝箱落点距锚点 5 米、
-///      自动转向了，游戏就是不给提示，得人自己摸过去试）——剩下的条件本类算不出来，
-///      所以落点之后还有一道"用游戏自己的最佳交互目标当裁判"的微调，见 TeleportHelper.RefineToInteractPrompt。
+/// ── 关键事实①：落点的"距离"该用哪个数（2026-09-24 反编译 b1.BUS_InteractCompImpl 实锤）──
+/// 游戏每次 Tick 判"能不能交互"是**三道关**，缺一不可：
+///   ① 玩家到**交互锚点**（QAInteractRangeAnchor）的距离 ≤ InteractiveUnitCommDesc.**InteractDistance**；
+///      ——注意不是 ActivableDistance！后者只是"多远开始激活/高亮"（宝箱 10 米），
+///      真正"够得着"的是 InteractDistance（宝箱只有 **3 米**）。实测配置：
+///      宝箱/棺材 3 米、寺门 2.5~3 米、土地庙 6 米、小张 9.3 米。
+///   ② 玩家要在**物件自己的正面扇形**里：以 Owner.GetActorForwardVector 为中心、InteractAngle/2 的锥内。
+///      实测：宝箱/棺材 120°(±60°)、土地庙 150°(±75°)、门 180°(±90°)、小张 360°(不限)。
+///      ——这就是"站在箱子侧面/背后不给提示"的原因。
+///   ③ 玩家侧附加条件：目标图标要在镜头画面内（IsPositionInScreenViewport）、玩家正面 90° 内
+///      （IgnorePlayerOrientation=Yes 的除外）、**战斗中不弹**（CheckInBattle）、不在攻击/跳跃/被击退/
+///      冰冻中、不缺道具、物件不在冷却（InterActivePreCheckInvisable/Focus）。
+///
+/// 过去本类只用 ActivableDistance×0.8 定落点（宝箱 5 米）→ 第①关就过不去（要 3 米内），
+/// 所以用户传送到宝箱**永远没提示**、只能自己摸过去试（2026-09-24 用户实机反馈 + 日志四次实锤）。
+/// 现在：优先沿用"来向那一侧"的旧落点（历史验证过不悬空，且那个方向必然是玩家走过的地面）；
+/// 一旦它过不了①②（距离超了、或不在物件正面扇形里）→ 改落"**物件正前方 InteractDistance×0.6**"
+/// （正角 0°、距离 0.6 倍，稳稳在门内：宝箱 = 正前方 1.8 米）。
+///
+/// ── 关键事实②：朝向 ──
+///   游戏挑目标还要求"玩家正面与目标夹角 ≤90°"（除非该交互物设了 IgnorePlayerOrientation）：
+///   站在旁边但背对它 → 游戏压根不选它 → 没有提示（05:56 日志）。所以落地后由 mod 代转 yaw。
 /// </summary>
 public static class InteractLanding
 {
-    /// <summary>落点取范围的百分比（0.8），再夹到 MIN_CM..MAX_CM 之间。</summary>
+    /// <summary>旧口径落点：激活范围(ActivableDistance) × 这个比例，再夹到 MIN_CM..MAX_CM（2026-09-19）。</summary>
     public const double RATIO = 0.8;
 
-    /// <summary>落点距锚点的最小距离（厘米）：正好落在锚点上是嵌进物件里。</summary>
+    /// <summary>旧口径落点距锚点的最小距离（厘米）：正好落在锚点上是嵌进物件里。
+    /// 2026-09-24 起只用于"来向那一侧"的落点（新口径另有 FRONT_MIN_CM）。</summary>
     public const double MIN_CM = 200.0;
 
-    /// <summary>落点距锚点的最大距离（厘米）。蟋蟀 R=26 米，不封顶就会被推到 20 米外；
-    /// 小物件（宝箱等 R 只有 2~3 米）不受影响，仍按 0.8R 贴近。</summary>
+    /// <summary>旧口径落点距锚点的最大距离（厘米）。蟋蟀 R=26 米，不封顶就会被推到 20 米外。</summary>
     public const double MAX_CM = 500.0;
+
+    /// <summary>新口径落点：物件正前方 InteractDistance × 这个比例（宝箱 3 米 × 0.6 = 1.8 米）。</summary>
+    public const double FRONT_RATIO = 0.6;
+
+    /// <summary>新口径落点距锚点的最小距离（厘米）：再近就贴进物件碰撞里了。</summary>
+    public const double FRONT_MIN_CM = 80.0;
+
+    /// <summary>新口径落点距锚点的最大距离（厘米）：3 米内本来就够得着，没必要退得更远
+    /// （小张 9.3 米 × 0.6 = 5.6 米 → 收到 3 米，他 360° 无所谓方向）。</summary>
+    public const double FRONT_MAX_CM = 300.0;
+
+    /// <summary>判"旧落点是否本来就合格"时留的余量（0.9 = 别贴着门槛站，距离和角度都留 10%）。</summary>
+    public const double GATE_MARGIN = 0.9;
+
+    /// <summary>交互锚点 + 各项配置（厘米/度）。成功 = 拿得到交互数据。</summary>
+    public struct InteractInfo
+    {
+        public FVector Anchor;          // 交互锚点世界坐标（QAInteractRangeAnchor，没设才退回 actor 位置）
+        public double ActivableCm;      // ActivableDistance：多远开始激活/高亮（旧口径用的那个）
+        public double InteractCm;       // InteractDistance：真正"够得着"的距离（0 = 配置缺失）
+        public double AngleDeg;         // InteractAngle：物件正面扇形的**总**角度（0 = 配置缺失）
+        public bool HasForward;         // 物件朝向能不能取出来
+        public double Fx, Fy;           // 物件朝向的水平单位向量（游戏判据②的锥轴）
+    }
+
+    /// <summary>交互落点方案（2026-09-24）：把"锚点 + 方向 + 落点 + 两个口径"整套交出去，
+    /// 供 TeleportHelper 落点、朝向、微调三处共用同一口径。</summary>
+    public struct LandingPlan
+    {
+        public FVector Anchor;          // 交互锚点世界坐标
+        public double Ux, Uy;           // 落点方向（水平单位向量）
+        public double DistCm;           // 落点距锚点
+        public FVector Landing;         // 落点
+        public double UxAlt, UyAlt;     // 备用方向（两个口径里没用上的那个；微调最后一轮会试它）
+        public double DistAltCm;
+        public double InteractCm;       // 能互动距离（日志/诊断用）
+        public double AngleDeg;         // 正面扇形总角（日志/诊断用）
+        public bool FrontUsed;          // true = 来向那侧不合格，落点在物件正前方
+
+        public LandingPlan(FVector anchor, double ux, double uy, double distCm, FVector landing,
+                           double uxAlt, double uyAlt, double distAltCm,
+                           double interactCm, double angleDeg, bool frontUsed)
+        {
+            Anchor = anchor; Ux = ux; Uy = uy; DistCm = distCm; Landing = landing;
+            UxAlt = uxAlt; UyAlt = uyAlt; DistAltCm = distAltCm;
+            InteractCm = interactCm; AngleDeg = angleDeg; FrontUsed = frontUsed;
+        }
+    }
 
     /// <summary>读交互锚点世界坐标与激活范围 R（厘米）。成功 = 有交互数据且 R &gt; 0。</summary>
     public static bool TryReadRange(AActor actor, out FVector anchor, out double rangeCm)
     {
         anchor = default;
         rangeCm = 0;
+        if (!TryReadInfo(actor, out var info)) return false;
+        anchor = info.Anchor;
+        rangeCm = info.ActivableCm;
+        return rangeCm > 0;
+    }
+
+    /// <summary>读交互数据全套（锚点 + ActivableDistance + InteractDistance + InteractAngle + 物件朝向）。
+    /// 任何一项读不到不视为失败：缺的项按 0/无朝向记，由调用方决定退化口径。</summary>
+    public static bool TryReadInfo(AActor actor, out InteractInfo info)
+    {
+        info = default;
         try
         {
             if (actor == null || actor.IsDestroyed) return false;
             var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
             if (data == null) return false;
 
-            anchor = actor.GetActorLocation();
+            var anchor = actor.GetActorLocation();
             try
             {
                 var a = data.QAInteractRangeAnchor;   // 交互范围锚点（可能为空 → 用 actor 位置）
                 if (a != null) anchor = a.GetWorldLocation();
             }
             catch { }
+            info.Anchor = anchor;
+            info.ActivableCm = data.TrueActivableDistance;
 
-            rangeCm = data.TrueActivableDistance;
-            return rangeCm > 0;
+            try
+            {
+                var desc = data.InteractiveUnitCommDesc;   // 交互单位通用描述（游戏配置表）
+                if (desc != null)
+                {
+                    info.InteractCm = desc.InteractDistance;
+                    info.AngleDeg = desc.InteractAngle;
+                }
+            }
+            catch { }
+
+            // 物件朝向 = 游戏判据②的锥轴（Owner.GetActorForwardVector）；取不出水平分量就当没有
+            try
+            {
+                var f = actor.GetActorForwardVector();
+                double len = Math.Sqrt(f.X * f.X + f.Y * f.Y);
+                if (len > 0.01)
+                {
+                    info.Fx = f.X / len;
+                    info.Fy = f.Y / len;
+                    info.HasForward = true;
+                }
+            }
+            catch { }
+
+            return true;
         }
         catch { return false; }
     }
 
-    /// <summary>交互落点方案（2026-09-24 加）：把"锚点 + 来向 + 落点"整套交出去，而不是只给一个坐标。
-    /// 起因：传送落点微调（TeleportHelper.RefineToInteractPrompt）要绕着同一个锚点换站位，
-    /// 复用这里的锚点与来向，保证微调和首次落点口径完全一致。</summary>
-    public struct LandingPlan
-    {
-        public FVector Anchor;    // 交互锚点世界坐标
-        public double Ux;         // "锚点 → 玩家来向"的水平单位方向（首次落点与微调都沿它转）
-        public double Uy;
-        public double DistCm;     // 首次落点距锚点（clamp(R×0.8, 2米, 5米)）
-        public FVector Landing;   // 首次落点
-
-        public LandingPlan(FVector anchor, double ux, double uy, double distCm, FVector landing)
-        {
-            Anchor = anchor; Ux = ux; Uy = uy; DistCm = distCm; Landing = landing;
-        }
-    }
-
-    /// <summary>算交互落点方案（锚点 + 方向 × clamp(R×0.8, 2 米, 5 米)）。方向取"锚点 → 玩家当前位置"，
-    /// 即落在玩家来向那一侧；玩家与锚点重合时方向取不出来 → 返回 false（调用方退回固定偏移规则）。</summary>
-    public static bool TryComputeLanding(AActor actor, FVector playerPos, out LandingPlan plan, out string diag)
+    /// <summary>算交互落点方案。两个口径：
+    ///   旧（来向那侧）：锚点 + "锚点→玩家"方向 × clamp(ActivableDistance×0.8, 2米, 5米)；
+    ///   新（物件正前方）：锚点 + 物件朝向 × clamp(InteractDistance×0.6, 0.8米, 3米)。
+    /// 先用旧的——它历史验证过、且"来向"必然是玩家走过的地面；只有旧的过不了游戏的①②关
+    /// （距离超 InteractDistance，或不在物件正面扇形内）才改用新的（见类注释）。
+    /// liveEnemy（调用方给 5 米避让偏移的活体敌人）：**不参与"贴到物件正前方"**——
+    /// 大个子（凤翅将军）身体半径远超 3 米，贴上去会卡在它身上（2026-09-19 实锤），
+    /// 敌人本来也不需要交互提示。
+    /// 玩家与锚点水平重合、又没有物件朝向时返回 false（调用方退回固定偏移规则）；
+    /// 配置里 ActivableDistance / InteractDistance 都是 0 的（不能用）同样返回 false。</summary>
+    public static bool TryComputeLanding(AActor actor, FVector playerPos, bool liveEnemy,
+                                         out LandingPlan plan, out string diag)
     {
         plan = default;
         diag = "";
-        if (!TryReadRange(actor, out var anchor, out var rangeCm)) return false;
+        if (!TryReadInfo(actor, out var info)) return false;
+        if (info.ActivableCm <= 0 && info.InteractCm <= 0) return false;   // 没有可用的距离配置
 
-        double dist = rangeCm * RATIO;
-        if (dist < MIN_CM) dist = MIN_CM;
-        if (dist > MAX_CM) dist = MAX_CM;
-
-        double dx = playerPos.X - anchor.X, dy = playerPos.Y - anchor.Y;
+        // 旧口径方向：锚点 → 玩家当前位置（水平单位向量）
+        double ax = 0, ay = 0;
+        bool haveApproach = false;
+        double dx = playerPos.X - info.Anchor.X, dy = playerPos.Y - info.Anchor.Y;
         double len = Math.Sqrt(dx * dx + dy * dy);
-        if (len < 1.0) return false;
+        if (len >= 1.0) { ax = dx / len; ay = dy / len; haveApproach = true; }
 
-        double ux = dx / len, uy = dy / len;
-        var landing = LandingFromAnchor(anchor, ux, uy, dist);
-        plan = new LandingPlan(anchor, ux, uy, dist, landing);
-        diag = $"锚点=({anchor.X:F0},{anchor.Y:F0},{anchor.Z:F0}) 范围R={rangeCm / 100.0:F1}米 落点距锚点={dist / 100.0:F1}米";
+        bool haveOldDist = info.ActivableCm > 0;
+        double distOld = haveOldDist ? Clamp(info.ActivableCm * RATIO, MIN_CM, MAX_CM) : 0;
+        double distNew = Clamp(info.InteractCm * FRONT_RATIO, FRONT_MIN_CM, FRONT_MAX_CM);
+
+        // 旧落点过得了游戏的真判据吗（够得着 + 在正面扇形里）
+        bool oldOk = haveApproach && haveOldDist;
+        if (oldOk && info.InteractCm > 0)
+        {
+            oldOk = distOld <= info.InteractCm * GATE_MARGIN;
+            if (oldOk && info.AngleDeg > 0 && info.HasForward)
+            {
+                double cos = ax * info.Fx + ay * info.Fy;
+                if (cos > 1) cos = 1; else if (cos < -1) cos = -1;
+                double ang = Math.Acos(cos) * 180.0 / Math.PI;
+                oldOk = ang <= info.AngleDeg / 2.0 * GATE_MARGIN;
+            }
+        }
+
+        double ux, uy, dist, aux, auy, adist;
+        bool frontUsed;
+        if (oldOk)
+        {
+            ux = ax; uy = ay; dist = distOld; frontUsed = false;
+            aux = info.HasForward ? info.Fx : 0; auy = info.HasForward ? info.Fy : 0;
+            adist = info.HasForward ? distNew : 0;
+        }
+        else if (!liveEnemy && info.HasForward && info.InteractCm > 0)
+        {
+            ux = info.Fx; uy = info.Fy; dist = distNew; frontUsed = true;
+            aux = ax; auy = ay; adist = haveApproach ? distOld : 0;
+        }
+        else if (haveApproach && haveOldDist)
+        {
+            // 活体敌人 / 物件朝向取不出来 → 维持老行为
+            ux = ax; uy = ay; dist = distOld; frontUsed = false;
+            aux = 0; auy = 0; adist = 0;
+        }
+        else return false;
+
+        var landing = LandingFromAnchor(info.Anchor, ux, uy, dist);
+        plan = new LandingPlan(info.Anchor, ux, uy, dist, landing, aux, auy, adist,
+                               info.InteractCm, info.AngleDeg, frontUsed);
+        diag = $"锚点=({info.Anchor.X:F0},{info.Anchor.Y:F0},{info.Anchor.Z:F0})"
+             + $" 能互动距离={info.InteractCm / 100.0:F1}米/正面±{info.AngleDeg / 2.0:F0}°"
+             + $" 落点=距锚点{dist / 100.0:F1}米({(frontUsed ? "物件正前方" : "来向那侧")})"
+             + $" 激活范围={info.ActivableCm / 100.0:F1}米";
         return true;
     }
 
@@ -124,4 +253,6 @@ public static class InteractLanding
         }
         catch { return false; }
     }
+
+    static double Clamp(double v, double min, double max) => v < min ? min : (v > max ? max : v);
 }

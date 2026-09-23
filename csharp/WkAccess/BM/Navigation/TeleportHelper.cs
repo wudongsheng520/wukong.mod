@@ -1,5 +1,6 @@
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.BM.Battle;
 
 namespace WkAccess.BM.Navigation;
 
@@ -83,8 +84,11 @@ public static class TeleportHelper
             try
             {
                 var ppos = pawn.GetActorLocation();
+                // 调用方给 ≥4 米的避让偏移 = 活体敌人（NavMenu.LockedTargetOffsetCm 的 5 米口径）：
+                // 这类目标不参与"贴到物件正前方"（大个子身体半径远超 3 米，贴上去会卡住，2026-09-19 实锤）。
+                bool liveEnemy = offsetCm >= 400f;
                 if (interactTarget != null && !interactTarget.IsDestroyed &&
-                    InteractLanding.TryComputeLanding(interactTarget, ppos, out var p, out var diag))
+                    InteractLanding.TryComputeLanding(interactTarget, ppos, liveEnemy, out var p, out var diag))
                 {
                     plan = p;
                     landX = p.Landing.X; landY = p.Landing.Y; landZ = p.Landing.Z;
@@ -320,34 +324,32 @@ public static class TeleportHelper
     /// <summary>
     /// 落点微调（2026-09-24，用户需求："能不能精准传到交互提示弹出的位置，宝箱尤其"）。
     ///
-    /// 问题：交互提示不是"进了范围就有"。用户实机日志（03:16:52 / 03:18:09 / 03:20:45 / 03:21:17
-    /// 四次传送到宝箱06）：落点距交互锚点 5 米、也已自动转向，游戏就是不给提示，
-    /// 只能人自己摸过去试（03:17–03:18 那段"宝箱06，前方，4米"来回试探）。
-    /// 说明"锚点 + R×0.8 + 正面朝向"之外还有我们算不出来的条件（遮挡/角度/站位面…）。
+    /// 定位：**兜底**。落点本身已经按游戏真判据算好了（物件正前方 InteractDistance×0.6，见 InteractLanding），
+    /// 正常情况落地就有提示、这里一步不挪。只有算出来的落点仍然弹不出提示时才动——
+    /// 拿**游戏自己的判定当裁判**：BPS_PlayerInteractComp 每帧算出的 BestInteractEntityRef
+    /// （<see cref="InteractMonitor.IsBest"/>）就是"屏幕上弹着谁"的唯一真相。
+    /// 绕着锚点换几个站位（沿落点方向由远及近 → 左右侧面 → 背面 → 备用方向即"来向那一侧"），
+    /// 每到一处先转正面向、等两三拍再看，一到就停。
     ///
-    /// 所以这里不猜条件，改用**游戏自己的判定当裁判**：BPS_PlayerInteractComp 每帧算出的
-    /// BestInteractEntityRef（<see cref="InteractMonitor.IsBest"/>）就是"屏幕上弹着谁"的唯一真相。
-    /// 落地先看提示在不在目标身上；不在就绕着锚点由远及近换几个站位（同侧近一点 → 贴到 1.3 米
-    /// → 左/右侧面 → 对侧），每到一处先转正面向、等两三拍再看，一到就停。
-    ///
-    /// 全程静默（只写日志）：声音交给"已到达X"之后的交互补报（<see cref="InteractMonitor.ForceReannounce"/>）。
-    /// 时间代价只落在"落地没提示"这一种情况（最多约 2.7 秒）；落地就有提示时只看不挪。
+    /// 全程静默（只写日志）：声音交给"已到达X"之后的交互补报（<see cref="InteractMonitor.ForceReannounce"/>）；
+    /// 全都失败且当前在战斗中，才补一句"战斗中不能交互"（游戏 CheckInBattle 会把提示直接掐掉，挪也没用）。
+    /// 时间代价只落在"落地没提示"这一种情况（最多约 3 秒）；落地就有提示时只看不挪。
     /// 悬空保护同首次落点：站过去脚下空 2.5 米就退回原处并放弃，别再往里送。
     /// </summary>
     static async System.Threading.Tasks.Task<bool> RefineToInteractPrompt(string name, AActor target, InteractLanding.LandingPlan plan)
     {
         const double FallCmLocal = 250;
         const double MinCm = 120;      // 再近就贴进物件碰撞里了
-        var spots = new (double Dist, double Deg)[]
+        var spots = new (double Dist, double Deg, string Label)[]
         {
-            (250, 0), (130, 0), (180, 90), (180, -90), (200, 180),
+            (250, 0, "正面"), (130, 0, "正面贴脸"), (180, 90, "侧面"), (180, -90, "另一侧"), (200, 180, "背面"),
         };
 
         try
         {
             // 朝向必须先给：游戏挑交互目标要求"玩家正面与它夹角 ≤90°"，盲人自己转不了。
             FaceInteractTarget(target);
-            // 先看当前落点有没有提示——大多数传送到这儿就结束（一步不挪）
+            // 先看当前落点有没有提示——落点按真判据算好后，绝大多数传送到这儿就结束（一步不挪）
             for (int i = 0; i < 3; i++)
             {
                 await System.Threading.Tasks.Task.Delay(i == 0 ? 200 : 250);
@@ -360,17 +362,25 @@ public static class TeleportHelper
             }
             A11yLog.Info($"[传送] 微调: {name} 落点没提示（当前提示目标={BestLabelOrNone()}），开始换站位");
 
-            int index = 0;
-            foreach (var (dist0, deg) in spots)
+            // 候选站位 = 绕锚点旋转的几档 + 最后一档"备用方向"（两个落点口径里没用上的那个）
+            var cands = new List<(double Ux, double Uy, double Dist, string Label)>();
+            foreach (var (dist0, deg, label) in spots)
             {
-                if (!_alive) return false;
                 // 站位距离不超过首次落点（别越挪越远），也不近于 MinCm
                 double dist = System.Math.Min(dist0, System.Math.Max(plan.DistCm, MinCm));
                 double rad = deg * System.Math.PI / 180.0;
                 double cos = System.Math.Cos(rad), sin = System.Math.Sin(rad);
-                double ux = plan.Ux * cos - plan.Uy * sin;
-                double uy = plan.Ux * sin + plan.Uy * cos;
-                var land = InteractLanding.LandingFromAnchor(plan.Anchor, ux, uy, dist);
+                cands.Add((plan.Ux * cos - plan.Uy * sin, plan.Ux * sin + plan.Uy * cos, dist, $"{label}({deg:F0}°)"));
+            }
+            if (plan.DistAltCm > 0 && (plan.UxAlt != 0 || plan.UyAlt != 0))
+                cands.Add((plan.UxAlt, plan.UyAlt, System.Math.Min(plan.DistAltCm, InteractLanding.MAX_CM), "备用方向"));
+
+            int index = 0;
+            foreach (var (cux, cuy, cdist, label) in cands)
+            {
+                if (!_alive) return false;
+                double dist = cdist;
+                var land = InteractLanding.LandingFromAnchor(plan.Anchor, cux, cuy, dist);
 
                 // 挪之前先记下"现在站的地方"：一是用来跳过重复站位，二是悬空时退回这儿
                 double bx = 0, by = 0, bz = 0;
@@ -397,7 +407,7 @@ public static class TeleportHelper
                     if (p == null || p.IsDestroyed) return;
                     b1.BGUFuncLibActorTransformCS.BGUSetActorLocation(p, land, false, true, false, false);
                 });
-                A11yLog.Info($"[传送] 微调#{index}: {name} 站位=距锚点{dist / 100.0:F1}米/角度{deg:F0}°");
+                A11yLog.Info($"[传送] 微调#{index}: {name} 站位={label} 距锚点{dist / 100.0:F1}米");
 
                 // 两拍观察：先判脚下有没有地板（同首次落点的悬空保护），再看提示出来没有
                 bool dropped = false;
@@ -433,8 +443,16 @@ public static class TeleportHelper
                 FaceInteractTarget(target);   // 站到新位置后重新转正（方向变了）
             }
 
+            // 全都失败：把"战斗门"状态带上——游戏的 CheckInBattle 会把交互提示直接掐掉（挪到哪儿都没用），
+            // 这时候得明确告诉用户原因（排队播报，不抢断"已到达X"），否则他按 X 没反应只会以为 mod 坏了。
+            bool inCombat = false;
+            try { inCombat = CombatGate.IsActive; } catch { }
             A11yLog.Warning($"[传送] 微调未命中: {name} 换了 {index} 个站位仍没有交互提示"
-                            + $"（当前提示目标={BestLabelOrNone()}），落点保持原地");
+                            + $"（当前提示目标={BestLabelOrNone()} 战斗门={inCombat}），落点保持原地");
+            if (inCombat)
+            {
+                try { SpeechQueue.Say("附近有敌人，战斗中不能交互", "交互提示"); } catch { }
+            }
             return false;
         }
         catch (Exception ex)
