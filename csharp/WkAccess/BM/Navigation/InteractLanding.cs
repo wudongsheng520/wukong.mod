@@ -7,6 +7,11 @@ namespace WkAccess.BM.Navigation;
 /// 交互点落点与朝向（2026-09-19 用户需求"精准传到交互点旁边"，2026-09-19 二改：
 /// 用户要求撤掉一切交互范围播报，只留"精准传送"这一个功能——所以本类只算落点和朝向，不参与任何播报）。
 ///
+/// 调用方（2026-09-24 起统一）：**只有 TeleportHelper.StartTeleport 一个入口**——
+/// 所有传送（剧情站点、设置面板站点、锁定点传送）都经它算落点，拿不到交互数据才退回固定偏移；
+/// 落空（人掉到落点下方）由 TeleportHelper 改用"目标原点 + 0 偏移"重踢。
+/// 起因：浮屠界-上层站点用固定 2 米偏移落在平台外，人当场掉下去摔了 420 血。
+///
 /// 关键事实（反编译 b1-Managed 实锤，BUS_InteractCompImpl / BUC_InteractData / BPS_PlayerInteractComp）：
 ///   ① 交互范围是"**离交互锚点**几米"，不是"离模型原点几米"——
 ///      锚点 = BUC_InteractData.QAInteractRangeAnchor 的世界坐标（没设才退回 actor 位置）；

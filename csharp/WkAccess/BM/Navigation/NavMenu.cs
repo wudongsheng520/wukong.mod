@@ -524,7 +524,10 @@ public static class NavMenu
             return false;
         }
         A11yLog.Info($"[NavMenu] 传送执行: {st.Name}");
-        TeleportHelper.StartTeleport(st.Name, res.Pos.X, res.Pos.Y, res.Pos.Z);
+        // 交互点锚点落点（2026-09-24 用户要求"所有传送都改交互点锚点"）：把解析到的土地庙/活体 actor
+        // 一并交给 TeleportHelper 统一算落点（带交互数据走游戏自己的锚点，拿不到才退回 2 米固定偏移），
+        // 落地后还会自动转向它；跨图判定已在上面的 IsSameMap 做过，这里不再重复。
+        TeleportHelper.StartTeleport(st.Name, res.Pos.X, res.Pos.Y, res.Pos.Z, interactTarget: res.Actor);
         return true;
     }
 
@@ -666,22 +669,16 @@ public static class NavMenu
                 return;
             }
             A11yLog.Info($"[NavMenu] 锁定点传送执行: {pending.Name} ({(pending.Actor != null ? "实时目标" : "静态坐标")})");
-            // 传送落点偏移（2026-09-19 改）：活体敌人（怪物/Boss）退 5 米，其余（交互物/NPC/建筑）保持 2 米。
+            // 传送落点偏移（2026-09-19 改）：**只在拿不到交互锚点时生效**的兜底值——
+            // 活体敌人（怪物/Boss）退 5 米，其余（交互物/NPC/建筑）保持 2 米。
             // 起因：凤翅将军（第六章巨型蟋蟀）锁它传送到 2 米，直接落在它背上卡住动不了、交互键也没反应——
             // 活体目标的 Z 是它身上的高度、XY 是它的身体中心，而大个子身体半径远超 2 米。
             // 交互物/NPC 不能跟着放大：5 米会超出它们自己的交互距离（2026-09-04 已从 8 米收到 2 米的经验）。
+            //
+            // 交互落点（2026-09-19 二改，2026-09-24 统一）：目标带交互数据时用游戏自己的"交互锚点 + 范围 R×0.8"
+            // 算落点，比从模型原点退固定米数准（R 小的时候原方案反而站范围外），且落空会自动改保底落点。
+            // 该计算已收进 TeleportHelper.StartTeleport（所有传送入口共用），这里只要把 actor 传下去。
             float offsetCm = LockedTargetOffsetCm(pending, farLanding);
-
-            // 交互落点优先（2026-09-19 二改）：目标带交互数据时，用游戏自己的"交互锚点 + 范围 R×0.8"算落点，
-            // 比从模型原点退固定米数准（R 小的时候原方案反而站范围外）；此时不再叠加固定偏移。
-            if (pending.Actor != null && !pending.Actor.IsDestroyed &&
-                InteractLanding.TryComputeLanding(pending.Actor, playerPosNow.Value, out var land, out var diag))
-            {
-                A11yLog.Info($"[NavMenu] 交互落点: {pending.Name} {diag}");
-                tx = land.X; ty = land.Y; tz = land.Z;
-                offsetCm = 0f;
-            }
-
             TeleportHelper.StartTeleport(pending.Name, tx, ty, tz, offsetCm, pending.Actor);
             return;
         }

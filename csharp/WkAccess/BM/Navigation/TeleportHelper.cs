@@ -13,6 +13,17 @@ namespace WkAccess.BM.Navigation;
 ///      → 落地核验（2026-08-19：瞬移后确认玩家真离开原地，没走就自动补踢，最多3次）
 ///      → 静置约 1.8s → 播"已到达XX" → 交给 NavMenu 解除导航。
 ///
+/// 2026-09-24 落点统一（用户要求"所有传送都改交互点锚点"）：
+///   ① 落点计算收到本类里做（原先只有锁定点传送走锚点、剧情站点传送走固定 2 米偏移）：
+///      目标带交互数据（土地庙/宝箱/门/机关/NPC…）→ 一律用游戏自己的交互锚点 + clamp(R×0.8, 2米, 5米)，
+///      Z 取锚点高度；拿不到交互数据的（Boss/怪/纯坐标）才退回调用方给的固定偏移（见 offsetCm）。
+///      起因（用户实测）：浮屠界-上层站点用"重生点坐标 + 固定 2 米偏移"，人落在平台外，
+///      0.5 秒就比落点低 3.6 米、当场摔 420 血，再往下掉到锚点下方 13 米；
+///      同一处改走锚点落点就稳稳站在地板上（日志 09-24 02:16 vs 02:17）。
+///   ② 落空保护：锚点落点靠"锚点高度=地板高度"这个假设，一旦核验时发现人已掉到落点下方
+///      FallCm 以上，就判定那块是空的 → 改用"目标原点 + 0 偏移"重踢（土地庙的目标原点
+///      就是游戏自己的重生点，最保险）。
+///
 /// 2026-08-19 实测修复"第一次传送原地不动、第二次才成功"（玩家反馈两种目标均复现）：
 /// ①"坐标已就位"立即 GetActorLocation 读到的是瞬移前旧位置——游戏的落地是异步的，
 ///    一旦成功就是秒落（卧虎寺第二次落地到交互仅 ~0.3s），失败就是彻底不落（二进制）。
@@ -29,6 +40,7 @@ public static class TeleportHelper
     const int VerifyGapMs = 500;    // 每次瞬移后核验落地的间隔（2026-08-19）
     const int ArriveThresholdM = 200;  // 距目标 ≤ 此值 = 已落地（容忍坐标兜底误差）
     const int MovedThresholdM = 150;   // 距瞬移前位置 ≥ 此值 = 已离开原地
+    const double FallCm = 250;         // 人已掉到落点下方 ≥ 此值 = 锚点落点悬空，改保底落点重踢（2026-09-24）
 
     static volatile bool _alive = true;
 
@@ -41,8 +53,10 @@ public static class TeleportHelper
     /// <summary>
     /// 执行一次传送（调用方已确认同图+已解析坐标；游戏线程）。
     /// 完成后回调 NavMenu.OnTeleportArrived（解除导航/解锁/退出）。
-    /// interactTarget（2026-09-19）：目标若是交互物/会交互的怪，落地后自动转向它的交互点
-    /// （游戏要求"人在它正面 90° 内"才给交互提示，盲人没法自己转；实测不转就没提示）。
+    /// interactTarget（2026-09-19 加，2026-09-24 起要求所有入口都传）：
+    ///   ① 落点：它带交互数据就用游戏自己的交互锚点算落点（见类注释 ①，这是统一后的主路径）；
+    ///   ② 朝向：落地后自动转向它的交互点（游戏要求"人在它正面 90° 内"才给交互提示，盲人没法自己转）。
+    /// offsetCm：只在"拿不到交互锚点"时生效的固定偏移（默认 2 米；活体敌人由调用方给 5 米）。
     /// </summary>
     public static void StartTeleport(string name, float x, float y, float z, float offsetCm = 200f, AActor? interactTarget = null)
     {
@@ -55,7 +69,27 @@ public static class TeleportHelper
                 return;
             }
 
-            A11yLog.Info($"[传送] 开始: {name} @ ({x:F0},{y:F0},{z:F0}) 落点偏移{offsetCm / 100.0:F1}米");
+            // ── 统一落点（2026-09-24 用户要求"所有传送都改交互点锚点"）──
+            // 目标带交互数据 → 交互锚点 + clamp(R×0.8, 2米, 5米)，Z 取锚点高度；拿不到才用固定偏移。
+            float landX = x, landY = y, landZ = z;
+            bool anchorLanding = false;
+            float offset = offsetCm;
+            try
+            {
+                var ppos = pawn.GetActorLocation();
+                if (interactTarget != null && !interactTarget.IsDestroyed &&
+                    InteractLanding.TryComputeLanding(interactTarget, ppos, out var land, out var diag))
+                {
+                    landX = land.X; landY = land.Y; landZ = land.Z;
+                    offset = 0f;
+                    anchorLanding = true;
+                    A11yLog.Info($"[传送] 交互落点: {name} {diag}");
+                }
+            }
+            catch (Exception ex) { A11yLog.Warning($"[传送] 交互落点计算失败: {ex.Message}"); }
+
+            A11yLog.Info($"[传送] 开始: {name} @ ({x:F0},{y:F0},{z:F0}) 落点偏移{offset / 100.0:F1}米"
+                         + (anchorLanding ? $"（锚点落点 {landX:F0},{landY:F0},{landZ:F0}）" : ""));
             Speak($"正在前往{name}");
 
             // 坐标瞬移（延时后执行，先播"正在前往"再咻）+ 落地核验/自动补踢（2026-08-19）
@@ -81,39 +115,56 @@ public static class TeleportHelper
                         }
                     });
 
-                    // 落点偏移（2026-08-31 加；2026-09-19 起由调用方给值）：沿"目标→玩家传送前位置"
-                    // 方向退 offsetCm，避免与目标（宝箱/交互物/怪物）重叠导致贴脸无法交互。
-                    // 默认 2 米；活体敌人 5 米（大个子身体半径大，2 米会落在它身上卡死，见 NavMenu.LockedTargetOffsetCm）。
-                    // 方向取"目标→玩家"，落在玩家来向一侧。
-                    double landX = x, landY = y;
-                    if (haveBefore)
+                    // 第 1 次瞬移的落点：锚点落点（调用前已算好）；没有交互锚点才退回固定偏移——
+                    // 沿"目标→玩家传送前位置"方向退 offset 米，避免与目标（宝箱/交互物/怪物）重叠导致贴脸无法交互。
+                    // 方向取"目标→玩家"，落在玩家来向一侧（2026-08-31；2026-09-19 起偏移由调用方给值）。
+                    double curLandX = landX, curLandY = landY, curLandZ = landZ;
+                    if (!anchorLanding && haveBefore)
                     {
                         double odx = beforeX - x, ody = beforeY - y;
                         double olen = System.Math.Sqrt(odx * odx + ody * ody);
                         if (olen > 1.0)   // 方向可用（>1cm）就退；只有和目标重合才退不了
                         {
-                            double ok = offsetCm / olen;
-                            landX = x + odx * ok;
-                            landY = y + ody * ok;
+                            double ok = offset / olen;
+                            curLandX = x + odx * ok;
+                            curLandY = y + ody * ok;
                         }
                     }
 
                     bool landed = false;
+                    bool fallDetected = false;   // 锚点落点悬空（脚下没地板）→ 之后改用保底落点
                     double lastCheck = 0;   // 最后一次核验的"距目标/位移"（日志用）
+                    float usedZ = (float)curLandZ;   // 最后一次实际用的落点高度（日志用）
                     for (int attempt = 1; attempt <= 3; attempt++)
                     {
                         if (!_alive) return;
-                        DoSet(name, (float)landX, (float)landY, z, attempt);
+                        // 落点悬空后的保底（2026-09-24）：改用"目标原点 + 0 偏移"——
+                        // 土地庙的目标原点就是游戏自己的重生点（最保险），交互物/怪则是它自己身上。
+                        bool useSafe = fallDetected && anchorLanding;
+                        float sx = useSafe ? x : (float)curLandX;
+                        float sy = useSafe ? y : (float)curLandY;
+                        float sz = useSafe ? z : (float)curLandZ;
+                        usedZ = sz;
+                        DoSet(name, sx, sy, sz, attempt);
                         if (attempt == 3) break;   // 第三次踢完不再核验（留给"已到达"播报判断）
 
                         await System.Threading.Tasks.Task.Delay(VerifyGapMs);
                         if (!_alive) return;
+                        bool falling = false;
+                        double dropCm = 0;
                         FThreading.RunOnGameThread(() =>
                         {
                             if (!_alive) return;
                             var p = WkUtils.GetControlledPawn();
                             if (p == null || p.IsDestroyed) { landed = true; return; }
                             var cur = p.GetActorLocation();
+                            // 脚下没地板（2026-09-24 加）：锚点落点的前提是"锚点高度=地板高度"，
+                            // 人已掉到落点下方 FallCm 还在往下 → 那块是空的，不能把人丢在那儿。
+                            if (anchorLanding)
+                            {
+                                dropCm = cur.Z - sz;
+                                if (dropCm < -FallCm) { falling = true; return; }
+                            }
                             double dx = cur.X - x, dy = cur.Y - y;
                             double dTarget = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
                             lastCheck = dTarget;
@@ -128,10 +179,17 @@ public static class TeleportHelper
                             }
                         });
                         if (landed) break;
+                        if (falling)
+                        {
+                            fallDetected = true;
+                            A11yLog.Warning($"[传送] 落点悬空: {name} 已掉到落点下方{dropCm / 100.0:F1}米"
+                                             + $"，改用目标原点重踢#{attempt + 1}");
+                            continue;
+                        }
                         A11yLog.Info($"[传送] 第{attempt}次瞬移未落地（距目标{lastCheck:F0}米），自动补踢#{attempt + 1}");
                     }
 
-                    // 落地结果日志：距目标距离（核验循环结束时）
+                    // 落地结果日志：距目标距离 + 相对落点的落差（核验循环结束时）
                     FThreading.RunOnGameThread(() =>
                     {
                         if (!_alive) return;
@@ -141,10 +199,11 @@ public static class TeleportHelper
                             var cur = p.GetActorLocation();
                             double dx = cur.X - x, dy = cur.Y - y;
                             double d = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
+                            string drop = anchorLanding ? $" 落差{(cur.Z - usedZ) / 100.0:F1}米" : "";
                             if (!landed)
-                                A11yLog.Warning($"[传送] 多次补踢仍未落地: {name}，当前距目标{d:F0}米");
+                                A11yLog.Warning($"[传送] 多次补踢仍未落地: {name}，当前距目标{d:F0}米{drop}");
                             else
-                                A11yLog.Info($"[传送] 落地核验: {name} @ ({cur.X:F0},{cur.Y:F0},{cur.Z:F0}) 距目标{d:F0}米");
+                                A11yLog.Info($"[传送] 落地核验: {name} @ ({cur.X:F0},{cur.Y:F0},{cur.Z:F0}) 距目标{d:F0}米{drop}");
                         }
                     });
                 }
