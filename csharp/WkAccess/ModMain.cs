@@ -78,7 +78,7 @@ public sealed class WkAccess : ICSharpMod
         // 2026-09-21 用户方案）。必须早于下面各处播报，否则开局那几句会记不上。
         SpeechHistory.Init(modDir);
         ReviewMode.Start();
-        SpeechQueue.Start();   // 播报排队线（2026-09-22）：目前只有掉落走它，防"获得X"截断弹窗/教学
+        SpeechQueue.Start();   // 播报排队线（2026-09-22）：走它的是击败/等级提升；掉落 2026-09-23 已退出（改回当场开口）
         EnvironmentScanSpeaker.SetAlive();   // 扫描后台任务存活标志（热重载复位，2026-08-11）
         TalentOverviewSpeaker.SetAlive();    // 灵光点修正任务存活标志（热重载复位，2026-08-11）
         XInputPoller.Start();
