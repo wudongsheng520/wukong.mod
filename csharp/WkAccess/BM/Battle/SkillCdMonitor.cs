@@ -34,6 +34,11 @@ namespace WkAccess.BM.Battle;
 /// 查后 <c>BGUSetUnitSimpleState(player, CancelSkillCD, false)</c> 设，保证状态层数恒为 1；
 /// 1 秒轮询 + 切场景/传送落地即时重挂，兜住"过场把状态清掉"。</para>
 ///
+/// <para><b>2026-09-24 用户实机实测结论</b>：<b>战斗技能的冷却确实免了</b>——核心目的达成，
+/// 用户明确说"够用了"，所以功能就此定稿，不再深挖其他类别（法宝那种走另一条链路
+/// <c>IBUC_SkillInstsData::GetSkillCooldownTime</c> / <c>FaBaoCoolDownPercentage</c> 的
+/// 是否也免，本次没有逐一验证，<b>不要按"全都免"来宣传</b>）。</para>
+///
 /// <para><b>只挂当前操控的这只 pawn</b>：变身/换角色后控的是另一只，轮询会自己追上；
 /// 关开关时除了当前 pawn，还会把上一次挂过的那只一起清（变身期间按关，原身被收起来
 /// 不在 controlled pawn 上，不清的话变回来会"还无CD"）。</para>

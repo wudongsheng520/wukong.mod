@@ -35,7 +35,8 @@ internal static class KeyBindings
         // 再按关闭恢复正常。默认关闭。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.I, ToggleInvisible);
 
-        // Ctrl+U → 技能无冷却开关（2026-09-24 用户需求）：开着 = 法术/技能不再进冷却，
+        // Ctrl+U → 技能无冷却开关（2026-09-24 用户需求）：开着 = 战斗技能不再进冷却
+        // （2026-09-24 用户实测确认战斗技能生效、够用；其他类别未逐一验证，别按"全都免"宣传），
         // 底层就是游戏自带的那条官方做法——给玩家挂 33 号单位状态 CancelSkillCD
         // （游戏的"取消技能CD"控制台指令同样只对玩家角色挂它；判定点 GSSkillCastChecker.CheckCoolDown
         // 第一件事就是查这个状态）。只挂玩家，敌人照常有CD。再按关闭恢复正常。默认关闭。
