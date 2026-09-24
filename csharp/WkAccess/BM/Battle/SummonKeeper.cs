@@ -71,6 +71,8 @@ namespace WkAccess.BM.Battle;
 /// ── 性能 ──
 /// 每秒 1 次、对象数 = 玩家自己的召唤物（通常每批 4 只毛猴）、常态零写入；
 /// 关着时零成本。对比：游戏自己每帧都在遍历所有召唤物跑 Tick，我们这点是噪声级。
+/// 日志也不周期刷（2026-09-24 按用户要求去掉 10 秒心跳）：只有"数量变化/到上限"才写一条，
+/// 毛猴稳稳挂着的时候一行都不写（原来心跳一小时 360 行、占整份日志 12.7%）。
 /// 上限 16 只的理由：引擎侧"总是 Tick 的角色数"默认 15（b.TRO.CounterCull.MaxNearCount）、
 /// 角色总数上限 30（b.TRO.CounterCull.MaxCount），16 只毛猴 + 怪 + 玩家已经压在线上。
 /// </summary>
@@ -79,9 +81,6 @@ public static class SummonKeeper
     /// <summary>轮询间隔（毫秒）。1 秒足够：毛猴寿命是几十秒量级，晚一秒按住不会掉；
     /// 口径与 2026-08-27 给「无限隐身」做过的优化一致（250ms → 1s 低频兜底）。</summary>
     const int PollIntervalMs = 1000;
-
-    /// <summary>存活心跳日志节流（毫秒）：有毛猴时常驻一条，便于事后从日志核对。</summary>
-    const int StatusLogIntervalMs = 10000;
 
     /// <summary>场上毛猴上限（2026-09-24 用户定稿「最多16个」）：超过就收回最早的几只。
     /// 为什么要上限：召唤系统自身没有数量闸（见类注释 ⑥），但引擎侧的"总是 Tick 的角色数"
@@ -103,8 +102,8 @@ public static class SummonKeeper
     /// <summary>见过的非毛猴召唤物 resId（只记一次，真机核对用）。只在游戏线程访问。</summary>
     static readonly HashSet<int> _seenOtherResIds = new();
 
-    static int _lastStatusLogTick;
-    static int _lastHeldCount = -1;
+    /// <summary>上一趟数到的「当前按住几只」：只用来判断数量有没有变化（变化才写日志）。</summary>
+    static int _lastHeldCount;
     static bool _degradeLogged;
 
     /// <summary>本轮这一趟是干什么的：周期兜底 / 开关打开 / 开关关闭。</summary>
@@ -269,16 +268,16 @@ public static class SummonKeeper
                 SpeakAfterToggle($"毛猴已满{MaxMonkeys}只，收回最早{over}只");
             }
 
-            // 存活心跳（10 秒一条，只在有毛猴时打）：事后能从日志核对「毛猴活过了原版寿命」
+            // 只在「数量变化」时写日志（2026-09-24 用户要求"不需要心跳了，就变化那里写一下"）：
+            // 数量不变时这里一个字都不写。原来的心跳（有毛猴时每 10 秒一条「毛猴常驻中: N 只」）
+            // 已删——它一小时 360 行、占了整份日志的 12.7%，功能验证完之后没有信息量。
+            // 现在两种变化各自有出处：变多 = 上面那条「本轮N只，当前按住M只」；
+            // 变少 = 下面这条；掉到 0 = 再下面那条。都是"事件"驱动，静着不写。
             if (held > 0)
             {
-                int now = Environment.TickCount;
-                if (_lastHeldCount != held || now - _lastStatusLogTick >= StatusLogIntervalMs)
-                {
-                    _lastStatusLogTick = now;
-                    _lastHeldCount = held;
-                    A11yLog.Info($"[SummonKeeper] 毛猴常驻中: {held} 只");
-                }
+                if (_lastHeldCount > held)
+                    A11yLog.Info($"[SummonKeeper] 毛猴减少到 {held} 只（被打死或游戏自己清场）");
+                _lastHeldCount = held;
             }
             else if (_lastHeldCount > 0)
             {
