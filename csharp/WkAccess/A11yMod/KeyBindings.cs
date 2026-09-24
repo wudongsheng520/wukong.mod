@@ -35,6 +35,12 @@ internal static class KeyBindings
         // 再按关闭恢复正常。默认关闭。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.I, ToggleInvisible);
 
+        // Ctrl+U → 技能无冷却开关（2026-09-24 用户需求）：开着 = 法术/技能不再进冷却，
+        // 底层就是游戏自带的那条官方做法——给玩家挂 33 号单位状态 CancelSkillCD
+        // （游戏的"取消技能CD"控制台指令同样只对玩家角色挂它；判定点 GSSkillCastChecker.CheckCoolDown
+        // 第一件事就是查这个状态）。只挂玩家，敌人照常有CD。再按关闭恢复正常。默认关闭。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.U, ToggleNoSkillCd);
+
         // Ctrl+X → 群殴模式开关（2026-09-24 用户需求，A 方案）：开着 = 自己召唤出来的身外身法毛猴
         // 不会因「时间到」消失，直到再按一次关掉（关掉即按游戏自己的消失流程收回）。
         // 只按住毛猴寿命（bCantAliveTimeOver），不改数值、不自动补召、不碰别的召唤物。默认关闭。
@@ -134,6 +140,14 @@ internal static class KeyBindings
     {
         try { SettingsRegistry.ToggleBool(SettingsRegistry.Invisible); }
         catch (Exception ex) { A11yLog.Error($"[ToggleInvisible] 异常: {ex.Message}"); }
+    }
+
+    /// <summary>技能无冷却开关切换（Ctrl+U，2026-09-24 用户需求）：开启/关闭时播报状态。
+    /// 生效逻辑见 <see cref="SkillCdMonitor"/>（给玩家挂游戏自带的 CancelSkillCD(33) 状态）。</summary>
+    static void ToggleNoSkillCd()
+    {
+        try { SettingsRegistry.ToggleBool(SettingsRegistry.NoSkillCd); }
+        catch (Exception ex) { A11yLog.Error($"[ToggleNoSkillCd] 异常: {ex.Message}"); }
     }
 
     /// <summary>群殴模式开关切换（Ctrl+X，2026-09-24 用户需求 A 方案）：开启 = 自己召唤出来的

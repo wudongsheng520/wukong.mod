@@ -68,6 +68,7 @@ public static class SettingsRegistry
     public static SettingDef OneHitKill = null!;
     public static SettingDef LockVitals = null!;
     public static SettingDef Invisible = null!;
+    public static SettingDef NoSkillCd = null!;
     public static SettingDef SummonKeeper = null!;
     public static SettingDef QueryMonkeys = null!;
     public static SettingDef AttackAlert = null!;
@@ -125,6 +126,12 @@ public static class SettingsRegistry
             () => BattleDamageMonitor.LockVitalsEnabled, BattleDamageMonitor.SetLockVitals);
         Invisible = Bool(battle, "battle.invisible", "隐身", false,
             () => InvisibleMonitor.InvisibleEnabled, InvisibleMonitor.SetInvisible);
+        // 技能无冷却（2026-09-24 用户需求）：**紧跟「隐身」下一行**（几个战斗开关连成一串）。
+        // 开着 = 给玩家挂游戏自带的 33 号状态 CancelSkillCD（游戏自己的"取消技能CD"控制台指令就是
+        // 给全部玩家角色挂这个状态，判定点 GSSkillCastChecker.CheckCoolDown 头一行就查它）；
+        // 关掉 = 摘掉状态，冷却照常。只挂玩家，敌人不受影响。实现见 BM/Battle/SkillCdMonitor.cs。
+        NoSkillCd = Bool(battle, "battle.noSkillCd", "技能无冷却", false,
+            () => SkillCdMonitor.Enabled, SkillCdMonitor.SetEnabled);
         // 群殴模式（2026-09-24 用户需求，A 方案）：开着 = 自己召唤出来的身外身法毛猴不会「时间到」消失，
         // 直到关掉开关（关掉即按游戏自己的消失流程收回）。只按寿命，不改数值、不自动补召。
         // 注意：这里的字段名与本类同名的类会冲突，所以下面的回调写全名 global::WkAccess.BM.Battle.SummonKeeper。

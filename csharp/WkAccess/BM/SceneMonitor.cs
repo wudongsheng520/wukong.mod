@@ -208,6 +208,7 @@ public static partial class SceneMonitor
         A11yLog.Debug("[SceneMonitor] ✅ PostLoadMapWithWorld — 世界加载完成");
         RebirthPointLibrary.NotifySceneReady();   // 进图即收集土地庙（2026-08-21 性能优化：不再每 2 秒全图扫）
         InvisibleMonitor.ResumeAfterSceneChange();   // 隐身状态过场被清，切场景即时重设（2026-08-27）
+        SkillCdMonitor.ResumeAfterSceneChange();     // 技能无冷却状态同理（2026-09-24）
         WorldEntityScanner.InvalidateCache();   // 2026-08-27
         RebindCgOnNewWorld();   // CG 事件集随新世界重订（2026-09-20）
     }
@@ -220,6 +221,7 @@ public static partial class SceneMonitor
         A11yLog.Debug("[SceneMonitor] ✅ PostSeamlessTravel — 无缝过渡完成");
         RebirthPointLibrary.NotifySceneReady();   // 无缝过渡落地后重扫土地庙（2026-08-21）
         InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27
+        SkillCdMonitor.ResumeAfterSceneChange();     // 技能无冷却同理（2026-09-24）
         WorldEntityScanner.InvalidateCache();   // 2026-08-27
         RebindCgOnNewWorld();   // CG 事件集随新世界重订（2026-09-20）
     }
@@ -229,6 +231,7 @@ public static partial class SceneMonitor
         A11yLog.Debug("[SceneMonitor] ✅ OpenLevelFinished");
         RebirthPointLibrary.NotifySceneReady();   // OpenLevel 完成后重扫土地庙（2026-08-21）
         InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27
+        SkillCdMonitor.ResumeAfterSceneChange();     // 技能无冷却同理（2026-09-24）
         WorldEntityScanner.InvalidateCache();   // 2026-08-27
         RebindCgOnNewWorld();   // CG 事件集随新世界重订（2026-09-20）
     }
@@ -253,6 +256,7 @@ public static partial class SceneMonitor
         A11yLog.Debug("[SceneMonitor] ⚡ TeleportFinished");
         RebirthPointLibrary.NotifySceneReady();   // 传送落地后重扫土地庙（2026-08-21）
         InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27
+        SkillCdMonitor.ResumeAfterSceneChange();     // 技能无冷却同理（2026-09-24）
         WorldEntityScanner.InvalidateCache();   // 2026-08-27
     }
 
