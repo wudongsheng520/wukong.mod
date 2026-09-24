@@ -7,8 +7,8 @@ namespace WkAccess.A11yMod;
 /// <summary>
 /// 设置菜单（M1 能听版）：Ctrl+Z 呼出/关闭；菜单门内 ↑↓ 选、←→ 调数值或选「导航／传送」、
 /// 回车开关/进入/执行、退格返回。四层：
-///   第 0 层 分组（战斗辅助 / 导航辅助 / 剧情站点）→ 第 1 层 条目（或线路）
-///   → 第 2 层 站点列表 → 第 3 层 该站的「导航／传送」二选一。
+///   第 0 层 分组（战斗辅助 / 导航辅助 / 剧情站点 / 复查记录 / 章节宝箱概览）
+///   → 第 1 层 条目（或线路/宝箱分类）→ 第 2 层 明细列表（站点/箱子）→ 第 3 层 该条的动作（导航／传送）。
 /// 开门静音其他播报（<see cref="A11yTolk.Suppressed"/>），关门恢复；与复查记录互斥（谁开门谁拥有 ↑↓）；
 /// 开门期间长按上键那套剧情菜单不开门（NavMenu.OnUpLongPress 里挡掉），免两个菜单抢按键。
 ///
@@ -20,26 +20,30 @@ namespace WkAccess.A11yMod;
 /// 只调了拼文本的那个（`SpeakCurrent();` 返回值直接丢掉）→ 菜单能开、条目能选、值能改，
 /// **就是一个字都不念**。现在统一成：CurrentText() 只拼、AnnounceCurrent() 拼+念，
 /// 所有导航路径一律走 AnnounceCurrent()。教训：读屏软件里"改了状态但没播报" = 功能不存在。
+///
+/// 2026-09-25 通用化：第 2/3 层原来硬编码成"剧情站点列表"，加「章节宝箱概览」时会变成两套
+/// 翻项/进入/返回的按键代码（= 早晚分叉）。现在统一由 <see cref="SettingDef.DetailProvider"/>
+/// 提供 <see cref="MenuList"/>：剧情站点与宝箱列表走同一段按键逻辑，行为天然一致。
 /// </summary>
 public static class SettingsMenu
 {
     const int KEY_GUARD_MS = 150;   // 按键防抖（同 ReviewMode.NavGate，防按住连响）
-    const int LEVEL_ACTION = 3;     // 第 3 层：站点的「导航／传送」
+    const int LEVEL_ACTION = 3;     // 第 3 层：明细项的动作（站点的「导航／传送」、箱子的「导航」）
 
     static bool _open;
-    static int _level;      // 0=分组，1=条目，2=站点列表，3=站点的导航/传送
+    static int _level;      // 0=分组，1=条目，2=明细列表，3=明细项的动作
     static int _groupIdx;
     static int _itemIdx;
 
-    // 条目缓存：只有「剧情站点」组是动态的（条目 = 当前章节的线路），进组时算一次，
-    // 别每次按键都重建一遍 SettingDef。静态组直接用注册表里的 Items。
+    // 条目缓存：只有动态组（「剧情站点」「章节宝箱概览」）是动态的（条目随当前章节变），
+    // 进组时算一次，别每次按键都重建一遍 SettingDef。静态组直接用注册表里的 Items。
     static SettingGroup? _itemsGroup;
     static List<SettingDef>? _items;
 
-    // 站点子树（第 2/3 层）
-    static List<StoryData.StoryStation>? _stations;
-    static int _stationIdx;
-    static int _actionIdx;   // 0=导航，1=传送
+    // 明细子树（第 2/3 层）：当前列表 + 选中项 + 选中动作
+    static MenuList? _list;
+    static int _listIdx;
+    static int _actionIdx;
 
     // 防抖时刻：**每个键各自一个**。原来六个键共用一个 _lastKeyAt，
     // 结果"按完↑马上按回车"会被当成同一次抖动吞掉（也是 2026-09-22 一起修的）。
@@ -69,8 +73,8 @@ public static class SettingsMenu
         _itemIdx = 0;
         _items = null;
         _itemsGroup = null;
-        _stations = null;
-        _stationIdx = 0;
+        _list = null;
+        _listIdx = 0;
         _actionIdx = 0;
         A11yTolk.Suppressed = true;                  // 静音其他播报
         // 2026-09-23 留痕：以前开/关菜单不写日志，事后没法判断"某句没声"是不是被静音闸挡的
@@ -105,9 +109,10 @@ public static class SettingsMenu
         A11yLog.Info("[SettingsMenu] 静默让位（静音闸 OFF）");
     }
 
-    // ── 第 2 层入口（注册表里线路条目的动作回调）─────────────────
+    // ── 第 2 层入口 ─────────────────────────────────────────────
 
-    /// <summary>进入某条线路的站点列表（面板里的「主线／支线X」回车）。</summary>
+    /// <summary>进入某条线路的站点列表（面板里的「主线／支线X」回车）：包成通用明细列表，
+    /// 每站两个动作「导航／传送」（与长按上键那套共用 NavMenu 里的同一段代码）。</summary>
     public static void EnterStations(StoryData.StoryLine line)
     {
         if (!_open) return;
@@ -117,11 +122,48 @@ public static class SettingsMenu
             Speak("该线路没有站点");
             return;
         }
-        _stations = line.Route;
-        _stationIdx = 0;
+        var list = new MenuList { Title = line.Name };
+        for (int i = 0; i < line.Route.Count; i++)
+        {
+            var st = line.Route[i];
+            int idx = i;
+            int total = line.Route.Count;
+            list.Items.Add(new MenuListItem
+            {
+                // 与长按上键那套同一个拼法（NavMenu.StationText）：站名/类型/标记/方位/距离。
+                // 用 Func 每翻一项现算：距离要实时，进列表时冻结会念出过期数字。
+                Text = () => NavMenu.StationText(st, idx, total),
+                Actions =
+                {
+                    new MenuAction { Name = "导航", Run = () => RunStationAction(st, teleport: false) },
+                    new MenuAction { Name = "传送", Run = () => RunStationAction(st, teleport: true) },
+                },
+            });
+        }
+        EnterList(list);
+    }
+
+    /// <summary>通用：进入一个明细列表（第 2 层）。空列表不进，只播报它的 <see cref="MenuList.Header"/>
+    /// ——那里写着"为什么没有"（如"这一回没有特殊宝箱"）。</summary>
+    public static void EnterList(MenuList list)
+    {
+        if (!_open) return;
+        if (list.Items.Count == 0)
+        {
+            A11yLog.Info($"[SettingsMenu] 列表为空: {list.Title} {list.Header}");
+            Speak(string.IsNullOrEmpty(list.Header) ? $"{list.Title}是空的" : list.Header);
+            return;
+        }
+        _list = list;
+        _listIdx = 0;
         _level = 2;
-        A11yLog.Info($"[SettingsMenu] 进入线路: {line.Name} 共{line.Route.Count}站");
-        AnnounceCurrent();
+        A11yLog.Info($"[SettingsMenu] 进入列表: {list.Title} 共{list.Items.Count}项"
+                     + (string.IsNullOrEmpty(list.Header) ? "" : $" ({list.Header})"));
+        // 合成一句念：列表名 + 摘要 + 第一项。分两次打断式播报会掐掉前一句（读屏软件里的老坑）。
+        var first = CurrentText();
+        var msg = string.IsNullOrEmpty(list.Header) ? list.Title : $"{list.Title}，{list.Header}";
+        if (!string.IsNullOrEmpty(first)) msg += "，" + first;
+        Speak(msg);
     }
 
     public static void OnUp()
@@ -137,11 +179,11 @@ public static class SettingsMenu
                 if (n > 0) _itemIdx = (_itemIdx - 1 + n) % n;
                 break;
             case 2:
-                if (_stations != null && _stations.Count > 0)
-                    _stationIdx = (_stationIdx - 1 + _stations.Count) % _stations.Count;
+                if (_list != null && _list.Items.Count > 0)
+                    _listIdx = (_listIdx - 1 + _list.Items.Count) % _list.Items.Count;
                 break;
             default:
-                _actionIdx = 0;   // 二选一：↑/← 选「导航」
+                _actionIdx = 0;   // 多选一：↑/← 选第一个动作（如「导航」）
                 break;
         }
         AnnounceCurrent();
@@ -160,11 +202,11 @@ public static class SettingsMenu
                 if (n > 0) _itemIdx = (_itemIdx + 1) % n;
                 break;
             case 2:
-                if (_stations != null && _stations.Count > 0)
-                    _stationIdx = (_stationIdx + 1) % _stations.Count;
+                if (_list != null && _list.Items.Count > 0)
+                    _listIdx = (_listIdx + 1) % _list.Items.Count;
                 break;
             default:
-                _actionIdx = 1;   // 二选一：↓/→ 选「传送」
+                _actionIdx = LastActionIndex;   // 多选一：↓/→ 选最后一个动作（如「传送」）
                 break;
         }
         AnnounceCurrent();
@@ -183,7 +225,7 @@ public static class SettingsMenu
     public static void OnRight()
     {
         if (!_open || !KeyGate(ref _lastRightAt)) return;
-        if (_level == LEVEL_ACTION) { _actionIdx = 1; AnnounceCurrent(); return; }
+        if (_level == LEVEL_ACTION) { _actionIdx = LastActionIndex; AnnounceCurrent(); return; }
         var d = CurrentItem;
         if (d == null || d.Kind != SettingKind.Int) { AnnounceCurrent(); return; }
         try { SettingsRegistry.SetInt(d, SettingsRegistry.ReadInt(d) + d.Step); }
@@ -208,8 +250,10 @@ public static class SettingsMenu
                 var items = CurrentItems;
                 if (items.Count == 0)
                 {
-                    // 「剧情站点」组在游戏外/剧情表没加载时判不出章节（条目为空）
-                    Speak(CurrentGroup.ItemsProvider != null ? "不知道现在在第几章，没法列剧情站点" : "这一组是空的");
+                    // 动态组在游戏外/剧情表没加载时判不出章节（条目为空）
+                    Speak(CurrentGroup.ItemsProvider != null
+                          ? (string.IsNullOrEmpty(CurrentGroup.EmptyHint) ? "这一组现在是空的" : CurrentGroup.EmptyHint)
+                          : "这一组是空的");
                     return;
                 }
                 _level = 1;
@@ -221,6 +265,20 @@ public static class SettingsMenu
             {
                 var d = CurrentItem;
                 if (d == null) return;
+                // 「明细列表型」条目（剧情线路 / 宝箱分类）：回车往下钻一层，不执行动作
+                if (d.DetailProvider != null)
+                {
+                    MenuList? detail = null;
+                    try { detail = d.DetailProvider(); }
+                    catch (Exception ex) { A11yLog.Error($"[SettingsMenu] 明细列表构建异常 {d.Key}: {ex.Message}"); }
+                    if (detail == null)
+                    {
+                        Speak("这一项现在打不开");
+                        return;
+                    }
+                    EnterList(detail);
+                    return;
+                }
                 // 模块 setter 出错不许把菜单/静音闸卡死：兜住记日志（设置类模块都是纯字段赋值，正常不会抛）
                 try
                 {
@@ -235,13 +293,13 @@ public static class SettingsMenu
                 return;
             }
             case 2:
-                if (_stations == null || _stations.Count == 0) return;
+                if (_list == null || _list.Items.Count == 0) return;
                 _level = LEVEL_ACTION;
-                _actionIdx = 0;   // 默认停在「导航」（误按回车也不会把人传走）
+                _actionIdx = 0;   // 默认停在第一个动作（「导航」）：误按回车也不会把人传走
                 AnnounceCurrent();
                 return;
             default:
-                RunStoryAction();
+                RunCurrentAction();
                 return;
         }
     }
@@ -262,7 +320,7 @@ public static class SettingsMenu
                 return;
             case 2:
                 _level = 1;
-                _stations = null;
+                _list = null;
                 AnnounceCurrent();
                 return;
             default:
@@ -272,15 +330,28 @@ public static class SettingsMenu
         }
     }
 
-    /// <summary>执行当前站的「导航／传送」：先**静默**关门（不念"设置菜单关闭"，否则会掐掉执行结果），
-    /// 再走 NavMenu 里那段与长按上键那套共用的代码。</summary>
-    static void RunStoryAction()
+    /// <summary>执行当前明细项的选中动作（第 3 层）。先**静默**关门（不念"设置菜单关闭"，
+    /// 否则会掐掉执行结果），再交给动作自己（动作负责发声与执行）。</summary>
+    static void RunCurrentAction()
     {
-        var st = CurrentStation;
-        if (st == null) return;
-        bool teleport = _actionIdx == 1;
-        A11yLog.Info($"[SettingsMenu] 剧情站点{(teleport ? "传送" : "导航")}: {st.Name}");
+        var item = CurrentListItem;
+        if (item == null || item.Actions.Count == 0) return;
+        var act = item.Actions[Math.Min(_actionIdx, item.Actions.Count - 1)];
+        A11yLog.Info($"[SettingsMenu] 执行动作: {act.Name}");
         HandOff();
+        try { act.Run(); }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[SettingsMenu] 动作执行异常 {act.Name}: {ex.Message}");
+            Speak("执行失败");
+        }
+    }
+
+    /// <summary>剧情站点的「导航／传送」（明细列表的动作体，与长按上键那套共用 NavMenu 里的代码）。
+    /// 菜单已在 RunCurrentAction 里静默关掉，这里只管执行。</summary>
+    static void RunStationAction(StoryData.StoryStation st, bool teleport)
+    {
+        A11yLog.Info($"[SettingsMenu] 剧情站点{(teleport ? "传送" : "导航")}: {st.Name}");
         try
         {
             if (teleport) NavMenu.TryTeleportStation(st);
@@ -324,14 +395,25 @@ public static class SettingsMenu
         }
     }
 
-    static StoryData.StoryStation? CurrentStation =>
-        _stations != null && _stationIdx >= 0 && _stationIdx < _stations.Count ? _stations[_stationIdx] : null;
+    /// <summary>当前明细列表里选中的那一项（第 2/3 层）。</summary>
+    static MenuListItem? CurrentListItem =>
+        _list != null && _listIdx >= 0 && _listIdx < _list.Items.Count ? _list.Items[_listIdx] : null;
+
+    /// <summary>当前明细项最后一个动作的下标（只有 1 个动作时 = 0，↑↓ 都落它，不会出现"选了不存在的传送"）。</summary>
+    static int LastActionIndex
+    {
+        get
+        {
+            var item = CurrentListItem;
+            return item == null || item.Actions.Count == 0 ? 0 : item.Actions.Count - 1;
+        }
+    }
 
     /// <summary>导航后播报当前选中项。**改选中一律调这个**（不是 CurrentText）。</summary>
     static void AnnounceCurrent()
     {
         var text = CurrentText();
-        var what = _level == 0 ? "组" : _level == 1 ? "项" : _level == 2 ? "站" : "动作";
+        var what = _level == 0 ? "组" : _level == 1 ? "项" : _level == 2 ? "明细" : "动作";
         A11yLog.Info($"[SettingsMenu] {what} → {text}");
         Speak(text);
 
@@ -364,18 +446,32 @@ public static class SettingsMenu
             {
                 var d = CurrentItem;
                 if (d == null) return "";
-                var v = d.Kind == SettingKind.Action ? "" : "，" + SettingsRegistry.ValueText(d);
+                // 明细列表型条目（剧情线路 / 宝箱分类）念它的实时值（如"已开 46/49"），
+                // 没有值来源的动作条目照旧不念值（念了会出现"回车"这种多余的半句）。
+                string v = "";
+                if (d.ValueProvider != null) v = "，" + d.ValueProvider();
+                else if (d.Kind != SettingKind.Action) v = "，" + SettingsRegistry.ValueText(d);
                 return $"{_itemIdx + 1}/{CurrentItems.Count}，{d.Name}{v}";
             }
             case 2:
             {
-                var st = CurrentStation;
-                if (st == null || _stations == null) return "";
-                // 与长按上键那套同一个拼法（NavMenu.StationText）：站名/类型/标记/方位/距离
-                return NavMenu.StationText(st, _stationIdx, _stations.Count);
+                var item = CurrentListItem;
+                if (item == null || _list == null) return "";
+                // 列表名/摘要只在进列表那一下念（EnterList 里），翻项时只念条目本身，别每项都把摘要重复一遍
+                string t = "";
+                try { t = item.Text(); } catch (Exception ex) { A11yLog.Warning($"[SettingsMenu] 条目文本异常: {ex.Message}"); }
+                return t;
             }
             default:
-                return $"{_actionIdx + 1}/2，{(_actionIdx == 0 ? "导航" : "传送")}";
+            {
+                var item = CurrentListItem;
+                if (item == null || item.Actions.Count == 0) return "";
+                int k = Math.Min(_actionIdx, item.Actions.Count - 1);
+                // 只有一个动作时不念"1/1"（没得选就别让人以为要左右翻）
+                return item.Actions.Count == 1
+                    ? item.Actions[0].Name
+                    : $"{k + 1}/{item.Actions.Count}，{item.Actions[k].Name}";
+            }
         }
     }
 

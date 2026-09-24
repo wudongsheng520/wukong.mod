@@ -36,6 +36,15 @@ public sealed class SettingDef
     /// 与 RunAction 分开是因为发声方式不同：选中即查要**排队**念（接在条目名后面），
     /// 回车要**抢断**念（用户此刻只想听那个数）。</summary>
     public Action? FocusAction;
+
+    /// <summary>本条目「回车往里钻一层」时提供的明细列表（第 2 层，2026-09-25）：
+    /// 非空 = 这一项不是开关/动作，而是一个列表入口（剧情线路 → 站点列表、宝箱分类 → 箱子列表）。
+    /// 返回 null = 现在打不开（菜单会念「这一项现在打不开」）。</summary>
+    public Func<MenuList?>? DetailProvider;
+
+    /// <summary>第 1 层念条目时附在名字后面的实时值（如「已开 46/49」）。只在
+    /// <see cref="Kind"/> 为 Action（没有自己的读写值时）需要；静态文本也行，用 Func 是为了跟着游戏状态变。</summary>
+    public Func<string>? ValueProvider;
 }
 
 public sealed class SettingGroup
@@ -49,6 +58,10 @@ public sealed class SettingGroup
     /// <summary>本组「回车就直接执行」的动作：非空 = 这一组不是往下钻的列表，而是一个入口/开关。
     /// 目前只有「复查记录」用（2026-09-23 用户要求单开一条主菜单）：首页选中它按回车 → 关面板、开复查门。</summary>
     public Action? EnterAction;
+
+    /// <summary>动态组条目为空时念的话（如「不知道现在在第几章，没法列剧情站点」）。
+    /// 空 = 念通用的「这一组现在是空的」。</summary>
+    public string EmptyHint = "";
 
     /// <summary>本组当前的条目列表（静态组直接给 Items，动态组现算）。</summary>
     public List<SettingDef> ResolveItems() => ItemsProvider?.Invoke() ?? Items;
@@ -86,6 +99,9 @@ public static class SettingsRegistry
 
     /// <summary>「复查记录」组（2026-09-23 用户要求单开一条主菜单：不跟战斗设置混在一起）。</summary>
     public static SettingGroup ReviewGroup = null!;
+
+    /// <summary>「章节宝箱概览」组（2026-09-25：本章/战场/特殊三类箱子的开关概览与导航）。</summary>
+    public static SettingGroup ChestGroup = null!;
 
     public static void Init()
     {
@@ -182,7 +198,12 @@ public static class SettingsRegistry
         // 回车进站点列表 → 回车选「导航／传送」。数据与长按上键那套同源（StoryData.GetLines），
         // 执行也走 NavMenu 同一段代码、同一个剧情锁槽（计划 §2.3①，防两套状态分叉）。
         // **保持第 3 组**（用户已经记住"3 = 剧情站点"，别插队把它的位置挤掉）。
-        StoryGroup = new SettingGroup { Name = "剧情站点", ItemsProvider = BuildStoryItems };
+        StoryGroup = new SettingGroup
+        {
+            Name = "剧情站点",
+            ItemsProvider = BuildStoryItems,
+            EmptyHint = "不知道现在在第几章，没法列剧情站点",
+        };
         _groups.Add(StoryGroup);
 
         // 复查播报记录（2026-09-23 用户定稿）：**不跟战斗设置混在一起**，在首页单开一条（第 4 条）。
@@ -194,6 +215,19 @@ public static class SettingsRegistry
             EnterAction = () => { SettingsMenu.HandOff(); ReviewMode.Toggle(); },
         };
         _groups.Add(ReviewGroup);
+
+        // 「章节宝箱概览」（2026-09-25 用户需求）：这一回还剩几个箱子没开、剩下的在哪。
+        // **加在最后（第 5 条）**，不动前面四条的位置——盲人靠"第几条"记路径，插队等于把肌肉记忆全打乱。
+        // 条目 = 三个分类（本章宝箱／战场宝箱／特殊宝箱），回车进箱子列表 → 回车「导航／传送」。
+        // 数据与右键扫描同源同口径（EnvironmentScanner.IsInteractDone：持久状态 1/3 = 已开），
+        // 所以概览说"已开"的箱子，右键扫描一定会念【已激活】，不会互相打架（详见 ChestOverview 类注释）。
+        ChestGroup = new SettingGroup
+        {
+            Name = "章节宝箱概览",
+            ItemsProvider = BuildChestItems,
+            EmptyHint = "现在列不出宝箱概览（不在游戏里，或者宝箱清单没装上）",
+        };
+        _groups.Add(ChestGroup);
     }
 
     /// <summary>「剧情站点」组的条目 = 当前章节的线路。空列表 = 判不出章节（不在游戏内/story.json 没加载），
@@ -220,6 +254,80 @@ public static class SettingsRegistry
         catch (Exception ex)
         {
             A11yLog.Warning($"[SettingsRegistry] 剧情线路表构建失败: {ex.Message}");
+        }
+        return list;
+    }
+
+    /// <summary>「章节宝箱概览」组的条目 = 三个分类（本章宝箱／战场宝箱／特殊宝箱）。
+    /// 空列表 = 判不出章节（不在游戏内），由设置菜单念 EmptyHint。
+    /// 每个条目带 ValueProvider（实时"已开 D/T"）与 DetailProvider（回车进箱子列表）。</summary>
+    static List<SettingDef> BuildChestItems()
+    {
+        var list = new List<SettingDef>();
+        try
+        {
+            int chapter = StoryData.GetCurrentChapter();
+            if (chapter <= 0) return list;
+            if (ChestOverview.All.Count == 0)
+            {
+                // 清单是随 mod 打包的静态文件，读不到 = 装漏了（ChestOverview 里已经记了 Error）
+                A11yLog.Error("[SettingsRegistry] 章节宝箱清单为空，整组不可用");
+                return list;
+            }
+            foreach (var bucket in new[] { ChestOverview.BucketChapter, ChestOverview.BucketArena, ChestOverview.BucketSpecial })
+            {
+                var captured = bucket;
+                list.Add(new SettingDef
+                {
+                    Key = "chest.bucket",
+                    Name = ChestOverview.BucketName(captured),
+                    Kind = SettingKind.Action,
+                    // 第 1 层边翻边念：三项扫一遍就知道这一回还剩几个（不用挨个进去看）
+                    ValueProvider = () =>
+                    {
+                        var (done, total) = ChestOverview.Summary(chapter, captured);
+                        if (total == 0) return "这一回没有";
+                        return $"已开 {done}/{total}，还差 {total - done} 个";
+                    },
+                    DetailProvider = () => BuildChestList(chapter, captured),
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SettingsRegistry] 章节宝箱条目构建失败: {ex.Message}");
+        }
+        return list;
+    }
+
+    /// <summary>某一类箱子的明细列表（第 2 层）。顺序由 ChestOverview 定：未开在前、本图的在前（近→远）。
+    /// 每项动作：「导航」恒有（本图的会带路，不在本图的会告诉你它在哪张图）；「传送」只在**确认同图**
+    /// （这张图里枚举到了它的活体）时才给——坐标瞬移没有跨关卡加载，判错图会把人丢进未加载区域。</summary>
+    static MenuList BuildChestList(int chapter, string bucket)
+    {
+        var entries = ChestOverview.BuildResolved(chapter, bucket);
+        // 用游戏自己的回目名（"第四回·曲度紫鸳"），比光念"第4回"好认——用户是按回目名记地图的
+        var chapterName = "";
+        try { chapterName = StoryData.GetChapter(chapter)?.Name ?? ""; } catch { }
+        if (string.IsNullOrEmpty(chapterName)) chapterName = $"第{chapter}回";
+        var list = new MenuList
+        {
+            Title = $"{chapterName} {ChestOverview.BucketName(bucket)}",
+            Header = ChestOverview.Header(chapter, bucket, entries),
+        };
+        for (int i = 0; i < entries.Count; i++)
+        {
+            var e = entries[i];
+            int idx = i, total = entries.Count;
+            var item = new MenuListItem
+            {
+                // 用 Func 而不是写死字符串：列表是在进列表那一刻快照的，但导航后重进列表要拿到新距离
+                Text = () => ChestOverview.ItemText(e, idx, total),
+                Actions = { new MenuAction { Name = "导航", Run = () => ChestOverview.TryNavigate(e) } },
+            };
+            if (e.Actor != null)
+                item.Actions.Add(new MenuAction { Name = "传送", Run = () => ChestOverview.TryTeleport(e) });
+            list.Items.Add(item);
         }
         return list;
     }
