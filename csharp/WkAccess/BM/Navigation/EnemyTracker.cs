@@ -148,6 +148,24 @@ public static class EnemyTracker
         // **念什么由用户 2026-09-24 定**：「蝙蝠妖」。不沿用同族的「无量蝠」，是为了和那只 boss 区分开。
         //   以后想改口语名只动这一行。
         { 3402, "蝙蝠妖" },        // TAMER_Lys_Mo3_Small（Unit_LYS_Mo3_Small_C；LYS_Mo3/SmallVersion）
+        // ── 2026-09-24 补充：翠笠武师的「火轮」形态（用户实机下键扫到只念「怪物」，名字由用户定） ──────
+        // 实锤日志（2026-09-24 20:16~20:18，第三章瓜田那场翠笠武师战）：
+        //   `[EnemyTracker] 资产名认不出（念「怪物」）: Unit_HFM_LunZi_C`，
+        //   随后每次下键都是 `怪物@22m(100%)(res=2010 Unit_HFM_LunZi_C)`，与体外的 `翠笠武师@16m(95%)`
+        //   同时在场；它一会儿在、一会儿没了、距离来回跳（12/18/22/29/36m）。
+        // 身份依据：① resId 2017（翠笠武师本体）的死亡表现配置在
+        //   `/Game/00MainHZ/Characters/Enemy/HFM/HFM_HuanWuZhe_01a/`，而该目录里那套网格就叫
+        //   `SK_HFM_LunZi_01a`——瓜田结局关卡 `LYS_seq_Leiyinguatian_yangxian` 把它摆在
+        //   `LSP_lys_yangxian_real_C`（斗笠和尚本人）同一个坐标 (-155185,-272535,-45690)；
+        //   这场战斗的投放点是 `TAMER_HFM_HuanWuZhe_01a_C_1 @(-151691,-270028,-45507)`
+        //   （= game-coords.json 里 t:boss 的「翠笠武师」坐标）。②攻略原话印证这个形态：
+        //   「此时他会变成火轮漫场跑，如果分身消失轮子会攻击我们」（360game《翠笠武师打法攻略》）。
+        // 名字四级全空的证据：影神图卡表无 2010；B2D 无；扩展表 201001 的 UnitName 是**本地化 key**
+        //   `UnitBattleInfoExtendDesc.201001.UnitName`，在 zh/en/zh-Hans-CN 三份 locres 里零命中
+        //   （同表 201701 查得到「翠笠武师」，说明查法没错）→ 游戏自己没给它中文名。
+        // **念什么由用户 2026-09-24 定**：「火轮」。影响面：下键扫怪 / 出招预警 / 锁定与传送的目标名；
+        //   按「翠笠武师」本体去认人会漏掉这个形态，所以单列一行。以后想改口语名只动这一行。
+        { 2010, "火轮" },          // TAMER_HFM_HuanWuZhe_01a（Unit_HFM_LunZi_C；HFM_HuanWuZhe_01a 的火轮形态）
     };
 
     /// <summary>2.0「神之猎场(SZLC)」环境生物（2026-09-20 用户实测，2026-09-21 补青蛙）：有血条数据组件、
