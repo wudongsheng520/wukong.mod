@@ -5,7 +5,8 @@ using WkAccess.A11y.UE;
 namespace WkAccess.BM.Battle;
 
 /// <summary>
-/// 群殴模式（2026-09-24 用户需求，**只做 A 方案**：只按住毛猴的寿命，不改数值、不做自动补召）：
+/// 群殴模式（2026-09-24 用户需求，**A 方案 + 上限**：只按住毛猴的寿命，不改数值、不做自动补召；
+/// 场上最多留 16 只，超了收回最早的）：
 /// 开着的时候，玩家自己召唤出来的身外身法毛猴不会因为「时间到」而消失，直到关掉开关。
 ///
 /// ── 原理（2026-09-24 反编译 b1.Native / BtlSvr.Main 实锤）──
@@ -33,6 +34,25 @@ namespace WkAccess.BM.Battle;
 ///    毛猴，日志会打「见到召唤物 resId=10014」，拿到证据往 <see cref="MonkeyResIds"/> 加一行即可。
 ///    精魄/石蛛/鼠司空那类召唤物（单位表里带 PlayerBar）一律不动。
 ///
+/// ⑤ 一次施法几只：由技能挑中的「出生点组」决定 —— FSummonProcessor_SelectPoints 取
+///    BGWMonkeySummonDataAsset.SummonSpawnPointList[SummonPointIndex] 里那一组 SpawnPoints，
+///    SelectedPoints.Count 就是只数；GenerateSpawnInfo 给每个点各生一只（数据驱动，所以是 4）。
+/// ⑥ 多批能不能并存 + 怎么认出「哪批最老」（2026-09-24 日志实锤 + 代码）：
+///    · 能并存：每次施法 SummonGuid = Guid.NewGuid()（BUS_SummonCtrlComp.RequestSummon），
+///      BGS_SummonManagerSystem.RequestSummon 拿到就 new 一个 FSummonInstance 并**追加**进
+///      BGC_SummonData.SummonerSummonInstances[玩家] 这个 List —— 既不覆盖旧的、也没有数量上限；
+///      一批什么时候退场只看它自己：FSummonInstance.OneTimeSummonTick 里"所有仆人都 Destroyed"
+///      才 DoSummonEnd。所以原版就能叠（只要前一批还没到寿命），我们按住后旧批次不退休 → 累加。
+///      实测：今天 6 次施法累到 4→8→12→16 只同时在场（每次 +4，与"回满气力 170→290"的耗蓝同步）。
+///    · 哪批最老 = List 顺序：那个 List 是追加式的（只在整个实例结束时 Remove），所以
+///      GetSummonInstancesBySummoner 返回的顺序就是「施法顺序：老的在前」，不需要时间戳。
+///    · 顺路结掉一条旧疑问：场上有 4/8/12 只时照样能再吹出来 → **常驻不会占住召唤名额**。
+///      （BAID_CheckSummonAmount 那个能按 resId 数召唤数量的节点是给 AI 决策用的，玩家这条技能路没吃它。）
+///    · 上限怎么收：见 <see cref="MaxMonkeys"/> 与 Pass 第 2 遍 —— 走 servantInstance.Destroy()
+///      （＝游戏 Evt_DestroySummonsByID 用的同一个入口，只置 ExpectPhase=LifeOver），
+///      这条路由游戏自己的阶段机（ServantTamerStrategy，每帧最多处理 1 只）执行，
+///      **不受我们的按住影响**；跟"关开关"那条路不同（那条走寿命判定，会被按住挡住）。
+///
 /// ── 为什么不换别的做法 ──
 /// 取数据走游戏自己的 API：BGU_DataUtil.GetGameStateReadonlyData&lt;IBGC_SummonData, BGC_SummonData&gt;(player)
 /// → GetSummonInstancesBySummoner(玩家 guid) → ServantInstances，全是 public；跟 mod 现有读血条
@@ -41,14 +61,18 @@ namespace WkAccess.BM.Battle;
 ///
 /// ── 边界（2026-09-24 与用户确认过，本轮明确不做）──
 /// · 毛猴**被打死**：管不了（本功能只管「时间到」，不管「被打死」）。要「不死」得另做回血方案。
+///   实测：07:36 那批就是被一点点打掉的（4→3→2→1→0），群殴模式拦不住。
 /// · 传送/换图、读档、土地庙调息、剧情过场、玩家死亡复活：游戏自己会整体清场，常驻随之结束，
 ///   要重新放一次身外身法（自动补召 = 用户暂缓的 C 方案，本轮不做）。
-/// · 场上常驻会不会占住召唤名额导致「再吹一次吹不出来」：待实测（游戏里有召唤数量检查代码
-///   BAID_CheckSummonAmount）。两种结果都不影响「一直存续」这个目标。
+///   注意这两条清场路的区别：Evt_DestroyAllSummons / TriggerAllServantLifeOver 是把 AliveTime 置 0
+///   （**会被我们的按住挡住**），而调息走 ClearAllSummon → ShutdownSummon → DoSummonEnd 是直接拆
+///   （不看寿命，**挡不住**）—— 所以调息之后就是没了。
 ///
 /// ── 性能 ──
-/// 每秒 1 次、对象数 = 玩家自己的召唤物（通常 1 条召唤记录 4 只毛猴）、常态零写入；
+/// 每秒 1 次、对象数 = 玩家自己的召唤物（通常每批 4 只毛猴）、常态零写入；
 /// 关着时零成本。对比：游戏自己每帧都在遍历所有召唤物跑 Tick，我们这点是噪声级。
+/// 上限 16 只的理由：引擎侧"总是 Tick 的角色数"默认 15（b.TRO.CounterCull.MaxNearCount）、
+/// 角色总数上限 30（b.TRO.CounterCull.MaxCount），16 只毛猴 + 怪 + 玩家已经压在线上。
 /// </summary>
 public static class SummonKeeper
 {
@@ -59,12 +83,22 @@ public static class SummonKeeper
     /// <summary>存活心跳日志节流（毫秒）：有毛猴时常驻一条，便于事后从日志核对。</summary>
     const int StatusLogIntervalMs = 10000;
 
+    /// <summary>场上毛猴上限（2026-09-24 用户定稿「最多16个」）：超过就收回最早的几只。
+    /// 为什么要上限：召唤系统自身没有数量闸（见类注释 ⑥），但引擎侧的"总是 Tick 的角色数"
+    /// 默认只有 15（b.TRO.CounterCull.MaxNearCount），16 只毛猴 + 怪 + 玩家已经压在线上，
+    /// 再堆就可能被引擎降频裁剪（表现为毛猴变傻、掉帧）。16 是用户按实机手感定的数。</summary>
+    const int MaxMonkeys = 16;
+
     /// <summary>毛猴 resId 白名单（见类注释 ④）。</summary>
     static readonly int[] MonkeyResIds = { 10011, 10013 };
 
     static Timer? _pollTimer;
     static volatile bool _started;
     static volatile bool _enabled;
+
+    /// <summary>本轮场上还活着的毛猴，**按年龄从老到新**（复用缓冲，只在游戏线程访问）：
+    /// 年龄顺序来自游戏自己的召唤列表顺序，见类注释 ⑥。</summary>
+    static readonly List<FServantInstanceBase> _aliveMonkeys = new();
 
     /// <summary>见过的非毛猴召唤物 resId（只记一次，真机核对用）。只在游戏线程访问。</summary>
     static readonly HashSet<int> _seenOtherResIds = new();
@@ -151,10 +185,10 @@ public static class SummonKeeper
             data.GetSummonInstancesBySummoner(guid, out var instances);
             if (instances == null) return;
 
-            int held = 0;       // 当前被按住的毛猴（含已到点但被拦住没消失的）
-            int changed = 0;    // 本轮真正改写标记的只数
-            int released = 0;   // 本轮放开的只数
-
+            // ── 第 1 遍：按「从老到新」收集场上还活着的毛猴 ──
+            // instances 的顺序 = 施法顺序（越靠前越老）：游戏把每次施法 new 出来的 FSummonInstance
+            // **追加**进这个 list，只有"整批都没了"才 Remove，所以顺序始终是老→新（见类注释 ⑥）。
+            _aliveMonkeys.Clear();
             for (int i = 0; i < instances.Count; i++)
             {
                 var inst = instances[i];
@@ -174,20 +208,47 @@ public static class SummonKeeper
                         continue;
                     }
 
-                    // 已经在走消失/已死/已销毁的：不碰（按住了也回不来，反而可能打断消失流程）
+                    // 已经在走消失/已死/已销毁的：不算数也不碰（按住了也回不来，反而可能打断消失流程）
                     var phase = s.ActualPhase;
                     if (phase == EServantPhase.LifeOver || phase == EServantPhase.Dead || phase == EServantPhase.Destroyed)
                         continue;
 
-                    if (reason == PassReason.Disable)
-                    {
-                        if (s.bCantAliveTimeOver) { s.bCantAliveTimeOver = false; released++; }
-                    }
-                    else
-                    {
-                        if (!s.bCantAliveTimeOver) { s.bCantAliveTimeOver = true; changed++; }
-                        if (s.bCantAliveTimeOver) held++;
-                    }
+                    _aliveMonkeys.Add(s);
+                }
+            }
+
+            // ── 第 2 遍：超上限 → 收回最早的几只（关开关那一趟不收回，那是"全部放开"）──
+            int over = 0;
+            if (reason != PassReason.Disable && _aliveMonkeys.Count > MaxMonkeys)
+            {
+                over = _aliveMonkeys.Count - MaxMonkeys;
+                for (int i = 0; i < over; i++)
+                {
+                    var s = _aliveMonkeys[i];
+                    if (s.bCantAliveTimeOver) s.bCantAliveTimeOver = false;   // 先别按着了（免被下一趟又按住）
+                    // Destroy() 就是游戏自己「这一只该走了」的入口（＝Evt_DestroySummonsByID 用的同一个），
+                    // 它只把 ExpectPhase 置成 LifeOver —— 这条路由游戏自己的阶段机处理，**不受我们按住影响**，
+                    // 所以到上限时能真的收掉（跟"关开关"那条路的区别就在这：那条走寿命判定，会被按住挡）。
+                    s.Destroy();
+                }
+            }
+
+            // ── 第 3 遍：留下的按住（开）/ 放开（关）──
+            int held = 0;       // 当前被按住的毛猴（含已到点但被拦住没消失的）
+            int changed = 0;    // 本轮真正改写标记的只数
+            int released = 0;   // 本轮放开的只数
+
+            for (int i = over; i < _aliveMonkeys.Count; i++)
+            {
+                var s = _aliveMonkeys[i];
+                if (reason == PassReason.Disable)
+                {
+                    if (s.bCantAliveTimeOver) { s.bCantAliveTimeOver = false; released++; }
+                }
+                else
+                {
+                    if (!s.bCantAliveTimeOver) { s.bCantAliveTimeOver = true; changed++; }
+                    if (s.bCantAliveTimeOver) held++;
                 }
             }
 
@@ -199,6 +260,14 @@ public static class SummonKeeper
             if (changed > 0 || released > 0)
                 A11yLog.Info($"[SummonKeeper] 群殴模式{(reason == PassReason.Disable ? "放开" : "按住")}毛猴: "
                              + $"本轮{changed + released}只，当前按住{held}只");
+
+            // 到上限收人：单独出一条日志 + 播报一句（否则玩家只听见"毛猴少了几只"，不知道为什么）
+            if (over > 0)
+            {
+                A11yLog.Info($"[SummonKeeper] 已到上限 {MaxMonkeys} 只：收回最早的 {over} 只"
+                             + $"（场上原有 {_aliveMonkeys.Count} 只 → 保留 {_aliveMonkeys.Count - over} 只）");
+                SpeakAfterToggle($"毛猴已满{MaxMonkeys}只，收回最早{over}只");
+            }
 
             // 存活心跳（10 秒一条，只在有毛猴时打）：事后能从日志核对「毛猴活过了原版寿命」
             if (held > 0)
