@@ -1,5 +1,6 @@
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.BM.UI;
 
 namespace WkAccess.BM.Navigation;
 
@@ -19,10 +20,18 @@ public sealed class ChestEntry
     public float X, Y, Z;
 
     // ── 运行时解析（BuildResolved 里填；同一 Entry 对象每次重建覆盖）──
-    /// <summary>当前地图里的活体 actor（null = 这张图里没有它）。</summary>
+    /// <summary>当前加载区域里的活体 actor（null = 这片区域现在没有它）。</summary>
     public AActor? Actor;
-    /// <summary>是否在当前加载的地图里（有活体 = 铁定同图；没活体时由 MapBoundsProvider 按
-    /// areas.json 登记 + 边界框判定，与剧情站传送同一个口径）。决定列表里说不说得清"在哪、多远"。</summary>
+    /// <summary>游戏自己的名字（`InteractiveUnitCommDesc.Name`，与右键扫描**同一个字段、同一个解析**）：
+    /// 有活体时念它，玩家才能把概览和"右键扫出来的那个"对上号。拿不到 = 空串。</summary>
+    public string ObjName = "";
+    /// <summary>是否在当前加载的这片区域里。**判据只有一条：枚举到了它的活体**。
+    /// 2026-09-25 实机踩坑：原来还允许"按坐标/地图边界判同图"，结果站在赤髯龙战场（-92k,-20k）
+    /// 时 15 个箱子里 12 个被判"本图"，站在隐·旧观音禅院时 9 个被判"本图"——而那两个图里
+    /// 各只有 2 / 4 个交互物有 guid。黑风山的边界框盖住了整章坐标、按名字查图号又都指向 10，
+    /// 于是别的子关卡的箱子被算成"就在 4 米外"，把人指向空地（用户实机走过去的正是这个）。
+    /// 坐标在"子关卡之间空间重叠"的关卡（隐·旧观音禅院就是主寺的同坐标旧版）根本没法判归属，
+    /// 所以只认活体。</summary>
     public bool SameMap;
     /// <summary>是否已开/已领（持久状态 1 或 3）。</summary>
     public bool Done;
@@ -186,12 +195,12 @@ public static class ChestOverview
                      + (noGuid > 0 ? $"（{noGuid} 个取不到 guid，已跳过）" : ""));
     }
 
-    /// <summary>解析一条记录：是否本图、活体、开关状态、距离方位。玩家位置读不到时也能给出状态。
-    /// needMap=false（只数个数时）跳过地图判定——MapBoundsProvider 每次都会写一行 [MapCheck] 日志，
-    /// 第 1 层翻三项就把日志刷满了。</summary>
-    static void Resolve(ChestEntry e, FVector? playerPos, bool needMap)
+    /// <summary>解析一条记录：是否在这片区域、活体、开关状态、距离方位、游戏自己的名字。
+    /// 玩家位置读不到时也能给出状态。</summary>
+    static void Resolve(ChestEntry e, FVector? playerPos)
     {
         e.Actor = null;
+        e.ObjName = "";
         e.SameMap = false;
         e.Distance = -1;
         e.Azimuth = 0;
@@ -200,14 +209,18 @@ public static class ChestOverview
         int? state = null;
         try
         {
-            // ① 本图活体（与右键扫描同源：同一个 actor、同一个字段）
+            // ① 本区域活体（与右键扫描同源：同一个 actor、同一个字段）
             EnsureLiveIndex(force: false);
             if (_liveByGuid != null && _liveByGuid.TryGetValue(e.Guid, out var a) && a != null && !a.IsDestroyed)
             {
                 e.Actor = a;
                 e.SameMap = true;
                 var d = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(a);
-                if (d != null) state = (int)d.InteractUnitStatePersistent;
+                if (d != null)
+                {
+                    state = (int)d.InteractUnitStatePersistent;
+                    e.ObjName = SafeObjectName(d);
+                }
             }
 
             var world = WkUtils.GetWorld();
@@ -222,7 +235,11 @@ public static class ChestOverview
                     e.Actor = a2;
                     e.SameMap = true;
                     var d2 = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(a2);
-                    if (d2 != null) state = (int)d2.InteractUnitStatePersistent;
+                    if (d2 != null)
+                    {
+                        state = (int)d2.InteractUnitStatePersistent;
+                        e.ObjName = SafeObjectName(d2);
+                    }
                 }
             }
 
@@ -250,36 +267,39 @@ public static class ChestOverview
         e.HasRecord = state != null;
         e.Done = state == 1 || state == 3;
 
-        // 不在本图的还要再问一次地图口径（与剧情站传送**完全同一个调用**）：
-        //   ① 有活体 → 铁定本图（上面已置 true）；
-        //   ② 没活体（子关卡没加载 / 目标在别的地图）→ 交给 MapBoundsProvider：先按 areas.json 登记判图，
-        //      判不出再退回边界框。**刻意不自己发明一套"子关卡名前缀"判图**——猜错会把盲人传进未加载的
-        //      区域（摔下去），而这条路径是剧情传送长期在跑、用户认过的（Boss 未出生时 actor 也是空，
-        //      全靠这里兜住同图判定）。
-        if (needMap && !e.SameMap)
-        {
-            try { e.SameMap = MapBoundsProvider.IsSameMap(new FVector(e.X, e.Y, e.Z), e.Name, false); }
-            catch { }
-        }
-
-        if (!needMap) return;   // 只数个数：距离方位没必要算
-
-        // 距离方位（只对本图有意义）
-        if (e.Actor != null)
+        // 距离方位：**只对枚举到活体的箱子算**。没活体时坐标是 pak 里的静态值，跨子关卡不可比——
+        // 算出来的"4 米"会指向空地（2026-09-25 实机踩坑，见 SameMap 注释）。
+        if (e.Actor != null && playerPos != null)
         {
             try
             {
                 var p = e.Actor.GetActorLocation();
                 e.X = p.X; e.Y = p.Y; e.Z = p.Z;   // 活体坐标优先（比 pak 里的静态坐标新）
+                double dx = e.X - playerPos.Value.X, dy = e.Y - playerPos.Value.Y;
+                e.Distance = Math.Sqrt(dx * dx + dy * dy) / 100.0;
+                e.Azimuth = EnvironmentScanner.RecalcAzimuth(new FVector(e.X, e.Y, e.Z));
             }
             catch { }
         }
-        if (playerPos != null)
+    }
+
+    /// <summary>活体身上游戏自己的名字（与右键扫描同一个字段、同一套解析）。空串 = 拿不到，
+    /// 调用方回退区域名。开发占位名（"××测试"）与土地庙（"复活点"）不要——前者没法认，
+    /// 后者本来就不该出现在这个清单里（判据同 EnvironmentScanner.ResolveInteractName）。</summary>
+    static string SafeObjectName(BUC_InteractData d)
+    {
+        try
         {
-            double dx = e.X - playerPos.Value.X, dy = e.Y - playerPos.Value.Y;
-            e.Distance = Math.Sqrt(dx * dx + dy * dy) / 100.0;
-            try { e.Azimuth = EnvironmentScanner.RecalcAzimuth(new FVector(e.X, e.Y, e.Z)); } catch { }
+            if (d.InteractiveUnitCommDesc == null) return "";
+            // 显式 null 判断（net472 的 string.IsNullOrEmpty 没有 NotNullWhen 标注，
+            // 用它会留一条 CS8602 可空警告——这个仓库的口径是"新增代码零警告"）
+            var n = B1WidgetResolvers.ResolveFText(d.InteractiveUnitCommDesc.Name);
+            if (n == null || n.Length == 0) return "";
+            if (n == "复活点") return "";
+            if (n.Contains("测试")) return "";
+            return n;
         }
+        catch { return ""; }
     }
 
     /// <summary>取这一章这一类的全部记录，解析好状态/距离并排好序（未开在前、本图在前、近的在前）。
@@ -299,18 +319,22 @@ public static class ChestOverview
         catch { }
 
         EnsureLiveIndex(force: true);   // 进列表强制重枚举：子关卡是流式加载的，缓存的索引可能少了刚进来的箱子
-        foreach (var e in list) Resolve(e, playerPos, needMap: true);
+        foreach (var e in list) Resolve(e, playerPos);
         list.Sort(CompareEntries);
 
-        int done = 0, same = 0, noRec = 0;
-        foreach (var e in list) { if (e.Done) done++; if (e.SameMap) same++; if (!e.HasRecord) noRec++; }
+        int done = 0, here = 0, noRec = 0;
+        foreach (var e in list) { if (e.Done) done++; if (e.SameMap) here++; if (!e.HasRecord) noRec++; }
         A11yLog.Info($"[ChestOverview] 第{chapter}章 {BucketName(bucket)}: 共{list.Count} 已开{done} 未开{list.Count - done}"
-                     + $" 本图{same} 无记录{noRec}");
+                     + $" 本区域{here} 无记录{noRec}");
         // 唯一需要盯的失败模式：两条路都读不到 → 整章会全报"未开"（会让盲人白跑一趟）。
         // 出现这行就说明持久表接口没读到，得回头看日志里"本图交互物索引"那行的数字。
         if (noRec == list.Count && list.Count > 0)
             A11yLog.Warning($"[ChestOverview] 第{chapter}章 {BucketName(bucket)}: {list.Count} 个**一条记录都没读到**"
                             + "（活体与存档持久表两条路都空）→ 本次概览会全部报未开，请把日志发回来");
+        // 本区域一个都没有：多半是刚进一张子图，别让人以为功能坏了
+        if (here == 0 && list.Count > 0)
+            A11yLog.Info($"[ChestOverview] 第{chapter}章 {BucketName(bucket)}: 这片区域里一个都没有"
+                         + "（子关卡没加载 / 都在其它区域），只能报总数");
         return list;
     }
 
@@ -331,7 +355,7 @@ public static class ChestOverview
             foreach (var e in All)
             {
                 if (e.Chapter != chapter || e.Bucket != bucket) continue;
-                Resolve(e, playerPos, needMap: false);
+                Resolve(e, playerPos);
                 total++;
                 if (e.Done) done++;
                 if (!e.HasRecord) noRec++;
@@ -363,13 +387,20 @@ public static class ChestOverview
 
     // ── 播报文本 ────────────────────────────────────────────────
 
-    /// <summary>列表里一条的播报：「第X个，共Y个，区域/名，方位，距离，已开/未开」。
-    /// 不在本图的念「不在当前地图」——这样"剩下的箱子在别的图"是听得出来的，
-    /// 不会让人对着"未开"却找不到。</summary>
+    /// <summary>念这一条在清单里的名字：有活体就用游戏自己的名字（和右键扫描念的一字不差，
+    /// 玩家才能对上号），后面跟区域名帮助区分同名物件（隐·旧观音禅院里有两个都叫「棺材01」，
+    /// 一个开了一个没开——2026-09-25 用户实机就是被这个绕住的）；拿不到名字就只念区域名。</summary>
+    public static string DisplayName(ChestEntry e)
+        => string.IsNullOrEmpty(e.ObjName) ? e.Name : $"{e.ObjName}（{e.Name}）";
+
+    /// <summary>列表里一条的播报：
+    ///   在这片区域：「第X个，共Y个，棺材01（隐·旧观音禅院），后方，4米，未开」
+    ///   不在这片：「第X个，共Y个，隐·旧观音禅院，不在这片区域，未开」
+    /// **不在区域的不念方位距离**——那坐标是 pak 里的静态值，跨子关卡不可比，念出来就是把人往空地指。</summary>
     public static string ItemText(ChestEntry e, int index, int total)
     {
         var sb = new System.Text.StringBuilder();
-        sb.Append("第").Append(index + 1).Append("个，共").Append(total).Append("个，").Append(e.Name);
+        sb.Append("第").Append(index + 1).Append("个，共").Append(total).Append("个，").Append(DisplayName(e));
         if (e.SameMap && e.Distance >= 0)
         {
             sb.Append('，').Append(EnvironmentScanner.AzimuthToWord(e.Azimuth));
@@ -379,49 +410,52 @@ public static class ChestOverview
         }
         else
         {
-            sb.Append('，').Append("不在当前地图");
+            sb.Append('，').Append("不在这片区域");
         }
         sb.Append('，').Append(e.Done ? "已开" : "未开");
         return sb.ToString();
     }
 
-    /// <summary>进列表时的摘要：「共Y个，已开D个，未开N个」；空列表时给"为什么进不去"。</summary>
+    /// <summary>进列表时的摘要：「共Y个，已开D个，未开N个，其中H个在这片区域」；空列表时给"为什么进不去"。
+    /// 本区域数很重要：它告诉盲人"这一章还剩几个"里，有几个现在就能去开。</summary>
     public static string Header(int chapter, string bucket, List<ChestEntry> list)
     {
         if (list.Count == 0)
             return chapter <= 0 ? "不知道现在在第几章" : $"这一回没有{BucketName(bucket)}";
-        int done = 0;
-        foreach (var e in list) if (e.Done) done++;
-        return $"共{list.Count}个，已开{done}个，未开{list.Count - done}个";
+        int done = 0, here = 0;
+        foreach (var e in list) { if (e.Done) done++; if (e.SameMap) here++; }
+        var s = $"共{list.Count}个，已开{done}个，未开{list.Count - done}个";
+        s += here > 0 ? $"，其中{here}个在这片区域" : "，这片区域里一个都没有";
+        return s;
     }
 
     // ── 导航 / 传送（走 NavMenu 的交互锁那一套，与右键锁定同源）────
 
-    /// <summary>导航到这条宝箱：锁定交互槽并开始跟随。不在当前地图 → 已播报原因并返回 false。</summary>
+    /// <summary>导航到这条宝箱：锁定交互槽并开始跟随。不在这片区域 → 已播报原因并返回 false。</summary>
     public static bool TryNavigate(ChestEntry e)
     {
         if (!Usable(e, "导航")) return false;
-        return NavMenu.TryLockInteractPoint(DisplayName(e), e.X, e.Y, e.Z, e.Actor);
+        return NavMenu.TryLockInteractPoint(NavName(e), e.X, e.Y, e.Z, e.Actor);
     }
 
-    /// <summary>传送到这条宝箱：同图才传（跨图没有关卡加载，坐标瞬移会把人丢到本图的对应坐标上）。</summary>
+    /// <summary>传送到这条宝箱：同区域才传（跨区域没有关卡加载，坐标瞬移会把人丢到本区域的对应坐标上）。</summary>
     public static bool TryTeleport(ChestEntry e)
     {
         if (!Usable(e, "传送")) return false;
-        return NavMenu.TryTeleportInteractPoint(DisplayName(e), e.X, e.Y, e.Z, e.Actor);
-    }
-
-    /// <summary>能不能去：必须在当前地图。不在就给一句能让人接下去的话（去别的图得走剧情站点/土地庙）。
-    /// 直接用列表构建时算好的 <see cref="ChestEntry.SameMap"/>（进列表到按回车之间只有几秒，玩家没换图），
-    /// 不重复调 MapBoundsProvider——那个函数每次都写一行 [MapCheck] 日志，几十个箱子会把日志刷满。</summary>
-    static bool Usable(ChestEntry e, string action)
-    {
-        if (e.SameMap) return true;
-        A11yLog.Info($"[ChestOverview] {action}跳过（不在本图）: {e.Name} 图[{e.Level}]");
-        A11yTolk.Speak($"它在{e.Name}，不在你现在这张图，用剧情站点过去", interrupt: true, bypassSuppress: true);
-        return false;
+        return NavMenu.TryTeleportInteractPoint(NavName(e), e.X, e.Y, e.Z, e.Actor);
     }
 
     /// <summary>导航/传送时念的名字：已开的补一句，免得对着开过的箱子还带路。</summary>
-    static string DisplayName(ChestEntry e) => e.Done ? e.Name + "（已开过）" : e.Name;
+    static string NavName(ChestEntry e) => e.Done ? DisplayName(e) + "（已开过）" : DisplayName(e);
+
+    /// <summary>能不能去：**必须在这片区域里枚举到它**（<see cref="ChestEntry.SameMap"/>）。
+    /// 不在就给一句能让人接下去的话。这里不重复调 MapBoundsProvider：进列表时已经判过，
+    /// 而且那个函数对子关卡重叠的关卡（隐·旧观音禅院）本来就判不准——它会把主寺的箱子判成同图。</summary>
+    static bool Usable(ChestEntry e, string action)
+    {
+        if (e.SameMap) return true;
+        A11yLog.Info($"[ChestOverview] {action}跳过（不在这片区域）: {e.Name} 图[{e.Level}]");
+        A11yTolk.Speak($"它在{e.Name}，不在这片区域；换个地图或区域再看", interrupt: true, bypassSuppress: true);
+        return false;
+    }
 }
