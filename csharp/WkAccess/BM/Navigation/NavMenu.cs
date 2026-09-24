@@ -531,6 +531,82 @@ public static class NavMenu
         return true;
     }
 
+    // ── 面板路径：交互物（宝箱）导航/传送（2026-09-25 章节宝箱概览）────────────
+
+    /// <summary>面板路径（设置菜单 →「章节宝箱概览」→ 导航）：锁定该交互物并立即开始导航。
+    /// 与右键扫描那套**共用同一个 _interactLock 槽、同一段跟随代码和同一套开箱自动解锁巡检**，
+    /// 所以"面板锁的箱子，长按右键能解开"，两套入口看到的是同一个状态，不会分叉。
+    /// actor=null（这张图里暂时枚举不到它）也允许锁定：按静态坐标导航，只是没有自动解锁。</summary>
+    public static bool TryLockInteractPoint(string name, float x, float y, float z, AActor? actor)
+    {
+        if (actor != null && actor.IsDestroyed) actor = null;
+        var t = new NavPoint { Name = name, X = x, Y = y, Z = z, Actor = actor };
+        ApplyInteractLock(t, actor);
+        long distM = -1; double az = 0;
+        var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
+        if (playerPos != null)
+        {
+            double dx = x - playerPos.Value.X, dy = y - playerPos.Value.Y;
+            double dist = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
+            distM = (long)System.Math.Round(dist);
+            az = CalcAzimuth(playerPos.Value, x, y);
+        }
+        A11yLog.Info($"[NavMenu] 面板锁定交互物: {name} ({(actor != null ? "实时目标" : "静态坐标兜底")}"
+                     + $" InteractCounter={t.InteractCounterAtLock} 状态={t.InteractStateAtLock?.ToString() ?? "null"})");
+        // 面板路径要说清"锁的是哪个、多远"：右键那套刚扫过所以只念"已锁定"，这里没有上下文
+        if (distM >= 0)
+            Speak($"已锁定，{name}，{EnvironmentScanner.AzimuthToWord(az)}，{distM}米");
+        else
+            Speak($"已锁定，{name}");
+        if (playerPos != null && SpatialBeep.IsReady && distM >= 0 && distM < 100)
+            PlayNearBeep(new FVector(x, y, z), az, distM);
+
+        StealNavigation(t);
+        RouteFollower.StartFollowTo(name, x, y, z, t);
+        return true;
+    }
+
+    /// <summary>面板路径（设置菜单 →「章节宝箱概览」→ 传送）：**直接传送，不再二次确认**（与剧情站口径一致）。
+    /// 同图才传（MapBoundsProvider.IsSameMap）；跨图不瞬移——本作没有跨关卡加载，坐标瞬移只会把人丢到
+    /// 本图的同名坐标上。传送本身不动锁定与导航（落地由 OnTeleportArrived 收尾）。</summary>
+    public static bool TryTeleportInteractPoint(string name, float x, float y, float z, AActor? actor)
+    {
+        if (!MapBoundsProvider.IsSameMap(new FVector(x, y, z), name, actor != null))
+        {
+            A11yLog.Info($"[NavMenu] 宝箱传送：{name} 跨图（不在当前地图），不瞬移");
+            Speak("它不在当前地图，传送不了，用剧情站点过去");
+            return false;
+        }
+        A11yLog.Info($"[NavMenu] 宝箱传送执行: {name} @ ({x:F0},{y:F0},{z:F0})");
+        // interactTarget：让 TeleportHelper 用游戏自己的交互锚点算落点并落地转向（和剧情站传送同源）
+        TeleportHelper.StartTeleport(name, x, y, z, interactTarget: actor);
+        return true;
+    }
+
+    /// <summary>把一个交互物装进交互锁槽（右键锁定 与 面板宝箱导航 共用）：
+    /// 记录交互计数 + 持久状态快照（开箱/拾取后计数或状态变化 → PollLockedTarget 自动解锁，2026-08-31）。
+    /// 已有旧锁先收自己那趟导航（StopIfOwner，不误停别人发起的）。</summary>
+    static void ApplyInteractLock(NavPoint t, AActor? actor)
+    {
+        if (_interactLock != null)
+        {
+            RouteFollower.StopIfOwner(_interactLock);
+            _interactLock = null;
+        }
+        _interactLock = t;
+        _lastLockSlot = t;
+        try
+        {
+            var idata = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
+            if (idata != null)
+            {
+                t.InteractCounterAtLock = idata.InteractCounter;
+                t.InteractStateAtLock = idata.InteractUnitStatePersistent;
+            }
+        }
+        catch { }
+    }
+
     /// <summary>退出菜单（可带提示语）。也清空锁定点传送目标（2026-08-23：开背包等公共清理路径）。</summary>
     static void Exit(string msg)
     {
@@ -1006,30 +1082,21 @@ public static class NavMenu
             Speak("目标已消失");
             return;
         }
-        _interactLock = new NavPoint
+        var lockPoint = new NavPoint
         {
             Name = t.Name,
             X = t.Position.X, Y = t.Position.Y, Z = t.Position.Z,
             Actor = actor,
         };
-        _lastLockSlot = _interactLock;
         // 记录锁定时的交互计数 + 持久状态快照：打开/拾取后计数或状态变化 → 自动解锁
         // （状态快照 2026-08-31：门/机关等"计数不变、本体不动"的交互物靠状态变化识别）
-        try
-        {
-            var idata = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
-            if (idata != null)
-            {
-                _interactLock.InteractCounterAtLock = idata.InteractCounter;
-                _interactLock.InteractStateAtLock = idata.InteractUnitStatePersistent;
-            }
-        }
-        catch { }
-        A11yLog.Debug($"[NavMenu] 锁定交互物: {_interactLock.Name} (InteractCounter={_interactLock.InteractCounterAtLock} 状态={_interactLock.InteractStateAtLock?.ToString() ?? "null"})");
+        // 2026-09-25：装槽这段与「章节宝箱概览」面板路径共用 ApplyInteractLock，两套入口行为必须一字不差。
+        ApplyInteractLock(lockPoint, actor);
+        A11yLog.Debug($"[NavMenu] 锁定交互物: {lockPoint.Name} (InteractCounter={lockPoint.InteractCounterAtLock} 状态={lockPoint.InteractStateAtLock?.ToString() ?? "null"})");
         Speak("已锁定");
         // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长），owner=交互锁（只有右键长按能停）
-        StealNavigation(_interactLock);   // 导航归别人 → 撕旧票（锁与导航一一对应）
-        RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, _interactLock);
+        StealNavigation(lockPoint);   // 导航归别人 → 撕旧票（锁与导航一一对应）
+        RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, lockPoint);
     }
 
     
