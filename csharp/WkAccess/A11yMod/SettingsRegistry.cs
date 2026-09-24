@@ -29,6 +29,13 @@ public sealed class SettingDef
     public Action<int>? ApplyInt;
     // 动作
     public Action? RunAction;
+
+    /// <summary>「光标停到本条目上」时自动执行的动作（第 1 层，<see cref="SettingsMenu.AnnounceCurrent"/> 里调）。
+    /// 目前只有「查询毛猴数量」用：↑↓ 一停上去就顺口把只数念出来，省一次回车；
+    /// 回车那条路（<see cref="RunAction"/>）同时保留，想再查一遍就再按一次。
+    /// 与 RunAction 分开是因为发声方式不同：选中即查要**排队**念（接在条目名后面），
+    /// 回车要**抢断**念（用户此刻只想听那个数）。</summary>
+    public Action? FocusAction;
 }
 
 public sealed class SettingGroup
@@ -62,6 +69,7 @@ public static class SettingsRegistry
     public static SettingDef LockVitals = null!;
     public static SettingDef Invisible = null!;
     public static SettingDef SummonKeeper = null!;
+    public static SettingDef QueryMonkeys = null!;
     public static SettingDef AttackAlert = null!;
     public static SettingDef DamageSpeech = null!;
     public static SettingDef ScanAmbient = null!;
@@ -123,6 +131,16 @@ public static class SettingsRegistry
         SummonKeeper = Bool(battle, "battle.summonKeeper", "群殴模式", false,
             () => global::WkAccess.BM.Battle.SummonKeeper.Enabled,
             global::WkAccess.BM.Battle.SummonKeeper.SetEnabled);
+        // 查询毛猴数量（2026-09-24 用户需求）：**紧跟「群殴模式」下一行**——查的就是它的数。
+        // 由来：原来想知道"我现在几只"只能按 Ctrl+F5 热重载、靠「已接管N只毛猴」那句反推，
+        // 等于拿热重载的副作用当查询用。现在菜单里选中它按回车，当场念出只数。
+        // Action 条目：不读值不落盘（WkConfig 里不会多出垃圾键），回车 → SummonKeeper 去游戏线程清点。
+        // 名字用动词开头（「查询…」），因为第 1 层里 Action 条目不会额外念"回车执行"这几个字，
+        // 名字本身得让人听出"这条是要按回车的"。
+        QueryMonkeys = Run(battle, "battle.queryMonkeys", "查询毛猴数量",
+            global::WkAccess.BM.Battle.SummonKeeper.QueryCountForMenu);
+        // 光标停上去就自动念一遍（省一次回车）；播报接在条目名后面，不抢断。
+        QueryMonkeys.FocusAction = global::WkAccess.BM.Battle.SummonKeeper.QueryCountOnFocus;
         AttackAlert = Bool(battle, "battle.attackAlert", "攻击预警提示音", true,
             () => AttackAlertMonitor.Enabled, AttackAlertMonitor.SetEnabled);
         DamageSpeech = Bool(battle, "battle.damageSpeech", "伤害播报", true,
@@ -202,6 +220,16 @@ public static class SettingsRegistry
     static SettingDef Bool(SettingGroup g, string key, string name, bool def, Func<bool> read, Action<bool> apply)
     {
         var d = new SettingDef { Key = key, Name = name, Kind = SettingKind.Bool, DefaultBool = def, ReadBool = read, ApplyBool = apply };
+        g.Items.Add(d);
+        return d;
+    }
+
+    /// <summary>动作条目：第 1 层里选中按回车就执行（不读值、不写 WkConfig）。
+    /// 名字叫 Run 不叫 Action —— 后者在本文件里是类型名（<see cref="SettingDef.RunAction"/> 等），
+    /// 重名会让下面的 <c>Action&lt;bool&gt;</c> 形参看着像在调方法，纯属自找麻烦。</summary>
+    static SettingDef Run(SettingGroup g, string key, string name, Action run)
+    {
+        var d = new SettingDef { Key = key, Name = name, Kind = SettingKind.Action, RunAction = run };
         g.Items.Add(d);
         return d;
     }

@@ -334,6 +334,20 @@ public static class SettingsMenu
         var what = _level == 0 ? "组" : _level == 1 ? "项" : _level == 2 ? "站" : "动作";
         A11yLog.Info($"[SettingsMenu] {what} → {text}");
         Speak(text);
+
+        // 条目自带的"选中即执行"（2026-09-24：查询毛猴数量）。
+        // **必须排在 Speak(text) 之后** —— 它负责的是"接在这句后面补一句"，
+        // 顺序反了会变成先念数字再念条目名（听起来像两条不相干的消息）。
+        // 注意这里只管"什么时候调"，发声方式由条目自己的 FocusAction 决定（那条路是排队念，不抢断）。
+        if (_level == 1)
+        {
+            var d = CurrentItem;
+            if (d?.FocusAction != null)
+            {
+                try { d.FocusAction(); }
+                catch (Exception ex) { A11yLog.Error($"[SettingsMenu] 条目聚焦动作异常 {d.Key}: {ex.Message}"); }
+            }
+        }
     }
 
     /// <summary>只拼"当前选中项"的文本，不发声（开门时的"设置菜单，X/Y，组名"用）。</summary>

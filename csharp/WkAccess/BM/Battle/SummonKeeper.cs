@@ -111,6 +111,9 @@ public static class SummonKeeper
     /// <summary>本轮这一趟是干什么的：周期兜底 / 开关打开 / 开关关闭。</summary>
     enum PassReason { Periodic, Enable, Disable }
 
+    /// <summary>清点失败的原因（<see cref="CollectMonkeys"/> 的 out 参数）：给菜单查询挑播报用。</summary>
+    enum CountFail { None, NoPlayer, NoData, NoGuid, NoInstances }
+
     /// <summary>群殴模式开关（设置菜单/快捷键共用入口；真值在 SettingsRegistry 那边的 WkConfig）。</summary>
     public static bool Enabled => _enabled;
 
@@ -165,57 +168,17 @@ public static class SummonKeeper
             if (!_started) return;
             if (reason == PassReason.Periodic && !_enabled) return;
 
-            var player = WkUtils.GetControlledPawn();
-            if (player == null || player.IsDestroyed) return;
-
-            var data = BGU_DataUtil.GetGameStateReadonlyData<IBGC_SummonData, BGC_SummonData>(player);
-            if (data == null)
+            // ── 第 1 遍：按「从老到新」收集场上还活着的毛猴 ──
+            // （取值 + 过滤口径全在 CollectMonkeys 里，与菜单查询共用同一份，免得两处数出不同的数）
+            if (CollectMonkeys(out var fail) < 0)
             {
-                if (!_degradeLogged)
+                if (fail == CountFail.NoData && !_degradeLogged)
                 {
                     _degradeLogged = true;
                     A11yLog.Warning("[SummonKeeper] 取不到召唤数据（GameState 的 IBGC_SummonData 为空）"
                                     + "→ 本功能自动跳过，其余功能不受影响");
                 }
                 return;
-            }
-
-            string guid = BGU_DataUtil.GetActorGuid(player);
-            if (string.IsNullOrEmpty(guid)) return;
-
-            data.GetSummonInstancesBySummoner(guid, out var instances);
-            if (instances == null) return;
-
-            // ── 第 1 遍：按「从老到新」收集场上还活着的毛猴 ──
-            // instances 的顺序 = 施法顺序（越靠前越老）：游戏把每次施法 new 出来的 FSummonInstance
-            // **追加**进这个 list，只有"整批都没了"才 Remove，所以顺序始终是老→新（见类注释 ⑥）。
-            _aliveMonkeys.Clear();
-            for (int i = 0; i < instances.Count; i++)
-            {
-                var inst = instances[i];
-                if (inst == null) continue;
-                var servants = inst.ServantInstances;
-                if (servants == null) continue;
-
-                for (int j = 0; j < servants.Count; j++)
-                {
-                    var s = servants[j];
-                    if (s == null) continue;
-
-                    int res = s.ServantResId;
-                    if (!IsMonkey(res))
-                    {
-                        NoteOtherResId(res);
-                        continue;
-                    }
-
-                    // 已经在走消失/已死/已销毁的：不算数也不碰（按住了也回不来，反而可能打断消失流程）
-                    var phase = s.ActualPhase;
-                    if (phase == EServantPhase.LifeOver || phase == EServantPhase.Dead || phase == EServantPhase.Destroyed)
-                        continue;
-
-                    _aliveMonkeys.Add(s);
-                }
             }
 
             // ── 第 2 遍：超上限 → 收回最早的几只（关开关那一趟不收回，那是"全部放开"）──
@@ -291,6 +254,147 @@ public static class SummonKeeper
         {
             A11yLog.Warning($"[SummonKeeper] 异常: {ex.GetType().Name}: {ex.Message}");
         }
+    }
+
+    // ── 清点（共用口径）──────────────────────────────────────────────────────
+
+    /// <summary>数出玩家自己场上**还活着**的毛猴，按「年龄从老到新」填进 <see cref="_aliveMonkeys"/>，
+    /// 返回只数；返回 -1 = 没数成，原因见 <paramref name="fail"/>。**必须在游戏线程调用**。
+    ///
+    /// 「什么算一只活毛猴」的口径**只写在这一处**（resId 白名单 + 没在走消失/已死/已销毁）——
+    /// 常驻/收人（<see cref="Pass"/>）与菜单查询（<see cref="QueryCountForMenu"/>）共用，
+    /// 免得"菜单报的数"和"实际被按住的数"对不上（那种不一致最难查）。
+    ///
+    /// instances 的顺序 = 施法顺序（越靠前越老）：游戏把每次施法 new 出来的 FSummonInstance
+    /// **追加**进这个 list，只有"整批都没了"才 Remove，所以顺序始终是老→新（见类注释 ⑥）。</summary>
+    static int CollectMonkeys(out CountFail fail)
+    {
+        fail = CountFail.None;
+        _aliveMonkeys.Clear();
+
+        var player = WkUtils.GetControlledPawn();
+        if (player == null || player.IsDestroyed) { fail = CountFail.NoPlayer; return -1; }
+
+        var data = BGU_DataUtil.GetGameStateReadonlyData<IBGC_SummonData, BGC_SummonData>(player);
+        if (data == null) { fail = CountFail.NoData; return -1; }
+
+        string guid = BGU_DataUtil.GetActorGuid(player);
+        if (string.IsNullOrEmpty(guid)) { fail = CountFail.NoGuid; return -1; }
+
+        data.GetSummonInstancesBySummoner(guid, out var instances);
+        if (instances == null) { fail = CountFail.NoInstances; return -1; }
+
+        for (int i = 0; i < instances.Count; i++)
+        {
+            var inst = instances[i];
+            if (inst == null) continue;
+            var servants = inst.ServantInstances;
+            if (servants == null) continue;
+
+            for (int j = 0; j < servants.Count; j++)
+            {
+                var s = servants[j];
+                if (s == null) continue;
+
+                int res = s.ServantResId;
+                if (!IsMonkey(res))
+                {
+                    NoteOtherResId(res);
+                    continue;
+                }
+
+                // 已经在走消失/已死/已销毁的：不算数也不碰（按住了也回不来，反而可能打断消失流程）
+                var phase = s.ActualPhase;
+                if (phase == EServantPhase.LifeOver || phase == EServantPhase.Dead || phase == EServantPhase.Destroyed)
+                    continue;
+
+                _aliveMonkeys.Add(s);
+            }
+        }
+        return _aliveMonkeys.Count;
+    }
+
+    // ── 对外查询：设置菜单里的「查询毛猴数量」（2026-09-24 用户需求）──────────────
+    // 由来：用户想知道"我现在有几只毛猴"，原来只有按 Ctrl+F5 热重载、听那句「已接管N只毛猴」
+    // 反推（热重载播报里碰巧带了只数，等于拿副作用当查询用）。现在设置菜单「战斗辅助」组里
+    // 「群殴模式」正下方多了一条「查询毛猴数量」，两条路都能听到数：
+    //  · ↑↓ 光标停到这一条上 → 自动念（排队式，接在"5/9，查询毛猴数量"后面，连成一句）
+    //  · 按回车 → 再念一遍（抢断式，用户此刻只想听那个数）
+    // 两个关键点（都是这个菜单环境的硬约束，写下来免得以后踩）：
+    //  · 菜单的按键处理跑在**按键钩子线程**（KeyBindings → SettingsMenu），读游戏对象必须投到
+    //    游戏线程，所以这里走 FThreading.RunOnGameThread（同 NavMenu/BagSubTabAnnouncer 的做法）。
+    //  · 设置菜单开着时全局静音闸是 ON（SettingsMenu.Open 里置的，用来挡战斗/掉落那些噪声），
+    //    菜单自己的播报一律 bypassSuppress:true —— 不然后门没走，这句话会被自己人闸掉，
+    //    表现就是"按了回车没声"（＝功能不存在）。
+    //
+    // 与开关无关：**不需要先开群殴模式**，关着的时候照样数得准（白名单过滤跟开关不搭界），
+    // 只是播报里会说明"群殴模式没开"，提醒这些毛猴到点会自己消失。
+    // 只读：这条路不写游戏对象、不动寿命标记，纯数数（唯一写入是 _seenOtherResIds 那句一次性日志）。
+
+    /// <summary>设置菜单入口（回车）：清点并播报当前毛猴数量，**抢断式**念（用户此刻只想听这个数）。</summary>
+    public static void QueryCountForMenu() => QueryCount(interrupt: true);
+
+    /// <summary>设置菜单入口（光标停到条目上就自动跑，见 <see cref="SettingDef.FocusAction"/>）：
+    /// 同一份清点，但**排队式**念 —— 菜单刚念完"5/9，查询毛猴数量"，这句接在后面正好连成一句，
+    /// 抢断式会把它从中间切掉。</summary>
+    public static void QueryCountOnFocus() => QueryCount(interrupt: false);
+
+    static void QueryCount(bool interrupt)
+    {
+        try
+        {
+            A11yLog.Info($"[SummonKeeper] 菜单查询毛猴数量：已投递游戏线程（{(interrupt ? "回车抢断" : "选中排队")}）");
+            FThreading.RunOnGameThread(() => SpeakCountNow(interrupt));
+        }
+        catch (Exception ex)
+        {
+            // 投递都失败了（游戏线程不在/关卡卸载中）：也得让用户听见一句，否则"按了没反应"没法判断
+            A11yLog.Warning($"[SummonKeeper] 菜单查询投递失败: {ex.Message}");
+            SpeakMenu("查不到毛猴数量：游戏线程没响应", true);
+        }
+    }
+
+    /// <summary>游戏线程里数一遍并念出来。数不成也要出声（让用户分清"没数成"和"没听见"）。</summary>
+    static void SpeakCountNow(bool interrupt)
+    {
+        try
+        {
+            int n = CollectMonkeys(out var fail);
+            if (n < 0)
+            {
+                switch (fail)
+                {
+                    case CountFail.NoPlayer: SpeakMenu("现在不在游戏里，数不了毛猴", interrupt); break;
+                    case CountFail.NoData: SpeakMenu("读不到召唤数据，数不了毛猴", interrupt); break;
+                    default: SpeakMenu("查不到毛猴数量", interrupt); break;
+                }
+                A11yLog.Warning($"[SummonKeeper] 菜单查询失败: {fail}");
+                return;
+            }
+
+            // 播报口径（短、先说数、再说有没有常驻）：用户要的就是那个数，别的都是附注。
+            // 到上限那句顺带提示"再吹就收最早的"，跟 Pass 里收人时播报的口径对得上。
+            string text;
+            if (n == 0) text = "场上没有毛猴";
+            else if (!_enabled) text = $"当前毛猴 {n} 只，群殴模式没开";
+            else if (n >= MaxMonkeys) text = $"当前毛猴 {n} 只，已到上限";
+            else text = $"当前毛猴 {n} 只，都在常驻";
+
+            A11yLog.Info($"[SummonKeeper] 菜单查询结果: 毛猴 {n} 只（群殴模式{(_enabled ? "开" : "关")}，上限 {MaxMonkeys}）");
+            SpeakMenu(text, interrupt);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SummonKeeper] 菜单查询异常: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>菜单查询专用播报：走后门绕过静音闸（菜单开着时静音闸是 ON，见 <see cref="A11yTolk.Suppressed"/>）。
+    /// <paramref name="interrupt"/> = true（回车）抢断念；false（选中即查）排队接在条目名后面。</summary>
+    static void SpeakMenu(string text, bool interrupt)
+    {
+        try { A11yTolk.Speak(text, interrupt: interrupt, bypassSuppress: true); }
+        catch (Exception ex) { A11yLog.Warning($"[SummonKeeper] 菜单播报异常: {ex.Message}"); }
     }
 
     static bool IsMonkey(int res)
