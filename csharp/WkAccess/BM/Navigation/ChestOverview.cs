@@ -416,8 +416,9 @@ public static class ChestOverview
         return sb.ToString();
     }
 
-    /// <summary>进列表时的摘要：「共Y个，已开D个，未开N个，其中H个在这片区域」；空列表时给"为什么进不去"。
-    /// 本区域数很重要：它告诉盲人"这一章还剩几个"里，有几个现在就能去开。</summary>
+    /// <summary>进列表时的摘要：「共Y个，已开D个，未开N个」，本区域有的话再接「其中H个在这片区域」。
+    /// **本区域一个都没有时不播报这件事**（2026-09-25 用户要求）——那是句废话：
+    /// 每条自己会念「不在这片区域」，摘要再补一句只是多占耳朵。空列表时给"为什么进不去"。</summary>
     public static string Header(int chapter, string bucket, List<ChestEntry> list)
     {
         if (list.Count == 0)
@@ -425,7 +426,7 @@ public static class ChestOverview
         int done = 0, here = 0;
         foreach (var e in list) { if (e.Done) done++; if (e.SameMap) here++; }
         var s = $"共{list.Count}个，已开{done}个，未开{list.Count - done}个";
-        s += here > 0 ? $"，其中{here}个在这片区域" : "，这片区域里一个都没有";
+        if (here > 0) s += $"，其中{here}个在这片区域";
         return s;
     }
 
