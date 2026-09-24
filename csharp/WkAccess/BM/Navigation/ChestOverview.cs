@@ -455,7 +455,9 @@ public static class ChestOverview
     {
         if (e.SameMap) return true;
         A11yLog.Info($"[ChestOverview] {action}跳过（不在这片区域）: {e.Name} 图[{e.Level}]");
-        A11yTolk.Speak($"它在{e.Name}，不在这片区域；换个地图或区域再看", interrupt: true, bypassSuppress: true);
+        // 顺手把"怎么才能去"教一遍：先到那片区域（剧情站点/土地庙传送），到了再打开概览，它就成了能带路的本区域目标
+        A11yTolk.Speak($"它在{e.Name}，不在这片区域；先过去，到了再打开概览就能带路",
+                       interrupt: true, bypassSuppress: true);
         return false;
     }
 }
