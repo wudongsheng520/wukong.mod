@@ -1692,15 +1692,21 @@ internal static class RouteFollower
         return d;
     }
 
-    /// <summary>路径上离玩家最近的点索引（按 2D 距离）。</summary>
+    /// <summary>路径上离玩家最近的点索引（**三维**距离，2026-09-26 由二维改）。
+    /// 起因：盘丝洞那类"上下叠着好几层、平面投影重合"的地图，二维口径会把"人在上层"判成
+    /// "已到路线下层末段"——2026-09-25 折线版就是这么卡的（人站第一跳落点，二维离最下面
+    /// 那条路只差 0.12 米，却差 72 米高，模组以为快到了，接着"截断续航"改 NavMesh 乱指）。
+    /// 改成三维后：同一平面位置的两层能被高度分开（实测同一条 33 点路线，二维口径最坏会把
+    /// 进度多算 99 米，三维口径最坏 16 米，且那 16 米只是顶点离散化的正常误差）。
+    /// 注意 _cumCm 仍是二维累计（"剩余N米"报的是平面距离），改的只是"我在路线哪个点"。</summary>
     static int NearestIndex(FVector pos)
     {
         int best = 0;
         double bestD = double.MaxValue;
         for (int i = 0; i < _path.Count; i++)
         {
-            double dx = _path[i].X - pos.X, dy = _path[i].Y - pos.Y;
-            double d = dx * dx + dy * dy;
+            double dx = _path[i].X - pos.X, dy = _path[i].Y - pos.Y, dz = _path[i].Z - pos.Z;
+            double d = dx * dx + dy * dy + dz * dz;
             if (d < bestD) { bestD = d; best = i; }
         }
         return best;
