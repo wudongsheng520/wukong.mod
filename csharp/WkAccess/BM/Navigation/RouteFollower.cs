@@ -779,6 +779,10 @@ internal static class RouteFollower
         /// <summary>接力点链（2026-09-20）：有值时这条路线走"接力点分段导航"（一段一段问怪物导航），
         /// 不再用 Points 折线。</summary>
         public List<FVector> Relays = new();
+        /// <summary>单向路线（2026-09-26 用户要求）：数据里写 <c>"oneway":true</c> 表示这条只能从 From 走到 To。
+        /// 典型是"一路往下跳"的落差路——反向（To→From）照常会命中端点，但落差是跳下来的、爬不上去，
+        /// 命中后只会把人往崖上引，所以反向匹配直接跳过（回程靠传送）。默认 false = 双向复用（其他内置路线照旧）。</summary>
+        public bool OneWay;
     }
 
     static readonly List<CachedPath> _bundledPaths = new();
@@ -823,12 +827,14 @@ internal static class RouteFollower
             FVector from = default, to = default;
             List<FVector>? pts = null;
             List<FVector>? relays = null;
+            bool oneWay = false;
             foreach (var kv in od)
             {
                 switch (kv.Key)
                 {
                     case "map": map = kv.Value as string ?? ""; break;
                     case "note": note = kv.Value as string ?? ""; break;
+                    case "oneway": oneWay = kv.Value is bool ow && ow; break;
                     case "from":
                     case "to":
                         if (kv.Value is Dictionary<string, object> pd)
@@ -903,6 +909,7 @@ internal static class RouteFollower
                 To = to,
                 Points = pts ?? new List<FVector>(),
                 Relays = relays ?? new List<FVector>(),
+                OneWay = oneWay,
             });
         }
         return result;
@@ -924,7 +931,10 @@ internal static class RouteFollower
             if (DistanceCm(origin, cp.From) <= CacheMatchCm && DistanceCm(goal, cp.To) <= CacheMatchCm)
                 reverse = false;
             else if (DistanceCm(origin, cp.To) <= CacheMatchCm && DistanceCm(goal, cp.From) <= CacheMatchCm)
+            {
+                if (cp.OneWay) continue;   // 单向路线（如六跳落差路）不反向复用（2026-09-26）
                 reverse = true;
+            }
             else
                 continue;
             relays = new List<FVector>(cp.Relays);
@@ -1421,7 +1431,10 @@ internal static class RouteFollower
             if (DistanceCm(origin, cp.From) <= CacheMatchCm && DistanceCm(goal, cp.To) <= CacheMatchCm)
                 reverse = false;
             else if (DistanceCm(origin, cp.To) <= CacheMatchCm && DistanceCm(goal, cp.From) <= CacheMatchCm)
+            {
+                if (cp.OneWay) continue;   // 单向路线不反向复用（2026-09-26）
                 reverse = true;
+            }
             else
                 continue;
             double len = 0;
