@@ -7,8 +7,8 @@ namespace WkAccess.A11yMod;
 /// <summary>
 /// 设置菜单（M1 能听版）：Ctrl+Z 呼出/关闭；菜单门内 ↑↓ 选、←→ 调数值或选「导航／传送」、
 /// 回车开关/进入/执行、退格返回。四层：
-///   第 0 层 分组（战斗辅助 / 导航辅助 / 剧情站点 / 复查记录 / 章节宝箱概览）
-///   → 第 1 层 条目（或线路/宝箱分类）→ 第 2 层 明细列表（站点/箱子）→ 第 3 层 该条的动作（导航／传送）。
+///   第 0 层 分组（战斗辅助 / 导航辅助 / 剧情站点 / 复查记录 / 章节宝箱概览 / 打坐点概览）
+///   → 第 1 层 条目（或线路/宝箱分类/打坐点）→ 第 2 层 明细列表（站点/箱子/打坐点）→ 第 3 层 该条的动作（导航／传送）。
 /// 开门静音其他播报（<see cref="A11yTolk.Suppressed"/>），关门恢复；与复查记录互斥（谁开门谁拥有 ↑↓）；
 /// 开门期间长按上键那套剧情菜单不开门（NavMenu.OnUpLongPress 里挡掉），免两个菜单抢按键。
 ///
@@ -23,7 +23,7 @@ namespace WkAccess.A11yMod;
 ///
 /// 2026-09-25 通用化：第 2/3 层原来硬编码成"剧情站点列表"，加「章节宝箱概览」时会变成两套
 /// 翻项/进入/返回的按键代码（= 早晚分叉）。现在统一由 <see cref="SettingDef.DetailProvider"/>
-/// 提供 <see cref="MenuList"/>：剧情站点与宝箱列表走同一段按键逻辑，行为天然一致。
+/// 提供 <see cref="MenuList"/>：剧情站点、宝箱列表、打坐点列表走同一段按键逻辑，行为天然一致。
 /// </summary>
 public static class SettingsMenu
 {
@@ -35,7 +35,7 @@ public static class SettingsMenu
     static int _groupIdx;
     static int _itemIdx;
 
-    // 条目缓存：只有动态组（「剧情站点」「章节宝箱概览」）是动态的（条目随当前章节变），
+    // 条目缓存：只有动态组（「剧情站点」「章节宝箱概览」「打坐点概览」）是动态的（条目随当前章节变），
     // 进组时算一次，别每次按键都重建一遍 SettingDef。静态组直接用注册表里的 Items。
     static SettingGroup? _itemsGroup;
     static List<SettingDef>? _items;

@@ -103,6 +103,9 @@ public static class SettingsRegistry
     /// <summary>「章节宝箱概览」组（2026-09-25：本章/战场/特殊三类箱子的开关概览与导航）。</summary>
     public static SettingGroup ChestGroup = null!;
 
+    /// <summary>「打坐点概览」组（2026-09-25：这一回有几个打坐点、哪几个还没用过、剩下的在哪）。</summary>
+    public static SettingGroup MeditationGroup = null!;
+
     public static void Init()
     {
         Build();
@@ -228,6 +231,17 @@ public static class SettingsRegistry
             EmptyHint = "现在列不出宝箱概览（不在游戏里，或者宝箱清单没装上）",
         };
         _groups.Add(ChestGroup);
+
+        // 「打坐点概览」（2026-09-25 用户需求）：这一回有几个打坐点、哪几个还没用过（还能领灵光点）、在哪儿。
+        // **加在最后（第 6 条）**，同样不动前面五条的位置。条目只有一个（打坐点不分"本章/战场/特殊"），
+        // 回车进列表 → 回车「导航／传送」。数据现读游戏自己的打坐点表，状态读存档名单（详见 MeditationOverview 类注释）。
+        MeditationGroup = new SettingGroup
+        {
+            Name = "打坐点概览",
+            ItemsProvider = BuildMeditationItems,
+            EmptyHint = "现在列不出打坐点（不在游戏里，或者判不出第几回）",
+        };
+        _groups.Add(MeditationGroup);
     }
 
     /// <summary>「剧情站点」组的条目 = 当前章节的线路。空列表 = 判不出章节（不在游戏内/story.json 没加载），
@@ -307,9 +321,7 @@ public static class SettingsRegistry
     {
         var entries = ChestOverview.BuildResolved(chapter, bucket);
         // 用游戏自己的回目名（"第四回·曲度紫鸳"），比光念"第4回"好认——用户是按回目名记地图的
-        var chapterName = "";
-        try { chapterName = StoryData.GetChapter(chapter)?.Name ?? ""; } catch { }
-        if (string.IsNullOrEmpty(chapterName)) chapterName = $"第{chapter}回";
+        var chapterName = ChapterTitle(chapter);
         var list = new MenuList
         {
             Title = $"{chapterName} {ChestOverview.BucketName(bucket)}",
@@ -327,6 +339,81 @@ public static class SettingsRegistry
             };
             if (e.Actor != null)
                 item.Actions.Add(new MenuAction { Name = "传送", Run = () => ChestOverview.TryTeleport(e) });
+            list.Items.Add(item);
+        }
+        return list;
+    }
+
+    /// <summary>回目名（"第二回·风起黄昏"）；判不出就退回"第2回"。</summary>
+    static string ChapterTitle(int chapter)
+    {
+        var name = "";
+        try { name = StoryData.GetChapter(chapter)?.Name ?? ""; } catch { }
+        return string.IsNullOrEmpty(name) ? $"第{chapter}回" : name;
+    }
+
+    /// <summary>「打坐点概览」组的条目 = 只有一条（打坐点不分"本章/战场/特殊"）。
+    /// 空列表 = 判不出章节（不在游戏内），由设置菜单念 EmptyHint。
+    /// 条目带 ValueProvider（实时"用过 D/T"）与 DetailProvider（回车进打坐点列表）。</summary>
+    static List<SettingDef> BuildMeditationItems()
+    {
+        var list = new List<SettingDef>();
+        try
+        {
+            int chapter = StoryData.GetCurrentChapter();
+            if (chapter <= 0) return list;
+            if (MeditationOverview.All.Count == 0)
+            {
+                // 打坐点表是游戏自己的 DB（不在游戏里/还没就绪时读不到）。空了就整组不可用，
+                // 免得报出"这一回没有打坐点"这种把读失败说成"真没有"的话。
+                A11yLog.Warning("[SettingsRegistry] 打坐点表为空（不在游戏里？），整组暂不可用");
+                return list;
+            }
+            list.Add(new SettingDef
+            {
+                Key = "meditation.chapter",
+                Name = "本章打坐点",
+                Kind = SettingKind.Action,
+                // 第 1 层边翻边念：停在这一条上就知道这一回还剩几个能领灵光点
+                ValueProvider = () =>
+                {
+                    var (used, total, unknown) = MeditationOverview.Summary(chapter);
+                    if (total == 0) return "这一回没有";
+                    if (unknown > 0) return $"共{total}个，名单没读到（分不出用没用）";
+                    return $"已用 {used}/{total}，还剩 {total - used} 个没用";
+                },
+                DetailProvider = () => BuildMeditationList(chapter),
+            });
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SettingsRegistry] 打坐点条目构建失败: {ex.Message}");
+        }
+        return list;
+    }
+
+    /// <summary>这一回的打坐点明细（第 2 层）。顺序由 MeditationOverview 定：没用过的在前、本图的在前（近→远）。
+    /// 每项动作：「导航」恒有（本图的会带路，不在本图的会告诉你它在哪儿）；「传送」只在**本图枚举到了活体**时给
+    /// ——坐标瞬移没有跨关卡加载，判错图会把人丢进未加载区域（与宝箱列表同一条守则）。</summary>
+    static MenuList BuildMeditationList(int chapter)
+    {
+        var entries = MeditationOverview.BuildResolved(chapter);
+        var list = new MenuList
+        {
+            Title = $"{ChapterTitle(chapter)} 打坐点",
+            Header = MeditationOverview.Header(chapter, entries),
+        };
+        for (int i = 0; i < entries.Count; i++)
+        {
+            var e = entries[i];
+            int idx = i, total = entries.Count;
+            var item = new MenuListItem
+            {
+                Text = () => MeditationOverview.ItemText(e, idx, total),
+                Actions = { new MenuAction { Name = "导航", Run = () => MeditationOverview.TryNavigate(e) } },
+            };
+            if (e.Actor != null)
+                item.Actions.Add(new MenuAction { Name = "传送", Run = () => MeditationOverview.TryTeleport(e) });
             list.Items.Add(item);
         }
         return list;
