@@ -1,5 +1,4 @@
 [
   {"map":"/Game/00Main/Maps/HFM02/HFM02_PersistentLevel","x":-35786,"y":-23024,"z":1561,"note":"向前跳跃"},
-  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":121259,"y":-62685,"z":6894,"note":"跳往碎玉池——前方落差，往下跳，跳下去再导航碎玉池"},
-  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":121351,"y":-44977,"z":5568,"note":"跳往花间桥——前方落差，往前跳下去就是花间桥土地庙，掉下去后刷新一次导航"}
+  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":121259,"y":-62685,"z":6894,"note":"跳往碎玉池——前方落差，往下跳，跳下去再导航碎玉池"}
 ]
