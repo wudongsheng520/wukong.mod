@@ -64,6 +64,7 @@ public static class MeditationOverview
 
     static List<MeditationEntry>? _all;
     static bool _tableWarned;
+    static bool _locWarned;
 
     /// <summary>打坐点总表（懒加载；不在游戏里/表没就绪时返回空表，下次再试）。
     /// 空表 = 菜单那一条报"这一回没有打坐点"或整组不可用，不会报错卡住。</summary>
@@ -75,7 +76,7 @@ public static class MeditationOverview
             if (cached != null) return cached;
             try
             {
-                var list = Load();
+                var list = Load(out int unresolved);
                 if (list.Count == 0)
                 {
                     // 游戏表读不到（绝大多数情况 = 还没进游戏）：**不缓存失败**，下次再读
@@ -86,8 +87,24 @@ public static class MeditationOverview
                     }
                     return list;
                 }
+                if (unresolved > 0)
+                {
+                    // 本地化还没就绪（地名还是 "MeditationPointDesc.4006.Name" 这种 key）：
+                    // **不缓存**，下次读表时自动重试；本次照样把列表给出去（位置/状态是对的，
+                    // 只有地名难看），并留一行日志——2026-09-25 实机就是这个症状。
+                    if (!_locWarned)
+                    {
+                        _locWarned = true;
+                        A11yLog.Warning($"[Meditation] 有 {unresolved}/{list.Count} 个地名没解析成中文"
+                                        + "（本地化未就绪？）→ 本次先按原样显示，下次读表会自动重试");
+                    }
+                    return list;
+                }
                 _all = list;
-                A11yLog.Info($"[Meditation] 打坐点表加载完成: {list.Count} 个点");
+                // 把 24 个"编号=地名"一次记全：实机对数时一眼就能看出本地化有没有解析对
+                // （2026-09-25 第一次实机就是地名没解析，念成了 "MeditationPointDesc.4006.Name"）
+                A11yLog.Info($"[Meditation] 打坐点表加载完成: {list.Count} 个点 —— "
+                             + string.Join(" ", list.ConvertAll(e => $"{e.Id}={e.Name}")));
                 return list;
             }
             catch (Exception ex)
@@ -98,30 +115,35 @@ public static class MeditationOverview
         }
     }
 
-    static List<MeditationEntry> Load()
+    /// <summary>读游戏自己的打坐点总表。<paramref name="unresolved"/> = 有几个地名没能解析成中文
+    /// （本地化未就绪），调用方据此决定要不要缓存。</summary>
+    static List<MeditationEntry> Load(out int unresolved)
     {
+        unresolved = 0;
         var list = new List<MeditationEntry>();
         var table = GameDBRuntime.GetTBMeditationPointDesc();
         if (table == null) return list;
         foreach (var row in table.List)
         {
             if (row == null || row.Id <= 0) continue;
+            var name = Loc(row.Name);
+            var scene = Loc(row.SceneName);
+            if (name.Length == 0 || B1WidgetResolvers.LooksLikeLocKey(name)) unresolved++;
             var e = new MeditationEntry
             {
                 Id = row.Id,
                 MapId = row.MapId,
-                Name = row.Name,
-                Scene = row.SceneName,
+                Name = name.Length > 0 ? name : "打坐点",
+                Scene = scene,
             };
-            // 奖励名从表里取（24 行全是 1006 灵光点 ×1）。ItemDesc.Name 是本地化 key → 走同一套解析。
-            // 显式 null 判断（net472 的 string.IsNullOrEmpty 没有 NotNullWhen 标注，用它留可空警告）
+            // 奖励名从表里取（24 行全是 1006 灵光点 ×1）。ItemDesc.Name 同样是本地化 key。
             try
             {
                 if (row.AwardList.Count > 0)
                 {
                     var desc = GameDBRuntime.GetItemDesc(row.AwardList[0].Id);
-                    var resolved = desc == null ? null : B1WidgetResolvers.ResolveFText(desc.Name);
-                    if (resolved != null && resolved.Length > 0) e.Award = resolved;
+                    var award = desc == null ? "" : Loc(desc.Name);
+                    if (award.Length > 0 && !B1WidgetResolvers.LooksLikeLocKey(award)) e.Award = award;
                 }
             }
             catch { }
@@ -129,6 +151,12 @@ public static class MeditationOverview
         }
         return list;
     }
+
+    /// <summary>表里的文本字段全是**本地化 key**（实机 2026-09-25 实测：直接念会念成
+    /// "MeditationPointDesc.4006.Name"），统一走 <see cref="B1WidgetResolvers.ResolveLocKey"/>：
+    /// 像 key 才解析，已经是中文的原样返回，解析不出来也原样返回（不会把好好的中文弄丢）。
+    /// 注意别用 ResolveFText 硬解析：对非 key 的中文再走一遍 ToFText 有解析成空的风险（同 ResolveLocKey 注释）。</summary>
+    static string Loc(string? raw) => B1WidgetResolvers.ResolveLocKey(raw) ?? "";
 
     /// <summary>该点属于第几回（表里 MapId 10/20/30/40/50 → 1~5）。</summary>
     static int ChapterOf(MeditationEntry e) => e.MapId / 10;
