@@ -15,8 +15,9 @@
     <!-- 稳定版开关（tools\package-stable.ps1 传 -p:Stable=true）：
          ① 定义 WKA_STABLE：编译期整个排除开发用的"战斗捕获"（Ctrl+W，A11y\CaptureLog.cs +
             BM\Diag\CaptureProbe.cs 连补丁一起不进包）、"全量单位清单导出"（BM\Diag\UnitTableDump.cs，
-            排查名字表用）与"路线录制"（Ctrl+E，BM\Diag\RouteRecorder.cs，录 NavMesh 走法固化内置路线用），
-            玩家版不含这三个开发功能；
+            排查名字表用）与"路线录制"（Ctrl+E，BM\Diag\RouteRecorder.cs，录 NavMesh 走法固化内置路线用）
+            和"真实轨迹录制"（Ctrl+Y，BM\Diag\TrailRecorder.cs，高频录玩家实际走位/跳点用），
+            玩家版不含这四个开发功能；
          ② 不把这份 DLL 部署进游戏目录：开发机 mod 目录里仍保留带 Ctrl+W/Ctrl+E 的调试版。
          普通构建（不带 -p:Stable=true）行为完全不变。 -->
     <PropertyGroup Condition="'$(Stable)' == 'true'">
@@ -28,6 +29,7 @@
         <Compile Remove="BM\Diag\CaptureProbe.cs" />
         <Compile Remove="BM\Diag\UnitTableDump.cs" />
         <Compile Remove="BM\Diag\RouteRecorder.cs" />
+        <Compile Remove="BM\Diag\TrailRecorder.cs" />
     </ItemGroup>
 
     <ItemDefinitionGroup>

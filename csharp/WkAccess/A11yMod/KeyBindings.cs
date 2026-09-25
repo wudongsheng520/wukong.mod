@@ -86,6 +86,15 @@ internal static class KeyBindings
         // 稳定版（-p:Stable=true）同样不编译这组开发功能，玩家包里没有这两个键。
         Utils.RegisterKeyBind(ModifierKeys.Control, Key.E, RouteRecorder.Toggle);
         Utils.RegisterKeyBind(ModifierKeys.Control | ModifierKeys.Shift, Key.E, RouteRecorder.Clear);
+
+        // Ctrl+Y → 真实轨迹录制开关（2026-09-25 用户需求）：打开后按 20Hz 高频记录玩家**真实走过的**
+        // 坐标（含朝向）——与 Ctrl+E 记的"mod 问出来的导航路线"不是一回事，这个记的是人实际怎么走、
+        // 从哪儿跳、跳到哪儿落地。用来在 NavMesh 断口/上下叠层的地图上录一条真实走法，事后固化成
+        // bundled-paths.json（接力点链或内置折线）。写到 mod 目录 trail-record.jsonl（追加，不覆盖）。
+        // Ctrl+Shift+Y → 删掉"刚才的录制"（只删最后一段；正在录就先停再删；连按可把文件删空）。
+        // 稳定版（-p:Stable=true）同样不编译这组开发功能，玩家包里没有这两个键。
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.Y, TrailRecorder.Toggle);
+        Utils.RegisterKeyBind(ModifierKeys.Control | ModifierKeys.Shift, Key.Y, TrailRecorder.DeleteLast);
 #endif
 
         // Ctrl+L → 复查播报记录（2026-09-21 用户方案）：开门/关门。开着的期间拿上下光标翻条目，

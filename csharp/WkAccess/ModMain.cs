@@ -277,6 +277,7 @@ public sealed class WkAccess : ICSharpMod
         RebirthPointLibrary.Save(force: true);   // 原生坐标库落盘（2026-08-13）
 #if !WKA_STABLE
         CaptureProbe.Stop();   // 战斗捕获（Ctrl+W）：卸载/热重载时关闭并冲刷捕获文件（2026-09-21）
+        TrailRecorder.Stop(speak: false);   // 真实轨迹录制（Ctrl+Y）：卸载/热重载时把缓冲落盘（2026-09-25）
 #endif
         GuideTipSpeaker.Stop();   // 教学提示条朗读（ID=65）：卸载后旧代码不再开口（2026-09-21）
         DropAnnouncer.Stop();     // 获得物品播报（数据侧）：作废在途批次（2026-09-21）
