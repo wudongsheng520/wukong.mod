@@ -17,7 +17,14 @@ public static class RouteMarks
         public float X, Y, Z;
         public string Note = "";
         public bool NearSpoken;   // 本次靠近是否已报（离开 25m 后复位）
+        public bool LevelSkipped; // 只因"不在同一层"被跳过（日志去重，2026-09-26）
     }
+
+    /// <summary>垂直容差（米，2026-09-26）：水平进了 10 米圈、但和标记不在同一层就不报。
+    /// 起因：盘丝洞六道断口上下叠在同一个平面投影里——用户在第六跳下面那条路上走时，
+    /// 模组把 72 米高的"第2跳"标记念了出来。六条落差标记的 z 直接取自真实轨迹，
+    /// 人站在同一层时高差 ≤1~5 米、到了下一层就是 10~18 米，所以 10 米一刀切得干净。</summary>
+    const double MarkVerticalM = 10.0;
 
     static readonly List<Mark> _marks = new();
     static bool _loaded;
@@ -91,6 +98,18 @@ public static class RouteMarks
                 double dist = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
                 if (dist <= 10.0)
                 {
+                    // 竖直方向另判一层（2026-09-26）：上下叠层的地图上，水平圈里可能有别的层的标记
+                    double dz = System.Math.Abs(m.Z - playerPos.Z) / 100.0;
+                    if (dz > MarkVerticalM)
+                    {
+                        if (!m.LevelSkipped)
+                        {
+                            m.LevelSkipped = true;
+                            A11yLog.Info($"[路线标记] 忽略({dist:F0}m/垂直差{dz:F0}m，不在同一层): {m.Note}");
+                        }
+                        continue;
+                    }
+                    m.LevelSkipped = false;
                     if (!m.NearSpoken)
                     {
                         m.NearSpoken = true;
@@ -101,6 +120,7 @@ public static class RouteMarks
                 else if (dist > 25.0)
                 {
                     m.NearSpoken = false;   // 离开 25m：下次靠近再报
+                    m.LevelSkipped = false;
                 }
             }
         }
