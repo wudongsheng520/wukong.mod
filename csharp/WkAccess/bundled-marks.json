@@ -2,7 +2,10 @@
   {"map":"/Game/00Main/Maps/HFM02/HFM02_PersistentLevel","x":-35786,"y":-23024,"z":1561,"note":"向前跳跃"},
   {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":121259,"y":-62685,"z":6894,"note":"跳往碎玉池——前方落差，往下跳，跳下去再导航碎玉池"},
   {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":127652,"y":-48316,"z":7900,"note":"跳往花间桥——前方落差，往下跳，下面是官方落点软垫，跳下去再导航花间桥"},
-  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":124488,"y":-42997,"z":9253,"note":"跳往花间桥·第1跳：前方落差约16米，往前跳，跳下去接着导航"},
-  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":124279,"y":-45049,"z":7593,"note":"跳往花间桥·前方落差，助跑往前跳，跳下去接着导航"},
-  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":124773,"y":-47234,"z":5013,"note":"跳往花间桥·第3跳：前方落差约32米，助跑往前跳，这一跳会掉血约177，注意血量"}
+  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":124640.9,"y":-43148.2,"z":9391,"note":"第1跳：落差17米，往前跳，跳下去接着导航"},
+  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":124247.6,"y":-45158.3,"z":7708.7,"note":"第2跳：落差15米，往前跳"},
+  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":124092.7,"y":-46805,"z":6198.9,"note":"第3跳：落差11米，往前跳"},
+  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":124701.1,"y":-47617.9,"z":5105.6,"note":"第4跳：落差18米，助跑往前跳，会掉血"},
+  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":125268.3,"y":-46383.3,"z":2761.5,"note":"第5跳：落差10米，往前跳"},
+  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":125933.8,"y":-45071.5,"z":1753,"note":"第6跳：落差13米，往前跳，跳完就到花间桥那层"}
 ]
