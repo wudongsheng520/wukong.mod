@@ -1353,9 +1353,13 @@
       },
       {"name": "堕龙壁撕符旧值第三方","category": "comment","x": 137564,"y": -37741,"z": 1552
       },
-      {"name": "堕龙壁落点","category": "zhixian","x": 138980,"y": -39577,"z": -14
+      {"name": "落点a","category": "zhixian","x": 138980,"y": -39577,"z": -14
       },
-      {"name": "落点c","category": "zhixian","x": 137806,"y": -40575,"z": -2812
+      {"name": "落点a旧名堕龙壁落点","category": "comment","x": 138980,"y": -39577,"z": -14
+      },
+      {"name": "落点b","category": "zhixian","x": 137806,"y": -40575,"z": -2812
+      },
+      {"name": "落点b旧名落点c","category": "comment","x": 137806,"y": -40575,"z": -2812
       },
       {"name": "猪八戒剧情","category": "zhixian","x": 124346,"y": -40574,"z": -7036
       },
