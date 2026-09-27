@@ -149,13 +149,8 @@ public static class ChestOverview
         return list;
     }
 
-    /// <summary>该分类下这一章有多少个容器（不查状态，给"本回有没有"用）。</summary>
-    public static int CountIn(int chapter, string bucket)
-    {
-        int n = 0;
-        foreach (var e in All) if (e.Chapter == chapter && e.Bucket == bucket) n++;
-        return n;
-    }
+    // 2026-09-26 清理：删掉 CountIn(chapter, bucket)——只数总数、不查开关状态，而设置菜单第 1 层
+    // 念的是"已开 D/T"，走的是 Summary();全仓库零调用。
 
     // ── 运行时解析（状态 + 是否当前地图 + 距离方位）──────────────
 

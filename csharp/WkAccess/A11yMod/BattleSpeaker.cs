@@ -41,13 +41,8 @@ public static class BattleSpeaker
         _playerBurst.Stop();
     }
 
-    /// <summary>伤害播报开关切换（Ctrl+K，2026-09-17）。关掉时把挂起的合并窗口/连续串一并丢弃——
-    /// 否则关完还会蹦出最后一句（"命中X"/"共受击X血"）继续截断读屏。</summary>
-    public static void ToggleEnabled()
-    {
-        Enabled = !Enabled;
-        if (!Enabled) Stop();
-    }
+    // 2026-09-26 清理：删掉 ToggleEnabled()——Ctrl+K 走 SettingsRegistry.ToggleBool(DamageSpeech)
+    // → 本类 SetEnabled，全仓库零调用；同一件事留两套入口只会走岔。
 
     /// <summary>伤害播报开关设置（设置菜单/快捷键共用入口）。关掉时丢弃挂起的合并窗口。</summary>
     public static void SetEnabled(bool on)
