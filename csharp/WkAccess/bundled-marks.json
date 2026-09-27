@@ -6,5 +6,6 @@
   {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":124092.7,"y":-46805,"z":6198.9,"note":"第3跳：落差11米，往前跳"},
   {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":124701.1,"y":-47617.9,"z":5105.6,"note":"第4跳：落差18米，助跑往前跳，会掉血"},
   {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":125268.3,"y":-46383.3,"z":2761.5,"note":"第5跳：落差10米，往前跳"},
-  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":125933.8,"y":-45071.5,"z":1753,"note":"第6跳：落差13米，往前跳，跳完就到花间桥那层"}
+  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":125933.8,"y":-45071.5,"z":1753,"note":"第6跳：落差13米，往前跳，跳完就到花间桥那层"},
+  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":106702,"y":2693,"z":-5890,"note":"沟壑断口——冲刺跳跃或者翻滚过去"}
 ]
