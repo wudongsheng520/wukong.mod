@@ -106,6 +106,9 @@ public static class SettingsRegistry
     /// <summary>「打坐点概览」组（2026-09-25：这一回有几个打坐点、哪几个还没用过、剩下的在哪）。</summary>
     public static SettingGroup MeditationGroup = null!;
 
+    /// <summary>「本章稀罕材料概览」组（2026-09-27：这一回还有哪些稀罕材料没拿到、在哪拿）。</summary>
+    public static SettingGroup RareMaterialGroup = null!;
+
     public static void Init()
     {
         Build();
@@ -242,6 +245,18 @@ public static class SettingsRegistry
             EmptyHint = "现在列不出打坐点（不在游戏里，或者判不出第几回）",
         };
         _groups.Add(MeditationGroup);
+
+        // 「本章稀罕材料概览」（2026-09-27 用户需求）：这一回还有哪些稀罕材料没拿到、在哪拿。
+        // **加在最后（第 7 条）**，不动前面六条的位置——盲人靠"第几条"记路径。
+        // 第 1 层 = 材料列表（每件带"已拿到/本章共几处"）；第 2 层 = 该材料本章的来源（未获取在前）。
+        // 数据 = 随 mod 打包的 rare-materials.tsv（离线对账出来的清单）；状态判据见 RareMaterialOverview 类注释。
+        RareMaterialGroup = new SettingGroup
+        {
+            Name = "本章稀罕材料概览",
+            ItemsProvider = BuildRareMaterialItems,
+            EmptyHint = "现在列不出稀罕材料（不在游戏里，或者材料清单没装上）",
+        };
+        _groups.Add(RareMaterialGroup);
     }
 
     /// <summary>「剧情站点」组的条目 = 当前章节的线路。空列表 = 判不出章节（不在游戏内/story.json 没加载），
@@ -414,6 +429,87 @@ public static class SettingsRegistry
             };
             if (e.Actor != null)
                 item.Actions.Add(new MenuAction { Name = "传送", Run = () => MeditationOverview.TryTeleport(e) });
+            list.Items.Add(item);
+        }
+        return list;
+    }
+
+    /// <summary>「本章稀罕材料概览」组的条目 = 本章有来源的材料（按 itemid 排序）。
+    /// 空列表 = 判不出章节（不在游戏内），由设置菜单念 EmptyHint。
+    /// 每个条目带 ValueProvider（实时"已拿到 D/T"）与 DetailProvider（回车进来源清单）。</summary>
+    static List<SettingDef> BuildRareMaterialItems()
+    {
+        var list = new List<SettingDef>();
+        try
+        {
+            int chapter = StoryData.GetCurrentChapter();
+            if (chapter <= 0) return list;
+            if (RareMaterialOverview.All.Count == 0)
+            {
+                // 清单是随 mod 打包的静态文件，读不到 = 装漏了（RareMaterialOverview 里已经记了 Error）
+                A11yLog.Error("[SettingsRegistry] 稀罕材料清单为空，整组不可用");
+                return list;
+            }
+            foreach (var m in RareMaterialOverview.MaterialsInChapter(chapter))
+            {
+                var captured = m;   // 闭包捕获：别在循环里直接用 m
+                list.Add(new SettingDef
+                {
+                    Key = "rare.material",
+                    Name = captured.DisplayName,
+                    Kind = SettingKind.Action,
+                    // 第 1 层边翻边念：停在这条就知道这一件拿了几个。
+                    // ★ 必须现算，不能用构建列表时那份快照——拿完东西回到菜单，值要立刻变
+                    ValueProvider = () =>
+                    {
+                        var (done, total) = RareMaterialOverview.Summary(chapter, captured.ItemId);
+                        return total == 0 ? "这一回没有" : $"{done}/{total}";
+                    },
+                    DetailProvider = () => BuildRareSourceList(chapter, captured),
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SettingsRegistry] 稀罕材料条目构建失败: {ex.Message}");
+        }
+        return list;
+    }
+
+    /// <summary>某一材料的来源明细（第 2 层）。顺序由 RareMaterialOverview 定：未获取在前、本图的在前（近→远）。
+    /// 商店行只给「获取方法」；其余给「导航」，本图活体额外给「传送」（与宝箱列表同一条守则）。</summary>
+    static MenuList BuildRareSourceList(int chapter, RareMaterial m)
+    {
+        var entries = RareMaterialOverview.BuildResolved(chapter, m.ItemId);
+        var list = new MenuList
+        {
+            Title = $"{ChapterTitle(chapter)} {m.DisplayName}",
+            Header = RareMaterialOverview.Header(chapter, m, entries),
+        };
+        for (int i = 0; i < entries.Count; i++)
+        {
+            var e = entries[i];
+            int idx = i, total = entries.Count;
+            var item = new MenuListItem
+            {
+                // 用 Func 而不是写死字符串：列表是在进列表那一刻快照的，导航后重进要拿到新距离
+                Text = () => RareMaterialOverview.ItemText(e, idx, total),
+            };
+            if (e.Kind == RareMaterialOverview.KindShop)
+            {
+                // 用户口径：商店来源回车就播报获取指引
+                item.Actions.Add(new MenuAction
+                {
+                    Name = "获取方法",
+                    Run = () => A11yTolk.Speak(RareMaterialOverview.Guidance(e), interrupt: true, bypassSuppress: true),
+                });
+            }
+            else
+            {
+                item.Actions.Add(new MenuAction { Name = "导航", Run = () => RareMaterialOverview.TryNavigate(e) });
+                if (e.Actor != null && e.Kind != RareMaterialOverview.KindBoss)
+                    item.Actions.Add(new MenuAction { Name = "传送", Run = () => RareMaterialOverview.TryTeleport(e) });
+            }
             list.Items.Add(item);
         }
         return list;
