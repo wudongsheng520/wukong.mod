@@ -10,7 +10,7 @@ namespace WkAccess.A11y;
 /// 这里把**当时真念出去的那一句**攒起来，随时能翻回去听。
 ///
 /// 记什么（用户拍板，别的都不记）：
-///   ① 掉落（<see cref="WkAccess.BM.UI.DropAnnouncer"/>，含名字解不出时的"获得未知物品×N"）
+///   ① 掉落（原 DropAnnouncer，数据侧那条 2026-09-27 已整体撤掉；现在只有音效版的"获得灵蕴"）
 ///   ② 教学（横幅 <see cref="WkAccess.BM.UI.GuideTipSpeaker"/> + 图文弹窗 GuidePopboxSpeaker）
 ///   ③ 游戏自己冒出来的弹窗 + 打坐奖励 + 升级（都在 PopupSpeaker 里）
 /// 不记：扫描、导航、交互提示（上香/宝箱/采集物）、页面名、喝葫芦回复、F1 朗读、危险/击杀播报——

@@ -133,6 +133,9 @@ public static partial class SceneMonitor
         Diag.CaptureProbe.OnTick();
 #endif
 
+        // 提示音播报（2026-09-27 捞回，原本 2026-09-21）：内部 1 秒节流，只做"维持经验绑定订阅"一件事
+        SoundHintSpeaker.Tick();
+
         // 剧情 CG 状态（2026-09-18）：订阅游戏电影事件（开始/结束），失败下轮重试；内部防重
         try
         {

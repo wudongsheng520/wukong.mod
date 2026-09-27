@@ -2,6 +2,7 @@ using System;
 using b1.EventDelDefine;
 using WkAccess.A11y;
 using WkAccess.BM.Navigation;
+using WkAccess.BM.UI;
 
 namespace WkAccess.BM.Battle;
 
@@ -60,6 +61,11 @@ public static class DefeatSpeaker
             // （名字/ResID/血条类型/距离/是否环境生物），供"打死怪之后发生了什么"复盘（2026-09-21）
             Diag.CaptureProbe.LogKill(victim, killer);
 #endif
+
+            // 提示音播报（2026-09-27 捞回，原本 2026-09-21）：记下"最近这次击杀"的名字——击杀后
+            // 约 0.1 秒那声 EVT_ui_hud_hint_travelnote_drop（游记/影神图新增条目）要认它，小怪一样
+            // 算名字（图鉴新增多数就是打小怪开出来的）。放在 Boss/头目过滤之前，小怪也记。
+            try { SoundHintSpeaker.NoteKill(EnvironmentScanner.ResolveUnitName(victim, out _)); } catch { }
 
             // 只播 Boss/头目（BossBar/EliteBar），小怪（EnemyBar）静默
             var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(victim);

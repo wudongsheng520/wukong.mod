@@ -148,9 +148,19 @@ public sealed class WkAccess : ICSharpMod
         // （组 ID → 节点 ID → GetGuideNodeDesc 的标题/正文）。目标类 internal，同样按名字挂。
         GuideTipSpeaker.Apply(_harmony);
 
-        // 获得物品播报改到数据侧（DSDropMain.DoASetDropItem）：不再轮询掉落面板，
-        // 教学横幅页把面板顶掉也照念（2026-09-21 用户拍板）
-        DropAnnouncer.Apply(_harmony);
+        // HUD 提示音 → 播报含义（经验/游记/灵蕴）：2026-09-21 加入、当日 02:09 被 revert，
+        // 2026-09-27 按用户要求原样捞回。目标类 B1UI.Script.GSUI.Util.GSUIAudioUtil 是
+        // internal（PatchAll 挂不上），跟 CaptureProbe/CloudMoveGate 一样按名字挂。
+        SoundHintSpeaker.Apply(_harmony);
+
+        // 【2026-09-27 用户拍板：只留音效版】数据侧的"获得物品播报"（DropAnnouncer，挂
+        // DSDropMain.DoASetDropItem，2026-09-21 引入）整体撤掉，连类文件一起从仓库移除——
+        // 它的最后一次完整版本在 Git 历史里，要捞回来：
+        //   git show 5736aca:csharp/WkAccess/BM/UI/DropAnnouncer.cs
+        //   （以及同提交里 ModMain 的 Apply/Stop 两行接线）
+        // 撤掉后：物品进包不再有"获得X×N"播报；灵蕴由 SoundHintSpeaker 认那声
+        // EVT_ui_hud_hint_lingyun_drop 念"获得灵蕴"（不带数量），特殊掉落（UIDropSpecial）
+        // 仍由 PopupSpeaker 的面板路径念。
 
         A11yLog.Info($"{ModNameFull} Init END.");
     }
@@ -280,7 +290,7 @@ public sealed class WkAccess : ICSharpMod
         TrailRecorder.Stop(speak: false);   // 真实轨迹录制（Ctrl+Y）：卸载/热重载时把缓冲落盘（2026-09-25）
 #endif
         GuideTipSpeaker.Stop();   // 教学提示条朗读（ID=65）：卸载后旧代码不再开口（2026-09-21）
-        DropAnnouncer.Stop();     // 获得物品播报（数据侧）：作废在途批次（2026-09-21）
+        SoundHintSpeaker.Stop();  // 提示音播报（经验/游记/灵蕴，2026-09-27 捞回）：退订经验绑定 + 作废在途攒稿
         SpeechQueue.Stop();       // 播报排队线：停轮询 + 作废在队的话（2026-09-22）
         ReviewMode.Stop();        // 复查播报记录：旧程序集不再响应按键回调（记录文件保留）
         SpeechHistory.Stop();     // 复查记录缓存清空（文件已在每条记录时逐条落盘，不会丢）

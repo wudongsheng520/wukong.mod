@@ -6,7 +6,7 @@ namespace WkAccess.A11y;
 /// 播报排队线（2026-09-22 用户拍板"先弄排队看看"）。
 ///
 /// 由来：全 mod 137 个播报点里 114 个是抢断式（<c>interrupt: true</c>），掉落也是
-/// （<see cref="WkAccess.BM.UI.DropAnnouncer"/>）——"获得X"一出口就把正在念的弹窗/教学内容
+/// （原数据侧 DropAnnouncer，2026-09-27 已整体撤掉）——"获得X"一出口就把正在念的弹窗/教学内容
 /// 从中间截断（复查记录 Ctrl+L 就是为这个善后）。这里给"不急、但要念完整"的那一类播报
 /// 单开一条排队线：
 ///   · 现在没人念 → 立刻念；
@@ -23,7 +23,8 @@ namespace WkAccess.A11y;
 ///
 /// 2026-09-23：**掉落播报退出这条线**（用户拍板"恢复一获取就播报那个版本"）。实机听感是
 /// 排队 = 晚念甚至丢念（14:48:21 掉的到 14:48:25 才念；14:52:04 补念又被抢断直接放弃），
-/// 而掉落是"东西到手"的确认音，晚几秒就等于没播。它现在直接抢断式开口，见 DropAnnouncer。
+/// 而掉落是"东西到手"的确认音，晚几秒就等于没播。它当时改成直接抢断式开口（DropAnnouncer，
+/// 该类 2026-09-27 已整体撤掉，掉落改由音效版 SoundHintSpeaker 负责）。
 ///
 /// 2026-09-23 补：光排队还不够——别的抢断式播报会把这句从中间掐掉，而掐掉之后就永远没了。
 /// 所以加了"被抢断就排回队首补念一次"（<see cref="CheckInterrupted"/>），并且开口前先躲开
@@ -56,7 +57,7 @@ public static class SpeechQueue
     static readonly object _lock = new object();
     static readonly List<Item> _pending = new List<Item>();
     static Timer? _timer;
-    static volatile bool _alive;    // 热重载/卸载后旧程序集闭嘴（与 DropAnnouncer 同款）
+    static volatile bool _alive;    // 热重载/卸载后旧程序集闭嘴（与已撤的 DropAnnouncer 同款）
 
     // ── "我正在念哪一句"（2026-09-23 补念机制）────────────────────────────────
     // 排队线开口时会记下：文本、自估念完时刻、开口时的抢断代际。轮询时若发现代际变了
