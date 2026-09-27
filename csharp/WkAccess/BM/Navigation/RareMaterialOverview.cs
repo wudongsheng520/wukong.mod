@@ -1,0 +1,630 @@
+using WkAccess.A11y;
+using WkAccess.A11y.UE;
+using WkAccess.BM.UI;
+
+namespace WkAccess.BM.Navigation;
+
+/// <summary>一条来源记录（rare-materials.tsv 的一行）+ 运行时解析结果。</summary>
+public sealed class RareSource
+{
+    /// <summary>物品 ID（1998 三冬虫 / 3925 通天角）。</summary>
+    public int ItemId;
+    /// <summary>物品名（`ItemDesc.Name`，离线生成时抄进来的）。</summary>
+    public string ItemName = "";
+    /// <summary>采集名 / 别名（"仙藤"）；没有就是空串。</summary>
+    public string Alias = "";
+    /// <summary>品阶：5 = 仙品，6 = 神珍（`ItemDesc.Quality`）。</summary>
+    public int Tier;
+    /// <summary>第几回（1..6）。0 = 离线没定下来（这种行不会出现在菜单里）。</summary>
+    public int Chapter;
+    /// <summary>来源类型：collect 采集点 / jar 破坏物（缸）/ chest 宝箱 / shop 商店 / boss。</summary>
+    public string Kind = "";
+    /// <summary>游戏内部子关卡名（只进日志）。</summary>
+    public string Level = "";
+    /// <summary>菜单里念的地点名。</summary>
+    public string Place = "";
+    /// <summary>场景物持久主键（collect/jar/chest 有；shop/boss 空）。</summary>
+    public string Guid = "";
+    public float X, Y, Z;
+    /// <summary>商店组号（只有 shop 用，可能形如 "4001/4002"）。</summary>
+    public int ShopGroup;
+    /// <summary>商品 ID（只有 shop 用，对应 `BuyRecords[].Id`）。</summary>
+    public int GoodsId;
+    /// <summary>限购份数（只有 shop 用）。tsv 里限购 N 就写 N 行，每行占一处。</summary>
+    public int Limit;
+    /// <summary>附加文案（商店写价格；boss 写"击败后获取"）。</summary>
+    public string Info = "";
+
+    // ── 运行时（每次 BuildResolved / Summary 覆盖）──
+    /// <summary>当前加载区域里的活体 actor（null = 这片区域现在没有它）。</summary>
+    public AActor? Actor;
+    /// <summary>是否在当前加载的这片区域里。**判据只有一条：枚举到了它的活体**（同 ChestOverview）。</summary>
+    public bool SameMap;
+    /// <summary>这一处是否已拿到。对 shop 行 = 这一份买满了（见 Bought 与计数口径）。</summary>
+    public bool Done;
+    /// <summary>这一处的已获取份数：collect/jar/chest 是 0/1；shop 是 min(买过几个, 限购)。</summary>
+    public int Bought;
+    /// <summary>状态读到了吗。false = 两条路都失效（**不许**当成"没拿到"，菜单要念"状态未知"）。</summary>
+    public bool Known;
+    /// <summary>水平距离（米）；-1 = 不在本图 / 算不出。</summary>
+    public double Distance = -1;
+    /// <summary>方位角（0 = 正前，顺时针）；只有本图才有意义。</summary>
+    public double Azimuth;
+}
+
+/// <summary>某件材料在当前这一回的汇总（菜单第 1 层用）。</summary>
+public sealed class RareMaterial
+{
+    public int ItemId;
+    /// <summary>菜单里的显示名："落伽香藤（仙藤）"；alias 空时就是物品名（"三冬虫"）。</summary>
+    public string DisplayName = "";
+    /// <summary>这一处已拿到几份（shop 行按买到的份数累加）。</summary>
+    public int Done;
+    /// <summary>这一回共几处（= 本章行数）。</summary>
+    public int Total;
+}
+
+/// <summary>
+/// 本章稀罕材料概览：「我这一回还有哪些稀罕材料没拿到、在哪拿」。
+///
+/// 数据 = 随 mod 打包的 rare-materials.tsv（16 列，离线对账出来的清单：24 件品阶 ≥ 仙品的材料
+/// × 六回里的每一处来源）。生成脚本 tools\gen-rare-materials.ps1；口径见 docs\稀罕材料概览-调研与计划.md。
+///
+/// 计数口径（手册 §3.2，别改）：**分母 = 这件材料在当前这一回的行数；分子 = 这些行里已获取的份数**。
+/// 别章拿过的不参与、背包里有几个也不参与。本章一行都没有的材料压根不进列表。
+///
+/// 状态判定按 kind 分开写，每条都有依据：
+///   ① collect / chest —— **与右键扫描同一口径**（<see cref="EnvironmentScanner.IsInteractDone"/>：
+///      持久状态 BeforeInactive(1) 或 AfterInactive(3) = 已交互）。两条路：本图活体的
+///      `BUC_InteractData.InteractUnitStatePersistent`，兜底读存档持久表
+///      `BIC_PersistentECSData.FindBUCDataByGuid`（只读；**FindOrAlloc 会给没记录的目标凭空建一条 =
+///      写存档，禁用**）。两处都没记录 = 从没交互过 = 未获取（口径同 ChestOverview，别分叉）。
+///   ② jar（缸）—— 只走一条路（整章状态机，不用加载地图）：
+///      `BIC_StateMachineData.GetCurrentSceneObjState(guid, out tags, bOuterQuery: false)`
+///      的标签里有没有 `BGW_FlowUtils.DestructionTag.State_CantGen_CantDrop`
+///      —— 那个标签是游戏的破坏物"已碎、不再生成、不再掉落"状态（`DestructionTagName` 常量字面量
+///      就是 `B1.SceneObj.Destruction.State_CantGen_CantDrop`）。
+///      为什么不像宝箱那样再叠"本图活体 / 存档持久表"两条路：`BUC_DestructibleData`
+///      （活体 `IsDestroyFinished` 和 `PersistentBUCData` 上的那个字段都挂在它上面）
+///      对 C# 是 CS0122 不可访问，强引用编译不过；而且缸砸了以后活体会消失，本图活体那条
+///      本来就不稳。所以收口到状态机这一条（2026-09-27 定稿）。
+///      ★ `bOuterQuery` **必须传 false**：传 true（默认值）会对本图活体发一次 `Spawn` 事件
+///        （反编译 BIC_StateMachineData.GetCurrentSceneObjState 实锤），那是有副作用的。
+///      读不到 = Known false（菜单念"状态未知"，**不许**当成"没砸"）。
+///   ③ shop —— 读存档里的购买记录：`BPC_PlayerRoleData.RoleData.RoleCs.Shop.BuyRecords`，
+///      每项 `Id` = 商品 ID、`Num` = 买过几个（取 role 的写法同 MeditationOverview.cs:177）。
+///      tsv 里限购 N 就写 N 行，第 i 行"买到了"的判据是 `Num >= i`。
+///   ④ boss —— 击败标志**在仓库里查不到可信接口**（T5 结论），所以这一版按手册的"最差方案"处理：
+///      `Known = false`，菜单念「状态未知」；分子退化为"这件材料在本章的已确认处数一律记 0"。
+///      实机验证后再定首选/兜底口径（见实现记录文档的未验证清单）。
+/// </summary>
+public static class RareMaterialOverview
+{
+    const string FileName = "rare-materials.tsv";
+
+    // 固定列数（手册 §5 冻结；改列号 = 全部错位）
+    const int ColumnCount = 16;
+
+    static List<RareSource>? _all;
+    static bool _loadFailed;
+
+    // ── 清单加载（照抄 ChestOverview.Load，只改列数与文件名）────────────
+
+    /// <summary>清单（懒加载，失败返回空表；只读，调用方不要改）。</summary>
+    public static List<RareSource> All
+    {
+        get
+        {
+            if (_all != null) return _all;
+            if (_loadFailed) return _all ?? new List<RareSource>();
+            try
+            {
+                _all = Load();
+                A11yLog.Info($"[RareMaterialOverview] {FileName} 加载完成: {_all.Count} 处来源");
+            }
+            catch (Exception ex)
+            {
+                _loadFailed = true;   // 打包自带的静态清单，缺了就是装错了，不再重试
+                A11yLog.Error($"[RareMaterialOverview] {FileName} 加载失败: {ex.Message}");
+                _all = new List<RareSource>();
+            }
+            return _all;
+        }
+    }
+
+    static List<RareSource> Load()
+    {
+        var list = new List<RareSource>();
+        var modDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName);
+        var path = Path.Combine(modDir, FileName);
+        if (!File.Exists(path))
+        {
+            A11yLog.Error($"[RareMaterialOverview] {FileName} 不存在: {path}");
+            return list;
+        }
+
+        var lines = File.ReadAllLines(path, System.Text.Encoding.UTF8);
+        bool header = true;
+        int bad = 0;
+        foreach (var raw in lines)
+        {
+            // 第一行是表头；顺带吃掉可能的 BOM（写到磁盘的工具不该加，但不值得因为这个整表报废）
+            var line = header ? raw.TrimStart('\uFEFF') : raw;
+            if (header) { header = false; continue; }
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            var f = line.Split('\t');
+            if (f.Length < ColumnCount) { bad++; continue; }
+            try
+            {
+                var s = new RareSource
+                {
+                    ItemId = int.Parse(f[0], System.Globalization.CultureInfo.InvariantCulture),
+                    ItemName = f[1],
+                    Alias = f[2],
+                    Tier = int.Parse(f[3], System.Globalization.CultureInfo.InvariantCulture),
+                    Chapter = int.Parse(f[4], System.Globalization.CultureInfo.InvariantCulture),
+                    Kind = f[5],
+                    Level = f[6],
+                    Place = f[7],
+                    Guid = f[8],
+                    X = float.Parse(f[9], System.Globalization.CultureInfo.InvariantCulture),
+                    Y = float.Parse(f[10], System.Globalization.CultureInfo.InvariantCulture),
+                    Z = float.Parse(f[11], System.Globalization.CultureInfo.InvariantCulture),
+                    ShopGroup = int.Parse(f[12], System.Globalization.CultureInfo.InvariantCulture),
+                    GoodsId = int.Parse(f[13], System.Globalization.CultureInfo.InvariantCulture),
+                    Limit = int.Parse(f[14], System.Globalization.CultureInfo.InvariantCulture),
+                    Info = f[15],
+                };
+                list.Add(s);
+            }
+            catch { bad++; }
+        }
+        if (bad > 0) A11yLog.Warning($"[RareMaterialOverview] {FileName} 有 {bad} 行解析失败（已跳过）");
+        int badKind = 0;
+        foreach (var s in list) if (!IsKind(s.Kind)) badKind++;
+        if (badKind > 0) A11yLog.Warning($"[RareMaterialOverview] {FileName} 有 {badKind} 行 kind 不认识（仍按未获取处理）");
+        return list;
+    }
+
+    static bool IsKind(string k) => k == KindCollect || k == KindJar || k == KindChest || k == KindShop || k == KindBoss;
+
+    public const string KindCollect = "collect";
+    public const string KindJar = "jar";
+    public const string KindChest = "chest";
+    public const string KindShop = "shop";
+    public const string KindBoss = "boss";
+
+    // ── 第 1 层：本章有来源的材料 ────────────────────────────────
+
+    /// <summary>本章有来源的材料，按 itemid 升序（稳定即可）。
+    /// Total = 本章行数；Done = 本章已获取份数（shop 行按买到的份数）。
+    /// **别章的行既不进分母也不进分子**；本章一行都没有的材料不进返回列表。</summary>
+    public static List<RareMaterial> MaterialsInChapter(int chapter)
+    {
+        var result = new List<RareMaterial>();
+        if (chapter <= 0) return result;
+        var byItem = new Dictionary<int, RareMaterial>();
+        foreach (var s in All)
+        {
+            if (s.Chapter != chapter) continue;
+            if (!byItem.TryGetValue(s.ItemId, out var m))
+            {
+                m = new RareMaterial { ItemId = s.ItemId, DisplayName = DisplayName(s) };
+                byItem[s.ItemId] = m;
+                result.Add(m);
+            }
+            m.Total++;
+        }
+        // 分子要现算（商店买过几个 / 缸砸没砸），所以在这里解析一次
+        FVector? playerPos = PlayerPos();
+        EnsureLiveIndex(force: false);
+        foreach (var s in All)
+        {
+            if (s.Chapter != chapter) continue;
+            Resolve(s, playerPos);
+            if (byItem.TryGetValue(s.ItemId, out var m)) m.Done += s.Bought;
+        }
+        result.Sort((a, b) => a.ItemId.CompareTo(b.ItemId));
+        return result;
+    }
+
+    /// <summary>单件材料在当前这一回的「已拿到 / 共几处」（菜单第 1 层值文本用）。</summary>
+    public static (int Done, int Total) Summary(int chapter, int itemId)
+    {
+        int total = 0, done = 0, unknown = 0;
+        try
+        {
+            FVector? playerPos = PlayerPos();
+            EnsureLiveIndex(force: false);
+            foreach (var s in All)
+            {
+                if (s.Chapter != chapter || s.ItemId != itemId) continue;
+                Resolve(s, playerPos);
+                total++;
+                done += s.Bought;
+                if (!s.Known) unknown++;
+            }
+            if (total > 0 && unknown == total)
+                A11yLog.Warning($"[RareMaterialOverview] 物品{itemId} 第{chapter}回: {total} 处**状态全都没读到**"
+                                + "→ 本次概览会全报未获取，请把日志发回来");
+        }
+        catch (Exception ex) { A11yLog.Warning($"[RareMaterialOverview] 统计异常: {ex.Message}"); }
+        return (done, total);
+    }
+
+    /// <summary>第 2 层：这一章这一件材料的全部来源，解析好状态/距离并排好序
+    /// （未获取在前 → 本图在前 → 近的在前 → 地点名/guid 兜底）。
+    /// 每次调用都重新解析（菜单每次进列表调一次，距离是进列表那一刻的实况）。</summary>
+    public static List<RareSource> BuildResolved(int chapter, int itemId)
+    {
+        var list = new List<RareSource>();
+        foreach (var s in All) if (s.Chapter == chapter && s.ItemId == itemId) list.Add(s);
+        if (list.Count == 0) return list;
+
+        FVector? playerPos = PlayerPos();
+        EnsureLiveIndex(force: true);   // 进列表强制重枚举：子关卡是流式加载的，缓存可能少了刚进来的
+        foreach (var s in list) Resolve(s, playerPos);
+        list.Sort(CompareSources);
+
+        int done = 0, here = 0, unknown = 0;
+        foreach (var s in list) { done += s.Bought; if (s.SameMap) here++; if (!s.Known) unknown++; }
+        A11yLog.Info($"[RareMaterialOverview] 物品{itemId} 第{chapter}回: 共{list.Count}处 已获取{done}"
+                     + $" 本区域{here} 状态未知{unknown}");
+        if (unknown == list.Count && list.Count > 0)
+            A11yLog.Warning($"[RareMaterialOverview] 物品{itemId} 第{chapter}回: {list.Count} 处**一条记录都没读到**"
+                            + "（活体 / 状态机 / 存档持久表都是空）→ 本次概览会全部报未获取，请把日志发回来");
+        if (here == 0 && list.Count > 0)
+            A11yLog.Info($"[RareMaterialOverview] 物品{itemId} 第{chapter}回: 这片区域里一处都没有"
+                         + "（子关卡没加载 / 都在其它区域），只能报总数");
+        return list;
+    }
+
+    /// <summary>未获取在前 → 本图在前（近→远）→ 地点名/关卡/guid 兜底（保证顺序稳定可预期）。</summary>
+    static int CompareSources(RareSource a, RareSource b)
+    {
+        if (a.Done != b.Done) return a.Done ? 1 : -1;
+        if (a.SameMap != b.SameMap) return a.SameMap ? -1 : 1;
+        if (a.SameMap && b.SameMap)
+        {
+            int c = a.Distance.CompareTo(b.Distance);
+            if (c != 0) return c;
+        }
+        int n = string.CompareOrdinal(a.Place, b.Place);
+        if (n != 0) return n;
+        n = string.CompareOrdinal(a.Kind, b.Kind);
+        if (n != 0) return n;
+        n = string.CompareOrdinal(a.Level, b.Level);
+        if (n != 0) return n;
+        return string.CompareOrdinal(a.Guid, b.Guid);
+    }
+
+    // ── 运行时解析 ──────────────────────────────────────────────
+
+    // 当前地图的 交互物 guid → actor 索引（重建时机：地图名变了 / 强制刷新）
+    static Dictionary<string, AActor>? _liveByGuid;
+    static string _liveMapName = "";
+    static bool _warnedLookup;
+    static bool _warnedShop;
+
+    static FVector? PlayerPos()
+    {
+        try
+        {
+            var pawn = WkUtils.GetControlledPawn();
+            if (pawn != null && !pawn.IsDestroyed) return pawn.GetActorLocation();
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>世界枚举一次，建立本图交互物的 guid→actor 索引（复用 WorldEntityScanner 的全量枚举）。
+    /// 与 ChestOverview.EnsureLiveIndex 同一套写法（同图判定只有这一条路）。</summary>
+    static void EnsureLiveIndex(bool force)
+    {
+        string map = "";
+        try { map = WkUtils.GetWorld()?.GetName() ?? ""; } catch { }
+        if (!force && _liveByGuid != null && _liveMapName == map) return;
+
+        var idx = new Dictionary<string, AActor>(StringComparer.Ordinal);
+        int noGuid = 0;
+        try
+        {
+            foreach (var a in WorldEntityScanner.GetInteractableActors())
+            {
+                try
+                {
+                    if (a == null || a.IsDestroyed) continue;
+                    var g = BGUFuncLibSceneObj.BGUGetFinalGuidByComponent(a);
+                    if (string.IsNullOrEmpty(g)) { noGuid++; continue; }
+                    if (!idx.ContainsKey(g)) idx[g] = a;
+                }
+                catch { }
+            }
+        }
+        catch (Exception ex) { A11yLog.Warning($"[RareMaterialOverview] 本图交互物枚举异常: {ex.Message}"); }
+
+        _liveByGuid = idx;
+        _liveMapName = map;
+        A11yLog.Info($"[RareMaterialOverview] 本图交互物索引: 地图[{map}] {idx.Count} 个带 guid"
+                     + (noGuid > 0 ? $"（{noGuid} 个取不到 guid，已跳过）" : ""));
+    }
+
+    /// <summary>解析一条来源：是否在这片区域、活体、获取状态、距离方位。</summary>
+    static void Resolve(RareSource s, FVector? playerPos)
+    {
+        s.Actor = null;
+        s.SameMap = false;
+        s.Distance = -1;
+        s.Azimuth = 0;
+        s.Done = false;
+        s.Bought = 0;
+        s.Known = false;
+
+        try
+        {
+            if (s.Kind == KindShop) { ResolveShop(s); return; }
+            if (s.Kind == KindBoss) { ResolveBoss(s); return; }
+
+            // ① 本区域活体
+            EnsureLiveIndex(force: false);
+            if (_liveByGuid != null && !string.IsNullOrEmpty(s.Guid)
+                && _liveByGuid.TryGetValue(s.Guid, out var a) && a != null && !a.IsDestroyed)
+            {
+                s.Actor = a;
+                s.SameMap = true;
+                // jar 的"砸没砸"由状态机（ResolveJarStateMachine）按 guid 读，这里只认活体与距离
+                if (s.Kind != KindJar) ResolveInteractLive(s, a);
+            }
+
+            var world = WkUtils.GetWorld();
+
+            // ② 兜底找活体（世界枚举里没有：可能没挂 BUS_GuidComp，走游戏自己的 guid→actor 表）
+            if (s.Actor == null && world != null && !string.IsNullOrEmpty(s.Guid))
+            {
+                var a2 = BGU_DataUtil.GetActorByGuid(world, s.Guid);
+                if (a2 != null && !a2.IsDestroyed)
+                {
+                    s.Actor = a2;
+                    s.SameMap = true;
+                    if (s.Kind != KindJar) ResolveInteractLive(s, a2);
+                }
+            }
+
+            // ③ 不依赖活体的整章判据
+            if (!s.Known && s.Kind == KindJar) ResolveJarStateMachine(s, world);
+            if (!s.Known && (s.Kind == KindCollect || s.Kind == KindChest)) ResolvePersistentTable(s, world);
+
+            // 距离方位：**只对枚举到活体的来源算**。没活体时坐标是 pak 里的静态值，跨子关卡不可比
+            // （ChestOverview 2026-09-25 实机踩坑：算出来的"4 米"会指向空地）。
+            if (s.Actor != null && playerPos != null)
+            {
+                try
+                {
+                    var p = s.Actor.GetActorLocation();
+                    s.X = p.X; s.Y = p.Y; s.Z = p.Z;   // 活体坐标优先（比 pak 里的静态坐标新）
+                    double dx = s.X - playerPos.Value.X, dy = s.Y - playerPos.Value.Y;
+                    s.Distance = Math.Sqrt(dx * dx + dy * dy) / 100.0;
+                    s.Azimuth = EnvironmentScanner.RecalcAzimuth(new FVector(s.X, s.Y, s.Z));
+                }
+                catch { }
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_warnedLookup)
+            {
+                _warnedLookup = true;   // 只记一次，别刷屏
+                A11yLog.Error($"[RareMaterialOverview] 状态读取异常（后续同类只记一次）: {ex.Message}");
+            }
+        }
+    }
+
+    /// <summary>采集点 / 宝箱：活体上的持久状态（与右键扫描读的是同一个字段）。</summary>
+    static void ResolveInteractLive(RareSource s, AActor a)
+    {
+        var d = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(a);
+        if (d == null) return;
+        int state = (int)d.InteractUnitStatePersistent;
+        SetInteractState(s, state);
+    }
+
+    /// <summary>采集点 / 宝箱的兜底：存档持久表（整章都在，含没加载的地图）。
+    /// **只读查询**：FindOrAllocBUCDataByGuid 会给没记录的目标凭空建一条 = 写存档，禁用。</summary>
+    static void ResolvePersistentTable(RareSource s, UObject? world)
+    {
+        if (world == null || string.IsNullOrEmpty(s.Guid)) return;
+        var pes = BGU_DataUtil.GetGameInstanceReadonlyData<BIC_PersistentECSData, BIC_PersistentECSData>(world);
+        if (pes == null) return;
+        if (pes.FindBUCDataByGuid(s.Guid, 0, out var buc) && buc != null && buc.BUCInteractData != null)
+            SetInteractState(s, buc.BUCInteractData.InteractUnitStatePersistent);
+    }
+
+    /// <summary>破坏物的整章判据：场景物状态机。bOuterQuery 必须 false（true 会发 Spawn 事件）。</summary>
+    static void ResolveJarStateMachine(RareSource s, UObject? world)
+    {
+        if (world == null || string.IsNullOrEmpty(s.Guid)) return;
+        var smd = BGU_DataUtil.GetGameInstanceReadonlyData<IBIC_StateMachineData, BIC_StateMachineData>(world);
+        if (smd == null) return;
+        if (!smd.GetCurrentSceneObjState(s.Guid, out var tags, bOuterQuery: false)) return;
+        s.Known = true;
+        s.Done = tags.HasTag(BGW_FlowUtils.DestructionTag.State_CantGen_CantDrop);
+        s.Bought = s.Done ? 1 : 0;
+    }
+
+    /// <summary>交互物持久状态 → 已获取（口径同 EnvironmentScanner.IsInteractDone：1/3 = 已交互）。</summary>
+    static void SetInteractState(RareSource s, int state)
+    {
+        s.Known = true;
+        s.Done = state == 1 || state == 3;
+        s.Bought = s.Done ? 1 : 0;
+    }
+
+    /// <summary>商店：读存档里的购买记录（`BuyRecords[].Id` = 商品 ID、`Num` = 买过几个）。
+    /// tsv 里限购 N 写了 N 行，第 i 行"买到了"的判据是 Num >= i（见 Resolve 的 Bought 说明）。</summary>
+    static void ResolveShop(RareSource s)
+    {
+        int num = ReadBoughtCount(s.GoodsId);
+        s.Known = num >= 0;
+        if (num < 0) return;
+        s.Bought = num;
+        s.Done = s.Limit > 0 && num >= s.Limit;
+    }
+
+    /// <summary>某商品买过几个；-1 = 没读到（角色进度还没就绪 / 不在游戏里）。
+    /// 取 role 的写法与 MeditationOverview.ReadUsedIds 同源。</summary>
+    static int ReadBoughtCount(int goodsId)
+    {
+        if (goodsId <= 0) return -1;
+        try
+        {
+            var ctrl = WkUtils.GetPlayerController();
+            if (ctrl == null) return -1;
+            var role = BGU_DataUtil.GetReadOnlyData<BPC_PlayerRoleData>(ctrl);
+            var shop = role?.RoleData?.RoleCs?.Shop;
+            if (shop == null) return -1;
+            var recs = shop.BuyRecords;
+            for (int i = 0; i < recs.Count; i++)
+            {
+                var r = recs[i];
+                if (r != null && r.Id == goodsId) return r.Num;
+            }
+            return 0;   // 读到了名单，但没这条记录 = 没买过
+        }
+        catch (Exception ex)
+        {
+            if (!_warnedShop)
+            {
+                _warnedShop = true;   // 只记一次，别刷屏
+                A11yLog.Error($"[RareMaterialOverview] 商店购买记录读取异常（后续同类只记一次）: {ex.Message}");
+            }
+            return -1;
+        }
+    }
+
+    /// <summary>boss：击败标志在仓库里查不到可信接口（T5 结论），这一版一律 Known = false。
+    /// 菜单会念「状态未知」——**不许**降级成"没打过"（那会让盲人白跑一趟）。</summary>
+    static void ResolveBoss(RareSource s)
+    {
+        s.Known = false;
+        s.Done = false;
+        s.Bought = 0;
+    }
+
+    // ── 播报文本 ────────────────────────────────────────────────
+
+    /// <summary>这一条来源在菜单里念的地点名。带别名的物品不在这里拼（那是第 1 层的事）。</summary>
+    public static string DisplayName(RareSource s) => s.Place;
+
+    /// <summary>第 1 层那条的显示名：alias 空 = 物品名；否则「物品名（别名）」。 */
+    public static string MaterialName(int itemId, string itemName, string alias)
+        => string.IsNullOrEmpty(alias) ? itemName : $"{itemName}（{alias}）";
+
+    /// <summary>列表里一处的播报：
+    ///   在这片区域：「第1处，共7处，黑风山·翠竹林-蛇径，前方，12米，未获取」
+    ///   不在这片：「第1处，共7处，隐·旧观音禅院，不在这片区域，未获取」
+    ///   商店 / boss：不念方位距离（没有可站的活体，坐标是配置值）
+    /// **不在区域的不念方位距离**——那坐标是 pak 里的静态值，跨子关卡不可比，念出来就是把人往空地指。</summary>
+    public static string ItemText(RareSource s, int index, int total)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append("第").Append(index + 1).Append("处，共").Append(total).Append("处，").Append(s.Place);
+        bool canGuide = s.Kind != KindShop && s.Kind != KindBoss;
+        if (!canGuide)
+        {
+            // 商店 / boss 没有"你站过去"这回事，直接接状态
+        }
+        else if (s.SameMap && s.Distance >= 0)
+        {
+            sb.Append('，').Append(EnvironmentScanner.AzimuthToWord(s.Azimuth));
+            int m = (int)Math.Round(s.Distance);
+            if (m > 0) sb.Append('，').Append(m).Append('米');
+            else sb.Append('，').Append("就在脚下");
+        }
+        else
+        {
+            sb.Append('，').Append("不在这片区域");
+        }
+        sb.Append('，').Append(StatusWord(s));
+        return sb.ToString();
+    }
+
+    /// <summary>一条来源的状态词。shop 行按"这一份买到了吗"报（限购 3 写了 3 行，逐行判）。</summary>
+    static string StatusWord(RareSource s)
+    {
+        if (s.Kind == KindShop && s.Limit > 0)
+        {
+            // 分母已按限购展开成多行，这里只报"这一份"的实况
+            return s.Done ? "已获取" : (s.Bought > 0 ? "已获取" : "未获取");
+        }
+        if (!s.Known) return "状态未知";
+        return s.Done ? "已获取" : "未获取";
+    }
+
+    /// <summary>进列表时的摘要：「共7处，已拿到5处，还差2处」；本图有的话再接「其中3处在这片区域」。
+    /// 本图一处都没有时不播报这件事（同 ChestOverview：每条自己会念「不在这片区域」）。</summary>
+    public static string Header(int chapter, RareMaterial m, List<RareSource> list)
+    {
+        if (list.Count == 0)
+            return chapter <= 0 ? "不知道现在在第几回" : "这一回没有它的来源";
+        int done = 0, here = 0, unknown = 0;
+        foreach (var s in list) { done += s.Bought; if (s.SameMap) here++; if (!s.Known && s.Kind != KindBoss) unknown++; }
+        var text = $"共{list.Count}处，已拿到{done}处，还差{list.Count - done}处";
+        if (here > 0) text += $"，其中{here}处在这片区域";
+        if (unknown > 0) text += $"，{unknown}处状态未知";
+        return text;
+    }
+
+    // ── 导航 / 传送（走 NavMenu 的交互锁那一套，与右键锁定同源）────
+
+    /// <summary>导航到这一处来源：锁定交互槽并开始跟随。不在这片区域 → 已播报原因并返回 false。</summary>
+    public static bool TryNavigate(RareSource s)
+    {
+        if (!Usable(s, "导航")) return false;
+        return NavMenu.TryLockInteractPoint(NavName(s), s.X, s.Y, s.Z, s.Actor);
+    }
+
+    /// <summary>传送到这一处来源：同区域才传（跨区域没有关卡加载，坐标瞬移会把人丢到本区域的对应坐标上）。
+    /// 商店 / boss 没有活体，一律不给传送。</summary>
+    public static bool TryTeleport(RareSource s)
+    {
+        if (s.Kind == KindShop) return false;
+        if (!Usable(s, "传送")) return false;
+        return NavMenu.TryTeleportInteractPoint(NavName(s), s.X, s.Y, s.Z, s.Actor);
+    }
+
+    /// <summary>导航/传送时念的名字：已获取的补一句，免得对着拿过的东西还带路。</summary>
+    static string NavName(RareSource s) => s.Done ? s.Place + "（已获取）" : s.Place;
+
+    /// <summary>能不能去：**必须在这片区域里枚举到它**（<see cref="RareSource.SameMap"/>）。
+    /// 不在就给一句能让人接下去的话。</summary>
+    static bool Usable(RareSource s, string action)
+    {
+        if (s.SameMap && s.Actor != null) return true;
+        A11yLog.Info($"[RareMaterialOverview] {action}跳过（不在这片区域）: {s.Place} 图[{s.Level}] kind={s.Kind}");
+        A11yTolk.Speak($"它在{s.Place}，不在这片区域；先过去，到了再打开概览就能带路",
+                       interrupt: true, bypassSuppress: true);
+        return false;
+    }
+
+    /// <summary>商店来源回车念的获取指引：第几回 + 哪家店 + 什么价 + 限购几个 + 你买过几个。
+    /// 用户口径（手册 §3.3）：商店条目文案是「在第几章土地庙 / ××NPC 可购买」再补价格、限购、买过几个。</summary>
+    public static string Guidance(RareSource s)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append(MaterialName(s.ItemId, s.ItemName, s.Alias));
+        if (s.ShopGroup > 0) sb.Append("，第").Append(s.Chapter).Append("回 ").Append(s.Place).Append(" 可购买");
+        else sb.Append("，在").Append(s.Place);
+        if (!string.IsNullOrEmpty(s.Info)) sb.Append('，').Append(s.Info);
+        if (s.Limit > 0)
+        {
+            sb.Append("，限购 ").Append(s.Limit).Append(" 份");
+            if (s.Known) sb.Append("，你买过 ").Append(Math.Min(s.Bought, s.Limit)).Append(" 份");
+            else sb.Append("，你买过几份没读到");
+        }
+        else
+        {
+            sb.Append("，不限量");
+        }
+        return sb.ToString();
+    }
+}
