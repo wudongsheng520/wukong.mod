@@ -1,0 +1,55 @@
+key	value
+xian.HFS01_Item_Treasure_Swamp	黑风山·翠竹林-白雾泽
+xian.HFM02_Village_Item_Treasure	黄风岭·沙门村-村口
+xian.HFM02_MountainVillage_Item_Treasure	黄风岭·卧虎寺-寺门
+xian.LYS_Item_Treasure_StupasDungeon	小西天·浮屠界-上层
+xian.LYS_Item_Treasure_OutsideTemple	小西天·极乐谷-快活林
+xian.LYS_Item_Treasure_FrontMountain	小西天·苦海-苦海北岸
+xian.PSD_Item_Treasure_Erceng	盘丝洞·中层
+xian.PSD_Item_Treasure_HuangHuaGuan	黄花观·金光
+xian.ZYS01_Item_Treasure_forest	紫云山·千花谷
+xian.HYS_Item_Treasure_Ashforest	火焰山·灰烬林
+xian.HYS_Item_Treasure_HeavenRoad	火焰山·丹灶谷
+place.HFS01	黑风山·黑风洞
+place.HFM02	黄风岭·黄风阵
+place.LYS	小西天·极乐谷
+place.HYS	火焰山·丹灶谷
+place.PSD	盘丝洞·朱家大院
+place.PSD_HuangHuaGuan	黄花观·金光
+place.ZYS01	紫云山·落花庄
+place.BSD02	璧水洞·炼魔坑
+jar.info	打碎即得三冬虫
+boss.info	击败后获取
+boss.unknown	待确认 boss 战场
+boss.infoUnknown	击败后获取（战场未确认）
+craft.unknown	第{0}回 boss 奖励（战场未确认）
+shop.4001	第四回 土地庙
+shop.4002	第四回 土地庙
+shop.5001	第五回 土地庙
+shop.5002	第五回 土地庙
+shop.2103	第三回 土地庙（小西天）
+shop.2104	第三回 土地庙（小西天）
+shop.2105	第三回 土地庙（小西天）
+shop.2501	黑风山 申猴处
+shop.250102	六六村 申猴处
+shop.250103	六六村 申猴处
+shop.250104	六六村 申猴处
+shop.9400	第六回 土地庙
+shop.9450	第六回 土地庙
+shop.9500	第六回 土地庙
+shop.9550	第六回 土地庙
+shop.9600	第六回 土地庙
+alias.1999	仙藤
+boss.arena	·
+boss.arena.huangmei	小西天·小雷音寺
+boss.kangjinlong	亢金龙
+boss.dudidawang	毒敌大王
+boss.kangjinxingjun	亢金星君
+boss.xiaohuanglong	小黄龙
+boss.honghaier	红孩儿
+boss.huiyuemojun	晦月魔君
+boss.baiyanmojun	百眼魔君
+boss.huangmei	黄眉
+shop.fallback	第{0}回商店
+shop.info.price	{0} 灵蕴
+shop.info.replenish	补货
