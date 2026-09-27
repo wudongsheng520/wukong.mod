@@ -21,6 +21,7 @@
 | `voice-marker-events.txt` | 1,765 | 语音/台词类事件名 |
 | `voice-markers.tsv` | 1,768 | 事件名 → 中文轨/英文轨的台词 id（含 `#start`/`#end`，可对 `loc-strings.json` 查原文） |
 | `pak-audio-paths.txt` | 101,890 | 原始路径清单（8 MB）：pak 里**所有**与 Audio 有关的文件 |
+| `uiword-table-dump.txt` | 5,066 | **官方界面词表 `FUStUIWordDesc` 的原始转储**（`f1`=ID、`f2`=枚举名、`f3`=中文），2026-09-27 从游戏 `PBTable` 里倒出来的底稿——第 3.1 节末行"那几条提示音屏幕上根本没字"就是在这张表里逐词搜出来的（当时它在工作区 `_tools\` 下，2026-09-27 归档进仓库） |
 
 主表里的"分类"就是 pak 内的目录：
 
@@ -77,6 +78,12 @@ b1/Content/00Main/Audio/SFX/Enemy/GYCY/YanJianXi/ENM_GYCY_YanJianXi_ATK_Impact_H
 `Init.bnk` / `BNK_System.bnk` / `BNK_msc_ui_714.bnk`）——这正是当初"从声音包名字里翻不到、
 只能抓包"的原因。
 
+（补记：按官方资产目录数，`SFX/UI/HUD/` 正好也是 50 个，但两份 50 不是同一批——目录那份里
+还有 `EVT_ui_hud_shortcutitem_switch` / `EVT_ui_hud_style_switch` / `EVT_player_bianshen_jiashi_full` /
+`EVT_ui_bossrush_fail_paint` / `EVT_ui_kill_jisha_*` 这些不属于"提示音"的。播报那条腿认的是**前缀**
+（`ui_hud_hint_` / `hud_player_` / `ui_hint_` / `hud_hint_` / `ui_hud_` / `ui_bossrush_`），
+不认这张表，所以表差一两个不影响。）
+
 mod 现在已经在用的：
 
 | 事件名 | 含义 | mod 里的处理 |
@@ -84,28 +91,57 @@ mod 现在已经在用的：
 | `EVT_ui_hud_hint_xp_gain` | 经验到账 | 念"获得经验"（并订经验数值绑定） |
 | `EVT_ui_hud_hint_travelnote_drop` | **游记（影神图）新增条目** | 念"游记新增：<最近击杀的怪>" |
 | `EVT_ui_hud_hint_lingyun_drop` | 灵蕴到账 | 取账本上的灵蕴便签念 |
-| `EVT_ui_hud_hint_item*_drop` | 物品到手（小/中/任务…） | 取账本上的物品便签念 |
+| `EVT_ui_hud_hint_item*_drop` | 物品到手（小 / 中三档 / 任务） | 取账本上的物品便签念 |
+| `EVT_ui_hud_hint_itembig_show` / `_show_p2` | 大件展示（精魄 / 习得 / 贵重物） | 同上（**门 4 的 AkEvent 版**，2026-09-27 补挂） |
 | `EVT_ui_hud_hint_tutorial_tips_show` | 教学提示条 | 交给 `GuideTipSpeaker`，本族只列进"已知" |
+| `EVT_hud_player_gunshi_level1..4` / `EVT_ui_hint_gunshi_max` | 棍势蓄到第 N 段 / 蓄满 | 念"棍势N段" / "棍势已满"（**唯一还保留的自编词**） |
 
 **还没用上的（表里查出来的）**：
 
-| 事件名 | 含义 |
-|---|---|
-| `EVT_ui_hud_hint_itemmedium_drop_level03` | 中物品到手（第三档） |
-| `EVT_ui_hud_hint_itemmedium_drop_quest` | **任务物品**到手（也是那声锣） |
-| `EVT_ui_hud_hint_talentpoint_gain` | 天赋点增加 |
-| `EVT_ui_hud_hint_fashu_nocd` / `_unfull` / `_item_unfull` | 法术还在冷却 / 修为不够 / 材料不够 |
-| `EVT_ui_hud_hint_itembig_show` / `_show_p2` / `_disappear` | 大件展示（获得重要物品的居中大图标） |
-| `EVT_ui_hud_xintiao` / `_stop` | 心跳（血量低时的警示音） |
-| `EVT_ui_hud_hint_baxu_*` | 巴骨/接触提示（4 条） |
-| `EVT_ui_hud_hint_mapname_appear` / `_disappear` | 地图名浮现/消失 |
-| `EVT_ui_hud_hint_bianshen_firstget` | 首次获得变身 |
+| 事件名 | 含义 | 状态 |
+|---|---|---|
+| `EVT_ui_hud_hint_itemmedium_drop_level03` | 中物品到手（第三档） | ✅ 已由 `item*_drop` 通配覆盖 |
+| `EVT_ui_hud_hint_itemmedium_drop_quest` | **任务物品**到手（也是那声锣） | ✅ 同上 |
+| `EVT_ui_hud_hint_talentpoint_gain` | 灵光点增加 | 已知不念（`PopupSpeaker` 已按数值念"灵光点 +N"） |
+| `EVT_ui_hud_hint_itembig_disappear` | 大件展示收起 | 已知不念（纯动效收尾） |
+| `EVT_ui_hud_hint_fashu_unfull` | 法力 / 气力不足，无法施展 | 只念**界面文案**（游戏原文），音效不念 |
+| `EVT_ui_hud_hint_fashu_item_unfull` | **通用警告音**（任何 WarnTips 都响它，本身无含义） | 同上（音效不念） |
+| `EVT_ui_hud_hint_fashu_nocd` | 法术还在冷却（无界面文案） | **不念**（词是我们猜的，2026-09-27 用户拍板撤掉） |
+| `EVT_hud_player_fashu_full` / `bianshen_full` / `bianshen_shuangtoushu_full` | 法术 / 变身蓄满 | **不念**（同上） |
+| `EVT_ui_hud_xintiao` / `_stop` | 心跳（血量低） | **不念**（同上） |
+| `EVT_hud_player_gunshi_qiehuan` | 棍法（架势）切换 | **不念**（2026-09-27 用户："棍式切换也不要了"） |
+| `EVT_hud_player_gunshi_level1..4` | 蓄力棍势到第 N 段 | ✅ 念"棍势N段" |
+| `EVT_ui_hint_gunshi_max` | 棍势已满 | ✅ 念"棍势已满" |
+| `EVT_ui_hud_hint_baxu_*` | 巴骨 / 接触提示（4 条） | 未收录 → 首次听到时日志记一行 |
+| `EVT_ui_hud_hint_mapname_appear` / `_disappear` | 地图名浮现 / 消失 | 未收录 → 同上（`VIName` 在 C# 里播的） |
+
+### 3.1 播报适配表（mod 侧，2026-09-27）
+
+代码在 `csharp/WkAccess/BM/UI/SoundHintSpeaker.cs` + `CommTipsSpeaker.cs`。两条铁律：
+**① 有界面原文的一律念原文；② 没有原文的，只有棍势的"段数/满"给词，其余一律不念。**
+
+| 情形 | 触发 | mod 怎么念 | 依据 |
+|---|---|---|---|
+| 东西到手 | 门 1/2/4 的 `*_drop` / `itembig_show*` / `bianshen_firstget` | 取 `DropLedger` 便签念"获得X×N"（与那声锣同步；1.5 秒没人取就兜底念） | 实测：进包数据比提示音早 78ms |
+| 经验 / 游记 | `xp_gain` / `travelnote_drop` | 订 `XpBind` 拿精确增量；游记认最近击杀的怪名（屏幕横幅原文是「影神图更新」ID=1432） | 反编译 `UIMDropMain.OnExpProgMgr` |
+| 界面提示（法力/气力/消耗/酒/地图/商店/炼丹…） | **`GSB1UIUtil.ShowCommTips`**（54 处调用点，全走这一个口子） | **直接念参数里的 FText 原话** | 反编译实锤；词表 ID931 = `{0}不足，无法施展`、915=生命 / 916=法力 / 917=气力 |
+| 与提示同时响的那声锣 | `fashu_unfull` / `fashu_item_unfull` | 不念（音效只是伴奏，文字由上一行走原文） | 同一件事两路信号，只留准的那路 |
+| 棍势 | `hud_player_gunshi_level1..4` / `ui_hint_gunshi_max` | 念"棍势N段" / "棍势已满" | 名字直读 + 敌方同类事件 `EVT_enm_mgd_jsds_atk_gunshi_level0N_done` 佐证 |
+| **光有声、没字的其他提示** | `fashu_nocd`（冷却）、`fashu_full`（蓄满）、`bianshen_full`（变身满）、`xintiao`（心跳）、`gunshi_qiehuan`（棍式切换） | **一律不念**（2026-09-27 用户拍板：这些词是我们编的，宁可不念也不说错。想恢复见 `SoundHintSpeaker` 头注第四节） | 官方 UI 词表（`uiword-table-dump.txt`）搜「冷却/就绪/蓄满/心跳/危急/已满」全部 0 条 |
+
+**已知的"猜"**（实机听到不对就改这两行）：`gunshi_level1..4` = "棍势N段"。
+
+**不认识的**：五个前缀（`EVT_ui_hud_hint_` / `EVT_hud_player_` / `EVT_ui_hint_` /
+`EVT_hud_hint_` / `EVT_ui_hud_` / `EVT_ui_bossrush_`）里任何没收录的名字，第一次听到就在
+`WkAccess.log` 记一行 `[SoundHint] 发现未收录的提示音: <名字>`——不用按 Ctrl+W，
+打一遍游戏日志自己就把名字交出来了。
 
 ---
 
 ## 四、已知的"门"（音效是从哪儿发出来的）
 
-游戏放声音要经过若干"入口"。**常开的播报系统只接了 2 个**，其余要手动开 Ctrl+W 捕获才看得见。
+游戏放声音要经过若干"入口"。**2026-09-27 起播报系统 6 个全接了**（在此之前只接 2 个，
+`itembig_show` 就是从这个缺口漏掉的：它只走门 4，事件名在 `UAkAudioEvent` 资产里、不在参数字符串里）。
 
 `B1UI.Script.GSUI.Util.GSUIAudioUtil` 的 6 个入口：
 
@@ -113,19 +149,21 @@ mod 现在已经在用的：
 |---|---|---|---|
 | `PlayUISound` | 界面音正门（挂着"假人"，与距离无关） | ✅ | ✅ |
 | `PlayUISoundNotPersistent` | 同上，"响完就忘"的写法 | ✅ | ✅ |
-| `PlaySoundOnActor` | 贴在某个怪物/物体身上（跟位置走） | ❌ | ✅ |
-| `PlayUISoundWithAkEvent` | 美术直接拖进来的音（无名字，只有资产引用） | ❌ | ✅ |
-| `PostEventAtLocation` | 按坐标放（远处一声雷） | ❌ | ✅ |
-| `PlayUISoundWithCallBack` | 界面音，但放完要回执（音乐播放器在用） | ❌ | ✅ |
+| `PlaySoundOnActor` | 贴在某个怪物/物体身上（跟位置走） | ✅（2026-09-27 补） | ✅ |
+| `PlayUISoundWithAkEvent` | 美术直接拖进来的音（事件名在资产名上） | ✅（2026-09-27 补，命中的是它） | ✅ |
+| `PostEventAtLocation` | 按坐标放（远处一声雷） | ✅（2026-09-27 补） | ✅ |
+| `PlayUISoundWithCallBack` | 界面音，但放完要回执（音乐播放器在用） | ✅（2026-09-27 补） | ✅ |
 
 另外还有：
 
 - 通用版 `GSE.Mgr.AudioMgr.PlayUISound` / `PlayUISoundWithCD`（带冷却）——**两边都没接**，用途待查。
 - 捕获工具还往下挂了 3 个底层函数（`UAkGameplayStatics.PostEvent` / `PostEventOnDummyObj` /
-  `PostEventAtLocation`），所以**开捕获时 C# 侧的声音基本都能记下来**。
+  `PostEventAtLocation`），所以**开捕获时 C# 侧的声音基本都能记下来**；
+  常开的播报系统不需要它们——UI 音效全从上面 6 个口子走，底层那三个挂上去只会把怪物音、
+  环境音也引进来（念出来是噪音）。
 
-结论：门没接全**不等于**播报会漏——门 3/4/5 里跑的主要是怪物音、环境音（念出来是噪音），
-真值得接的是"查漏"：万一有该念的提示从别的门溜走，日志里能看见。
+结论：门接全了也不会把噪音带进来——播报只认**名单里那一族的名字**（五个前缀），
+剩下的名字只记一行日志。
 
 ---
 
@@ -164,5 +202,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File make-index.ps1 `
 - **没有导出声音本体**：pak 里另有 **43,206 个 `.wem`**（真正能响的音频文件，数字命名）。
   想做到"听音辨名"，得再解一遍声音包内部的 HIRC 表（事件 → 具体音频文件），工程量中等。
 - **台词 id 还没对成原文**：`voice-markers.tsv` 只给 id，要配 `loc-strings.json` 才能看到"哪句话"。
-- **没做中文用途手册**：18,229 条里绝大多数（Enemy 13,032）是怪物音，不需要念；
-  真要出手册，只需给 HUD/UI 这 358 条配中文说明（第四节那种表）。
+- **没做全量中文用途手册**：18,229 条里绝大多数（Enemy 13,032）是怪物音，不需要念；
+  目前只给"播报真的会用到"的那几十条配了中文说明（第 3.1 节那张表）。
+  真想出手册，给 HUD/Hint 这五十几条配就够，其余不用动。

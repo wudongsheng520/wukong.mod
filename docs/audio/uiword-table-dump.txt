@@ -1,0 +1,5066 @@
+=== REC 0 (top f1, len 29) ===
+  f1 varint=1
+  f2 str="CREATE_ROOM"
+  f3 str="创建房间"
+=== REC 1 (top f1, len 27) ===
+  f1 varint=2
+  f2 str="JOIN_ROOM"
+  f3 str="加入房间"
+=== REC 2 (top f1, len 29) ===
+  f1 varint=3
+  f2 str="ROLE_CONFIG"
+  f3 str="角色配置"
+=== REC 3 (top f1, len 36) ===
+  f1 varint=4
+  f2 str="LEVEL_ROOM_MAIN"
+  f3 str="离开浮屠塔"
+=== REC 4 (top f1, len 21) ===
+  f1 varint=5
+  f2 str="CONFIRM"
+  f3 str="确定"
+  f4 varint=1
+=== REC 5 (top f1, len 20) ===
+  f1 varint=6
+  f2 str="CANCEL"
+  f3 str="取消"
+  f4 varint=1
+=== REC 6 (top f1, len 19) ===
+  f1 varint=7
+  f2 str="PREPARE"
+  f3 str="准备"
+=== REC 7 (top f1, len 32) ===
+  f1 varint=8
+  f2 str="CANCEL_PREPARE"
+  f3 str="取消准备"
+=== REC 8 (top f1, len 43) ===
+  f1 varint=9
+  f2 str="WAIT_MEMBER_PREPARE"
+  f3 str="等待队友准备"
+=== REC 9 (top f1, len 33) ===
+  f1 varint=10
+  f2 str="WAIT_ROOM_START"
+  f3 str="等待开始"
+=== REC 10 (top f1, len 32) ===
+  f1 varint=11
+  f2 str="HAS_LEARN_SPELL"
+  f3 str="已开悟"
+  f4 varint=1
+=== REC 11 (top f1, len 42) ===
+  f1 varint=12
+  f2 str="HAS_LEARN_TALENT"
+  f3 str="已参悟此天赋"
+  f4 varint=1
+=== REC 12 (top f1, len 32) ===
+  f1 varint=13
+  f2 str="RES_NOT_ENOUGH"
+  f3 str="资源不足"
+=== REC 13 (top f1, len 41) ===
+  f1 varint=14
+  f2 str="LONGPRESS_TO_LEARNING"
+  f3 str="长按参悟"
+  f4 varint=1
+=== REC 14 (top f1, len 40) ===
+  f1 varint=15
+  f2 str="LONGPRESS_TO_LEVELUP"
+  f3 str="长按参悟"
+  f4 varint=1
+=== REC 15 (top f1, len 47) ===
+  f1 varint=16
+  f2 str="NOT_SATISFY_LEARN_CONDITION"
+  f3 str="无法参悟"
+  f4 varint=1
+=== REC 16 (top f1, len 29) ===
+  f1 varint=17
+  f2 str="TALENT_POINT"
+  f3 str="灵光点"
+  f4 varint=1
+=== REC 17 (top f1, len 31) ===
+  f1 varint=18
+  f2 str="DIFFICULTY"
+  f3 str="关卡难度一"
+=== REC 18 (top f1, len 35) ===
+  f1 varint=19
+  f2 str="NO_ENUM_NAME_1"
+  f3 str="关卡难度一"
+=== REC 19 (top f1, len 35) ===
+  f1 varint=20
+  f2 str="NO_ENUM_NAME_2"
+  f3 str="关卡难度一"
+=== REC 20 (top f1, len 35) ===
+  f1 varint=21
+  f2 str="NO_ENUM_NAME_3"
+  f3 str="关卡难度一"
+=== REC 21 (top f1, len 35) ===
+  f1 varint=22
+  f2 str="NO_ENUM_NAME_4"
+  f3 str="关卡难度一"
+=== REC 22 (top f1, len 48) ===
+  f1 varint=23
+  f2 str="TO_SHRINE_LEARN_SPELL"
+  f3 str="前往土地庙修习"
+=== REC 23 (top f1, len 35) ===
+  f1 varint=24
+  f2 str="LONG_PRESS_CREATE"
+  f3 str="长按创建"
+=== REC 24 (top f1, len 29) ===
+  f1 varint=25
+  f2 str="CHANGE_ROOM"
+  f3 str="修改房间"
+=== REC 25 (top f1, len 34) ===
+  f1 varint=26
+  f2 str="LONG_PRESS_START"
+  f3 str="长按开始"
+=== REC 26 (top f1, len 32) ===
+  f1 varint=27
+  f2 str="PASSIVE_SPELL_NAME"
+  f3 str="被动"
+  f4 varint=1
+=== REC 27 (top f1, len 35) ===
+  f1 varint=28
+  f2 str="INITIATIVE_SPELL_NAME"
+  f3 str="主动"
+  f4 varint=1
+=== REC 28 (top f1, len 37) ===
+  f1 varint=29
+  f2 str="SHRINE_ACTIVE"
+  f3 str="土地庙已上香"
+=== REC 29 (top f1, len 35) ===
+  f1 varint=30
+  f2 str="LONG_PRESS_CHANGE"
+  f3 str="长按修改"
+=== REC 30 (top f1, len 36) ===
+  f1 varint=31
+  f2 str="LONG_PRESS_PREPARE"
+  f3 str="长按准备"
+=== REC 31 (top f1, len 34) ===
+  f1 varint=32
+  f2 str="GO_TEASING"
+  f3 str="我要提意见！"
+=== REC 32 (top f1, len 37) ===
+  f1 varint=33
+  f2 str="BACK_START_LEVEL"
+  f3 str="返回主界面"
+=== REC 33 (top f1, len 77) ===
+  f1 varint=34
+  f2 str="INNTERACT_CONSTRAINT_ENEMY_AROUD"
+  f3 str="附近存在敌人，暂时无法互动"
+=== REC 34 (top f1, len 36) ===
+  f1 varint=35
+  f2 str="INNTERACT_ITEM_LACK"
+  f3 str="缺少{0}"
+  f4 varint=1
+=== REC 35 (top f1, len 44) ===
+  f1 varint=36
+  f2 str="QUIT_GAME_CONFIRM"
+  f3 str="是否退出游戏？"
+=== REC 36 (top f1, len 112) ===
+  f1 varint=37
+  f2 str="RESTORE_WAIT_CONFIRM"
+  f3 str="确定保留这些显示设置吗？将在{0}秒内还原为以前的显示设置。"
+  f4 varint=1
+=== REC 37 (top f1, len 36) ===
+  f1 varint=38
+  f2 str="SETTING_TAB_GAMEPAD"
+  f3 str="控制器"
+  f4 varint=1
+=== REC 38 (top f1, len 48) ===
+  f1 varint=39
+  f2 str="SETTING_TAB_KEYBOARDMOUSE"
+  f3 str="键盘与鼠标"
+  f4 varint=1
+=== REC 39 (top f1, len 30) ===
+  f1 varint=40
+  f2 str="SETTING_TAB_GAME"
+  f3 str="游戏"
+  f4 varint=1
+=== REC 40 (top f1, len 32) ===
+  f1 varint=41
+  f2 str="SETTING_TAB_SCREEN"
+  f3 str="显示"
+  f4 varint=1
+=== REC 41 (top f1, len 31) ===
+  f1 varint=42
+  f2 str="SETTING_TAB_MUSIC"
+  f3 str="声音"
+  f4 varint=1
+=== REC 42 (top f1, len 36) ===
+  f1 varint=43
+  f2 str="SETTING_TAB_EXIT"
+  f3 str="退出游戏"
+  f4 varint=1
+=== REC 43 (top f1, len 26) ===
+  f1 varint=44
+  f2 str="SETTING_OPEN"
+  f3 str="开启"
+  f4 varint=1
+=== REC 44 (top f1, len 27) ===
+  f1 varint=45
+  f2 str="SETTING_CLOSE"
+  f3 str="关闭"
+  f4 varint=1
+=== REC 45 (top f1, len 43) ===
+  f1 varint=49
+  f2 str="SETTING_FULLSCREEN_MODE"
+  f3 str="全屏模式"
+  f4 varint=1
+=== REC 46 (top f1, len 33) ===
+  f1 varint=50
+  f2 str="SETTING_WMode"
+  f3 str="窗口模式"
+  f4 varint=1
+=== REC 47 (top f1, len 46) ===
+  f1 varint=51
+  f2 str="SETTING_BORDERLESS_MODE"
+  f3 str="无边框模式"
+  f4 varint=1
+=== REC 48 (top f1, len 28) ===
+  f1 varint=54
+  f2 str="SETTING_QUALITY_1"
+  f3 str="低"
+  f4 varint=1
+=== REC 49 (top f1, len 28) ===
+  f1 varint=55
+  f2 str="SETTING_QUALITY_2"
+  f3 str="中"
+  f4 varint=1
+=== REC 50 (top f1, len 28) ===
+  f1 varint=56
+  f2 str="SETTING_QUALITY_3"
+  f3 str="高"
+  f4 varint=1
+=== REC 51 (top f1, len 31) ===
+  f1 varint=57
+  f2 str="SETTING_QUALITY_4"
+  f3 str="超高"
+  f4 varint=1
+=== REC 52 (top f1, len 34) ===
+  f1 varint=58
+  f2 str="SETTING_QUALITY_5"
+  f3 str="影视级"
+  f4 varint=1
+=== REC 53 (top f1, len 76) ===
+  f1 varint=60
+  f2 str="SETTING_RECOMMENDED_LEVEL"
+  f3 str="确定要应用推荐的画质设置吗？ "
+  f4 varint=1
+=== REC 54 (top f1, len 47) ===
+  f1 varint=66
+  f2 str="SETTING_BACK_START"
+  f3 str="退出至标题界面"
+  f4 varint=1
+=== REC 55 (top f1, len 43) ===
+  f1 varint=67
+  f2 str="SETTING_BACK_DESKTOP"
+  f3 str="退出至桌面"
+  f4 varint=1
+=== REC 56 (top f1, len 41) ===
+  f1 varint=68
+  f2 str="SETTING_BACK_TEAMMATE"
+  f3 str="魂归故里"
+  f4 varint=1
+=== REC 57 (top f1, len 43) ===
+  f1 varint=69
+  f2 str="SETTING_BACK_END_BATTLE"
+  f3 str="退出战斗"
+  f4 varint=1
+=== REC 58 (top f1, len 69) ===
+  f1 varint=70
+  f2 str="SETTING_BACK_END_BATTLE_TIPS"
+  f3 str="确定要退出当前战斗吗？"
+  f4 varint=1
+=== REC 59 (top f1, len 41) ===
+  f1 varint=85
+  f2 str="SETTING_LOCK_FRAME_RATE"
+  f3 str="锁定帧率"
+=== REC 60 (top f1, len 44) ===
+  f1 varint=86
+  f2 str="SETTING_QUALITY_PRIORITY"
+  f3 str="画质优先"
+  f4 varint=1
+=== REC 61 (top f1, len 42) ===
+  f1 varint=87
+  f2 str="SETTING_FRAME_PRIORITY"
+  f3 str="性能优先"
+  f4 varint=1
+=== REC 62 (top f1, len 28) ===
+  f1 varint=88
+  f2 str="SETTING_NORMAL"
+  f3 str="关闭"
+  f4 varint=1
+=== REC 63 (top f1, len 29) ===
+  f1 varint=89
+  f2 str="SETTING_REVERSE"
+  f3 str="开启"
+  f4 varint=1
+=== REC 64 (top f1, len 32) ===
+  f1 varint=98
+  f2 str="SETTING_TAB_CAMERA"
+  f3 str="视角"
+  f4 varint=1
+=== REC 65 (top f1, len 31) ===
+  f1 varint=99
+  f2 str="SETTING_RTX"
+  f3 str="光线追踪"
+  f4 varint=1
+=== REC 66 (top f1, len 51) ===
+  f1 varint=100
+  f2 str="ATTR_NAME_START"
+  f3 str="100到400预留给属性名字"
+=== REC 67 (top f1, len 28) ===
+  f1 varint=101
+  f2 str="NO_ENUM_NAME_5"
+  f3 str="生命"
+  f4 varint=1
+=== REC 68 (top f1, len 28) ===
+  f1 varint=102
+  f2 str="NO_ENUM_NAME_6"
+  f3 str="法力"
+  f4 varint=1
+=== REC 69 (top f1, len 28) ===
+  f1 varint=108
+  f2 str="NO_ENUM_NAME_7"
+  f3 str="气力"
+  f4 varint=1
+=== REC 70 (top f1, len 35) ===
+  f1 varint=201
+  f2 str="NO_ENUM_NAME_8"
+  f3 str="生命上限"
+  f4 varint=1
+=== REC 71 (top f1, len 35) ===
+  f1 varint=202
+  f2 str="NO_ENUM_NAME_9"
+  f3 str="法力上限"
+  f4 varint=1
+=== REC 72 (top f1, len 30) ===
+  f1 varint=203
+  f2 str="NO_ENUM_NAME_10"
+  f3 str="攻击"
+  f4 varint=1
+=== REC 73 (top f1, len 30) ===
+  f1 varint=204
+  f2 str="NO_ENUM_NAME_11"
+  f3 str="防御"
+  f4 varint=1
+=== REC 74 (top f1, len 36) ===
+  f1 varint=208
+  f2 str="NO_ENUM_NAME_12"
+  f3 str="气力上限"
+  f4 varint=1
+=== REC 75 (top f1, len 36) ===
+  f1 varint=209
+  f2 str="NO_ENUM_NAME_13"
+  f3 str="气力恢复"
+  f4 varint=1
+=== REC 76 (top f1, len 33) ===
+  f1 varint=211
+  f2 str="NO_ENUM_NAME_14"
+  f3 str="暴击率"
+  f4 varint=1
+=== REC 77 (top f1, len 36) ===
+  f1 varint=212
+  f2 str="NO_ENUM_NAME_15"
+  f3 str="暴击伤害"
+  f4 varint=1
+=== REC 78 (top f1, len 36) ===
+  f1 varint=219
+  f2 str="NO_ENUM_NAME_16"
+  f3 str="伤害加成"
+  f4 varint=1
+=== REC 79 (top f1, len 36) ===
+  f1 varint=220
+  f2 str="NO_ENUM_NAME_17"
+  f3 str="伤害减免"
+  f4 varint=1
+=== REC 80 (top f1, len 43) ===
+  f1 varint=217
+  f2 str="NO_ENUM_NAME_18"
+  f3 str="承受暴击率减免"
+=== REC 81 (top f1, len 46) ===
+  f1 varint=218
+  f2 str="NO_ENUM_NAME_19"
+  f3 str="承受暴击伤害减免"
+=== REC 82 (top f1, len 36) ===
+  f1 varint=232
+  f2 str="NO_ENUM_NAME_20"
+  f3 str="寒冻耐性"
+  f4 varint=1
+=== REC 83 (top f1, len 36) ===
+  f1 varint=233
+  f2 str="NO_ENUM_NAME_21"
+  f3 str="火焚耐性"
+  f4 varint=1
+=== REC 84 (top f1, len 36) ===
+  f1 varint=234
+  f2 str="NO_ENUM_NAME_22"
+  f3 str="毒伤耐性"
+  f4 varint=1
+=== REC 85 (top f1, len 36) ===
+  f1 varint=235
+  f2 str="NO_ENUM_NAME_23"
+  f3 str="雷蛰耐性"
+  f4 varint=1
+=== REC 86 (top f1, len 39) ===
+  f1 varint=236
+  f2 str="NO_ENUM_NAME_24"
+  f3 str="葫芦盛酒量"
+  f4 varint=1
+=== REC 87 (top f1, len 30) ===
+  f1 varint=253
+  f2 str="NO_ENUM_NAME_25"
+  f3 str="攻击"
+  f4 varint=1
+=== REC 88 (top f1, len 30) ===
+  f1 varint=254
+  f2 str="NO_ENUM_NAME_26"
+  f3 str="防御"
+  f4 varint=1
+=== REC 89 (top f1, len 36) ===
+  f1 varint=259
+  f2 str="NO_ENUM_NAME_27"
+  f3 str="气力恢复"
+  f4 varint=1
+=== REC 90 (top f1, len 33) ===
+  f1 varint=261
+  f2 str="NO_ENUM_NAME_28"
+  f3 str="暴击率"
+  f4 varint=1
+=== REC 91 (top f1, len 36) ===
+  f1 varint=262
+  f2 str="NO_ENUM_NAME_29"
+  f3 str="暴击伤害"
+  f4 varint=1
+=== REC 92 (top f1, len 37) ===
+  f1 varint=267
+  f2 str="NO_ENUM_NAME_30"
+  f3 str="暴击率减免"
+=== REC 93 (top f1, len 40) ===
+  f1 varint=268
+  f2 str="NO_ENUM_NAME_31"
+  f3 str="暴击伤害减免"
+=== REC 94 (top f1, len 36) ===
+  f1 varint=269
+  f2 str="NO_ENUM_NAME_32"
+  f3 str="伤害加成"
+  f4 varint=1
+=== REC 95 (top f1, len 36) ===
+  f1 varint=270
+  f2 str="NO_ENUM_NAME_33"
+  f3 str="伤害减免"
+  f4 varint=1
+=== REC 96 (top f1, len 36) ===
+  f1 varint=282
+  f2 str="NO_ENUM_NAME_34"
+  f3 str="寒冻耐性"
+  f4 varint=1
+=== REC 97 (top f1, len 36) ===
+  f1 varint=283
+  f2 str="NO_ENUM_NAME_35"
+  f3 str="火焚耐性"
+  f4 varint=1
+=== REC 98 (top f1, len 36) ===
+  f1 varint=284
+  f2 str="NO_ENUM_NAME_36"
+  f3 str="毒伤耐性"
+  f4 varint=1
+=== REC 99 (top f1, len 36) ===
+  f1 varint=285
+  f2 str="NO_ENUM_NAME_37"
+  f3 str="雷蛰耐性"
+  f4 varint=1
+=== REC 100 (top f1, len 54) ===
+  f1 varint=400
+  f2 str="ITEM_TYPE_NAME_START"
+  f3 str="400到450给道具类型名"
+=== REC 101 (top f1, len 34) ===
+  f1 varint=401
+  f2 str="NO_ENUM_NAME_38"
+  f3 str="丹药用品"
+=== REC 102 (top f1, len 28) ===
+  f1 varint=402
+  f2 str="NO_ENUM_NAME_39"
+  f3 str="本草"
+=== REC 103 (top f1, len 30) ===
+  f1 varint=403
+  f2 str="NO_ENUM_NAME_40"
+  f3 str="材料"
+  f4 varint=1
+=== REC 104 (top f1, len 30) ===
+  f1 varint=404
+  f2 str="NO_ENUM_NAME_41"
+  f3 str="细软"
+  f4 varint=1
+=== REC 105 (top f1, len 36) ===
+  f1 varint=405
+  f2 str="NO_ENUM_NAME_42"
+  f3 str="要紧物事"
+  f4 varint=1
+=== REC 106 (top f1, len 30) ===
+  f1 varint=406
+  f2 str="NO_ENUM_NAME_43"
+  f3 str="披挂"
+  f4 varint=1
+=== REC 107 (top f1, len 36) ===
+  f1 varint=407
+  f2 str="NO_ENUM_NAME_44"
+  f3 str="天上仙丹"
+  f4 varint=1
+=== REC 108 (top f1, len 30) ===
+  f1 varint=408
+  f2 str="NO_ENUM_NAME_45"
+  f3 str="法术"
+  f4 varint=1
+=== REC 109 (top f1, len 37) ===
+  f1 varint=409
+  f2 str="ITEM_TYPE_NAME_ALCHEMY"
+  f3 str="仙丹"
+  f4 varint=1
+=== REC 110 (top f1, len 36) ===
+  f1 varint=410
+  f2 str="ITEM_TYPE_NAME_RECIPE"
+  f3 str="丹药"
+  f4 varint=1
+=== REC 111 (top f1, len 31) ===
+  f1 varint=450
+  f2 str="EQUIP_POS_NAME_START"
+  f3 str="none"
+=== REC 112 (top f1, len 30) ===
+  f1 varint=451
+  f2 str="NO_ENUM_NAME_46"
+  f3 str="头冠"
+  f4 varint=1
+=== REC 113 (top f1, len 30) ===
+  f1 varint=452
+  f2 str="NO_ENUM_NAME_47"
+  f3 str="衣甲"
+  f4 varint=1
+=== REC 114 (top f1, len 30) ===
+  f1 varint=453
+  f2 str="NO_ENUM_NAME_48"
+  f3 str="臂甲"
+  f4 varint=1
+=== REC 115 (top f1, len 30) ===
+  f1 varint=454
+  f2 str="NO_ENUM_NAME_49"
+  f3 str="腿甲"
+  f4 varint=1
+=== REC 116 (top f1, len 30) ===
+  f1 varint=455
+  f2 str="NO_ENUM_NAME_50"
+  f3 str="兵器"
+  f4 varint=1
+=== REC 117 (top f1, len 30) ===
+  f1 varint=456
+  f2 str="NO_ENUM_NAME_51"
+  f3 str="法宝"
+  f4 varint=1
+=== REC 118 (top f1, len 30) ===
+  f1 varint=457
+  f2 str="NO_ENUM_NAME_52"
+  f3 str="精魄"
+  f4 varint=1
+=== REC 119 (top f1, len 30) ===
+  f1 varint=458
+  f2 str="NO_ENUM_NAME_53"
+  f3 str="葫芦"
+  f4 varint=1
+=== REC 120 (top f1, len 30) ===
+  f1 varint=459
+  f2 str="NO_ENUM_NAME_54"
+  f3 str="珍玩"
+  f4 varint=1
+=== REC 121 (top f1, len 19) ===
+  f1 varint=471
+  f2 str="TIME_YEAR"
+  f3 str="年"
+=== REC 122 (top f1, len 20) ===
+  f1 varint=472
+  f2 str="TIME_MONTH"
+  f3 str="月"
+=== REC 123 (top f1, len 18) ===
+  f1 varint=473
+  f2 str="TIME_DAY"
+  f3 str="日"
+=== REC 124 (top f1, len 19) ===
+  f1 varint=474
+  f2 str="TIME_WEEK"
+  f3 str="周"
+=== REC 125 (top f1, len 19) ===
+  f1 varint=475
+  f2 str="TIME_HOUR"
+  f3 str="时"
+=== REC 126 (top f1, len 21) ===
+  f1 varint=476
+  f2 str="TIME_MINUTE"
+  f3 str="分"
+=== REC 127 (top f1, len 23) ===
+  f1 varint=477
+  f2 str="TIME_SECOND"
+  f3 str="秒"
+  f4 varint=1
+=== REC 128 (top f1, len 35) ===
+  f1 varint=478
+  f2 str="SPELLTYPE_NAME_START"
+  f3 str="变化"
+  f4 varint=1
+=== REC 129 (top f1, len 30) ===
+  f1 varint=479
+  f2 str="NO_ENUM_NAME_55"
+  f3 str="身法"
+  f4 varint=1
+=== REC 130 (top f1, len 30) ===
+  f1 varint=480
+  f2 str="NO_ENUM_NAME_56"
+  f3 str="奇术"
+  f4 varint=1
+=== REC 131 (top f1, len 30) ===
+  f1 varint=481
+  f2 str="NO_ENUM_NAME_57"
+  f3 str="毫毛"
+  f4 varint=1
+=== REC 132 (top f1, len 28) ===
+  f1 varint=482
+  f2 str="NO_ENUM_NAME_58"
+  f3 str="体术"
+=== REC 133 (top f1, len 28) ===
+  f1 varint=483
+  f2 str="NO_ENUM_NAME_59"
+  f3 str="轻棍"
+=== REC 134 (top f1, len 28) ===
+  f1 varint=484
+  f2 str="NO_ENUM_NAME_60"
+  f3 str="重棍"
+=== REC 135 (top f1, len 31) ===
+  f1 varint=485
+  f2 str="SPELLTYPE_NAME_END"
+  f3 str="御棍"
+=== REC 136 (top f1, len 44) ===
+  f1 varint=486
+  f2 str="CONFIRM_BUY_ITEM"
+  f3 str="确定要购买{0}？"
+=== REC 137 (top f1, len 58) ===
+  f1 varint=487
+  f2 str="CONFIRM_START_GAME"
+  f3 str="以选择的存档开始游玩！"
+=== REC 138 (top f1, len 47) ===
+  f1 varint=488
+  f2 str="CONFIRM_SETTING_ACTION"
+  f3 str="是否确认{0}？"
+=== REC 139 (top f1, len 51) ===
+  f1 varint=489
+  f2 str="CONRIRM_RESET_TALENT"
+  f3 str="是否重置灵光点？"
+=== REC 140 (top f1, len 56) ===
+  f1 varint=490
+  f2 str="BUY_FAIL_MAT_NOT_ENOUGH"
+  f3 str="材料不足无法购买"
+  f4 varint=1
+=== REC 141 (top f1, len 84) ===
+  f1 varint=491
+  f2 str="BUY_FAIL_HAS_OWNED_LIMIT"
+  f3 str="已达此物品的持有上限，故无法买入。"
+  f4 varint=1
+=== REC 142 (top f1, len 20) ===
+  f1 varint=492
+  f2 str="NO_ENUM_NAME_61"
+=== REC 143 (top f1, len 20) ===
+  f1 varint=493
+  f2 str="NO_ENUM_NAME_62"
+=== REC 144 (top f1, len 20) ===
+  f1 varint=494
+  f2 str="NO_ENUM_NAME_63"
+=== REC 145 (top f1, len 20) ===
+  f1 varint=495
+  f2 str="NO_ENUM_NAME_64"
+=== REC 146 (top f1, len 20) ===
+  f1 varint=496
+  f2 str="NO_ENUM_NAME_65"
+=== REC 147 (top f1, len 20) ===
+  f1 varint=497
+  f2 str="NO_ENUM_NAME_66"
+=== REC 148 (top f1, len 20) ===
+  f1 varint=498
+  f2 str="NO_ENUM_NAME_67"
+=== REC 149 (top f1, len 20) ===
+  f1 varint=499
+  f2 str="NO_ENUM_NAME_68"
+=== REC 150 (top f1, len 20) ===
+  f1 varint=500
+  f2 str="NO_ENUM_NAME_69"
+=== REC 151 (top f1, len 20) ===
+  f1 varint=501
+  f2 str="NO_ENUM_NAME_70"
+=== REC 152 (top f1, len 46) ===
+  f1 varint=502
+  f2 str="BTN_ENTER_KEY_SETTING"
+  f3 str="进入按键设置"
+=== REC 153 (top f1, len 119) ===
+  f1 varint=503
+  f2 str="CONFLICT_CONFIRM_RESET_KEY"
+  f3 str="当前设置存在按键冲突，无法保存。确定重置为默认按键分配？"
+  f4 varint=1
+=== REC 154 (top f1, len 71) ===
+  f1 varint=504
+  f2 str="CONFIRM_RESET_KEY"
+  f3 str="确定恢复本页设置项为默认设置？"
+  f4 varint=1
+=== REC 155 (top f1, len 38) ===
+  f1 varint=505
+  f2 str="QUALITY_NAME_START"
+  f3 str="505-519品质"
+=== REC 156 (top f1, len 30) ===
+  f1 varint=506
+  f2 str="NO_ENUM_NAME_71"
+  f3 str="凡品"
+  f4 varint=1
+=== REC 157 (top f1, len 30) ===
+  f1 varint=507
+  f2 str="NO_ENUM_NAME_72"
+  f3 str="良品"
+  f4 varint=1
+=== REC 158 (top f1, len 30) ===
+  f1 varint=508
+  f2 str="NO_ENUM_NAME_73"
+  f3 str="上品"
+  f4 varint=1
+=== REC 159 (top f1, len 30) ===
+  f1 varint=509
+  f2 str="NO_ENUM_NAME_74"
+  f3 str="特品"
+  f4 varint=1
+=== REC 160 (top f1, len 30) ===
+  f1 varint=510
+  f2 str="NO_ENUM_NAME_75"
+  f3 str="仙品"
+  f4 varint=1
+=== REC 161 (top f1, len 30) ===
+  f1 varint=511
+  f2 str="NO_ENUM_NAME_76"
+  f3 str="神珍"
+  f4 varint=1
+=== REC 162 (top f1, len 28) ===
+  f1 varint=512
+  f2 str="NO_ENUM_NAME_77"
+  f3 str="品质"
+=== REC 163 (top f1, len 28) ===
+  f1 varint=513
+  f2 str="NO_ENUM_NAME_78"
+  f3 str="品质"
+=== REC 164 (top f1, len 28) ===
+  f1 varint=514
+  f2 str="NO_ENUM_NAME_79"
+  f3 str="品质"
+=== REC 165 (top f1, len 28) ===
+  f1 varint=515
+  f2 str="NO_ENUM_NAME_80"
+  f3 str="品质"
+=== REC 166 (top f1, len 28) ===
+  f1 varint=516
+  f2 str="NO_ENUM_NAME_81"
+  f3 str="品质"
+=== REC 167 (top f1, len 28) ===
+  f1 varint=517
+  f2 str="NO_ENUM_NAME_82"
+  f3 str="品质"
+=== REC 168 (top f1, len 28) ===
+  f1 varint=518
+  f2 str="NO_ENUM_NAME_83"
+  f3 str="品质"
+=== REC 169 (top f1, len 29) ===
+  f1 varint=519
+  f2 str="QUALITY_NAME_END"
+  f3 str="品质"
+=== REC 170 (top f1, len 40) ===
+  f1 varint=520
+  f2 str="SETTING_QUALITY_CUSTOM"
+  f3 str="自定义"
+  f4 varint=1
+=== REC 171 (top f1, len 116) ===
+  f1 varint=521
+  f2 str="SETTING_FRAME_LOW_TIPS"
+  f3 str="检测到您当前帧率过低，可能会出现小错误，建议降低画质选项。"
+=== REC 172 (top f1, len 44) ===
+  f1 varint=526
+  f2 str="SETTING_COLOR_CLASS"
+  f3 str="颜色辅助类型"
+=== REC 173 (top f1, len 47) ===
+  f1 varint=527
+  f2 str="SETTING_SKIP_ANIMATION"
+  f3 str="跳过剧情动画"
+=== REC 174 (top f1, len 48) ===
+  f1 varint=528
+  f2 str="SETTING_SUBTITLE_FONT_SIZE_NORMAL"
+  f3 str="标准"
+  f4 varint=1
+=== REC 175 (top f1, len 57) ===
+  f1 varint=529
+  f2 str="SETTING_SUBTITLE_FONT_SIZE_SLIGHTLY_LARGER"
+  f3 str="稍大"
+  f4 varint=1
+=== REC 176 (top f1, len 45) ===
+  f1 varint=530
+  f2 str="SETTING_SUBTITLE_FONT_SIZE_LARGER"
+  f3 str="大"
+  f4 varint=1
+=== REC 177 (top f1, len 43) ===
+  f1 varint=531
+  f2 str="SETTING_COLOR_CLASS_GREEN"
+  f3 str="绿色盲"
+  f4 varint=1
+=== REC 178 (top f1, len 41) ===
+  f1 varint=532
+  f2 str="SETTING_COLOR_CLASS_RED"
+  f3 str="红色盲"
+  f4 varint=1
+=== REC 179 (top f1, len 42) ===
+  f1 varint=533
+  f2 str="SETTING_COLOR_CLASS_BLUE"
+  f3 str="蓝色盲"
+  f4 varint=1
+=== REC 180 (top f1, len 64) ===
+  f1 varint=534
+  f2 str="SETTING_ITEM_DESC_START"
+  f3 str="534-700预留给设置条目描述"
+=== REC 181 (top f1, len 33) ===
+  f1 varint=561
+  f2 str="NO_ENUM_NAME_84"
+  f3 str="？？？"
+  f4 varint=1
+=== REC 182 (top f1, len 45) ===
+  f1 varint=580
+  f2 str="NO_ENUM_NAME_85"
+  f3 str="退出到标题界面"
+  f4 varint=1
+=== REC 183 (top f1, len 39) ===
+  f1 varint=581
+  f2 str="NO_ENUM_NAME_86"
+  f3 str="退出到桌面"
+  f4 varint=1
+=== REC 184 (top f1, len 63) ===
+  f1 varint=582
+  f2 str="NO_ENUM_NAME_87"
+  f3 str="在最后一次互动的土地庙现身"
+  f4 varint=1
+=== REC 185 (top f1, len 69) ===
+  f1 varint=584
+  f2 str="SETTING_MANUALLY_TOGGLE_LOADING_TIPS"
+  f3 str="手动关闭加载界面"
+  f4 varint=1
+=== REC 186 (top f1, len 51) ===
+  f1 varint=585
+  f2 str="SETTING_CINEMATIC"
+  f3 str="设定是否开启电影化"
+=== REC 187 (top f1, len 40) ===
+  f1 varint=586
+  f2 str="NO_ENUM_NAME_88"
+  f3 str="开启光线追踪"
+=== REC 188 (top f1, len 42) ===
+  f1 varint=587
+  f2 str="NO_ENUM_NAME_89"
+  f3 str="切换至劈棍法"
+  f4 varint=1
+=== REC 189 (top f1, len 42) ===
+  f1 varint=588
+  f2 str="NO_ENUM_NAME_90"
+  f3 str="切换至立棍法"
+  f4 varint=1
+=== REC 190 (top f1, len 42) ===
+  f1 varint=589
+  f2 str="NO_ENUM_NAME_91"
+  f3 str="切换至戳棍法"
+  f4 varint=1
+=== REC 191 (top f1, len 30) ===
+  f1 varint=590
+  f2 str="NO_ENUM_NAME_92"
+  f3 str="棍花"
+  f4 varint=1
+=== REC 192 (top f1, len 40) ===
+  f1 varint=700
+  f2 str="NO_ENUM_NAME_93"
+  f3 str="设置描述结尾"
+=== REC 193 (top f1, len 55) ===
+  f1 varint=701
+  f2 str="CONFIRM_USE_ITEM"
+  f3 str="确定要使用该物品吗？"
+  f4 varint=1
+=== REC 194 (top f1, len 97) ===
+  f1 varint=702
+  f2 str="CONFIRM_OVERWRITE_ARCHIVE_TWICE"
+  f3 str="该存档将被删除，并开启新游戏，确定吗？"
+  f4 varint=1
+=== REC 195 (top f1, len 65) ===
+  f1 varint=703
+  f2 str="CONFIRM_MUTILWEEK_START"
+  f3 str="是否开启新一轮的游戏？"
+  f4 varint=1
+=== REC 196 (top f1, len 80) ===
+  f1 varint=704
+  f2 str="USE_CHOOSE_ARCHIVE_PLAY"
+  f3 str="确定使用所选择的存档继续游戏吗？"
+  f4 varint=1
+=== REC 197 (top f1, len 67) ===
+  f1 varint=705
+  f2 str="CONFIRM_DELETE_ARCHIVE"
+  f3 str="该存档将被删除，确定吗？"
+  f4 varint=1
+=== REC 198 (top f1, len 88) ===
+  f1 varint=706
+  f2 str="CONFIRM_DELETE_ARCHIVE_TWICE"
+  f3 str="存档删除后将永久消失，真的确定吗？"
+  f4 varint=1
+=== REC 199 (top f1, len 151) ===
+  f1 varint=707
+  f2 str="CONFIRM_OVERWRITE_ARCHIVE"
+  f3 str="当前存档数已达上限，无法开启新游戏。确定删除一个已有存档，然后再开启新游戏吗？"
+  f4 varint=1
+=== REC 200 (top f1, len 70) ===
+  f1 varint=708
+  f2 str="CHOOSE_DELETE_OR_OVERWRITE_ARCHIVE"
+  f3 str="请选择要删除的存档"
+  f4 varint=1
+=== REC 201 (top f1, len 32) ===
+  f1 varint=709
+  f2 str="SHRINE_REST_TITLE"
+  f3 str="调息"
+  f4 varint=1
+=== REC 202 (top f1, len 82) ===
+  f1 varint=710
+  f2 str="SHRINE_REST_TIPS"
+  f3 str="还原身体，补满葫芦，同时会引出山中妖怪"
+  f4 varint=1
+=== REC 203 (top f1, len 34) ===
+  f1 varint=711
+  f2 str="SHRINE_TELEPORT_TITLE"
+  f3 str="缩地"
+=== REC 204 (top f1, len 105) ===
+  f1 varint=712
+  f2 str="SHRINE_TELEPORT_TIPS"
+  f3 str="瞬息移动到上过香的任意土地庙，与此同时会引出山中妖怪"
+=== REC 205 (top f1, len 30) ===
+  f1 varint=713
+  f2 str="SHRINE_SHOP_TITLE"
+  f3 str="货殖"
+=== REC 206 (top f1, len 83) ===
+  f1 varint=714
+  f2 str="SHRINE_SHOP_TIPS"
+  f3 str="此处有当坊土地准备的土产，可花费灵蕴买入"
+=== REC 207 (top f1, len 38) ===
+  f1 varint=715
+  f2 str="SHRINE_TALENT_TITLE"
+  f3 str="天赋精进"
+=== REC 208 (top f1, len 70) ===
+  f1 varint=716
+  f2 str="SHRINE_TALENT_TIPS"
+  f3 str="花费灵光点，开悟更高境界的天赋"
+=== REC 209 (top f1, len 44) ===
+  f1 varint=717
+  f2 str="SHRINE_SPELL_CONFIG_TITLE"
+  f3 str="法术整备"
+=== REC 210 (top f1, len 67) ===
+  f1 varint=718
+  f2 str="SHRINE_SPELL_CONFIG_TIPS"
+  f3 str="选用战斗中需要施展的法术"
+=== REC 211 (top f1, len 31) ===
+  f1 varint=719
+  f2 str="SHRINE_RESET_TITLE"
+  f3 str="换骨"
+=== REC 212 (top f1, len 42) ===
+  f1 varint=720
+  f2 str="SHRINE_RESET_TIPS"
+  f3 str="重新参悟天赋"
+=== REC 213 (top f1, len 34) ===
+  f1 varint=721
+  f2 str="SHRINE_BIANCHAN_TITLE"
+  f3 str="变蝉"
+=== REC 214 (top f1, len 66) ===
+  f1 varint=722
+  f2 str="SHRINE_BIANCHAN_TIPS"
+  f3 str="借由土地公的法力，变身为蝉"
+=== REC 215 (top f1, len 40) ===
+  f1 varint=723
+  f2 str="NO_ENUM_NAME_94"
+  f3 str="一个测试新增"
+=== REC 216 (top f1, len 27) ===
+  f1 varint=724
+  f2 str="NO_ENUM_NAME_95"
+  f3 str="空"
+  f4 varint=1
+=== REC 217 (top f1, len 26) ===
+  f1 varint=725
+  f2 str="NEW_GAME"
+  f3 str="新游戏"
+  f4 varint=1
+=== REC 218 (top f1, len 33) ===
+  f1 varint=726
+  f2 str="START_GAME_SETTING"
+  f3 str="设置"
+  f4 varint=1
+=== REC 219 (top f1, len 24) ===
+  f1 varint=727
+  f2 str="EXIT_GAME"
+  f3 str="退出"
+  f4 varint=1
+=== REC 220 (top f1, len 34) ===
+  f1 varint=728
+  f2 str="NEW_GAME_PLUS"
+  f3 str="再入轮回"
+  f4 varint=1
+=== REC 221 (top f1, len 30) ===
+  f1 varint=729
+  f2 str="LOAD_GAME"
+  f3 str="载入游戏"
+  f4 varint=1
+=== REC 222 (top f1, len 29) ===
+  f1 varint=730
+  f2 str="ONLINE_FUTUTA"
+  f3 str="浮屠塔"
+=== REC 223 (top f1, len 25) ===
+  f1 varint=731
+  f2 str="ROOM_NAME"
+  f3 str="房间名"
+=== REC 224 (top f1, len 34) ===
+  f1 varint=732
+  f2 str="CONTINUE_GAME"
+  f3 str="继续游戏"
+  f4 varint=1
+=== REC 225 (top f1, len 36) ===
+  f1 varint=733
+  f2 str="ROLE_MAIN_TAB_ABILITY"
+  f3 str="本事"
+  f4 varint=1
+=== REC 226 (top f1, len 34) ===
+  f1 varint=734
+  f2 str="ROLE_MAIN_TAB_SPELL"
+  f3 str="神通"
+  f4 varint=1
+=== REC 227 (top f1, len 34) ===
+  f1 varint=735
+  f2 str="ROLE_MAIN_TAB_EQUIP"
+  f3 str="披挂"
+  f4 varint=1
+=== REC 228 (top f1, len 32) ===
+  f1 varint=736
+  f2 str="ROLE_MAIN_TAB_BAG"
+  f3 str="行囊"
+  f4 varint=1
+=== REC 229 (top f1, len 41) ===
+  f1 varint=737
+  f2 str="ROLE_MAIN_TAB_TRAVEL_NOTES"
+  f3 str="游记"
+  f4 varint=1
+=== REC 230 (top f1, len 42) ===
+  f1 varint=738
+  f2 str="ROLE_MAIN_TAB_CONFIGURATION"
+  f3 str="配置"
+  f4 varint=1
+=== REC 231 (top f1, len 36) ===
+  f1 varint=739
+  f2 str="ROLE_MAIN_TAB_SETTING"
+  f3 str="设置"
+  f4 varint=1
+=== REC 232 (top f1, len 37) ===
+  f1 varint=740
+  f2 str="SPELL_LEARN_TAB_SHENFA"
+  f3 str="身法"
+  f4 varint=1
+=== REC 233 (top f1, len 36) ===
+  f1 varint=741
+  f2 str="SPELL_LEARN_TAB_QISHU"
+  f3 str="奇术"
+  f4 varint=1
+=== REC 234 (top f1, len 37) ===
+  f1 varint=742
+  f2 str="SPELL_LEARN_TAB_HAOMAO"
+  f3 str="毫毛"
+  f4 varint=1
+=== REC 235 (top f1, len 38) ===
+  f1 varint=743
+  f2 str="SPELL_LEARN_TAB_BIANHUA"
+  f3 str="变化"
+  f4 varint=1
+=== REC 236 (top f1, len 36) ===
+  f1 varint=744
+  f2 str="ABILITY_LEARN_TAB_TISHU"
+  f3 str="体术"
+=== REC 237 (top f1, len 38) ===
+  f1 varint=745
+  f2 str="ABILITY_LEARN_TAB_QINGGUN"
+  f3 str="轻棍"
+=== REC 238 (top f1, len 39) ===
+  f1 varint=746
+  f2 str="ABILITY_LEARN_TAB_ZHONGGUN"
+  f3 str="重棍"
+=== REC 239 (top f1, len 36) ===
+  f1 varint=747
+  f2 str="ABILITY_LEARN_TAB_YUGUN"
+  f3 str="御棍"
+=== REC 240 (top f1, len 28) ===
+  f1 varint=748
+  f2 str="INTERACT_ACTIVE"
+  f3 str="激活"
+=== REC 241 (top f1, len 39) ===
+  f1 varint=749
+  f2 str="INTERACT_ACTIVE_LONG"
+  f3 str="长按激活"
+=== REC 242 (top f1, len 29) ===
+  f1 varint=750
+  f2 str="INTERACT_REBIRTH"
+  f3 str="复活"
+=== REC 243 (top f1, len 40) ===
+  f1 varint=751
+  f2 str="INTERACT_REBIRTH_LONG"
+  f3 str="长按复活"
+=== REC 244 (top f1, len 28) ===
+  f1 varint=752
+  f2 str="INTERACT_PICKUP"
+  f3 str="拾得"
+=== REC 245 (top f1, len 39) ===
+  f1 varint=753
+  f2 str="INTERACT_PICKUP_LONG"
+  f3 str="长按拾得"
+=== REC 246 (top f1, len 29) ===
+  f1 varint=754
+  f2 str="INTERACT_COLLECT"
+  f3 str="采集"
+=== REC 247 (top f1, len 40) ===
+  f1 varint=755
+  f2 str="INTERACT_COLLECT_LONG"
+  f3 str="长按采集"
+=== REC 248 (top f1, len 27) ===
+  f1 varint=756
+  f2 str="COMM_EMPTY_TIPS"
+  f3 str="空"
+  f4 varint=1
+=== REC 249 (top f1, len 33) ===
+  f1 varint=757
+  f2 str="SHRINE_SOAKING_TITLE"
+  f3 str="泡制"
+=== REC 250 (top f1, len 83) ===
+  f1 varint=758
+  f2 str="SHRINE_SOAKING_TIPS"
+  f3 str="在酒中加入不同药材可为酒水带来额外功效"
+=== REC 251 (top f1, len 35) ===
+  f1 varint=759
+  f2 str="LANGUAGE_ZH_HANS"
+  f3 str="简体中文"
+=== REC 252 (top f1, len 35) ===
+  f1 varint=760
+  f2 str="LANGUAGE_ZH_HANT"
+  f3 str="繁體中文"
+=== REC 253 (top f1, len 25) ===
+  f1 varint=761
+  f2 str="LANGUAGE_EN"
+  f3 str="English"
+=== REC 254 (top f1, len 27) ===
+  f1 varint=762
+  f2 str="LANGUAGE_FR"
+  f3 str="Français"
+=== REC 255 (top f1, len 25) ===
+  f1 varint=763
+  f2 str="LANGUAGE_DE"
+  f3 str="Deutsch"
+=== REC 256 (top f1, len 27) ===
+  f1 varint=764
+  f2 str="LANGUAGE_JA"
+  f3 str="日本語"
+=== REC 257 (top f1, len 27) ===
+  f1 varint=765
+  f2 str="LANGUAGE_KO"
+  f3 str="한국어"
+=== REC 258 (top f1, len 32) ===
+  f1 varint=766
+  f2 str="LANGUAGE_RU"
+  f3 str="Русский"
+=== REC 259 (top f1, len 37) ===
+  f1 varint=767
+  f2 str="LANGUAGE_PT"
+  f3 str="Português - Brasil"
+=== REC 260 (top f1, len 36) ===
+  f1 varint=769
+  f2 str="LANGUAGE_ES"
+  f3 str="Español - España"
+=== REC 261 (top f1, len 24) ===
+  f1 varint=770
+  f2 str="LANGUAGE_PL"
+  f3 str="Polski"
+=== REC 262 (top f1, len 26) ===
+  f1 varint=771
+  f2 str="LANGUAGE_IT"
+  f3 str="Italiano"
+=== REC 263 (top f1, len 22) ===
+  f1 varint=772
+  f2 str="LANGUAGE_TH"
+  f3 str="Thai"
+=== REC 264 (top f1, len 26) ===
+  f1 varint=773
+  f2 str="LANGUAGE_TR"
+  f3 str="Türkçe"
+=== REC 265 (top f1, len 41) ===
+  f1 varint=775
+  f2 str="GAME_SETTING_LOCALIZATION"
+  f3 str="多语言"
+=== REC 266 (top f1, len 49) ===
+  f1 varint=776
+  f2 str="NO_ENUM_NAME_96"
+  f3 str="翻滚/跳跃按键互换"
+  f4 varint=1
+=== REC 267 (top f1, len 30) ===
+  f1 varint=777
+  f2 str="NO_ENUM_NAME_97"
+  f3 str="默认"
+  f4 varint=1
+=== REC 268 (top f1, len 30) ===
+  f1 varint=778
+  f2 str="NO_ENUM_NAME_98"
+  f3 str="交换"
+  f4 varint=1
+=== REC 269 (top f1, len 44) ===
+  f1 varint=779
+  f2 str="NO_ENUM_NAME_99"
+  f3 str="技能组合键/急奔"
+=== REC 270 (top f1, len 57) ===
+  f1 varint=780
+  f2 str="NO_ENUM_NAME_100"
+  f3 str="预设按键切换：棍花/饮酒"
+=== REC 271 (top f1, len 37) ===
+  f1 varint=781
+  f2 str="NO_ENUM_NAME_101"
+  f3 str="向前移动"
+  f4 varint=1
+=== REC 272 (top f1, len 37) ===
+  f1 varint=782
+  f2 str="NO_ENUM_NAME_102"
+  f3 str="向后移动"
+  f4 varint=1
+=== REC 273 (top f1, len 37) ===
+  f1 varint=783
+  f2 str="NO_ENUM_NAME_103"
+  f3 str="向左移动"
+  f4 varint=1
+=== REC 274 (top f1, len 37) ===
+  f1 varint=784
+  f2 str="NO_ENUM_NAME_104"
+  f3 str="向右移动"
+  f4 varint=1
+=== REC 275 (top f1, len 31) ===
+  f1 varint=785
+  f2 str="NO_ENUM_NAME_105"
+  f3 str="翻滚"
+  f4 varint=1
+=== REC 276 (top f1, len 31) ===
+  f1 varint=786
+  f2 str="NO_ENUM_NAME_106"
+  f3 str="疾奔"
+  f4 varint=1
+=== REC 277 (top f1, len 31) ===
+  f1 varint=787
+  f2 str="NO_ENUM_NAME_107"
+  f3 str="跳跃"
+  f4 varint=1
+=== REC 278 (top f1, len 31) ===
+  f1 varint=788
+  f2 str="NO_ENUM_NAME_108"
+  f3 str="互动"
+  f4 varint=1
+=== REC 279 (top f1, len 31) ===
+  f1 varint=789
+  f2 str="NO_ENUM_NAME_109"
+  f3 str="轻棍"
+  f4 varint=1
+=== REC 280 (top f1, len 31) ===
+  f1 varint=790
+  f2 str="NO_ENUM_NAME_110"
+  f3 str="重棍"
+  f4 varint=1
+=== REC 281 (top f1, len 44) ===
+  f1 varint=791
+  f2 str="NO_ENUM_NAME_111"
+  f3 str="锁定/解除锁定"
+  f4 varint=1
+=== REC 282 (top f1, len 31) ===
+  f1 varint=792
+  f2 str="NO_ENUM_NAME_112"
+  f3 str="饮酒"
+  f4 varint=1
+=== REC 283 (top f1, len 37) ===
+  f1 varint=793
+  f2 str="NO_ENUM_NAME_113"
+  f3 str="使用物品"
+  f4 varint=1
+=== REC 284 (top f1, len 46) ===
+  f1 varint=794
+  f2 str="NO_ENUM_NAME_114"
+  f3 str="使用法术：变化"
+  f4 varint=1
+=== REC 285 (top f1, len 46) ===
+  f1 varint=795
+  f2 str="NO_ENUM_NAME_115"
+  f3 str="使用法术：奇术"
+  f4 varint=1
+=== REC 286 (top f1, len 46) ===
+  f1 varint=796
+  f2 str="NO_ENUM_NAME_116"
+  f3 str="使用法术：身法"
+  f4 varint=1
+=== REC 287 (top f1, len 46) ===
+  f1 varint=797
+  f2 str="NO_ENUM_NAME_117"
+  f3 str="使用法术：毫毛"
+  f4 varint=1
+=== REC 288 (top f1, len 37) ===
+  f1 varint=798
+  f2 str="NO_ENUM_NAME_118"
+  f3 str="使用法宝"
+  f4 varint=1
+=== REC 289 (top f1, len 40) ===
+  f1 varint=799
+  f2 str="NO_ENUM_NAME_119"
+  f3 str="上一个页签"
+  f4 varint=1
+=== REC 290 (top f1, len 40) ===
+  f1 varint=800
+  f2 str="NO_ENUM_NAME_120"
+  f3 str="下一个页签"
+  f4 varint=1
+=== REC 291 (top f1, len 43) ===
+  f1 varint=801
+  f2 str="NO_ENUM_NAME_121"
+  f3 str="上一个子页签"
+  f4 varint=1
+=== REC 292 (top f1, len 43) ===
+  f1 varint=802
+  f2 str="NO_ENUM_NAME_122"
+  f3 str="下一个子页签"
+  f4 varint=1
+=== REC 293 (top f1, len 37) ===
+  f1 varint=803
+  f2 str="NO_ENUM_NAME_123"
+  f3 str="查看详情"
+  f4 varint=1
+=== REC 294 (top f1, len 48) ===
+  f1 varint=804
+  f2 str="NO_ENUM_NAME_124"
+  f3 str="开启/关闭角色属性"
+=== REC 295 (top f1, len 47) ===
+  f1 varint=805
+  f2 str="SETTING_COLOR_SEVERITY"
+  f3 str="颜色辅助强度"
+=== REC 296 (top f1, len 39) ===
+  f1 varint=806
+  f2 str="SHRINE_MAKE_MEDICINE_TITLE"
+  f3 str="炼丹"
+=== REC 297 (top f1, len 44) ===
+  f1 varint=807
+  f2 str="SHRINE_MAKE_MEDICINE_TIPS"
+  f3 str="炼制丹药"
+=== REC 298 (top f1, len 44) ===
+  f1 varint=808
+  f2 str="SHRINE_NEW_MEDICINE_TRIAL_TITLE"
+  f3 str="和药"
+=== REC 299 (top f1, len 61) ===
+  f1 varint=809
+  f2 str="SHRINE_NEW_MEDICINE_TRIAL_TIPS"
+  f3 str="尝试自主调配炼丹"
+=== REC 300 (top f1, len 49) ===
+  f1 varint=810
+  f2 str="BTN_NAME_MATERIAL_NOT_ENOUGH"
+  f3 str="材料不足"
+  f4 varint=1
+=== REC 301 (top f1, len 35) ===
+  f1 varint=811
+  f2 str="BTN_NAME_MAKE_MEDICINE"
+  f3 str="炼制"
+=== REC 302 (top f1, len 64) ===
+  f1 varint=812
+  f2 str="MEDICINE_PUT_IN_MATERIAL"
+  f3 str="放入药材完成丹方以炼制"
+=== REC 303 (top f1, len 41) ===
+  f1 varint=813
+  f2 str="MEDICINE_UNKOWN_RECIPE"
+  f3 str="未知配方"
+=== REC 304 (top f1, len 72) ===
+  f1 varint=814
+  f2 str="MEDICINE_RECIPE_DESC"
+  f3 str="哪怕失败，不也排除了错误项吗？"
+=== REC 305 (top f1, len 32) ===
+  f1 varint=815
+  f2 str="SHRINE_BACK_TITLE"
+  f3 str="离开"
+  f4 varint=1
+=== REC 306 (top f1, len 40) ===
+  f1 varint=816
+  f2 str="SHRINE_BACK_TIPS"
+  f3 str="离开土地庙"
+  f4 varint=1
+=== REC 307 (top f1, len 35) ===
+  f1 varint=817
+  f2 str="MEDICINE_RESET"
+  f3 str="仙丹回炉"
+  f4 varint=1
+=== REC 308 (top f1, len 42) ===
+  f1 varint=818
+  f2 str="LONG_PRESS_TO_CONFIRM"
+  f3 str="长按回炉"
+  f4 varint=1
+=== REC 309 (top f1, len 46) ===
+  f1 varint=819
+  f2 str="SOAKING_MAIN_CURRENT_MAT"
+  f3 str="当前泡酒物"
+=== REC 310 (top f1, len 44) ===
+  f1 varint=820
+  f2 str="SOAKING_MAIN_CURRENT_WINE"
+  f3 str="当前仙酿"
+=== REC 311 (top f1, len 49) ===
+  f1 varint=821
+  f2 str="MEDICINE_TRIAL_SELECT_MAT_NONE"
+  f3 str="可选药材"
+=== REC 312 (top f1, len 40) ===
+  f1 varint=822
+  f2 str="SHRINE_NEW_WEAPONMAIN_TITLE"
+  f3 str="铸造"
+=== REC 313 (top f1, len 72) ===
+  f1 varint=823
+  f2 str="SHRINE_NEW_WEAPONMAIN_TIPS"
+  f3 str="可在此处打造多种武器与披挂"
+=== REC 314 (top f1, len 28) ===
+  f1 varint=833
+  f2 str="ITEM_TITLE_EMPTY"
+  f3 str="无"
+  f4 varint=1
+=== REC 315 (top f1, len 36) ===
+  f1 varint=834
+  f2 str="NPC_INTERACT_TALK_TITLE"
+  f3 str="交谈"
+=== REC 316 (top f1, len 27) ===
+  f1 varint=835
+  f2 str="NPC_INTERACT_TALK_TIPS"
+=== REC 317 (top f1, len 37) ===
+  f1 varint=836
+  f2 str="NPC_INTERACT_BACK_TIPS"
+  f3 str="离开"
+  f4 varint=1
+=== REC 318 (top f1, len 25) ===
+  f1 varint=837
+  f2 str="INTERACT_USE"
+  f3 str="使用"
+=== REC 319 (top f1, len 55) ===
+  f1 varint=838
+  f2 str="LEARN_TALENT_TOTAL_LEVEL"
+  f3 str="已学习天赋总等级"
+=== REC 320 (top f1, len 41) ===
+  f1 varint=839
+  f2 str="BATTLE_END_CONGRATULATION"
+  f3 str="恭喜！"
+=== REC 321 (top f1, len 31) ===
+  f1 varint=840
+  f2 str="BATTLE_END_THROUGH"
+  f3 str="通关"
+=== REC 322 (top f1, len 40) ===
+  f1 varint=841
+  f2 str="ONLINE_FUTUTA_DESC"
+  f3 str="浮屠塔描述"
+=== REC 323 (top f1, len 34) ===
+  f1 varint=842
+  f2 str="NUM_START"
+  f3 str="中文数字预留"
+=== REC 324 (top f1, len 26) ===
+  f1 varint=843
+  f2 str="NO_ENUM_NAME_125"
+  f3 str="一"
+=== REC 325 (top f1, len 26) ===
+  f1 varint=844
+  f2 str="NO_ENUM_NAME_126"
+  f3 str="二"
+=== REC 326 (top f1, len 26) ===
+  f1 varint=845
+  f2 str="NO_ENUM_NAME_127"
+  f3 str="三"
+=== REC 327 (top f1, len 26) ===
+  f1 varint=846
+  f2 str="NO_ENUM_NAME_128"
+  f3 str="四"
+=== REC 328 (top f1, len 26) ===
+  f1 varint=847
+  f2 str="NO_ENUM_NAME_129"
+  f3 str="五"
+=== REC 329 (top f1, len 26) ===
+  f1 varint=848
+  f2 str="NO_ENUM_NAME_130"
+  f3 str="六"
+=== REC 330 (top f1, len 26) ===
+  f1 varint=849
+  f2 str="NO_ENUM_NAME_131"
+  f3 str="七"
+=== REC 331 (top f1, len 26) ===
+  f1 varint=850
+  f2 str="NO_ENUM_NAME_132"
+  f3 str="八"
+=== REC 332 (top f1, len 26) ===
+  f1 varint=851
+  f2 str="NO_ENUM_NAME_133"
+  f3 str="九"
+=== REC 333 (top f1, len 26) ===
+  f1 varint=852
+  f2 str="NO_ENUM_NAME_134"
+  f3 str="十"
+=== REC 334 (top f1, len 56) ===
+  f1 varint=853
+  f2 str="MEDICINE_NEED_CATALYST"
+  f3 str="请至少放入一味药引"
+=== REC 335 (top f1, len 41) ===
+  f1 varint=900
+  f2 str="NO_ENUM_NAME_135"
+  f3 str="中文数字结束"
+=== REC 336 (top f1, len 30) ===
+  f1 varint=903
+  f2 str="NPC_INTERACT_SHOP"
+  f3 str="货殖"
+=== REC 337 (top f1, len 68) ===
+  f1 varint=904
+  f2 str="NPC_INTERACT_SHOP_TIPS"
+  f3 str="可在此处交易商品，互通有无"
+=== REC 338 (top f1, len 47) ===
+  f1 varint=905
+  f2 str="SHRINE_UPGRADE_WINE_TITLE"
+  f3 str="放入三冬虫"
+=== REC 339 (top f1, len 94) ===
+  f1 varint=906
+  f2 str="SHRINE_UPGRADE_WINE_TIPS"
+  f3 str="放入三冬虫对现有仙酿再次酝制，即成更优佳酿"
+=== REC 340 (top f1, len 59) ===
+  f1 varint=907
+  f2 str="CONFIRM_UPGRADE_WINE_INFO"
+  f3 str="是否放入{0}只三冬虫"
+=== REC 341 (top f1, len 58) ===
+  f1 varint=908
+  f2 str="CONFIRM_UPGRADE_WINE_NOT_ENOUGH_TIPS"
+  f3 str="三冬虫不足"
+=== REC 342 (top f1, len 51) ===
+  f1 varint=909
+  f2 str="WINE_NOT_ENOUGH_TIPS"
+  f3 str="泡制药材即将耗尽"
+=== REC 343 (top f1, len 54) ===
+  f1 varint=910
+  f2 str="WINE_SUPPLEMENT_TIPS"
+  f3 str="泡制药材数量已补充"
+=== REC 344 (top f1, len 47) ===
+  f1 varint=911
+  f2 str="SELECT_CHAPTER_CONFIRM"
+  f3 str="是否前往{0}？"
+=== REC 345 (top f1, len 46) ===
+  f1 varint=912
+  f2 str="REFRESH_SHOP"
+  f3 str="有新的道具可以购买"
+=== REC 346 (top f1, len 55) ===
+  f1 varint=913
+  f2 str="LEVEL_LOCK_TIPS"
+  f3 str="关卡暂未开启，敬请期待"
+=== REC 347 (top f1, len 46) ===
+  f1 varint=914
+  f2 str="COST_ATTR_START"
+  f3 str="属性消耗类型开始"
+=== REC 348 (top f1, len 31) ===
+  f1 varint=915
+  f2 str="NO_ENUM_NAME_136"
+  f3 str="生命"
+  f4 varint=1
+=== REC 349 (top f1, len 31) ===
+  f1 varint=916
+  f2 str="NO_ENUM_NAME_137"
+  f3 str="法力"
+  f4 varint=1
+=== REC 350 (top f1, len 31) ===
+  f1 varint=917
+  f2 str="NO_ENUM_NAME_138"
+  f3 str="气力"
+  f4 varint=1
+=== REC 351 (top f1, len 40) ===
+  f1 varint=918
+  f2 str="NO_ENUM_NAME_139"
+  f3 str="葫芦盛酒量"
+  f4 varint=1
+=== REC 352 (top f1, len 41) ===
+  f1 varint=919
+  f2 str="NO_ENUM_NAME_140"
+  f3 str="特殊变身能量"
+=== REC 353 (top f1, len 47) ===
+  f1 varint=930
+  f2 str="NO_ENUM_NAME_141"
+  f3 str="属性消耗类型结束"
+=== REC 354 (top f1, len 47) ===
+  f1 varint=931
+  f2 str="COST_ATTR_TIPS"
+  f3 str="{0}不足，无法施展"
+  f4 varint=1
+=== REC 355 (top f1, len 22) ===
+  f1 varint=932
+  f2 str="GO_BACK"
+  f3 str="返回"
+  f4 varint=1
+=== REC 356 (top f1, len 34) ===
+  f1 varint=933
+  f2 str="SHRINE_ABILITY_CONFIG"
+  f3 str="修行"
+=== REC 357 (top f1, len 69) ===
+  f1 varint=934
+  f2 str="SHRINE_ABILITY_CONFIG_TIPS"
+  f3 str="此处可开悟天赋，整备法术"
+=== REC 358 (top f1, len 26) ===
+  f1 varint=935
+  f2 str="SHRINE_LIQUOR"
+  f3 str="泡制"
+=== REC 359 (top f1, len 43) ===
+  f1 varint=936
+  f2 str="SHRINE_LIQUOR_TIPS"
+  f3 str="可在此处泡制"
+=== REC 360 (top f1, len 40) ===
+  f1 varint=937
+  f2 str="GO_BACK_TIPS"
+  f3 str="回至上一层选项"
+=== REC 361 (top f1, len 66) ===
+  f1 varint=938
+  f2 str="BUY_FAIL_ITEM_NOT_ENOUGH"
+  f3 str="商品已售罄，故无法买入"
+  f4 varint=1
+=== REC 362 (top f1, len 47) ===
+  f1 varint=939
+  f2 str="SHRINE_NEW_WEAPONBUILD_TITLE"
+  f3 str="兵器铸造"
+=== REC 363 (top f1, len 58) ===
+  f1 varint=940
+  f2 str="SHRINE_NEW_WEAPONBUILD_TIPS"
+  f3 str="可在此处铸造兵器"
+=== REC 364 (top f1, len 45) ===
+  f1 varint=941
+  f2 str="SHRINE_NEW_ARMORSHOP_TITLE"
+  f3 str="披挂铸造"
+=== REC 365 (top f1, len 53) ===
+  f1 varint=942
+  f2 str="SHRINE_NEW_ARMORSHOP_TIPS"
+  f3 str="可在此铸造披挂"
+=== REC 366 (top f1, len 42) ===
+  f1 varint=946
+  f2 str="HEAVY_ATTACK_TYPE_TITLE_BEGIN"
+  f3 str="沉重"
+=== REC 367 (top f1, len 29) ===
+  f1 varint=947
+  f2 str="NO_ENUM_NAME_142"
+  f3 str="伸缩"
+=== REC 368 (top f1, len 137) ===
+  f1 varint=956
+  f2 str="HEAVY_ATTACK_TYPE_DESC_BEGIN"
+  f3 str="【沉重】：可以蓄力使用重棍下砸，只要打中敌人，就有可能创造出大好机会"
+=== REC 369 (top f1, len 265) ===
+  f1 varint=957
+  f2 str="NO_ENUM_NAME_143"
+  f3 str="【伸缩】：可以自由伸缩的棍子，以此使出两种棍法。\n撑棍：铁杆随心，垂直立于地面之上，可以借此躲避攻击，也可顺势攻击敌人。\n捅棍：棍子朝前方伸长拨打敌人，出其不意。"
+=== REC 370 (top f1, len 39) ===
+  f1 varint=965
+  f2 str="HEAVY_ATTACK_TYPE_DESC_END"
+  f3 str="预留"
+=== REC 371 (top f1, len 53) ===
+  f1 varint=966
+  f2 str="WEAPON_RECAST_TITLE"
+  f3 str="将武器特性重铸为："
+=== REC 372 (top f1, len 44) ===
+  f1 varint=967
+  f2 str="WEAPON_CUR_ATTACK_TYPE"
+  f3 str="当前特性："
+=== REC 373 (top f1, len 46) ===
+  f1 varint=968
+  f2 str="BTN_TITILE_HAS_RECAST"
+  f3 str="此为当前特性"
+=== REC 374 (top f1, len 74) ===
+  f1 varint=969
+  f2 str="SETTING_QUALITY_LEVEL_DESC"
+  f3 str="确定应用推荐的画质设置吗？"
+  f4 varint=1
+=== REC 375 (top f1, len 64) ===
+  f1 varint=970
+  f2 str="SETTING_RECOMMENDED_LEVEL_DESC"
+  f3 str="是否确认设置画质？"
+=== REC 376 (top f1, len 65) ===
+  f1 varint=971
+  f2 str="SETTING_BACK_START_DESC"
+  f3 str="确定退出至标题界面吗？"
+  f4 varint=1
+=== REC 377 (top f1, len 61) ===
+  f1 varint=972
+  f2 str="SETTING_BACK_DESKTOP_DESC"
+  f3 str="确定退出至桌面吗？"
+  f4 varint=1
+=== REC 378 (top f1, len 60) ===
+  f1 varint=973
+  f2 str="SETTING_BACK_TEAMMATE_DESC"
+  f3 str="是否确认魂归故里？"
+=== REC 379 (top f1, len 33) ===
+  f1 varint=974
+  f2 str="MAKE_ALCHEMY"
+  f3 str="天上仙丹"
+  f4 varint=1
+=== REC 380 (top f1, len 32) ===
+  f1 varint=975
+  f2 str="MAKE_RECIPE"
+  f3 str="人间丹药"
+  f4 varint=1
+=== REC 381 (top f1, len 68) ===
+  f1 varint=1000
+  f2 str="NO_ENUM_NAME_144"
+  f3 str="1000-1099预留给InputIcon按键提示文字"
+=== REC 382 (top f1, len 29) ===
+  f1 varint=1001
+  f2 str="NO_ENUM_NAME_145"
+  f3 str="故事"
+=== REC 383 (top f1, len 35) ===
+  f1 varint=1002
+  f2 str="NO_ENUM_NAME_146"
+  f3 str="装备对比"
+=== REC 384 (top f1, len 35) ===
+  f1 varint=1100
+  f2 str="NAME_EMPTY_UNKNOW"
+  f3 str="？？？"
+  f4 varint=1
+=== REC 385 (top f1, len 28) ===
+  f1 varint=1101
+  f2 str="SORTING_TYPE_NAME_START"
+=== REC 386 (top f1, len 46) ===
+  f1 varint=1103
+  f2 str="NO_ENUM_NAME_147"
+  f3 str="按获取时间排序"
+  f4 varint=1
+=== REC 387 (top f1, len 37) ===
+  f1 varint=1104
+  f2 str="NO_ENUM_NAME_148"
+  f3 str="默认排序"
+  f4 varint=1
+=== REC 388 (top f1, len 43) ===
+  f1 varint=1105
+  f2 str="NO_ENUM_NAME_149"
+  f3 str="按稀有度排序"
+  f4 varint=1
+=== REC 389 (top f1, len 46) ===
+  f1 varint=1106
+  f2 str="NO_ENUM_NAME_150"
+  f3 str="按持有数量排序"
+  f4 varint=1
+=== REC 390 (top f1, len 40) ===
+  f1 varint=1107
+  f2 str="NO_ENUM_NAME_151"
+  f3 str="按攻击排序"
+  f4 varint=1
+=== REC 391 (top f1, len 40) ===
+  f1 varint=1108
+  f2 str="NO_ENUM_NAME_152"
+  f3 str="按防御排序"
+  f4 varint=1
+=== REC 392 (top f1, len 43) ===
+  f1 varint=1109
+  f2 str="NO_ENUM_NAME_153"
+  f3 str="按暴击率排序"
+  f4 varint=1
+=== REC 393 (top f1, len 43) ===
+  f1 varint=1110
+  f2 str="NO_ENUM_NAME_154"
+  f3 str="按盛酒量排序"
+  f4 varint=1
+=== REC 394 (top f1, len 52) ===
+  f1 varint=1111
+  f2 str="NO_ENUM_NAME_155"
+  f3 str="按商店剩余数量排序"
+  f4 varint=1
+=== REC 395 (top f1, len 40) ===
+  f1 varint=1112
+  f2 str="NO_ENUM_NAME_156"
+  f3 str="按价格排序"
+  f4 varint=1
+=== REC 396 (top f1, len 37) ===
+  f1 varint=1113
+  f2 str="NO_ENUM_NAME_157"
+  f3 str="默认排序"
+  f4 varint=1
+=== REC 397 (top f1, len 35) ===
+  f1 varint=1114
+  f2 str="NO_ENUM_NAME_158"
+  f3 str="画坊排序"
+=== REC 398 (top f1, len 38) ===
+  f1 varint=1115
+  f2 str="NO_ENUM_NAME_159"
+  f3 str="打坐点排序"
+=== REC 399 (top f1, len 35) ===
+  f1 varint=1116
+  f2 str="NO_ENUM_NAME_160"
+  f3 str="关卡排序"
+=== REC 400 (top f1, len 50) ===
+  f1 varint=1117
+  f2 str="NO_ENUM_NAME_161"
+  f3 str="历史文物、古玩排序"
+=== REC 401 (top f1, len 44) ===
+  f1 varint=1118
+  f2 str="NO_ENUM_NAME_162"
+  f3 str="按所有数量排序"
+=== REC 402 (top f1, len 49) ===
+  f1 varint=1119
+  f2 str="NO_ENUM_NAME_163"
+  f3 str="按是否可铸造排序"
+  f4 varint=1
+=== REC 403 (top f1, len 53) ===
+  f1 varint=1120
+  f2 str="NO_ENUM_NAME_164"
+  f3 str="按是否有药材产出排序"
+=== REC 404 (top f1, len 49) ===
+  f1 varint=1121
+  f2 str="NO_ENUM_NAME_165"
+  f3 str="按丹药稀有度排序"
+  f4 varint=1
+=== REC 405 (top f1, len 52) ===
+  f1 varint=1122
+  f2 str="NO_ENUM_NAME_166"
+  f3 str="按丹方获取时间排序"
+  f4 varint=1
+=== REC 406 (top f1, len 49) ===
+  f1 varint=1123
+  f2 str="NO_ENUM_NAME_167"
+  f3 str="按是否可强化排序"
+  f4 varint=1
+=== REC 407 (top f1, len 49) ===
+  f1 varint=1124
+  f2 str="NO_ENUM_NAME_168"
+  f3 str="按是否可升级排序"
+  f4 varint=1
+=== REC 408 (top f1, len 49) ===
+  f1 varint=1125
+  f2 str="NO_ENUM_NAME_169"
+  f3 str="按是否可升级排序"
+  f4 varint=1
+=== REC 409 (top f1, len 41) ===
+  f1 varint=1126
+  f2 str="DEFAULT_SORT_NO_ENUM"
+  f3 str="默认排序"
+  f4 varint=1
+=== REC 410 (top f1, len 33) ===
+  f1 varint=1127
+  f2 str="SORT_DEFAULT"
+  f3 str="默认排序"
+  f4 varint=1
+=== REC 411 (top f1, len 41) ===
+  f1 varint=1128
+  f2 str="SORTING_TYPE_NAME_27"
+  f3 str="默认排序"
+  f4 varint=1
+=== REC 412 (top f1, len 50) ===
+  f1 varint=1129
+  f2 str="SORTING_TYPE_NAME_28"
+  f3 str="按击破情况排序"
+  f4 varint=1
+=== REC 413 (top f1, len 46) ===
+  f1 varint=1130
+  f2 str="SORTING_TYPE_NAME_END"
+  f3 str="排序方式名称"
+=== REC 414 (top f1, len 43) ===
+  f1 varint=1131
+  f2 str="SORTING_RESTORE_BTN_NAME"
+  f3 str="恢复默认"
+=== REC 415 (top f1, len 50) ===
+  f1 varint=1132
+  f2 str="FALLDYING_FORBID_REBIRTH"
+  f3 str="{0}s内禁止复活"
+=== REC 416 (top f1, len 44) ===
+  f1 varint=1133
+  f2 str="FALLDYING_CAN_REBIRTH"
+  f3 str="{0}s后可复活"
+=== REC 417 (top f1, len 37) ===
+  f1 varint=1134
+  f2 str="NO_ENUM_NAME_170"
+  f3 str="切换棍法"
+  f4 varint=1
+=== REC 418 (top f1, len 38) ===
+  f1 varint=1135
+  f2 str="NO_ENUM_NAME_171"
+  f3 str="删除/卸下"
+  f4 varint=1
+=== REC 419 (top f1, len 44) ===
+  f1 varint=1136
+  f2 str="NO_ENUM_NAME_172"
+  f3 str="检视/展开故事"
+  f4 varint=1
+=== REC 420 (top f1, len 77) ===
+  f1 varint=1137
+  f2 str="ENTER_START_NEXT_CHAPTER_INFO"
+  f3 str="即将进入下一回，是否确定？"
+  f4 varint=1
+=== REC 421 (top f1, len 34) ===
+  f1 varint=1138
+  f2 str="ROLE_MAIN_TAB_GENQI"
+  f3 str="根器"
+  f4 varint=1
+=== REC 422 (top f1, len 34) ===
+  f1 varint=1139
+  f2 str="DSTALENT_ACTIVED"
+  f3 str="已参悟"
+  f4 varint=1
+=== REC 423 (top f1, len 36) ===
+  f1 varint=1140
+  f2 str="DSTALENT_NOTACTIVE"
+  f3 str="未参悟"
+  f4 varint=1
+=== REC 424 (top f1, len 60) ===
+  f1 varint=1141
+  f2 str="DSTALENT_ContinueJourney"
+  f3 str="开路向前，自有机缘"
+  f4 varint=1
+=== REC 425 (top f1, len 56) ===
+  f1 varint=1142
+  f2 str="DSTALENT_GoToTemple"
+  f3 str="前往土地庙领悟该天赋"
+=== REC 426 (top f1, len 32) ===
+  f1 varint=1143
+  f2 str="SCREEN_RATIO_AUTO"
+  f3 str="自动"
+  f4 varint=1
+=== REC 427 (top f1, len 33) ===
+  f1 varint=1144
+  f2 str="START_GAME_MUSEUM"
+  f3 str="博物馆"
+=== REC 428 (top f1, len 42) ===
+  f1 varint=1145
+  f2 str="MUSEUM_ITEM_TITLE_START"
+  f3 str="历史文萃"
+=== REC 429 (top f1, len 35) ===
+  f1 varint=1146
+  f2 str="NO_ENUM_NAME_173"
+  f3 str="前尘影事"
+=== REC 430 (top f1, len 29) ===
+  f1 varint=1147
+  f2 str="NO_ENUM_NAME_174"
+  f3 str="画坊"
+=== REC 431 (top f1, len 34) ===
+  f1 varint=1148
+  f2 str="MUSEUM_ITEM_TITLE_END"
+  f3 str="乐坊"
+=== REC 432 (top f1, len 46) ===
+  f1 varint=1149
+  f2 str="MUSEUM_ITEM_ART_TITLE_START"
+  f3 str="角色概念"
+=== REC 433 (top f1, len 35) ===
+  f1 varint=1150
+  f2 str="NO_ENUM_NAME_175"
+  f3 str="场景概念"
+=== REC 434 (top f1, len 44) ===
+  f1 varint=1151
+  f2 str="MUSEUM_ITEM_ART_TITLE_END"
+  f3 str="实机截图"
+=== REC 435 (top f1, len 54) ===
+  f1 varint=1155
+  f2 str="TRAVEL_NOTES_TITLE_UNIT_TYPE_NAME_START"
+  f3 str="妖王"
+  f4 varint=1
+=== REC 436 (top f1, len 31) ===
+  f1 varint=1156
+  f2 str="NO_ENUM_NAME_176"
+  f3 str="小妖"
+  f4 varint=1
+=== REC 437 (top f1, len 31) ===
+  f1 varint=1157
+  f2 str="NO_ENUM_NAME_177"
+  f3 str="头目"
+  f4 varint=1
+=== REC 438 (top f1, len 52) ===
+  f1 varint=1158
+  f2 str="TRAVEL_NOTES_TITLE_UNIT_TYPE_NAME_END"
+  f3 str="人物"
+  f4 varint=1
+=== REC 439 (top f1, len 41) ===
+  f1 varint=1159
+  f2 str="ITEM_PACKAGE_TYPE_NAME_START"
+  f3 str="开始"
+=== REC 440 (top f1, len 39) ===
+  f1 varint=1160
+  f2 str="ITEM_PACKAGE_TYPE_NAME_0"
+  f3 str="用品"
+  f4 varint=1
+=== REC 441 (top f1, len 45) ===
+  f1 varint=1161
+  f2 str="ITEM_PACKAGE_TYPE_NAME_1"
+  f3 str="贯通丹药"
+  f4 varint=1
+=== REC 442 (top f1, len 45) ===
+  f1 varint=1162
+  f2 str="ITEM_PACKAGE_TYPE_NAME_2"
+  f3 str="攻杀丹药"
+  f4 varint=1
+=== REC 443 (top f1, len 45) ===
+  f1 varint=1163
+  f2 str="ITEM_PACKAGE_TYPE_NAME_3"
+  f3 str="消灾丹药"
+  f4 varint=1
+=== REC 444 (top f1, len 31) ===
+  f1 varint=1164
+  f2 str="ITEM_PACKAGE_TYPE_NAME_4"
+  f4 varint=1
+=== REC 445 (top f1, len 45) ===
+  f1 varint=1165
+  f2 str="ITEM_PACKAGE_TYPE_NAME_5"
+  f3 str="保命丹药"
+  f4 varint=1
+=== REC 446 (top f1, len 45) ===
+  f1 varint=1166
+  f2 str="ITEM_PACKAGE_TYPE_NAME_6"
+  f3 str="稀罕材料"
+  f4 varint=1
+=== REC 447 (top f1, len 39) ===
+  f1 varint=1167
+  f2 str="ITEM_PACKAGE_TYPE_NAME_7"
+  f3 str="丹方"
+  f4 varint=1
+=== REC 448 (top f1, len 42) ===
+  f1 varint=1168
+  f2 str="ITEM_PACKAGE_TYPE_NAME_8"
+  f3 str="泡酒物"
+  f4 varint=1
+=== REC 449 (top f1, len 39) ===
+  f1 varint=1169
+  f2 str="ITEM_PACKAGE_TYPE_NAME_9"
+  f3 str="种子"
+  f4 varint=1
+=== REC 450 (top f1, len 40) ===
+  f1 varint=1170
+  f2 str="ITEM_PACKAGE_TYPE_NAME_10"
+  f3 str="药材"
+  f4 varint=1
+=== REC 451 (top f1, len 46) ===
+  f1 varint=1171
+  f2 str="ITEM_PACKAGE_TYPE_NAME_11"
+  f3 str="披挂通材"
+  f4 varint=1
+=== REC 452 (top f1, len 46) ===
+  f1 varint=1172
+  f2 str="ITEM_PACKAGE_TYPE_NAME_12"
+  f3 str="兵器通材"
+  f4 varint=1
+=== REC 453 (top f1, len 50) ===
+  f1 varint=1173
+  f2 str="ITEM_PACKAGE_TYPE_NAME_13"
+  f3 str="酒器升阶材料"
+=== REC 454 (top f1, len 43) ===
+  f1 varint=1174
+  f2 str="ITEM_PACKAGE_TYPE_NAME_14"
+  f3 str="贩卖品"
+  f4 varint=1
+=== REC 455 (top f1, len 46) ===
+  f1 varint=1175
+  f2 str="ITEM_PACKAGE_TYPE_NAME_15"
+  f3 str="兵器专材"
+  f4 varint=1
+=== REC 456 (top f1, len 40) ===
+  f1 varint=1176
+  f2 str="ITEM_PACKAGE_TYPE_NAME_16"
+  f3 str="精魄"
+  f4 varint=1
+=== REC 457 (top f1, len 46) ===
+  f1 varint=1177
+  f2 str="ITEM_PACKAGE_TYPE_NAME_17"
+  f3 str="要紧物事"
+  f4 varint=1
+=== REC 458 (top f1, len 37) ===
+  f1 varint=1178
+  f2 str="ITEM_PACKAGE_TYPE_NAME_18"
+  f3 str="酒"
+  f4 varint=1
+=== REC 459 (top f1, len 43) ===
+  f1 varint=1186
+  f2 str="ITEM_PACKAGE_TYPE_NAME_27"
+  f3 str="行旅图"
+  f4 varint=1
+=== REC 460 (top f1, len 39) ===
+  f1 varint=1189
+  f2 str="ITEM_PACKAGE_TYPE_NAME_END"
+  f3 str="结束"
+=== REC 461 (top f1, len 38) ===
+  f1 varint=1190
+  f2 str="ONLINE_CREATE_PARTY"
+  f3 str="创建世界"
+=== REC 462 (top f1, len 36) ===
+  f1 varint=1191
+  f2 str="ONLINE_JOIN_PARTY"
+  f3 str="加入世界"
+=== REC 463 (top f1, len 36) ===
+  f1 varint=1192
+  f2 str="ONLINE_EXIT_PARTY"
+  f3 str="离开线上"
+=== REC 464 (top f1, len 47) ===
+  f1 varint=1193
+  f2 str="CREATING_PARTY_FAIL"
+  f3 str="创建世界失败："
+=== REC 465 (top f1, len 42) ===
+  f1 varint=1194
+  f2 str="IS_CREATING_PARTY"
+  f3 str="正在创建世界"
+=== REC 466 (top f1, len 43) ===
+  f1 varint=1195
+  f2 str="IS_SEARCHING_PARTY"
+  f3 str="正在探索世界"
+=== REC 467 (top f1, len 45) ===
+  f1 varint=1196
+  f2 str="SEARCH_PARTY_FAIL"
+  f3 str="搜索世界失败："
+=== REC 468 (top f1, len 61) ===
+  f1 varint=1197
+  f2 str="LEAVE_CUR_WORLD"
+  f3 str="即将离开当前世界，确定吗？"
+=== REC 469 (top f1, len 62) ===
+  f1 varint=1198
+  f2 str="CANT_PARTY_TELEPORT"
+  f3 str="非世界创建者，无开启权限"
+=== REC 470 (top f1, len 50) ===
+  f1 varint=1200
+  f2 str="MUSEUM_SOUND_NO_LYRICS"
+  f3 str="这是一个纯音乐"
+=== REC 471 (top f1, len 48) ===
+  f1 varint=1201
+  f2 str="BUY_ITEM_IN_STORED"
+  f3 str="物品已进入仓库"
+  f4 varint=1
+=== REC 472 (top f1, len 32) ===
+  f1 varint=1202
+  f2 str="MUSEUM_ITEM_LOCK"
+  f3 str="？？？"
+=== REC 473 (top f1, len 39) ===
+  f1 varint=1203
+  f2 str="ROLE_MAIN_TAB_SPELL_CONFIG"
+  f3 str="修行"
+=== REC 474 (top f1, len 65) ===
+  f1 varint=1204
+  f2 str="CONFIRM_UPGRADE_WINE_NOT_NEXT_WINE"
+  f3 str="仙酿已达到最高级"
+=== REC 475 (top f1, len 29) ===
+  f1 varint=1205
+  f2 str="TRAVEL_NOTES__SUB_UPDATE"
+=== REC 476 (top f1, len 35) ===
+  f1 varint=1206
+  f2 str="TRAVEL_NOTES_SUB__CHILD_UPDATE"
+=== REC 477 (top f1, len 25) ===
+  f1 varint=1207
+  f2 str="STORY_SHOW"
+  f3 str="展开"
+  f4 varint=1
+=== REC 478 (top f1, len 25) ===
+  f1 varint=1208
+  f2 str="STORY_HIDE"
+  f3 str="收起"
+  f4 varint=1
+=== REC 479 (top f1, len 25) ===
+  f1 varint=1209
+  f2 str="LEVEL_SIMPLE"
+  f3 str="简单"
+=== REC 480 (top f1, len 25) ===
+  f1 varint=1210
+  f2 str="LEVEL_MEDIUM"
+  f3 str="中等"
+=== REC 481 (top f1, len 23) ===
+  f1 varint=1211
+  f2 str="LEVEL_HARD"
+  f3 str="困难"
+=== REC 482 (top f1, len 66) ===
+  f1 varint=1212
+  f2 str="LEVEL_SIMPLE_DESC"
+  f3 str="少量敌人，敌人拥有较低的攻击"
+=== REC 483 (top f1, len 66) ===
+  f1 varint=1213
+  f2 str="LEVEL_MEDIUM_DESC"
+  f3 str="适量敌人，敌人拥有一般的攻击"
+=== REC 484 (top f1, len 64) ===
+  f1 varint=1214
+  f2 str="LEVEL_HARD_DESC"
+  f3 str="大量敌人，敌人拥有较高的攻击"
+=== REC 485 (top f1, len 45) ===
+  f1 varint=1215
+  f2 str="SORTING_REPORT_BTN_NAME"
+  f3 str="BUG一键上报"
+=== REC 486 (top f1, len 103) ===
+  f1 varint=1216
+  f2 str="CONRIRM_RESET_TALENT_AND_LEGACY"
+  f3 str="是否花费{0}灵蕴重置灵光点？(同时重置大圣天赋)"
+=== REC 487 (top f1, len 56) ===
+  f1 varint=1217
+  f2 str="TALENT_PLAYER_LEVEL_LIMIT"
+  f3 str="达到{0}级方可修习"
+=== REC 488 (top f1, len 70) ===
+  f1 varint=1218
+  f2 str="CHECK_SCREEN_RESOLUTION_TITLE"
+  f3 msg len=34
+=== REC 489 (top f1, len 114) ===
+  f1 varint=1219
+  f2 str="CHECK_SCREEN_RESOLUTION_INFO"
+  f3 str="当前设置超过1080p，可能造成卡顿，是否确认切换1080p全屏？"
+=== REC 490 (top f1, len 49) ===
+  f1 varint=1220
+  f2 str="NO_ENUM_NAME_189"
+  f3 str="无法从这一侧打开"
+  f4 varint=1
+=== REC 491 (top f1, len 134) ===
+  f1 varint=1221
+  f2 str="LOCALIZATION_TEST_INFO"
+  f3 str="超长文本超长文本超长文本超长文本超长文本超长文本超长文本超长文本超长文"
+=== REC 492 (top f1, len 37) ===
+  f1 varint=1222
+  f2 str="NO_ENUM_NAME_190"
+  f3 str="角色移动"
+  f4 varint=1
+=== REC 493 (top f1, len 31) ===
+  f1 varint=1223
+  f2 str="NO_ENUM_NAME_191"
+  f3 str="互动"
+  f4 varint=1
+=== REC 494 (top f1, len 31) ===
+  f1 varint=1224
+  f2 str="NO_ENUM_NAME_192"
+  f3 str="翻滚"
+  f4 varint=1
+=== REC 495 (top f1, len 31) ===
+  f1 varint=1225
+  f2 str="NO_ENUM_NAME_193"
+  f3 str="疾奔"
+  f4 varint=1
+=== REC 496 (top f1, len 31) ===
+  f1 varint=1226
+  f2 str="NO_ENUM_NAME_194"
+  f3 str="跳跃"
+  f4 varint=1
+=== REC 497 (top f1, len 31) ===
+  f1 varint=1227
+  f2 str="NO_ENUM_NAME_195"
+  f3 str="轻棍"
+  f4 varint=1
+=== REC 498 (top f1, len 31) ===
+  f1 varint=1228
+  f2 str="NO_ENUM_NAME_196"
+  f3 str="重棍"
+  f4 varint=1
+=== REC 499 (top f1, len 44) ===
+  f1 varint=1229
+  f2 str="NO_ENUM_NAME_197"
+  f3 str="锁定/解除锁定"
+  f4 varint=1
+=== REC 500 (top f1, len 43) ===
+  f1 varint=1230
+  f2 str="NO_ENUM_NAME_198"
+  f3 str="使用随身之物"
+  f4 varint=1
+=== REC 501 (top f1, len 37) ===
+  f1 varint=1231
+  f2 str="NO_ENUM_NAME_199"
+  f3 str="使用法术"
+  f4 varint=1
+=== REC 502 (top f1, len 37) ===
+  f1 varint=1232
+  f2 str="NO_ENUM_NAME_200"
+  f3 str="使用法宝"
+  f4 varint=1
+=== REC 503 (top f1, len 37) ===
+  f1 varint=1233
+  f2 str="NO_ENUM_NAME_201"
+  f3 str="切换棍法"
+  f4 varint=1
+=== REC 504 (top f1, len 30) ===
+  f1 varint=1234
+  f2 str="LEVEL_COMPLETE"
+  f3 str="已通关"
+=== REC 505 (top f1, len 32) ===
+  f1 varint=1235
+  f2 str="LEVEL_INCOMPLETE"
+  f3 str="未通关"
+=== REC 506 (top f1, len 37) ===
+  f1 varint=1236
+  f2 str="END_LEVEL_PASS_BOSS_1"
+  f3 str="已击败"
+=== REC 507 (top f1, len 43) ===
+  f1 varint=1237
+  f2 str="END_LEVEL_PASS_BOSS_2"
+  f3 str="恭喜已击败"
+=== REC 508 (top f1, len 38) ===
+  f1 varint=1238
+  f2 str="END_LEVEL_PASS_LEVEL_1"
+  f3 str="已通关"
+=== REC 509 (top f1, len 44) ===
+  f1 varint=1239
+  f2 str="END_LEVEL_PASS_LEVEL_2"
+  f3 str="恭喜已通关"
+=== REC 510 (top f1, len 26) ===
+  f1 varint=1240
+  f2 str="CHINESE_VOICE"
+  f3 str="汉语"
+=== REC 511 (top f1, len 26) ===
+  f1 varint=1241
+  f2 str="ENGLISH_VOICE"
+  f3 str="英语"
+=== REC 512 (top f1, len 35) ===
+  f1 varint=1250
+  f2 str="NO_ENUM_NAME_202"
+  f3 str="语音预留"
+=== REC 513 (top f1, len 39) ===
+  f1 varint=1251
+  f2 str="RESET_820_DATA_TITLE"
+  f3 str="重置标题"
+=== REC 514 (top f1, len 59) ===
+  f1 varint=1252
+  f2 str="RESET_820_DATA_DESC"
+  f3 str="确定要重置玩家存档吗？"
+=== REC 515 (top f1, len 58) ===
+  f1 varint=1253
+  f2 str="SELECT_820_LEVEL_DESC"
+  f3 str="确定要前往该关卡吗？"
+=== REC 516 (top f1, len 51) ===
+  f1 varint=1254
+  f2 str="EMAIL_820_TIPS"
+  f3 str="请输入正确的邮箱地址"
+=== REC 517 (top f1, len 19) ===
+  f1 varint=1255
+  f2 str="SUBMIT"
+  f3 str="提交"
+=== REC 518 (top f1, len 20) ===
+  f1 varint=1256
+  f2 str="GIVE_UP"
+  f3 str="放弃"
+=== REC 519 (top f1, len 25) ===
+  f1 varint=1257
+  f2 str="CLAIMABLE"
+  f3 str="可领奖"
+=== REC 520 (top f1, len 25) ===
+  f1 varint=1258
+  f2 str="MODIFY_EMAIL"
+  f3 str="修改"
+=== REC 521 (top f1, len 63) ===
+  f1 varint=1259
+  f2 str="AGREE_PRIVACY_POLICY"
+  f3 str="需要同意隐私政策才可提交"
+=== REC 522 (top f1, len 24) ===
+  f1 varint=1260
+  f2 str="YES_I_DO"
+  f3 str="我愿意"
+=== REC 523 (top f1, len 50) ===
+  f1 varint=1261
+  f2 str="CustomizedInputTypeConfigName"
+  f3 str="输入类型"
+  f4 varint=1
+=== REC 524 (top f1, len 34) ===
+  f1 varint=1262
+  f2 str="NO_ENUM_NAME_203"
+  f3 str="类型一"
+  f4 varint=1
+=== REC 525 (top f1, len 34) ===
+  f1 varint=1263
+  f2 str="NO_ENUM_NAME_204"
+  f3 str="类型二"
+  f4 varint=1
+=== REC 526 (top f1, len 29) ===
+  f1 varint=1264
+  f2 str="NO_ENUM_NAME_205"
+  f3 str="预留"
+=== REC 527 (top f1, len 45) ===
+  f1 varint=1265
+  f2 str="CustomizedInputTypeConfigNameMax"
+  f3 str="预留"
+=== REC 528 (top f1, len 36) ===
+  f1 varint=1266
+  f2 str="GamepadSettingDefault"
+  f3 str="关闭"
+  f4 varint=1
+=== REC 529 (top f1, len 38) ===
+  f1 varint=1267
+  f2 str="GamepadSettingCustomize"
+  f3 str="开启"
+  f4 varint=1
+=== REC 530 (top f1, len 28) ===
+  f1 varint=1268
+  f2 str="AUDIO_ZH_HANS"
+  f3 str="汉语"
+  f4 varint=1
+=== REC 531 (top f1, len 23) ===
+  f1 varint=1269
+  f2 str="AUDIO_EN"
+  f3 str="英语"
+  f4 varint=1
+=== REC 532 (top f1, len 61) ===
+  f1 varint=1270
+  f2 str="NO_ENUM_NAME_206"
+  f3 str="ID1270-1280，设置语音语言预留"
+=== REC 533 (top f1, len 43) ===
+  f1 varint=1271
+  f2 str="ITEMDEATIL_SHORTCUT_DESC"
+  f3 str="随身之物"
+=== REC 534 (top f1, len 38) ===
+  f1 varint=1272
+  f2 str="ITEMDEATIL_WINE_DESC"
+  f3 str="泡酒物"
+  f4 varint=1
+=== REC 535 (top f1, len 35) ===
+  f1 varint=1273
+  f2 str="ROLE_MAIN_TAB_MAP"
+  f3 str="行旅图"
+  f4 varint=1
+=== REC 536 (top f1, len 39) ===
+  f1 varint=1274
+  f2 str="ROLE_MAIN_TAB_ONLINE"
+  f3 str="网络设置"
+=== REC 537 (top f1, len 46) ===
+  f1 varint=1280
+  f2 str="SHRINE_NEW_EQUIPBUILD_TITLE"
+  f3 str="披挂再造"
+=== REC 538 (top f1, len 69) ===
+  f1 varint=1281
+  f2 str="SHRINE_NEW_EQUIPBUILD_TIPS"
+  f3 str="可再造披挂，升至更高品质"
+=== REC 539 (top f1, len 46) ===
+  f1 varint=1282
+  f2 str="MAP_TELEPORT_TO_SYMBOL"
+  f3 str="缩地至{0}？"
+  f4 varint=1
+=== REC 540 (top f1, len 35) ===
+  f1 varint=1283
+  f2 str="PAINT_WORLD_NAME"
+  f3 str="画中世界"
+=== REC 541 (top f1, len 46) ===
+  f1 varint=1284
+  f2 str="SHRINE_WEAPONBUILD_TITLE_PW"
+  f3 str="兵器铸造"
+=== REC 542 (top f1, len 54) ===
+  f1 varint=1285
+  f2 str="SHRINE_WEAPONBUILD_TIPS_PW"
+  f3 str="可在此铸造兵器"
+=== REC 543 (top f1, len 45) ===
+  f1 varint=1286
+  f2 str="SHRINE_EQUIPBUILD_TITLE_PW"
+  f3 str="披挂再造"
+=== REC 544 (top f1, len 53) ===
+  f1 varint=1287
+  f2 str="SHRINE_EQUIPBUILD_TIPS_PW"
+  f3 str="可在此升级披挂"
+=== REC 545 (top f1, len 29) ===
+  f1 varint=1288
+  f2 str="LOGIN_SCAN"
+  f3 str="账户登录"
+=== REC 546 (top f1, len 30) ===
+  f1 varint=1289
+  f2 str="LOGIN_LOGIN"
+  f3 str="快速登录"
+=== REC 547 (top f1, len 61) ===
+  f1 varint=1290
+  f2 str="LOGIN_TIP_USERNAME_PASSWORD_EMPTY"
+  f3 str="账号或密码为空"
+=== REC 548 (top f1, len 47) ===
+  f1 varint=1291
+  f2 str="LOGIN_INPUT_USERNAME_HINT"
+  f3 str="请输入账号"
+=== REC 549 (top f1, len 47) ===
+  f1 varint=1292
+  f2 str="LOGIN_INPUT_PASSWORD_HINT"
+  f3 str="请输入密码"
+=== REC 550 (top f1, len 46) ===
+  f1 varint=1293
+  f2 str="LOGIN_BTN_SWITCH_SCAN"
+  f3 str="切换扫码登录"
+=== REC 551 (top f1, len 51) ===
+  f1 varint=1294
+  f2 str="LOGIN_BTN_SWITCH_USER_PASS"
+  f3 str="切换密码登录"
+=== REC 552 (top f1, len 110) ===
+  f1 varint=1295
+  f2 str="UI_SETTING_RESTART_TIPS"
+  f3 str="<820Privacy_Title>要使该设置改动生效，需要重新启动游戏。</>"
+  f4 varint=1
+=== REC 553 (top f1, len 32) ===
+  f1 varint=1296
+  f2 str="ROLE_MAIN_TAB_BUY"
+  f3 str="买入"
+  f4 varint=1
+=== REC 554 (top f1, len 33) ===
+  f1 varint=1297
+  f2 str="ROLE_MAIN_TAB_SELL"
+  f3 str="卖出"
+  f4 varint=1
+=== REC 555 (top f1, len 52) ===
+  f1 varint=1298
+  f2 str="SHOP_CONFIRM_BUY"
+  f3 str="确定是否买入此物品"
+  f4 varint=1
+=== REC 556 (top f1, len 53) ===
+  f1 varint=1299
+  f2 str="SHOP_CONFIRM_SELL"
+  f3 str="确定是否卖出此物品"
+  f4 varint=1
+=== REC 557 (top f1, len 51) ===
+  f1 varint=1300
+  f2 str="SHRINE_SHOP_BUY_TIPS"
+  f3 str="可在此处购买商品"
+=== REC 558 (top f1, len 52) ===
+  f1 varint=1301
+  f2 str="SHRINE_SHOP_SELL_TIPS"
+  f3 str="可在此处卖出物品"
+=== REC 559 (top f1, len 43) ===
+  f1 varint=1302
+  f2 str="SHOP_MONEY_TIPS_BUY"
+  f3 str="将花费灵蕴"
+  f4 varint=1
+=== REC 560 (top f1, len 44) ===
+  f1 varint=1303
+  f2 str="SHOP_MONEY_TIPS_SELL"
+  f3 str="将获得灵蕴"
+  f4 varint=1
+=== REC 561 (top f1, len 30) ===
+  f1 varint=1304
+  f2 str="SHOP_HAS_BUY"
+  f3 str="已售罄"
+  f4 varint=1
+=== REC 562 (top f1, len 31) ===
+  f1 varint=1305
+  f2 str="SHOP_HAS_SELL"
+  f3 str="已卖出"
+  f4 varint=1
+=== REC 563 (top f1, len 53) ===
+  f1 varint=1306
+  f2 str="DISCONNECT_CONTROLLER_TIPS"
+  f3 str="控制器已断开"
+  f4 varint=1
+=== REC 564 (top f1, len 45) ===
+  f1 varint=1307
+  f2 str="SHRINE_SEEDSUBMIT_TITLE_PW"
+  f3 str="交付种子"
+=== REC 565 (top f1, len 65) ===
+  f1 varint=1308
+  f2 str="SHRINE_SEEDSUBMIT_TIPS_PW"
+  f3 str="交付当前拥有的全部种子"
+=== REC 566 (top f1, len 50) ===
+  f1 varint=1309
+  f2 str="SHRINE_MEDICINECOLLECT_TITLE_PW"
+  f3 str="收取药材"
+=== REC 567 (top f1, len 67) ===
+  f1 varint=1310
+  f2 str="SHRINE_MEDICINECOLLECT_TIPS_PW"
+  f3 str="在此处收取成熟的药材"
+=== REC 568 (top f1, len 59) ===
+  f1 varint=1311
+  f2 str="CONFIRM_SUBMIT_ALL_SEED"
+  f3 str="是否交付全部种子？"
+  f4 varint=1
+=== REC 569 (top f1, len 59) ===
+  f1 varint=1312
+  f2 str="FARM_LONGPRESS_COLLECT_ALL"
+  f3 str="长按收取全部药材"
+  f4 varint=1
+=== REC 570 (top f1, len 45) ===
+  f1 varint=1313
+  f2 str="FARM_PRESS_COLLECT"
+  f3 str="收取全部药材"
+  f4 varint=1
+=== REC 571 (top f1, len 40) ===
+  f1 varint=1314
+  f2 str="FARM_EMPTY"
+  f3 str="暂无药材可收取"
+  f4 varint=1
+=== REC 572 (top f1, len 49) ===
+  f1 varint=1315
+  f2 str="HAS_ZERO_SEED"
+  f3 str="尚未有可交付的种子"
+  f4 varint=1
+=== REC 573 (top f1, len 41) ===
+  f1 varint=1316
+  f2 str="SUPER_RESOLUTION_SAMPLING_FSR"
+  f3 str="FSR"
+  f4 varint=1
+=== REC 574 (top f1, len 43) ===
+  f1 varint=1317
+  f2 str="SUPER_RESOLUTION_SAMPLING_Xess"
+  f3 str="XeSS"
+  f4 varint=1
+=== REC 575 (top f1, len 43) ===
+  f1 varint=1318
+  f2 str="SUPER_RESOLUTION_SAMPLING_DLSS"
+  f3 str="DLSS"
+  f4 varint=1
+=== REC 576 (top f1, len 115) ===
+  f1 varint=1319
+  f2 str="SETIING_DLSS_TIPS_VESION"
+  f3 str="您的操作系统版本不支持DLSS帧生成技术，此设置项无法开启。"
+  f4 varint=1
+=== REC 577 (top f1, len 128) ===
+  f1 varint=1320
+  f2 str="SETIING_DLSS_TIPS_OPEN"
+  f3 str="如需开启DLSS帧生成功能，需首先在操作系统设置中开启硬件加速GPU计划。"
+  f4 varint=1
+=== REC 578 (top f1, len 204) ===
+  f1 varint=1321
+  f2 str="SETIING_DLSS_TIPS_OPEN_FULL"
+  f3 str="如需开启DLSS帧生成功能，请在windows的系统设置找到：系统->显示->图形设置->硬件加速GPU计划。将这个选项开启，并重启电脑。"
+  f4 varint=1
+=== REC 579 (top f1, len 109) ===
+  f1 varint=1323
+  f2 str="CONFIRM_ARCHIVE_LOCKED"
+  f3 str="是否确定要退出至标题界面？所有未保存的进度将会丢失。"
+  f4 varint=1
+=== REC 580 (top f1, len 51) ===
+  f1 varint=1324
+  f2 str="BTN_TITILE_LEARN_LEGACY_TALENT"
+  f3 str="长按参悟"
+  f4 varint=1
+=== REC 581 (top f1, len 47) ===
+  f1 varint=1325
+  f2 str="LEGACY_NOT_HAVE_TIPS"
+  f3 str="尚未寻回此根"
+  f4 varint=1
+=== REC 582 (top f1, len 43) ===
+  f1 varint=1326
+  f2 str="DROP_EQUIP_DESC"
+  f3 str="已获取新的装备"
+=== REC 583 (top f1, len 53) ===
+  f1 varint=1350
+  f2 str="DROP_ITEM_SUBTYPE_DESC"
+  f3 str="掉落获取描述开始"
+=== REC 584 (top f1, len 40) ===
+  f1 varint=1351
+  f2 str="PakageTypeDesc_1351"
+  f3 str="特殊道具"
+  f4 varint=1
+=== REC 585 (top f1, len 34) ===
+  f1 varint=1352
+  f2 str="PakageTypeDesc_1352"
+  f3 str="丹药"
+  f4 varint=1
+=== REC 586 (top f1, len 34) ===
+  f1 varint=1353
+  f2 str="PakageTypeDesc_1353"
+  f3 str="丹药"
+  f4 varint=1
+=== REC 587 (top f1, len 34) ===
+  f1 varint=1354
+  f2 str="PakageTypeDesc_1354"
+  f3 str="丹药"
+  f4 varint=1
+=== REC 588 (top f1, len 34) ===
+  f1 varint=1355
+  f2 str="PakageTypeDesc_1355"
+  f3 str="丹药"
+  f4 varint=1
+=== REC 589 (top f1, len 34) ===
+  f1 varint=1356
+  f2 str="PakageTypeDesc_1356"
+  f3 str="丹药"
+  f4 varint=1
+=== REC 590 (top f1, len 34) ===
+  f1 varint=1357
+  f2 str="PakageTypeDesc_1357"
+  f3 str="材料"
+  f4 varint=1
+=== REC 591 (top f1, len 34) ===
+  f1 varint=1358
+  f2 str="PakageTypeDesc_1358"
+  f3 str="丹方"
+  f4 varint=1
+=== REC 592 (top f1, len 34) ===
+  f1 varint=1359
+  f2 str="PakageTypeDesc_1359"
+  f3 str="酒食"
+  f4 varint=1
+=== REC 593 (top f1, len 34) ===
+  f1 varint=1360
+  f2 str="PakageTypeDesc_1360"
+  f3 str="种子"
+  f4 varint=1
+=== REC 594 (top f1, len 34) ===
+  f1 varint=1361
+  f2 str="PakageTypeDesc_1361"
+  f3 str="药材"
+  f4 varint=1
+=== REC 595 (top f1, len 34) ===
+  f1 varint=1362
+  f2 str="PakageTypeDesc_1362"
+  f3 str="材料"
+  f4 varint=1
+=== REC 596 (top f1, len 34) ===
+  f1 varint=1363
+  f2 str="PakageTypeDesc_1363"
+  f3 str="材料"
+  f4 varint=1
+=== REC 597 (top f1, len 34) ===
+  f1 varint=1364
+  f2 str="PakageTypeDesc_1364"
+  f3 str="材料"
+  f4 varint=1
+=== REC 598 (top f1, len 34) ===
+  f1 varint=1365
+  f2 str="PakageTypeDesc_1365"
+  f3 str="材料"
+  f4 varint=1
+=== REC 599 (top f1, len 34) ===
+  f1 varint=1366
+  f2 str="PakageTypeDesc_1366"
+  f3 str="材料"
+  f4 varint=1
+=== REC 600 (top f1, len 34) ===
+  f1 varint=1367
+  f2 str="PakageTypeDesc_1367"
+  f3 str="精魄"
+  f4 varint=1
+=== REC 601 (top f1, len 40) ===
+  f1 varint=1368
+  f2 str="PakageTypeDesc_1368"
+  f3 str="要紧物事"
+  f4 varint=1
+=== REC 602 (top f1, len 31) ===
+  f1 varint=1369
+  f2 str="PakageTypeDesc_1369"
+  f3 str="酒"
+  f4 varint=1
+=== REC 603 (top f1, len 34) ===
+  f1 varint=1370
+  f2 str="PakageTypeDesc_1370"
+  f3 str="头冠"
+  f4 varint=1
+=== REC 604 (top f1, len 34) ===
+  f1 varint=1371
+  f2 str="PakageTypeDesc_1371"
+  f3 str="衣甲"
+  f4 varint=1
+=== REC 605 (top f1, len 34) ===
+  f1 varint=1372
+  f2 str="PakageTypeDesc_1372"
+  f3 str="臂甲"
+  f4 varint=1
+=== REC 606 (top f1, len 34) ===
+  f1 varint=1373
+  f2 str="PakageTypeDesc_1373"
+  f3 str="腿甲"
+  f4 varint=1
+=== REC 607 (top f1, len 34) ===
+  f1 varint=1374
+  f2 str="PakageTypeDesc_1374"
+  f3 str="兵器"
+  f4 varint=1
+=== REC 608 (top f1, len 34) ===
+  f1 varint=1375
+  f2 str="PakageTypeDesc_1375"
+  f3 str="葫芦"
+  f4 varint=1
+=== REC 609 (top f1, len 34) ===
+  f1 varint=1376
+  f2 str="PakageTypeDesc_1376"
+  f3 str="珍玩"
+  f4 varint=1
+=== REC 610 (top f1, len 37) ===
+  f1 varint=1377
+  f2 str="PakageTypeDesc_1377"
+  f3 str="行旅图"
+  f4 varint=1
+=== REC 611 (top f1, len 47) ===
+  f1 varint=1400
+  f2 str="NO_ENUM_NAME_217"
+  f3 str="掉落获取描述结束"
+=== REC 612 (top f1, len 59) ===
+  f1 varint=1401
+  f2 str="MEDICINE_RECIPE_ALCHEMY"
+  f3 str="药材不足，无法炼制"
+  f4 varint=1
+=== REC 613 (top f1, len 46) ===
+  f1 varint=1402
+  f2 str="NPC_INTERACT_DOG_TALK_TITLE"
+  f3 str="讨个丹吃"
+=== REC 614 (top f1, len 63) ===
+  f1 varint=1403
+  f2 str="NPC_INTERACT_DOG_TALK_TIPS"
+  f3 str="戌狗为你准备了些丹药"
+=== REC 615 (top f1, len 71) ===
+  f1 varint=1404
+  f2 str="CONFIRM_WEAPONBUILD_NEED_WEAR"
+  f3 str="要装备新铸造的兵器吗？"
+  f4 varint=1
+=== REC 616 (top f1, len 33) ===
+  f1 varint=1405
+  f2 str="DEFEATED_CHIEF"
+  f3 str="头目 · "
+  f4 varint=1
+=== REC 617 (top f1, len 37) ===
+  f1 varint=1406
+  f2 str="DEFEATED_DEMONKING"
+  f3 str="妖王 · "
+  f4 varint=1
+=== REC 618 (top f1, len 32) ===
+  f1 varint=1407
+  f2 str="DEFEATED_FUZISHU"
+  f3 str="父子鼠"
+=== REC 619 (top f1, len 82) ===
+  f1 varint=1408
+  f2 str="WXLOGIN_BTNHIDE_GET_FAIL"
+  f3 str="服务器连接失败，请检查当前网络环境"
+=== REC 620 (top f1, len 60) ===
+  f1 varint=1409
+  f2 str="DROP_OVERFLOW_TIPS"
+  f3 str="已达持有上限，不可再得"
+  f4 varint=1
+=== REC 621 (top f1, len 49) ===
+  f1 varint=1410
+  f2 str="DROP_SPECILAL_TIPS"
+  f3 str="掉落特殊提示开始"
+=== REC 622 (top f1, len 41) ===
+  f1 varint=1411
+  f2 str="DROP_SPECILAL_TIPS_1"
+  f3 str="铸造成功"
+  f4 varint=1
+=== REC 623 (top f1, len 41) ===
+  f1 varint=1412
+  f2 str="DROP_SPECILAL_TIPS_2"
+  f3 str="升阶成功"
+  f4 varint=1
+=== REC 624 (top f1, len 50) ===
+  f1 varint=1413
+  f2 str="DROP_SPECILAL_TIPS_3"
+  f3 str="已收获全部药材"
+  f4 varint=1
+=== REC 625 (top f1, len 59) ===
+  f1 varint=1414
+  f2 str="DROP_SPECILAL_TIPS_4"
+  f3 str="已拾取所有遗落的精魄"
+  f4 varint=1
+=== REC 626 (top f1, len 50) ===
+  f1 varint=1415
+  f2 str="DROP_SPECILAL_TIPS_5"
+  f3 str="已收取全部谢礼"
+  f4 varint=1
+=== REC 627 (top f1, len 41) ===
+  f1 varint=1416
+  f2 str="DROP_SPECILAL_TIPS_6"
+  f3 str="升阶成功"
+  f4 varint=1
+=== REC 628 (top f1, len 41) ===
+  f1 varint=1417
+  f2 str="DROP_SPECILAL_TIPS_7"
+  f3 str="炼精成功"
+  f4 varint=1
+=== REC 629 (top f1, len 41) ===
+  f1 varint=1418
+  f2 str="DROP_SPECILAL_TIPS_8"
+  f3 str="升阶成功"
+  f4 varint=1
+=== REC 630 (top f1, len 41) ===
+  f1 varint=1419
+  f2 str="DROP_SPECILAL_TIPS_9"
+  f3 str="铸造成功"
+  f4 varint=1
+=== REC 631 (top f1, len 60) ===
+  f1 varint=1420
+  f2 str="DROP_SPECILAL_TIPS_10"
+  f3 str="已有精魄，炼化为灵蕴"
+  f4 varint=1
+=== REC 632 (top f1, len 66) ===
+  f1 varint=1421
+  f2 str="DROP_SPECILAL_TIPS_11"
+  f3 str="已有重要物品，炼化为灵蕴"
+  f4 varint=1
+=== REC 633 (top f1, len 47) ===
+  f1 varint=1430
+  f2 str="NO_ENUM_NAME_222"
+  f3 str="特殊掉落提示结束"
+=== REC 634 (top f1, len 46) ===
+  f1 varint=1431
+  f2 str="DROP_MEDITION_TITLE"
+  f3 str="打坐蒲团更新"
+  f4 varint=1
+=== REC 635 (top f1, len 41) ===
+  f1 varint=1432
+  f2 str="DROP_MANUAL_TITLE"
+  f3 str="影神图更新"
+  f4 varint=1
+=== REC 636 (top f1, len 51) ===
+  f1 varint=1433
+  f2 str="DROP_MANUAL_BOSS_DESC"
+  f3 str="妖王轶事已誊录"
+  f4 varint=1
+=== REC 637 (top f1, len 53) ===
+  f1 varint=1434
+  f2 str="DROP_MANUAL_MINION_DESC"
+  f3 str="小妖轶事已誊录"
+  f4 varint=1
+=== REC 638 (top f1, len 52) ===
+  f1 varint=1435
+  f2 str="DROP_MANUAL_ELITE_DESC"
+  f3 str="头目轶事已誊录"
+  f4 varint=1
+=== REC 639 (top f1, len 50) ===
+  f1 varint=1436
+  f2 str="DROP_MANUAL_NPC_DESC"
+  f3 str="人物轶事已誊录"
+  f4 varint=1
+=== REC 640 (top f1, len 37) ===
+  f1 varint=1437
+  f2 str="SOULSKILL_ENERGY_CAST_LOW"
+  f3 str="少"
+  f4 varint=1
+=== REC 641 (top f1, len 40) ===
+  f1 varint=1438
+  f2 str="SOULSKILL_ENERGY_CAST_MIDDLE"
+  f3 str="中"
+  f4 varint=1
+=== REC 642 (top f1, len 41) ===
+  f1 varint=1439
+  f2 str="SOULSKILL_ENERGY_CAST_HIGH"
+  f3 str="较多"
+  f4 varint=1
+=== REC 643 (top f1, len 55) ===
+  f1 varint=1440
+  f2 str="EQUIP_SLOT_TYPE_TITLE_START"
+  f3 str="装备位名称开始"
+=== REC 644 (top f1, len 31) ===
+  f1 varint=1441
+  f2 str="NO_ENUM_NAME_223"
+  f3 str="头冠"
+  f4 varint=1
+=== REC 645 (top f1, len 31) ===
+  f1 varint=1442
+  f2 str="NO_ENUM_NAME_224"
+  f3 str="衣甲"
+  f4 varint=1
+=== REC 646 (top f1, len 31) ===
+  f1 varint=1443
+  f2 str="NO_ENUM_NAME_225"
+  f3 str="臂甲"
+  f4 varint=1
+=== REC 647 (top f1, len 31) ===
+  f1 varint=1444
+  f2 str="NO_ENUM_NAME_226"
+  f3 str="腿甲"
+  f4 varint=1
+=== REC 648 (top f1, len 31) ===
+  f1 varint=1445
+  f2 str="NO_ENUM_NAME_227"
+  f3 str="兵器"
+  f4 varint=1
+=== REC 649 (top f1, len 31) ===
+  f1 varint=1446
+  f2 str="NO_ENUM_NAME_228"
+  f3 str="法宝"
+  f4 varint=1
+=== REC 650 (top f1, len 31) ===
+  f1 varint=1447
+  f2 str="NO_ENUM_NAME_229"
+  f3 str="精魄"
+  f4 varint=1
+=== REC 651 (top f1, len 31) ===
+  f1 varint=1448
+  f2 str="NO_ENUM_NAME_230"
+  f3 str="葫芦"
+  f4 varint=1
+=== REC 652 (top f1, len 36) ===
+  f1 varint=1449
+  f2 str="NO_ENUM_NAME_231"
+  f3 str="珍玩·一"
+  f4 varint=1
+=== REC 653 (top f1, len 36) ===
+  f1 varint=1450
+  f2 str="NO_ENUM_NAME_232"
+  f3 str="珍玩·二"
+  f4 varint=1
+=== REC 654 (top f1, len 36) ===
+  f1 varint=1451
+  f2 str="NO_ENUM_NAME_233"
+  f3 str="珍玩·三"
+  f4 varint=1
+=== REC 655 (top f1, len 36) ===
+  f1 varint=1452
+  f2 str="NO_ENUM_NAME_234"
+  f3 str="珍玩·四"
+  f4 varint=1
+=== REC 656 (top f1, len 36) ===
+  f1 varint=1453
+  f2 str="NO_ENUM_NAME_235"
+  f3 str="珍玩·五"
+  f4 varint=1
+=== REC 657 (top f1, len 42) ===
+  f1 varint=1454
+  f2 str="NO_ENUM_NAME_236"
+  f3 str="随身之物·一"
+  f4 varint=1
+=== REC 658 (top f1, len 42) ===
+  f1 varint=1455
+  f2 str="NO_ENUM_NAME_237"
+  f3 str="随身之物·二"
+  f4 varint=1
+=== REC 659 (top f1, len 42) ===
+  f1 varint=1456
+  f2 str="NO_ENUM_NAME_238"
+  f3 str="随身之物·三"
+  f4 varint=1
+=== REC 660 (top f1, len 42) ===
+  f1 varint=1457
+  f2 str="NO_ENUM_NAME_239"
+  f3 str="随身之物·四"
+  f4 varint=1
+=== REC 661 (top f1, len 35) ===
+  f1 varint=1458
+  f2 str="NO_ENUM_NAME_240"
+  f3 str="快捷栏位"
+=== REC 662 (top f1, len 29) ===
+  f1 varint=1459
+  f2 str="NO_ENUM_NAME_241"
+  f3 str="预留"
+=== REC 663 (top f1, len 38) ===
+  f1 varint=1460
+  f2 str="EQUIP_SLOT_TYPE_TITLE_END"
+  f3 str="预留"
+=== REC 664 (top f1, len 43) ===
+  f1 varint=1461
+  f2 str="SHRINE_SOULSKILL_COLLECT_TITLE"
+  f3 str="拾遗"
+=== REC 665 (top f1, len 66) ===
+  f1 varint=1462
+  f2 str="SHRINE_SOULSKILL_COLLECT_TIPS"
+  f3 str="收集未拾取的游荡精魄"
+=== REC 666 (top f1, len 57) ===
+  f1 varint=1463
+  f2 str="NO_ENUM_NAME_242"
+  f3 str="空 1463 - 1480 这里是商店tab"
+=== REC 667 (top f1, len 29) ===
+  f1 varint=1464
+  f2 str="NO_ENUM_NAME_243"
+  f3 str="全部"
+=== REC 668 (top f1, len 29) ===
+  f1 varint=1465
+  f2 str="NO_ENUM_NAME_244"
+  f3 str="装备"
+=== REC 669 (top f1, len 32) ===
+  f1 varint=1466
+  f2 str="NO_ENUM_NAME_245"
+  f3 str="消耗品"
+=== REC 670 (top f1, len 29) ===
+  f1 varint=1467
+  f2 str="NO_ENUM_NAME_246"
+  f3 str="材料"
+=== REC 671 (top f1, len 29) ===
+  f1 varint=1468
+  f2 str="NO_ENUM_NAME_247"
+  f3 str="特殊"
+=== REC 672 (top f1, len 29) ===
+  f1 varint=1469
+  f2 str="NO_ENUM_NAME_248"
+  f3 str="丹药"
+=== REC 673 (top f1, len 29) ===
+  f1 varint=1470
+  f2 str="NO_ENUM_NAME_249"
+  f3 str="材料"
+=== REC 674 (top f1, len 29) ===
+  f1 varint=1471
+  f2 str="NO_ENUM_NAME_250"
+  f3 str="草药"
+=== REC 675 (top f1, len 30) ===
+  f1 varint=1472
+  f2 str="NO_ENUM_NAME_251"
+  f3 str="头冠 "
+=== REC 676 (top f1, len 29) ===
+  f1 varint=1473
+  f2 str="NO_ENUM_NAME_252"
+  f3 str="衣甲"
+=== REC 677 (top f1, len 29) ===
+  f1 varint=1474
+  f2 str="NO_ENUM_NAME_253"
+  f3 str="臂甲"
+=== REC 678 (top f1, len 29) ===
+  f1 varint=1475
+  f2 str="NO_ENUM_NAME_254"
+  f3 str="腿甲"
+=== REC 679 (top f1, len 29) ===
+  f1 varint=1476
+  f2 str="NO_ENUM_NAME_255"
+  f3 str="预留"
+=== REC 680 (top f1, len 29) ===
+  f1 varint=1477
+  f2 str="NO_ENUM_NAME_256"
+  f3 str="预留"
+=== REC 681 (top f1, len 29) ===
+  f1 varint=1478
+  f2 str="NO_ENUM_NAME_257"
+  f3 str="预留"
+=== REC 682 (top f1, len 29) ===
+  f1 varint=1479
+  f2 str="NO_ENUM_NAME_258"
+  f3 str="预留"
+=== REC 683 (top f1, len 29) ===
+  f1 varint=1480
+  f2 str="NO_ENUM_NAME_259"
+  f3 str="预留"
+=== REC 684 (top f1, len 69) ===
+  f1 varint=1481
+  f2 str="SHRINE_SOULSKILL_COLLECT_HAS_GET"
+  f3 str="已找回所有遗落的精魄"
+=== REC 685 (top f1, len 67) ===
+  f1 varint=1482
+  f2 str="ALCHEMY_SPRINT_NOT_ENOUGH"
+  f3 str="持有灵蕴不足，无法炼制"
+  f4 varint=1
+=== REC 686 (top f1, len 65) ===
+  f1 varint=1483
+  f2 str="ALCHEMY_ITEM_NOT_ENOUGH"
+  f3 str="持有材料不足，无法炼制"
+  f4 varint=1
+=== REC 687 (top f1, len 82) ===
+  f1 varint=1484
+  f2 str="ALCHEMY_ITEM_IS_CARRY_MAX"
+  f3 str="已达到炼制数量上限，无法继续炼制"
+  f4 varint=1
+=== REC 688 (top f1, len 84) ===
+  f1 varint=1500
+  f2 str="NO_ENUM_NAME_260"
+  f3 str="1500到1599预留给击杀后慢镜UI的自定义怪物名称"
+=== REC 689 (top f1, len 29) ===
+  f1 varint=1501
+  f2 str="NO_ENUM_NAME_261"
+  f3 str="小狼"
+=== REC 690 (top f1, len 47) ===
+  f1 varint=1502
+  f2 str="NO_ENUM_NAME_262"
+  f3 str="兴烘掀 · 掀烘兴"
+  f4 varint=1
+=== REC 691 (top f1, len 47) ===
+  f1 varint=1503
+  f2 str="NO_ENUM_NAME_263"
+  f3 str="云里雾 · 雾里云"
+  f4 varint=1
+=== REC 692 (top f1, len 34) ===
+  f1 varint=1504
+  f2 str="NO_ENUM_NAME_264"
+  f3 str="石先锋"
+  f4 varint=1
+=== REC 693 (top f1, len 32) ===
+  f1 varint=1505
+  f2 str="NO_ENUM_NAME_265"
+  f3 str="石敢当"
+=== REC 694 (top f1, len 41) ===
+  f1 varint=1506
+  f2 str="SLOW_TIME_NAME_01"
+  f3 str="沙国王父子"
+  f4 varint=1
+=== REC 695 (top f1, len 48) ===
+  f1 varint=1507
+  f2 str="SLOW_TIME_NAME_02"
+  f3 str="急如火 · 快如风"
+  f4 varint=1
+=== REC 696 (top f1, len 84) ===
+  f1 varint=1599
+  f2 str="NO_ENUM_NAME_266"
+  f3 str="1500到1599预留给击杀后慢镜UI的自定义怪物名称"
+=== REC 697 (top f1, len 33) ===
+  f1 varint=1602
+  f2 str="ACCESSORY_EMPTY"
+  f3 str="未穿戴"
+  f4 varint=1
+=== REC 698 (top f1, len 38) ===
+  f1 varint=1603
+  f2 str="ACCESSORY_EMPTY_TIPS"
+  f3 str="未穿戴"
+  f4 varint=1
+=== REC 699 (top f1, len 59) ===
+  f1 varint=1604
+  f2 str="TAKE_PHOTO_RESET_CAMERA"
+  f3 str="确定重置镜头位置？"
+  f4 varint=1
+=== REC 700 (top f1, len 38) ===
+  f1 varint=1605
+  f2 str="ABILITY_LEARN_TAB_BASIC"
+  f3 str="根基"
+  f4 varint=1
+=== REC 701 (top f1, len 40) ===
+  f1 varint=1606
+  f2 str="ABILITY_LEARN_TAB_UPGRADE"
+  f3 str="棍法"
+  f4 varint=1
+=== REC 702 (top f1, len 49) ===
+  f1 varint=1607
+  f2 str="SHRINE_SPELL_RESETTALENT_TITLE"
+  f3 str="修整筋骨"
+=== REC 703 (top f1, len 54) ===
+  f1 varint=1608
+  f2 str="SHRINE_SPELL_RESETTALENT_TIPS"
+  f3 str="修整筋骨描述"
+=== REC 704 (top f1, len 41) ===
+  f1 varint=1609
+  f2 str="TALENT_RESET_LOCK"
+  f3 str="未参悟天赋"
+  f4 varint=1
+=== REC 705 (top f1, len 105) ===
+  f1 varint=1610
+  f2 str="TALENT_RESET_NEXT_TALENT"
+  f3 str="无法重置该天赋，该天赋是某个已参悟天赋的前置要求"
+  f4 varint=1
+=== REC 706 (top f1, len 88) ===
+  f1 varint=1611
+  f2 str="TALENT_RESET_NEXT_RANK"
+  f3 str="重置该天赋会导致下一层级的天赋无法参悟"
+  f4 varint=1
+=== REC 707 (top f1, len 44) ===
+  f1 varint=1612
+  f2 str="SETTING_SUBTITLE_COLOR_YELLOW"
+  f3 str="黄色"
+  f4 varint=1
+=== REC 708 (top f1, len 41) ===
+  f1 varint=1613
+  f2 str="SETTING_SUBTITLE_COLOR_RED"
+  f3 str="红色"
+  f4 varint=1
+=== REC 709 (top f1, len 42) ===
+  f1 varint=1614
+  f2 str="SETTING_SUBTITLE_COLOR_BLUE"
+  f3 str="蓝色"
+  f4 varint=1
+=== REC 710 (top f1, len 43) ===
+  f1 varint=1615
+  f2 str="SETTING_SUBTITLE_COLOR_GREEN"
+  f3 str="绿色"
+  f4 varint=1
+=== REC 711 (top f1, len 40) ===
+  f1 varint=1616
+  f2 str="SETTING_SUBTITLE_BG_LIGHT"
+  f3 str="浅色"
+  f4 varint=1
+=== REC 712 (top f1, len 39) ===
+  f1 varint=1617
+  f2 str="SETTING_SUBTITLE_BG_DARK"
+  f3 str="深色"
+  f4 varint=1
+=== REC 713 (top f1, len 28) ===
+  f1 varint=1618
+  f2 str="TAKE_PHOTO_CLOSE"
+  f3 str="关"
+  f4 varint=1
+=== REC 714 (top f1, len 27) ===
+  f1 varint=1619
+  f2 str="TAKE_PHOTO_OPEN"
+  f3 str="开"
+  f4 varint=1
+=== REC 715 (top f1, len 30) ===
+  f1 varint=1620
+  f2 str="TAKE_PHOTO_HIDE"
+  f3 str="隐藏"
+  f4 varint=1
+=== REC 716 (top f1, len 30) ===
+  f1 varint=1621
+  f2 str="TAKE_PHOTO_SHOW"
+  f3 str="显示"
+  f4 varint=1
+=== REC 717 (top f1, len 63) ===
+  f1 varint=1622
+  f2 str="TAKE_PHOTO_CONFIRM_RESET"
+  f3 str="确定重置所有设置项？"
+  f4 varint=1
+=== REC 718 (top f1, len 37) ===
+  f1 varint=1623
+  f2 str="TSETTING_MOTION_BLUR_WEAR"
+  f3 str="弱"
+  f4 varint=1
+=== REC 719 (top f1, len 39) ===
+  f1 varint=1624
+  f2 str="TSETTING_MOTION_BLUR_STRONG"
+  f3 str="强"
+  f4 varint=1
+=== REC 720 (top f1, len 37) ===
+  f1 varint=1625
+  f2 str="SETTING_TAB_HELP"
+  f3 str="辅助设置"
+  f4 varint=1
+=== REC 721 (top f1, len 37) ===
+  f1 varint=1626
+  f2 str="SETTING__HELP_VIEW"
+  f3 str="视觉辅助"
+=== REC 722 (top f1, len 38) ===
+  f1 varint=1627
+  f2 str="SETTING_HELP_LISTEN"
+  f3 str="听觉辅助"
+=== REC 723 (top f1, len 37) ===
+  f1 varint=1628
+  f2 str="SETTING_HELP_SPORT"
+  f3 str="运动辅助"
+=== REC 724 (top f1, len 41) ===
+  f1 varint=1629
+  f2 str="SETTING_HELP_MOTION"
+  f3 str="晕动症辅助"
+=== REC 725 (top f1, len 39) ===
+  f1 varint=1630
+  f2 str="SETTING_DEVICE_TYPE_A"
+  f3 str="类型一"
+  f4 varint=1
+=== REC 726 (top f1, len 39) ===
+  f1 varint=1631
+  f2 str="SETTING_DEVICE_TYPE_B"
+  f3 str="类型二"
+  f4 varint=1
+=== REC 727 (top f1, len 64) ===
+  f1 varint=1632
+  f2 str="PLAYGO_REMAIN_TIME_HOUR_AND_MIN"
+  f3 str="剩余{0}小时{1}分钟"
+  f4 varint=1
+=== REC 728 (top f1, len 46) ===
+  f1 varint=1633
+  f2 str="PLAYGO_REMAIN_TIME_MIN"
+  f3 str="剩余{0}分钟"
+  f4 varint=1
+=== REC 729 (top f1, len 61) ===
+  f1 varint=1634
+  f2 str="PLAYGO_REMAIN_TIME_LESS_MIN"
+  f3 str="剩余时间小于1分钟"
+  f4 varint=1
+=== REC 730 (top f1, len 59) ===
+  f1 varint=1635
+  f2 str="PLAYGO_REMAIN_TIME_LARGE_DAY"
+  f3 str="剩余时间大于1天"
+  f4 varint=1
+=== REC 731 (top f1, len 45) ===
+  f1 varint=1636
+  f2 str="SETTING_HUDSHOW_AUTOSHOW"
+  f3 str="自动显示"
+  f4 varint=1
+=== REC 732 (top f1, len 47) ===
+  f1 varint=1637
+  f2 str="SETTING_HUDSHOW_ALWAYSSHOW"
+  f3 str="总是显示"
+  f4 varint=1
+=== REC 733 (top f1, len 47) ===
+  f1 varint=1638
+  f2 str="SETTING_HUDSHOW_ALWAYSHIDE"
+  f3 str="总是隐藏"
+  f4 varint=1
+=== REC 734 (top f1, len 37) ===
+  f1 varint=1639
+  f2 str="ROLE_MAIN_TAB_PRACTICE"
+  f3 str="修行"
+  f4 varint=1
+=== REC 735 (top f1, len 43) ===
+  f1 varint=1640
+  f2 str="SOUL_SKILL_COLLECT_BTN"
+  f3 str="长按拾取"
+  f4 varint=1
+=== REC 736 (top f1, len 60) ===
+  f1 varint=1641
+  f2 str="SHOP_TAB_NAME_START"
+  f3 str="空 1640 - 1680 这里是商店tab"
+=== REC 737 (top f1, len 36) ===
+  f1 varint=1642
+  f2 str="SHOP_TAB_NAME_START_1"
+  f3 str="全部"
+  f4 varint=1
+=== REC 738 (top f1, len 36) ===
+  f1 varint=1643
+  f2 str="SHOP_TAB_NAME_START_2"
+  f3 str="头冠"
+  f4 varint=1
+=== REC 739 (top f1, len 36) ===
+  f1 varint=1644
+  f2 str="SHOP_TAB_NAME_START_3"
+  f3 str="衣甲"
+  f4 varint=1
+=== REC 740 (top f1, len 36) ===
+  f1 varint=1645
+  f2 str="SHOP_TAB_NAME_START_4"
+  f3 str="臂甲"
+  f4 varint=1
+=== REC 741 (top f1, len 36) ===
+  f1 varint=1646
+  f2 str="SHOP_TAB_NAME_START_5"
+  f3 str="腿甲"
+  f4 varint=1
+=== REC 742 (top f1, len 36) ===
+  f1 varint=1647
+  f2 str="SHOP_TAB_NAME_START_6"
+  f3 str="兵器"
+  f4 varint=1
+=== REC 743 (top f1, len 36) ===
+  f1 varint=1648
+  f2 str="SHOP_TAB_NAME_START_7"
+  f3 str="珍玩"
+  f4 varint=1
+=== REC 744 (top f1, len 36) ===
+  f1 varint=1649
+  f2 str="SHOP_TAB_NAME_START_8"
+  f3 str="葫芦"
+  f4 varint=1
+=== REC 745 (top f1, len 36) ===
+  f1 varint=1650
+  f2 str="SHOP_TAB_NAME_START_9"
+  f3 str="用品"
+  f4 varint=1
+=== REC 746 (top f1, len 37) ===
+  f1 varint=1651
+  f2 str="SHOP_TAB_NAME_START_10"
+  f3 str="材料"
+  f4 varint=1
+=== REC 747 (top f1, len 37) ===
+  f1 varint=1652
+  f2 str="SHOP_TAB_NAME_START_11"
+  f3 str="酒食"
+  f4 varint=1
+=== REC 748 (top f1, len 37) ===
+  f1 varint=1653
+  f2 str="SHOP_TAB_NAME_START_12"
+  f3 str="药材"
+  f4 varint=1
+=== REC 749 (top f1, len 43) ===
+  f1 varint=1654
+  f2 str="SHOP_TAB_NAME_START_13"
+  f3 str="要紧物事"
+  f4 varint=1
+=== REC 750 (top f1, len 27) ===
+  f1 varint=1655
+  f2 str="SHOP_TAB_NAME_START_14"
+=== REC 751 (top f1, len 27) ===
+  f1 varint=1656
+  f2 str="SHOP_TAB_NAME_START_15"
+=== REC 752 (top f1, len 37) ===
+  f1 varint=1662
+  f2 str="SHOP_TAB_NAME_START_16"
+  f3 str="全部"
+  f4 varint=1
+=== REC 753 (top f1, len 37) ===
+  f1 varint=1670
+  f2 str="SHOP_TAB_NAME_START_17"
+  f3 str="用品"
+  f4 varint=1
+=== REC 754 (top f1, len 37) ===
+  f1 varint=1671
+  f2 str="SHOP_TAB_NAME_START_18"
+  f3 str="材料"
+  f4 varint=1
+=== REC 755 (top f1, len 37) ===
+  f1 varint=1672
+  f2 str="SHOP_TAB_NAME_START_19"
+  f3 str="酒食"
+  f4 varint=1
+=== REC 756 (top f1, len 37) ===
+  f1 varint=1673
+  f2 str="SHOP_TAB_NAME_START_20"
+  f3 str="药材"
+  f4 varint=1
+=== REC 757 (top f1, len 44) ===
+  f1 varint=1680
+  f2 str="SHOP_TAB_NAME_START_21"
+  f3 str="商店Tab结束"
+=== REC 758 (top f1, len 69) ===
+  f1 varint=1681
+  f2 str="TALENT_COST_TALENT_LIMIT"
+  f3 str="花费足够灵光点可参悟：{0}"
+  f4 varint=1
+=== REC 759 (top f1, len 58) ===
+  f1 varint=1682
+  f2 str="PERMANENT_INCREASE_HP_MAX_BASE"
+  f3 str="生命上限+{0}点"
+  f4 varint=1
+=== REC 760 (top f1, len 58) ===
+  f1 varint=1683
+  f2 str="PERMANENT_INCREASE_MP_MAX_BASE"
+  f3 str="法力上限+{0}点"
+  f4 varint=1
+=== REC 761 (top f1, len 63) ===
+  f1 varint=1684
+  f2 str="PERMANENT_INCREASE_STAMINA_MAX_BASE"
+  f3 str="气力上限+{0}点"
+  f4 varint=1
+=== REC 762 (top f1, len 49) ===
+  f1 varint=1685
+  f2 str="PERMANENT_INCREASE_DEF_BASE"
+  f3 str="防御+{0}点"
+  f4 varint=1
+=== REC 763 (top f1, len 67) ===
+  f1 varint=1686
+  f2 str="PERMANENT_INCREASE_STAMINA_RECOVER_BASE"
+  f3 str="气力恢复+{0}点"
+  f4 varint=1
+=== REC 764 (top f1, len 62) ===
+  f1 varint=1687
+  f2 str="PERMANENT_INCREASE_FREEZE_DEF_BASE"
+  f3 str="寒冻耐性+{0}点"
+  f4 varint=1
+=== REC 765 (top f1, len 60) ===
+  f1 varint=1688
+  f2 str="PERMANENT_INCREASE_BURN_DEF_BASE"
+  f3 str="火焚耐性+{0}点"
+  f4 varint=1
+=== REC 766 (top f1, len 62) ===
+  f1 varint=1689
+  f2 str="PERMANENT_INCREASE_POISON_DEF_BASE"
+  f3 str="毒伤耐性+{0}点"
+  f4 varint=1
+=== REC 767 (top f1, len 63) ===
+  f1 varint=1690
+  f2 str="PERMANENT_INCREASE_THUNDER_DEF_BASE"
+  f3 str="雷蛰耐性+{0}点"
+  f4 varint=1
+=== REC 768 (top f1, len 34) ===
+  f1 varint=1691
+  f2 str="TALENT_PLAYER_LEVEL"
+  f3 str="等级"
+  f4 varint=1
+=== REC 769 (top f1, len 70) ===
+  f1 varint=1692
+  f2 str="TALENT_RANK_COST_TALENTPOINT"
+  f3 str="棍法下花费的灵光点总数"
+  f4 varint=1
+=== REC 770 (top f1, len 38) ===
+  f1 varint=1693
+  f2 str="SETTING_GRAPHICS_DETAIL"
+  f3 str="画质"
+  f4 varint=1
+=== REC 771 (top f1, len 51) ===
+  f1 varint=1694
+  f2 str="SETTING_SUBTITLE_PREVIEW"
+  f3 str="字幕样式预览"
+  f4 varint=1
+=== REC 772 (top f1, len 44) ===
+  f1 varint=1695
+  f2 str="SHRINE_SOULSKILL_STRENGTH_TITLE"
+  f3 str="炼精"
+=== REC 773 (top f1, len 55) ===
+  f1 varint=1696
+  f2 str="SHRINE_SOULSKILL_STRENGTH_TIPS"
+  f3 str="可在此处炼精"
+=== REC 774 (top f1, len 35) ===
+  f1 varint=1697
+  f2 str="SETTING_TAB_LANGUAGE"
+  f3 str="语言"
+  f4 varint=1
+=== REC 775 (top f1, len 47) ===
+  f1 varint=1698
+  f2 str="BTN_TITILE_COST_NOT_ENOUGH"
+  f3 str="材料不足"
+  f4 varint=1
+=== REC 776 (top f1, len 52) ===
+  f1 varint=1699
+  f2 str="BTN_TITILE_HAS_BUILD_SOULSKILL"
+  f3 str="已完成强化"
+=== REC 777 (top f1, len 49) ===
+  f1 varint=1700
+  f2 str="BTN_TITILE_LONG_PRESS_STRENGTH"
+  f3 str="长按强化"
+=== REC 778 (top f1, len 48) ===
+  f1 varint=1701
+  f2 str="CHAPTER_AWARD_NEW_LEGACY"
+  f3 str="取得新根器"
+  f4 varint=1
+=== REC 779 (top f1, len 72) ===
+  f1 varint=1702
+  f2 str="CHAPTER_AWARD_NEW_LEGACY_POINT"
+  f3 str="可额外参悟一个大圣天赋"
+  f4 varint=1
+=== REC 780 (top f1, len 79) ===
+  f1 varint=1703
+  f2 str="SETTING_RESET_ALL_CONFIRM"
+  f3 str="确定恢复全部设置项为默认设置？"
+  f4 varint=1
+=== REC 781 (top f1, len 49) ===
+  f1 varint=1704
+  f2 str="BTN_TITILE_NEED_PREBUILD"
+  f3 str="需要前置强化"
+=== REC 782 (top f1, len 104) ===
+  f1 varint=1705
+  f2 str="SETIING_DLSS_TIPS_SUPPORT"
+  f3 str="您的显卡不支持DLSS帧生成技术，此设置项无法开启。"
+  f4 varint=1
+=== REC 783 (top f1, len 121) ===
+  f1 varint=1706
+  f2 str="SETIING_DLSS_TIPS_DX12"
+  f3 str="您的操作系统版本或显卡不支持FSR帧生成技术，此设置项无法开启。"
+  f4 varint=1
+=== REC 784 (top f1, len 38) ===
+  f1 varint=1707
+  f2 str="TRAVEL_NOTES_TITLE_ECHO"
+  f3 str="回声"
+  f4 varint=1
+=== REC 785 (top f1, len 32) ===
+  f1 varint=1708
+  f2 str="TALENT_BASE_TITLE"
+  f3 str="根基"
+  f4 varint=1
+=== REC 786 (top f1, len 76) ===
+  f1 varint=1709
+  f2 str="TALENT_BASE_DESC"
+  f3 str="提升气力，扎实武艺，加强身段修行。"
+  f4 varint=1
+=== REC 787 (top f1, len 36) ===
+  f1 varint=1710
+  f2 str="TALENT_ADVANCED_TITLE"
+  f3 str="棍法"
+  f4 varint=1
+=== REC 788 (top f1, len 74) ===
+  f1 varint=1711
+  f2 str="TALENT_ADVANCED_DESC"
+  f3 str="学习招式，精进棍术，壮大棍势。"
+  f4 varint=1
+=== REC 789 (top f1, len 33) ===
+  f1 varint=1712
+  f2 str="TALENT_QISHU_TITLE"
+  f3 str="奇术"
+  f4 varint=1
+=== REC 790 (top f1, len 86) ===
+  f1 varint=1713
+  f2 str="TALENT_QISHU_DESC"
+  f3 str="随机应变的奇巧法术，进退自如的外道神通。"
+  f4 varint=1
+=== REC 791 (top f1, len 34) ===
+  f1 varint=1714
+  f2 str="TALENT_SHENFA_TITLE"
+  f3 str="身法"
+  f4 varint=1
+=== REC 792 (top f1, len 87) ===
+  f1 varint=1715
+  f2 str="TALENT_SHENFA_DESC"
+  f3 str="虚实莫测的修身法术，刚柔并济的内道神通。"
+  f4 varint=1
+=== REC 793 (top f1, len 34) ===
+  f1 varint=1716
+  f2 str="TALENT_HAOMAO_TITLE"
+  f3 str="毫毛"
+  f4 varint=1
+=== REC 794 (top f1, len 87) ===
+  f1 varint=1717
+  f2 str="TALENT_HAOMAO_DESC"
+  f3 str="体用合一的毫毛法术，绝处逢生的通天神通。"
+  f4 varint=1
+=== REC 795 (top f1, len 36) ===
+  f1 varint=1718
+  f2 str="TALENT_BIANSHEN_TITLE"
+  f3 str="变化"
+  f4 varint=1
+=== REC 796 (top f1, len 89) ===
+  f1 varint=1719
+  f2 str="TALENT_BIANSHEN_DESC"
+  f3 str="千般百样的变身法术，相生相克的彻地神通。"
+  f4 varint=1
+=== REC 797 (top f1, len 42) ===
+  f1 varint=1721
+  f2 str="SETTING_AUDIO_OUTPUT_EARPHONE"
+  f3 str="耳机"
+=== REC 798 (top f1, len 54) ===
+  f1 varint=1722
+  f2 str="SETTING_AUDIO_OUTPUT_AUDIO"
+  f3 str="音响（环绕声）"
+=== REC 799 (top f1, len 36) ===
+  f1 varint=1723
+  f2 str="SETTING_AUDIO_OUTPUT_TV"
+  f3 str="电视"
+=== REC 800 (top f1, len 39) ===
+  f1 varint=1724
+  f2 str="SETTING_DYNAMIC_RANGE_SMALL"
+  f3 str="小"
+  f4 varint=1
+=== REC 801 (top f1, len 40) ===
+  f1 varint=1725
+  f2 str="SETTING_DYNAMIC_RANGE_MIDDLE"
+  f3 str="中"
+  f4 varint=1
+=== REC 802 (top f1, len 37) ===
+  f1 varint=1726
+  f2 str="SETTING_DYNAMIC_RANGE_BIG"
+  f3 str="大"
+  f4 varint=1
+=== REC 803 (top f1, len 41) ===
+  f1 varint=1727
+  f2 str="DROP_ECHO_UPDATE_TITLE"
+  f3 str="回声更新"
+=== REC 804 (top f1, len 45) ===
+  f1 varint=1728
+  f2 str="DROP_ECHO_COLLECT_TITLE"
+  f3 str="回声已收录"
+=== REC 805 (top f1, len 34) ===
+  f1 varint=1729
+  f2 str="ECHO_PLAY_TITLE"
+  f3 str="聆听回声"
+=== REC 806 (top f1, len 28) ===
+  f1 varint=1730
+  f2 str="ECHO_STOP_TITLE"
+  f3 str="停止"
+=== REC 807 (top f1, len 33) ===
+  f1 varint=1731
+  f2 str="GAME_VERSION"
+  f3 str="游戏版本"
+  f4 varint=1
+=== REC 808 (top f1, len 35) ===
+  f1 varint=1732
+  f2 str="SYSTEM_VERSION"
+  f3 str="系统版本"
+  f4 varint=1
+=== REC 809 (top f1, len 33) ===
+  f1 varint=1733
+  f2 str="CPU_MODEL"
+  f3 str="中央处理器"
+  f4 varint=1
+=== REC 810 (top f1, len 30) ===
+  f1 varint=1734
+  f2 str="GPU_MODEL"
+  f3 str="显卡型号"
+  f4 varint=1
+=== REC 811 (top f1, len 39) ===
+  f1 varint=1735
+  f2 str="GPU_DRIVER_VERSION"
+  f3 str="显卡驱动"
+  f4 varint=1
+=== REC 812 (top f1, len 36) ===
+  f1 varint=1736
+  f2 str="GPU_MEMORY_SIZE"
+  f3 str="显卡内存"
+  f4 varint=1
+=== REC 813 (top f1, len 39) ===
+  f1 varint=1737
+  f2 str="SYSTEM_MEMORY_SIZE"
+  f3 str="系统内存"
+  f4 varint=1
+=== REC 814 (top f1, len 58) ===
+  f1 varint=1738
+  f2 str="CLOUD_MOVE_IN_BATTLE_TIPS"
+  f3 str="打斗中，无法腾云"
+  f4 varint=1
+=== REC 815 (top f1, len 56) ===
+  f1 varint=1739
+  f2 str="BENCHMARK_CONFIRM"
+  f3 str="确定进行性能测试吗？"
+  f4 varint=1
+=== REC 816 (top f1, len 64) ===
+  f1 varint=1740
+  f2 str="BENCHMARK_BACKTOSETTING_CONFIRM"
+  f3 str="确定返回设置吗？"
+  f4 varint=1
+=== REC 817 (top f1, len 64) ===
+  f1 varint=1741
+  f2 str="BENCHMARK_REDO_CONFIRM"
+  f3 str="确定重新运行性能测试？"
+  f4 varint=1
+=== REC 818 (top f1, len 34) ===
+  f1 varint=1742
+  f2 str="SETTING_GORE_CLOASE"
+  f3 str="关闭"
+  f4 varint=1
+=== REC 819 (top f1, len 34) ===
+  f1 varint=1743
+  f2 str="SETTING_GORE_GENTLE"
+  f3 str="和缓"
+  f4 varint=1
+=== REC 820 (top f1, len 32) ===
+  f1 varint=1744
+  f2 str="SETTING_GORE_OPEN"
+  f3 str="打开"
+  f4 varint=1
+=== REC 821 (top f1, len 44) ===
+  f1 varint=1745
+  f2 str="SHRINE_HULU_UPGRADE_TITLE"
+  f3 str="葫芦升级"
+=== REC 822 (top f1, len 47) ===
+  f1 varint=1746
+  f2 str="SHRINE_HULU_UPGRADE_TIPS"
+  f3 str="葫芦升级Tips"
+=== REC 823 (top f1, len 47) ===
+  f1 varint=1747
+  f2 str="SHRINE_WINE_UPGRADE_TITLE"
+  f3 str="放入三冬虫"
+=== REC 824 (top f1, len 79) ===
+  f1 varint=1748
+  f2 str="SHRINE_WINE_UPGRADE_TIPS"
+  f3 str="在酒坛内放入三冬虫，提升酒的功效"
+=== REC 825 (top f1, len 34) ===
+  f1 varint=1749
+  f2 str="WINE_STRENGTH_TAB_NAME"
+  f3 str="酒"
+  f4 varint=1
+=== REC 826 (top f1, len 66) ===
+  f1 varint=1750
+  f2 str="BOSS_ROOM_LEARN_TALENT_TIPS"
+  f3 str="当前状态无法参悟天赋"
+  f4 varint=1
+=== REC 827 (top f1, len 69) ===
+  f1 varint=1751
+  f2 str="BOSS_ROOM_CHANGE_EQUIP_TIPS"
+  f3 str="当前状态无法更换该物品"
+  f4 varint=1
+=== REC 828 (top f1, len 30) ===
+  f1 varint=1752
+  f2 str="BENCHMARK"
+  f3 str="性能测试"
+  f4 varint=1
+=== REC 829 (top f1, len 79) ===
+  f1 varint=1753
+  f2 str="IS_START_NEW_GAME_PLUS"
+  f3 str="是否踏入新的轮回，重走西游之路？"
+  f4 varint=1
+=== REC 830 (top f1, len 40) ===
+  f1 varint=1754
+  f2 str="BTN_TITILE_HAS_UPGRADE"
+  f3 str="已升级"
+  f4 varint=1
+=== REC 831 (top f1, len 37) ===
+  f1 varint=1755
+  f2 str="AGREEMENT_POLICY_AGREE"
+  f3 str="同意"
+  f4 varint=1
+=== REC 832 (top f1, len 43) ===
+  f1 varint=1756
+  f2 str="AGREEMENT_POLICY_DISAGREE"
+  f3 str="不同意"
+  f4 varint=1
+=== REC 833 (top f1, len 60) ===
+  f1 varint=1757
+  f2 str="AGREEMENT_POLICY_EULA_TITLE"
+  f3 str="最终用户许可协议"
+  f4 varint=1
+=== REC 834 (top f1, len 20337) ===
+  f1 varint=1758
+  f2 str="AGREEMENT_POLICY_EULA_TIPS"
+  f3 msg len=20300
+  f4 varint=1
+=== REC 835 (top f1, len 63) ===
+  f1 varint=1759
+  f2 str="AGREEMENT_POLICY_PRIVACY_TITLE"
+  f3 str="个人信息保护政策"
+  f4 varint=1
+=== REC 836 (top f1, len 22110) ===
+  f1 varint=1760
+  f2 str="AGREEMENT_POLICY_PRIVACY_TIPS"
+  f3 msg len=22070
+  f4 varint=1
+=== REC 837 (top f1, len 63) ===
+  f1 varint=1761
+  f2 str="AGREEMENT_POLICY_DATA_TITLE"
+  f3 str="数据储存和处理协议"
+  f4 varint=1
+=== REC 838 (top f1, len 3536) ===
+  f1 varint=1762
+  f2 str="AGREEMENT_POLICY_DATA_TIPS"
+  f3 msg len=3500
+  f4 varint=1
+=== REC 839 (top f1, len 56) ===
+  f1 varint=1763
+  f2 str="AGREEMENT_POLICY_READ_TIPS"
+  f3 str="请全部阅读完毕"
+  f4 varint=1
+=== REC 840 (top f1, len 31) ===
+  f1 varint=1764
+  f2 str="NO_ENUM_NAME_286"
+  f3 str="腾云"
+  f4 varint=1
+=== REC 841 (top f1, len 40) ===
+  f1 varint=1765
+  f2 str="NO_ENUM_NAME_287"
+  f3 str="使出化身技"
+  f4 varint=1
+=== REC 842 (top f1, len 74) ===
+  f1 varint=1766
+  f2 str="KEY_NOT_SUPPORT_CUSTOMIZED"
+  f3 str="当前按键不支持自定义修改。"
+  f4 varint=1
+=== REC 843 (top f1, len 43) ===
+  f1 varint=1767
+  f2 str="TRAVEL_NOTES_TITLE_GUIDEMAIN"
+  f3 str="妙诀"
+  f4 varint=1
+=== REC 844 (top f1, len 53) ===
+  f1 varint=1768
+  f2 str="TRAVEL_NOTES_TAB_TITLE_GUIDEMAIN_START"
+  f3 str="战斗"
+  f4 varint=1
+=== REC 845 (top f1, len 31) ===
+  f1 varint=1769
+  f2 str="NO_ENUM_NAME_288"
+  f3 str="世情"
+  f4 varint=1
+=== REC 846 (top f1, len 37) ===
+  f1 varint=1770
+  f2 str="NO_ENUM_NAME_308"
+  f3 str="照相模式"
+  f4 varint=1
+=== REC 847 (top f1, len 37) ===
+  f1 varint=1771
+  f2 str="NO_ENUM_NAME_309"
+  f3 str="打开地图"
+  f4 varint=1
+=== REC 848 (top f1, len 55) ===
+  f1 varint=1772
+  f2 str="TRAVEL_NOTES_TAB_TITLE_GUIDEMAIN_END"
+  f3 str="指南预留"
+=== REC 849 (top f1, len 46) ===
+  f1 varint=1773
+  f2 str="TRAVEL_NOTES_TAB_TITLE_START"
+  f3 str="影神图"
+  f4 varint=1
+=== REC 850 (top f1, len 37) ===
+  f1 varint=1774
+  f2 str="NO_ENUM_NAME_289"
+  f3 str="打坐蒲团"
+  f4 varint=1
+=== REC 851 (top f1, len 31) ===
+  f1 varint=1775
+  f2 str="NO_ENUM_NAME_290"
+  f3 str="妙诀"
+  f4 varint=1
+=== REC 852 (top f1, len 34) ===
+  f1 varint=1776
+  f2 str="TRAVEL_NOTES_TAB_TITLE_END"
+  f3 str="/"
+=== REC 853 (top f1, len 41) ===
+  f1 varint=1777
+  f2 str="BENCHMARK_FPS_AVG"
+  f3 str="平均帧率："
+  f4 varint=1
+=== REC 854 (top f1, len 30) ===
+  f1 varint=1778
+  f2 str="BENCHMARK_SHARE"
+  f3 str="分享"
+  f4 varint=1
+=== REC 855 (top f1, len 94) ===
+  f1 varint=1779
+  f2 str="AGREEMENT_POLICY_EULA_ANN"
+  f3 str="我已阅读并同意游戏科学的最终用户许可协议"
+  f4 varint=1
+=== REC 856 (top f1, len 85) ===
+  f1 varint=1780
+  f2 str="AGREEMENT_POLICY_PRIVACY_ANN"
+  f3 str="我已阅读并同意游戏科学的隐私政策"
+  f4 varint=1
+=== REC 857 (top f1, len 109) ===
+  f1 varint=1781
+  f2 str="AGREEMENT_POLICY_DATA_ANN"
+  f3 str="确定同意数据传输？后续可以随时在设置中更改此选项。"
+  f4 varint=1
+=== REC 858 (top f1, len 43) ===
+  f1 varint=1782
+  f2 str="INACTIVE_ABILITY"
+  f3 str="（尚未开启）"
+  f4 varint=1
+=== REC 859 (top f1, len 31) ===
+  f1 varint=1783
+  f2 str="NO_ENUM_NAME_291"
+  f3 str="行走"
+  f4 varint=1
+=== REC 860 (top f1, len 86) ===
+  f1 varint=1784
+  f2 str="SETTING_QUALITY_APPLY_TIPS"
+  f3 str="画质变更尚未应用，确定应用变更吗？"
+  f4 varint=1
+=== REC 861 (top f1, len 41) ===
+  f1 varint=1785
+  f2 str="SETTING_QUALITY_APPLY_SAVE"
+  f3 str="应用"
+  f4 varint=1
+=== REC 862 (top f1, len 47) ===
+  f1 varint=1786
+  f2 str="SETTING_QUALITY_APPLY_EXIT"
+  f3 str="放弃变更"
+  f4 varint=1
+=== REC 863 (top f1, len 91) ===
+  f1 varint=1787
+  f2 str="SETTING_QUALITY_Higher"
+  f3 str="当前设置高于推荐设置，性能可能受到影响。"
+  f4 varint=1
+=== REC 864 (top f1, len 166) ===
+  f1 varint=1788
+  f2 str="SETTING_QUALITY_APPLY_TIPS_RESTART"
+  f3 str="画质变更尚未应用，确定应用变更吗？部分设置项需要<820Privacy_Title>重新启动游戏后生效</>。"
+  f4 varint=1
+=== REC 865 (top f1, len 147) ===
+  f1 varint=1789
+  f2 str="SETTING_QUALITY_APPLY_MANUAL_RESTART"
+  f3 str="确定应用画质变更吗？部分设置项需要<820Privacy_Title>重新启动游戏后生效</>。"
+  f4 varint=1
+=== REC 866 (top f1, len 67) ===
+  f1 varint=1790
+  f2 str="SETTING_QUALITY_APPLY_MANUAL"
+  f3 str="确定应用画质变更吗？"
+  f4 varint=1
+=== REC 867 (top f1, len 47) ===
+  f1 varint=1791
+  f2 str="DETAIL_BTN_COST_NOT_ENOUGH"
+  f3 str="材料不足"
+  f4 varint=1
+=== REC 868 (top f1, len 29) ===
+  f1 varint=1800
+  f2 str="NO_ENUM_NAME_292"
+  f3 str="预留"
+=== REC 869 (top f1, len 38) ===
+  f1 varint=1801
+  f2 str="DETAIL_BTN_NEED_PRE"
+  f3 str="需要前置"
+=== REC 870 (top f1, len 55) ===
+  f1 varint=1802
+  f2 str="DETAIL_BTN_NEED_PRE_WB"
+  f3 str="前置兵器尚未铸造"
+  f4 varint=1
+=== REC 871 (top f1, len 29) ===
+  f1 varint=1810
+  f2 str="NO_ENUM_NAME_293"
+  f3 str="预留"
+=== REC 872 (top f1, len 46) ===
+  f1 varint=1811
+  f2 str="DETAIL_BTN_HAS_WEARING_FABAO"
+  f3 str="已装备"
+  f4 varint=1
+=== REC 873 (top f1, len 38) ===
+  f1 varint=1812
+  f2 str="DETAIL_BTN_HAS_OWNED"
+  f3 str="已拥有"
+  f4 varint=1
+=== REC 874 (top f1, len 38) ===
+  f1 varint=1813
+  f2 str="DETAIL_BTN_HAS_BUILD"
+  f3 str="已铸造"
+  f4 varint=1
+=== REC 875 (top f1, len 40) ===
+  f1 varint=1814
+  f2 str="DETAIL_BTN_HAS_WEARING"
+  f3 str="已穿戴"
+  f4 varint=1
+=== REC 876 (top f1, len 41) ===
+  f1 varint=1815
+  f2 str="DETAIL_BTN_HAS_SELL_OUT"
+  f3 str="已售罄"
+  f4 varint=1
+=== REC 877 (top f1, len 41) ===
+  f1 varint=1816
+  f2 str="DETAIL_BTN_HAS_LEARNING"
+  f3 str="已参悟"
+  f4 varint=1
+=== REC 878 (top f1, len 45) ===
+  f1 varint=1817
+  f2 str="DETAIL_BTN_HAS_WEARING_HULU"
+  f3 str="已穿戴"
+  f4 varint=1
+=== REC 879 (top f1, len 45) ===
+  f1 varint=1818
+  f2 str="DETAIL_BTN_HAS_WEARING_WINE"
+  f3 str="已装备"
+  f4 varint=1
+=== REC 880 (top f1, len 44) ===
+  f1 varint=1819
+  f2 str="DETAIL_BTN_HAS_WEARING_RZD"
+  f3 str="已装备"
+  f4 varint=1
+=== REC 881 (top f1, len 47) ===
+  f1 varint=1820
+  f2 str="DETAIL_BTN_HAS_WEARING_WEAPON"
+  f3 str="已装备"
+  f4 varint=1
+=== REC 882 (top f1, len 57) ===
+  f1 varint=1821
+  f2 str="DETAIL_BTN_HAS_MAX_LEVEL"
+  f3 str="已提升至最高品阶"
+  f4 varint=1
+=== REC 883 (top f1, len 62) ===
+  f1 varint=1822
+  f2 str="DETAIL_BTN_HAS_MAX_LEVEL_WINE"
+  f3 str="已提升至最高品阶"
+  f4 varint=1
+=== REC 884 (top f1, len 62) ===
+  f1 varint=1823
+  f2 str="DETAIL_BTN_HAS_MAX_LEVEL_HULU"
+  f3 str="已提升至最高品阶"
+  f4 varint=1
+=== REC 885 (top f1, len 61) ===
+  f1 varint=1824
+  f2 str="DETAIL_BTN_HAS_MAX_LEVEL_RZD"
+  f3 str="已提升至最高品阶"
+  f4 varint=1
+=== REC 886 (top f1, len 29) ===
+  f1 varint=1830
+  f2 str="NO_ENUM_NAME_295"
+  f3 str="预留"
+=== REC 887 (top f1, len 39) ===
+  f1 varint=1831
+  f2 str="DETAIL_BTN_LONGPRESS"
+  f3 str="长按交互"
+=== REC 888 (top f1, len 45) ===
+  f1 varint=1832
+  f2 str="DETAIL_BTN_LONGPRESS_BUY"
+  f3 str="长按买入"
+  f4 varint=1
+=== REC 889 (top f1, len 45) ===
+  f1 varint=1833
+  f2 str="DETAIL_BTN_LONGPRESS_ZRD"
+  f3 str="长按炼养"
+  f4 varint=1
+=== REC 890 (top f1, len 46) ===
+  f1 varint=1834
+  f2 str="DETAIL_BTN_LONGPRESS_WINE"
+  f3 str="长按升阶"
+  f4 varint=1
+=== REC 891 (top f1, len 46) ===
+  f1 varint=1835
+  f2 str="DETAIL_BTN_LONGPRESS_HULU"
+  f3 str="长按升阶"
+  f4 varint=1
+=== REC 892 (top f1, len 50) ===
+  f1 varint=1836
+  f2 str="DETAIL_BTN_LONGPRESS_LEARNING"
+  f3 str="长按参悟"
+  f4 varint=1
+=== REC 893 (top f1, len 47) ===
+  f1 varint=1837
+  f2 str="DETAIL_BTN_LONGPRESS_BUILD"
+  f3 str="长按铸造"
+  f4 varint=1
+=== REC 894 (top f1, len 49) ===
+  f1 varint=1838
+  f2 str="DETAIL_BTN_LONGPRESS_REBUILD"
+  f3 str="长按铸造"
+  f4 varint=1
+=== REC 895 (top f1, len 49) ===
+  f1 varint=1839
+  f2 str="DETAIL_BTN_LONGPRESS_UPGRADE"
+  f3 str="长按升阶"
+  f4 varint=1
+=== REC 896 (top f1, len 29) ===
+  f1 varint=1840
+  f2 str="NO_ENUM_NAME_296"
+  f3 str="预留"
+=== REC 897 (top f1, len 30) ===
+  f1 varint=1841
+  f2 str="DETAIL_BTN_ACTION"
+  f3 str="交互"
+=== REC 898 (top f1, len 41) ===
+  f1 varint=1842
+  f2 str="DETAIL_BTN_ACTION_MEDICINE"
+  f3 str="炼制"
+  f4 varint=1
+=== REC 899 (top f1, len 37) ===
+  f1 varint=1843
+  f2 str="DETAIL_BTN_ACTION_WEAR"
+  f3 str="穿戴"
+  f4 varint=1
+=== REC 900 (top f1, len 36) ===
+  f1 varint=1844
+  f2 str="DETAIL_BTN_ACTION_BUY"
+  f3 str="买入"
+  f4 varint=1
+=== REC 901 (top f1, len 36) ===
+  f1 varint=1845
+  f2 str="DETAIL_BTN_ACTION_RZD"
+  f3 str="装备"
+  f4 varint=1
+=== REC 902 (top f1, len 37) ===
+  f1 varint=1846
+  f2 str="DETAIL_BTN_ACTION_WINE"
+  f3 str="装备"
+  f4 varint=1
+=== REC 903 (top f1, len 37) ===
+  f1 varint=1847
+  f2 str="DETAIL_BTN_ACTION_HULU"
+  f3 str="穿戴"
+  f4 varint=1
+=== REC 904 (top f1, len 39) ===
+  f1 varint=1848
+  f2 str="DETAIL_BTN_ACTION_WEAPON"
+  f3 str="装备"
+  f4 varint=1
+=== REC 905 (top f1, len 38) ===
+  f1 varint=1849
+  f2 str="DETAIL_BTN_ACTION_FABAO"
+  f3 str="装备"
+  f4 varint=1
+=== REC 906 (top f1, len 29) ===
+  f1 varint=1850
+  f2 str="NO_ENUM_NAME_297"
+  f3 str="预留"
+=== REC 907 (top f1, len 60) ===
+  f1 varint=1851
+  f2 str="DETAIL_BTN_GOTO_BUILD"
+  f3 str="在土地庙或工匠处铸造"
+  f4 varint=1
+=== REC 908 (top f1, len 45) ===
+  f1 varint=1852
+  f2 str="DETAIL_BTN_SHOW_BUILD"
+  f3 str="查看兵器谱"
+  f4 varint=1
+=== REC 909 (top f1, len 48) ===
+  f1 varint=1853
+  f2 str="DETAIL_BTN_PREPARE_BUILD"
+  f3 str="对比原兵器"
+  f4 varint=1
+=== REC 910 (top f1, len 50) ===
+  f1 varint=1854
+  f2 str="DETAIL_BTN_PREPARE_REBUILD"
+  f3 str="对比原兵器"
+  f4 varint=1
+=== REC 911 (top f1, len 29) ===
+  f1 varint=1870
+  f2 str="NO_ENUM_NAME_298"
+  f3 str="预留"
+=== REC 912 (top f1, len 93) ===
+  f1 varint=1871
+  f2 str="QUICK_LOGIN_FAIL"
+  f3 str="登录失败, 请使用账号密码重新登录, 或扫码重新登录"
+=== REC 913 (top f1, len 46) ===
+  f1 varint=1872
+  f2 str="EDITION_AWARD_COLLECT_BTN"
+  f3 str="收取谢礼"
+  f4 varint=1
+=== REC 914 (top f1, len 49) ===
+  f1 varint=1873
+  f2 str="EDITION_AWARD_ITEM_STANDARD"
+  f3 str="标准版谢礼"
+=== REC 915 (top f1, len 51) ===
+  f1 varint=1874
+  f2 str="EDITION_AWARD_ITEM_PREORDER"
+  f3 str="预购版谢礼"
+  f4 varint=1
+=== REC 916 (top f1, len 49) ===
+  f1 varint=1875
+  f2 str="EDITION_AWARD_ITEM_DELUXE"
+  f3 str="豪华版谢礼"
+  f4 varint=1
+=== REC 917 (top f1, len 61) ===
+  f1 varint=1876
+  f2 str="AGE_TIPS"
+  f3 str="本游戏仅限18周岁及以上用户使用"
+  f4 varint=1
+=== REC 918 (top f1, len 35) ===
+  f1 varint=1877
+  f2 str="AGE_TIPS_TITLE"
+  f3 str="适龄提示"
+  f4 varint=1
+=== REC 919 (top f1, len 1107) ===
+  f1 varint=1888
+  f2 str="AGE_TIPS_DESC"
+  f3 msg len=1084
+  f4 varint=1
+=== REC 920 (top f1, len 29) ===
+  f1 varint=1889
+  f2 str="BAG_TAB_NAME_START"
+  f3 str="None"
+=== REC 921 (top f1, len 31) ===
+  f1 varint=1890
+  f2 str="NO_ENUM_NAME_299"
+  f3 str="用品"
+  f4 varint=1
+=== REC 922 (top f1, len 31) ===
+  f1 varint=1891
+  f2 str="NO_ENUM_NAME_300"
+  f3 str="材料"
+  f4 varint=1
+=== REC 923 (top f1, len 31) ===
+  f1 varint=1892
+  f2 str="NO_ENUM_NAME_301"
+  f3 str="酒食"
+  f4 varint=1
+=== REC 924 (top f1, len 31) ===
+  f1 varint=1893
+  f2 str="NO_ENUM_NAME_302"
+  f3 str="药材"
+  f4 varint=1
+=== REC 925 (top f1, len 37) ===
+  f1 varint=1894
+  f2 str="NO_ENUM_NAME_303"
+  f3 str="要紧物事"
+  f4 varint=1
+=== REC 926 (top f1, len 29) ===
+  f1 varint=1895
+  f2 str="NO_ENUM_NAME_304"
+  f3 str="药材"
+=== REC 927 (top f1, len 29) ===
+  f1 varint=1896
+  f2 str="NO_ENUM_NAME_305"
+  f3 str="丹方"
+=== REC 928 (top f1, len 29) ===
+  f1 varint=1897
+  f2 str="NO_ENUM_NAME_306"
+  f3 str="种子"
+=== REC 929 (top f1, len 52) ===
+  f1 varint=1919
+  f2 str="NO_ENUM_NAME_307"
+  f3 str="1889到1919给道具类型名"
+=== REC 930 (top f1, len 51) ===
+  f1 varint=1920
+  f2 str="EDITION_AWARD_COLLECT_LONG_BTN"
+  f3 str="长按收取"
+  f4 varint=1
+=== REC 931 (top f1, len 48) ===
+  f1 varint=1921
+  f2 str="SOUL_SKILL_COLLECT_LONG_BTN"
+  f3 str="长按拾取"
+  f4 varint=1
+=== REC 932 (top f1, len 41) ===
+  f1 varint=1922
+  f2 str="SHRINE_EDITION_AWARD_TITLE"
+  f3 str="谢礼"
+  f4 varint=1
+=== REC 933 (top f1, len 46) ===
+  f1 varint=1923
+  f2 str="SHRINE_EDITION_AWARD_TIPS"
+  f3 str="收取谢礼"
+  f4 varint=1
+=== REC 934 (top f1, len 54) ===
+  f1 varint=1924
+  f2 str="EMPTY_EDITION_AWARD_TIPS"
+  f3 str="已收取全部谢礼"
+  f4 varint=1
+=== REC 935 (top f1, len 53) ===
+  f1 varint=1925
+  f2 str="CLOUD_MOVE_NOT_ENABLE_TIPS"
+  f3 str="此处不宜腾云"
+  f4 varint=1
+=== REC 936 (top f1, len 56) ===
+  f1 varint=1926
+  f2 str="CLOUD_MOVE_NOT_DISENABLE_TIPS"
+  f3 str="此处不宜下云"
+  f4 varint=1
+=== REC 937 (top f1, len 66) ===
+  f1 varint=1927
+  f2 str="WEAPON_BUILD_SINGLE_NODE"
+  f3 str="此为孤品，无法继续铸造"
+  f4 varint=1
+=== REC 938 (top f1, len 56) ===
+  f1 varint=1928
+  f2 str="UPGRADE_UP_DESC_HULU"
+  f3 str="提升已有葫芦的品阶"
+  f4 varint=1
+=== REC 939 (top f1, len 74) ===
+  f1 varint=1929
+  f2 str="UPGRADE_UP_DESC_WINE"
+  f3 str="在酒中放入三冬虫，增加回复功效"
+  f4 varint=1
+=== REC 940 (top f1, len 61) ===
+  f1 varint=1930
+  f2 str="UPGRADE_UP_DESC_SOULSKILL"
+  f3 str="提升已有精魄的品阶"
+  f4 varint=1
+=== REC 941 (top f1, len 124) ===
+  f1 varint=1931
+  f2 str="SETTING_RECOMMENDED_TIPS"
+  f3 str="<EquipDetail_SuitDesc_State>当前设置高于推荐设置，性能可能受到影响。</>"
+  f4 varint=1
+=== REC 942 (top f1, len 93) ===
+  f1 varint=1932
+  f2 str="EXCEPTION_TITLE"
+  f3 msg len=71
+=== REC 943 (top f1, len 176) ===
+  f1 varint=1933
+  f2 str="EXCEPTION_TIPS"
+  f3 msg len=152
+  f4 varint=1
+=== REC 944 (top f1, len 31) ===
+  f1 varint=1934
+  f2 str="COOLDOWN_TIME_UNITS"
+  f3 str="秒"
+  f4 varint=1
+=== REC 945 (top f1, len 29) ===
+  f1 varint=1935
+  f2 str="TRANS_ENERGY_UNIS"
+  f3 str="点"
+  f4 varint=1
+=== REC 946 (top f1, len 32) ===
+  f1 varint=1936
+  f2 str="TALENT_TO_LEVELUP"
+  f3 str="参悟"
+  f4 varint=1
+=== REC 947 (top f1, len 43) ===
+  f1 varint=1937
+  f2 str="ARCHIVE_GAME_PLUS_TIPS"
+  f3 str="{0}番轮回"
+  f4 varint=1
+=== REC 948 (top f1, len 39) ===
+  f1 varint=1938
+  f2 str="SHOP_ITEM_BUY_SELLOUT"
+  f3 str="已售罄"
+  f4 varint=1
+=== REC 949 (top f1, len 40) ===
+  f1 varint=1939
+  f2 str="SHOP_ITEM_SELL_SELLOUT"
+  f3 str="已卖出"
+  f4 varint=1
+=== REC 950 (top f1, len 42) ===
+  f1 varint=1940
+  f2 str="START_GAME_PASTMEMORY"
+  f3 str="前尘影事"
+  f4 varint=1
+=== REC 951 (top f1, len 36) ===
+  f1 varint=1941
+  f2 str="START_GAME_SOUNDTRACK"
+  f3 str="小曲"
+  f4 varint=1
+=== REC 952 (top f1, len 42) ===
+  f1 varint=1942
+  f2 str="SUMMER_START"
+  f3 str="Summer分支预留id段"
+=== REC 953 (top f1, len 40) ===
+  f1 varint=2200
+  f2 str="SUMMER_END"
+  f3 str="Summer分支预留id段"
+=== REC 954 (top f1, len 70) ===
+  f1 varint=2201
+  f2 str="CONFIRM_EQUIPBUILD_NEED_WEAR"
+  f3 str="要穿戴新升阶的披挂吗？"
+  f4 varint=1
+=== REC 955 (top f1, len 69) ===
+  f1 varint=2202
+  f2 str="CONFIRM_EQUIPSHOP_NEED_WEAR"
+  f3 str="要穿戴新铸造的披挂吗？"
+  f4 varint=1
+=== REC 956 (top f1, len 37) ===
+  f1 varint=2203
+  f2 str="NOT_LEARN_TALENT"
+  f3 str="尚未参悟"
+  f4 varint=1
+=== REC 957 (top f1, len 62) ===
+  f1 varint=2204
+  f2 str="AUTO_LEARN_TALENT"
+  f3 str="投入一定灵光点后自行开悟"
+  f4 varint=1
+=== REC 958 (top f1, len 69) ===
+  f1 varint=2205
+  f2 str="LEARN_TALENT_RANK2_AFTER"
+  f3 str="悟得二段棍势后，即可参悟"
+  f4 varint=1
+=== REC 959 (top f1, len 69) ===
+  f1 varint=2206
+  f2 str="LEARN_TALENT_RANK3_AFTER"
+  f3 str="悟得三段棍势后，即可参悟"
+  f4 varint=1
+=== REC 960 (top f1, len 69) ===
+  f1 varint=2207
+  f2 str="LEARN_TALENT_RANK4_AFTER"
+  f3 str="悟得四段棍势后，即可参悟"
+  f4 varint=1
+=== REC 961 (top f1, len 66) ===
+  f1 varint=2208
+  f2 str="BOSS_ROOM_LEARN_LEGACY_TIPS"
+  f3 str="当前状态无法参悟天赋"
+  f4 varint=1
+=== REC 962 (top f1, len 67) ===
+  f1 varint=2209
+  f2 str="JINGPO_INTERACT_FAIL_TIPS"
+  f3 str="未经点化，无法吸存精魄"
+  f4 varint=1
+=== REC 963 (top f1, len 29) ===
+  f1 varint=2210
+  f2 str="DETAIL_ITEM_EMPTY"
+  f3 str="空"
+  f4 varint=1
+=== REC 964 (top f1, len 42) ===
+  f1 varint=2211
+  f2 str="DETAIL_ITEM_EFFECT_EMPTY"
+  f3 str="未配置"
+  f4 varint=1
+=== REC 965 (top f1, len 61) ===
+  f1 varint=2212
+  f2 str="BAG_MAIN_CANT_USE_ITEM"
+  f3 str="当前状态无法使用此物"
+  f4 varint=1
+=== REC 966 (top f1, len 44) ===
+  f1 varint=2213
+  f2 str="SECCONFIRM_DEMAND_MONEY"
+  f3 str="所需灵蕴"
+  f4 varint=1
+=== REC 967 (top f1, len 45) ===
+  f1 varint=2214
+  f2 str="SECCONFIRM_DEMAND_YAOCAI"
+  f3 str="所需药材"
+  f4 varint=1
+=== REC 968 (top f1, len 61) ===
+  f1 varint=2215
+  f2 str="SECCONFIRM_MEDICINE_TITLE"
+  f3 str="一次炼制丹药的数量"
+  f4 varint=1
+=== REC 969 (top f1, len 42) ===
+  f1 varint=2216
+  f2 str="SECCONFIRM_DEMAND_MAT"
+  f3 str="所需材料"
+  f4 varint=1
+=== REC 970 (top f1, len 60) ===
+  f1 varint=2217
+  f2 str="BAG_MAIN_CANT_USE_ITEM_AREA"
+  f3 str="当前区域无法使用"
+  f4 varint=1
+=== REC 971 (top f1, len 112) ===
+  f1 varint=2218
+  f2 str="CONFIRM_ARCHIVE_LOCKED_QUICK"
+  f3 str="是否确定要退出至桌面吗？所有未保存的进度将会丢失。"
+  f4 varint=1
+=== REC 972 (top f1, len 285) ===
+  f1 varint=2219
+  f2 str="COMPILE_SHADER_FAILED_TIPS"
+  f3 str="检测到上次没有成功编译所有着色器，如果您是遇到了程序异常终止，可以选择跳过编译，但请注意可能会导致游戏过程中出现卡顿情况。您也可以阅读我们官网的帮助文档了解解决方案。"
+  f4 varint=1
+=== REC 973 (top f1, len 43) ===
+  f1 varint=2220
+  f2 str="COMPILE_SHADER_COMFIRM"
+  f3 str="继续编译"
+  f4 varint=1
+=== REC 974 (top f1, len 42) ===
+  f1 varint=2221
+  f2 str="COMPILE_SHADER_CANCEL"
+  f3 str="跳过编译"
+  f4 varint=1
+=== REC 975 (top f1, len 120) ===
+  f1 varint=2222
+  f2 str="LOADING_EXCEED_TIME_TIPS"
+  f3 str="检测到加载耗时过长，将游戏安装到固态硬盘可显著提升游戏性能"
+  f4 varint=1
+=== REC 976 (top f1, len 63) ===
+  f1 varint=2223
+  f2 str="SETTING_SCREEN_PER_LEVEL_TIPS"
+  f3 str="当前DLSS质量模式："
+  f4 varint=1
+=== REC 977 (top f1, len 50) ===
+  f1 varint=2224
+  f2 str="SETTING_ULTRA_PERFPRAMCE_TIPS"
+  f3 str="极致性能"
+  f4 varint=1
+=== REC 978 (top f1, len 39) ===
+  f1 varint=2225
+  f2 str="SETTING__PERFPRAMCE_TIPS"
+  f3 str="性能"
+  f4 varint=1
+=== REC 979 (top f1, len 35) ===
+  f1 varint=2226
+  f2 str="SETTING_BALANCE_TIPS"
+  f3 str="均衡"
+  f4 varint=1
+=== REC 980 (top f1, len 35) ===
+  f1 varint=2227
+  f2 str="SETTING_QUALITY_TIPS"
+  f3 str="质量"
+  f4 varint=1
+=== REC 981 (top f1, len 39) ===
+  f1 varint=2228
+  f2 str="SETTING_ULTRA_QUALITY_TIPS"
+  f3 str="DLAA"
+  f4 varint=1
+=== REC 982 (top f1, len 47) ===
+  f1 varint=2229
+  f2 str="BENCHMARK_ONLY_PURCHASE"
+  f3 str="购买正式版"
+  f4 varint=1
+=== REC 983 (top f1, len 37) ===
+  f1 varint=2230
+  f2 str="INNTERACT_ITEM_LACK_SPLIT"
+  f3 str="、"
+  f4 varint=1
+=== REC 984 (top f1, len 45) ===
+  f1 varint=2231
+  f2 str="COMPILE_SHADER_QUIT_GAME"
+  f3 str="关闭游戏"
+  f4 varint=1
+=== REC 985 (top f1, len 49) ===
+  f1 varint=2232
+  f2 str="COMPILE_SHADER_CONTINUE_PLAY"
+  f3 str="继续游玩"
+  f4 varint=1
+=== REC 986 (top f1, len 213) ===
+  f1 varint=2233
+  f2 str="COMPILE_SHADER_DISK_CHECK_TIPS"
+  f3 msg len=173
+  f4 varint=1
+=== REC 987 (top f1, len 41) ===
+  f1 varint=2234
+  f2 str="SUPER_RESOLUTION_SAMPLING_TSR"
+  f3 str="TSR"
+  f4 varint=1
+=== REC 988 (top f1, len 124) ===
+  f1 varint=2235
+  f2 str="SETTING_BACK_END_BATTLE_DESC"
+  f3 str="离开并返回到战斗开始前的土地庙，当前进行的战斗进度将会重置"
+  f4 varint=1
+=== REC 989 (top f1, len 35) ===
+  f1 varint=2236
+  f2 str="SETTING_HOST_BALANCE"
+  f3 str="平衡"
+  f4 varint=1
+=== REC 990 (top f1, len 60) ===
+  f1 varint=2237
+  f2 str="MAP_ADD_CUSTOM_SYMBOL_FAIL"
+  f3 str="无法在此处添加记号"
+=== REC 991 (top f1, len 55) ===
+  f1 varint=2238
+  f2 str="MAP_OPEN_FAIL"
+  f3 str="当前状态无法打开行旅图"
+  f4 varint=1
+=== REC 992 (top f1, len 65) ===
+  f1 varint=2239
+  f2 str="MAP_ADD_CUSTOM_SYMBOL_FAIL_LIMIT"
+  f3 str="记号数量已达上限"
+  f4 varint=1
+=== REC 993 (top f1, len 55) ===
+  f1 varint=2240
+  f2 str="MUSIC_EXPORT_NO_DEVICE"
+  f3 str="未检测到存储设备"
+  f4 varint=1
+=== REC 994 (top f1, len 112) ===
+  f1 varint=2241
+  f2 str="MUSIC_EXPORT_START_TIPS1"
+  f3 msg len=79
+  f4 varint=1
+=== REC 995 (top f1, len 78) ===
+  f1 varint=2242
+  f2 str="MUSIC_EXPORT_START_TIPS2"
+  f3 str="部分曲目由于版权原因不支持导出"
+  f4 varint=1
+=== REC 996 (top f1, len 61) ===
+  f1 varint=2243
+  f2 str="MUSIC_EXPORT_NO_ENOUGH_SPACE"
+  f3 str="存储设备空间不足"
+  f4 varint=1
+=== REC 997 (top f1, len 42) ===
+  f1 varint=2244
+  f2 str="MUSIC_EXPORT_COMPLETE"
+  f3 str="导出完成"
+  f4 varint=1
+=== REC 998 (top f1, len 40) ===
+  f1 varint=2245
+  f2 str="MUSIC_EXPORT_FAILED"
+  f3 str="导出失败"
+  f4 varint=1
+=== REC 999 (top f1, len 60) ===
+  f1 varint=2246
+  f2 str="MUSIC_EXPORTING"
+  f3 str="曲目导出中，请勿关闭窗口"
+  f4 varint=1
+=== REC 1000 (top f1, len 44) ===
+  f1 varint=2247
+  f2 str="BOSS_RECHALLENGE_DIFFICULTY_1"
+  f3 str="行者"
+  f4 varint=1
+=== REC 1001 (top f1, len 44) ===
+  f1 varint=2248
+  f2 str="BOSS_RECHALLENGE_DIFFICULTY_2"
+  f3 str="入圣"
+  f4 varint=1
+=== REC 1002 (top f1, len 44) ===
+  f1 varint=2249
+  f2 str="BOSS_RECHALLENGE_DIFFICULTY_3"
+  f3 str="齐天"
+  f4 varint=1
+=== REC 1003 (top f1, len 44) ===
+  f1 varint=2255
+  f2 str="BOSS_RECHALLENGE_DIFFICULTY_END"
+  f3 str="预留"
+=== REC 1004 (top f1, len 49) ===
+  f1 varint=2260
+  f2 str="BOSS_BOSSRUSHNAME_FZS"
+  f3 str="沙国王、沙二郎"
+=== REC 1005 (top f1, len 49) ===
+  f1 varint=2261
+  f2 str="BOSS_BOSSRUSHNAME_XGX"
+  f3 str="兴烘掀、掀烘兴"
+=== REC 1006 (top f1, len 48) ===
+  f1 varint=2270
+  f2 str="BOSS_FUNCSELECT_RECHALLENGE"
+  f3 str="再次挑战"
+  f4 varint=1
+=== REC 1007 (top f1, len 45) ===
+  f1 varint=2271
+  f2 str="BOSS_FUNCSELECT_RESELECT"
+  f3 str="换个对手"
+  f4 varint=1
+=== REC 1008 (top f1, len 46) ===
+  f1 varint=2272
+  f2 str="BOSS_FUNCSELECT_EQUIPMENT"
+  f3 str="披挂整束"
+  f4 varint=1
+=== REC 1009 (top f1, len 39) ===
+  f1 varint=2273
+  f2 str="BOSS_FUNCSELECT_PRACTICE"
+  f3 str="修行"
+  f4 varint=1
+=== REC 1010 (top f1, len 38) ===
+  f1 varint=2274
+  f2 str="BOSS_FUNCSELECT_SOAKING"
+  f3 str="泡制"
+  f4 varint=1
+=== REC 1011 (top f1, len 39) ===
+  f1 varint=2275
+  f2 str="BOSS_FUNCSELECT_MEDICINE"
+  f3 str="炼丹"
+  f4 varint=1
+=== REC 1012 (top f1, len 41) ===
+  f1 varint=2276
+  f2 str="BOSS_FUNCSELECT_QUIT"
+  f3 str="退出挑战"
+  f4 varint=1
+=== REC 1013 (top f1, len 69) ===
+  f1 varint=2277
+  f2 str="BOSS_BAN_ITEM_TIPS"
+  f3 str="在当前模式下，无法使用该物品"
+  f4 varint=1
+=== REC 1014 (top f1, len 50) ===
+  f1 varint=2278
+  f2 str="BOSS_FUNCSELECT_ABILITYCONFIG"
+  f3 str="法术整备"
+  f4 varint=1
+=== REC 1015 (top f1, len 49) ===
+  f1 varint=2279
+  f2 str="BOSS_FUNCSELECT_ABILITYRESET"
+  f3 str="天赋重修"
+  f4 varint=1
+=== REC 1016 (top f1, len 54) ===
+  f1 varint=2280
+  f2 str="BOSS_PRACTICEMODE_END_CONFIRM"
+  f3 str="是否再次试演"
+=== REC 1017 (top f1, len 39) ===
+  f1 varint=2281
+  f2 str="BOSS_SETTLEMENT_TITLE_MODE"
+  f3 str="模式"
+=== REC 1018 (top f1, len 42) ===
+  f1 varint=2282
+  f2 str="BOSS_SETTLEMENT_RECHALLENGE"
+  f3 str="复战"
+  f4 varint=1
+=== REC 1019 (top f1, len 41) ===
+  f1 varint=2283
+  f2 str="BOSS_SETTLEMENT_ITERATIONS"
+  f3 str="连战"
+  f4 varint=1
+=== REC 1020 (top f1, len 41) ===
+  f1 varint=2284
+  f2 str="BOSS_SETTLEMENT_TITLE_TARGET"
+  f3 str="目标"
+=== REC 1021 (top f1, len 47) ===
+  f1 varint=2285
+  f2 str="BOSS_SETTLEMENT_TITLE_DIFFICULTY"
+  f3 str="难度"
+  f4 varint=1
+=== REC 1022 (top f1, len 46) ===
+  f1 varint=2286
+  f2 str="BOSS_SETTLEMENT_TITLE_TOTALTIME"
+  f3 str="耗时"
+  f4 varint=1
+=== REC 1023 (top f1, len 42) ===
+  f1 varint=2287
+  f2 str="BOSS_SETTLEMENT_TITLE_LEVEL"
+  f3 str="等级"
+  f4 varint=1
+=== REC 1024 (top f1, len 40) ===
+  f1 varint=2288
+  f2 str="BOSS_SETTLEMENT_TITLE_ATK"
+  f3 str="攻击"
+  f4 varint=1
+=== REC 1025 (top f1, len 42) ===
+  f1 varint=2289
+  f2 str="BOSS_SETTLEMENT_TITLE_MAXHP"
+  f3 str="生命"
+  f4 varint=1
+=== REC 1026 (top f1, len 47) ===
+  f1 varint=2290
+  f2 str="BOSS_SETTLEMENT_TITLE_MAXSTAMINA"
+  f3 str="气力"
+  f4 varint=1
+=== REC 1027 (top f1, len 42) ===
+  f1 varint=2291
+  f2 str="BOSS_SETTLEMENT_TITLE_MAXMP"
+  f3 str="法力"
+  f4 varint=1
+=== REC 1028 (top f1, len 50) ===
+  f1 varint=2292
+  f2 str="BOSS_SETTLEMENT_TITLE_SPELLINFO"
+  f3 str="使出法术"
+=== REC 1029 (top f1, len 50) ===
+  f1 varint=2293
+  f2 str="BOSS_SETTLEMENT_TITLE_FABAOINFO"
+  f3 str="使出法宝"
+=== REC 1030 (top f1, len 51) ===
+  f1 varint=2294
+  f2 str="BOSS_SETTLEMENT_TITLE_SOULNFO"
+  f3 str="使出化身技"
+=== REC 1031 (top f1, len 52) ===
+  f1 varint=2295
+  f2 str="BOSS_SETTLEMENT_TITLE_ITEMCOUNT"
+  f3 str="取用丹药"
+  f4 varint=1
+=== REC 1032 (top f1, len 46) ===
+  f1 varint=2296
+  f2 str="BOSS_SETTLEMENT_TITLE_WINECOUNT"
+  f3 str="饮酒"
+  f4 varint=1
+=== REC 1033 (top f1, len 46) ===
+  f1 varint=2297
+  f2 str="BOSS_SETTLEMENT_TITLE_ROLLCOUNT"
+  f3 str="闪身"
+  f4 varint=1
+=== REC 1034 (top f1, len 54) ===
+  f1 varint=2298
+  f2 str="BOSS_SETTLEMENT_TITLE_DEFUSECOUNT"
+  f3 str="化解攻击"
+  f4 varint=1
+=== REC 1035 (top f1, len 57) ===
+  f1 varint=2299
+  f2 str="BOSS_SETTLEMENT_TITLE_FOURPECOUNT"
+  f3 str="使出四段棍"
+  f4 varint=1
+=== REC 1036 (top f1, len 60) ===
+  f1 varint=2300
+  f2 str="BOSS_SETTLEMENT_TITLE_TOTALDAMAGE"
+  f3 str="累计造成伤害"
+  f4 varint=1
+=== REC 1037 (top f1, len 61) ===
+  f1 varint=2301
+  f2 str="BOSS_SETTLEMENT_TITLE_HIGHESTAMAGE"
+  f3 str="单次最高伤害"
+  f4 varint=1
+=== REC 1038 (top f1, len 59) ===
+  f1 varint=2302
+  f2 str="BOSS_SETTLEMENT_TITLE_CRITICALRATE"
+  f3 str="暴击伤害占比"
+=== REC 1039 (top f1, len 56) ===
+  f1 varint=2303
+  f2 str="BOSS_SETTLEMENT_TITLE_TRANSRATE"
+  f3 str="变身伤害占比"
+=== REC 1040 (top f1, len 58) ===
+  f1 varint=2304
+  f2 str="BOSS_SETTLEMENT_TITLE_SOULRATE"
+  f3 str="化身技伤害占比"
+=== REC 1041 (top f1, len 59) ===
+  f1 varint=2305
+  f2 str="BOSS_SETTLEMENT_TITLE_TOTALBEDMG"
+  f3 str="累计承受伤害"
+  f4 varint=1
+=== REC 1042 (top f1, len 54) ===
+  f1 varint=2306
+  f2 str="BOSS_SETTLEMENT_TITLE_CRITICALDMG"
+  f3 str="暴击伤害"
+  f4 varint=1
+=== REC 1043 (top f1, len 51) ===
+  f1 varint=2307
+  f2 str="BOSS_SETTLEMENT_TITLE_TRANSDMG"
+  f3 str="变身伤害"
+  f4 varint=1
+=== REC 1044 (top f1, len 53) ===
+  f1 varint=2308
+  f2 str="BOSS_SETTLEMENT_TITLE_SOULDMG"
+  f3 str="化身技伤害"
+  f4 varint=1
+=== REC 1045 (top f1, len 96) ===
+  f1 varint=2309
+  f2 str="BOSS_SETTING_RE_CHALLENGE_TIPS"
+  f3 str="确定要再次挑战吗？当前进度将不会保留。"
+  f4 varint=1
+=== REC 1046 (top f1, len 95) ===
+  f1 varint=2310
+  f2 str="BOSS_SETTING_QUIT_BATTLE_TIPS"
+  f3 str="确定要退出挑战吗？当前进度将不会保留。"
+  f4 varint=1
+=== REC 1047 (top f1, len 49) ===
+  f1 varint=2311
+  f2 str="BOSS_ITERATIONS_DIFFICULTY_1"
+  f3 str="却难却难"
+  f4 varint=1
+=== REC 1048 (top f1, len 49) ===
+  f1 varint=2312
+  f2 str="BOSS_ITERATIONS_DIFFICULTY_2"
+  f3 str="难上加难"
+  f4 varint=1
+=== REC 1049 (top f1, len 49) ===
+  f1 varint=2313
+  f2 str="BOSS_ITERATIONS_DIFFICULTY_3"
+  f3 str="恨苦修行"
+  f4 varint=1
+=== REC 1050 (top f1, len 49) ===
+  f1 varint=2314
+  f2 str="BOSS_ITERATIONS_DIFFICULTY_4"
+  f3 str="炼魔养性"
+  f4 varint=1
+=== REC 1051 (top f1, len 53) ===
+  f1 varint=2315
+  f2 str="BOSS_HISTORY_NONE"
+  f3 str="先斗一场，才见功果"
+  f4 varint=1
+=== REC 1052 (top f1, len 45) ===
+  f1 varint=2316
+  f2 str="BOSS_HISTORY_INPUT"
+  f3 str="查看历史战绩"
+  f4 varint=1
+=== REC 1053 (top f1, len 138) ===
+  f1 varint=2317
+  f2 str="BOSS_RECHALLENGE_DIFFICULTY_DESC_1"
+  f3 msg len=95
+  f4 varint=1
+=== REC 1054 (top f1, len 120) ===
+  f1 varint=2318
+  f2 str="BOSS_RECHALLENGE_DIFFICULTY_DESC_2"
+  f3 msg len=77
+  f4 varint=1
+=== REC 1055 (top f1, len 153) ===
+  f1 varint=2319
+  f2 str="BOSS_RECHALLENGE_DIFFICULTY_DESC_3"
+  f3 msg len=110
+  f4 varint=1
+=== REC 1056 (top f1, len 36) ===
+  f1 varint=2420
+  f2 str="BOSS_RUSH_START"
+  f3 str="长按出战"
+  f4 varint=1
+=== REC 1057 (top f1, len 39) ===
+  f1 varint=2421
+  f2 str="BOSS_ITERATIONS_PRACTICE"
+  f3 str="试演"
+  f4 varint=1
+=== REC 1058 (top f1, len 57) ===
+  f1 varint=2422
+  f2 str="BOSS_ITERATIONS_PRACTICE_START"
+  f3 str="长按开启试演"
+  f4 varint=1
+=== REC 1059 (top f1, len 40) ===
+  f1 varint=2423
+  f2 str="BOSS_ITERATIONS_CHALLENGE"
+  f3 str="返回"
+  f4 varint=1
+=== REC 1060 (top f1, len 48) ===
+  f1 varint=2424
+  f2 str="BOSS_ITERATIONS_CHECK_AWARD"
+  f3 str="查看收获"
+  f4 varint=1
+=== REC 1061 (top f1, len 47) ===
+  f1 varint=2425
+  f2 str="BOSS_ITERATIONS_AWARD_RECIVED"
+  f3 str="已收取"
+  f4 varint=1
+=== REC 1062 (top f1, len 216) ===
+  f1 varint=2426
+  f2 str="BOSS_RECHALLENGE_LOADING_DESC"
+  f3 msg len=177
+  f4 varint=1
+=== REC 1063 (top f1, len 175) ===
+  f1 varint=2427
+  f2 str="BOSS_ITERATIONS_LOADING_DESC"
+  f3 msg len=137
+  f4 varint=1
+=== REC 1064 (top f1, len 35) ===
+  f1 varint=2428
+  f2 str="BOSS_DIFFICULTY_TEXT"
+  f3 str="难度"
+  f4 varint=1
+=== REC 1065 (top f1, len 50) ===
+  f1 varint=2429
+  f2 str="BOSS_FUNCSELECT_PRACTISEBBACK"
+  f3 str="返回连战"
+  f4 varint=1
+=== REC 1066 (top f1, len 47) ===
+  f1 varint=2430
+  f2 str="BOSS_FUNCSELECT_PRACTISERC"
+  f3 str="再次试演"
+  f4 varint=1
+=== REC 1067 (top f1, len 44) ===
+  f1 varint=2431
+  f2 str="BOSS_DEFEATED_COMPLETEDTXT"
+  f3 str="已击破"
+  f4 varint=1
+=== REC 1068 (top f1, len 49) ===
+  f1 varint=2432
+  f2 str="BOSS_ITERATIONS_DIFFICULTY_0"
+  f3 str="说难也难"
+  f4 varint=1
+=== REC 1069 (top f1, len 49) ===
+  f1 varint=2433
+  f2 str="BOSS_ITERATIONS_DIFFICULTY_5"
+  f3 str="众圣降凡"
+  f4 varint=1
+=== REC 1070 (top f1, len 49) ===
+  f1 varint=2434
+  f2 str="EDITION_AWARD_ITEM_Patch2024"
+  f3 str="新春谢礼"
+  f4 varint=1
+=== REC 1071 (top f1, len 50) ===
+  f1 varint=2435
+  f2 str="MUSIC_EXPORTING_STOP"
+  f3 str="取消导出中……"
+  f4 varint=1
+=== REC 1072 (top f1, len 53) ===
+  f1 varint=2436
+  f2 str="BOSS_FUNCSELECT_TOPRACTISE"
+  f3 str="败阵对手试演"
+  f4 varint=1
+=== REC 1073 (top f1, len 41) ===
+  f1 varint=2437
+  f2 str="BOSS_FUNCSELECT_TOITERATIONS"
+  f3 str="出战"
+=== REC 1074 (top f1, len 55) ===
+  f1 varint=2438
+  f2 str="BOSS_SETTLEMENT_TITLE_DOTDMG"
+  f3 str="造成持续伤害"
+  f4 varint=1
+=== REC 1075 (top f1, len 112) ===
+  f1 varint=2439
+  f2 str="BOSS_FUNCSELECT_TOPRACTISE_TIPS"
+  f3 str="与适才斗败的对手试演一番，试演不耗丹药，不计功果"
+  f4 varint=1
+=== REC 1076 (top f1, len 46) ===
+  f1 varint=2440
+  f2 str="BOSS_FUNCSELECT_TOITERATIONS_TIPS"
+  f3 str="出战"
+=== REC 1077 (top f1, len 70) ===
+  f1 varint=2441
+  f2 str="BOSS_FUNCSELECT_PRACTISEBBACK_TIPS"
+  f3 str="暂停试演，返回连战"
+  f4 varint=1
+=== REC 1078 (top f1, len 67) ===
+  f1 varint=2442
+  f2 str="BOSS_FUNCSELECT_PRACTISERC_TIPS"
+  f3 str="与所选对手再试一场"
+  f4 varint=1
+=== REC 1079 (top f1, len 68) ===
+  f1 varint=2443
+  f2 str="BOSS_FUNCSELECT_RECHALLENGE_TIPS"
+  f3 str="与所选对手再比一场"
+  f4 varint=1
+=== REC 1080 (top f1, len 68) ===
+  f1 varint=2444
+  f2 str="BOSS_FUNCSELECT_RESELECT_TIPS"
+  f3 str="另选对手，再见个上下"
+  f4 varint=1
+=== REC 1081 (top f1, len 74) ===
+  f1 varint=2445
+  f2 str="BOSS_SETTLEMENT_RECHALLENGE_TIPS"
+  f3 str="与昔日对手进行单独比试"
+  f4 varint=1
+=== REC 1082 (top f1, len 79) ===
+  f1 varint=2446
+  f2 str="BOSS_SETTLEMENT_ITERATIONS_TIPS"
+  f3 str="与多位昔日对手进行轮番战斗"
+  f4 varint=1
+=== REC 1083 (top f1, len 72) ===
+  f1 varint=2447
+  f2 str="BOSS_FUNCSELECT_EQUIPMENT_TIPS"
+  f3 str="另选穿戴，重整随身之物"
+  f4 varint=1
+=== REC 1084 (top f1, len 65) ===
+  f1 varint=2448
+  f2 str="BOSS_FUNCSELECT_PRACTICE_TIPS"
+  f3 str="整备法术，调整天赋"
+  f4 varint=1
+=== REC 1085 (top f1, len 73) ===
+  f1 varint=2449
+  f2 str="BOSS_FUNCSELECT_ABILITYCONFIG_TIPS"
+  f3 str="选用打斗中施展的法术"
+  f4 varint=1
+=== REC 1086 (top f1, len 66) ===
+  f1 varint=2450
+  f2 str="BOSS_FUNCSELECT_ABILITYRESET_TIPS"
+  f3 str="调整已参悟的天赋"
+  f4 varint=1
+=== REC 1087 (top f1, len 67) ===
+  f1 varint=2451
+  f2 str="BOSS_FUNCSELECT_SOAKING_TIPS"
+  f3 str="更换仙酿，放入泡酒物"
+  f4 varint=1
+=== REC 1088 (top f1, len 56) ===
+  f1 varint=2452
+  f2 str="BOSS_FUNCSELECT_MEDICINE_TIPS"
+  f3 str="炼制人间丹药"
+  f4 varint=1
+=== REC 1089 (top f1, len 61) ===
+  f1 varint=2453
+  f2 str="BOSS_FUNCSELECT_QUIT_TIPS"
+  f3 str="退出挑战，重归西行"
+  f4 varint=1
+=== REC 1090 (top f1, len 51) ===
+  f1 varint=2454
+  f2 str="BOSS_FUNCSELECT_QUIT_CHALLENGE"
+  f3 str="退出挑战"
+  f4 varint=1
+=== REC 1091 (top f1, len 69) ===
+  f1 varint=2455
+  f2 str="BOSS_FUNCSELECT_ITERATIONSRC_TIPS"
+  f3 str="与所选对手再比一场"
+  f4 varint=1
+=== REC 1092 (top f1, len 141) ===
+  f1 varint=2456
+  f2 str="PAK_INTEGRITY_WARNINGS"
+  f3 str="部分游戏文件可能存在损坏，建议重新安装游戏或使用Steam/Wegame/Epic的校验修复功能"
+  f4 varint=1
+=== REC 1093 (top f1, len 50) ===
+  f1 varint=2457
+  f2 str="MAP_TELEPORT_FAIL"
+  f3 str="当前状态无法缩地"
+  f4 varint=1
