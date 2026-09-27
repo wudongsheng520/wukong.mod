@@ -266,6 +266,7 @@ foreach ($l in (Get-Content -LiteralPath (Join-Path $work 'ShopItemDesc-flat.txt
     if ("$goods".StartsWith('99')) { $hits = @() }
     foreach ($hh in $hits) {
         $item = $hh[0]
+        $qty  = [int]$hh[1]
         for ($slot = 1; $slot -le $limit; $slot++) {
             $ch = 0
             foreach ($g in $groups) { if ($groupChapter.ContainsKey($g)) { $ch = $groupChapter[$g]; break } }
@@ -275,7 +276,12 @@ foreach ($l in (Get-Content -LiteralPath (Join-Path $work 'ShopItemDesc-flat.txt
             foreach ($g in $groups) { if ($N.ContainsKey("shop." + $g)) { $place = NS ("shop." + $g); break } }
             if (-not $place) { $place = (NS 'shop.fallback') -f $ch }
             $grpStr = ($groups -join '/')
-            $info = (NS 'shop.info.price') -f $price
+            # A shelf slot sells a BUNDLE, not one item: 400101 = 6600 for 3952x4 + 3953x2.
+            # So several slots "contain" xi jin xian and the rows are indistinguishable unless the
+            # price and the bundle quantity are spoken -- the in-game complaint of 2026-09-28
+            # ("全都是这个"). qty == 1 is a plain single-item slot, price alone is enough there.
+            if ($qty -gt 1) { $info = (NS 'shop.info.bundle') -f $price, $qty }
+            else { $info = (NS 'shop.info.price') -f $price }
             if ($replenish) { $info = $info + ' ' + (NS 'shop.info.replenish') }
             Add-Row $item $ch 'shop' '' $place '' 0 0 0 $grpStr $goods $limit $info
         }
