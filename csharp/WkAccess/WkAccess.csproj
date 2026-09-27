@@ -89,6 +89,9 @@
         <!-- 章节宝箱清单（2026-09-25：从游戏 pak 的奖励掉落表离线对账出的 176 个容器，
              含章节/分类/区域名/guid/坐标；运行时按 guid 查存档持久表读开关状态） -->
         <None Include="chest-overview.tsv" CopyToOutputDirectory="PreserveNewest" />
+        <!-- 本章稀罕材料清单（2026-09-27：24 件品阶≥仙品材料 × 六回来源 × 坐标/guid/商店；
+             运行时按 guid/商店购买记录读进度，离线对账见 tools/gen-rare-materials.ps1） -->
+        <None Include="rare-materials.tsv" CopyToOutputDirectory="PreserveNewest" />
         <!-- 内置固定路线（已验证可走路线，随 mod 打包，清理/重装不丢） -->
         <None Include="bundled-paths.json" CopyToOutputDirectory="PreserveNewest" />
         <!-- 窄桥中线表（2026-09-26：过桥提示的数据源——信标钉桥面中线 + 桥面转折提前提醒。
@@ -171,6 +174,8 @@
         <Copy SourceFiles="$(OutputPath)\story.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
         <!-- 章节宝箱清单（静态数据，每次构建覆盖） -->
         <Copy SourceFiles="$(OutputPath)\chest-overview.tsv" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+        <!-- 本章稀罕材料清单（静态数据，每次构建覆盖；构建时拷一次进 Mods 目录即可） -->
+        <Copy SourceFiles="$(OutputPath)\rare-materials.tsv" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
         <!-- 内置固定路线 -->
         <Copy SourceFiles="$(OutputPath)\bundled-paths.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
         <!-- 窄桥中线表（过桥提示） -->
