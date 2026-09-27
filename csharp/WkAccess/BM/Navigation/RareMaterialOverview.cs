@@ -170,9 +170,9 @@ public static class RareMaterialOverview
                     X = float.Parse(f[9], System.Globalization.CultureInfo.InvariantCulture),
                     Y = float.Parse(f[10], System.Globalization.CultureInfo.InvariantCulture),
                     Z = float.Parse(f[11], System.Globalization.CultureInfo.InvariantCulture),
-                    ShopGroup = int.Parse(f[12], System.Globalization.CultureInfo.InvariantCulture),
-                    GoodsId = int.Parse(f[13], System.Globalization.CultureInfo.InvariantCulture),
-                    Limit = int.Parse(f[14], System.Globalization.CultureInfo.InvariantCulture),
+                    ShopGroup = ParseOr0(f[12]),
+                    GoodsId = ParseOr0(f[13]),
+                    Limit = ParseOr0(f[14]),
                     Info = f[15],
                 };
                 list.Add(s);
@@ -187,6 +187,15 @@ public static class RareMaterialOverview
     }
 
     static bool IsKind(string k) => k == KindCollect || k == KindJar || k == KindChest || k == KindShop || k == KindBoss;
+
+    /// <summary>可空数字列的解析：空 = 0。
+    /// 手册 §5 的表里 `shopgroup`/`goodsid`/`limit` 三列"必填"标的是**否**，非商店行天然就是空的
+    /// （示例行 `-1539.0\t\t\t\t9个缸之一` 也是空的）。**2026-09-28 实机踩坑**：这里原来直接
+    /// `int.Parse`，空串抛异常被外层 catch 吞成"坏行"，79 行只剩 35 行商店行 ——
+    /// 于是第 1 层只剩「细金线」一条、名字还念成了地点（"1/1，第四回 土地庙，4/8"）。
+    /// 空列不是坏数据，不认识的非空内容才交给 catch。</summary>
+    static int ParseOr0(string v)
+        => string.IsNullOrWhiteSpace(v) ? 0 : int.Parse(v, System.Globalization.CultureInfo.InvariantCulture);
 
     public const string KindCollect = "collect";
     public const string KindJar = "jar";
@@ -209,7 +218,10 @@ public static class RareMaterialOverview
             if (s.Chapter != chapter) continue;
             if (!byItem.TryGetValue(s.ItemId, out var m))
             {
-                m = new RareMaterial { ItemId = s.ItemId, DisplayName = DisplayName(s) };
+                // 显示名走「物品名（采集名）」口径（手册 §3.1：落伽香藤（仙藤））。
+                // **不是** DisplayName(s) —— 那个返回的是地点，2026-09-28 实机就是这个错的，
+                // 第 1 层把材料名念成了"第四回 土地庙"。
+                m = new RareMaterial { ItemId = s.ItemId, DisplayName = MaterialName(s.ItemId, s.ItemName, s.Alias) };
                 byItem[s.ItemId] = m;
                 result.Add(m);
             }
@@ -512,10 +524,10 @@ public static class RareMaterialOverview
 
     // ── 播报文本 ────────────────────────────────────────────────
 
-    /// <summary>这一条来源在菜单里念的地点名。带别名的物品不在这里拼（那是第 1 层的事）。</summary>
-    public static string DisplayName(RareSource s) => s.Place;
-
-    /// <summary>第 1 层那条的显示名：alias 空 = 物品名；否则「物品名（别名）」。 */
+    /// <summary>第 1 层那条的显示名：alias 空 = 物品名；否则「物品名（别名）」。
+    /// **只认物品名**。2026-09-28 的 bug 就是第 1 层拿"来源地点"当材料名，菜单念成
+    /// 「第四回 土地庙」而不是「细金线」——地点名由第 2 层的 `RareSource.Place` 负责念。
+    /// （`itemId` 参数只为让调用点读起来明确指向哪一件材料。）</summary>
     public static string MaterialName(int itemId, string itemName, string alias)
         => string.IsNullOrEmpty(alias) ? itemName : $"{itemName}（{alias}）";
 
@@ -531,7 +543,11 @@ public static class RareMaterialOverview
         bool canGuide = s.Kind != KindShop && s.Kind != KindBoss;
         if (!canGuide)
         {
-            // 商店 / boss 没有"你站过去"这回事，直接接状态
+            // 商店 / boss 没有"你站过去"这回事，直接接状态。
+            // 但商店的 place 全都一样（同一座土地庙的若干货位），只念 place 就是一串完全相同的
+            // 条目 —— 2026-09-28 用户实测原话"全都是这个"。这里补上 `info`（价格 + 礼包含量），
+            // 货位之间本来就是靠这两样区分的。boss 行不加。
+            if (s.Kind == KindShop && !string.IsNullOrEmpty(s.Info)) sb.Append('，').Append(s.Info);
         }
         else if (s.SameMap && s.Distance >= 0)
         {
@@ -612,7 +628,7 @@ public static class RareMaterialOverview
     {
         var sb = new System.Text.StringBuilder();
         sb.Append(MaterialName(s.ItemId, s.ItemName, s.Alias));
-        if (s.ShopGroup > 0) sb.Append("，第").Append(s.Chapter).Append("回 ").Append(s.Place).Append(" 可购买");
+        if (s.ShopGroup > 0) sb.Append("，第").Append(s.Chapter).Append("回 ").Append(StripChapterPrefix(s.Place)).Append(" 可购买");
         else sb.Append("，在").Append(s.Place);
         if (!string.IsNullOrEmpty(s.Info)) sb.Append('，').Append(s.Info);
         if (s.Limit > 0)
@@ -626,5 +642,17 @@ public static class RareMaterialOverview
             sb.Append("，不限量");
         }
         return sb.ToString();
+    }
+
+    /// <summary>剥掉地点名里多余的章号前缀：tsv 里商店的 place 生成成了「第四回 土地庙」，
+    /// 而商店文案本身就要补「第4回」，直接拼会念成「第4回 第四回 土地庙」（2026-09-28 实机踩坑）。
+    /// 只认「第 + 纯数字 + 回」，别的地点名一律原样返回。</summary>
+    static string StripChapterPrefix(string place)
+    {
+        if (string.IsNullOrEmpty(place) || place[0] != '第') return place;
+        int i = place.IndexOf('回');
+        if (i < 2 || i + 1 >= place.Length) return place;
+        for (int k = 1; k < i; k++) if (!char.IsDigit(place[k])) return place;
+        return place.Substring(i + 1).TrimStart(' ', '　');
     }
 }
