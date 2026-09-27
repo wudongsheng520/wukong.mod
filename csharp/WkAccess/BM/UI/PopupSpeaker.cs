@@ -550,9 +550,10 @@ public static class PopupSpeaker
         // （GuideNormal 65，一/二/三级优先全中）整段饿死，掉落页是常驻页只排第四级兜底
         // → 实机"土地庙一次给两件、锣响两声、mod 一个字没念"。
         // 这里保留早退：避免 BuildText 走通用字段兜底把面板文字又念一遍（重复播报）。
-        // 2026-09-27：数据侧 DropAnnouncer 已按用户要求整体撤掉（只留音效版）→ 这里早退意味着
-        // 普通掉落进包/开箱**不再有"获得X×N"播报**（只剩音效版的"获得灵蕴"）。要恢复面板这条
-        // 老路，代码在 76503a0 之前的提交里（HandleDropAnnounce / BuildDropItemKeys 等一串）。
+        // 2026-09-27：数据侧 DropAnnouncer 已撤（用户拍板只留音效版），当天稍后又补了"记账本"
+        // DropLedger（只记账不出声）+ 音效版按 EVT_ui_hud_hint_itemsmall_drop 取走念——名字数量
+        // 由记账本提供，面板这条路依然不用（会被教学横幅饿死）。这里早退保持原样。
+        // 想恢复面板这条老路，代码在 76503a0 之前的提交里（HandleDropAnnounce / BuildDropItemKeys 等一串）。
         if ((EnPageID)page.PageID == EnPageID.MDropMain) return;
         var text = BuildText();
         if (string.IsNullOrEmpty(text))
@@ -579,6 +580,10 @@ public static class PopupSpeaker
             return;
         }
         if (text == _lastSeenText) return;   // 内容没变 → 不重读（防轮询刷屏）
+        // 界面提示去重（2026-09-27）：阻塞式提示页（ID=40）的文字两条路都能拿到——CommTipsSpeaker
+        // 挂 GSB1UIUtil.ShowCommTips 拿的是**调用时的 FText 原话**（提示刚发出就念），本类读的是
+        // 页面控件树（下一轮轮询才看到）。谁先念都会记在它那儿，这里问一句，防同一条念两遍。
+        if (CommTipsSpeaker.WasJustAnnounced(text)) { _lastSeenText = text; return; }
         _lastSeenText = text;
         A11yLog.Info($"[Popup] 朗读: {text}");
         // 复查记录（Ctrl+L）：只记"游戏自己冒出来的弹窗"（掉落面板/奖励/特殊掉落/教学弹窗等）。
@@ -592,7 +597,8 @@ public static class PopupSpeaker
     // 及 _announcedDropKeys、_lastDropNameDiagTick 两个字段）。
     // 原因见 DropAnnouncer 头注：物品播报已整体改到数据侧（DSDropMain.DoASetDropItem），
     // 面板那条路既会被教学页饿死，数量口径也和数据侧不一致（面板疑似念累计数）。
-    // （2026-09-27 追记：数据侧 DropAnnouncer 本身也撤了——用户拍板只留音效版。）
+    // （2026-09-27 追记：数据侧 DropAnnouncer 本身也撤了——物品播报改为"记账本 DropLedger 只记账
+    // ＋ 音效版听到 EVT_ui_hud_hint_itemsmall_drop 取走念"。）
     // 留下的 HasActiveDropContent 仍用于 FindPopupPage 的常驻页判定，不动。
 
     /// <summary>沿继承链取字段**原始值**（2026-09-20）：ReflectCache.FieldValue 只查对象自身类型，

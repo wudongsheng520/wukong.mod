@@ -153,6 +153,12 @@ public sealed class WkAccess : ICSharpMod
         // internal（PatchAll 挂不上），跟 CaptureProbe/CloudMoveGate 一样按名字挂。
         SoundHintSpeaker.Apply(_harmony);
 
+        // 界面提示条朗读（2026-09-27 用户需求"技能冷却这种界面播报最好也能适配好"）：
+        // 挂 GSB1UIUtil.ShowCommTips —— 游戏所有"闪一下就没"的文字提示都从这一个口子出去
+        // （法力/气力不足、消耗不够、酒不够、地图打不开、背包不能用、买不了、炼丹材料不够…54 处调用点），
+        // 文案就是参数里那个 FText（游戏已本地化的原话），一个字不用猜。
+        CommTipsSpeaker.Apply(_harmony);
+
         // 【2026-09-27 用户拍板：只留音效版】数据侧的"获得物品播报"（DropAnnouncer，挂
         // DSDropMain.DoASetDropItem，2026-09-21 引入）整体撤掉，连类文件一起从仓库移除——
         // 它的最后一次完整版本在 Git 历史里，要捞回来：
@@ -291,6 +297,7 @@ public sealed class WkAccess : ICSharpMod
 #endif
         GuideTipSpeaker.Stop();   // 教学提示条朗读（ID=65）：卸载后旧代码不再开口（2026-09-21）
         SoundHintSpeaker.Stop();  // 提示音播报（经验/游记/灵蕴，2026-09-27 捞回）：退订经验绑定 + 作废在途攒稿
+        CommTipsSpeaker.Stop();   // 界面提示朗读（2026-09-27）：旧程序集不再开口
         SpeechQueue.Stop();       // 播报排队线：停轮询 + 作废在队的话（2026-09-22）
         ReviewMode.Stop();        // 复查播报记录：旧程序集不再响应按键回调（记录文件保留）
         SpeechHistory.Stop();     // 复查记录缓存清空（文件已在每条记录时逐条落盘，不会丢）
