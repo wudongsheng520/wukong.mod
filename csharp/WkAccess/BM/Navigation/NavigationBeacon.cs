@@ -119,6 +119,36 @@ internal static class NavigationBeacon
 
     public static void Update(IReadOnlyList<FVector> path, IReadOnlyList<float> cumulative, float walkedCm, FVector player, double yaw, FVector fallbackGoal)
     {
+        // 窄桥居中（2026-09-26 蛛丝桥）：站在关卡数据里登记过的窄桥上时，信标不指路线拐点，而是钉在
+        // "桥面中线前方 3.5 米"那一点——人偏左，叮声就落在右耳，主动朝叮声回中＝走在桥面中线上。
+        // 这是"防掉桥"的关键：老逻辑（弯道/直路前探 12 米）只会告诉你往哪走，不会告诉你偏了多少。
+        // 只认 NarrowCenterline 里登记的中线（bundled-paths.json 的 narrow:true 条目），别处一律走老逻辑。
+        if (NarrowCenterline.TryAnchor(out FVector narrowAnchor))
+        {
+            lock (Sync)
+            {
+                if (!_enabled || _routeSuspended) return;
+                long ntick = DateTime.UtcNow.Ticks / 10000;
+                if (ntick - _lastPing < _beaconPingIntervalMs) return;
+                _lastPing = ntick;
+                _hasRoute = false;    // 离开窄桥后重新锚定，别拿窄桥期间的旧锚点续上
+                _anchorCm = -1f;
+                _lastPlayerProgress = 0f;
+            }
+            double narrowAz = NormalizeClockwise(Math.Atan2(narrowAnchor.Y - player.Y, narrowAnchor.X - player.X) * 180.0 / Math.PI - yaw);
+            double narrowDist = DistanceCm(player, narrowAnchor) / 100.0;
+            SpatialBeep.PlaySampleDedicated(narrowAz, narrowDist);
+            lock (Sync)
+            {
+                long nlog = DateTime.UtcNow.Ticks / 10000;
+                if (nlog - _lastDiagnosticLog >= 5000)
+                {
+                    _lastDiagnosticLog = nlog;
+                    A11yLog.Info($"[NavigationBeacon] 窄桥居中: azimuth={narrowAz:F0}, distance={narrowDist:F1}m, 横向偏量={NarrowCenterline.OffsetCm / 100f:F1}m");
+                }
+            }
+            return;
+        }
         int num = BuildRouteSignature(path);
         float num2;
         float num3;

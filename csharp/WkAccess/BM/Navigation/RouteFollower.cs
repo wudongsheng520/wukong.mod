@@ -56,6 +56,10 @@ internal static class RouteFollower
     static volatile bool _repathSilent;     // 本次重询不播报（2026-09-18）：剧情 CG 结束后的自动重询用（用户要求静默）
     static object? _owner;                  // 导航发起者（NavMenu 锁槽引用）：解锁时只停自己发起的导航
 
+    // 窄桥纠偏播报去重/节流（2026-09-26 蛛丝桥）：-1=偏左 1=偏右 0=已回中
+    static int _narrowWarnSide;
+    static long _narrowWarnTick;
+
     const float TurnAheadCm = 1500f;    // 弯道提前 15m 播报
     const float TurnNowCm = 300f;       // 弯道到点 3m 内播"左转/右转"
     const float OffRouteCm = 1800f;                 // 偏离 18m 触发（2026-09-03 接大佬，原 40m）
@@ -571,7 +575,16 @@ internal static class RouteFollower
                     : goalDist;
                 // 到达判断：接力点链放宽到 15m（接力点是怪物站位，不必踩正——踩正反而常常够不着）
                 float arriveCm = (_relayActive && !_interimMode) ? RelayArriveCm : ArriveCm;
-                if (goalDist < arriveCm)
+                // 内置折线到达闸门（2026-09-27 若仙庵实测，详见 CacheArriveEndCm 注释）：本次导航用过内置折线、
+                // 且折线末点就在目标 8m 内（这条路真走到目标脚下）→ 必须真的走到折线末点跟前才算到。
+                // 注意盯的是 _cacheEndPt（折线末点），不是当前路径末点——末尾"截断续航"会把路径换成一小段
+                // NavMesh 腿（终点=目标），盯当前路径末点等于只要求走到目标附近 4m，实测就会停在庙外 5~7m。
+                bool cacheEndGate = _cacheRouteNarrow
+                    && DistanceCm(_cacheEndPt, new FVector(_goalX, _goalY, _goalZ)) < ArriveCm;
+                float endPlanCm = cacheEndGate ? DistanceCm(pos, _cacheEndPt) : 0f;
+                float endZCm = cacheEndGate ? Math.Abs(pos.Z - _cacheEndPt.Z) : 0f;
+                bool endHit = cacheEndGate && endPlanCm < CacheArriveEndCm && endZCm < CacheArriveZCm;
+                if (goalDist < arriveCm && (!cacheEndGate || endHit || goalDist < CacheArriveGoalCm))
                 {
                     // ── 接力点链：到了一个点就自动换下一个（2026-09-20 用户方案）──
                     if (_relayActive && !_interimMode && _relayList != null && _relayList.Count > 0)
@@ -623,10 +636,22 @@ internal static class RouteFollower
                     {
                         // 排队式播报：不掐断"已抵达剧情点/已击败"等打勾播报（2026-08-09 吞播报修复）
                         A11yTolk.Speak($"已到达{_targetName}", interrupt: false);
-                        A11yLog.Warning("[路线跟随] 已到达");
+                        // 到达点坐标（2026-09-27 诊断）：盘丝洞叠层图上核对"报到达的地方跟目标是不是同一层"
+                        A11yLog.Warning($"[路线跟随] 已到达 人=({pos.X:F0},{pos.Y:F0},{pos.Z:F0}) 目标=({_goalX:F0},{_goalY:F0},{_goalZ:F0}) 高差={(pos.Z - _goalZ) / 100f:F1}m" + (cacheEndGate ? $" 折线末点=({_cacheEndPt.X:F0},{_cacheEndPt.Y:F0},{_cacheEndPt.Z:F0}) 平面差={endPlanCm / 100f:F1}m" : ""));
                         try { Arrived?.Invoke(_targetName); } catch { }
                         break;
                     }
+                }
+                // 内置折线末端闸门拦下了到达（2026-09-27）：提示一次就走完最后几米，别让人以为导航卡了
+                else if (cacheEndGate && goalDist < arriveCm && !_cacheGateSpoke)
+                {
+                    _cacheGateSpoke = true;
+                    // 高差超限 = 人已经站在目标的同一平面位置、但在上一层/下一层（盘丝洞实测症状）
+                    string dir = endZCm >= CacheArriveZCm
+                        ? (pos.Z > _cacheEndPt.Z ? "，目标在你下方" : "，目标在你上方")
+                        : "";
+                    A11yLog.Warning($"[路线跟随] 内置折线末端闸门：人=({pos.X:F0},{pos.Y:F0},{pos.Z:F0}) 折线末点=({_cacheEndPt.X:F0},{_cacheEndPt.Y:F0},{_cacheEndPt.Z:F0}) 平面差 {endPlanCm / 100f:F1}m 高差 {endZCm / 100f:F1}m（目标 {goalDist / 100f:F0}m），到末点再报到达");
+                    A11yTolk.Speak($"还没到{_targetName}{dir}，继续朝信标走", interrupt: false);
                 }
                 // 路线走完但目标未到（截断路径）：自动续航（2026-08-15 实测：苍狼林林外约 200m 处
                 // NavMesh 瓦片按玩家位置流式加载，超范围寻路被截断，玩家走到截断处需手动重开导航）。
@@ -725,11 +750,67 @@ internal static class RouteFollower
                 _offRouteStartProgress = 0f;
                 _offRouteCount = 0;
 
+                // 窄桥居中引导（2026-09-26 蛛丝桥）：走进关卡数据里抠出来的桥面中线范围就切换"过桥模式"——
+                // 信标改钉中线（NavigationBeacon 内部读 NarrowCenterline），弯道/里程播报让位给横向纠偏。
+                // 不在窄桥上时 NarrowCenterline.Update 只做一次投影，行为与原来完全一致。
+                bool wasNarrow = NarrowCenterline.Inside;
+                bool inNarrow = hasPos && NarrowCenterline.Update(pos);
+                if (inNarrow != wasNarrow)
+                {
+                    if (inNarrow)
+                    {
+                        A11yTolk.Speak("上桥了，跟滴答走中线", interrupt: true);
+                        A11yLog.Warning($"[窄桥] 进入窄桥，中线偏量 {NarrowCenterline.OffsetCm / 100f:F1}m，信标钉中线");
+                    }
+                    else
+                    {
+                        A11yTolk.Speak("过桥了", interrupt: false);
+                        A11yLog.Warning("[窄桥] 已通过窄桥");
+                        _narrowWarnSide = 0;
+                    }
+                }
+                if (inNarrow)
+                {
+                    // ① 桥面转折第一时间提醒（2026-09-26 用户要求）：中线方向变化 ≥20° 提前 8 米报、到点再报一次。
+                    //    这条放在纠偏前面——转折没跟上会直接掉桥，比横向偏量更要紧。
+                    if (NarrowCenterline.TryTakeBendCue(out string bendCue))
+                    {
+                        A11yTolk.Speak(bendCue, interrupt: true);
+                        A11yLog.Warning($"[窄桥] 桥面转折: {bendCue}（沿线 {NarrowCenterline.AlongCm / 100f:F0}m）");
+                    }
+
+                    // ② 横向偏量纠偏：>1 米才出声（1 米以内靠叮声自己找中线），按侧别去重 + 2 秒节流
+                    int side = NarrowCenterline.OffsetCm > NarrowCenterline.WarnLateralCm ? 1
+                             : (NarrowCenterline.OffsetCm < -NarrowCenterline.WarnLateralCm ? -1 : 0);
+                    long nowTick = Environment.TickCount;
+                    if (side != 0)
+                    {
+                        if (side != _narrowWarnSide || nowTick - _narrowWarnTick > 2000)
+                        {
+                            _narrowWarnSide = side;
+                            _narrowWarnTick = nowTick;
+                            string w = side > 0
+                                ? $"偏右{NarrowCenterline.LateralCm / 100f:F1}米，往左回"
+                                : $"偏左{NarrowCenterline.LateralCm / 100f:F1}米，往右回";
+                            A11yTolk.Speak(w, interrupt: true);
+                            A11yLog.Warning($"[窄桥] 纠偏: {w}（沿线 {NarrowCenterline.AlongCm / 100f:F0}m）");
+                        }
+                    }
+                    else if (_narrowWarnSide != 0)
+                    {
+                        _narrowWarnSide = 0;   // 回中复位：下次偏出还能再报
+                    }
+                }
+
                 // 弯道/进度播报（起步播报已在寻路后立即执行）
                 // 同轮不互掐（2026-08-10 修复）：弯道指令时效性最强，
                 // 本轮播过弯道则跳过进度播报，否则两个打断式连发会互吞
-                bool spoke = AnnounceTurn(near, walked, remaining);
-                if (!spoke) spoke = AnnounceProgress(remaining, yaw, near);
+                // 2026-09-26：窄桥上不播弯道/里程——纠偏滴答优先级最高，抢话会让人抓不住中线
+                if (!inNarrow)
+                {
+                    bool spoke = AnnounceTurn(near, walked, remaining);
+                    if (!spoke) spoke = AnnounceProgress(remaining, yaw, near);
+                }
 
                 // 声呐信标（NavigationBeacon，接自大佬版）：导航中每 0.5 秒一声空间"叮"指向路线前方拐点
                 // （2026-09-14 用户要求半秒一次）。响铃节流在 NavigationBeacon 内部（BeaconPingIntervalMs=500），
@@ -757,6 +838,9 @@ internal static class RouteFollower
             if (ReferenceEquals(Thread.CurrentThread, _thread))
             {
                 NavigationBeacon.SuspendRoute();   // 声呐信标挂起（2026-09-03）：导航结束/线程退出后不再响
+                _narrowWarnSide = 0;               // 窄桥纠偏状态复位（2026-09-26）
+                _cacheRouteNarrow = false;         // 内置折线到达闸门复位（2026-09-27）
+                _cacheGateSpoke = false;
                 lock (Lock)
                 {
                     _running = false;
@@ -787,10 +871,83 @@ internal static class RouteFollower
 
     static readonly List<CachedPath> _bundledPaths = new();
     const float CacheMatchCm = 5000f; // 起点/终点匹配半径 50m（2026-08-16：30→50，覆盖广谋Boss场地离NavMesh端点约37m的断口）
+    /// <summary>端点匹配的高度闸门（2026-09-26）：内置路线端点原先只看平面距离，盘丝洞这类叠层图会把
+    /// 「同一 X/Y、差几十米高」的两层误判成同一条路线的两端——实测 10:50/11:19 从落点b（落点a 同样）
+    /// 导航到「猪八戒剧情」，躺在 z≈8781~398 的「碎玉池→花间桥」那条（33 点/313 米）被误命中，
+    /// 播报「沿内置路线行走」并把 313 米折线当成路线走。现有 10 条路线两端跟最近站点的最大高差只有
+    /// 1.1 米，所以 5 米闸门放行全部真命中、挡掉这种几十米的假命中（判定见 EndpointHit）。</summary>
+    const float CacheMatchZCm = 500f; // 端点高度容差 5m（配合上面 50m 平面半径）
+    /// <summary>内置折线"走到才算到"闸门（2026-09-27 若仙庵实测）：折线是真人走通的一条路、末点就在目标脚下，
+    /// 而"到目标平面 8m 就报到达"在盘丝洞这种上下叠层的图上会提前收工——实测：播报「已到达」时人还在若仙庵北
+    /// 9.6m，够不着土地庙的交互距离（6.0m）→ 没有上香提示，用户报"播报我到达了，但周围没有土地庙"。
+    /// 改为：本次导航用过内置折线、且折线末点确实落在目标 8m 内（=这条路真走到目标脚下）时，
+    /// 到达判定改成**盯着折线末点**（记在 _cacheEndPt，不受后续截断续航换路径影响）：
+    /// 离末点平面 ≤5m、高差 ≤4m 才算到（高差闸门专治"同一平面位置的上下层"假到达）。
+    /// 折线末点离目标很远的老路线（如录到半路的）不受影响，照旧走 8m 判定。</summary>
+    const float CacheArriveEndCm = 500f;   // 内置折线：离折线末点 5m 以内才算到
+    const float CacheArriveZCm = 400f;     // 且高差 ≤4m（防上下层同平面位置的假到达）
+    const float CacheArriveGoalCm = 200f;  // 兜底：已贴到目标 2m 内也算到
+    static bool _cacheRouteNarrow;         // 本次导航用过内置折线（用过就整段收紧到达判定）
+    static bool _cacheGateSpoke;           // 闸门拦下到达时的提示只报一次
+    static FVector _cacheEndPt;            // 本次导航所用内置折线的末点（到达闸门用）
 
     /// <summary>内置路线文件（bundled-paths.json，随 mod 打包）。</summary>
     static string BundledPathFile => Path.Combine(
         AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "bundled-paths.json");
+
+    /// <summary>窄桥中线文件（bundled-narrow.json，随 mod 打包）：过桥提示的唯一数据源，和内置路线无关。</summary>
+    static string BundledNarrowFile => Path.Combine(
+        AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "bundled-narrow.json");
+
+    /// <summary>解析窄桥中线文件（bundled-narrow.json）：每条 = {map, note, line:[{x,y,z},…]}。</summary>
+    static List<(string map, List<FVector> pts)> ParseNarrowFile(string filePath)
+    {
+        var result = new List<(string, List<FVector>)>();
+        if (!File.Exists(filePath))
+        {
+            A11yLog.Warning($"[窄桥] 中线文件不存在: {filePath}");
+            return result;
+        }
+        var text = File.ReadAllText(filePath, System.Text.Encoding.UTF8);
+        var p = new AreasData.JsonParser(text);
+        var arr = p.ParseArray();
+        foreach (var obj in arr)
+        {
+            if (obj is not Dictionary<string, object> od) continue;
+            string map = "";
+            var pts = new List<FVector>();
+            foreach (var kv in od)
+            {
+                switch (kv.Key)
+                {
+                    case "map": map = kv.Value as string ?? ""; break;
+                    case "line":
+                        if (kv.Value is List<object> ll)
+                        {
+                            foreach (var pv in ll)
+                            {
+                                if (pv is not Dictionary<string, object> pd) continue;
+                                double x = 0, y = 0, z = 0;
+                                foreach (var pk in pd)
+                                {
+                                    switch (pk.Key)
+                                    {
+                                        case "x": x = Num(pk.Value); break;
+                                        case "y": y = Num(pk.Value); break;
+                                        case "z": z = Num(pk.Value); break;
+                                    }
+                                }
+                                pts.Add(new FVector((float)x, (float)y, (float)z));
+                            }
+                        }
+                        break;
+                }
+            }
+            if (pts.Count >= 2) result.Add((map, pts));
+        }
+        A11yLog.Info($"[窄桥] 中线加载: {result.Count} 条");
+        return result;
+    }
     static bool _bundledLoaded;
 
     /// <summary>加载内置固定路线（2026-08-16）：随 mod 打包的已验证路线（白雾泽↔广谋、沙国王→地狼），
@@ -804,6 +961,17 @@ internal static class RouteFollower
             var loaded = ParsePathFile(BundledPathFile);
             _bundledPaths.AddRange(loaded);
             if (loaded.Count > 0) A11yLog.Info($"[路线跟随] 内置路径加载: {loaded.Count} 条");
+            // 窄桥中线（2026-09-26 蛛丝桥）：单独一个文件（bundled-narrow.json），与内置路线无关——
+            // 2026-09-26 用户要求"内置路线不需要了，但过桥提示还要"，所以桥面中线从路线条目里搬出来独立加载。
+            try
+            {
+                var narrowLines = ParseNarrowFile(BundledNarrowFile);
+                NarrowCenterline.SetLines(narrowLines);
+            }
+            catch (Exception nex)
+            {
+                A11yLog.Warning($"[窄桥] 中线加载失败: {nex.Message}");
+            }
         }
         catch (Exception ex)
         {
@@ -928,9 +1096,9 @@ internal static class RouteFollower
             if (cp.Map != GameState.CurrentMapName) continue;
             if (cp.Relays.Count < 2) continue;
             bool reverse;
-            if (DistanceCm(origin, cp.From) <= CacheMatchCm && DistanceCm(goal, cp.To) <= CacheMatchCm)
+            if (EndpointHit(origin, cp.From) && EndpointHit(goal, cp.To))
                 reverse = false;
-            else if (DistanceCm(origin, cp.To) <= CacheMatchCm && DistanceCm(goal, cp.From) <= CacheMatchCm)
+            else if (EndpointHit(origin, cp.To) && EndpointHit(goal, cp.From))
             {
                 if (cp.OneWay) continue;   // 单向路线（如六跳落差路）不反向复用（2026-09-26）
                 reverse = true;
@@ -963,6 +1131,14 @@ internal static class RouteFollower
         if (!_relayActive)
         {
             if (!TryRelayRoute(origin, goal, out var relays, out var note)) return false;
+            // 人已经站在终点跟前（30m 内）→ 这条链没意义。否则"到了以后再看一眼"会被从头拖回起点：
+            // 盘丝洞-底层那条链 400m，起点=猪八戒剧情，站在土地庙前重新发起导航会被送回剧情平台（2026-09-26）。
+            float toGoalCm = DistanceCm(origin, goal);
+            if (toGoalCm < 3000f)
+            {
+                A11yLog.Info($"[接力点] 已在{_targetName}附近（{toGoalCm / 100f:F0}m），不用接力链，直接问路");
+                return false;
+            }
             _relayList = relays;
             _relayNote = note;
             _relayActive = true;
@@ -1072,6 +1248,34 @@ internal static class RouteFollower
                 return true;
             }
             A11yLog.Warning($"[接力点] 第 {i + 1}/{list.Count} 段问不通（怪物导航没返回路径），顺延下一个点");
+        }
+
+        // ③b 链被"跳过"走完（末尾几个点都是"吸附落点已在脚下"）→ 最后一段交回真目标（2026-09-26）。
+        //   旧版这里直接落到 ④：末尾的点被跳掉时一路收工，明明离目标只剩十几米。
+        //   实测盘丝洞-底层（20:21:17）：第 18/18 段"已在脚下"被跳 → "顺延+逐段接力+回路线+小步走都问不通，收工"，
+        //   当时人离土地庙只有 16 米，用户听到的却是"没有可走路径"。
+        //   到达处理那一支本来就有"点走完 → 回真目标"的逻辑，这里把"跳过走完"也补上，两条路殊途同归。
+        if (_relayIndex >= list.Count)
+        {
+            _relayActive = false;
+            _relayRejoinActive = false; _relayRejoinIdx = -1; _relayRejoinTries = 0;
+            _relayIndex = 0; _relayLastIndex = -1; _relaySameLegCount = 0; _relayLegBestCm = float.MaxValue;
+            _goalX = _relayFinalX; _goalY = _relayFinalY; _goalZ = _relayFinalZ;
+            _interimMode = false;
+            var fin = new FVector(_relayFinalX, _relayFinalY, _relayFinalZ);
+            A11yLog.Warning($"[接力点] {list.Count} 个点走完（含跳过），最后一段回真目标 {_targetName}，"
+                            + $"直线 {DistanceCm(origin, fin) / 100f:F0}m");
+            var finPath = ComputePathOnly(origin, fin, out var finMode);
+            if (finPath != null && finPath.Count >= 2 && !IsDegeneratePath(finPath, origin, fin))
+            {
+                path = finPath;
+                mode = finMode;
+                A11yTolk.Speak($"接力点走完，最后一段前往{_targetName}", interrupt: false);
+                return true;
+            }
+            A11yLog.Warning("[接力点] 走完了，最后一段回真目标也问不通，收工");
+            path = new List<FVector>();   // 空路径 = 调用方按"无路径"收尾（别再绕一圈顺延）
+            return true;
         }
 
         // ④ 顺延也不通 → 退回"逐段接力"，朝当前接力点方向先挪一段（至少往前走，下段再问）
@@ -1293,6 +1497,10 @@ internal static class RouteFollower
             newPath = cachePath;
             usedCache = true;
             mode = "内置";
+            _cacheRouteNarrow = true;   // 内置折线到达闸门（2026-09-27）：本次导航收紧末尾到达判定
+            _cacheGateSpoke = false;
+            // 记下折线的末点（这条路实际走到的地方）——末尾续航重规划会换掉 _path，闸门必须盯这个点
+            _cacheEndPt = cachePath.Count > 0 ? cachePath[cachePath.Count - 1] : new FVector(goal.X, goal.Y, goal.Z);
             A11yLog.Warning("[路线跟随] 用内置路线（端点命中优先）");
         }
         else
@@ -1416,7 +1624,13 @@ internal static class RouteFollower
         return 0;
     }
 
+    /// <summary>内置路线端点命中判定（2026-09-26）：平面 ≤ CacheMatchCm 且高差 ≤ CacheMatchZCm。
+    /// 只用平面距离是 2026-09-26 之前的老口径，盘丝洞叠层图上会跨层误命中（见 CacheMatchZCm 注释）。</summary>
+    static bool EndpointHit(FVector a, FVector b)
+        => DistanceCm(a, b) <= CacheMatchCm && Math.Abs(a.Z - b.Z) <= CacheMatchZCm;
+
     /// <summary>内置路线匹配（2026-08-16）：起点/终点与内置路线两端 50m 内命中即复用（正向/反向）。
+    /// 2026-09-26 加高度闸门（见 EndpointHit）：平面命中之外还要求高差 ≤ 5m，挡掉叠层图的跨层假命中。
     /// 多条命中取最短。返回 false = 无匹配。</summary>
     static bool TryCacheRoute(FVector origin, FVector goal, out List<FVector> path)
     {
@@ -1428,9 +1642,9 @@ internal static class RouteFollower
             if (cp.Map != GameState.CurrentMapName) continue;
             if (cp.Points.Count < 2) continue;   // 接力点链条目（relays）不走折线匹配（2026-09-20）
             bool reverse;
-            if (DistanceCm(origin, cp.From) <= CacheMatchCm && DistanceCm(goal, cp.To) <= CacheMatchCm)
+            if (EndpointHit(origin, cp.From) && EndpointHit(goal, cp.To))
                 reverse = false;
-            else if (DistanceCm(origin, cp.To) <= CacheMatchCm && DistanceCm(goal, cp.From) <= CacheMatchCm)
+            else if (EndpointHit(origin, cp.To) && EndpointHit(goal, cp.From))
             {
                 if (cp.OneWay) continue;   // 单向路线不反向复用（2026-09-26）
                 reverse = true;

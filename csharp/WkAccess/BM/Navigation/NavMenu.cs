@@ -1491,6 +1491,13 @@ public static class NavMenu
         var dir = EnvironmentScanner.AzimuthToWord(az);
         var text = EnvironmentScanner.FormatAliveTarget(target.Name, hpPct, dir, dist);
 
+        // 高差提示（2026-09-26）：这里的"距离"是平面的（dx/dy，见上面日志那行），
+        // 叠层地图上"右方 2 米"可能实际是正上方 20 米——盘丝洞-底层实测就是这样：
+        // 用户按上键听到"底层土地庙，右方，2 米"，走过去人却在土地庙的正上方/正下方。
+        double dzM = (tz - playerPos.Value.Z) / 100.0;
+        if (System.Math.Abs(dzM) >= 3.0)
+            text += $"，目标在你正{(dzM > 0 ? "上方" : "下方")}约{System.Math.Abs(dzM):F0}米";
+
         // 近距播 HRTF 方位"叮"（靠近目标时听声辩位；远处只播报文字）
         if (SpatialBeep.IsReady && dist < 100)
         {
