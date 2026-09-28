@@ -1,7 +1,7 @@
 # gen-rare-materials.ps1 -- build csharp\WkAccess\rare-materials.tsv from the offline audit tables.
 #
-# Output columns (16, frozen -- the C# reader indexes by position):
-#   itemid itemname alias tier ch kind level place guid x y z shopgroup goodsid limit info
+# Output columns (17 -- the C# reader indexes by position; column 17 was APPENDED on 2026-09-28, old
+# readers just see an empty/absent 17th field):
 #
 # ASCII-ONLY on purpose: Windows PowerShell 5.1 mis-reads a UTF-8 .ps1 without a BOM and the
 # whole file fails to parse. Every Chinese string therefore comes from a sibling data file
@@ -115,20 +115,21 @@ foreach ($m in $areaJson) {
 }
 
 $rows = New-Object System.Collections.Generic.List[string]
-$rows.Add("itemid`titemname`talias`ttier`tch`tkind`tlevel`tplace`tguid`tx`ty`tz`tshopgroup`tgoodsid`tlimit`tinfo")
+$rows.Add("itemid`titemname`talias`ttier`tch`tkind`tlevel`tplace`tguid`tx`ty`tz`tshopgroup`tgoodsid`tlimit`tinfo`tcardid")
 
 $stat = @{}
 function Add-Row([int]$item, [int]$ch, [string]$kind, [string]$level, [string]$place,
                  [string]$guid, [object]$x, [object]$y, [object]$z,
-                 [string]$shopgroup, [string]$goodsid, [int]$limit, [string]$info) {
+                 [string]$shopgroup, [string]$goodsid, [int]$limit, [string]$info,
+                 [string]$card = '') {
     $nm = $itemName[$item]
     if (-not $nm) { throw "no ItemDesc name for item $item" }
     $al = ''
     if ($item -eq 1999) { $al = NS 'alias.1999' }
     $tr = 0
     if ($tier.ContainsKey($item)) { $tr = $tier[$item] } else { $tr = $itemTier[$item] }
-    $rows.Add(("{0}`t{1}`t{2}`t{3}`t{4}`t{5}`t{6}`t{7}`t{8}`t{9}`t{10}`t{11}`t{12}`t{13}`t{14}`t{15}" -f `
-        $item, $nm, $al, $tr, $ch, $kind, $level, $place, $guid, (Fmt $x), (Fmt $y), (Fmt $z), $shopgroup, $goodsid, $limit, $info))
+    $rows.Add(("{0}`t{1}`t{2}`t{3}`t{4}`t{5}`t{6}`t{7}`t{8}`t{9}`t{10}`t{11}`t{12}`t{13}`t{14}`t{15}`t{16}" -f `
+        $item, $nm, $al, $tr, $ch, $kind, $level, $place, $guid, (Fmt $x), (Fmt $y), (Fmt $z), $shopgroup, $goodsid, $limit, $info, $card))
     if (-not $stat.ContainsKey($kind)) { $stat[$kind] = 0 }
     $stat[$kind] = $stat[$kind] + 1
 }
@@ -576,6 +577,55 @@ $bossStateKey = @{
     # The tsv rows for him used to carry an EMPTY guid, which is why the menu said "state unknown".
     'boss.baiyanmojun'    = 'UGuid.PSD.BaiYanMoJun'
 }
+# Journal card id (ResB1.CardDesc.Id) per boss -> the game's own "have I beaten this thing" ledger.
+# 2026-09-28 night: RoleDataCS.f8 RoleCollection.f1 MonsterCollectionList is the monster journal
+# (ying shen tu); the game pushes CollectionStage=Story1(1) in CSRpc.HandleActorKillUnitReq and
+# only FirstSight(0) in HandleActorUnitEncounterReq, so entry-present + stage>=1 == "killed at
+# least once".
+# Mapping was done by exact Chinese-name match against CardDesc (203 rows) and then CHECKED against
+# the chapter the tsv already assigns to that boss; the card id's leading digits encode the chapter
+# (10=1st, 20/21=2nd, 30=3rd, 40=4th, 50=5th, 60=6th, 70=Bishuidong(5th), 80=Ziyunshan(4th)).
+# DROPPED on purpose:
+#   boss.tiaolangjiao  -> the only card named TiaoLangJiao is 103003 (1st chapter) while the tsv row
+#                         is a 6th-chapter boss; no 6th-chapter card with that name exists.
+#   boss.chijinzhanche / boss.jiuyelingzhijing / boss.monv -> no card with that exact name.
+$bossCard = @{
+    'boss.baiyanmojun'       = 403007
+    'boss.baizuchong'        = 402001
+    'boss.bishuijinjingshou' = 703001
+    'boss.biyuanlang'        = 602003
+    'boss.buyunlu'           = 602004
+    'boss.chongzongbing'     = 402009
+    'boss.dashengcanqu'      = 603002
+    'boss.dashigandang'      = 603001
+    'boss.dudidawang'        = 803001
+    'boss.dutongling'        = 602006
+    'boss.erjie'             = 403001
+    'boss.erlang'            = 603003
+    'boss.fuban'             = 213001
+    'boss.heishoudaoren'     = 402011
+    'boss.honghaier'         = 503003
+    'boss.huangmei'          = 303004
+    'boss.huiyuemojun'       = 803002
+    'boss.huolingyuanmu'     = 502014
+    'boss.huoyanshantudi'    = 503002
+    'boss.jinjiaxi'          = 602002
+    'boss.jiruhuokuairufeng' = 502001
+    'boss.langbobo'          = 602008
+    'boss.qingbeilong'       = 302004
+    'boss.shifu'             = 502003
+    'boss.shizi'             = 602007
+    'boss.suitongling'       = 502009
+    'boss.suixianfeng'       = 502008
+    'boss.wanglingguan'      = 602001
+    'boss.xiaohuanglong'     = 402012
+    'boss.xinghongxian'      = 502005
+    'boss.yechawang'         = 503004
+    'boss.youshouchong'      = 402010
+    'boss.yunliwu'           = 502004
+    'boss.zhizhuer'          = 403003
+    'boss.zhubajie'          = 403002
+}
 foreach ($b in $bossDrop) {
     $key = $b.boss
     $info = NS 'boss.info'
@@ -584,6 +634,8 @@ foreach ($b in $bossDrop) {
     if ($key -and $bossActor.ContainsKey($key)) { $ga = $bossActor[$key] }
     $sk = ''
     if ($key -and $bossStateKey.ContainsKey($key)) { $sk = $bossStateKey[$key] }
+    $cd = ''
+    if ($key -and $bossCard.ContainsKey($key)) { $cd = $bossCard[$key] }
     $bp = $null
     if ($key -and $bossArena.ContainsKey($key)) {
         $bp = $bossArena[$key]
@@ -604,12 +656,12 @@ foreach ($b in $bossDrop) {
         # game-native actor (level + coordinates) wins over the community point when we have it
         $lvl = ''; $x = $bp.x; $y = $bp.y; $z = $bp.z
         if ($ga) { $lvl = $ga.lv; $x = $ga.x; $y = $ga.y; $z = $ga.z }
-        Add-Row $b.item $ch 'boss' $lvl $place $sk $x $y $z '' '' 0 $info
+        Add-Row $b.item $ch 'boss' $lvl $place $sk $x $y $z '' '' 0 $info $cd
     } elseif ($key -and $bossPlaceOnly.ContainsKey($key)) {
         $po = $bossPlaceOnly[$key]
         $lvl = ''; $x = 0; $y = 0; $z = 0
         if ($ga) { $lvl = $ga.lv; $x = $ga.x; $y = $ga.y; $z = $ga.z }
-        Add-Row $b.item $po.ch 'boss' $lvl (NS $po.place) $sk $x $y $z '' '' 0 $info
+        Add-Row $b.item $po.ch 'boss' $lvl (NS $po.place) $sk $x $y $z '' '' 0 $info $cd
     } else {
         Add-Row $b.item 0 'boss' '' (NS 'boss.unknown') '' 0 0 0 '' '' 0 (NS 'boss.infoUnknown')
     }
