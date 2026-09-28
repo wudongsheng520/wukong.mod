@@ -167,6 +167,7 @@ public static class AttackAlertMonitor
     const int MAX_SKELETON_RING_PER_CAST = 5;    // 骨架铃每招最多真响 5 声（一铃制下实际只用 1）
 
     static long _lastSaveMs;      // 招式表落盘节流（SaveSegmentsSoon/SaveSegmentsNow 共用）
+    static int _saveInFlight;     // 招式表后台写盘：0 = 空闲，1 = 后台线程正在写（防两个线程同时写同一文件）
     static bool _warningsLoaded;  // 预警表一次性载入守卫（同上）
 
     // 2026-09-28 清理：删除"起手→命中"学习库（原 _timings / TimingEntry / LearnTiming /
@@ -198,7 +199,7 @@ public static class AttackAlertMonitor
     }
     static readonly Dictionary<string, List<SegmentInfo>> _segments = new();
     static bool _segmentsLoaded;
-    static bool _segmentsDirty;
+    static volatile bool _segmentsDirty;
 
     // ── 调度定时器 ──
     static Timer? _schedTimer;
@@ -220,6 +221,7 @@ public static class AttackAlertMonitor
     const int LEARN_MIN_MS = 300;             // 学习样本下限（过滤异常快）
     const int LEARN_MAX_MS = 8000;            // 学习样本上限（2026-08-23：广智蓄力招 4296ms 此前被 4s 上限拒收）
     const int SAVE_DEBOUNCE_MS = 5000;        // 招式表落盘防抖
+    const int SAVE_WAIT_SYNC_MS = 3000;       // 同步落盘最多等"在写的后台任务"多久（实测写盘 ~10ms，正常毫秒级返回）
     // 招式表数据版本（2026-08-26）：文件首行 {"meta":"dataver=N"}，版本不符 → 整文件忽略——
     // 防旧版本代码学出来的脏数据（旧铃规则/幽灵段）在换代码后静默生效。
     // v3（2026-08-26）：招式表加变速分档字段（n2/ms2/d1/d2）；v3 起接受 v2（迁移为主档，实测数据不丢）。
@@ -1933,15 +1935,45 @@ public static class AttackAlertMonitor
         }
     }
 
-    static void SaveSegmentsNow()
+    /// <summary>同步落盘（<see cref="Stop"/> 卸载/热重载、按 Ctrl+S 同步前调用：必须等盘上文件真的是此刻的）。</summary>
+    static void SaveSegmentsNow() => SaveSegments(asyncWrite: false);
+
+    /// <summary>
+    /// 招式表落盘。2026-08-25：直接写内置文件（mod 目录里的 attack-movesets.bundled.json）——
+    /// 学完立即固化为内置数据，热加载/重装/换机都不丢；仓库同步只需把这个文件提交上去。
+    /// v5 九元组 AnimBegin:WarnMs:HitLag:N:SweepMs:SweepN:SweepHitLag:PreciseMs:PreciseN
+    /// （2026-08-25 加判定框锚点三字段 + 精确闪避窗口锚点两字段）。
+    ///
+    /// 2026-09-28 性能修复（老师审计实测）：`File.WriteAllText` 写这张 309KB 的表实测量到 **9.6ms**，
+    /// 而 60 帧下一帧只有 16.7ms——原来整段写在游戏线程上，于是战斗中学新招那段时间每 5 秒卡一下。
+    /// 现在：**拼字符串仍留在调用线程**（它读的是战斗线程正在改的 <see cref="_segments"/>，挪到后台
+    /// 就成了"一边写一边改"，那是没必要的风险），只把"写硬盘"这一步交给后台线程。
+    /// 并发保护：<see cref="_saveInFlight"/> 保证同一时刻只有一个线程写这个文件；上一次还没写完就
+    /// 跳过本次（脏标记留着，下个周期重试），绝不排队堆积。
+    /// </summary>
+    static void SaveSegments(bool asyncWrite)
     {
-        if (!_segmentsDirty) return;
+        if (!asyncWrite)
+        {
+            // 同步路径：先等在写的后台任务收尾，两个原因——
+            //   ① 不能让两个线程同时写同一个文件；
+            //   ② Stop()（卸载/热重载）时不能让后台线程还在写这个文件（程序集马上要被换掉）。
+            // 所以这一步必须放在"脏不脏"判断**之前**：即使这批已经被后台写完了，也得等它真的写完才返回。
+            int waited = 0;
+            while (Volatile.Read(ref _saveInFlight) != 0 && waited < SAVE_WAIT_SYNC_MS) { Thread.Sleep(5); waited += 5; }
+            if (Volatile.Read(ref _saveInFlight) != 0)
+                A11yLog.Warning("[AttackAlert] 同步落盘等待后台写盘超时，仍按同步写（两张快照会先后落盘）");
+        }
+        else if (Interlocked.CompareExchange(ref _saveInFlight, 1, 0) != 0)
+        {
+            return;                            // 上一次还在写：跳过本次（脏标记不清，下个周期重试）
+        }
+
+        if (!_segmentsDirty) return;           // 后台那次已经把这批写完了，没有新东西要写
+
+        string payload;
         try
         {
-            // 2026-08-25：直接写内置文件（mod 目录里的 attack-movesets.bundled.json）——
-            // 学完立即固化为内置数据，热加载/重装/换机都不丢；仓库同步只需把这个文件提交上去。
-            // v5 九元组 AnimBegin:WarnMs:HitLag:N:SweepMs:SweepN:SweepHitLag:PreciseMs:PreciseN
-            // （2026-08-25 加判定框锚点三字段 + 精确闪避窗口锚点两字段）。
             var sb = new System.Text.StringBuilder();
             sb.Append(DATA_HEADER_PREFIX).Append(DATA_VERSION).AppendLine("\"}");   // 版本头（2026-08-26 防旧数据残留）
             foreach (var kv in _segments)
@@ -1953,12 +1985,36 @@ public static class AttackAlertMonitor
                       ":" + (int)Math.Round(x.PreciseMs) + ":" + x.PreciseN)))
                   .AppendLine("\"}");
             }
-            File.WriteAllText(BundledSegmentsPath, sb.ToString(), System.Text.Encoding.UTF8);
-            _segmentsDirty = false;
-            _lastSaveMs = Environment.TickCount;
+            payload = sb.ToString();
         }
         catch (Exception ex)
         {
+            A11yLog.Warning($"[AttackAlert] 招式表序列化失败: {ex.Message}");
+            if (asyncWrite) Interlocked.Exchange(ref _saveInFlight, 0);
+            return;
+        }
+
+        _segmentsDirty = false;                // 快照已取走；之后的新学习会重新置脏
+        _lastSaveMs = Environment.TickCount;
+
+        if (!asyncWrite) { WriteSegmentsFile(payload); return; }
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try { WriteSegmentsFile(payload); }
+            finally { Interlocked.Exchange(ref _saveInFlight, 0); }
+        });
+    }
+
+    /// <summary>只做"写硬盘"这一半（同步路径在调用线程直接调，异步路径在后台线程调）。</summary>
+    static void WriteSegmentsFile(string payload)
+    {
+        try
+        {
+            File.WriteAllText(BundledSegmentsPath, payload, System.Text.Encoding.UTF8);
+        }
+        catch (Exception ex)
+        {
+            _segmentsDirty = true;             // 写失败：重新置脏等下个周期重试（旧版是"成功才清脏"）
             A11yLog.Warning($"[AttackAlert] 招式表保存失败: {ex.Message}");
         }
     }
@@ -1966,7 +2022,7 @@ public static class AttackAlertMonitor
     static void SaveSegmentsSoon()
     {
         if (Environment.TickCount - _lastSaveMs < SAVE_DEBOUNCE_MS) return;
-        SaveSegmentsNow();
+        SaveSegments(asyncWrite: true);
     }
 
     /// <summary>立即把内存学习成果落盘（游戏线程调用，2026-08-29 老师核对后新增）。
