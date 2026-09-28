@@ -19,7 +19,7 @@
 #   b1\Binaries\Win64\CSharpLoader\...      加载器框架（0Harmony/CSharpManager.bin/CSharpModBase.dll/Mono.Cecil x4/SharpDX x2）
 #   b1\Binaries\Win64\CSharpLoader\b1cs.ini 玩家配置：Console=0（不弹黑窗口；仅控制台显示开关，不影响加载）
 #   b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\  mod 本体（DLL+NAudio4+json+hrtf+ypdh.wav+3 个 tsv/json
-#                                          数据文件，不含玩家日志/坐标数据）
+#                                          数据文件+sounds\音效，不含玩家日志/坐标数据）
 #   安装说明.txt / 更新日志.txt             来自 release\（打包前请先写好）
 #   文件校验.txt                            本脚本按打包内容生成的 MD5 清单（完整性核对用）
 #   licenses\                               第三方许可证 + 来源说明（2026-09-22 补）：
@@ -27,7 +27,8 @@
 #                                           LGPL 随包分发二进制必须附许可证全文，放包根好找。
 #
 # 打完包自检（2026-09-21 加）：重新打开 zip 逐条目比大小 + MD5，再断言包里没有 CaptureProbe/CaptureLog。
-#   2026-09-28 加第三道：断言 11 个运行时数据文件一个不少（防"新加数据文件忘了补打包清单"）。
+#   2026-09-28 加第三道：断言运行时数据文件一个不少（防"新加数据文件忘了补打包清单"）；
+#   名单含 ypdh.wav 与 sounds\ 下随包的 wav（后者有才拷、才验）。
 # 注意: 本文件必须保存为带 BOM 的 UTF-8（PowerShell 5.1 对无 BOM 的 UTF-8 按 GBK 解码，中文会把代码行吃掉）。
 
 param(
@@ -104,6 +105,19 @@ Copy-Item "$mod\NAudio.Core.dll", "$mod\NAudio.Wasapi.dll", "$mod\NAudio.WinMM.d
 # CopyToModsFolder 目标，两处必须一致（csproj 那份才是权威清单）。
 Copy-Item "$mod\chest-overview.tsv", "$mod\rare-materials.tsv", "$mod\bundled-narrow.json" $modDst
 Copy-Item "$mod\hrtf" "$modDst\hrtf" -Recurse
+
+# 2026-09-28 补齐（同类隐患）：sounds\ 是"玩家可自行丢 wav 覆盖三类扫描音"的目录，由 mod 运行时
+# 自动建立，所以它可能是个空目录（正常，本机现在就是空的）。此前打包脚本完全不看这个目录——
+# 哪天往里面放了音效，发出去的稳定包会跟"漏 3 个 tsv"一样静默失效，而且第三道自检也拦不住。
+# 现在：有 wav 才拷、才验（空目录不建，不往包里塞空目录）。
+$soundFiles = @()
+$soundsSrc = Join-Path $mod 'sounds'
+if (Test-Path $soundsSrc) { $soundFiles = @(Get-ChildItem $soundsSrc -File -Filter *.wav) }
+if ($soundFiles.Count -gt 0) {
+    New-Item -ItemType Directory -Force -Path "$modDst\sounds" | Out-Null
+    Copy-Item $soundFiles.FullName "$modDst\sounds"
+    Write-Host "  [i] sounds\ 扫描音效随包: $($soundFiles.Count) 个" -ForegroundColor DarkGray
+}
 
 # ⑤ 玩家文档（release\ 下，打包前写好）
 Copy-Item (Join-Path $repo 'release\安装说明.txt'), (Join-Path $repo 'release\更新日志.txt') $stage
@@ -186,7 +200,8 @@ $requiredData = @(
     'bundled-paths.json', 'bundled-marks.json', 'bundled-narrow.json',
     'attack-movesets.bundled.json', 'attack-skeletons.bundled.json', 'attack-warnings.bundled.json',
     'shrine-coords.bundled.json',
-    'chest-overview.tsv', 'rare-materials.tsv'
+    'chest-overview.tsv', 'rare-materials.tsv',
+    'ypdh.wav'                                  # 2026-09-28 补：导航自定义"叮"音效，此前会拷但不验
 )
 $za2 = [System.IO.Compression.ZipFile]::OpenRead($zip)
 $present = @{}
@@ -195,6 +210,11 @@ $za2.Dispose()
 foreach ($f in $requiredData) {
     $rel = "b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\$f"
     if (-not $present.ContainsKey($rel)) { $missingData += $f }
+}
+# sounds\ 下随包的 wav 也要逐个验（列在 $soundFiles 里的就是打算发出去的，少一个就是漏）
+foreach ($sf in $soundFiles) {
+    $rel = "b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\sounds\$($sf.Name)"
+    if (-not $present.ContainsKey($rel)) { $missingData += "sounds\$($sf.Name)" }
 }
 if ($missingData.Count -gt 0) {
     $missingData | ForEach-Object { Write-Host "  [X] 包内缺少运行时数据文件: $_（对应功能在玩家机器上会静默失效）" -ForegroundColor Red }
