@@ -134,9 +134,26 @@ function Add-Row([int]$item, [int]$ch, [string]$kind, [string]$level, [string]$p
 }
 
 # ---- 1) collect points: luojia xianteng 1999 -----------------------------------------------
-# Source of truth: FUStCollectionSpawnInfoDesc-*.data (the game's own collection spawn table)
-# joined with the actor dump for coordinates. Three rows sit near the origin (abs < 1000 on all
-# axes): those are placeholders parked at the origin, not reachable spots.
+# Source of truth: the game's own quota table. FUStCollectionSpawnGroupDesc gives xianteng =
+# 1 (HFS01) + 2 (HFM02) + 3 (LYS) + 3 (PSD01) + 1 (ZYS01) + 2 (HYS01) = 12, which is exactly
+# BWIKI's 12/12 pickup list. FUStCollectionSpawnInfoDesc-*.data lists 12 instance guids to match.
+# The actor dump carries 13 BP_xianteng_C actors: one sits in DebugRoom_collection (a debug
+# leftover that appears in no spawn table's map), so 12 usable rows.
+#
+# **fixed 2026-09-28**: an earlier version dropped every actor whose |xyz| < 1000 as a
+# "placeholder parked at the origin". That test also threw away the two REAL points whose
+# sublevel is placed at runtime, so xianteng silently came out as 10 instead of 12 -- the exact
+# "guides say 12, pak has 10" discrepancy recorded in 2.1 of the implementation doc. Both are
+# real: their guids are in the game's own spawn table, and areas.json (the community table,
+# measured in game) has exactly two unmatched luojia points left over, in LYS-9 and PSD-3.
+# So: skip only the debug room, and take those two world coordinates from areas.json.
+$collectCoordOverride = @{
+    '1717023202074-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1' = @(-95439, -252357, -29252)   # LYS-9
+    '1718383089746-6050e2c241f7a9484e3847bad0104ccd-BP_xianteng_C_2' = @(128652, -18176, -2301)     # PSD-3
+}
+$collectPlaceOverride = @{
+    '1718383089746-6050e2c241f7a9484e3847bad0104ccd-BP_xianteng_C_2' = 'xian.PSD_Erceng2'
+}
 $seenXianteng = @{}
 foreach ($r in (Read-Tsv (Join-Path $work 'fust-all.tsv'))) {
     if ($r.acls -notmatch 'xianteng') { continue }
@@ -144,15 +161,17 @@ foreach ($r in (Read-Tsv (Join-Path $work 'fust-all.tsv'))) {
     if ($seenXianteng.ContainsKey($g)) { continue }
     $a = $actorByGuid[$g]
     if (-not $a) { continue }
-    if ([Math]::Abs([double]$a.cx) -lt 1000 -and [Math]::Abs([double]$a.cy) -lt 1000 -and [Math]::Abs([double]$a.cz) -lt 1000) { continue }
+    if ($a.level -eq 'DebugRoom_collection') { continue }   # debug-room leftover, not a real point
     $seenXianteng[$g] = $true
     $ch = $mapChapter[[int]$r.mapid]
     if (-not $ch) { $ch = 0 }
-    $place = NS ("xian." + $a.level)
-    Add-Row 1999 $ch 'collect' $a.level $place $g $a.cx $a.cy $a.cz '' '' 0 ''
-    # areas.json lists 2 extra luojia points in LYS-9 and 1 in PSD-3 that no BP_xianteng_C actor
-    # exists at (verified with PakNav --findclass over all 5340 levels). Listed in the report;
-    # not emitted here because a row without a guid cannot be read at runtime.
+    $pkey = "xian." + $a.level
+    if ($collectPlaceOverride.ContainsKey($g)) { $pkey = $collectPlaceOverride[$g] }
+    $x = $a.cx; $y = $a.cy; $z = $a.cz
+    if ($collectCoordOverride.ContainsKey($g)) {
+        $o = $collectCoordOverride[$g]; $x = $o[0]; $y = $o[1]; $z = $o[2]
+    }
+    Add-Row 1999 $ch 'collect' $a.level (NS $pkey) $g $x $y $z '' '' 0 ''
 }
 
 # ---- 2) jars: sandongchong 1998 ------------------------------------------------------------
@@ -180,11 +199,23 @@ $jarRows = @(
     @{ lv = 'BSD02_Item_Treasure';                ch = 5; x = 98016.7;     y = -87628.2;    z = 21351.5;
        guid = '1719534362379-93f43a114532d6244f3b5d8af717ffaf-BP_Destructible_ShuiGang_jiuchong_C_1' }
 )
+# Level -> place-name key. The chapter prefix alone is ambiguous: LYS holds both Futujie-Luncang
+# and Jilegu-Changshengdadao, PSD holds both Pansiling and Huanghuaguan. Names come from BWIKI's
+# 9-jar list, which matches this scan one for one (HFS01 1 / HFM02 1 / LYS 2 / PSD 3 / HYS 2).
+$jarPlaceKey = @{
+    'HFS01_Cave_WCTile_Medium_1_3_0_256m'      = 'place.HFS01'
+    'HFM02_Cave_Item_Treasure'                 = 'place.HFM02'
+    'LYS_Item_Treasure_StupasDungeon'          = 'place.LYS_Stupas'
+    'LYS_Item_Treasure_OutsideTemple'          = 'place.LYS_OutsideTemple'
+    'PSD_Item_Treasure_StartVillage'           = 'place.PSD'
+    'PSD_Item_Treasure_HuangHuaGuan'           = 'place.PSD_HuangHuaGuan'
+    'ZYS01_Item_Treasure_village'              = 'place.ZYS01'
+    'HYS_Item_Treasure_LuoChaPalace'           = 'place.HYS'
+    'BSD02_Item_Treasure'                      = 'place.BSD02'
+}
 foreach ($j in $jarRows) {
-    $prefix = ($j.lv -split '_')[0]
-    $place = NS ("place." + $prefix)
-    # per-level overrides where the chapter prefix alone is ambiguous (PSD spans 盘丝洞 + 黄花观)
-    if ($j.lv -eq 'PSD_Item_Treasure_HuangHuaGuan') { $place = NS 'place.PSD_HuangHuaGuan' }
+    $pk = $jarPlaceKey[$j.lv]
+    if ($pk) { $place = NS $pk } else { $place = NS ("place." + ($j.lv -split '_')[0]) }
     Add-Row 1998 $j.ch 'jar' $j.lv $place $j.guid $j.x $j.y $j.z '' '' 0 (NS 'jar.info')
 }
 
@@ -196,12 +227,38 @@ foreach ($r in (Read-Tsv (Join-Path $work 'CommDropRule-items.tsv'))) {
     if (-not $ruleItems.ContainsKey($rid)) { $ruleItems[$rid] = @() }
     $ruleItems[$rid] += [int]$r.itemid
 }
+# A chest's reward rule is often only a shell: rule 92062 (the BSD02_Item_Treasure chest in the
+# hidden Bishuidong map) carries nothing but f3{ f1=992062 } / f3{ f1=41065 }, and 992062 is what
+# really grants 3927 da-li-tie-jiao + 3309 + (3310 or 3954 hongni-yuntao). Before this was
+# resolved, that chest was credited with nothing at all -- which is why 3927 da-li-tie-jiao
+# (needed by the Dali armour set) had no source anywhere in the list. Resolve the chain, depth 4.
+$ruleSubs = @{}
+$curRule = 0
+foreach ($l in (Get-Content -LiteralPath (Join-Path $work 'shoptables\CommDropRuleDesc.txt') -Encoding UTF8)) {
+    $m = [regex]::Match($l, '^REC \d+ \| f1=(\d+)')
+    if ($m.Success) {
+        $curRule = [int]$m.Groups[1].Value
+        foreach ($s in [regex]::Matches($l, 'f3\{ f1=(\d+)')) {
+            if (-not $ruleSubs.ContainsKey($curRule)) { $ruleSubs[$curRule] = @() }
+            $ruleSubs[$curRule] += [int]$s.Groups[1].Value
+        }
+    }
+}
+function Get-RuleItems([int]$rule, [int]$depth) {
+    $acc = @()
+    if ($ruleItems.ContainsKey($rule)) { $acc += $ruleItems[$rule] }
+    if ($depth -le 0) { return $acc }
+    if ($ruleSubs.ContainsKey($rule)) {
+        foreach ($sr in $ruleSubs[$rule]) { $acc += Get-RuleItems $sr ($depth - 1) }
+    }
+    return $acc
+}
 foreach ($c in $chestFinal) {
     if ($c.chapter -eq 'ZZ_debug') { continue }
     $rid = 0
     if (-not [int]::TryParse($c.rewardDropId, [ref]$rid)) { continue }
-    if (-not $ruleItems.ContainsKey($rid)) { continue }
-    $hit = @($ruleItems[$rid] | Where-Object { $roster -contains $_ } | Select-Object -Unique)
+    if (-not $ruleItems.ContainsKey($rid) -and -not $ruleSubs.ContainsKey($rid)) { continue }
+    $hit = @((Get-RuleItems $rid 4) | Where-Object { $roster -contains $_ } | Select-Object -Unique)
     if ($hit.Count -eq 0) { continue }
     $co = $chestByName[$c.guid]
     $place = $c.level
@@ -215,11 +272,39 @@ foreach ($c in $chestFinal) {
 }
 
 # ---- 4) shops ------------------------------------------------------------------------------
-# TWO shapes appear in ShopItemDesc:
-#   a) a "goods" row bundling several materials (the shrine shelves): f4 repeats
-#      { f1 = itemId, f2 = qty }; every material in the bundle occupies one slot.
-#   b) a plain row whose f2 IS the item id (the NPC shelves, e.g. sandongchong for 1500).
-# f11 present = replenishing shelf (2 slots); every other shelf is one-purchase-per-good.
+# ShopItemDesc shapes:
+#   a) a "goods" row whose f4{} entries are the shelf contents: { f1 = itemId, f2 = qty }.
+#   b) a plain row whose f2 IS the item id.
+# Groups come from ShopItemGroupDesc (f1 = shop id, f2 = goods id), so one goods id can be
+# shelved by several shops.
+#
+# **Only shelves whose chapter the guides confirm are emitted** (fixed 2026-09-28):
+#
+#   9100..9650 = the shrine shop ("huozhi"). BWIKI's xi-jin-xian ledger names exactly five
+#   shrines that sell it (Pansiling / Yin-Ziyunshan / Huoyanshan / Yin-Bishuidong / Huaguoshan,
+#   3000 each) and the game table has exactly five groups shelving goods 993953 (xi-jin-xian,
+#   3000) -- the same five, in the same order. 9game's hongni-yuntao ledger names exactly two
+#   (Bishuidong / Huaguoshan) and 993954 (hongni-yuntao) sits in exactly those two. jin-chen-xin
+#   (993961) sits in the same five. Hence:
+#     9400 = ch4 Pansiling      9450 = ch4 Yin-Ziyunshan
+#     9500 = ch5 Huoyanshan     9550 = ch5 Yin-Bishuidong     9600 = ch6 Huaguoshan
+#   The remaining 91xx..96xx groups stock no roster material at all.
+#
+#   250102/250103/250104 = the Liu Liu Cun Shenhou shop's three material tiers. BWIKI lists what
+#   unlocks each: sandongchong and luojiaxiangteng 3 each, unlocked by Huangfeng Daisheng /
+#   Huangmei / Baiyan Mojun -> chapters 2 / 3 / 4. That is also why the project plan's own
+#   example reads "ch4 luojiaxiangteng = 5 spots" (4 pickups + 1 Shenhou slot).
+#
+# **NOT emitted** (recorded in the implementation doc instead of guessed):
+#   1001..5002 -- shelves of material BUNDLES (400101 = 4x hantieye + 2x xijinxian, 6600). Real
+#                 shop rows, but no guide counts them: BWIKI's xi-jin-xian ledger has ch4 = 16
+#                 and lists only 2+2 purchasable units, with no room for eight 6600-8000
+#                 bundles. "Leading digit = chapter" was this script's own inference, and it
+#                 also put xi-jin-xian into ch3, which BWIKI explicitly denies.
+#   2101..2105  -- same bundle shape, and their group ids carry no chapter marker at all (2104
+#                 shelves hongni-yuntao + dali-tiejiao, an endgame set). Unplaceable -> skipped,
+#                 the same rule the plan uses for sources with no chapter.
+#   3102xx      -- Liu Liu Cun material shelves (goods 993970..993979); it is not one chapter.
 $grpOf = @{}
 foreach ($l in (Get-Content -LiteralPath (Join-Path $work 'ShopItemGroupDesc-flat.txt') -Encoding UTF8)) {
     $m = [regex]::Match($l, '^REC \d+ \| f1=(\d+) f2=(\d+)')
@@ -228,19 +313,16 @@ foreach ($l in (Get-Content -LiteralPath (Join-Path $work 'ShopItemGroupDesc-fla
     if (-not $grpOf.ContainsKey($gd)) { $grpOf[$gd] = @() }
     $grpOf[$gd] += $g
 }
-# Shop group -> chapter. The leading digit is the chapter for the shrine shelves (1001..5002);
-# the 2101..2105 shelves belong to chapter 3 (their goods range plus 3926/3928, which are
-# chapter-3 boss spoils), and 9100..9650 are chapter 6.
 $groupChapter = @{
-    '1001' = 1; '1002' = 1
-    '2001' = 2; '2002' = 2
-    '3001' = 3; '3002' = 3
-    '4001' = 4; '4002' = 4
-    '5001' = 5; '5002' = 5
-    '2101' = 3; '2102' = 3; '2103' = 3; '2104' = 3; '2105' = 3
-    '9101' = 1; '9201' = 1; '9301' = 1; '9401' = 1; '9501' = 1; '9601' = 1
-    '9100' = 6; '9150' = 6; '9200' = 6; '9250' = 6; '9300' = 6; '9400' = 6
-    '9450' = 6; '9500' = 6; '9550' = 6; '9600' = 6; '9650' = 6
+    '9400' = 4; '9450' = 4; '9500' = 5; '9550' = 5; '9600' = 6
+    '250102' = 2; '250103' = 3; '250104' = 4
+}
+# Shenhou shop tier -> the boss whose defeat unlocks that tier (BWIKI sandongchong /
+# luojiaxiangteng, "buy" section).
+$shenhouUnlock = @{
+    '250102' = 'boss.huangfengdaisheng'
+    '250103' = 'boss.huangmei'
+    '250104' = 'boss.baiyanmojun'
 }
 foreach ($l in (Get-Content -LiteralPath (Join-Path $work 'ShopItemDesc-flat.txt') -Encoding UTF8)) {
     $h = [regex]::Match($l, '^REC (\d+) \| f1=(\d+) f2=(\d+)')
@@ -249,10 +331,14 @@ foreach ($l in (Get-Content -LiteralPath (Join-Path $work 'ShopItemDesc-flat.txt
     $item2 = $h.Groups[3].Value
     $groups = @()
     if ($grpOf.ContainsKey($goods)) { $groups = $grpOf[$goods] }
+    # keep only the shelves with a guide-confirmed chapter -- and emit one row PER such shelf:
+    # goods 993953 is shelved by five different shrines (9400/9450/9500/9550/9600), so picking
+    # only the first group would collapse five shrine sources into one.
+    $okGroups = @()
+    foreach ($g in $groups) { if ($groupChapter.ContainsKey($g)) { $okGroups += $g } }
+    if ($okGroups.Count -eq 0) { continue }
     $price = [regex]::Match($l, 'f8=(-?\d+)').Groups[1].Value
-    $replenish = ([regex]::Match($l, ' f11=(\d+)').Success)
     $limit = 1
-    if ($replenish) { $limit = 2 }
 
     $hits = @()
     foreach ($x in [regex]::Matches($l, 'f4\{[^}]*f1=(\d+)[^}]*f2=(\d+)')) {
@@ -260,30 +346,20 @@ foreach ($l in (Get-Content -LiteralPath (Join-Path $work 'ShopItemDesc-flat.txt
         if ($roster -contains $it) { $hits += ,@($it, $x.Groups[2].Value) }
     }
     if ($hits.Count -eq 0 -and ($roster -contains [int]$item2)) { $hits += ,@([int]$item2, 1) }
-    # The 99xxxx goods ids are the chapter-6 shelves; their shop group carries no reliable
-    # chapter marker (best guess 6, unverified in game), so they are deliberately NOT emitted.
-    # Recorded in docs\rare-materials-implementation.md; needs an in-game shop log to settle.
-    if ("$goods".StartsWith('99')) { $hits = @() }
-    foreach ($hh in $hits) {
-        $item = $hh[0]
-        $qty  = [int]$hh[1]
-        for ($slot = 1; $slot -le $limit; $slot++) {
-            $ch = 0
-            foreach ($g in $groups) { if ($groupChapter.ContainsKey($g)) { $ch = $groupChapter[$g]; break } }
-            # no chapter marker -> cannot place this shelf in a chapter; skip rather than guess
-            if ($ch -eq 0) { continue }
-            $place = ''
-            foreach ($g in $groups) { if ($N.ContainsKey("shop." + $g)) { $place = NS ("shop." + $g); break } }
-            if (-not $place) { $place = (NS 'shop.fallback') -f $ch }
-            $grpStr = ($groups -join '/')
-            # A shelf slot sells a BUNDLE, not one item: 400101 = 6600 for 3952x4 + 3953x2.
-            # So several slots "contain" xi jin xian and the rows are indistinguishable unless the
-            # price and the bundle quantity are spoken -- the in-game complaint of 2026-09-28
-            # ("全都是这个"). qty == 1 is a plain single-item slot, price alone is enough there.
-            if ($qty -gt 1) { $info = (NS 'shop.info.bundle') -f $price, $qty }
-            else { $info = (NS 'shop.info.price') -f $price }
-            if ($replenish) { $info = $info + ' ' + (NS 'shop.info.replenish') }
-            Add-Row $item $ch 'shop' '' $place '' 0 0 0 $grpStr $goods $limit $info
+    foreach ($grp in $okGroups) {
+        $ch = $groupChapter[$grp]
+        # info is the only thing that tells the shelves apart in the spoken list (several shelves
+        # of one shrine would otherwise read identically): a shelf shows its price, the Shenhou
+        # slots add the unlock boss, and a bundle shelf adds how many copies it contains.
+        $rowInfo = (NS 'shop.info.price') -f $price
+        if ($shenhouUnlock.ContainsKey($grp)) { $rowInfo = (NS 'shop.info.unlock') -f $price, (NS $shenhouUnlock[$grp]) }
+        $place = NS ("shop." + $grp)
+        foreach ($hh in $hits) {
+            $item = $hh[0]
+            $qty  = [int]$hh[1]
+            $text = $rowInfo
+            if ($qty -gt 1) { $text = (NS 'shop.info.bundle') -f $price, $qty }
+            Add-Row $item $ch 'shop' '' $place '' 0 0 0 $grp $goods $limit $text
         }
     }
 }
@@ -291,39 +367,55 @@ foreach ($l in (Get-Content -LiteralPath (Join-Path $work 'ShopItemDesc-flat.txt
 # ---- 5) bosses -----------------------------------------------------------------------------
 # Boss rule -> item -> arena. Boss names live in rare-names.tsv (boss.<key>) so this file
 # stays pure ASCII. "place" keys give the arena for bosses areas.json does not name as an
-# arena point (e.g. huangmei), otherwise the nearest named point from areas.json is used.
+# arena point (e.g. huangmei), otherwise the named point from areas.json is used.
+# fixed 2026-09-28 (three rows that used to sit at ch=0 / the wrong chapter):
+#   3918 jiahaijin    rule 91007 -> ch4, defeat Xiao Huanglong   (17173 "how to get jiahaijin")
+#   3906 lianlizhi    rule 10402 -> ch4, defeat Zhizhuer         (17173 + BWIKI lianlizhi)
+#   3924 jinjingshoujiao rule 91016 -> ch5, Bishuidong Bi Shui Jin Jing Shou (17173: it is the
+#                 hidden Huoyanshan map Bishuidong; it used to be filed under Xiao Huanglong,
+#                 which is a different boss in a different chapter)
 $bossRule = @(
-    @{ rule = 91007; item = 3918; bossKey = '' },                  # jiahaijin (four divine dragons)
+    @{ rule = 91007; item = 3918; bossKey = 'boss.xiaohuanglong' },
     @{ rule = 91053; item = 3925; bossKey = 'boss.kangjinlong' },
     @{ rule = 91009; item = 3926; bossKey = 'boss.dudidawang' },
     @{ rule = 91014; item = 3928; bossKey = 'boss.kangjinxingjun' },
-    @{ rule = 91016; item = 3924; bossKey = 'boss.xiaohuanglong' },
+    @{ rule = 91016; item = 3924; bossKey = 'boss.bishuijinjingshou' },
+    @{ rule = 992061; item = 3927; bossKey = 'boss.bishuijinjingshou' },   # 3927 x3 from that boss
     @{ rule = 91017; item = 3905; bossKey = 'boss.honghaier' },
     @{ rule = 9903;  item = 3923; bossKey = 'boss.huiyuemojun' },
     @{ rule = 9904;  item = 3907; bossKey = 'boss.baiyanmojun' },
     @{ rule = 1043;  item = 3966; bossKey = 'boss.huangmei' },
     @{ rule = 1044;  item = 3967; bossKey = 'boss.huangmei' },
-    @{ rule = 10402; item = 3906; bossKey = '' },                  # lianlizhi (no boss rule found)
+    @{ rule = 10402; item = 3906; bossKey = 'boss.zhizhuer' },
     @{ rule = 10102; item = 3905; bossKey = 'boss.honghaier' },
-    @{ rule = 81000; item = 4025; bossKey = '' }                   # hunping
+    @{ rule = 81000; item = 4025; bossKey = '' }                   # hunping: still unresolved
 )
-# Chapter-locked craft materials: rules 23xxx..38xxx yield them but belong to levels the audit
-# tables do not cover, so the chapter is read off the rule's numeric prefix (first two digits =
-# chapter inside the 10k..50k block; 2 = ch2, 3 = ch3, 4 = ch4, 5 = ch5). Still UNVERIFIED in
-# game -- docs\rare-materials-implementation.md lists them as the main open item.
-$craftRule = @(
-    @{ rule = 25007; item = 3954; ch = 5 },   # hongni yuntao
-    @{ rule = 25008; item = 3954; ch = 5 },
-    @{ rule = 24006; item = 3961; ch = 4 },   # jinchenxin
-    @{ rule = 24007; item = 3961; ch = 4 },
-    @{ rule = 24008; item = 3961; ch = 4 },
-    @{ rule = 24008; item = 3962; ch = 4 },   # xiantian kungang
-    @{ rule = 25008; item = 3962; ch = 5 }
-)
-foreach ($c in $craftRule) {
-    $place = (NS 'craft.unknown') -f $c.ch
-    Add-Row $c.item $c.ch 'boss' '' $place '' 0 0 0 '' '' 0 (NS 'boss.infoUnknown')
+# Enemy drops of the craft materials. The 5-digit rules 1xxxx/2xxxx/3xxxx encode the LOCATION in
+# their digits: the second digit is the area code (3 = ch3, 4 = ch4, 5 = ch5, 6 = ch6,
+# 7 = hidden Bishuidong, 8 = hidden Ziyunshan). The first digit picks the outcome -- 1xxxx the
+# primary drop, 2xxxx its alternative, 3xxxx a third variant; BWIKI even spells this out for
+# Dudi Dawang: "xi-jin-xian x2 (may be replaced by jin-chen-xin)". Which unit invokes a rule is
+# in no readable table (the plan's section 2.5 finding: UnitDropRuleDesc carries none of these),
+# so the arena cannot be named offline.
+# One row per (item, chapter) therefore: the chapter tally stays honest without inventing 20+
+# phantom spots, and the count is not faked. Recorded as the main open item in the doc.
+$enemyDropCh = @{ '3' = 3; '4' = 4; '5' = 5; '6' = 6; '7' = 5; '8' = 4 }
+$enemyDropItems = @(3953, 3954, 3961, 3962)
+$enemyDropSeen = @{}
+$enemyDropStat = @{}
+foreach ($r in (Read-Tsv (Join-Path $work 'CommDropRule-items.tsv'))) {
+    if ($r.rule -notmatch '^[123][3-8]\d{3}$') { continue }
+    $item = [int]$r.itemid
+    if ($enemyDropItems -notcontains $item) { continue }
+    $ch = $enemyDropCh[$r.rule.Substring(1, 1)]
+    $key = "$item/$ch"
+    if (-not $enemyDropStat.ContainsKey($key)) { $enemyDropStat[$key] = @() }
+    $enemyDropStat[$key] += $r.rule
+    if ($enemyDropSeen.ContainsKey($key)) { continue }
+    $enemyDropSeen[$key] = $true
+    Add-Row $item $ch 'boss' '' ((NS 'enemy.unknown') -f $ch) '' 0 0 0 '' '' 0 (NS 'boss.infoUnknown')
 }
+foreach ($k in ($enemyDropStat.Keys | Sort-Object)) { Write-Host ("  enemyDrop {0} <- {1}" -f $k, (($enemyDropStat[$k] | Sort-Object) -join ',')) }
 # explicit arenas for the keys areas.json cannot supply (mapid, x, y, z, chapter)
 $bossArena = @{
     'boss.huangmei' = @{ name = 'boss.arena.huangmei'; map = 30; ch = 3; x = -230000; y = -106730; z = -14337 }
