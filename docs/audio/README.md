@@ -88,7 +88,7 @@ mod 现在已经在用的：
 
 | 事件名 | 含义 | mod 里的处理 |
 |---|---|---|
-| `EVT_ui_hud_hint_xp_gain` | 经验到账 | 念"获得经验"（并订经验数值绑定） |
+| `EVT_ui_hud_hint_xp_gain` | 经验到账 | 念"获得经验X"（并订经验数值绑定；**只念本次增量，不念累计值**——2026-09-28 用户："不用播报共 xxxx 经验，太冗长"） |
 | `EVT_ui_hud_hint_travelnote_drop` | **游记（影神图）新增条目** | 念"游记新增：<最近击杀的怪>" |
 | `EVT_ui_hud_hint_lingyun_drop` | 灵蕴到账 | 取账本上的灵蕴便签念 |
 | `EVT_ui_hud_hint_item*_drop` | 物品到手（小 / 中三档 / 任务） | 取账本上的物品便签念 |
@@ -123,7 +123,7 @@ mod 现在已经在用的：
 | 情形 | 触发 | mod 怎么念 | 依据 |
 |---|---|---|---|
 | 东西到手 | 门 1/2/4 的 `*_drop` / `itembig_show*` / `bianshen_firstget` | 取 `DropLedger` 便签念"获得X×N"（与那声锣同步；1.5 秒没人取就兜底念） | 实测：进包数据比提示音早 78ms |
-| 经验 / 游记 | `xp_gain` / `travelnote_drop` | 订 `XpBind` 拿精确增量；游记认最近击杀的怪名（屏幕横幅原文是「影神图更新」ID=1432） | 反编译 `UIMDropMain.OnExpProgMgr` |
+| 经验 / 游记 | `xp_gain` / `travelnote_drop` | 订 `XpBind` 拿精确增量，念"获得经验X"（**只念增量**，累计值不念，2026-09-28 用户去冗长）；游记认最近击杀的怪名（屏幕横幅原文是「影神图更新」ID=1432） | 反编译 `UIMDropMain.OnExpProgMgr` |
 | 界面提示（法力/气力/消耗/酒/地图/商店/炼丹…） | **`GSB1UIUtil.ShowCommTips`**（54 处调用点，全走这一个口子） | **直接念参数里的 FText 原话** | 反编译实锤；词表 ID931 = `{0}不足，无法施展`、915=生命 / 916=法力 / 917=气力 |
 | 与提示同时响的那声锣 | `fashu_unfull` / `fashu_item_unfull` | 不念（音效只是伴奏，文字由上一行走原文） | 同一件事两路信号，只留准的那路 |
 | 棍势 | `hud_player_gunshi_level1..4` / `ui_hint_gunshi_max` | 念"棍势N段" / "棍势已满" | 名字直读 + 敌方同类事件 `EVT_enm_mgd_jsds_atk_gunshi_level0N_done` 佐证 |
