@@ -203,6 +203,8 @@ public static class WeaponBuildAnnouncer
     /// 当前武器详情（Y 键调用）。
     /// 优先读详情区 DSEquipDetail（原/目标武器 + 实时材料拥有数，游戏 UI 同源）；
     /// 数据未就绪时回退 GameDB 数据表（属性/材料/前置武器）。
+    /// 2026-09-29：补品阶（紧跟名字），与行囊/披挂页、披挂铸造页、披挂强化页口径统一
+    /// ——此前这一页只有 名字/属性/状态/材料/描述，品阶念不出来（四个装备详情页里最后一个缺口）。
     /// </summary>
     public static string? GetCurrentDescription()
     {
@@ -246,6 +248,25 @@ public static class WeaponBuildAnnouncer
             // （v1 误播"X将重铸为Y"已删；与 EquipBuildAnnouncer v2 同一块面板的结论一致）。
             // Y 键只描述选中那件——再报一遍身上那把属于重复信息。
 
+            // ── 品阶（2026-09-29 补：与行囊/披挂页、披挂铸造页、披挂强化页同款链路，紧跟名字）──
+            // 武器在物品表里有独立行，品阶就是那行的 Quality（2026-09-29 离线核对
+            // pakdata/raw/ItemDesc.data：15xxx 兵器共 25 行，柳木棍=1 凡品 / 铜云棒=2 良品 /
+            // 如意金箍棒=6 神珍；同一份底稿里 11001 头盔=5 仙品，与日志里披挂页念的"仙品"对得上）。
+            // 这一页能选到的武器 = 锻造表 WeaponBuildDesc 的 24 行（_extract/WeaponBuildDesc.data 解出：
+            // 15001–15022、15101、15102，全是 15xxx），逐条在 ItemDesc 里都有 Quality 且都落在
+            // 1..6（离线对账，缺行 0 条、映射不出来 0 条）⇒ 这一页不会出现"念不出品阶"的空档。
+            // 游戏自己判装备品阶读的也是这个字段（反编译实锤 DSEquipBuild.EquipHasBuild /
+            // GetBagEquipQualityByEquipID → GameDBRuntime.GetItemDesc(id).Quality；
+            // 铸造树格子底色也用 VIBuildEquipItem ← itemDesc.Quality）。
+            // 所以 ResolveItemTier(武器ID) 与披挂页念的是同一套字，不新增任何自造映射。
+            string? tier = null;
+            try
+            {
+                tier = NpcInteractAnnouncer.ResolveItemTier(detailId);
+                if (!string.IsNullOrEmpty(tier)) parts.Add(tier!);
+            }
+            catch { }
+
             // ── 属性（装备表 AttrEffectId，与披挂铸造同款链路）──
             var attrText = BagItemTracker.ResolveEquipAttributeText(detailId);
             if (!string.IsNullOrEmpty(attrText)) parts.Add(attrText!);
@@ -279,7 +300,11 @@ public static class WeaponBuildAnnouncer
                 GameDBRuntime.GetEquipDesc(detailId)?.EquipEffectDesc);
             if (!string.IsNullOrEmpty(desc)) parts.Add(desc!);
 
-            return parts.Count > 0 ? string.Join("。", parts) : null;
+            var text = parts.Count > 0 ? string.Join("。", parts) : null;
+            // 留痕（2026-09-29：与行囊/披挂页、披挂铸造页、披挂强化页同款，一次按键一行。
+            // 这一页此前没有按键日志，"品阶到底接上没"只能靠耳朵）。
+            A11yLog.Info($"[WeaponBuild] 兵器Y键: equipId={detailId} 品阶={tier ?? "无"} 完整={text}");
+            return text;
         }
         catch { return null; }
     }
