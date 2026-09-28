@@ -614,10 +614,19 @@ foreach ($b in $bossDrop) {
         Add-Row $b.item 0 'boss' '' (NS 'boss.unknown') '' 0 0 0 '' '' 0 (NS 'boss.infoUnknown')
     }
 }
-# xingyun 3966 (wu-yun pill ingredient) is a fixed world pickup, not a drop: BWIKI puts it in the
-# pool beside ZhuogouQuan in PanSiDong. No actor guid is readable for it offline, so the row
-# carries the guide place text only (the menu will read "state unknown", never a false "taken").
-Add-Row 3966 4 'collect' '' (NS 'place.xingyun') '' 0 0 0 '' '' 0 (NS 'collect.infoGuide')
+# xingyun 3966 (wu-yun pill ingredient). 2026-09-28: the source is now identified -- it is a
+# world interactive scene object, asset  InteractiveObjUnits/HFS/HFS_Tudipo_Yun.uasset
+# (Tudipo = the shrine granny, Yun = the yun pill), and that asset has exactly THREE instances
+# in the whole game (ch1 colour-yun, ch3 thought-yun, ch4 action-yun 3966):
+#   HFS01_Item_Start        1713372420548-aec0ca464e4370cea0146f9d1af89370-HFS_Tudipo_Yun_C_1
+#   LYS_Item_theGreatBuddah 1713439059250-aec0ca464e4370cea0146f9d1af89370-HFS_Tudipo_Yun_C_1
+#   PSD_Item_XiShuaiDaTing  1713446270874-aec0ca464e4370cea0146f9d1af89370-HFS_Tudipo_Yun_C_1  <- this row
+# Cross-checks: story.json already records colour-yun's live interact anchor as -47792,-1311,-2473,
+# which is the ch1 instance to one decimal; CommDropRuleDesc has 1040/1042/1043 -> 3963/3965/3966
+# (colour/thought/action yun), i.e. exactly the three rules whose drops are NOT from a boss.
+# NOTE: this actor carries no BUC_CollectionData, so the collect judge cannot read its state; the
+# menu gets its state from the bag fallback (RareMaterialOverview.ResolveBag: only-source rows).
+Add-Row 3966 4 'collect' 'PSD_Item_XiShuaiDaTing' (NS 'place.xingyun') '1713446270874-aec0ca464e4370cea0146f9d1af89370-HFS_Tudipo_Yun_C_1' 107512.7 -12876.9 -10663.6 '' '' 0 (NS 'collect.infoGuide')
 
 # ---- write (UTF-8 NO BOM: a BOM would corrupt the first column name) ------------------------
 $enc = New-Object System.Text.UTF8Encoding($false)
