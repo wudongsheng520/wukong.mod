@@ -122,8 +122,9 @@ mod 现在已经在用的：
 
 | 情形 | 触发 | mod 怎么念 | 依据 |
 |---|---|---|---|
-| 东西到手 | 门 1/2/4 的 `*_drop` / `itembig_show*` / `bianshen_firstget` | 取 `DropLedger` 便签念"获得X×N"（与那声锣同步；**一声锣只领一张便签**；1.5 秒没人取就由兜底整批念） | 实测：进包数据比提示音早 78ms |
+| 东西到手 | **UIMDropMain 面板**（`DropItemList` / `DropMiddleItem` / `SpiritItem`，2026-09-28 回退到最原始面板路） | 读面板念"获得X×N"（一件一句，攒成一段）；**横幅在屏上就把话攒着，等横幅消失再念** | 见 §3.3；`*_drop` / `itembig_show*` / `bianshen_firstget` 这些音效一律不念（再念就是同一件念两遍） |
 | 经验 / 游记 | `xp_gain` / `travelnote_drop` | 订 `XpBind` 拿精确增量，念"获得经验X"（**只念增量**，累计值不念，2026-09-28 用户去冗长）；游记认最近击杀的怪名（屏幕横幅原文是「影神图更新」ID=1432） | 反编译 `UIMDropMain.OnExpProgMgr` |
+| 灵蕴到账 | `lingyun_drop` | **音效侧不念**（2026-09-28 起）——灵蕴走面板的 `DropMiddleItem` 展示，由上面那行面板朗读念"获得灵蕴×N"（带数量） | 2026-08-14 实证：开宝箱获得灵蕴走 `DropMiddleItem` |
 | 界面提示（法力/气力/消耗/酒/地图/商店/炼丹…） | **`GSB1UIUtil.ShowCommTips`**（54 处调用点，全走这一个口子） | **直接念参数里的 FText 原话** | 反编译实锤；词表 ID931 = `{0}不足，无法施展`、915=生命 / 916=法力 / 917=气力 |
 | 与提示同时响的那声锣 | `fashu_unfull` / `fashu_item_unfull` | 不念（音效只是伴奏，文字由上一行走原文） | 同一件事两路信号，只留准的那路 |
 | 棍势 | `hud_player_gunshi_level1..4` / `ui_hint_gunshi_max` | 念"棍势N段" / "棍势已满" | 名字直读 + 敌方同类事件 `EVT_enm_mgd_jsds_atk_gunshi_level0N_done` 佐证 |
@@ -132,6 +133,9 @@ mod 现在已经在用的：
 **已知的"猜"**（实机听到不对就改这两行）：`gunshi_level1..4` = "棍势N段"。
 
 ### 3.2 一声锣念一件（2026-09-28，用户拍板"方案二"）
+
+> **已被 §3.3 取代**：同一天用户看完效果后拍板"重构掉落物播报，换回第一个最原始的那个"，
+> 记账本（`DropLedger`）与"听锣取便签"整条腿已删除。本节保留为历史取证。
 
 **用户报的现象**（原话）："我打败了毒敌大王，打完后他一股脑把获取到的东西都播报了，但播报完后，又响了几声锣，
 直到最后的影神图有更新……获得掉落物的播报和音效不同步，这个是又走了那个兜底播报吗？"
@@ -168,6 +172,47 @@ mod 现在已经在用的：
 `EVT_hud_hint_` / `EVT_ui_hud_` / `EVT_ui_bossrush_`）里任何没收录的名字，第一次听到就在
 `WkAccess.log` 记一行 `[SoundHint] 发现未收录的提示音: <名字>`——不用按 Ctrl+W，
 打一遍游戏日志自己就把名字交出来了。
+
+### 3.3 回退到最原始的面板朗读（2026-09-28 当天下午，用户拍板）
+
+**用户原话**："重构掉落物播报，换回第一个最原始的那个，那个虽然有毛病，但体验是最好的。"
+
+**四个方案的历史**（同一件事换过四次做法，现在回到第一个）：
+
+| # | 时间 | 怎么念 | 换掉的原因 |
+|---|---|---|---|
+| 一 | 08-12 → 09-21 | 读 `UIMDropMain` 面板（`DropItemList` / `DropMiddleItem` / `SpiritItem`），轮询内容变化即念 | 教学横幅在屏上时被整段饿死（09-21 实锤：CG 结束给两件、锣响两声，mod 一个字没念）；面板 `TxtNum` 疑似念累计数 |
+| 二 | 09-21 → 09-27 | 数据侧 `DropAnnouncer` 挂 `DSDropMain.DoASetDropItem`，进包即开口（350ms 合并、取增量） | 它自己抢断式开口，跟那声锣不对点（用户 09-27 原话："之前的掉落物播报可以和音效几乎同步响起"）|
+| 三 | 09-27 下午（约 6 小时） | 撤掉数据侧，只听 HUD 提示音念（`SoundHintSpeaker`） | 只知道"有东西到手"，不知道是什么、几个；灵蕴只剩干念 |
+| 四 | 09-27 晚 → 09-28 | 记账本 `DropLedger`（只记账不出声）+ 听锣取便签 + 1.5 秒兜底；09-28 又改成"一声锣念一件" | 见 §3.2：Boss 奖励的锣比数据晚 12–27 秒，数据先被 1.5 秒兜底念掉，后面追着来的锣全是空响 |
+
+**回退做法**（`PopupSpeaker`）：
+
+- 捞回第一版那串代码（`git show 76503a0^:csharp/WkAccess/BM/UI/PopupSpeaker.cs` 的
+  `HandleDropAnnounce` / `BuildDropItemKeys` / `AddMiddleDropKey` / `AddSpiritDropKey` /
+  `BuildGainText` / `RemoveKeyByPrefix` / `ReadField` / `ReadFloatField`），现在叫
+  `CollectDropGains`（原来的名字带"Announce"，但它只管抓不管念了）。
+- **拆成"抓"与"念"两步**，这就是用户要的"老体验 + 补掉那个毛病"：
+  - `DropPoll()` 挂在 `FastPoll` 里，**每 tick 都跑，不走 `FindPopupPage`**——
+    老版饿死就死在"横幅排第一、`FindPopupPage` 返回横幅、掉落那条路整段不执行"；
+  - 抓到的新东西先进 `_pendingDropSpeech`（一个字不念）；
+  - `IsBannerShowing()` 为真（屏幕上真有教学横幅/阻塞弹窗在显示，常驻页与无文本动画容器不算）
+    就**压着**；横幅一消失，下一 tick 立刻整段念出来。
+    用户原话："排队到横幅消失后再念……不是等多少秒，而是横幅消失后"。
+- **防哑巴保险**：横幅压满 20 秒还压着就先念并记一条 Warning（`DropHoldGuardMs`）——
+  只为防"横幅判定卡住 → 掉落永远哑巴"，正常路径走不到；用户要的机制始终是"等横幅消失"。
+- **删掉的**（用户："只留面板，其他的都算冗余代码，清理掉"）：`DropLedger.cs` 整个文件、
+  `ModMain` 的 Apply/Stop 接线、`SoundHintSpeaker` 的取便签分支与 `QueueItem`。
+  物品/灵蕴/精魄那几个音效名（`itemsmall_drop` / `itemmedium_drop_*` / `itembig_show*` /
+  `bianshen_firstget` / `lingyun_drop`）继续列进"已知不念"，免得被记成未收录。
+  历史版本随时可取回：`git show 4e7749f:csharp/WkAccess/BM/UI/DropLedger.cs`。
+- **保留的**：`SoundHintSpeaker` 的经验（订 `XpBind`）与游记、棍势；6 个音效门照旧全挂；
+  `SpeechHistory`（Ctrl+L 复查记录）照记——掉落那段也记，压后念时同时记，翻回来的顺序和听到的一致。
+
+**实机要看什么**（未验证）：① 普通掉落/采集：一喊就到，和面板同时出来；
+② 教学横幅在屏上时掉落：先没声、横幅一走立刻补念；③ Boss 奖励：应当与面板出现同时念，
+不再有"播报完又空响几声锣"（那几声锣现在没人管了）；④ 日志里 `[Popup] 朗读: 获得…` 与
+`[Popup] 掉落条目读不出物品名` / `枚举为空` 两条诊断。
 
 ---
 
