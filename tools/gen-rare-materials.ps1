@@ -549,8 +549,10 @@ $bossDrop = @(
 # guid from the dump -- it is the hand-authored persistent id, e.g. "UGuid.PSD.LaoZhiZhu".
 # ONLY rows verified by the corpus are listed here: the chapter-progress saves (before/after that
 # boss's checkpoint) must show Waiting-or-nothing -> Completed and stay Completed afterwards.
-# Rows without an entry keep an empty guid column and the menu keeps saying "state unknown"
-# (never "not defeated").
+# Rows without an entry keep an empty guid column and the menu keeps saying "state unknown".
+# (2026-09-28: a row WITH a key but NO record in the save is now read as "not defeated" -- the state
+#  table is global and permanent, a waiting boss also gets a record, so a missing record can only
+#  mean the boss was never triggered. See RareMaterialOverview.ResolveBoss.)
 $bossStateKey = @{
     'boss.erjie'          = 'UGuid.PSD.Erjie.Village'      # - - C C ... from the 01 ErJie checkpoint on
     'boss.baizuchong'     = 'UGuid.PSD.YouYan'             # level PSD_Monster_YouYan; C from 04 BaiZuChong
@@ -567,6 +569,12 @@ $bossStateKey = @{
     # HeiShouDaoRen = the WuLong unit (resId 5001). Corpus: no record before, C from 03 on, i.e. the
     # 02 HeiShouDaoRen save is his checkpoint. WuLong.4H is his second (HuangHuaGuan) fight.
     'boss.heishoudaoren'  = 'UGuid.PSD.WuLong'
+    # 2026-09-28: taken straight from the game's own boss-room table (FUStBossRoomConfigDesc, room
+    # 4001 = map 40 / chapter 4), whose key list for that room is
+    #   UGuid.PSD.BaiYanMoJun, UGuid.PSD.Dajie, UGuid.PSD.ErJie, UGuid.PSD.Sanjie, UGuid.PSD.Wumei
+    # i.e. the Hundred-Eye Demon Lord plus the four spider sisters, exactly the room's boss set.
+    # The tsv rows for him used to carry an EMPTY guid, which is why the menu said "state unknown".
+    'boss.baiyanmojun'    = 'UGuid.PSD.BaiYanMoJun'
 }
 foreach ($b in $bossDrop) {
     $key = $b.boss
