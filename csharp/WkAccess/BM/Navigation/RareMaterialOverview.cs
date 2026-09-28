@@ -39,10 +39,16 @@ public sealed class RareSource
     /// 这是"这只 boss 打没打过"的**统一台账**（见 <see cref="ResolveBossJournal"/>）。</summary>
     public int CardId;
 
+    /// <summary>任务阶段 id（第 18 列，`ResB1.FUStTaskStageDesc` 的 Id）。0 = 这行不走任务判据。
+    /// 任务阶段是**单向事件记录**（见 <see cref="ResolveTaskStage"/>），用来救那些"关卡里读不到
+    /// 状态、材料又会被消耗掉"的来源——现在只有行蕴 3966 填了 `1400004`
+    /// （「土地婆-收集“行蕴”」）。**不许**拿背包数量顶这个位置。</summary>
+    public int TaskStage;
+
     /// <summary>这件材料在**整张清单里只有这一处来源**（load 时按 itemid 数出来的）。
-    /// 只有这种行才允许用"背包里有"反推"这一处已获取"：否则包里的那一份可能是别的来源给的
-    /// （例：通天角有 3 处来源、虚空结有 19 处，包里有几个根本说明不了哪一处到手了）。
-    /// 2026-09-28 加，用来救「行蕴 3966」这种关卡里读不到状态的来源。</summary>
+    /// 只用于 <see cref="DiagnoseBag"/> 的日志措辞（"全区就这一处来源，包里却有"更好定位问题），
+    /// **不作任何判据**：材料会被消耗/交出去，包里有几个说明不了这一处拿没拿
+    /// （例：通天角有 3 处来源、虚空结有 19 处）。</summary>
     public bool OnlySource;
 
     // ── 运行时（每次 BuildResolved / Summary 覆盖）──
@@ -112,7 +118,7 @@ public sealed class RareMaterial
 ///      ★ 读不到 `BUC_CollectionData` 时**什么都不设**，不许退回"交互状态"口径
 ///      （2026-09-28：蕴拾取物 `HFS_Tudipo_Yun_C` 身上只有 `BUC_InteractData` 且默认值
 ///       `f1=1`，`1` 在"什么都没拿"的初始档和"五蕴齐全"的档里一模一样 —— 退回那一支必然假报
-///      "已获取"。见下 ⑤ 的背包兜底）。
+///      "已获取"。见下 ⑤ 的任务阶段判据）。
 ///   ①b chest（宝箱）—— **与右键扫描同一口径**（<see cref="EnvironmentScanner.IsInteractDone"/>：
 ///      持久状态 BeforeInactive(1) 或 AfterInactive(3) = 已交互）。两条路：本图活体的
 ///      `BUC_InteractData.InteractUnitStatePersistent`，兜底读存档持久表
@@ -139,19 +145,32 @@ public sealed class RareMaterial
 ///      **表里完全没有这条记录 = 这个 boss 的场景物从没注册过 = 还没打过**（依据写在 ResolveBoss）。
 ///      键（`UGuid.<图>.<代号>`）来自游戏自己的 `FUStBossRoomConfigDesc`（boss 房间 → 键）
 ///      与存档语料翻转实证；键没对上的行仍然念「状态未知」，**不许瞎填**。
-///   ⑤ 背包兜底（2026-09-28 加，救"关卡里读不到状态"的来源）——
-///      `BPC_PlayerRoleData.RoleData.RoleCs.Bag.ItemList`（`ReadOnlyRoleBag`/`ReadOnlyRoleItem`：
-///      `ItemId` + `Num`）。**只对 `OnlySource`（这件材料全区只有这一处来源）的行生效**：
-///      包里有 ⇒ 这一处就是已获取。其它行绝不用它倒推（通天角 3 处、虚空结 19 处，
-///      "包里有几个"根本说明不了哪一处到手了）。boss 行额外做一次**反向核对**：
-///      状态机报"未击败"而包里却有这件材料 ⇒ 记一条 Warning（键可能认错了人）。
+///   ⑤ 任务阶段判据（2026-09-28 夜加，**取代原来的"背包兜底"**）——
+///      `BPC_PlayerRoleData.RoleData.RoleCs.Task.QuestList[i].Id / .Stage`
+///      （`ReadOnlyRoleTask` → `ReadOnlyQuestStageOne`；`ResB1.QuestStage { Default=0, Activated=1,
+///      Finished=2 }`）。任务阶段是**单向事件记录**：`Finished` 表示那件事已经发生过，做完就一直在。
+///      本档实证：土地婆线的 1400001「色蕴」/1400003「想蕴」/1400004「行蕴」全是 Finished、
+///      1400005「识蕴」不在表里 —— 与"四个蕴拿了、识蕴没拿"完全一致；而其中行蕴**当时还在包里**，
+///      也就是说：就算之后把五蕴交给土地婆（材料消失），这一行仍然念「已获取」。
+///      游戏自己也拿这个字段当"采集物被拿了吗"的判据（`BUS_CollectiontInteractComp.HasFinshPreTask`：
+///      `item.Id == CollectionData.TaskId && item.Stage == QuestStage.Finished`）。
+///      tsv 第 18 列 `taskstage` 填了阶段 id 的行才走这条（现在只有行蕴 3966 = 1400004）：
+///      Finished ⇒ 已获取；表里有但停在 Activated ⇒ 未获取；**表里压根没这条** ⇒ 这个阶段从没
+///      激活过 ⇒ 未获取（依据同 boss 状态机那条"没记录 = 没发生"）；任务表读不到 ⇒ 什么都不设。
+///   ⑥ 背包数量**不是判据**（2026-09-28 夜订正，用户当面指出）——
+///      材料会被打造/升级消耗（架海筋、先天锟钢、通天角、金光眼眸…），行蕴这类道具还会被交出去，
+///      所以"现在包里剩几个"**事后会变 0**。拿它当判据 = 给玩家一个会自己往回跳的仪表
+///      （用户原话："一会儿已获取，一会儿又没获取吗？"）。
+///      背包现在**只写日志**（<see cref="DiagnoseBag"/>），**永不改 Known/Done/Bought**。
+///      "拿过没拿过"只能靠事件记录：采集物 `BeCollected`、宝箱交互状态、商店 `BuyRecords`、
+///      boss 状态机 + 影神图、任务阶段 —— 这几样都是只前进不回头的。
 /// </summary>
 public static class RareMaterialOverview
 {
     const string FileName = "rare-materials.tsv";
 
     // 固定列数（手册 §5 冻结；改列号 = 全部错位）
-    const int ColumnCount = 16;
+    const int ColumnCount = 18;
 
     static List<RareSource>? _all;
     static bool _loadFailed;
@@ -224,6 +243,8 @@ public static class RareMaterialOverview
                     Info = f[15],
                     // 第 17 列（2026-09-28 追加，老清单没有这一列 → 0）：boss 行的影神图卡片 id
                     CardId = f.Length > 16 ? ParseOr0(f[16]) : 0,
+                    // 第 18 列（2026-09-28 夜追加）：任务阶段 id（单向事件记录，见 ResolveTaskStage）
+                    TaskStage = f.Length > 17 ? ParseOr0(f[17]) : 0,
                 };
                 list.Add(s);
             }
@@ -493,8 +514,11 @@ public static class RareMaterialOverview
             if (!s.Known && s.Kind == KindJar) ResolveJarStateMachine(s, world);
             if (!s.Known && (s.Kind == KindCollect || s.Kind == KindChest)) ResolvePersistentTable(s, world);
 
-            // ④ 背包兜底 / boss 反向核对（只对"全区只有这一处来源"的材料倒推，见 ResolveBag）
-            ResolveBag(s);
+            // ④ 任务阶段兜底（关卡里读不到状态的来源；单向事件记录，见 ResolveTaskStage）
+            if (!s.Known) ResolveTaskStage(s);
+
+            // ⑤ 背包只做日志核对，**永不改判据**（材料会被消耗/交出去，见 DiagnoseBag）
+            DiagnoseBag(s);
 
             // 距离方位：**只对枚举到活体的来源算**。没活体时坐标是 pak 里的静态值，跨子关卡不可比
             // （ChestOverview 2026-09-25 实机踩坑：算出来的"4 米"会指向空地）。
@@ -584,12 +608,19 @@ public static class RareMaterialOverview
         s.Bought = s.Done ? 1 : 0;
     }
 
-    // ── 背包（RoleCs.Bag.ItemList）──────────────────────────────
+    // ── 背包（RoleCs.Bag.ItemList）—— **只给日志用，不作判据**（见类型注释 ⑥）──
     // 快照按"一趟菜单"缓存：MaterialsInChapter / Summary / BuildResolved 开头各 ResetSnapshots() 一次，
     // 所以刚捡到的东西回到菜单立刻算数，又不会每行都去翻一遍 role。
 
     static Dictionary<int, int>? _bag;
     static bool _warnedBag;
+
+    // ── 任务阶段（RoleCs.Task.QuestList）—— 单向事件记录（见类型注释 ⑤）──────
+    // 游戏自己的任务阶段表，跨回目、跨子关卡一直留着：`Finished` = 那件事已经发生过。
+    // 行蕴这类"材料会被交出去"的来源，靠它才判得准。
+
+    static Dictionary<int, int>? _quests;
+    static bool _warnedQuest;
 
     // ── 影神图（RoleCs.Collection.MonsterCollectionList）─────────
     // 游戏自己的"这只我打过"台账：条目存在 + CollectionStage >= 1 = 至少击杀过一次。
@@ -600,10 +631,11 @@ public static class RareMaterialOverview
     static Dictionary<int, int>? _journal;
     static bool _warnedJournal;
 
-    /// <summary>重置本趟菜单用的快照（背包 + 影神图）。</summary>
+    /// <summary>重置本趟菜单用的快照（背包 + 任务阶段 + 影神图）。</summary>
     static void ResetSnapshots()
     {
         _bag = null;
+        _quests = null;
         _journal = null;
     }
 
@@ -667,7 +699,7 @@ public static class RareMaterialOverview
     }
 
     /// <summary>背包快照：物品id → 数量。null = 没读到（不在游戏里 / 角色进度没就绪）。
-    /// 失败**不缓存**，下次再试。</summary>
+    /// 失败**不缓存**，下次再试。**只喂 <see cref="DiagnoseBag"/> 的日志，不作判据。**</summary>
     static Dictionary<int, int>? Bag()
     {
         if (_bag != null) return _bag;
@@ -701,29 +733,94 @@ public static class RareMaterialOverview
         }
     }
 
-    /// <summary>背包兜底与 boss 反向核对（见类型注释 ⑤）：
-    /// ① **`OnlySource` 的行**：包里有这件材料 ⇒ 这一处就是已获取（覆盖任何"读不到/念未获取"）；
-    /// ② 其它行一律不动分子，只在"boss 报未击败、背包里却有它的材料"时记一条 Warning
-    ///    —— 那说明这只 boss 的键很可能又认错了人。**不许**拿背包数量去改多来源材料的账。</summary>
-    static void ResolveBag(RareSource s)
+    /// <summary>任务阶段快照：阶段 id → `QuestStage`（-1 = 条目在但没读到阶段）。
+    /// null = 读不到（不在游戏里 / 角色进度没就绪 / 没有任务表），失败**不缓存**。</summary>
+    static Dictionary<int, int>? Quests()
     {
+        if (_quests != null) return _quests;
+        try
+        {
+            var ctrl = WkUtils.GetPlayerController();
+            if (ctrl == null) return null;
+            var role = BGU_DataUtil.GetReadOnlyData<BPC_PlayerRoleData>(ctrl);
+            var task = role?.RoleData?.RoleCs?.Task;
+            var list = task?.QuestList;   // ReadOnlyRoleTask.QuestList：Count + this[i]{Id, Stage}
+            if (list == null) return null;
+            var d = new Dictionary<int, int>(list.Count);
+            for (int i = 0; i < list.Count; i++)
+            {
+                var q = list[i];
+                if (q == null || q.Id <= 0) continue;
+                d[q.Id] = (int)q.Stage;
+            }
+            _quests = d;
+            A11yLog.Info($"[RareMaterialOverview] 任务阶段快照: {d.Count} 条");
+            return d;
+        }
+        catch (Exception ex)
+        {
+            if (!_warnedQuest)
+            {
+                _warnedQuest = true;   // 只记一次，别刷屏
+                A11yLog.Error($"[RareMaterialOverview] 任务阶段读取异常（后续同类只记一次）: {ex.Message}");
+            }
+            return null;
+        }
+    }
+
+    /// <summary>`ResB1.QuestStage` 的数值（枚举本身在 Protobuf.RunTime.dll，名字与取值见类型注释 ⑤）。
+    /// 这里用字面量比对：枚举只在 tsv 这一列出现，写成常量免得跟 protobuf 生成的类型名绑死。</summary>
+    const int QuestStageDefault = 0;
+    const int QuestStageActivated = 1;
+    const int QuestStageFinished = 2;
+
+    /// <summary>任务阶段判据（见类型注释 ⑤）：只对 tsv 第 18 列填了阶段 id 的行生效。
+    /// 这是**单向事件记录**——材料被消耗/交出去都不会把它变回去，所以不会出现"一会儿已获取、
+    /// 一会儿又没获取"。语义（本档实证：1400001/1400003/1400004 = Finished、1400005 不在表里）：
+    /// ① `Finished` ⇒ 已获取；② 表里有但停在 `Activated`/`Default` ⇒ 未获取；
+    /// ③ **表里压根没这条** ⇒ 这个阶段从没激活过 ⇒ 未获取（依据同 boss 状态机那一支）；
+    /// ④ 任务表读不到 ⇒ 什么都不设（菜单念「状态未知」，**不许**猜）。</summary>
+    static void ResolveTaskStage(RareSource s)
+    {
+        if (s.TaskStage <= 0) return;
+        var quests = Quests();
+        if (quests == null) return;
+        if (quests.TryGetValue(s.TaskStage, out int stage))
+        {
+            s.Known = true;
+            s.Done = stage == QuestStageFinished;
+            s.Bought = s.Done ? 1 : 0;
+            string st = stage == QuestStageFinished ? "已完成"
+                      : stage == QuestStageActivated ? "已激活未完成"
+                      : stage == QuestStageDefault ? "未激活" : ("未知" + stage);
+            A11yLog.Info($"[RareMaterialOverview] 按任务阶段判状态: {s.Place} item={s.ItemId} "
+                         + $"stage={s.TaskStage} state={stage}({st}) → {(s.Done ? "已获取" : "未获取")}");
+        }
+        else
+        {
+            s.Known = true;   // 任务表里没这个阶段 = 从没激活过 = 这个世界拾取物还没被拿
+            s.Done = false;
+            s.Bought = 0;
+            A11yLog.Info($"[RareMaterialOverview] 任务阶段没有记录，按未获取处理: {s.Place} "
+                         + $"item={s.ItemId} stage={s.TaskStage}");
+        }
+    }
+
+    /// <summary>背包核对 —— **只写日志，永不改判据**（见类型注释 ⑥）。
+    /// 材料会被打造/升级消耗，任务道具会被交出去，所以"现在包里剩几个"**不能**用来判断
+    /// "这一处拿过没有"：拿它当判据就会出现"一会儿已获取、一会儿又没获取"。
+    /// 这里只在"这行判成未获取/未知、而包里却有这件材料"时记一条 Info —— 这是排查
+    /// "boss 键认错了人 / 判据漏了一条路"的线索，**不参与计数**。</summary>
+    static void DiagnoseBag(RareSource s)
+    {
+        if (s.Done) return;                 // 已经判成已获取了，没什么好核对的
         var bag = Bag();
         if (bag == null) return;
         if (!bag.TryGetValue(s.ItemId, out int num) || num <= 0) return;
-
-        if (s.OnlySource)
-        {
-            if (!s.Done)
-                A11yLog.Info($"[RareMaterialOverview] 背包兜底（这件材料全区只有这一处来源）: "
-                             + $"{s.Place} item={s.ItemId} 包里有{num}个 kind={s.Kind}");
-            s.Known = true;
-            s.Done = true;
-            s.Bought = 1;
-            return;
-        }
-        if (s.Kind == KindBoss && !s.Done)
-            A11yLog.Warning($"[RareMaterialOverview] boss 报未击败、背包里却有它的材料（键可能认错人）: "
-                            + $"{s.Place} id={s.Guid} item={s.ItemId} 包里有{num}个");
+        A11yLog.Info($"[RareMaterialOverview] 背包核对（仅供参考，不作判据）: {s.Place} "
+                     + $"item={s.ItemId} 现在包里有{num}个 kind={s.Kind} "
+                     + $"{(s.OnlySource ? "全区只此一处来源" : "")} "
+                     + "—— 材料会被消耗/交出，数量说明不了这一处拿没拿");
     }
 
     /// <summary>商店：读存档里的购买记录（`BuyRecords[].Id` = 商品 ID、`Num` = 买过几个）。

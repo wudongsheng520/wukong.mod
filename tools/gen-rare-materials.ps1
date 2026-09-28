@@ -115,21 +115,21 @@ foreach ($m in $areaJson) {
 }
 
 $rows = New-Object System.Collections.Generic.List[string]
-$rows.Add("itemid`titemname`talias`ttier`tch`tkind`tlevel`tplace`tguid`tx`ty`tz`tshopgroup`tgoodsid`tlimit`tinfo`tcardid")
+$rows.Add("itemid`titemname`talias`ttier`tch`tkind`tlevel`tplace`tguid`tx`ty`tz`tshopgroup`tgoodsid`tlimit`tinfo`tcardid`ttaskstage")
 
 $stat = @{}
 function Add-Row([int]$item, [int]$ch, [string]$kind, [string]$level, [string]$place,
                  [string]$guid, [object]$x, [object]$y, [object]$z,
                  [string]$shopgroup, [string]$goodsid, [int]$limit, [string]$info,
-                 [string]$card = '') {
+                 [string]$card = '', [string]$task = '') {
     $nm = $itemName[$item]
     if (-not $nm) { throw "no ItemDesc name for item $item" }
     $al = ''
     if ($item -eq 1999) { $al = NS 'alias.1999' }
     $tr = 0
     if ($tier.ContainsKey($item)) { $tr = $tier[$item] } else { $tr = $itemTier[$item] }
-    $rows.Add(("{0}`t{1}`t{2}`t{3}`t{4}`t{5}`t{6}`t{7}`t{8}`t{9}`t{10}`t{11}`t{12}`t{13}`t{14}`t{15}`t{16}" -f `
-        $item, $nm, $al, $tr, $ch, $kind, $level, $place, $guid, (Fmt $x), (Fmt $y), (Fmt $z), $shopgroup, $goodsid, $limit, $info, $card))
+    $rows.Add(("{0}`t{1}`t{2}`t{3}`t{4}`t{5}`t{6}`t{7}`t{8}`t{9}`t{10}`t{11}`t{12}`t{13}`t{14}`t{15}`t{16}`t{17}" -f `
+        $item, $nm, $al, $tr, $ch, $kind, $level, $place, $guid, (Fmt $x), (Fmt $y), (Fmt $z), $shopgroup, $goodsid, $limit, $info, $card, $task))
     if (-not $stat.ContainsKey($kind)) { $stat[$kind] = 0 }
     $stat[$kind] = $stat[$kind] + 1
 }
@@ -676,9 +676,14 @@ foreach ($b in $bossDrop) {
 # Cross-checks: story.json already records colour-yun's live interact anchor as -47792,-1311,-2473,
 # which is the ch1 instance to one decimal; CommDropRuleDesc has 1040/1042/1043 -> 3963/3965/3966
 # (colour/thought/action yun), i.e. exactly the three rules whose drops are NOT from a boss.
-# NOTE: this actor carries no BUC_CollectionData, so the collect judge cannot read its state; the
-# menu gets its state from the bag fallback (RareMaterialOverview.ResolveBag: only-source rows).
-Add-Row 3966 4 'collect' 'PSD_Item_XiShuaiDaTing' (NS 'place.xingyun') '1713446270874-aec0ca464e4370cea0146f9d1af89370-HFS_Tudipo_Yun_C_1' 107512.7 -12876.9 -10663.6 '' '' 0 (NS 'collect.infoGuide')
+# NOTE: this actor carries no BUC_CollectionData, so the collect judge cannot read its state.
+# 2026-09-28 night: the bag fallback was WRONG and is gone (materials get consumed/crafted/handed in,
+# so "how many are in the bag right now" can go back to 0 after you already took it -- the menu
+# would flip 已获取 -> 未获取).  The durable record is the QUEST STAGE: FUStTaskStageDesc 1400004
+# is "土地婆-收集「行蕴」", and RoleCs.Task.QuestList holds {1400004 -> QuestStage.Finished} once
+# the item is picked up (live save proof: 1400001/1400003/1400004 all Finished, 1400005 absent,
+# matching "four yun taken, 识蕴 not").  Task stages are one-way, so the verdict never flips back.
+Add-Row 3966 4 'collect' 'PSD_Item_XiShuaiDaTing' (NS 'place.xingyun') '1713446270874-aec0ca464e4370cea0146f9d1af89370-HFS_Tudipo_Yun_C_1' 107512.7 -12876.9 -10663.6 '' '' 0 (NS 'collect.infoGuide') '' '1400004'
 
 # ---- write (UTF-8 NO BOM: a BOM would corrupt the first column name) ------------------------
 $enc = New-Object System.Text.UTF8Encoding($false)

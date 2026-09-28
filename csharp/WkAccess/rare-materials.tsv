@@ -1,136 +1,136 @@
-itemid	itemname	alias	tier	ch	kind	level	place	guid	x	y	z	shopgroup	goodsid	limit	info	cardid
-1999	落伽香藤	仙藤	5	2	collect	HFM02_Village_Item_Treasure	黄风岭·黄风阵-定风庄	1716874042868-93f43a114532d6244f3b5d8af717ffaf-BP_xianteng_C_1	-74532.7	-8487.7	-4354			0		
-1999	落伽香藤	仙藤	5	2	collect	HFM02_MountainVillage_Item_Treasure	黄风岭·黄风阵-镇风门	1716875486038-93f43a114532d6244f3b5d8af717ffaf-BP_xianteng_C_0	-102881.3	44258.8	737.9			0		
-1999	落伽香藤	仙藤	5	1	collect	HFS01_Item_Treasure_Swamp	黑风山·翠竹林-白雾泽	1716830180568-6050e2c241f7a9484e3847bad0104ccd-BP_xianteng_C_1	-942.9	67047.9	1013.5			0		
-1999	落伽香藤	仙藤	5	5	collect	HYS_Item_Treasure_Ashforest	火焰山·灰烬林-灰烬台	1717277326622-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	107183.5	-107360.2	25402.6			0		
-1999	落伽香藤	仙藤	5	5	collect	HYS_Item_Treasure_HeavenRoad	火焰山·火光地-火燎三关	1717275294030-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	-6357.2	22330.2	34812.5			0		
-1999	落伽香藤	仙藤	5	3	collect	LYS_Item_Treasure_OutsideTemple	小西天·极乐谷-长生大道	1717023202074-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	-95439	-252357	-29252			0		
-1999	落伽香藤	仙藤	5	3	collect	LYS_Item_Treasure_FrontMountain	小西天·苦海-苦海北岸	1718912956881-6050e2c241f7a9484e3847bad0104ccd-BP_xianteng_C_1	43157.9	-264857.9	-27695.9			0		
-1999	落伽香藤	仙藤	5	3	collect	LYS_Item_Treasure_StupasDungeon	小西天·浮屠界-经筒外	1716999574047-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	64480.7	60436.3	-26020			0		
-1999	落伽香藤	仙藤	5	4	collect	PSD_Item_Treasure_Erceng	盘丝洞·花间桥	1717169929564-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	103608.7	-52958.7	-264.3			0		
-1999	落伽香藤	仙藤	5	4	collect	PSD_Item_Treasure_Erceng	盘丝洞·堕龙壁	1718383089746-6050e2c241f7a9484e3847bad0104ccd-BP_xianteng_C_2	128652	-18176	-2301			0		
-1999	落伽香藤	仙藤	5	4	collect	PSD_Item_Treasure_HuangHuaGuan	黄花观·山道	1717181095848-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	142243.6	39008.4	30706.2			0		
-1999	落伽香藤	仙藤	5	4	collect	ZYS01_Item_Treasure_forest	紫云山·千花谷	1717252951064-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	-958.7	-25589.8	108.3			0		
-1998	三冬虫		5	1	jar	HFS01_Cave_WCTile_Medium_1_3_0_256m	黑风山·黑风洞	1716513480062-6050e2c241f7a9484e3847bad0104ccd-SM_GYCY_Build_FBX_ShuiGang_0	-69966.2	67827.7	-1662.1			0	打碎即得三冬虫	
-1998	三冬虫		5	2	jar	HFM02_Cave_Item_Treasure	黄风岭·不济谷（沙大郎附近）	1716829683740-6b25c5f04b1967cd5863e485d95e3cd9-BP_Destructible_ShuiGang_jiuchong_C_1	-54212.332	2212.717	-435.59			0	打碎即得三冬虫	
-1998	三冬虫		5	3	jar	LYS_Item_Treasure_StupasDungeon	小西天·浮屠界-轮藏	1717001046764-6b25c5f04b1967cd5863e485d95e3cd9-BP_Destructible_ShuiGang_jiuchong_C_1	84767.234	60523.113	-30417.619			0	打碎即得三冬虫	
-1998	三冬虫		5	3	jar	LYS_Item_Treasure_OutsideTemple	小西天·极乐谷-长生大道	1717021169553-6b25c5f04b1967cd5863e485d95e3cd9-BP_Destructible_ShuiGang_jiuchong_C_1	-111878.297	-233536.297	-29160.33			0	打碎即得三冬虫	
-1998	三冬虫		5	4	jar	PSD_Item_Treasure_StartVillage	盘丝岭·朱家大院	1717110418675-6b25c5f04b1967cd5863e485d95e3cd9-BP_Destructible_ShuiGang_jiuchong_C_1	120954.484	-88237.938	30383.617			0	打碎即得三冬虫	
-1998	三冬虫		5	4	jar	PSD_Item_Treasure_HuangHuaGuan	黄花观·观门	1717184158285-6b25c5f04b1967cd5863e485d95e3cd9-BP_Destructible_ShuiGang_jiuchong_C_3	98960.664	113615.555	50945.016			0	打碎即得三冬虫	
-1998	三冬虫		5	5	jar	HYS_Item_Treasure_LuoChaPalace	火焰山·丹灶谷-翠云殿	1717281414151-6b25c5f04b1967cd5863e485d95e3cd9-BP_Destructible_ShuiGang_jiuchong_C_1	13037.66	53868.125	16569.934			0	打碎即得三冬虫	
-1998	三冬虫		5	4	jar	ZYS01_Item_Treasure_village	紫云山·落花庄	1717195502760-6b25c5f04b1967cd5863e485d95e3cd9-BP_Destructible_ShuiGang_jiuchong_C_1	10314.985	15736.241	4730.898			0	打碎即得三冬虫	
-1998	三冬虫		5	5	jar	BSD02_Item_Treasure	璧水洞·水火道	1719534362379-93f43a114532d6244f3b5d8af717ffaf-BP_Destructible_ShuiGang_jiuchong_C_1	98016.7	-87628.2	21351.5			0	打碎即得三冬虫	
-3917	摇山爪		5	3	chest	LYS_Item_Jianlong	青背龙战场	1709821780451-08410ba74bd7970c2709dc88f879b6cc-BPO_TreasureBox_01_C_1	17366.264	-177740.203	-17067.008			0		
-3310	虚空结		5	2	chest	HFM_DuJiaoXian_Item_treasure	隐·斯哈哩国·沙门界	1716910487274-DESKTOP-GSDCSVP-E49EC15A4BF516B3BBF9A2B178436772-BPO_TreasureBox_03a_C_1	20054.158	24889.711	971.481			0		
-3961	金趁心		5	4	chest	PSD_Item_Treasure_Yiceng	盘丝岭·花间桥	1717166408076-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	114635.609	-33549.605	9603.069			0		
-3953	细金线		5	4	chest	PSD_Item_Treasure_Erceng	盘丝岭·花间桥	1717168492709-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_JiaSi_07a_C_9	112790	-34684.453	278.999			0		
-3953	细金线		5	4	chest	PSD_Item_Treasure_HuangHuaGuan	盘丝岭·虎蛇虫林	1717181680187-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	120256.586	74537.039	36501.77			0		
-3310	虚空结		5	4	chest	PSD_Item_Treasure_HuangHuaGuan	盘丝岭·金光苑	1717182566618-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_1	111920.305	148134.641	54308.129			0		
-3961	金趁心		5	5	chest	HYS_Item_Treasure_Ashforest	火焰山·春秋寨	1717259254606-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	120796.93	-115075.438	25640.369			0		
-3953	细金线		5	5	chest	HYS_Item_Treasure_Ashforest	火焰山·灰烬台	1717262307404-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_5	87169.477	-104199.836	27032.566			0		
-3310	虚空结		5	5	chest	HYS_Item_Treasure_Ashforest	火焰山·灰烬台	1717269652251-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_1	105580.18	-103842.93	27871.877			0		
-3954	虹霓云绦		6	5	chest	HYS_Item_Treasure_LuoChaPalace	火焰山·罗刹宫	1717275746401-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	40730.719	16290.67	9380.774			0		
-3953	细金线		5	5	chest	HYS_Item_Treasure_LuoChaPalace	火焰山·火燎三关	1717276185655-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_3	22328.732	50618.891	15717.085			0		
-3953	细金线		5	5	chest	HYS_Item_Treasure_LuoChaPalace	火焰山·清凉坡	1717276824734-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_2	19184.26	-4826.874	6638.233			0		
-3927	大力铁角		6	5	chest	BSD02_Item_Treasure	隐·璧水洞·洞天深处	1717280150973-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_3	157312.312	-45240.453	30592.514			0		
-3310	虚空结		5	5	chest	BSD02_Item_Treasure	隐·璧水洞·洞天深处	1717280150973-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_3	157312.312	-45240.453	30592.514			0		
-3954	虹霓云绦		6	5	chest	BSD02_Item_Treasure	隐·璧水洞·洞天深处	1717280150973-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_3	157312.312	-45240.453	30592.514			0		
-3954	虹霓云绦		6	5	chest	BSD02_Item_Treasure	隐·璧水洞·火燎二关	1717281112192-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	120787.805	-62138.438	27585.59			0		
-3310	虚空结		5	4	chest	PSD_Item_Treasure_StartVillage	盘丝岭·朱家大院	1720907059480-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_4	96239.141	-85876.227	28929.436			0		
-3961	金趁心		5	4	chest	PSD_Item_Treasure_PanSiDong	盘丝岭·千红窟	1720911463328-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	133353.297	-67978.938	-11611.52			0		
-3310	虚空结		5	3	chest	LYS_Item_Treasure_LeiYinTemple	小西天·寺门	1720994628752-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_3	-210710.094	-173059.938	-19076.068			0		
-3310	虚空结		5	4	chest	PSD_Item_Treasure_Erceng	盘丝岭·碎玉池	1721081898758-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_06_C_1	142208.328	-33511.367	1682.723			0		
-3310	虚空结		5	3	chest	LYS_Item_Treasure_Forest	小西天·苦海南岸	1721144407643-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_1	39405.113	-27289.666	-11572.93			0		
-3310	虚空结		5	5	chest	HYS_Item_Treasure_LuoChaPalace	火焰山·清凉坡	1721165270677-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_1	27329.557	-17438.064	6448.102			0		
-3962	先天锟钢		6	5	chest	HYS_Item_Treasure_LuoChaPalace	火焰山·清凉坡	1721165270677-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_1	27329.557	-17438.064	6448.102			0		
-3310	虚空结		5	5	chest	HYS_Item_Treasure_HeavenRoad	火焰山·罗刹宫	1721170659811-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	11812.775	26057.596	36678.625			0		
-3953	细金线		5	5	chest	HYS_Item_Treasure_HeavenRoad	火焰山·清凉坡	1721170938399-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_2	11730.72	-15681.249	26555.441			0		
-3961	金趁心		5	5	chest	BSD02_Item_Treasure	隐·璧水洞·火燎二关	1721229401880-719bd9374ae623ee09ed3983024db13e-BPO_TreasureBox_03a_C_1	127276.156	-53279.863	27901.889			0		
-1998	三冬虫		5	2	shop		申猴处（六六村·如意画轴）		0	0	0	250102	250110	1	1500 灵蕴，击败黄风大圣后解锁	
-1998	三冬虫		5	3	shop		申猴处（六六村·如意画轴）		0	0	0	250103	250503	1	2500 灵蕴，击败黄眉后解锁	
-1998	三冬虫		5	4	shop		申猴处（六六村·如意画轴）		0	0	0	250104	250504	1	4500 灵蕴，击败百眼魔君后解锁	
-1999	落伽香藤	仙藤	5	2	shop		申猴处（六六村·如意画轴）		0	0	0	250102	250505	1	2000 灵蕴，击败黄风大圣后解锁	
-1999	落伽香藤	仙藤	5	3	shop		申猴处（六六村·如意画轴）		0	0	0	250103	250506	1	3000 灵蕴，击败黄眉后解锁	
-1999	落伽香藤	仙藤	5	4	shop		申猴处（六六村·如意画轴）		0	0	0	250104	250507	1	6000 灵蕴，击败百眼魔君后解锁	
-3953	细金线		5	4	shop		第四回 盘丝岭土地庙		0	0	0	9400	993953	1	3000 灵蕴	
-3953	细金线		5	4	shop		第四回 隐·紫云山土地庙		0	0	0	9450	993953	1	3000 灵蕴	
-3953	细金线		5	5	shop		第五回 火焰山土地庙		0	0	0	9500	993953	1	3000 灵蕴	
-3953	细金线		5	5	shop		第五回 隐·璧水洞土地庙		0	0	0	9550	993953	1	3000 灵蕴	
-3953	细金线		5	6	shop		第六回 花果山土地庙		0	0	0	9600	993953	1	3000 灵蕴	
-3954	虹霓云绦		6	5	shop		第五回 隐·璧水洞土地庙		0	0	0	9550	993954	1	9000 灵蕴	
-3954	虹霓云绦		6	6	shop		第六回 花果山土地庙		0	0	0	9600	993954	1	9000 灵蕴	
-3961	金趁心		5	4	shop		第四回 盘丝岭土地庙		0	0	0	9400	993961	1	4500 灵蕴	
-3961	金趁心		5	4	shop		第四回 隐·紫云山土地庙		0	0	0	9450	993961	1	4500 灵蕴	
-3961	金趁心		5	5	shop		第五回 火焰山土地庙		0	0	0	9500	993961	1	4500 灵蕴	
-3961	金趁心		5	5	shop		第五回 隐·璧水洞土地庙		0	0	0	9550	993961	1	4500 灵蕴	
-3961	金趁心		5	6	shop		第六回 花果山土地庙		0	0	0	9600	993961	1	4500 灵蕴	
-3925	通天角		6	2	boss	HFM_DuJiaoXIan_Seq_Enter	黄风岭·隐·斯哈哩国·蝜蝂		324	-6204	-2083			0	击败后获取	213001
-3925	通天角		6	4	boss	ZYS01_Monster_XieZi	盘丝岭·隐·紫云山·毒敌大王	UGuid.ZYS.XieZi.Fight	-18513.7	-5568.8	2272.1			0	击败后获取	803001
-3925	通天角		6	4	boss	PSD_Monster_BaiYanMoJun	黄花观·百眼魔君	UGuid.PSD.BaiYanMoJun	74690.7	142629.6	51989.5			0	击败后获取	403007
-3928	妖生角		5	4	boss	ZYS01_Seq_MRXG02	盘丝岭·隐·紫云山·晦月魔君	UGuid.ZYS.MRXG	11609.4	38255	8256.6			0	击败后获取	803002
-3923	万象圆光		5	3	boss	LYS_Monster_HMPhaseOne	小西天·小雷音寺·黄眉		-232012	-105366.6	-14532.7			0	击败后获取	303004
-3967	识蕴		6	6	boss	BYS_Monster_SGD	花果山·大石敢当		-280334	-89581.9	-7170.4			0	击败后获取	603001
-3918	架海筋		6	4	boss	PSD_Monster_Dage	盘丝洞-3·小黄龙	UGuid.PSD.Dage	151383	-18715	47			0	击败后获取	402012
-3926	毒敌钩		5	4	boss	ZYS01_Monster_XieZi	盘丝岭·隐·紫云山·毒敌大王	UGuid.ZYS.XieZi.Fight	-18513.7	-5568.8	2272.1			0	击败后获取	803001
-3924	金睛兽嚼		5	5	boss	BSD02_seq_JJS	火焰山·隐·璧水洞·璧水金睛兽		97967.5	-75928.6	20724.5			0	击败后获取	703001
-3927	大力铁角		6	5	boss	BSD02_seq_JJS	火焰山·隐·璧水洞·璧水金睛兽		97967.5	-75928.6	20724.5			0	击败后获得 3 个	703001
-3905	业火晶		5	5	boss	HYS_Monster_HeavenRoad	火焰山·燧先锋		-2302.6	17796.6	34235.4			0	击败后获取	502008
-3905	业火晶		5	5	boss	HYS_Monster_LavaPavement	火焰山·燧统领		38903	11977	7189			0	击败后获取	502009
-3905	业火晶		5	5	boss	HYS_Monster_HeavenRoad	火焰山·火灵元母		-6074	-3978	28752			0	击败后获取	502014
-3906	连理肢		5	4	boss	PSD_Monster_ZiZhuEr	盘丝洞-4·紫蛛儿	UGuid.PSD.LaoZhiZhu	122953.1	11329.7	-4458.1			0	击败后获取	403003
-3907	金光眼眸		5	4	boss	PSD_Monster_BaiYanMoJun	黄花观·百眼魔君	UGuid.PSD.BaiYanMoJun	74690.7	142629.6	51989.5			0	击败后获取	403007
-4025	魂瓶		5	0	boss		待确认 boss 战场		0	0	0			0	击败后获取（战场未确认）	
-3310	虚空结		5	4	boss	PSD_Monster_YouYan	盘丝洞-3·百足虫	UGuid.PSD.YouYan	146138	-67201	5646			0	击败后获取	402001
-3310	虚空结		5	4	boss	PSD_Monster_HuangHuaGuan	黄花观·虫总兵		139011.8	101356	45745.6			0	击败后获取	402009
-3310	虚空结		5	4	boss	PSD_Monster_HuangHuaGuan	黄花观·蘑女		99803	95097	54355			0	击败后获取	
-3310	虚空结		5	5	boss	HYS_Monster_HMS	火焰山·石父		91689	-91818	29652			0	击败后获取	502003
-3310	虚空结		5	5	boss	HYS_Monster_LavaPavement	火焰山·燧统领		38903	11977	7189			0	击败后获取	502009
-3310	虚空结		5	5	boss	HYS_Cpt060_Seq	火焰山·云里雾、雾里云		22620	10578.1	12210			0	击败后获取	502004
-3310	虚空结		5	5	boss	HYS_Monster_RoundAbout	火焰山·火光地-火燎三关（九叶灵芝精）		35416.8	64431.5	36258.6			0	击败后获取	
-3310	虚空结		5	5	boss	HYS_Monster_HeavenRoad	火焰山·燧先锋		-2302.6	17796.6	34235.4			0	击败后获取	502008
-3310	虚空结		5	5	boss	HYS_Monster_HeavenRoad	火焰山·火灵元母		-6074	-3978	28752			0	击败后获取	502014
-3953	细金线		5	3	boss	LYS_Seq_JianLong	小西天-7·青背龙		18017.3	-176030.6	-16611.8			0	击败后获得 2 个	302004
-3953	细金线		5	3	boss	LYS_Monster_HMPhaseOne	小西天·小雷音寺·黄眉		-232012	-105366.6	-14532.7			0	击败后获得 2 个	303004
-3953	细金线		5	4	boss	PSD_Monster_FoShouChong	盘丝洞-3·右手虫	UGuid.PSD.FSC01.foshouchong	150333.7	-52451.9	-420.6			0	击败后获取	402010
-3953	细金线		5	4	boss	PSD_Monster_ZhuBaJie	盘丝岭·盘丝洞-4（猪八戒）	UGuid.PSD.BaJie.Mo	101639.7	-32078.9	-11434.6			0	击败后获得 2 个	403002
-3953	细金线		5	4	boss	PSD_Monster_ZiZhuEr	盘丝洞-4·紫蛛儿	UGuid.PSD.LaoZhiZhu	122953.1	11329.7	-4458.1			0	击败后获得 2 个	403003
-3953	细金线		5	4	boss	ZYS01_Monster_XieZi	盘丝岭·隐·紫云山·毒敌大王	UGuid.ZYS.XieZi.Fight	-18513.7	-5568.8	2272.1			0	击败后获得 2 个	803001
-3953	细金线		5	4	boss	PSD_Monster_BaiYanMoJun	黄花观·百眼魔君	UGuid.PSD.BaiYanMoJun	74690.7	142629.6	51989.5			0	击败后获得 2 个	403007
-3953	细金线		5	5	boss	HYS_Cpt060_Seq	火焰山·云里雾、雾里云		22620	10578.1	12210			0	击败后获取	502004
-3953	细金线		5	5	boss		火焰山土地		-10293	38532	19248			0	击败后获得 2 个	503002
-3953	细金线		5	5	boss	HYS_Monster_JDS	火焰山·赤金战车		51696.6	-2989.1	26508.8			0	击败后获取	
-3953	细金线		5	5	boss	BSD02_seq_JJS	火焰山·隐·璧水洞·璧水金睛兽		97967.5	-75928.6	20724.5			0	击败后获取	703001
-3953	细金线		5	5	boss	HYS_Monster_HHE	火焰山·夜叉王		-27929.2	95112.4	39614.1			0	击败后获取	503004
-3953	细金线		5	6	boss	BYS_Seq_Cpt020_Seq020	花果山·王灵官		106582.4	94231	15130.2			0	击败后获得 2 个	602001
-3953	细金线		5	6	boss	BYS_Monster_heimoshou	花果山·石子		-24546	70049	2444			0	击败后获取	602007
-3953	细金线		5	6	boss	BYS_Monster_Shitongling	花果山·毒统领		1759	1422	-492			0	击败后获得 4 个	602006
-3953	细金线		5	6	boss	BYS_Monster_Yihuoshe	花果山·跳浪蛟		68924	68495	313			0	击败后获取	
-3953	细金线		5	6	boss	BYS_Monster_Shiwa	花果山·浪波波		67208.5	-68621.7	-2473.2			0	击败后获取	602008
-3953	细金线		5	6	boss	BYS_Monster_Xiniu	花果山·金甲犀		82584.2	-31238.6	14806			0	击败后获取	602002
-3953	细金线		5	6	boss	BYS_Seq_Cpt040_Seq020	花果山·步云鹿		-50423.1	-90118.4	5537.4			0	击败后获取	602004
-3954	虹霓云绦		6	4	boss	PSD_Monster_BaiYanMoJun	黄花观·百眼魔君	UGuid.PSD.BaiYanMoJun	74690.7	142629.6	51989.5			0	击败后获取	403007
-3954	虹霓云绦		6	5	boss		火焰山土地		-10293	38532	19248			0	击败后获取	503002
-3954	虹霓云绦		6	5	boss	BSD02_seq_JJS	火焰山·隐·璧水洞·璧水金睛兽		97967.5	-75928.6	20724.5			0	击败后获取	703001
-3954	虹霓云绦		6	5	boss	HYS_Monster_HHE	火焰山·红孩儿		-27929	95112	39619			0	击败后获取	503003
-3954	虹霓云绦		6	6	boss	BYS_Seq_Cpt020_Seq020	花果山·王灵官		106582.4	94231	15130.2			0	击败后获取	602001
-3954	虹霓云绦		6	6	boss	MS_b01_Cpt040_seq010	隐·梅山·梅见峰（二郎显圣真君）		809063	797676	115552			0	击败后获得 2 个	603003
-3961	金趁心		5	3	boss	LYS_Monster_HMPhaseOne	小西天·小雷音寺·黄眉		-232012	-105366.6	-14532.7			0	击败后获取	303004
-3961	金趁心		5	4	boss	PSD_Monster_ErJie	盘丝洞-1·二姐	UGuid.PSD.Erjie.Village	125342.6	-86921.6	30359			0	击败后获取	403001
-3961	金趁心		5	4	boss	PSD_Monster_YouYan	盘丝洞-3·百足虫	UGuid.PSD.YouYan	146138	-67201	5646			0	击败后获取	402001
-3961	金趁心		5	4	boss	PSD_Monster_ZiZhuEr	盘丝洞-4·紫蛛儿	UGuid.PSD.LaoZhiZhu	122953.1	11329.7	-4458.1			0	击败后获取	403003
-3961	金趁心		5	4	boss	PSD_Monster_WuLong	盘丝洞-2·黑手道人	UGuid.PSD.WuLong	148463	-43888	9601			0	击败后获取	402011
-3961	金趁心		5	4	boss	ZYS01_Monster_XieZi	盘丝岭·隐·紫云山·毒敌大王	UGuid.ZYS.XieZi.Fight	-18513.7	-5568.8	2272.1			0	击败后获取	803001
-3961	金趁心		5	4	boss	ZYS01_Seq_MRXG02	盘丝岭·隐·紫云山·晦月魔君	UGuid.ZYS.MRXG	11609.4	38255	8256.6			0	击败后获得 2 个	803002
-3961	金趁心		5	4	boss	PSD_Monster_BaiYanMoJun	黄花观·百眼魔君	UGuid.PSD.BaiYanMoJun	74690.7	142629.6	51989.5			0	击败后获得 2 个	403007
-3961	金趁心		5	5	boss	HYS_Monster_JRHKRF	火焰山·急如火、快如风		94042.6	-69813.3	22629.4			0	击败后获取	502001
-3961	金趁心		5	5	boss	BSD02_monster_XGX	火焰山·隐·璧水洞·兴烘掀、掀烘兴		200783.1	-44811.6	31971			0	击败后获取	502005
-3961	金趁心		5	5	boss	HYS_Monster_HHE	火焰山·夜叉王		-27929.2	95112.4	39614.1			0	击败后获得 2 个	503004
-3961	金趁心		5	6	boss	BYS_Seq_Cpt020_Seq020	花果山·王灵官		106582.4	94231	15130.2			0	击败后获得 2 个	602001
-3961	金趁心		5	6	boss	BYS_Monster_Tanglang	花果山·碧臂螂		-30070.7	142073.8	109033.8			0	击败后获取	602003
-3962	先天锟钢		6	4	boss	PSD_Monster_Dage	盘丝洞-3·小黄龙	UGuid.PSD.Dage	151383	-18715	47			0	击败后获取	402012
-3962	先天锟钢		6	4	boss	ZYS01_Seq_MRXG02	盘丝岭·隐·紫云山·晦月魔君	UGuid.ZYS.MRXG	11609.4	38255	8256.6			0	击败后获取	803002
-3962	先天锟钢		6	4	boss	PSD_Monster_BaiYanMoJun	黄花观·百眼魔君	UGuid.PSD.BaiYanMoJun	74690.7	142629.6	51989.5			0	击败后获取	403007
-3962	先天锟钢		6	5	boss	HYS_Monster_HHE	火焰山·夜叉王		-27929.2	95112.4	39614.1			0	击败后获取	503004
-3962	先天锟钢		6	6	boss	MS_b01_Cpt040_seq010	隐·梅山·梅见峰（二郎显圣真君）		809063	797676	115552			0	击败后获取	603003
-3962	先天锟钢		6	6	boss	ENDA02_Monster	花果山·石卵-石中境（大圣残躯）		-9807	-2285	6555			0	击败后获取	603002
-3966	行蕴		5	4	collect	PSD_Item_XiShuaiDaTing	盘丝岭·盘丝洞-濯垢泉（水池）	1713446270874-aec0ca464e4370cea0146f9d1af89370-HFS_Tudipo_Yun_C_1	107512.7	-12876.9	-10663.6			0	攻略位置：濯垢泉外的水池	
+itemid	itemname	alias	tier	ch	kind	level	place	guid	x	y	z	shopgroup	goodsid	limit	info	cardid	taskstage
+1999	落伽香藤	仙藤	5	2	collect	HFM02_Village_Item_Treasure	黄风岭·黄风阵-定风庄	1716874042868-93f43a114532d6244f3b5d8af717ffaf-BP_xianteng_C_1	-74532.7	-8487.7	-4354			0			
+1999	落伽香藤	仙藤	5	2	collect	HFM02_MountainVillage_Item_Treasure	黄风岭·黄风阵-镇风门	1716875486038-93f43a114532d6244f3b5d8af717ffaf-BP_xianteng_C_0	-102881.3	44258.8	737.9			0			
+1999	落伽香藤	仙藤	5	1	collect	HFS01_Item_Treasure_Swamp	黑风山·翠竹林-白雾泽	1716830180568-6050e2c241f7a9484e3847bad0104ccd-BP_xianteng_C_1	-942.9	67047.9	1013.5			0			
+1999	落伽香藤	仙藤	5	5	collect	HYS_Item_Treasure_Ashforest	火焰山·灰烬林-灰烬台	1717277326622-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	107183.5	-107360.2	25402.6			0			
+1999	落伽香藤	仙藤	5	5	collect	HYS_Item_Treasure_HeavenRoad	火焰山·火光地-火燎三关	1717275294030-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	-6357.2	22330.2	34812.5			0			
+1999	落伽香藤	仙藤	5	3	collect	LYS_Item_Treasure_OutsideTemple	小西天·极乐谷-长生大道	1717023202074-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	-95439	-252357	-29252			0			
+1999	落伽香藤	仙藤	5	3	collect	LYS_Item_Treasure_FrontMountain	小西天·苦海-苦海北岸	1718912956881-6050e2c241f7a9484e3847bad0104ccd-BP_xianteng_C_1	43157.9	-264857.9	-27695.9			0			
+1999	落伽香藤	仙藤	5	3	collect	LYS_Item_Treasure_StupasDungeon	小西天·浮屠界-经筒外	1716999574047-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	64480.7	60436.3	-26020			0			
+1999	落伽香藤	仙藤	5	4	collect	PSD_Item_Treasure_Erceng	盘丝洞·花间桥	1717169929564-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	103608.7	-52958.7	-264.3			0			
+1999	落伽香藤	仙藤	5	4	collect	PSD_Item_Treasure_Erceng	盘丝洞·堕龙壁	1718383089746-6050e2c241f7a9484e3847bad0104ccd-BP_xianteng_C_2	128652	-18176	-2301			0			
+1999	落伽香藤	仙藤	5	4	collect	PSD_Item_Treasure_HuangHuaGuan	黄花观·山道	1717181095848-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	142243.6	39008.4	30706.2			0			
+1999	落伽香藤	仙藤	5	4	collect	ZYS01_Item_Treasure_forest	紫云山·千花谷	1717252951064-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	-958.7	-25589.8	108.3			0			
+1998	三冬虫		5	1	jar	HFS01_Cave_WCTile_Medium_1_3_0_256m	黑风山·黑风洞	1716513480062-6050e2c241f7a9484e3847bad0104ccd-SM_GYCY_Build_FBX_ShuiGang_0	-69966.2	67827.7	-1662.1			0	打碎即得三冬虫		
+1998	三冬虫		5	2	jar	HFM02_Cave_Item_Treasure	黄风岭·不济谷（沙大郎附近）	1716829683740-6b25c5f04b1967cd5863e485d95e3cd9-BP_Destructible_ShuiGang_jiuchong_C_1	-54212.332	2212.717	-435.59			0	打碎即得三冬虫		
+1998	三冬虫		5	3	jar	LYS_Item_Treasure_StupasDungeon	小西天·浮屠界-轮藏	1717001046764-6b25c5f04b1967cd5863e485d95e3cd9-BP_Destructible_ShuiGang_jiuchong_C_1	84767.234	60523.113	-30417.619			0	打碎即得三冬虫		
+1998	三冬虫		5	3	jar	LYS_Item_Treasure_OutsideTemple	小西天·极乐谷-长生大道	1717021169553-6b25c5f04b1967cd5863e485d95e3cd9-BP_Destructible_ShuiGang_jiuchong_C_1	-111878.297	-233536.297	-29160.33			0	打碎即得三冬虫		
+1998	三冬虫		5	4	jar	PSD_Item_Treasure_StartVillage	盘丝岭·朱家大院	1717110418675-6b25c5f04b1967cd5863e485d95e3cd9-BP_Destructible_ShuiGang_jiuchong_C_1	120954.484	-88237.938	30383.617			0	打碎即得三冬虫		
+1998	三冬虫		5	4	jar	PSD_Item_Treasure_HuangHuaGuan	黄花观·观门	1717184158285-6b25c5f04b1967cd5863e485d95e3cd9-BP_Destructible_ShuiGang_jiuchong_C_3	98960.664	113615.555	50945.016			0	打碎即得三冬虫		
+1998	三冬虫		5	5	jar	HYS_Item_Treasure_LuoChaPalace	火焰山·丹灶谷-翠云殿	1717281414151-6b25c5f04b1967cd5863e485d95e3cd9-BP_Destructible_ShuiGang_jiuchong_C_1	13037.66	53868.125	16569.934			0	打碎即得三冬虫		
+1998	三冬虫		5	4	jar	ZYS01_Item_Treasure_village	紫云山·落花庄	1717195502760-6b25c5f04b1967cd5863e485d95e3cd9-BP_Destructible_ShuiGang_jiuchong_C_1	10314.985	15736.241	4730.898			0	打碎即得三冬虫		
+1998	三冬虫		5	5	jar	BSD02_Item_Treasure	璧水洞·水火道	1719534362379-93f43a114532d6244f3b5d8af717ffaf-BP_Destructible_ShuiGang_jiuchong_C_1	98016.7	-87628.2	21351.5			0	打碎即得三冬虫		
+3917	摇山爪		5	3	chest	LYS_Item_Jianlong	青背龙战场	1709821780451-08410ba74bd7970c2709dc88f879b6cc-BPO_TreasureBox_01_C_1	17366.264	-177740.203	-17067.008			0			
+3310	虚空结		5	2	chest	HFM_DuJiaoXian_Item_treasure	隐·斯哈哩国·沙门界	1716910487274-DESKTOP-GSDCSVP-E49EC15A4BF516B3BBF9A2B178436772-BPO_TreasureBox_03a_C_1	20054.158	24889.711	971.481			0			
+3961	金趁心		5	4	chest	PSD_Item_Treasure_Yiceng	盘丝岭·花间桥	1717166408076-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	114635.609	-33549.605	9603.069			0			
+3953	细金线		5	4	chest	PSD_Item_Treasure_Erceng	盘丝岭·花间桥	1717168492709-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_JiaSi_07a_C_9	112790	-34684.453	278.999			0			
+3953	细金线		5	4	chest	PSD_Item_Treasure_HuangHuaGuan	盘丝岭·虎蛇虫林	1717181680187-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	120256.586	74537.039	36501.77			0			
+3310	虚空结		5	4	chest	PSD_Item_Treasure_HuangHuaGuan	盘丝岭·金光苑	1717182566618-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_1	111920.305	148134.641	54308.129			0			
+3961	金趁心		5	5	chest	HYS_Item_Treasure_Ashforest	火焰山·春秋寨	1717259254606-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	120796.93	-115075.438	25640.369			0			
+3953	细金线		5	5	chest	HYS_Item_Treasure_Ashforest	火焰山·灰烬台	1717262307404-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_5	87169.477	-104199.836	27032.566			0			
+3310	虚空结		5	5	chest	HYS_Item_Treasure_Ashforest	火焰山·灰烬台	1717269652251-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_1	105580.18	-103842.93	27871.877			0			
+3954	虹霓云绦		6	5	chest	HYS_Item_Treasure_LuoChaPalace	火焰山·罗刹宫	1717275746401-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	40730.719	16290.67	9380.774			0			
+3953	细金线		5	5	chest	HYS_Item_Treasure_LuoChaPalace	火焰山·火燎三关	1717276185655-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_3	22328.732	50618.891	15717.085			0			
+3953	细金线		5	5	chest	HYS_Item_Treasure_LuoChaPalace	火焰山·清凉坡	1717276824734-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_2	19184.26	-4826.874	6638.233			0			
+3927	大力铁角		6	5	chest	BSD02_Item_Treasure	隐·璧水洞·洞天深处	1717280150973-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_3	157312.312	-45240.453	30592.514			0			
+3310	虚空结		5	5	chest	BSD02_Item_Treasure	隐·璧水洞·洞天深处	1717280150973-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_3	157312.312	-45240.453	30592.514			0			
+3954	虹霓云绦		6	5	chest	BSD02_Item_Treasure	隐·璧水洞·洞天深处	1717280150973-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_3	157312.312	-45240.453	30592.514			0			
+3954	虹霓云绦		6	5	chest	BSD02_Item_Treasure	隐·璧水洞·火燎二关	1717281112192-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	120787.805	-62138.438	27585.59			0			
+3310	虚空结		5	4	chest	PSD_Item_Treasure_StartVillage	盘丝岭·朱家大院	1720907059480-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_4	96239.141	-85876.227	28929.436			0			
+3961	金趁心		5	4	chest	PSD_Item_Treasure_PanSiDong	盘丝岭·千红窟	1720911463328-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	133353.297	-67978.938	-11611.52			0			
+3310	虚空结		5	3	chest	LYS_Item_Treasure_LeiYinTemple	小西天·寺门	1720994628752-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_3	-210710.094	-173059.938	-19076.068			0			
+3310	虚空结		5	4	chest	PSD_Item_Treasure_Erceng	盘丝岭·碎玉池	1721081898758-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_06_C_1	142208.328	-33511.367	1682.723			0			
+3310	虚空结		5	3	chest	LYS_Item_Treasure_Forest	小西天·苦海南岸	1721144407643-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_1	39405.113	-27289.666	-11572.93			0			
+3310	虚空结		5	5	chest	HYS_Item_Treasure_LuoChaPalace	火焰山·清凉坡	1721165270677-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_1	27329.557	-17438.064	6448.102			0			
+3962	先天锟钢		6	5	chest	HYS_Item_Treasure_LuoChaPalace	火焰山·清凉坡	1721165270677-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_1	27329.557	-17438.064	6448.102			0			
+3310	虚空结		5	5	chest	HYS_Item_Treasure_HeavenRoad	火焰山·罗刹宫	1721170659811-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	11812.775	26057.596	36678.625			0			
+3953	细金线		5	5	chest	HYS_Item_Treasure_HeavenRoad	火焰山·清凉坡	1721170938399-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_2	11730.72	-15681.249	26555.441			0			
+3961	金趁心		5	5	chest	BSD02_Item_Treasure	隐·璧水洞·火燎二关	1721229401880-719bd9374ae623ee09ed3983024db13e-BPO_TreasureBox_03a_C_1	127276.156	-53279.863	27901.889			0			
+1998	三冬虫		5	2	shop		申猴处（六六村·如意画轴）		0	0	0	250102	250110	1	1500 灵蕴，击败黄风大圣后解锁		
+1998	三冬虫		5	3	shop		申猴处（六六村·如意画轴）		0	0	0	250103	250503	1	2500 灵蕴，击败黄眉后解锁		
+1998	三冬虫		5	4	shop		申猴处（六六村·如意画轴）		0	0	0	250104	250504	1	4500 灵蕴，击败百眼魔君后解锁		
+1999	落伽香藤	仙藤	5	2	shop		申猴处（六六村·如意画轴）		0	0	0	250102	250505	1	2000 灵蕴，击败黄风大圣后解锁		
+1999	落伽香藤	仙藤	5	3	shop		申猴处（六六村·如意画轴）		0	0	0	250103	250506	1	3000 灵蕴，击败黄眉后解锁		
+1999	落伽香藤	仙藤	5	4	shop		申猴处（六六村·如意画轴）		0	0	0	250104	250507	1	6000 灵蕴，击败百眼魔君后解锁		
+3953	细金线		5	4	shop		第四回 盘丝岭土地庙		0	0	0	9400	993953	1	3000 灵蕴		
+3953	细金线		5	4	shop		第四回 隐·紫云山土地庙		0	0	0	9450	993953	1	3000 灵蕴		
+3953	细金线		5	5	shop		第五回 火焰山土地庙		0	0	0	9500	993953	1	3000 灵蕴		
+3953	细金线		5	5	shop		第五回 隐·璧水洞土地庙		0	0	0	9550	993953	1	3000 灵蕴		
+3953	细金线		5	6	shop		第六回 花果山土地庙		0	0	0	9600	993953	1	3000 灵蕴		
+3954	虹霓云绦		6	5	shop		第五回 隐·璧水洞土地庙		0	0	0	9550	993954	1	9000 灵蕴		
+3954	虹霓云绦		6	6	shop		第六回 花果山土地庙		0	0	0	9600	993954	1	9000 灵蕴		
+3961	金趁心		5	4	shop		第四回 盘丝岭土地庙		0	0	0	9400	993961	1	4500 灵蕴		
+3961	金趁心		5	4	shop		第四回 隐·紫云山土地庙		0	0	0	9450	993961	1	4500 灵蕴		
+3961	金趁心		5	5	shop		第五回 火焰山土地庙		0	0	0	9500	993961	1	4500 灵蕴		
+3961	金趁心		5	5	shop		第五回 隐·璧水洞土地庙		0	0	0	9550	993961	1	4500 灵蕴		
+3961	金趁心		5	6	shop		第六回 花果山土地庙		0	0	0	9600	993961	1	4500 灵蕴		
+3925	通天角		6	2	boss	HFM_DuJiaoXIan_Seq_Enter	黄风岭·隐·斯哈哩国·蝜蝂		324	-6204	-2083			0	击败后获取	213001	
+3925	通天角		6	4	boss	ZYS01_Monster_XieZi	盘丝岭·隐·紫云山·毒敌大王	UGuid.ZYS.XieZi.Fight	-18513.7	-5568.8	2272.1			0	击败后获取	803001	
+3925	通天角		6	4	boss	PSD_Monster_BaiYanMoJun	黄花观·百眼魔君	UGuid.PSD.BaiYanMoJun	74690.7	142629.6	51989.5			0	击败后获取	403007	
+3928	妖生角		5	4	boss	ZYS01_Seq_MRXG02	盘丝岭·隐·紫云山·晦月魔君	UGuid.ZYS.MRXG	11609.4	38255	8256.6			0	击败后获取	803002	
+3923	万象圆光		5	3	boss	LYS_Monster_HMPhaseOne	小西天·小雷音寺·黄眉		-232012	-105366.6	-14532.7			0	击败后获取	303004	
+3967	识蕴		6	6	boss	BYS_Monster_SGD	花果山·大石敢当		-280334	-89581.9	-7170.4			0	击败后获取	603001	
+3918	架海筋		6	4	boss	PSD_Monster_Dage	盘丝洞-3·小黄龙	UGuid.PSD.Dage	151383	-18715	47			0	击败后获取	402012	
+3926	毒敌钩		5	4	boss	ZYS01_Monster_XieZi	盘丝岭·隐·紫云山·毒敌大王	UGuid.ZYS.XieZi.Fight	-18513.7	-5568.8	2272.1			0	击败后获取	803001	
+3924	金睛兽嚼		5	5	boss	BSD02_seq_JJS	火焰山·隐·璧水洞·璧水金睛兽		97967.5	-75928.6	20724.5			0	击败后获取	703001	
+3927	大力铁角		6	5	boss	BSD02_seq_JJS	火焰山·隐·璧水洞·璧水金睛兽		97967.5	-75928.6	20724.5			0	击败后获得 3 个	703001	
+3905	业火晶		5	5	boss	HYS_Monster_HeavenRoad	火焰山·燧先锋		-2302.6	17796.6	34235.4			0	击败后获取	502008	
+3905	业火晶		5	5	boss	HYS_Monster_LavaPavement	火焰山·燧统领		38903	11977	7189			0	击败后获取	502009	
+3905	业火晶		5	5	boss	HYS_Monster_HeavenRoad	火焰山·火灵元母		-6074	-3978	28752			0	击败后获取	502014	
+3906	连理肢		5	4	boss	PSD_Monster_ZiZhuEr	盘丝洞-4·紫蛛儿	UGuid.PSD.LaoZhiZhu	122953.1	11329.7	-4458.1			0	击败后获取	403003	
+3907	金光眼眸		5	4	boss	PSD_Monster_BaiYanMoJun	黄花观·百眼魔君	UGuid.PSD.BaiYanMoJun	74690.7	142629.6	51989.5			0	击败后获取	403007	
+4025	魂瓶		5	0	boss		待确认 boss 战场		0	0	0			0	击败后获取（战场未确认）		
+3310	虚空结		5	4	boss	PSD_Monster_YouYan	盘丝洞-3·百足虫	UGuid.PSD.YouYan	146138	-67201	5646			0	击败后获取	402001	
+3310	虚空结		5	4	boss	PSD_Monster_HuangHuaGuan	黄花观·虫总兵		139011.8	101356	45745.6			0	击败后获取	402009	
+3310	虚空结		5	4	boss	PSD_Monster_HuangHuaGuan	黄花观·蘑女		99803	95097	54355			0	击败后获取		
+3310	虚空结		5	5	boss	HYS_Monster_HMS	火焰山·石父		91689	-91818	29652			0	击败后获取	502003	
+3310	虚空结		5	5	boss	HYS_Monster_LavaPavement	火焰山·燧统领		38903	11977	7189			0	击败后获取	502009	
+3310	虚空结		5	5	boss	HYS_Cpt060_Seq	火焰山·云里雾、雾里云		22620	10578.1	12210			0	击败后获取	502004	
+3310	虚空结		5	5	boss	HYS_Monster_RoundAbout	火焰山·火光地-火燎三关（九叶灵芝精）		35416.8	64431.5	36258.6			0	击败后获取		
+3310	虚空结		5	5	boss	HYS_Monster_HeavenRoad	火焰山·燧先锋		-2302.6	17796.6	34235.4			0	击败后获取	502008	
+3310	虚空结		5	5	boss	HYS_Monster_HeavenRoad	火焰山·火灵元母		-6074	-3978	28752			0	击败后获取	502014	
+3953	细金线		5	3	boss	LYS_Seq_JianLong	小西天-7·青背龙		18017.3	-176030.6	-16611.8			0	击败后获得 2 个	302004	
+3953	细金线		5	3	boss	LYS_Monster_HMPhaseOne	小西天·小雷音寺·黄眉		-232012	-105366.6	-14532.7			0	击败后获得 2 个	303004	
+3953	细金线		5	4	boss	PSD_Monster_FoShouChong	盘丝洞-3·右手虫	UGuid.PSD.FSC01.foshouchong	150333.7	-52451.9	-420.6			0	击败后获取	402010	
+3953	细金线		5	4	boss	PSD_Monster_ZhuBaJie	盘丝岭·盘丝洞-4（猪八戒）	UGuid.PSD.BaJie.Mo	101639.7	-32078.9	-11434.6			0	击败后获得 2 个	403002	
+3953	细金线		5	4	boss	PSD_Monster_ZiZhuEr	盘丝洞-4·紫蛛儿	UGuid.PSD.LaoZhiZhu	122953.1	11329.7	-4458.1			0	击败后获得 2 个	403003	
+3953	细金线		5	4	boss	ZYS01_Monster_XieZi	盘丝岭·隐·紫云山·毒敌大王	UGuid.ZYS.XieZi.Fight	-18513.7	-5568.8	2272.1			0	击败后获得 2 个	803001	
+3953	细金线		5	4	boss	PSD_Monster_BaiYanMoJun	黄花观·百眼魔君	UGuid.PSD.BaiYanMoJun	74690.7	142629.6	51989.5			0	击败后获得 2 个	403007	
+3953	细金线		5	5	boss	HYS_Cpt060_Seq	火焰山·云里雾、雾里云		22620	10578.1	12210			0	击败后获取	502004	
+3953	细金线		5	5	boss		火焰山土地		-10293	38532	19248			0	击败后获得 2 个	503002	
+3953	细金线		5	5	boss	HYS_Monster_JDS	火焰山·赤金战车		51696.6	-2989.1	26508.8			0	击败后获取		
+3953	细金线		5	5	boss	BSD02_seq_JJS	火焰山·隐·璧水洞·璧水金睛兽		97967.5	-75928.6	20724.5			0	击败后获取	703001	
+3953	细金线		5	5	boss	HYS_Monster_HHE	火焰山·夜叉王		-27929.2	95112.4	39614.1			0	击败后获取	503004	
+3953	细金线		5	6	boss	BYS_Seq_Cpt020_Seq020	花果山·王灵官		106582.4	94231	15130.2			0	击败后获得 2 个	602001	
+3953	细金线		5	6	boss	BYS_Monster_heimoshou	花果山·石子		-24546	70049	2444			0	击败后获取	602007	
+3953	细金线		5	6	boss	BYS_Monster_Shitongling	花果山·毒统领		1759	1422	-492			0	击败后获得 4 个	602006	
+3953	细金线		5	6	boss	BYS_Monster_Yihuoshe	花果山·跳浪蛟		68924	68495	313			0	击败后获取		
+3953	细金线		5	6	boss	BYS_Monster_Shiwa	花果山·浪波波		67208.5	-68621.7	-2473.2			0	击败后获取	602008	
+3953	细金线		5	6	boss	BYS_Monster_Xiniu	花果山·金甲犀		82584.2	-31238.6	14806			0	击败后获取	602002	
+3953	细金线		5	6	boss	BYS_Seq_Cpt040_Seq020	花果山·步云鹿		-50423.1	-90118.4	5537.4			0	击败后获取	602004	
+3954	虹霓云绦		6	4	boss	PSD_Monster_BaiYanMoJun	黄花观·百眼魔君	UGuid.PSD.BaiYanMoJun	74690.7	142629.6	51989.5			0	击败后获取	403007	
+3954	虹霓云绦		6	5	boss		火焰山土地		-10293	38532	19248			0	击败后获取	503002	
+3954	虹霓云绦		6	5	boss	BSD02_seq_JJS	火焰山·隐·璧水洞·璧水金睛兽		97967.5	-75928.6	20724.5			0	击败后获取	703001	
+3954	虹霓云绦		6	5	boss	HYS_Monster_HHE	火焰山·红孩儿		-27929	95112	39619			0	击败后获取	503003	
+3954	虹霓云绦		6	6	boss	BYS_Seq_Cpt020_Seq020	花果山·王灵官		106582.4	94231	15130.2			0	击败后获取	602001	
+3954	虹霓云绦		6	6	boss	MS_b01_Cpt040_seq010	隐·梅山·梅见峰（二郎显圣真君）		809063	797676	115552			0	击败后获得 2 个	603003	
+3961	金趁心		5	3	boss	LYS_Monster_HMPhaseOne	小西天·小雷音寺·黄眉		-232012	-105366.6	-14532.7			0	击败后获取	303004	
+3961	金趁心		5	4	boss	PSD_Monster_ErJie	盘丝洞-1·二姐	UGuid.PSD.Erjie.Village	125342.6	-86921.6	30359			0	击败后获取	403001	
+3961	金趁心		5	4	boss	PSD_Monster_YouYan	盘丝洞-3·百足虫	UGuid.PSD.YouYan	146138	-67201	5646			0	击败后获取	402001	
+3961	金趁心		5	4	boss	PSD_Monster_ZiZhuEr	盘丝洞-4·紫蛛儿	UGuid.PSD.LaoZhiZhu	122953.1	11329.7	-4458.1			0	击败后获取	403003	
+3961	金趁心		5	4	boss	PSD_Monster_WuLong	盘丝洞-2·黑手道人	UGuid.PSD.WuLong	148463	-43888	9601			0	击败后获取	402011	
+3961	金趁心		5	4	boss	ZYS01_Monster_XieZi	盘丝岭·隐·紫云山·毒敌大王	UGuid.ZYS.XieZi.Fight	-18513.7	-5568.8	2272.1			0	击败后获取	803001	
+3961	金趁心		5	4	boss	ZYS01_Seq_MRXG02	盘丝岭·隐·紫云山·晦月魔君	UGuid.ZYS.MRXG	11609.4	38255	8256.6			0	击败后获得 2 个	803002	
+3961	金趁心		5	4	boss	PSD_Monster_BaiYanMoJun	黄花观·百眼魔君	UGuid.PSD.BaiYanMoJun	74690.7	142629.6	51989.5			0	击败后获得 2 个	403007	
+3961	金趁心		5	5	boss	HYS_Monster_JRHKRF	火焰山·急如火、快如风		94042.6	-69813.3	22629.4			0	击败后获取	502001	
+3961	金趁心		5	5	boss	BSD02_monster_XGX	火焰山·隐·璧水洞·兴烘掀、掀烘兴		200783.1	-44811.6	31971			0	击败后获取	502005	
+3961	金趁心		5	5	boss	HYS_Monster_HHE	火焰山·夜叉王		-27929.2	95112.4	39614.1			0	击败后获得 2 个	503004	
+3961	金趁心		5	6	boss	BYS_Seq_Cpt020_Seq020	花果山·王灵官		106582.4	94231	15130.2			0	击败后获得 2 个	602001	
+3961	金趁心		5	6	boss	BYS_Monster_Tanglang	花果山·碧臂螂		-30070.7	142073.8	109033.8			0	击败后获取	602003	
+3962	先天锟钢		6	4	boss	PSD_Monster_Dage	盘丝洞-3·小黄龙	UGuid.PSD.Dage	151383	-18715	47			0	击败后获取	402012	
+3962	先天锟钢		6	4	boss	ZYS01_Seq_MRXG02	盘丝岭·隐·紫云山·晦月魔君	UGuid.ZYS.MRXG	11609.4	38255	8256.6			0	击败后获取	803002	
+3962	先天锟钢		6	4	boss	PSD_Monster_BaiYanMoJun	黄花观·百眼魔君	UGuid.PSD.BaiYanMoJun	74690.7	142629.6	51989.5			0	击败后获取	403007	
+3962	先天锟钢		6	5	boss	HYS_Monster_HHE	火焰山·夜叉王		-27929.2	95112.4	39614.1			0	击败后获取	503004	
+3962	先天锟钢		6	6	boss	MS_b01_Cpt040_seq010	隐·梅山·梅见峰（二郎显圣真君）		809063	797676	115552			0	击败后获取	603003	
+3962	先天锟钢		6	6	boss	ENDA02_Monster	花果山·石卵-石中境（大圣残躯）		-9807	-2285	6555			0	击败后获取	603002	
+3966	行蕴		5	4	collect	PSD_Item_XiShuaiDaTing	盘丝岭·盘丝洞-濯垢泉（水池）	1713446270874-aec0ca464e4370cea0146f9d1af89370-HFS_Tudipo_Yun_C_1	107512.7	-12876.9	-10663.6			0	攻略位置：濯垢泉外的水池		1400004
