@@ -18,7 +18,8 @@
 #                                          BoyCtrl-x64.dll（上游未声明许可证；用 NVDA 时也不会加载）
 #   b1\Binaries\Win64\CSharpLoader\...      加载器框架（0Harmony/CSharpManager.bin/CSharpModBase.dll/Mono.Cecil x4/SharpDX x2）
 #   b1\Binaries\Win64\CSharpLoader\b1cs.ini 玩家配置：Console=0（不弹黑窗口；仅控制台显示开关，不影响加载）
-#   b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\  mod 本体（DLL+NAudio4+json4+hrtf+ypdh.wav，不含玩家日志/坐标数据）
+#   b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\  mod 本体（DLL+NAudio4+json+hrtf+ypdh.wav+3 个 tsv/json
+#                                          数据文件，不含玩家日志/坐标数据）
 #   安装说明.txt / 更新日志.txt             来自 release\（打包前请先写好）
 #   文件校验.txt                            本脚本按打包内容生成的 MD5 清单（完整性核对用）
 #   licenses\                               第三方许可证 + 来源说明（2026-09-22 补）：
@@ -26,6 +27,7 @@
 #                                           LGPL 随包分发二进制必须附许可证全文，放包根好找。
 #
 # 打完包自检（2026-09-21 加）：重新打开 zip 逐条目比大小 + MD5，再断言包里没有 CaptureProbe/CaptureLog。
+#   2026-09-28 加第三道：断言 11 个运行时数据文件一个不少（防"新加数据文件忘了补打包清单"）。
 # 注意: 本文件必须保存为带 BOM 的 UTF-8（PowerShell 5.1 对无 BOM 的 UTF-8 按 GBK 解码，中文会把代码行吃掉）。
 
 param(
@@ -96,6 +98,11 @@ Copy-Item "$mod\NAudio.Core.dll", "$mod\NAudio.Wasapi.dll", "$mod\NAudio.WinMM.d
           "$mod\attack-movesets.bundled.json", "$mod\attack-skeletons.bundled.json", `
           "$mod\attack-warnings.bundled.json", "$mod\shrine-coords.bundled.json", `
           "$mod\ypdh.wav" $modDst
+# 2026-09-28 补齐：下列 3 个运行时数据文件此前漏拷，导致稳定包里"宝箱一览 / 稀罕材料一览 /
+# 过桥提示"三个功能在玩家机器上静默失效（文件读不到 → 菜单整组不见）。开发机上这三个文件
+# 一直存在，所以本机测试永远发现不了。改动本清单时请对照 WkAccess.csproj 的
+# CopyToModsFolder 目标，两处必须一致（csproj 那份才是权威清单）。
+Copy-Item "$mod\chest-overview.tsv", "$mod\rare-materials.tsv", "$mod\bundled-narrow.json" $modDst
 Copy-Item "$mod\hrtf" "$modDst\hrtf" -Recurse
 
 # ⑤ 玩家文档（release\ 下，打包前写好）
@@ -165,6 +172,36 @@ else {
 if ($bad.Count -gt 0) {
     $bad | ForEach-Object { Write-Host "  [X] $_" -ForegroundColor Red }
     throw "打包自检失败（$($bad.Count) 项）"
+}
+
+# ⑨.5 自检三：运行时数据文件一个都不能少（2026-09-28 加）─────────────────────────
+# 教训：chest-overview.tsv / rare-materials.tsv / bundled-narrow.json 是 09-25~09-28 陆续
+# 加进 mod 的，当初打包脚本的清单没跟着补 → 发出去的包缺这 3 个文件，对应功能在玩家机器上
+# 静默失效（读不到文件 → 菜单整组不见，不报错不闪退），开发机上文件齐全所以本机永远测不出来。
+# 下面这份名单是"玩家必须有、缺了就是功能缺失"的数据文件；每加一个新数据文件，
+# 这里和 WkAccess.csproj 的 CopyToModsFolder 目标都要各补一行。
+$missingData = New-Object System.Collections.ArrayList
+$requiredData = @(
+    'areas.json', 'story.json',
+    'bundled-paths.json', 'bundled-marks.json', 'bundled-narrow.json',
+    'attack-movesets.bundled.json', 'attack-skeletons.bundled.json', 'attack-warnings.bundled.json',
+    'shrine-coords.bundled.json',
+    'chest-overview.tsv', 'rare-materials.tsv'
+)
+$za2 = [System.IO.Compression.ZipFile]::OpenRead($zip)
+$present = @{}
+foreach ($e in $za2.Entries) { $present[$e.FullName -replace '/', '\'] = $true }
+$za2.Dispose()
+foreach ($f in $requiredData) {
+    $rel = "b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\$f"
+    if (-not $present.ContainsKey($rel)) { $missingData += $f }
+}
+if ($missingData.Count -gt 0) {
+    $missingData | ForEach-Object { Write-Host "  [X] 包内缺少运行时数据文件: $_（对应功能在玩家机器上会静默失效）" -ForegroundColor Red }
+    throw "打包自检失败：缺 $($missingData.Count) 个运行时数据文件（见上方清单）"
+}
+if ($present.ContainsKey('b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\WkAccess.log')) {
+    Write-Host "  [!] 包内含 WkAccess.log（玩家日志不该随包发出，请检查 staging 来源）" -ForegroundColor DarkYellow
 }
 
 Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
