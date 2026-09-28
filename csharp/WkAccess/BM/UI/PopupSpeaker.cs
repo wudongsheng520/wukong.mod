@@ -10,6 +10,12 @@ namespace WkAccess.BM.UI;
 /// 读取路径：页面实例字段反射——先按常见命名（TxtTitle/TxtDesc/TxtConfirm 等），
 /// 再枚举 UWidget 字段兜底（不依赖具体命名），富文本标签清理。
 /// 触发通道：SceneMonitor.OnEvtUIActived（即时）+ Poll（热重载兜底），与 GuidePopboxSpeaker 同款。
+///
+/// 2026-09-28（用户拍板"重构掉落物播报，换回第一个最原始的那个"）：**掉落朗读回退到最原始的面板路**——
+/// 物品/灵蕴/精魄不再走"听音效取便签"（DropLedger 已整体删除），改回读 UIMDropMain 面板
+/// （<see cref="CollectDropGains"/>，即 2026-09-21 停用的那套 HandleDropAnnounce）。
+/// 同时按用户当天定的规矩补掉老版那个"被教学横幅整段饿死"的坑：**横幅在屏上就把话攒着不念，
+/// 等横幅消失再念**（用户原话："排队到横幅消失后再念……不是等多少秒，而是横幅消失后"）。
 /// </summary>
 public static class PopupSpeaker
 {
@@ -95,6 +101,19 @@ public static class PopupSpeaker
     static bool _slowMode;
     static int _emptyMissCount;
 
+    // ── 掉落面板朗读（2026-08-12 建，2026-09-21 停用，2026-09-28 回退重启 + 横幅让路）──
+    /// <summary>已抓到的掉落键（"槽位索引|获得X×N" / "mid|…" / "spirit|…"）：槽位退场即移除，
+    /// 槽位复用后同物品可再念。注意它记的是"**抓到了**"，不是"念了"——开口时机由待念队列另管。</summary>
+    static readonly HashSet<string> _announcedDropKeys = new();
+    /// <summary>待念队列：面板上抓到的新东西先攒这里。有横幅在屏上就压着，等横幅消失再一起念。</summary>
+    static readonly List<string> _pendingDropSpeech = new();
+    static long _pendingSince;              // 待念队列里第一件是什么时候攒上的（只给防哑巴保险用）
+    static long _lastDropNameDiagTick;      // 掉落条目读不出名/枚举为空的诊断节流（5s）
+    static long _lastHoldGuardLogTick;      // 防哑巴保险触发日志节流（3s）
+    /// <summary>防哑巴保险：横幅压了这么久还压着就先念（正常路径永远走不到这里；
+    /// 用户要的是"等横幅消失"，这条只是防"横幅判定卡住 → 掉落永远哑巴"）。</summary>
+    const int DropHoldGuardMs = 20_000;
+
     // ── 打坐奖励播报（2026-08-27 方案 A，老师改法）──
     // 背景：打坐奖励（经验/灵光点/等级）是"一帧瞬态"——UIMDropMain.MeditationDropData
     // 从填值到 Reset 不到一帧（16ms），轮询永远抓不到（实测日志数值全空实锤）；
@@ -134,6 +153,10 @@ public static class PopupSpeaker
         _emptyMissCount = 0;
         _levelBaseReady = false;   // 热重载复位升级/葫芦基线（防旧基线误报，2026-08-28）
         _gourdBaseReady = false;
+        // 热重载复位掉落朗读状态（旧程序集残留的键/待念队列不许接着用，2026-09-28）
+        _announcedDropKeys.Clear();
+        _pendingDropSpeech.Clear();
+        _pendingSince = 0;
         _pollTimer = new System.Threading.Timer(_ =>
         {
             try
@@ -157,14 +180,16 @@ public static class PopupSpeaker
         _pollTimer = null;
     }
 
-    /// <summary>高频轮询体：① UIDropSpecial 视图绑定快检（100ms，轻量只读视图 TxtName，
+    /// <summary>高频轮询体：① 掉落面板（抓 + 等横幅走再念，2026-09-28 回退）；
+    /// ② UIDropSpecial 视图绑定快检（100ms，轻量只读视图 TxtName，
     /// 命中即全量朗读——通用节流与绑定→关闭窗口同量级，相位不好就错过，快检补漏）；
-    /// ② 全量 TryAnnounce 按 200ms 节流（掉落/教学内容变化检测）。</summary>
+    /// ③ 全量 TryAnnounce 按 200ms 节流（教学内容变化检测）。</summary>
     static void FastPoll()
     {
         MeditationCheck();   // 打坐奖励检测（武装中才动作，边缘检测 DropTalentPointNum）
         LevelUpCheck();      // 战斗升级检测（等级/灵光点上升即播报，2026-08-28）
         GourdDrinkCheck();   // 喝葫芦检测（饮数下降 + 血量/气力差分，2026-08-28）
+        DropPoll();          // 掉落面板：每 tick 都看一眼（**不走 FindPopupPage**，横幅在也不耽误抓）
         var page = FindPopupPage();
         if (page == null)
         {
@@ -545,15 +570,9 @@ public static class PopupSpeaker
     {
         var page = FindPopupPage();
         if (page == null) return;
-        // 掉落组（UIMDropMain）：2026-09-21 起**不再**从面板读——物品播报整体改由数据侧
-        // DropAnnouncer（DSDropMain.DoASetDropItem）负责。原因：这条面板路径会被教学横幅页
-        // （GuideNormal 65，一/二/三级优先全中）整段饿死，掉落页是常驻页只排第四级兜底
-        // → 实机"土地庙一次给两件、锣响两声、mod 一个字没念"。
+        // 掉落组（UIMDropMain）不在这里读：由 <see cref="DropPoll"/> 单独负责
+        // （2026-09-28 回退到最原始的面板路 + 横幅让路：横幅在屏上就把话攒着，等横幅消失再念）。
         // 这里保留早退：避免 BuildText 走通用字段兜底把面板文字又念一遍（重复播报）。
-        // 2026-09-27：数据侧 DropAnnouncer 已撤（用户拍板只留音效版），当天稍后又补了"记账本"
-        // DropLedger（只记账不出声）+ 音效版按 EVT_ui_hud_hint_itemsmall_drop 取走念——名字数量
-        // 由记账本提供，面板这条路依然不用（会被教学横幅饿死）。这里早退保持原样。
-        // 想恢复面板这条老路，代码在 76503a0 之前的提交里（HandleDropAnnounce / BuildDropItemKeys 等一串）。
         if ((EnPageID)page.PageID == EnPageID.MDropMain) return;
         var text = BuildText();
         if (string.IsNullOrEmpty(text))
@@ -592,14 +611,274 @@ public static class PopupSpeaker
         A11yTolk.Speak(text, interrupt: true);
     }
 
-    // 2026-09-21 删除：原"掉落组朗读"整条面板路径（HandleDropAnnounce / BuildDropItemKeys /
-    // AddMiddleDropKey / AddSpiritDropKey / BuildGainText / RemoveKeyByPrefix / ReadFloatField
-    // 及 _announcedDropKeys、_lastDropNameDiagTick 两个字段）。
-    // 原因见 DropAnnouncer 头注：物品播报已整体改到数据侧（DSDropMain.DoASetDropItem），
-    // 面板那条路既会被教学页饿死，数量口径也和数据侧不一致（面板疑似念累计数）。
-    // （2026-09-27 追记：数据侧 DropAnnouncer 本身也撤了——物品播报改为"记账本 DropLedger 只记账
-    // ＋ 音效版听到 EVT_ui_hud_hint_itemsmall_drop 取走念"。）
-    // 留下的 HasActiveDropContent 仍用于 FindPopupPage 的常驻页判定，不动。
+    // ─────────────── 掉落面板朗读（2026-08-12 建 → 2026-09-21 停用 → 2026-09-28 回退重启）───────────────
+    // 这一串就是 2026-09-21 随"改到数据侧"删掉的那套（git show 76503a0^:csharp/WkAccess/BM/UI/PopupSpeaker.cs），
+    // 2026-09-28 用户拍板"换回第一个最原始的那个"原样捞回，只改了开口时机：
+    // 原来抓到就念（横幅在屏上时会因 FindPopupPage 排在横幅后面而**整段不执行** ＝ 饿死），
+    // 现在改成"抓"与"念"两步分开——抓不看 FindPopupPage（每 tick 都抓），念要等横幅消失。
+
+    /// <summary>掉落面板轮询（FastPoll 每 tick 调）：① 抓（面板上有新东西就记进待念队列，一个字不念）；
+    /// ② 念（没有横幅挡着才开口）。**不依赖 FindPopupPage**——老版饿死就死在这一步。</summary>
+    static void DropPoll()
+    {
+        try
+        {
+            var page = FindDropPage();
+            // 只在"面板上确实有在用内容"时抓（常驻页恒在显示列表，空转抓一遍会刷诊断日志）
+            if (page != null && HasActiveDropContent(page)) CollectDropGains(page);
+            FlushPendingDropSpeech();   // 面板没了也要走这一步（攒着的还得念）
+        }
+        catch { }
+    }
+
+    /// <summary>找常驻的掉落页 UIMDropMain(16) 实例（它恒在显示列表里，不靠激活事件）。</summary>
+    static GSUIPage? FindDropPage()
+    {
+        try
+        {
+            var pages = GSG.UIMgr?.GetAllShowingPage();
+            if (pages == null) return null;
+            foreach (var p in pages)
+            {
+                if (p == null) continue;
+                if ((EnPageID)p.PageID == EnPageID.MDropMain) return p;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>屏幕上有没有"真横幅/真弹窗"在显示（教学横幅 GuideNormal、阻塞提示、习得卡片、
+    /// 再入轮回引导……）。常驻页（掉落/奖励页）与无文本动画容器不算——它们恒在列表里。
+    /// 掉落要念的话就等它消失（2026-09-28 用户定的规矩）。</summary>
+    static bool IsBannerShowing()
+    {
+        try
+        {
+            var pages = GSG.UIMgr?.GetAllShowingPage();
+            if (pages == null) return false;
+            foreach (var p in pages)
+            {
+                if (p == null) continue;
+                var id = (EnPageID)p.PageID;
+                if (!_popupPages.Contains(id)) continue;
+                if (_residentPages.Contains(id)) continue;   // 掉落/奖励常驻页不算横幅
+                if (_noTextPages.Contains(id)) continue;     // 无文本动画容器不算
+                return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    /// <summary>把待念队列念出去（横幅消失后）。攒着不念的这段时间里，复查记录（Ctrl+L）也一起压后——
+    /// 念和记同时发生，翻回来看到的顺序才和听到的一致。</summary>
+    static void FlushPendingDropSpeech()
+    {
+        if (_pendingDropSpeech.Count == 0) return;
+        if (IsBannerShowing())
+        {
+            // 横幅还在屏上 → 压着，等它走（不是等多少秒）
+            if (Environment.TickCount - _pendingSince < DropHoldGuardMs) return;
+            if (Environment.TickCount - _lastHoldGuardLogTick >= 3000)   // 防哑巴保险（正常走不到）
+            {
+                _lastHoldGuardLogTick = Environment.TickCount;
+                A11yLog.Warning($"[Popup] 掉落攒稿压了 {DropHoldGuardMs / 1000} 秒仍有横幅在屏上，先念（防哑巴保险）");
+            }
+        }
+        var text = string.Join("。", _pendingDropSpeech);
+        _pendingDropSpeech.Clear();
+        _pendingSince = 0;
+        A11yLog.Info($"[Popup] 朗读: {text}");
+        SpeechHistory.Add(text);
+        A11yTolk.Speak(text, interrupt: true);
+    }
+
+    /// <summary>面板抓取（原 HandleDropAnnounce，2026-09-28 回退时拆成"抓"与"念"两步）：
+    /// 只记新增物品；槽位播完退场（物品减少）不重记；槽位未在用（Min/HideComplete）时移除其键，
+    /// 槽位复用后同物品可再记（连续采同种药材场景）。全空时集合自然清空。</summary>
+    static void CollectDropGains(GSUIPage page)
+    {
+        try
+        {
+            var keys = BuildDropItemKeys(page);
+            if (keys.Count == 0) return;   // 无在用槽位（_announcedDropKeys 已在 BuildDropItemKeys 内清理）
+            foreach (var k in keys)
+            {
+                if (!_announcedDropKeys.Add(k)) continue;   // 已抓过 → 跳过（Add 返回 false）
+                if (_pendingDropSpeech.Count == 0) _pendingSince = Environment.TickCount;
+                _pendingDropSpeech.Add(k.Substring(k.IndexOf('|') + 1));   // 剥掉"槽位索引|"前缀
+            }
+        }
+        catch { }
+    }
+
+    /// <summary>读取 UIMDropMain 当前在用槽位的掉落键列表（"槽位索引|获得名×N"）。
+    /// 2026-08-12 从 BuildText 的 UIMDropMain 分支抽出，供掉落组独立防重使用；
+    /// 未在用槽位（Min/HideComplete）同时从 _announcedDropKeys 移除对应键。</summary>
+    static List<string> BuildDropItemKeys(GSUIPage page)
+    {
+        var keys = new List<string>();
+        try
+        {
+            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+            var list = EnumerateFieldList(page, flags, "DropItemList");
+            // 2026-08-14 诊断：DropItemList 枚举为空（字段名变化/结构不同）时留痕——
+            // 仙藤采摘无播报排查：枚举为空 = 掉落数据在别的字段/路径（UIDropSpecial 等），
+            // 与"槽位未 Show"是两种原因，日志区分便于定位。
+            if (list.Count == 0)
+            {
+                if (Environment.TickCount - _lastDropNameDiagTick > 5000)
+                {
+                    _lastDropNameDiagTick = Environment.TickCount;
+                    A11yLog.Warning($"[Popup] UIMDropMain DropItemList 枚举为空（掉落数据可能走其他展示路径）");
+                }
+            }
+            for (int i = 0; i < list.Count; i++)
+            {
+                var e = list[i];
+                if (e is not UnrealEngine.UMG.UWidget ew || !ew.IsValidLowLevel())
+                {
+                    _announcedDropKeys.Remove($"s{i}");
+                    continue;
+                }
+                // 池中槽位复用，只读在用条目（探针实锤 2026-08-12：在用槽位 ShowState="Show"，
+                // 未用槽位 "Min"、播完 "HideComplete"；IsShow 字段未实测可靠）
+                var state = ReadFieldText(ew, flags, "ShowState");
+                if (state != "Show" && !ReadBoolField(ew, flags, "IsShow"))
+                {
+                    // 槽位未在用/播完：移除该槽位的已抓键（复用后重新播报——
+                    // 连续采同种药材：上一件播完清键，新掉落同物品可再播）
+                    _announcedDropKeys.Remove($"s{i}");
+                    continue;
+                }
+                // 2026-08-14 诊断：槽位状态异常（非 Show/Min/HideComplete 的未知值）也要留痕——
+                // 仙藤采摘无播报排查：若状态是未知字符串（"None"/空等），这里静默跳过会让人
+                // 以为掉落没发生；打一条 5 秒节流日志便于定位。
+                if (state != "Show" && state != "Min" && state != "HideComplete")
+                {
+                    if (Environment.TickCount - _lastDropNameDiagTick > 5000)
+                    {
+                        _lastDropNameDiagTick = Environment.TickCount;
+                        A11yLog.Warning($"[Popup] 掉落槽位状态异常: State='{state}' IsShow={ReadBoolField(ew, flags, "IsShow")} CurItemID={ReadIntField(ew, flags, "CurItemID")}（未知状态，按在用处理）");
+                    }
+                }
+                var nm = ReadFieldText(ew, flags, "TxtName");
+                if (string.IsNullOrEmpty(nm))
+                {
+                    int id = ReadIntField(ew, flags, "CurItemID");
+                    if (id > 0) nm = BagItemTracker.ResolveItemName(id);
+                }
+                if (string.IsNullOrEmpty(nm))
+                {
+                    // 2026-08-12 诊断：在用条目读不出物品名（采集"土地婆炼丹材料"未播报排查）
+                    if (Environment.TickCount - _lastDropNameDiagTick > 5000)
+                    {
+                        _lastDropNameDiagTick = Environment.TickCount;
+                        A11yLog.Warning($"[Popup] 掉落条目读不出物品名: State={state} IsShow={ReadBoolField(ew, flags, "IsShow")} CurItemID={ReadIntField(ew, flags, "CurItemID")}");
+                    }
+                    continue;
+                }
+                // 数量：TxtNum 文本（"×2"/"2"）优先，读不到用 AllIncreaseNum 兜底；
+                // 数量为 1 也播报（×1）——2026-08-12 用户反馈：掉 1 颗时只念"获得龙胆"，
+                // 听不出是否漏报数量
+                string? num = null;
+                var numTxt = ReadFieldText(ew, flags, "TxtNum");
+                if (!string.IsNullOrEmpty(numTxt)) num = numTxt;
+                else
+                {
+                    float inc = ReadFloatField(ew, flags, "AllIncreaseNum");
+                    if (inc > 0) num = inc.ToString("0.##");
+                }
+                string text;
+                if (num != null)
+                {
+                    // 清理"×"/"x"前缀后统一拼"×N"（TxtNum 可能自带乘号，原拼接出"××2"）
+                    var n = num.Trim().TrimStart('×', 'x', 'X');
+                    text = n.Length > 0 ? $"获得{nm}×{n}" : $"获得{nm}";
+                }
+                else
+                {
+                    text = $"获得{nm}";
+                }
+                keys.Add($"s{i}|{text}");
+            }
+
+            // ── 中件/精魄掉落（2026-08-14 补）：开宝箱等获得灵蕴大额/特殊物品走
+            // DropMiddleItem（GainPerformance=Small）、精魄走 SpiritItem（ItemType==1），
+            // 原只读 DropItemList（GainPerformance=Min）→ 宝箱/精魄掉落漏报。──
+            AddMiddleDropKey(page, flags, keys);
+            AddSpiritDropKey(page, flags, keys);
+        }
+        catch { }
+        return keys;
+    }
+
+    /// <summary>中件掉落键（DropMiddleItem：GainPerformance=Small 的单件展示——灵蕴大额/特殊物品，
+    /// 2026-08-14 补：开宝箱获得灵蕴等走此通道，原只读 DropItemList 漏报）。
+    /// 展示中（ShowState==Show）读 CurItemData（ItemOne 的 id_/num_），未展示时移除其键。</summary>
+    static void AddMiddleDropKey(GSUIPage page, System.Reflection.BindingFlags flags, List<string> keys)
+    {
+        try
+        {
+            var mid = ReadField(page, flags, "DropMiddleItem");
+            if (mid == null) { RemoveKeyByPrefix("mid|"); return; }
+
+            // ShowState 在基类 BI_DropAdvanceCS（protected），沿继承链读
+            var state = ReadFieldTextHierarchy(mid, flags, "ShowState");
+            if (state != "Show") { RemoveKeyByPrefix("mid|"); return; }
+
+            var cur = ReadField(mid, flags, "CurItemData");   // ItemOne 结构体（装箱）
+            int id = ReadIntField(cur, flags, "id_");
+            if (id <= 0) { RemoveKeyByPrefix("mid|"); return; }
+            int num = ReadIntField(cur, flags, "num_");
+
+            var nm = BagItemTracker.ResolveItemName(id);
+            if (string.IsNullOrEmpty(nm)) { RemoveKeyByPrefix("mid|"); return; }
+
+            keys.Add($"mid|{BuildGainText(nm!, num)}");
+        }
+        catch { }
+    }
+
+    /// <summary>精魄掉落键（SpiritItem：ItemType==1 精魄，2026-08-14 补）。
+    /// 读 CurItemID（Reset 时清 0，非 0 即展示中）→ 精魄名 + AllIncreaseNum 累计数量。</summary>
+    static void AddSpiritDropKey(GSUIPage page, System.Reflection.BindingFlags flags, List<string> keys)
+    {
+        try
+        {
+            var sp = ReadField(page, flags, "SpiritItem");
+            if (sp == null) { RemoveKeyByPrefix("spirit|"); return; }
+
+            int id = ReadIntField(sp, flags, "CurItemID");
+            if (id <= 0) { RemoveKeyByPrefix("spirit|"); return; }
+
+            var nm = BagItemTracker.ResolveSoulSkillName(id) ?? BagItemTracker.ResolveItemName(id);
+            if (string.IsNullOrEmpty(nm)) { RemoveKeyByPrefix("spirit|"); return; }
+
+            int num = (int)ReadFloatField(sp, flags, "AllIncreaseNum");
+            keys.Add($"spirit|{BuildGainText(nm!, num)}");
+        }
+        catch { }
+    }
+
+    /// <summary>获得文本：数量&gt;1 拼"×N"，否则只报"获得名字"（与 DropItemList 分支同语义）。</summary>
+    static string BuildGainText(string name, int num)
+        => num > 1 ? $"获得{name}×{num}" : $"获得{name}";
+
+    /// <summary>按前缀移除已抓键（中件/精魄展示结束时清键，下次同物品可再记）。</summary>
+    static void RemoveKeyByPrefix(string prefix)
+    {
+        try
+        {
+            var toRemove = new List<string>();
+            foreach (var k in _announcedDropKeys)
+                if (k.StartsWith(prefix, StringComparison.Ordinal)) toRemove.Add(k);
+            foreach (var k in toRemove) _announcedDropKeys.Remove(k);
+        }
+        catch { }
+    }
 
     /// <summary>沿继承链取字段**原始值**（2026-09-20）：ReflectCache.FieldValue 只查对象自身类型，
     /// private 基类字段取不到（`Type.GetField` 不返回基类 private）——UINewGamePlusGuide 这类
@@ -807,9 +1086,9 @@ public static class PopupSpeaker
             }
 
             // 2.7) 特殊掉落/习得展示数据读取（UIDropSpecial 专用，2026-08-11 用户需求）。
-            // 掉落/获得展示（UIMDropMain）不在这里读：2026-09-21 起物品播报整体移出本类，
-            // 改由数据侧 DropAnnouncer（DSDropMain.DoASetDropItem）负责（详见其头注）；
-            // TryAnnounce 对 MDropMain 直接早退。此处仅 UIDropSpecial 的数据路径：
+            // 掉落/获得展示（UIMDropMain）不在这里读：由 <see cref="DropPoll"/> 单独负责
+            // （2026-09-28 回退到最原始的面板朗读），TryAnnounce 对 MDropMain 直接早退。
+            // 此处仅 UIDropSpecial 的数据路径：
             // 数据/文本在视图（DropSpecial 字段 = VIDropSpecial）上——页面实例 CurItemID 恒 0
             // （F2 探针 2026-08-12 实证），视图 CurItemID=5101 才是真值。激活瞬间数据可能未就绪
             // → 空文本不设防重，Poll 持续重试。
@@ -983,6 +1262,26 @@ public static class PopupSpeaker
         }
         catch { }
         return false;
+    }
+
+    /// <summary>反射读字段原始值（不解析文本/不拆 GSUIBiProp；句柄走 ReflectCache 缓存）。
+    /// 2026-09-28 从 76503a0^ 捞回（掉落面板朗读要用，flags 参数为与原调用点一致而保留）。</summary>
+    static object? ReadField(object? obj, System.Reflection.BindingFlags flags, string name)
+        => ReflectCache.FieldValue(obj, name);
+
+    /// <summary>反射读 Float 字段（含 GSUIBiProp 包装解包），读不到返回 0。
+    /// 2026-09-28 从 76503a0^ 捞回（掉落面板的 AllIncreaseNum 数量兜底要用）。</summary>
+    static float ReadFloatField(object? obj, System.Reflection.BindingFlags flags, string name)
+    {
+        if (obj == null) return 0;
+        try
+        {
+            var v = ReflectCache.FieldValue(obj, name);
+            if (v is float fv) return fv;
+            if (v != null && ReflectCache.BiPropValue(v) is float pfv) return pfv;
+        }
+        catch { }
+        return 0;
     }
 
     /// <summary>枚举对象上的列表字段（字段值可能是 List 或 GSUIBiList 包装；解包句柄走 ReflectCache）。</summary>

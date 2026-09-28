@@ -159,12 +159,12 @@ public sealed class WkAccess : ICSharpMod
         // 文案就是参数里那个 FText（游戏已本地化的原话），一个字不用猜。
         CommTipsSpeaker.Apply(_harmony);
 
-        // 物品记账本（2026-09-27 用户拍板"试试看"）：挂 DSDropMain.DoASetDropItem，**只记账不出声**——
-        // 便签由音效版在听到 EVT_ui_hud_hint_itemsmall_drop / lingyun_drop 时取走念（跟音效同步、
-        // 名字数量准），放满 1.5 秒没人取（不认识的音效/根本没提示音）就由记账本兜底念，不漏。
-        // 前身 DropAnnouncer（2026-09-21 引入、09-27 撤掉）自己抢断式开口，历史里可取回：
-        //   git show 5736aca:csharp/WkAccess/BM/UI/DropAnnouncer.cs
-        DropLedger.Apply(_harmony);
+        // 物品到手播报（2026-09-28 用户拍板"换回第一个最原始的那个"）：回退到最原始的面板朗读——
+        // 读 UIMDropMain 的 DropItemList/DropMiddleItem/SpiritItem，挂在 PopupSpeaker 的轮询里
+        // （DropPoll，不用单独接线）。横幅在屏上时把话攒着，等横幅消失再念。
+        // 中途用过、现已删除的两版（历史里可取回）：
+        //   git show 5736aca:csharp/WkAccess/BM/UI/DropAnnouncer.cs   （数据侧自己开口，09-21~09-27）
+        //   git show 4e7749f:csharp/WkAccess/BM/UI/DropLedger.cs      （记账本 + 听锣取便签，09-27~09-28）
 
         A11yLog.Info($"{ModNameFull} Init END.");
     }
@@ -294,9 +294,8 @@ public sealed class WkAccess : ICSharpMod
         TrailRecorder.Stop(speak: false);   // 真实轨迹录制（Ctrl+Y）：卸载/热重载时把缓冲落盘（2026-09-25）
 #endif
         GuideTipSpeaker.Stop();   // 教学提示条朗读（ID=65）：卸载后旧代码不再开口（2026-09-21）
-        SoundHintSpeaker.Stop();  // 提示音播报（经验/游记/灵蕴/物品到手，2026-09-27 捞回）：退订经验绑定 + 作废在途攒稿
+        SoundHintSpeaker.Stop();  // 提示音播报（经验/游记/棍势，2026-09-27 捞回）：退订经验绑定 + 作废在途攒稿
         CommTipsSpeaker.Stop();   // 界面提示朗读（2026-09-27）：旧程序集不再开口
-        DropLedger.Stop();        // 物品记账本（2026-09-27）：作废便签 + 断开兜底喊话口
         SpeechQueue.Stop();       // 播报排队线：停轮询 + 作废在队的话（2026-09-22）
         ReviewMode.Stop();        // 复查播报记录：旧程序集不再响应按键回调（记录文件保留）
         SpeechHistory.Stop();     // 复查记录缓存清空（文件已在每条记录时逐条落盘，不会丢）

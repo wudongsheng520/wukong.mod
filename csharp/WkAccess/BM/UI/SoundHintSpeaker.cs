@@ -31,15 +31,14 @@ namespace WkAccess.BM.UI;
 /// 整体撤掉、连文件一起移出仓库（历史里可取回：<c>git show 5736aca:csharp/WkAccess/BM/UI/DropAnnouncer.cs</c>）。
 /// 于是原文里"灵蕴只做兜底"的那套去重（<c>NoteDropAnnounced</c> + 2 秒窗口）失去了来源，一并删除。
 ///
-/// 2026-09-27 稍后（用户拍板"试试看"）：Ctrl+W 捕获抓到"东西到手"那一声的名字——
-/// <c>EVT_ui_hud_hint_itemsmall_drop</c>（实机：采龙胆，进包后 78 毫秒响；见 <see cref="DropLedger"/> 头注）。
-/// 于是把两条路拼起来，做成"音效发令 + 数据记账"：
-///   · 记账：<see cref="DropLedger"/> 挂 DSDropMain.DoASetDropItem，只把"获得X×N"记在便签上，不出声；
-///   · 同步：听到 itemsmall_drop / lingyun_drop → 取走便签当场念（名字数量准，且起点就是那声提示音）；
-///     2026-09-28 起一次锣只取一张（一声锣念一件，"方案二"，见 <see cref="DropLedger"/> 头注）；
-///   · 兜底：便签放满 <see cref="DropLedger.FallbackMs"/> 还没人来取（= 那声我们不认识，或这东西没提示音）
-///     → 记账本自己喊话，晚一点但绝不漏（2026-09-27 实机：采仙藤一声不吭就是这么漏的）。
-///   · 不认识的新提示音：日志记一行（同一个名字只记一次，Ctrl+W 都不用按）。
+/// 2026-09-27 稍后曾短暂做过"音效发令 + 数据记账"（听到 <c>itemsmall_drop</c> 就取
+/// <c>DropLedger</c> 的便签念，见历史版本）。**2026-09-28 用户拍板整体回退到最原始的面板朗读**：
+/// 物品/灵蕴/精魄改回读 <c>UIMDropMain</c> 面板（<see cref="PopupSpeaker"/> 的 <c>CollectDropGains</c>），
+/// 本条音效路**不再管到手播报**（这里再念一遍就是同一件东西念两遍）。
+/// 那一整套（<c>DropLedger</c> 记账本 + 取便签 + 1.5 秒兜底）已整体删除，历史里可取回：
+/// <c>git show 4e7749f:csharp/WkAccess/BM/UI/DropLedger.cs</c>。
+/// 到手族那些音效名（itemsmall_drop / itemmedium_drop_* / itembig_show / bianshen_firstget…）
+/// 继续列进"已知不念"，免得被当成未收录的名字记日志。
 ///
 /// 2026-09-27 第三轮（用户需求原话："既然已经有了所有的音效和用途，那就先把获取播报和掉落物播报
 /// 适配好，技能冷却这种界面播报最好也能适配好"）。这一轮做了三件事：
@@ -55,11 +54,13 @@ namespace WkAccess.BM.UI;
 ///   全挂，与 CaptureProbe 的抓法一致（<c>UAkGameplayStatics</c> 那三个底层入口仍只在 Ctrl+W 时挂，
 ///   不常开——常开没必要，UI 音效全走上面 6 个口子）。
 ///
-/// 【二】到手族补全（名字全部来自 <c>docs/audio/events-by-category.tsv</c> 总表 +
+/// 【二】到手族**名单**补全（名字全部来自 <c>docs/audio/events-by-category.tsv</c> 总表 +
 ///   <c>SFX/UI/HUD/</c> 目录清单，见 <c>docs/audio/README.md</c>）：
-///     itemsmall_drop / itemmedium_drop_level01|02|03 / itemmedium_drop_quest → 取便签念
-///     itembig_show / itembig_show_p2（大件展示=精魄/习得/贵重物）→ 同上（这一轮新补）
-///     itembig_disappear（收起）、talentpoint_gain（灵光点，PopupSpeaker 已按数值念过）→ 已知不念
+///     itemsmall_drop / itemmedium_drop_level01|02|03 / itemmedium_drop_quest
+///     itembig_show / itembig_show_p2（大件展示=精魄/习得/贵重物）
+///     bianshen_firstget（首次获得变身）
+///     → 2026-09-27 当天是"取便签念"，**2026-09-28 起一律不念**（到手播报已回退到面板朗读）
+///     itembig_disappear（收起）、talentpoint_gain（灵光点，PopupSpeaker 已按数值念过）→ 同样不念
 ///
 /// 【三】界面/状态提示族（"技能冷却这种界面播报"）。原则：**只念游戏自己写了文案的**——
 ///   法力不足、气力不足、消耗不够这些，屏幕上就写着原话，由 <see cref="CommTipsSpeaker"/> 挂
@@ -91,9 +92,11 @@ static class SoundHintSpeaker
     /// <summary>订经验绑定的节流（每帧的 Tick 内部节流到 1 秒一次）。</summary>
     const int TickMs = 1000;
 
-    // ── 到手族（→ <see cref="DropLedger"/> 取便签念）──────────────────────────
+    // ── 到手族（**2026-09-28 起只列名单、不出声**：到手播报已回退到 PopupSpeaker 面板朗读）──
     const string EvtXpGain = "EVT_ui_hud_hint_xp_gain";
     const string EvtTravelNoteDrop = "EVT_ui_hud_hint_travelnote_drop";
+    /// <summary>灵蕴到账。**本类不念**（2026-09-28 起）——灵蕴走 UIMDropMain 的 DropMiddleItem 展示，
+    /// 由 <see cref="PopupSpeaker"/> 的面板朗读念"获得灵蕴×N"；这里再干念一句"获得灵蕴"就是重复。</summary>
     const string EvtLingyunDrop = "EVT_ui_hud_hint_lingyun_drop";
 
     /// <summary>大件展示（精魄/法术习得/贵重物）：门 4 的 AkEvent 版与门 1 的字符串版各一个名字。
@@ -111,20 +114,14 @@ static class SoundHintSpeaker
 
     /// <summary>"有东西到手"那一族：实机见过 itemsmall_drop（采龙胆，20:10 捕获）与
     /// itemmedium_drop_level01（蜂山石髓，20:22 实机）。**按名字规律认，不写死档位**——
-    /// 游戏以后加"大件"档（itembig…）也自动进同步那条腿，不用再补名单。
     /// 覆盖：itemsmall_drop / itemmedium_drop_level01|02|03 / itemmedium_drop_quest。
-    /// 误命中无害：账本上没便签时取到 null，一声不吭。</summary>
+    /// 2026-09-28 起只用于"别把这些名字记成未收录"，不再触发任何念白。</summary>
     static bool IsItemDropHint(string e) =>
         e.StartsWith("EVT_ui_hud_hint_item", StringComparison.Ordinal) && e.Contains("_drop");
 
     /// <summary>首次获得变身：与"习得法术/变身"同一次到手（DropSpecial 那一套），
-    /// 所以也当成"取便签"的令——便签上有名字数量就念，没有就一声不吭。</summary>
+    /// 2026-09-28 起同样只列名单、不念（到手播报回退到面板）。</summary>
     const string EvtBianshenFirstGet = "EVT_ui_hud_hint_bianshen_firstget";
-
-    /// <summary>这一声算"东西到手"（→ 去记账本取便签念）：三种来源合一。
-    /// 大件展示两个名字分别来自门 4（AkEvent 版）与门 1（字符串版）。</summary>
-    static bool IsPickupHint(string e) =>
-        IsItemDropHint(e) || e == EvtItembigShow || e == EvtItembigShowP2 || e == EvtBianshenFirstGet;
 
     /// <summary>教学提示条那一声：由 <see cref="GuideTipSpeaker"/> 挂 UI 显示时念，本类不管，
     /// 但列进"已知"，免得被当成未收录的名字记进日志。</summary>
@@ -209,9 +206,6 @@ static class SoundHintSpeaker
     {
         _alive = true;
         lock (_lock) { _pending.Clear(); _loggedUnknownHints.Clear(); }
-        // 记账本的兜底喊话口先接上：万一下面 GSUIAudioUtil 没找到（游戏改了结构），
-        // 物品还有"1.5 秒兜底"这条腿能出声，不至于连名字都不念。
-        DropLedger.OnFallback = QueueItem;
         int n = 0;
         try
         {
@@ -260,16 +254,15 @@ static class SoundHintSpeaker
             catch (Exception ex) { A11yLog.Warning($"[SoundHint] 挂 PlayUISoundWithAkEvent 失败: {ex.Message}"); }
         }
         catch (Exception ex) { A11yLog.Warning($"[SoundHint] 音效入口挂载异常: {ex.Message}"); }
-        A11yLog.Info($"[SoundHint] ✅ 提示音播报挂钩完成：音效入口 {n} 个（经验/游记/灵蕴/物品到手/界面提示/棍势/变身/心跳）");
+        A11yLog.Info($"[SoundHint] ✅ 提示音播报挂钩完成：音效入口 {n} 个（现在只念经验/游记/棍势；物品到走在面板那边）");
     }
 
-    /// <summary>热重载/卸载：退订经验绑定 + 作废在途攒稿（记账本的喊话口由 DropLedger.Stop 断开）。</summary>
+    /// <summary>热重载/卸载：退订经验绑定 + 作废在途攒稿。</summary>
     public static void Stop()
     {
         _alive = false;
         _mergeGen++;
         lock (_lock) _pending.Clear();
-        DropLedger.OnFallback = null;
         UnhookXpBind();
         _lastKillName = null;
     }
@@ -301,28 +294,11 @@ static class SoundHintSpeaker
         catch (Exception ex) { A11yLog.Warning($"[SoundHint] 大件展示音处理异常: {ex.Message}"); }
     }
 
-    /// <summary>按事件名分支：认得的念一句（或取便签念），不认得的记一行。</summary>
+    /// <summary>按事件名分支：认得的念一句，不认得的记一行。
+    /// 2026-09-28 起"东西到手"那一族（含大件展示、灵蕴）**一个字都不念**——到手播报已整体回退到
+    /// <see cref="PopupSpeaker"/> 的面板朗读，这里再念就是同一件东西念两遍；见类头注。</summary>
     static void Handle(string e)
     {
-        // ① 东西到手（含大件展示）：取走记账本上的便签当场念——名字/数量来自数据侧，
-        //    开口时机来自这声音效。itembig_show 走门 4（AkEvent），其余走门 1/2。
-        //    2026-09-28 起**一声锣只取一张**（方案二，见 DropLedger 头注）：锣响一件念一件，
-        //    同一批剩下的由 1.5 秒兜底整批念；几声锣挨得近（< 250ms）时下面的攒稿窗口自会合并。
-        if (IsPickupHint(e))
-        {
-            var got = DropLedger.ClaimItems();
-            if (got != null) { QueueItem(got); return; }
-            // 账本上没有便签。两种情形用"刚刚才念过"分开，事后看日志一眼可辨：
-            //   · 这一声锣是重复的/追着来的（这件东西刚在上一声锣上念过）；
-            //   · 真没走记账入口（例如大件展示是习得法术的过场、精魄收取，都不进 DSDropMain）
-            //     ——这种若是数据侧有便签，1.5 秒兜底会念，不必在这里重复。
-            if (DropLedger.ClaimedWithin())
-                A11yLog.Debug($"[SoundHint] 重复的到手提示音（这批刚念过）: {e}");
-            else
-                A11yLog.Info($"[SoundHint] 到手提示音，但账本上没有便签、也没刚念过（不走记账入口？）: {e}");
-            return;
-        }
-
         switch (e)
         {
             case EvtXpGain:
@@ -335,9 +311,8 @@ static class SoundHintSpeaker
                 break;
 
             case EvtLingyunDrop:
-                // 灵蕴到账。记账本上若有便签（灵蕴也走 DSDropMain.DoASetDropItem）就念带数量的
-                // "获得灵蕴×N"；没有便签（记账挂点没挂上/这条音效另有来源）才退回干念法。
-                QueueItem(DropLedger.ClaimMoney() ?? "获得灵蕴");
+                // 灵蕴到账。2026-09-28 起本类不念——灵蕴走面板的 DropMiddleItem 展示，
+                // 由 PopupSpeaker 念"获得灵蕴×N"（带数量），这里再干念一句就是重复。
                 break;
 
             case EvtFashuUnfull:
@@ -408,15 +383,6 @@ static class SoundHintSpeaker
         || e == EvtGunshiQiehuan || e == EvtGunshiMax || e == EvtXintiao || e == EvtXintiaoStop
         || e.StartsWith(EvtGunshiLevelPrefix, StringComparison.Ordinal)
         || IsItemDropHint(e);
-
-    /// <summary>记账本递来的**物品**播报（"获得龙胆×2"/"获得灵蕴×108"）：除了念，还写进复查记录
-    /// （Ctrl+L）——掉落是"东西到手"的确认音，被抢断或没听清时还能翻回来（原 DropAnnouncer 也记）。</summary>
-    static void QueueItem(string? text)
-    {
-        if (string.IsNullOrEmpty(text)) return;
-        try { SpeechHistory.Add(text!); } catch { }
-        Queue(text!);
-    }
 
     // ───────────────────────────── 外部喂进来的事实 ─────────────────────────────
 

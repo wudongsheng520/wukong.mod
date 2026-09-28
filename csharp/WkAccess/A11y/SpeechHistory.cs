@@ -10,8 +10,8 @@ namespace WkAccess.A11y;
 /// 这里把**当时真念出去的那一句**攒起来，随时能翻回去听。
 ///
 /// 记什么（用户拍板，别的都不记）：
-///   ① 掉落（<see cref="WkAccess.BM.UI.SoundHintSpeaker"/> 念的"获得X×N"，名字数量来自
-///      <see cref="WkAccess.BM.UI.DropLedger"/> 记账本；原 DropAnnouncer 2026-09-27 已撤）
+///   ① 掉落（<see cref="WkAccess.BM.UI.PopupSpeaker"/> 读 UIMDropMain 面板念的"获得X×N"；
+///      2026-09-28 回退到最原始的面板路，中途的数据侧 DropAnnouncer / 记账本 DropLedger 都已删除）
 ///   ② 教学（横幅 <see cref="WkAccess.BM.UI.GuideTipSpeaker"/> + 图文弹窗 GuidePopboxSpeaker）
 ///   ③ 游戏自己冒出来的弹窗 + 打坐奖励 + 升级（都在 PopupSpeaker 里）
 /// 不记：扫描、导航、交互提示（上香/宝箱/采集物）、页面名、喝葫芦回复、F1 朗读、危险/击杀播报——
