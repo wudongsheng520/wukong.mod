@@ -66,10 +66,21 @@ public static class B1WidgetExtractors
 
     #region 设置菜单提取器
 
+    // 2026-09-29（用户拍板）：设置菜单各项**撤掉类型词前缀**，只念「名字（- 值）」。
+    // 由来：这页朗读最早是 Lua 版（ue4ss/.../UIHooks/SettingMenu.lua，作者 inkydragon），
+    // 原格式是「名字 + 类型 + 值」（如「水平视角翻转 左右单项选择 关闭」），标签页只念名字；
+    // 移植到 C# 时翻成了「类型 - 名字 - 值」，还给标签页新加了「标签页 - 」前缀。
+    // 盲人用户手柄逐项翻时的实测：标签页 / 多选按钮 / 拖动条 / 下拉框 / 下拉项 / 图标按钮 /
+    // 文本按钮 / 按键配置这些类型词全是噪音，名字+值已经够听；且「多选按钮」一词本身也不准
+    // （它是左右切换的开关，不是多选）。用户先只点了标签页与多选按钮，随即追加「就是那些
+    // 什么图标按钮、拖动条、下拉框之类的全都修了吧」——故本区整块统一，不再逐个保留。
+    // 全仓只有本文件在拼这几个词，没有任何模块按它们做判断（删前缀无副作用）。
+    // 判空一律用 IsNullOrEmpty 而不是 != null：FindTextByName 碰到空 UTextBlock 会返回 ""，
+    // 照原样 return 就会从"念个前缀"退化成"一声不吭"，还跳过 FindAnyText 兜底。
     static string? Extract_SettingTab(UUserWidget w)
     {
         var label = B1WidgetResolvers.FindTextByName(w, "TxtName");
-        if (label != null) return $"标签页 - {label}";
+        if (!string.IsNullOrEmpty(label)) return label;
         return UIScreenTextProvider.FindAnyText(w);
     }
 
@@ -80,8 +91,9 @@ public static class B1WidgetExtractors
 
         var label = B1WidgetResolvers.FindTextByName(biBtn, "TxtName");
         var value = B1WidgetResolvers.FindTextByName(w, "TxtDesc");
-        if (label != null && value != null) return $"多选按钮 - {label} - {value}";
-        if (label != null) return $"多选按钮 - {label}";
+        // 值读不到就只念名字，别念出个孤零零的破折号；名字也读不到才退回 FindAnyText。
+        if (!string.IsNullOrEmpty(label) && !string.IsNullOrEmpty(value)) return $"{label} - {value}";
+        if (!string.IsNullOrEmpty(label)) return label;
         return UIScreenTextProvider.FindAnyText(w);
     }
 
@@ -93,16 +105,15 @@ public static class B1WidgetExtractors
         var biBtn2 = GSUIUtil.FindChildWidget(biBtn1, "BI_Btn") as UUserWidget;
         var label = B1WidgetResolvers.FindTextByName(biBtn2, "TxtName");
         var value = B1WidgetResolvers.FindTextByName(biBtn1, "TxtDesc");
-        if (label != null && value != null) return $"下拉框 - {label} - {value}";
-        if (label != null) return $"下拉框 - {label}";
+        if (!string.IsNullOrEmpty(label) && !string.IsNullOrEmpty(value)) return $"{label} - {value}";
+        if (!string.IsNullOrEmpty(label)) return label;
         return UIScreenTextProvider.FindAnyText(w);
     }
 
     static string? Extract_ModeBtnItem(UUserWidget w)
     {
-        var label = UIScreenTextProvider.FindAnyText(w);
-        if (label != null) return $"下拉项 - {label}";
-        return null;
+        // 原念「下拉项 - {名字}」，撤前缀后与通用兜底同义，直接取控件里第一段文本。
+        return UIScreenTextProvider.FindAnyText(w);
     }
 
     static string? Extract_SettingSliderItem(UUserWidget w)
@@ -111,17 +122,17 @@ public static class B1WidgetExtractors
         if (biBtn == null) return null;
 
         var label = B1WidgetResolvers.FindTextByName(biBtn, "TxtName");
-        if (label != null)
+        if (!string.IsNullOrEmpty(label))
         {
             var biSlider = GSUIUtil.FindChildWidget(w, "BI_Slider") as UUserWidget;
             if (biSlider != null)
             {
                 var value = B1WidgetResolvers.FindTextByName(biSlider, "TxtNum");
-                if (value != null) return $"拖动条 - {label} - {value}";
+                if (!string.IsNullOrEmpty(value)) return $"{label} - {value}";
                 value = UIScreenTextProvider.FindAnyText(biSlider);
-                if (value != null) return $"拖动条 - {label} - {value}";
+                if (!string.IsNullOrEmpty(value)) return $"{label} - {value}";
             }
-            return $"拖动条 - {label}";
+            return label;
         }
         return UIScreenTextProvider.FindAnyText(w);
     }
@@ -132,14 +143,14 @@ public static class B1WidgetExtractors
         if (biBtn == null) return null;
 
         var label = B1WidgetResolvers.FindTextByName(biBtn, "TxtName");
-        if (label != null) return $"图标按钮 - {label}";
+        if (!string.IsNullOrEmpty(label)) return label;
         return UIScreenTextProvider.FindAnyText(w);
     }
 
     static string? Extract_SettingMainBtn(UUserWidget w)
     {
         var label = B1WidgetResolvers.FindTextByName(w, "TxtName");
-        if (label != null) return $"文本按钮 - {label}";
+        if (!string.IsNullOrEmpty(label)) return label;
         return UIScreenTextProvider.FindAnyText(w);
     }
 
@@ -157,10 +168,10 @@ public static class B1WidgetExtractors
         if (biBtn == null) return null;
 
         var label = B1WidgetResolvers.FindTextByName(biBtn, "TxtName");
-        if (label == null) return UIScreenTextProvider.FindAnyText(w);
+        if (string.IsNullOrEmpty(label)) return UIScreenTextProvider.FindAnyText(w);
 
         var keyName = ReadKeyFromIconWidget(w);
-        return $"按键配置 - {label} - {keyName}";
+        return $"{label} - {keyName}";
     }
 
     /// <summary>从控件树中查找 UGSInputActionIcon 并读取按键名</summary>
