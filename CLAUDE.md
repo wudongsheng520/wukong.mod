@@ -4,17 +4,20 @@
 
 ## 项目概述
 
-《黑神话：悟空》无障碍 Mod，分为四部分：
+《黑神话：悟空》无障碍 Mod，分为两部分：
 
-- **UE4SS 部分：** `ue4ss/BlackMythA11y/`（Lua 脚本）+ `ue4ss/BlackMythA11yCpp/`（C++ 插件）+ `ue4ss/RE-UE4SS/`（框架），同属一个 UE4SS Mod 项目
-- **C# 部分：** `csharp/` — 通过 B1CSharpLoader 框架热加载的 C# Mod
-- **Pak 部分：** `pak/` — UE4 pak 打包形式的 Mod（直接替换游戏资产/配置）
+- **C# 部分：** `csharp/` — 通过 B1CSharpLoader 框架热加载的 C# Mod（**当前唯一在维护、也是唯一在发布的实现**）
 - **项目公共部分：** `docs/`（公共文档 + 设计思路）
 
-各模块 README：[UE4SS](ue4ss/README.md) | [C#](csharp/README.md) | [Pak](pak/README.md)
+> 历史：早期还有 **UE4SS 部分**（`ue4ss/`，Lua + C++ Tolk 桥）与 **Pak 部分**（`pak/`），
+> 两者均已废弃并于 2026-09-28 从仓库移除。UE4SS 那条最后改动停在 2026-08-29、C++ 插件
+> 从未编译出成品、从未发布过安装包，功能已全部由 C# 版覆盖。迁移评估见
+> [csharp/docs/csharp_technical_validation.md](csharp/docs/csharp_technical_validation.md)；
+> 保留下来的界面控件树等资料见 [docs/archive-ue4ss/](docs/archive-ue4ss/)。
 
-> **注意：** 仓库中的 `GameDir` 软链接指向本地游戏安装目录，用于 Mod 部署和调试。  
-> 具体 Mod 部署通过各部分的 `*Mods-*` / `*.lnk` 软链接指向游戏目录下的对应位置。
+各模块 README：[C#](csharp/README.md)
+
+> **注意：** 仓库中的 `GameDir` 软链接指向本地游戏安装目录，用于 Mod 部署和调试。
 
 C# Mod 开发指引见 [csharp/docs/csharp_dev.md](csharp/docs/csharp_dev.md)。架构规范见 [csharp/docs/architecture.md](csharp/docs/architecture.md)。
 
@@ -22,19 +25,6 @@ C# Mod 开发指引见 [csharp/docs/csharp_dev.md](csharp/docs/csharp_dev.md)。
 
 ```
 Root/
-│
-├── 📦 UE4SS 部分 (ue4ss/)
-│   ├── BlackMythA11y/           # Lua 脚本（入口 main.lua + UIHooks/）
-│   │   ├── Scripts/             # 源码 + UIHooks/ 子模块
-│   │   └── dlls/                # C++ 插件 DLL
-│   ├── BlackMythA11yCpp/        # C++ 插件源码（xmake 构建）
-│   │   ├── mod.cpp / dllmain.cpp
-│   │   └── include/             # mod.hpp, Tolk.h
-│   ├── RE-UE4SS/                # UE4SS 框架（上游 submodule）
-│   ├── release/                 # 发布包
-│   ├── tools/                   # 构建/打包脚本
-│   ├── docs/                    # 开发文档
-│   ├── Binaries/ + Intermediates/
 │
 ├── 📦 C# 部分 (csharp/)
 │   ├── B1CSharpLoader/          # C# 加载器框架（来自上游）
@@ -46,27 +36,19 @@ Root/
 │   │   ├── ModMain.cs           # Mod 入口 + 生命周期
 │   │   └── BuildInfo.cs / GlobalUsings.cs
 │
-├── 📦 Pak 部分 (pak/)
-│   ├── b1/                      # UE 测试工程
-│   └── README.md
-│
 ├── 📦 公共部分
-│   └── docs/                    # 功能清单、设计思路、DLL 参考
+│   ├── docs/                    # 功能清单、设计思路、DLL 参考
+│   │   └── archive-ue4ss/       # 已废弃 UE4SS 路线仅留的资料（无代码，见其 README）
+│   └── tools/                   # 打包 / 发版 / 数据生成脚本
 │
 └── CLAUDE.md                    # 本文件
 ```
 
 ## 软链接索引
 
-仓库中使用软链接连接本地游戏环境和部署目录：
-
 | 软链接 | 指向 | 用途 |
 |---|---|---|
-| `GameDir` | 游戏安装根目录 | 根入口 |
-| `ue4ss/Mods-lua` | 游戏 UE4SS Mods 目录 | Lua Mod 热部署 |
-| `ue4ss/ue4ss.lnk` | 游戏 ue4ss 目录 | UE4SS 文件引用 |
-| `csharp/Mods-cs` | 游戏 C# Mods 目录 | C# Mod 热部署 |
-| `csharp/CSLoader.lnk` | 游戏 CSharpLoader 目录 | 加载器引用 |
+| `GameDir` | 游戏安装根目录 | 根入口（部署与调试都经它） |
 
 ## 提交规范
 

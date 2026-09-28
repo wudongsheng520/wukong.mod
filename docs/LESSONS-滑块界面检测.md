@@ -173,16 +173,15 @@ UE 列表条目的标准机制：**每个格子控件持有"当前列表条目�
 ## 附5：开发者文档库是第一优先级（2026-08-03 补充，挨批后记录）
 
 ### 教训
-识别任何界面/控件前，**先查 `ue4ss/docs/BUI.WidgetTree/` 目录**——开发者 dump 了
+识别任何界面/控件前，**先查 `docs/archive-ue4ss/BUI.WidgetTree/` 目录**——开发者 dump 了
 主要页面的控件树（BUI_TalentMain_C.txt 等），**连中文标注都有**：
-`AbilityIcon1_KB # <---- 本事：根基`。以及 `release/12/14 界面补充说明.txt`、
-`docs/feature_list.md`、`docs/idea/` 分析文档。
+`AbilityIcon1_KB # <---- 本事：根基`。以及 `docs/feature_list.md`、`docs/idea/` 分析文档。
 
 本次教训：修"修行页神通/奇术"时在游戏里反复探针瞎猜半小时，
 其实 BUI_TalentMain_C.txt 早就标注了结构（本事=根基/棍法，右侧技能区=神通/奇术）。
 
 ### 正确流程（重要）
-1. 先查 `ue4ss/docs/BUI.WidgetTree/`（控件树文档，有中文注释）
+1. 先查 `docs/archive-ue4ss/BUI.WidgetTree/`（控件树文档，有中文注释）
 2. 再查 `release/*补充说明.txt`、`docs/idea/*.md`、`docs/feature_list.md`
 3. 最后才考虑游戏内探针（探针只用于文档没覆盖的部分）
 
@@ -236,7 +235,7 @@ GSLocalization.ToFText(key)                    → 中文描述
 
 ### 通用流程（重要）
 **排查"数据从哪来"的标准路径**：
-1. 查 `ue4ss/docs/BUI.WidgetTree/`（控件树，第一优先）
+1. 查 `docs/archive-ue4ss/BUI.WidgetTree/`（控件树，第一优先）
 2. 反编译对应 DLL（Mono.Cecil）看相关 UI 类的**方法体 IL**：
    - 找 SetText 调用 → 看数据来源方法链
    - 找 `GetXxxDesc` 静态方法 → 就是数据入口
