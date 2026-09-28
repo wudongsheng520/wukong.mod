@@ -470,7 +470,13 @@ static class SoundHintSpeaker
     /// 206 = 绑定初始化/读档回填（一进游戏就把存档经验当"获得"报一遍），
     /// 114 = 打坐（打坐奖励由 PopupSpeaker 单独播报，别重复念）。
     /// 新值不升（升级清零一类）也不当获得播。整个回调裹 try/catch——它跑在游戏的
-    /// SetValue 里，抛出去会把游戏 UI 更新带崩。</summary>
+    /// SetValue 里，抛出去会把游戏 UI 更新带崩。
+    ///
+    /// 口径（2026-09-28 用户）：<b>只念本次增量，不念累计值</b>——原话
+    /// "可以播报获得 xxx 经验，但不用播报共 xxxx 经验，太冗长"，于是原来那句
+    /// "获得经验X，共Y"里的"，共Y"整段去掉，<c>newValue</c> 不再参与拼串（仍参与
+    /// 上面两处判断：新值不升就不算获得）。数字来源不变：游戏自己的
+    /// <c>Progress.XpBind</c> 回调，X = 新值 − 旧值。</summary>
     static void OnXpChanged(ChangeReason reason, int oldValue, int newValue)
     {
         try
@@ -479,7 +485,7 @@ static class SoundHintSpeaker
             int r = reason?.Value ?? 0;
             if (r == 206 || r == 114) return;
             if (newValue <= oldValue) return;
-            Queue($"获得经验{newValue - oldValue}，共{newValue}");
+            Queue($"获得经验{newValue - oldValue}");
         }
         catch (Exception ex) { A11yLog.Warning($"[SoundHint] 经验播报异常: {ex.Message}"); }
     }
