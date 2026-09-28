@@ -229,7 +229,7 @@ var label = B1WidgetResolvers.FindTextByName(biBtn, "TxtName");
 var value = B1WidgetResolvers.FindTextByName(widget, "TxtDesc");
 
 // 组合朗读
-// e.g. "多选按钮 - 语言 - 简体中文"
+// e.g. "语言 - 简体中文"
 ```
 
 ### 4.2 从游戏数据库获取（推荐用于结构化查询）
@@ -345,17 +345,23 @@ if (detailDesc != null && detailDesc != currentValue)
 
 ## 6. Widget 类型与提取器对应总表
 
+> 2026-09-29：标签页 / 多选按钮 / 拖动条 / 下拉框 / 下拉项 / 图标按钮 / 文本按钮 / 按键配置
+> 这**一整套类型词前缀已全部撤掉**——盲人用户手柄逐项翻时它们是纯噪音，名字（+ 值）已经够听；
+> 且「多选按钮」一词本身也不准（它是左右切换的开关，不是多选）。用户先只点了标签页与
+> 多选按钮，随即追加「就是那些什么图标按钮、拖动条、下拉框之类的全都修了吧」，故整块统一。
+> 下表朗读模板已按现状更新；代码注释见 `B1WidgetExtractors.cs` 设置菜单提取器。
+
 | Widget 类名 | 控件类型 | 注册的提取器 | 朗读模板 |
 |---|---|---|---|
-| `BI_SettingTab_C` | 标签页 | `Extract_SettingTab` | `标签页 - {TxtName}` |
-| `BI_SettingFixedItem_C` | 多选按钮 | `Extract_SettingFixedItem` | `多选按钮 - {TxtName} - {TxtDesc}` |
-| `BI_SettingMenuItem_C` | 下拉框 | `Extract_SettingMenuItem` | `下拉框 - {TxtName} - {TxtDesc}` |
-| `BI_SettingSliderItem_C` | 拖动条 | `Extract_SettingSliderItem` | `拖动条 - {TxtName} - {TxtNum}` |
-| `BI_SettingIconItem_C` | 图标按钮 | `Extract_SettingIconItem` | `图标按钮 - {TxtName}` |
-| `BI_SettingMainBtn_C` | 文本按钮 | `Extract_SettingMainBtn` | `文本按钮 - {TxtName}` |
+| `BI_SettingTab_C` | 标签页 | `Extract_SettingTab` | `{TxtName}` |
+| `BI_SettingFixedItem_C` | 多选按钮 | `Extract_SettingFixedItem` | `{TxtName} - {TxtDesc}`（值读不到则只念名字） |
+| `BI_SettingMenuItem_C` | 下拉框 | `Extract_SettingMenuItem` | `{TxtName} - {TxtDesc}` |
+| `BI_SettingSliderItem_C` | 拖动条 | `Extract_SettingSliderItem` | `{TxtName} - {TxtNum}`（值读不到则只念名字） |
+| `BI_SettingIconItem_C` | 图标按钮 | `Extract_SettingIconItem` | `{TxtName}` |
+| `BI_SettingMainBtn_C` | 文本按钮 | `Extract_SettingMainBtn` | `{TxtName}` |
 | `BI_SettingMenuBtn_C` | 菜单按钮 | `Extract_SettingMenuBtn` | 嵌套 `BI_SettingMainBtn` |
-| `BI_SettingKeyItem_C` | 按键配置 | `Extract_SettingKeyItem` | `按键配置 - {TxtName} [??]` |
-| `BI_ModeBtnItem_C` | 下拉子项 | `Extract_ModeBtnItem` | `下拉项 - {Text}` |
+| `BI_SettingKeyItem_C` | 按键配置 | `Extract_SettingKeyItem` | `{TxtName} - {按键名}` |
+| `BI_ModeBtnItem_C` | 下拉子项 | `Extract_ModeBtnItem` | `{Text}`（与通用兜底同义） |
 
 ---
 
