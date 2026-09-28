@@ -398,6 +398,46 @@ $bossPlaceOnly = @{
     'boss.erlang'           = @{ place = 'place.erlang';           ch = 6 }
     'boss.dashengcanqu'     = @{ place = 'place.dashengcanqu';     ch = 6 }
 }
+# Game-native boss actor: level (the *_Monster / *_Seq_* sublevel the actor lives in) + world
+# coordinates, straight out of the actor dump (all-guids-dedup.jsonl). Two reasons this exists:
+#   1. the community table areas.json (previous source) has NO point for 4+ bosses at all --
+#      wrong conclusion drawn earlier: "the game data has no boss coordinates". It has; they sit
+#      in each map's *_Monster sublevel, e.g. PSD_Monster_ZhuBaJie / TAMER_PSD_ZhuBaJie_01B_C.
+#   2. boss rows previously carried an EMPTY level column, so nothing could ever decide "am I on
+#      that map right now" -- which is the one precondition for teleporting to a boss.
+# Every entry below was matched by the actor/level name naming that boss AND by agreeing with the
+# community point (0-60 m apart) where one exists. Bosses whose actor name could not be tied to
+# the boss with confidence are deliberately absent (they keep the areas.json coordinate).
+$bossActor = @{
+    'boss.dudidawang'        = @{ lv = 'ZYS01_Monster_XieZi';     x = -18513.7; y = -5568.8;   z = 2272.1 }
+    'boss.baiyanmojun'       = @{ lv = 'PSD_Monster_BaiYanMoJun'; x = 74690.7;  y = 142629.6;  z = 51989.5 }
+    'boss.huiyuemojun'       = @{ lv = 'ZYS01_Seq_MRXG02';        x = 11609.4;  y = 38255;     z = 8256.6 }
+    'boss.huangmei'          = @{ lv = 'LYS_Monster_HMPhaseOne';  x = -232012;  y = -105366.6; z = -14532.7 }
+    'boss.dashigandang'      = @{ lv = 'BYS_Monster_SGD';         x = -280334;  y = -89581.9;  z = -7170.4 }
+    'boss.xiaohuanglong'     = @{ lv = 'PSD_Monster_WuLong';      x = 148928.8; y = -44127.7;  z = 9592.3 }
+    'boss.bishuijinjingshou' = @{ lv = 'BSD02_seq_JJS';           x = 97967.5;  y = -75928.6;  z = 20724.5 }
+    'boss.zhizhuer'          = @{ lv = 'PSD_Monster_ZiZhuEr';     x = 122953.1; y = 11329.7;   z = -4458.1 }
+    'boss.suixianfeng'       = @{ lv = 'HYS_Monster_HeavenRoad';  x = -2302.6;  y = 17796.6;   z = 34235.4 }
+    'boss.suitongling'       = @{ lv = 'HYS_Monster_LavaPavement';x = 38799.7;  y = 11525.4;   z = 7192.4 }
+    'boss.chongzongbing'     = @{ lv = 'PSD_Monster_HuangHuaGuan';x = 139011.8; y = 101356;    z = 45745.6 }
+    'boss.yunliwu'           = @{ lv = 'HYS_Cpt060_Seq';          x = 22620;    y = 10578.1;   z = 12210 }
+    'boss.jiuyelingzhijing'  = @{ lv = 'HYS_Monster_RoundAbout';  x = 35416.8;  y = 64431.5;   z = 36258.6 }
+    'boss.qingbeilong'       = @{ lv = 'LYS_Seq_JianLong';        x = 18017.3;  y = -176030.6; z = -16611.8 }
+    'boss.youshouchong'      = @{ lv = 'PSD_Monster_FoShouChong'; x = 150333.7; y = -52451.9;  z = -420.6 }
+    'boss.zhubajie'          = @{ lv = 'PSD_Monster_ZhuBaJie';    x = 101639.7; y = -32078.9;  z = -11434.6 }
+    'boss.chijinzhanche'     = @{ lv = 'HYS_Monster_JDS';         x = 51696.6;  y = -2989.1;   z = 26508.8 }
+    'boss.yechawang'         = @{ lv = 'HYS_Monster_HHE';         x = -27929.2; y = 95112.4;   z = 39614.1 }
+    'boss.wanglingguan'      = @{ lv = 'BYS_Seq_Cpt020_Seq020';   x = 106582.4; y = 94231;     z = 15130.2 }
+    'boss.jinjiaxi'          = @{ lv = 'BYS_Monster_Xiniu';       x = 82584.2;  y = -31238.6;  z = 14806 }
+    'boss.buyunlu'           = @{ lv = 'BYS_Seq_Cpt040_Seq020';   x = -50423.1; y = -90118.4;  z = 5537.4 }
+    'boss.biyuanlang'        = @{ lv = 'BYS_Monster_Tanglang';    x = -30070.7; y = 142073.8;  z = 109033.8 }
+    'boss.erjie'             = @{ lv = 'PSD_Monster_ErJie';       x = 125342.6; y = -86921.6;  z = 30359 }
+    'boss.heishoudaoren'     = @{ lv = 'BYS_Monster_heimoshou';   x = -24496.5; y = 70059.8;   z = 2318.9 }
+    'boss.jiruhuokuairufeng' = @{ lv = 'HYS_Monster_JRHKRF';      x = 94042.6;  y = -69813.3;  z = 22629.4 }
+    'boss.xinghongxian'      = @{ lv = 'BSD02_monster_XGX';       x = 200783.1; y = -44811.6;  z = 31971 }
+    'boss.erlang'            = @{ lv = 'MS_b01_Cpt040_seq010';    x = 809063;   y = 797676;    z = 115552 }
+    'boss.langbobo'          = @{ lv = 'BYS_Monster_Shiwa';       x = 67208.5;  y = -68621.7;  z = -2473.2 }
+}
 $bossDrop = @(
     # --- one-off boss materials ---------------------------------------------------------------
     @{ item = 3925; boss = 'boss.fuban';             qty = 1 },   # tongtianjiao
@@ -479,6 +519,8 @@ foreach ($b in $bossDrop) {
     $key = $b.boss
     $info = NS 'boss.info'
     if ($b.qty -gt 1) { $info = (NS 'boss.dropQty') -f $b.qty }
+    $ga = $null
+    if ($key -and $bossActor.ContainsKey($key)) { $ga = $bossActor[$key] }
     $bp = $null
     if ($key -and $bossArena.ContainsKey($key)) {
         $bp = $bossArena[$key]
@@ -496,10 +538,15 @@ foreach ($b in $bossDrop) {
         # with the arena name, keep the name alone.
         if ($bname.StartsWith($arena)) { $place = $bname }
         else { $place = "$arena" + (NS 'boss.arena') + $bname }
-        Add-Row $b.item $ch 'boss' '' $place '' $bp.x $bp.y $bp.z '' '' 0 $info
+        # game-native actor (level + coordinates) wins over the community point when we have it
+        $lvl = ''; $x = $bp.x; $y = $bp.y; $z = $bp.z
+        if ($ga) { $lvl = $ga.lv; $x = $ga.x; $y = $ga.y; $z = $ga.z }
+        Add-Row $b.item $ch 'boss' $lvl $place '' $x $y $z '' '' 0 $info
     } elseif ($key -and $bossPlaceOnly.ContainsKey($key)) {
         $po = $bossPlaceOnly[$key]
-        Add-Row $b.item $po.ch 'boss' '' (NS $po.place) '' 0 0 0 '' '' 0 $info
+        $lvl = ''; $x = 0; $y = 0; $z = 0
+        if ($ga) { $lvl = $ga.lv; $x = $ga.x; $y = $ga.y; $z = $ga.z }
+        Add-Row $b.item $po.ch 'boss' $lvl (NS $po.place) '' $x $y $z '' '' 0 $info
     } else {
         Add-Row $b.item 0 'boss' '' (NS 'boss.unknown') '' 0 0 0 '' '' 0 (NS 'boss.infoUnknown')
     }
