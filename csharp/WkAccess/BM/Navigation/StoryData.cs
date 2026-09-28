@@ -66,6 +66,9 @@ public static class StoryData
     /// </summary>
     static readonly Dictionary<string, FVector> _knownPos = new();
 
+    /// <summary>「同名多战场」告警每站只打一次（解析在菜单里会被反复调用，不去重就把日志刷满）。</summary>
+    static readonly HashSet<string> _warnedAmbiguous = new();
+
     static string CoordsPath => Path.Combine(
         AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "story-coords.json");
     static long _lastCoordsSaveMs;
@@ -600,7 +603,7 @@ public static class StoryData
         //    第4章第40站「黑手道人（打败后交互画卷解锁紫云山地图）」静态兜底被导去 1447~1895 米外的
         //    碎玉池（原生库里那一处），和第8站「黑手道人」撞成一处，用户在菜单里看到两条同名站同一方向。
         //    规则：候选之间最远超过 AmbiguousDistCm 米 = 判为"同名多战场"，此时单条名字记录不可信，
-        //    取离玩家最近的一处（人站在哪个战场附近，八成要去的的就是那一处），并写 Warning 把候选
+        //    取离玩家最近的一处（人站在哪个战场附近，八成要去的就那一处），并写 Warning 把候选
         //    清单打进日志；不歧义时沿用老优先级（候选按老顺序入列，pick=0 就是老行为，一字不变）。
         //    （要彻底固定某一站的战场，正路是给那一站写 x/y/z —— 见第4章两处「黑手道人」的备注。）
         const double AmbiguousDistCm = 30000;   // 30 万厘米 = 300 米
@@ -637,13 +640,17 @@ public static class StoryData
                 double d = Dist2(bCands[i].Pos, player);
                 if (d < nearD) { nearD = d; pick = i; }
             }
-            var sb = new System.Text.StringBuilder();
-            for (int i = 0; i < bCands.Count; i++)
-                sb.Append(i == pick ? "【取】" : "").Append(bCands[i].Src)
-                  .Append($"({bCands[i].Pos.X:F0},{bCands[i].Pos.Y:F0},{bCands[i].Pos.Z:F0} 距玩家"
-                          + $"{System.Math.Sqrt(Dist2(bCands[i].Pos, player)) / 100:F0}米) ");
-            A11yLog.Warning($"[StoryData] {st.Name} 同名多战场: {bCands.Count}处候选最远相距 {farCm / 100:F0}米, "
-                            + $"取离玩家最近的一处 {sb}（要让这一站固定指某一个战场，就在 story.json 给它写 x/y/z）");
+            // 取哪一处每次都算（玩家位置在变），告警每站只打一次
+            if (_warnedAmbiguous.Add(st.Name))
+            {
+                var sb = new System.Text.StringBuilder();
+                for (int i = 0; i < bCands.Count; i++)
+                    sb.Append(i == pick ? "【取】" : "").Append(bCands[i].Src)
+                      .Append($"({bCands[i].Pos.X:F0},{bCands[i].Pos.Y:F0},{bCands[i].Pos.Z:F0} 距玩家"
+                              + $"{System.Math.Sqrt(Dist2(bCands[i].Pos, player)) / 100:F0}米) ");
+                A11yLog.Warning($"[StoryData] {st.Name} 同名多战场: {bCands.Count}处候选最远相距 {farCm / 100:F0}米, "
+                                + $"取离玩家最近的一处 {sb}（要让这一站固定指某一个战场，就在 story.json 给它写 x/y/z）");
+            }
         }
         else
         {
