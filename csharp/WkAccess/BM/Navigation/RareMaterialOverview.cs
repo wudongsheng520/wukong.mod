@@ -74,7 +74,17 @@ public sealed class RareMaterial
 /// 别章拿过的不参与、背包里有几个也不参与。本章一行都没有的材料压根不进列表。
 ///
 /// 状态判定按 kind 分开写，每条都有依据：
-///   ① collect / chest —— **与右键扫描同一口径**（<see cref="EnvironmentScanner.IsInteractDone"/>：
+///   ① collect（采集物）—— **只认 `BUC_CollectionData.BeCollected`**（2026-09-28 存档实证）：
+///      采集物压根不走"交互状态"那套。`BUC_InteractData.InteractUnitStatePersistent` 对采到的和
+///      没采的都是同值（实测 2），所以旧口径永远念「未获取」——用户实机原话："山道这个仙藤我早
+///      已经拿了，他却无法识别"。真值在采集组件上：`BeCollected=true` = 已采。
+///      两条路（本图活体 / 存档持久表）都读同一个字段：
+///      `BGU_DataUtil.GetReadOnlyData<BUC_CollectionData>(actor)`（与右键扫描取名字同源）与
+///      `BIC_PersistentECSData.FindBUCDataByGuid(guid, 0, out buc).BUCCollectionData`。
+///      **存档持久表是全地图的**（离线对账：2周目存档里 12 株仙藤的 BeCollected 全为 1，
+///      初始存档里同 guid 全为 0/无记录），所以这一支不需要关卡加载。
+///      没记录 = 这块地图从没进过 = Known false（菜单念"状态未知"），**不许**当成"没采"。
+///   ①b chest（宝箱）—— **与右键扫描同一口径**（<see cref="EnvironmentScanner.IsInteractDone"/>：
 ///      持久状态 BeforeInactive(1) 或 AfterInactive(3) = 已交互）。两条路：本图活体的
 ///      `BUC_InteractData.InteractUnitStatePersistent`，兜底读存档持久表
 ///      `BIC_PersistentECSData.FindBUCDataByGuid`（只读；**FindOrAlloc 会给没记录的目标凭空建一条 =
@@ -431,23 +441,44 @@ public static class RareMaterialOverview
         }
     }
 
-    /// <summary>采集点 / 宝箱：活体上的持久状态（与右键扫描读的是同一个字段）。</summary>
+    /// <summary>采集点：`BUC_CollectionData.BeCollected`（2026-09-28 存档实证，见类型注释①）。
+    /// 读不到采集组件时退回交互状态口径（宝箱/剧情道具那一套），读不到就什么都不设。</summary>
     static void ResolveInteractLive(RareSource s, AActor a)
     {
+        if (s.Kind == KindCollect)
+        {
+            var cd = BGU_DataUtil.GetReadOnlyData<BUC_CollectionData>(a);
+            if (cd != null) { SetCollected(s, cd.BeCollected); return; }
+        }
         var d = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(a);
         if (d == null) return;
         int state = (int)d.InteractUnitStatePersistent;
         SetInteractState(s, state);
     }
 
+    /// <summary>采集物的已采标志 → 状态。</summary>
+    static void SetCollected(RareSource s, bool collected)
+    {
+        s.Known = true;
+        s.Done = collected;
+        s.Bought = collected ? 1 : 0;
+    }
+
     /// <summary>采集点 / 宝箱的兜底：存档持久表（整章都在，含没加载的地图）。
-    /// **只读查询**：FindOrAllocBUCDataByGuid 会给没记录的目标凭空建一条 = 写存档，禁用。</summary>
+    /// **只读查询**：FindOrAllocBUCDataByGuid 会给没记录的目标凭空建一条 = 写存档，禁用。
+    /// 采集物走 `BUCCollectionData.BeCollected`（全地图权威判据）；宝箱走交互状态。</summary>
     static void ResolvePersistentTable(RareSource s, UObject? world)
     {
         if (world == null || string.IsNullOrEmpty(s.Guid)) return;
         var pes = BGU_DataUtil.GetGameInstanceReadonlyData<BIC_PersistentECSData, BIC_PersistentECSData>(world);
         if (pes == null) return;
-        if (pes.FindBUCDataByGuid(s.Guid, 0, out var buc) && buc != null && buc.BUCInteractData != null)
+        if (!pes.FindBUCDataByGuid(s.Guid, 0, out var buc) || buc == null) return;
+        if (s.Kind == KindCollect && buc.BUCCollectionData != null)
+        {
+            SetCollected(s, buc.BUCCollectionData.BeCollected);
+            return;
+        }
+        if (buc.BUCInteractData != null)
             SetInteractState(s, buc.BUCInteractData.InteractUnitStatePersistent);
     }
 
@@ -533,9 +564,12 @@ public static class RareMaterialOverview
 
     /// <summary>列表里一处的播报：
     ///   在这片区域：「第1处，共7处，黑风山·翠竹林-蛇径，前方，12米，未获取」
+    ///   已获取：「第5处，共5处，黄花观·山道，已获取」（**不念"不在这片区域"**）
     ///   不在这片：「第1处，共7处，隐·旧观音禅院，不在这片区域，未获取」
     ///   商店 / boss：不念方位距离（没有可站的活体，坐标是配置值）
-    /// **不在区域的不念方位距离**——那坐标是 pak 里的静态值，跨子关卡不可比，念出来就是把人往空地指。</summary>
+    /// **不在区域的不念方位距离**——那坐标是 pak 里的静态值，跨子关卡不可比，念出来就是把人往空地指。
+    /// **已获取的不念"不在这片区域"**（2026-09-28 实机踩坑：站在山道听它念"不在这片区域；先过去"，
+    /// 而那株仙藤早就采了——已采的采集物活体消失，按活体判"在不在这片区域"必然判成不在）。</summary>
     public static string ItemText(RareSource s, int index, int total)
     {
         var sb = new System.Text.StringBuilder();
@@ -548,6 +582,11 @@ public static class RareMaterialOverview
             // 条目 —— 2026-09-28 用户实测原话"全都是这个"。这里补上 `info`（价格 + 礼包含量），
             // 货位之间本来就是靠这两样区分的。boss 行不加。
             if (s.Kind == KindShop && !string.IsNullOrEmpty(s.Info)) sb.Append('，').Append(s.Info);
+        }
+        else if (s.Done)
+        {
+            // 已经拿到的一处：没东西可去了。状态词会念「已获取」，不再补"在不在这片区域"的判断
+            // （那个判断只能靠活体，已采的采集物活体不在了，只会给出错误的地点提示）。
         }
         else if (s.SameMap && s.Distance >= 0)
         {
@@ -612,9 +651,17 @@ public static class RareMaterialOverview
     static string NavName(RareSource s) => s.Done ? s.Place + "（已获取）" : s.Place;
 
     /// <summary>能不能去：**必须在这片区域里枚举到它**（<see cref="RareSource.SameMap"/>）。
-    /// 不在就给一句能让人接下去的话。</summary>
+    /// 已获取的一处直接拦下来（本来就没东西可去；再说"先过去"就是把人在原地往外指）。
+    /// 不在区域就给一句能让人接下去的话。</summary>
     static bool Usable(RareSource s, string action)
     {
+        if (s.Done)
+        {
+            A11yLog.Info($"[RareMaterialOverview] {action}跳过（已获取）: {s.Place} kind={s.Kind}");
+            A11yTolk.Speak($"{s.Place}这一处已经拿到了，不用再跑一趟",
+                           interrupt: true, bypassSuppress: true);
+            return false;
+        }
         if (s.SameMap && s.Actor != null) return true;
         A11yLog.Info($"[RareMaterialOverview] {action}跳过（不在这片区域）: {s.Place} 图[{s.Level}] kind={s.Kind}");
         A11yTolk.Speak($"它在{s.Place}，不在这片区域；先过去，到了再打开概览就能带路",
