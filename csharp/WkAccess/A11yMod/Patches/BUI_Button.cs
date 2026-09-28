@@ -42,6 +42,15 @@ static class H_FocusEnter
             var isShopCell = !isEquipBuildCell && !isFarmCell
                           && (cn.StartsWith("BI_InventoryItem_Shop", StringComparison.Ordinal)
                           || cn.StartsWith("BI_EquipItem_Forge", StringComparison.Ordinal));
+            // 土地庙拾遗=精魂收集页格子（UISoulSkillCollect，2026-09-29 改聚焦驱动）：
+            // 格子类名是 BI_EquipItem 系，不拦的话聚焦链路会落到通用装备提取器，恒出一句错的
+            // "装备 (空)"（B1WidgetExtractors.cs:805，日志实锤 05:11:47：它和正确的
+            // "蛇捕头，1个" 叠着念，还带 100ms 轮询延迟）。改法同商店/炼丹/披挂强化——格子播报
+            // 交给本页 Announcer 在聚焦事件里即时完成（名字+数量+行列），聚焦链路不再扒文本
+            // （下面 text 置空防双播）。行列只有聚焦链路拿得到控件，数量只有它读得到 ActiveItem，
+            // 两边合在一处才齐。
+            bool isSoulCollectCell = GameState.IsPageOpen((int)EnPageID.SoulSkillCollect)
+                                     && HasField(__instance, "CurEntryItemObj");
             if (isEquipBuildCell)
                 EquipBuildAnnouncer.NotifyCellFocus(__instance as UnrealEngine.UMG.UUserWidget);
             else if (isFarmCell)
@@ -50,7 +59,9 @@ static class H_FocusEnter
                 ShopAnnouncer.NotifyCellFocus(__instance as UnrealEngine.UMG.UUserWidget);
             else if (isAlchemyCell)
                 AlchemyAnnouncer.NotifyCellFocus(__instance as UnrealEngine.UMG.UUserWidget);
-            var text = (isEquipBuildCell || isFarmCell || isShopCell || isAlchemyCell) ? null : UIScreenTextProvider.Extract(__instance as UnrealEngine.UMG.UUserWidget);
+            else if (isSoulCollectCell)
+                SoulCollectAnnouncer.NotifyCellFocus(__instance as UnrealEngine.UMG.UUserWidget);
+            var text = (isEquipBuildCell || isFarmCell || isShopCell || isAlchemyCell || isSoulCollectCell) ? null : UIScreenTextProvider.Extract(__instance as UnrealEngine.UMG.UUserWidget);
 
             // 土地庙炼精=精魂强化页（UISoulSkillStrength，2026-09-29）：格子原来只报精魄名，
             // 没有行列——这一页的格子控件由 BP 生成、类名不在 C# 侧（页面 UISoulSkillStrength
