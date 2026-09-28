@@ -262,6 +262,8 @@ public static class EquipBuildAnnouncer
     /// 当前选中装备详情（Y 键调用）。只描述选中那件（SelectEquipDetail）——
     /// v1 误把对比区左侧（当前穿戴/持有参照件）当"升级前"，播"X将强化为Y"，用户实测证伪
     /// （两件独立装备）。字段缺失时回退聚焦格子缓存（名+属性+描述，无材料）。
+    /// 2026-09-28：补品阶（名字后）与套装效果（属性后），与行囊/披挂页、铸造页口径统一
+    /// ——此前这一页只有 名字/属性/状态/材料/描述，品阶和套装都念不出来。
     /// </summary>
     public static string? GetCurrentDescription()
     {
@@ -286,11 +288,27 @@ public static class EquipBuildAnnouncer
 
             var parts = new List<string> { name! };
 
+            // ── 品阶（2026-09-28 补：与行囊/披挂页同款链路，紧跟名字）──
+            try
+            {
+                var tier = NpcInteractAnnouncer.ResolveItemTier(selectId);
+                if (!string.IsNullOrEmpty(tier)) parts.Add(tier!);
+            }
+            catch { }
+
             // ── 属性（装备表 AttrEffectId 链路）──
             try
             {
                 var attrText = BagItemTracker.ResolveEquipAttributeText(selectId);
                 if (!string.IsNullOrEmpty(attrText)) parts.Add(attrText!);
+            }
+            catch { }
+
+            // ── 套装效果（2026-09-28 补：头冠/衣甲/臂甲/腿甲才有，其余查出来是空）──
+            try
+            {
+                var suitText = BagItemTracker.ResolveEquipSuitText(selectId);
+                if (!string.IsNullOrEmpty(suitText)) parts.Add(suitText!);
             }
             catch { }
 
@@ -331,7 +349,10 @@ public static class EquipBuildAnnouncer
             }
             catch { }
 
-            return parts.Count > 0 ? string.Join("。", parts) : null;
+            var text = parts.Count > 0 ? string.Join("。", parts) : null;
+            // 留痕（2026-09-28：与行囊/披挂页、铸造页同款，一次按键一行）
+            A11yLog.Info($"[EquipBuild] 装备Y键: equipId={selectId} 完整={text}");
+            return text;
         }
         catch { return null; }
     }
