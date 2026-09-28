@@ -21,11 +21,17 @@ place.PSD	盘丝岭·朱家大院
 place.PSD_HuangHuaGuan	黄花观·观门
 place.ZYS01	紫云山·落花庄
 place.BSD02	璧水洞·水火道
+place.xingyun	盘丝岭·盘丝洞-濯垢泉（水池）
+place.jiuyelingzhijing	火焰山·火光地-火燎三关（九叶灵芝精）
+place.zhubajie	盘丝岭·盘丝洞-4（猪八戒）
+place.erlang	隐·梅山·梅见峰（二郎显圣真君）
+place.dashengcanqu	花果山·石卵-石中境（大圣残躯）
 jar.info	打碎即得三冬虫
+collect.infoGuide	攻略位置：濯垢泉外的水池
 boss.info	击败后获取
+boss.dropQty	击败后获得 {0} 个
 boss.unknown	待确认 boss 战场
 boss.infoUnknown	击败后获取（战场未确认）
-enemy.unknown	第{0}回 敌人掉落（具体敌人未确认）
 shop.9400	第四回 盘丝岭土地庙
 shop.9450	第四回 隐·紫云山土地庙
 shop.9500	第五回 火焰山土地庙
@@ -38,16 +44,48 @@ shop.fallback	第{0}回商店
 alias.1999	仙藤
 boss.arena	·
 boss.arena.huangmei	小西天·小雷音寺
-boss.kangjinlong	亢金龙
+斯哈里国	黄风岭·隐·斯哈哩国
+紫云山	盘丝岭·隐·紫云山
+碧水洞	火焰山·隐·璧水洞
+boss.fuban	蝜蝂
 boss.dudidawang	毒敌大王
-boss.kangjinxingjun	亢金星君
-boss.xiaohuanglong	小黄龙
-boss.zhizhuer	紫蛛儿
-boss.bishuijinjingshou	璧水金睛兽
-boss.honghaier	红孩儿
-boss.huiyuemojun	晦月魔君
 boss.baiyanmojun	百眼魔君
+boss.huiyuemojun	晦月魔君
 boss.huangmei	黄眉
+boss.dashigandang	大石敢当
+boss.xiaohuanglong	小黄龙
+boss.bishuijinjingshou	璧水金睛兽
+boss.zhizhuer	紫蛛儿
+boss.suixianfeng	燧先锋
+boss.suitongling	燧统领
+boss.huolingyuanmu	火灵元母
+boss.baizuchong	百足虫
+boss.chongzongbing	虫总兵
+boss.monv	蘑女
+boss.shifu	石父
+boss.yunliwu	云里雾、雾里云
+boss.jiuyelingzhijing	九叶灵芝精
+boss.qingbeilong	青背龙
+boss.youshouchong	右手虫
+boss.zhubajie	猪八戒
+boss.huoyanshantudi	火焰山土地
+boss.chijinzhanche	赤金战车
+boss.yechawang	夜叉王
+boss.wanglingguan	王灵官
+boss.shizi	石子
+boss.dutongling	毒统领
+boss.tiaolangjiao	跳浪蛟
+boss.langbobo	浪波波
+boss.jinjiaxi	金甲犀
+boss.buyunlu	步云鹿
+boss.erjie	二姐
+boss.heishoudaoren	黑手道人
+boss.jiruhuokuairufeng	急如火、快如风
+boss.xinghongxian	兴烘掀、掀烘兴
+boss.biyuanlang	碧臂螂
+boss.erlang	二郎显圣真君
+boss.dashengcanqu	大圣残躯
+boss.honghaier	红孩儿
 boss.huangfengdaisheng	黄风大圣
 shop.info.price	{0} 灵蕴
 shop.info.bundle	{0} 灵蕴（含{1}份）

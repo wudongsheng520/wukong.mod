@@ -364,82 +364,150 @@ foreach ($l in (Get-Content -LiteralPath (Join-Path $work 'ShopItemDesc-flat.txt
     }
 }
 
-# ---- 5) bosses -----------------------------------------------------------------------------
-# Boss rule -> item -> arena. Boss names live in rare-names.tsv (boss.<key>) so this file
-# stays pure ASCII. "place" keys give the arena for bosses areas.json does not name as an
-# arena point (e.g. huangmei), otherwise the named point from areas.json is used.
-# fixed 2026-09-28 (three rows that used to sit at ch=0 / the wrong chapter):
-#   3918 jiahaijin    rule 91007 -> ch4, defeat Xiao Huanglong   (17173 "how to get jiahaijin")
-#   3906 lianlizhi    rule 10402 -> ch4, defeat Zhizhuer         (17173 + BWIKI lianlizhi)
-#   3924 jinjingshoujiao rule 91016 -> ch5, Bishuidong Bi Shui Jin Jing Shou (17173: it is the
-#                 hidden Huoyanshan map Bishuidong; it used to be filed under Xiao Huanglong,
-#                 which is a different boss in a different chapter)
-$bossRule = @(
-    @{ rule = 91007; item = 3918; bossKey = 'boss.xiaohuanglong' },
-    @{ rule = 91053; item = 3925; bossKey = 'boss.kangjinlong' },
-    @{ rule = 91009; item = 3926; bossKey = 'boss.dudidawang' },
-    @{ rule = 91014; item = 3928; bossKey = 'boss.kangjinxingjun' },
-    @{ rule = 91016; item = 3924; bossKey = 'boss.bishuijinjingshou' },
-    @{ rule = 992061; item = 3927; bossKey = 'boss.bishuijinjingshou' },   # 3927 x3 from that boss
-    @{ rule = 91017; item = 3905; bossKey = 'boss.honghaier' },
-    @{ rule = 9903;  item = 3923; bossKey = 'boss.huiyuemojun' },
-    @{ rule = 9904;  item = 3907; bossKey = 'boss.baiyanmojun' },
-    @{ rule = 1043;  item = 3966; bossKey = 'boss.huangmei' },
-    @{ rule = 1044;  item = 3967; bossKey = 'boss.huangmei' },
-    @{ rule = 10402; item = 3906; bossKey = 'boss.zhizhuer' },
-    @{ rule = 10102; item = 3905; bossKey = 'boss.honghaier' },
-    @{ rule = 81000; item = 4025; bossKey = '' }                   # hunping: still unresolved
-)
-# Enemy drops of the craft materials. The 5-digit rules 1xxxx/2xxxx/3xxxx encode the LOCATION in
-# their digits: the second digit is the area code (3 = ch3, 4 = ch4, 5 = ch5, 6 = ch6,
-# 7 = hidden Bishuidong, 8 = hidden Ziyunshan). The first digit picks the outcome -- 1xxxx the
-# primary drop, 2xxxx its alternative, 3xxxx a third variant; BWIKI even spells this out for
-# Dudi Dawang: "xi-jin-xian x2 (may be replaced by jin-chen-xin)". Which unit invokes a rule is
-# in no readable table (the plan's section 2.5 finding: UnitDropRuleDesc carries none of these),
-# so the arena cannot be named offline.
-# One row per (item, chapter) therefore: the chapter tally stays honest without inventing 20+
-# phantom spots, and the count is not faked. Recorded as the main open item in the doc.
-$enemyDropCh = @{ '3' = 3; '4' = 4; '5' = 5; '6' = 6; '7' = 5; '8' = 4 }
-$enemyDropItems = @(3953, 3954, 3961, 3962)
-$enemyDropSeen = @{}
-$enemyDropStat = @{}
-foreach ($r in (Read-Tsv (Join-Path $work 'CommDropRule-items.tsv'))) {
-    if ($r.rule -notmatch '^[123][3-8]\d{3}$') { continue }
-    $item = [int]$r.itemid
-    if ($enemyDropItems -notcontains $item) { continue }
-    $ch = $enemyDropCh[$r.rule.Substring(1, 1)]
-    $key = "$item/$ch"
-    if (-not $enemyDropStat.ContainsKey($key)) { $enemyDropStat[$key] = @() }
-    $enemyDropStat[$key] += $r.rule
-    if ($enemyDropSeen.ContainsKey($key)) { continue }
-    $enemyDropSeen[$key] = $true
-    Add-Row $item $ch 'boss' '' ((NS 'enemy.unknown') -f $ch) '' 0 0 0 '' '' 0 (NS 'boss.infoUnknown')
-}
-foreach ($k in ($enemyDropStat.Keys | Sort-Object)) { Write-Host ("  enemyDrop {0} <- {1}" -f $k, (($enemyDropStat[$k] | Sort-Object) -join ',')) }
-# explicit arenas for the keys areas.json cannot supply (mapid, x, y, z, chapter)
+# ---- 5) boss / enemy drops: named sources from the guides -----------------------------------
+# Every row below is a NAMED source taken from the community guides (BWIKI item pages, spot
+# checked against 17173 and kamigame). This section replaced the old "drop rule id -> guess a
+# boss -> look the guess up in areas.json" pass, which was provably wrong:
+#   3925 tongtianjiao  was filed under KangJinLong, but BWIKI: FuBan (ch2 hidden Shahali) +
+#                      DuDiDawang (ch4 hidden Ziyunshan) + BaiYanMoJun (ch4), 3 per cycle.
+#   3905 yehuojing     was filed twice under HongHaiEr, but BWIKI: SuiXianFeng / SuiTongLing /
+#                      HuoLingYuanMu.
+#   3928 yaoshengjiao  was filed under KangJinXingJun, but BWIKI: HuiYueMoJun.
+#   3923 wanxiangyuanguang was filed under HuiYueMoJun, but BWIKI: HuangMei.
+#   3967 shiyun        was filed under HuangMei, but BWIKI: DaShiGanDang in Huaguoshan (ch6).
+#   3966 xingyun       was filed under HuangMei, but BWIKI: a pool pickup beside ZhuogouQuan in
+#                      PanSiDong (ch4) -- so it is a collect row, not a boss row.
+# The readable drop-rule table never linked an arena to a rule (only the item), so a rule id can
+# never name a boss; rule ids therefore survive here as provenance comments only.
+#
+# The four mass materials (xi-jin-xian 3953 / hong-ni-yun-tao 3954 / jin-chen-xin 3961 /
+# xian-tian-kun-gang 3962) used to be one aggregated "enemy drop (enemy unconfirmed)" row per
+# chapter, because the 1xxxx/2xxxx/3xxxx rules encode the area in a digit but never the unit.
+# The guides name every enemy, so these are named rows now and the per-kill quantity moved into
+# the info column.
+#
+# Chapters come from the arena map id (decade rule via level-cn-names.tsv). A boss with no
+# boss/toumu point in areas.json and no entry below falls back to a guide place text: still a
+# real row in its real chapter, just without coordinates.
 $bossArena = @{
     'boss.huangmei' = @{ name = 'boss.arena.huangmei'; map = 30; ch = 3; x = -230000; y = -106730; z = -14337 }
 }
-foreach ($b in $bossRule) {
+$bossPlaceOnly = @{
+    'boss.jiuyelingzhijing' = @{ place = 'place.jiuyelingzhijing'; ch = 5 }
+    'boss.zhubajie'         = @{ place = 'place.zhubajie';         ch = 4 }
+    'boss.erlang'           = @{ place = 'place.erlang';           ch = 6 }
+    'boss.dashengcanqu'     = @{ place = 'place.dashengcanqu';     ch = 6 }
+}
+$bossDrop = @(
+    # --- one-off boss materials ---------------------------------------------------------------
+    @{ item = 3925; boss = 'boss.fuban';             qty = 1 },   # tongtianjiao
+    @{ item = 3925; boss = 'boss.dudidawang';        qty = 1 },
+    @{ item = 3925; boss = 'boss.baiyanmojun';       qty = 1 },
+    @{ item = 3928; boss = 'boss.huiyuemojun';       qty = 1 },   # yaoshengjiao
+    @{ item = 3923; boss = 'boss.huangmei';          qty = 1 },   # wanxiangyuanguang
+    @{ item = 3967; boss = 'boss.dashigandang';      qty = 1 },   # shiyun
+    @{ item = 3918; boss = 'boss.xiaohuanglong';     qty = 1 },   # jiahaijin
+    @{ item = 3926; boss = 'boss.dudidawang';        qty = 1 },   # dudigou
+    @{ item = 3924; boss = 'boss.bishuijinjingshou'; qty = 1 },   # jinjingshoujiao
+    @{ item = 3927; boss = 'boss.bishuijinjingshou'; qty = 3 },   # dalitiejiao (plus 1 chest)
+    @{ item = 3905; boss = 'boss.suixianfeng';       qty = 1 },   # yehuojing
+    @{ item = 3905; boss = 'boss.suitongling';       qty = 1 },
+    @{ item = 3905; boss = 'boss.huolingyuanmu';     qty = 1 },
+    @{ item = 3906; boss = 'boss.zhizhuer';          qty = 1 },   # lianlizhi
+    @{ item = 3907; boss = 'boss.baiyanmojun';       qty = 1 },   # jinguangyanmou
+    @{ item = 4025; boss = '';                       qty = 1 },   # hunping: still no source
+    # --- xu-kong-jie 3310: the 10 chests come from section 3, these are the 9 named headmen ---
+    @{ item = 3310; boss = 'boss.baizuchong';        qty = 1 },
+    @{ item = 3310; boss = 'boss.chongzongbing';     qty = 1 },
+    @{ item = 3310; boss = 'boss.monv';              qty = 1 },
+    @{ item = 3310; boss = 'boss.shifu';             qty = 1 },
+    @{ item = 3310; boss = 'boss.suitongling';       qty = 1 },
+    @{ item = 3310; boss = 'boss.yunliwu';           qty = 1 },
+    @{ item = 3310; boss = 'boss.jiuyelingzhijing';  qty = 1 },
+    @{ item = 3310; boss = 'boss.suixianfeng';       qty = 1 },
+    @{ item = 3310; boss = 'boss.huolingyuanmu';     qty = 1 },
+    # --- xi-jin-xian 3953 enemy drops ---------------------------------------------------------
+    @{ item = 3953; boss = 'boss.qingbeilong';       qty = 2 },
+    @{ item = 3953; boss = 'boss.huangmei';          qty = 2 },
+    @{ item = 3953; boss = 'boss.youshouchong';      qty = 1 },
+    @{ item = 3953; boss = 'boss.zhubajie';          qty = 2 },
+    @{ item = 3953; boss = 'boss.zhizhuer';          qty = 2 },
+    @{ item = 3953; boss = 'boss.dudidawang';        qty = 2 },
+    @{ item = 3953; boss = 'boss.baiyanmojun';       qty = 2 },
+    @{ item = 3953; boss = 'boss.yunliwu';           qty = 1 },
+    @{ item = 3953; boss = 'boss.huoyanshantudi';    qty = 2 },
+    @{ item = 3953; boss = 'boss.chijinzhanche';     qty = 1 },
+    @{ item = 3953; boss = 'boss.bishuijinjingshou'; qty = 1 },
+    @{ item = 3953; boss = 'boss.yechawang';         qty = 1 },
+    @{ item = 3953; boss = 'boss.wanglingguan';      qty = 2 },
+    @{ item = 3953; boss = 'boss.shizi';             qty = 1 },
+    @{ item = 3953; boss = 'boss.dutongling';        qty = 4 },
+    @{ item = 3953; boss = 'boss.tiaolangjiao';      qty = 1 },
+    @{ item = 3953; boss = 'boss.langbobo';          qty = 1 },
+    @{ item = 3953; boss = 'boss.jinjiaxi';          qty = 1 },
+    @{ item = 3953; boss = 'boss.buyunlu';           qty = 1 },
+    # --- hong-ni-yun-tao 3954 enemy drops -----------------------------------------------------
+    @{ item = 3954; boss = 'boss.baiyanmojun';       qty = 1 },
+    @{ item = 3954; boss = 'boss.huoyanshantudi';    qty = 1 },
+    @{ item = 3954; boss = 'boss.bishuijinjingshou'; qty = 1 },
+    @{ item = 3954; boss = 'boss.honghaier';         qty = 1 },
+    @{ item = 3954; boss = 'boss.wanglingguan';      qty = 1 },
+    @{ item = 3954; boss = 'boss.erlang';            qty = 2 },
+    # --- jin-chen-xin 3961 enemy drops --------------------------------------------------------
+    @{ item = 3961; boss = 'boss.huangmei';          qty = 1 },
+    @{ item = 3961; boss = 'boss.erjie';             qty = 1 },
+    @{ item = 3961; boss = 'boss.baizuchong';        qty = 1 },
+    @{ item = 3961; boss = 'boss.zhizhuer';          qty = 1 },
+    @{ item = 3961; boss = 'boss.heishoudaoren';     qty = 1 },
+    @{ item = 3961; boss = 'boss.dudidawang';        qty = 1 },
+    @{ item = 3961; boss = 'boss.huiyuemojun';       qty = 2 },
+    @{ item = 3961; boss = 'boss.baiyanmojun';       qty = 2 },
+    @{ item = 3961; boss = 'boss.jiruhuokuairufeng'; qty = 1 },
+    @{ item = 3961; boss = 'boss.xinghongxian';      qty = 1 },
+    @{ item = 3961; boss = 'boss.yechawang';         qty = 2 },
+    @{ item = 3961; boss = 'boss.wanglingguan';      qty = 2 },
+    @{ item = 3961; boss = 'boss.biyuanlang';        qty = 1 },
+    # --- xian-tian-kun-gang 3962 enemy drops --------------------------------------------------
+    @{ item = 3962; boss = 'boss.xiaohuanglong';     qty = 1 },
+    @{ item = 3962; boss = 'boss.huiyuemojun';       qty = 1 },
+    @{ item = 3962; boss = 'boss.baiyanmojun';       qty = 1 },
+    @{ item = 3962; boss = 'boss.yechawang';         qty = 1 },
+    @{ item = 3962; boss = 'boss.erlang';            qty = 1 },
+    @{ item = 3962; boss = 'boss.dashengcanqu';      qty = 1 }
+)
+foreach ($b in $bossDrop) {
+    $key = $b.boss
+    $info = NS 'boss.info'
+    if ($b.qty -gt 1) { $info = (NS 'boss.dropQty') -f $b.qty }
     $bp = $null
-    if ($b.bossKey -and $bossArena.ContainsKey($b.bossKey)) {
-        $bp = $bossArena[$b.bossKey]
-    } elseif ($b.bossKey -and $N.ContainsKey($b.bossKey)) {
-        $bn = NS $b.bossKey
-        if ($bossByName.ContainsKey($bn)) { $bp = $bossByName[$bn] }
+    if ($key -and $bossArena.ContainsKey($key)) {
+        $bp = $bossArena[$key]
+    } elseif ($key -and $N.ContainsKey($key) -and $bossByName.ContainsKey((NS $key))) {
+        $bp = $bossByName[(NS $key)]
     }
     if ($bp) {
         $ch = 0
         if ($bp.ch) { $ch = $bp.ch } else { $ch = $mapChapter[[int]$bp.map] }
-        if (-not $ch) { $ch = 0 }
+        if (-not $ch) { Write-Host "  WARN boss $key chapter unknown (map $($bp.map))"; $ch = 0 }
         $arena = $bp.name
         if ($N.ContainsKey($arena)) { $arena = NS $arena }
-        $place = "$arena" + (NS 'boss.arena') + (NS $b.bossKey)
-        Add-Row $b.item $ch 'boss' '' $place '' $bp.x $bp.y $bp.z '' '' 0 (NS 'boss.info')
+        $bname = NS $key
+        # "HuoYanShan - HuoYanShanTuDi" reads like a stutter: when the boss name already starts
+        # with the arena name, keep the name alone.
+        if ($bname.StartsWith($arena)) { $place = $bname }
+        else { $place = "$arena" + (NS 'boss.arena') + $bname }
+        Add-Row $b.item $ch 'boss' '' $place '' $bp.x $bp.y $bp.z '' '' 0 $info
+    } elseif ($key -and $bossPlaceOnly.ContainsKey($key)) {
+        $po = $bossPlaceOnly[$key]
+        Add-Row $b.item $po.ch 'boss' '' (NS $po.place) '' 0 0 0 '' '' 0 $info
     } else {
         Add-Row $b.item 0 'boss' '' (NS 'boss.unknown') '' 0 0 0 '' '' 0 (NS 'boss.infoUnknown')
     }
 }
+# xingyun 3966 (wu-yun pill ingredient) is a fixed world pickup, not a drop: BWIKI puts it in the
+# pool beside ZhuogouQuan in PanSiDong. No actor guid is readable for it offline, so the row
+# carries the guide place text only (the menu will read "state unknown", never a false "taken").
+Add-Row 3966 4 'collect' '' (NS 'place.xingyun') '' 0 0 0 '' '' 0 (NS 'collect.infoGuide')
 
 # ---- write (UTF-8 NO BOM: a BOM would corrupt the first column name) ------------------------
 $enc = New-Object System.Text.UTF8Encoding($false)
