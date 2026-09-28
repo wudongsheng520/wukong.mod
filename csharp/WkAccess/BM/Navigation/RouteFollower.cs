@@ -1641,14 +1641,27 @@ internal static class RouteFollower
         {
             if (cp.Map != GameState.CurrentMapName) continue;
             if (cp.Points.Count < 2) continue;   // 接力点链条目（relays）不走折线匹配（2026-09-20）
+            bool directHit = EndpointHit(origin, cp.From) && EndpointHit(goal, cp.To);
+            bool reverseHit = !cp.OneWay && EndpointHit(origin, cp.To) && EndpointHit(goal, cp.From);
             bool reverse;
-            if (EndpointHit(origin, cp.From) && EndpointHit(goal, cp.To))
-                reverse = false;
-            else if (EndpointHit(origin, cp.To) && EndpointHit(goal, cp.From))
+            if (directHit && reverseHit)
             {
-                if (cp.OneWay) continue;   // 单向路线不反向复用（2026-09-26）
-                reverse = true;
+                // 短路线方向歧义（2026-09-29「罗刹宫↔罗刹宫门口」19.7m 实测）：两端相距不到
+                // 2×匹配半径（100m）时，起点和终点会一起落进同一对端点的圈里，正向/反向同时
+                // 命中——固定"先查正向"会把方向定反：人站在门口要去宫里，却按"宫里→门口"引导，
+                // 信标指着门外。歧义下按「起点距 + 终点距」之和最小定方向（哪头更像起点一目了然）；
+                // 两边一样近（正好踩在端点上）时保持正向，跟以前一致。
+                // 现有 17 条里两端 ≤100m 的只有 #6 观音禅院 35.6m、#7 黑风山敲钟 64.8m、
+                // #14 蝎太子 89.9m、#15 黄花观山道 50.9m、#17 罗刹宫 21.2m 这五条；其余十二条
+                // 两端相距 110m 以上，两个分支不可能同时成立——走不到这里，行为一个字节不变。
+                float fwdSum = DistanceCm(origin, cp.From) + DistanceCm(goal, cp.To);
+                float revSum = DistanceCm(origin, cp.To) + DistanceCm(goal, cp.From);
+                reverse = revSum < fwdSum;
             }
+            else if (directHit)
+                reverse = false;
+            else if (reverseHit)
+                reverse = true;
             else
                 continue;
             double len = 0;
