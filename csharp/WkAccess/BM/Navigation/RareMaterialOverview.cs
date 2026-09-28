@@ -35,6 +35,10 @@ public sealed class RareSource
     /// <summary>附加文案（商店写价格；boss 写"击败后获取"）。</summary>
     public string Info = "";
 
+    /// <summary>boss 行专用：影神图卡片 id（`ResB1.CardDesc.Id`，第 17 列）。0 = 没对上卡。
+    /// 这是"这只 boss 打没打过"的**统一台账**（见 <see cref="ResolveBossJournal"/>）。</summary>
+    public int CardId;
+
     /// <summary>这件材料在**整张清单里只有这一处来源**（load 时按 itemid 数出来的）。
     /// 只有这种行才允许用"背包里有"反推"这一处已获取"：否则包里的那一份可能是别的来源给的
     /// （例：通天角有 3 处来源、虚空结有 19 处，包里有几个根本说明不了哪一处到手了）。
@@ -218,6 +222,8 @@ public static class RareMaterialOverview
                     GoodsId = ParseOr0(f[13]),
                     Limit = ParseOr0(f[14]),
                     Info = f[15],
+                    // 第 17 列（2026-09-28 追加，老清单没有这一列 → 0）：boss 行的影神图卡片 id
+                    CardId = f.Length > 16 ? ParseOr0(f[16]) : 0,
                 };
                 list.Add(s);
             }
@@ -305,7 +311,7 @@ public static class RareMaterialOverview
         // 分子要现算（商店买过几个 / 缸砸没砸），所以在这里解析一次
         FVector? playerPos = PlayerPos();
         EnsureLiveIndex(force: false);
-        ResetBag();   // 背包快照每趟重读：刚捡的东西回到菜单要立刻算数
+        ResetSnapshots();   // 快照每趟重读：刚捡的东西回到菜单要立刻算数
         foreach (var s in All)
         {
             if (s.Chapter != chapter) continue;
@@ -326,7 +332,7 @@ public static class RareMaterialOverview
         {
             FVector? playerPos = PlayerPos();
             EnsureLiveIndex(force: false);
-            ResetBag();
+            ResetSnapshots();
             foreach (var s in All)
             {
                 if (s.Chapter != chapter || s.ItemId != itemId) continue;
@@ -354,7 +360,7 @@ public static class RareMaterialOverview
 
         FVector? playerPos = PlayerPos();
         EnsureLiveIndex(force: true);   // 进列表强制重枚举：子关卡是流式加载的，缓存可能少了刚进来的
-        ResetBag();
+        ResetSnapshots();
         foreach (var s in list) Resolve(s, playerPos);
         list.Sort(CompareSources);
 
@@ -579,14 +585,86 @@ public static class RareMaterialOverview
     }
 
     // ── 背包（RoleCs.Bag.ItemList）──────────────────────────────
-    // 快照按"一趟菜单"缓存：MaterialsInChapter / Summary / BuildResolved 开头各 ResetBag() 一次，
+    // 快照按"一趟菜单"缓存：MaterialsInChapter / Summary / BuildResolved 开头各 ResetSnapshots() 一次，
     // 所以刚捡到的东西回到菜单立刻算数，又不会每行都去翻一遍 role。
 
     static Dictionary<int, int>? _bag;
     static bool _warnedBag;
 
-    /// <summary>重置背包快照（下一次查询重新读）。</summary>
-    static void ResetBag() => _bag = null;
+    // ── 影神图（RoleCs.Collection.MonsterCollectionList）─────────
+    // 游戏自己的"这只我打过"台账：条目存在 + CollectionStage >= 1 = 至少击杀过一次。
+    // 依据（反编译 CsB1.CSRpc）：HandleActorKillUnitReq → PushCardStoryStage(Story1 = 1)；
+    // HandleActorUnitEncounterReq → PushCardStoryStage(FirstSight = 0)；PlayerCollection.
+    // UpdateCardStory 只升不降。**注意语义是"曾经打死过"**，不是"本轮回还活着"。
+
+    static Dictionary<int, int>? _journal;
+    static bool _warnedJournal;
+
+    /// <summary>重置本趟菜单用的快照（背包 + 影神图）。</summary>
+    static void ResetSnapshots()
+    {
+        _bag = null;
+        _journal = null;
+    }
+
+    /// <summary>影神图快照：卡片 id → CollectionStage（-1 = 条目在但没读到阶段）。
+    /// null = 读不到（不在游戏里 / 角色进度没就绪），失败**不缓存**。</summary>
+    static Dictionary<int, int>? Journal()
+    {
+        if (_journal != null) return _journal;
+        try
+        {
+            var ctrl = WkUtils.GetPlayerController();
+            if (ctrl == null) return null;
+            var role = BGU_DataUtil.GetReadOnlyData<BPC_PlayerRoleData>(ctrl);
+            var col = role?.RoleData?.RoleCs?.Collection;
+            var list = col?.MonsterCollectionList;
+            if (list == null) return null;
+            var d = new Dictionary<int, int>(list.Count);
+            for (int i = 0; i < list.Count; i++)
+            {
+                var m = list[i];
+                if (m == null || m.Id <= 0) continue;
+                var st = m.StoryStatus;
+                d[m.Id] = st != null ? (int)st.CollectionStage : -1;
+            }
+            _journal = d;
+            A11yLog.Info($"[RareMaterialOverview] 影神图快照: {d.Count} 条");
+            return d;
+        }
+        catch (Exception ex)
+        {
+            if (!_warnedJournal)
+            {
+                _warnedJournal = true;
+                A11yLog.Error($"[RareMaterialOverview] 影神图读取异常（后续同类只记一次）: {ex.Message}");
+            }
+            return null;
+        }
+    }
+
+    /// <summary>boss 的影神图判据：条目在且 stage ≥ 1 = 已击败；条目不在 = 从没遭遇过 = 未击败
+    /// （条目在遇到时就建，stage 0 = 只见过面）。读不到影神图就什么都不设（菜单念"状态未知"）。</summary>
+    static void ResolveBossJournal(RareSource s)
+    {
+        if (s.CardId <= 0) return;
+        var j = Journal();
+        if (j == null) return;
+        if (j.TryGetValue(s.CardId, out int stage))
+        {
+            s.Known = true;
+            s.Done = stage >= 1;
+            s.Bought = s.Done ? 1 : 0;
+            if (s.Done)
+                A11yLog.Info($"[RareMaterialOverview] boss 按影神图判为已击败: {s.Place} card={s.CardId} stage={stage}");
+        }
+        else
+        {
+            s.Known = true;   // 影神图里没这张卡 = 从没遭遇过
+            s.Done = false;
+            s.Bought = 0;
+        }
+    }
 
     /// <summary>背包快照：物品id → 数量。null = 没读到（不在游戏里 / 角色进度没就绪）。
     /// 失败**不缓存**，下次再试。</summary>
@@ -706,31 +784,52 @@ public static class RareMaterialOverview
     ///   全部 170 条 UGuid 记录），等待中的 boss 也会写 `State_Waiting`
     ///   （活档实例：`Tudipo.NPC` / `WLG` / `WuLong.4H` 都是 Waiting）。
     ///   所以"没记录"只可能是这个场景物**从没注册过** = 这个 boss 还没被触发/击败。
-    ///   读状态机本身失败（世界/表拿不到、抛异常）仍然念「状态未知」，**不许**当成没打过。</summary>
+    ///   读状态机本身失败（世界/表拿不到、抛异常）仍然念「状态未知」，**不许**当成没打过。
+    ///
+    /// ★★ 2026-09-28 夜：**没键 / 状态机没记录时改问影神图**（`ResolveBossJournal`）——那是游戏
+    ///   自己的"这只我打过"台账，表驱动、覆盖全部 boss，不用再逐个手写 persistent id。优先级：
+    ///   ① 有键 + 状态机有记录 → 用状态机（**按本轮回**的实况，最准）；
+    ///   ② 否则 → 影神图（`CollectionStage >= 1` = 至少击杀过一次）；
+    ///   ③ 影神图也读不到 → 「状态未知」。
+    ///   两条都不完美：状态机的键只对上了一部分 boss；影神图是"曾经打死过"（二周目里 boss 复活了
+    ///   它仍会记着，而且像黑手道人这种两阶段的 boss 要打完第二场才登记）。所以**能用状态机就用**。</summary>
     static void ResolveBoss(RareSource s, UObject? world)
     {
         s.Known = false;
         s.Done = false;
         s.Bought = 0;
-        if (world == null || string.IsNullOrEmpty(s.Guid)) return;
+        if (world == null) return;
         try
         {
-            var smd = BGU_DataUtil.GetGameInstanceReadonlyData<IBIC_StateMachineData, BIC_StateMachineData>(world);
-            if (smd == null) return;
-            if (!smd.GetCurrentSceneObjState(s.Guid, out var tags, bOuterQuery: false))
+            var smd = string.IsNullOrEmpty(s.Guid) ? null
+                : BGU_DataUtil.GetGameInstanceReadonlyData<IBIC_StateMachineData, BIC_StateMachineData>(world);
+            if (smd != null)
             {
-                s.Known = true;   // 没记录 = 这个 boss 还没打过（见上面的依据）
-                A11yLog.Info($"[RareMaterialOverview] boss 没有状态记录，按未击败处理: {s.Place} id={s.Guid}");
-                return;
+                if (smd.GetCurrentSceneObjState(s.Guid, out var tags, bOuterQuery: false))
+                {
+                    s.Known = true;
+                    if (tags.HasTag(BGW_FlowUtils.PerformerTag.State_Completed)) { s.Done = true; s.Bought = 1; }
+                    else if (tags.HasTag(BGW_FlowUtils.PerformerTag.State_Waiting)) { s.Done = false; s.Bought = 0; }
+                    else
+                    {
+                        // 有记录但落在剧情态（Bowing/Showing 等）：**不算击败**，也不说"没打过"
+                        s.Known = false;
+                        A11yLog.Info($"[RareMaterialOverview] boss 状态不是 Completed/Waiting（按未知处理）: {s.Place} id={s.Guid}");
+                    }
+                    return;
+                }
+                // 有键但状态机里没这条记录 → 往下走影神图
             }
-            s.Known = true;
-            if (tags.HasTag(BGW_FlowUtils.PerformerTag.State_Completed)) { s.Done = true; s.Bought = 1; }
-            else if (tags.HasTag(BGW_FlowUtils.PerformerTag.State_Waiting)) { s.Done = false; s.Bought = 0; }
-            else
+
+            ResolveBossJournal(s);
+            if (!s.Known)
             {
-                // 有记录但落在剧情态（Bowing/Showing 等）：**不算击败**，也不说"没打过"
-                s.Known = false;
-                A11yLog.Info($"[RareMaterialOverview] boss 状态不是 Completed/Waiting（按未知处理）: {s.Place} id={s.Guid}");
+                // 两类情况落到这里：① 这一行压根没键/表拿不到且没卡片；② 影神图读不到。
+                if (s.CardId <= 0 && !string.IsNullOrEmpty(s.Guid))
+                {
+                    s.Known = true;   // 有键、状态机确实没记录、也没有卡片可比 → 未击败（见上面 13.9.3 依据）
+                    A11yLog.Info($"[RareMaterialOverview] boss 没有状态记录，按未击败处理: {s.Place} id={s.Guid}");
+                }
             }
         }
         catch (Exception ex)
