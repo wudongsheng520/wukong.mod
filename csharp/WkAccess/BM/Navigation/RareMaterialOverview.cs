@@ -35,6 +35,12 @@ public sealed class RareSource
     /// <summary>附加文案（商店写价格；boss 写"击败后获取"）。</summary>
     public string Info = "";
 
+    /// <summary>这件材料在**整张清单里只有这一处来源**（load 时按 itemid 数出来的）。
+    /// 只有这种行才允许用"背包里有"反推"这一处已获取"：否则包里的那一份可能是别的来源给的
+    /// （例：通天角有 3 处来源、虚空结有 19 处，包里有几个根本说明不了哪一处到手了）。
+    /// 2026-09-28 加，用来救「行蕴 3966」这种关卡里读不到状态的来源。</summary>
+    public bool OnlySource;
+
     // ── 运行时（每次 BuildResolved / Summary 覆盖）──
     /// <summary>当前加载区域里的活体 actor（null = 这片区域现在没有它）。</summary>
     public AActor? Actor;
@@ -99,6 +105,10 @@ public sealed class RareMaterial
 ///      **存档持久表是全地图的**（离线对账：2周目存档里 12 株仙藤的 BeCollected 全为 1，
 ///      初始存档里同 guid 全为 0/无记录），所以这一支不需要关卡加载。
 ///      没记录 = 这块地图从没进过 = Known false（菜单念"状态未知"），**不许**当成"没采"。
+///      ★ 读不到 `BUC_CollectionData` 时**什么都不设**，不许退回"交互状态"口径
+///      （2026-09-28：蕴拾取物 `HFS_Tudipo_Yun_C` 身上只有 `BUC_InteractData` 且默认值
+///       `f1=1`，`1` 在"什么都没拿"的初始档和"五蕴齐全"的档里一模一样 —— 退回那一支必然假报
+///      "已获取"。见下 ⑤ 的背包兜底）。
 ///   ①b chest（宝箱）—— **与右键扫描同一口径**（<see cref="EnvironmentScanner.IsInteractDone"/>：
 ///      持久状态 BeforeInactive(1) 或 AfterInactive(3) = 已交互）。两条路：本图活体的
 ///      `BUC_InteractData.InteractUnitStatePersistent`，兜底读存档持久表
@@ -125,6 +135,12 @@ public sealed class RareMaterial
 ///      **表里完全没有这条记录 = 这个 boss 的场景物从没注册过 = 还没打过**（依据写在 ResolveBoss）。
 ///      键（`UGuid.<图>.<代号>`）来自游戏自己的 `FUStBossRoomConfigDesc`（boss 房间 → 键）
 ///      与存档语料翻转实证；键没对上的行仍然念「状态未知」，**不许瞎填**。
+///   ⑤ 背包兜底（2026-09-28 加，救"关卡里读不到状态"的来源）——
+///      `BPC_PlayerRoleData.RoleData.RoleCs.Bag.ItemList`（`ReadOnlyRoleBag`/`ReadOnlyRoleItem`：
+///      `ItemId` + `Num`）。**只对 `OnlySource`（这件材料全区只有这一处来源）的行生效**：
+///      包里有 ⇒ 这一处就是已获取。其它行绝不用它倒推（通天角 3 处、虚空结 19 处，
+///      "包里有几个"根本说明不了哪一处到手了）。boss 行额外做一次**反向核对**：
+///      状态机报"未击败"而包里却有这件材料 ⇒ 记一条 Warning（键可能认错了人）。
 /// </summary>
 public static class RareMaterialOverview
 {
@@ -212,7 +228,20 @@ public static class RareMaterialOverview
         foreach (var s in list) if (!IsKind(s.Kind)) badKind++;
         if (badKind > 0) A11yLog.Warning($"[RareMaterialOverview] {FileName} 有 {badKind} 行 kind 不认识（仍按未获取处理）");
         NumberShopOrdinals(list);
+        MarkOnlySource(list);
         return list;
+    }
+
+    /// <summary>标出"整张清单里只有这一处来源"的材料（见 <see cref="RareSource.OnlySource"/>）。</summary>
+    static void MarkOnlySource(List<RareSource> list)
+    {
+        var count = new Dictionary<int, int>();
+        foreach (var s in list)
+        {
+            count.TryGetValue(s.ItemId, out int n);
+            count[s.ItemId] = n + 1;
+        }
+        foreach (var s in list) s.OnlySource = count[s.ItemId] == 1;
     }
 
     /// <summary>给 shop 行编号：同一 (物品, 回, 商品id) 的第 N 行 = 第 N 份。
@@ -276,6 +305,7 @@ public static class RareMaterialOverview
         // 分子要现算（商店买过几个 / 缸砸没砸），所以在这里解析一次
         FVector? playerPos = PlayerPos();
         EnsureLiveIndex(force: false);
+        ResetBag();   // 背包快照每趟重读：刚捡的东西回到菜单要立刻算数
         foreach (var s in All)
         {
             if (s.Chapter != chapter) continue;
@@ -296,6 +326,7 @@ public static class RareMaterialOverview
         {
             FVector? playerPos = PlayerPos();
             EnsureLiveIndex(force: false);
+            ResetBag();
             foreach (var s in All)
             {
                 if (s.Chapter != chapter || s.ItemId != itemId) continue;
@@ -323,6 +354,7 @@ public static class RareMaterialOverview
 
         FVector? playerPos = PlayerPos();
         EnsureLiveIndex(force: true);   // 进列表强制重枚举：子关卡是流式加载的，缓存可能少了刚进来的
+        ResetBag();
         foreach (var s in list) Resolve(s, playerPos);
         list.Sort(CompareSources);
 
@@ -455,6 +487,9 @@ public static class RareMaterialOverview
             if (!s.Known && s.Kind == KindJar) ResolveJarStateMachine(s, world);
             if (!s.Known && (s.Kind == KindCollect || s.Kind == KindChest)) ResolvePersistentTable(s, world);
 
+            // ④ 背包兜底 / boss 反向核对（只对"全区只有这一处来源"的材料倒推，见 ResolveBag）
+            ResolveBag(s);
+
             // 距离方位：**只对枚举到活体的来源算**。没活体时坐标是 pak 里的静态值，跨子关卡不可比
             // （ChestOverview 2026-09-25 实机踩坑：算出来的"4 米"会指向空地）。
             if (s.Actor != null && playerPos != null)
@@ -481,13 +516,15 @@ public static class RareMaterialOverview
     }
 
     /// <summary>采集点：`BUC_CollectionData.BeCollected`（2026-09-28 存档实证，见类型注释①）。
-    /// 读不到采集组件时退回交互状态口径（宝箱/剧情道具那一套），读不到就什么都不设。</summary>
+    /// **读不到采集组件时什么都不设**——不许退回交互状态口径（见类型注释①末尾：
+    /// 蕴拾取物那个 `interactData.f1=1` 是默认值，谁都念"已获取"）。</summary>
     static void ResolveInteractLive(RareSource s, AActor a)
     {
         if (s.Kind == KindCollect)
         {
             var cd = BGU_DataUtil.GetReadOnlyData<BUC_CollectionData>(a);
-            if (cd != null) { SetCollected(s, cd.BeCollected); return; }
+            if (cd != null) SetCollected(s, cd.BeCollected);
+            return;   // ★ 别在这里退回 BUC_InteractData：那不是采集物的判据
         }
         var d = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(a);
         if (d == null) return;
@@ -539,6 +576,76 @@ public static class RareMaterialOverview
         s.Known = true;
         s.Done = state == 1 || state == 3;
         s.Bought = s.Done ? 1 : 0;
+    }
+
+    // ── 背包（RoleCs.Bag.ItemList）──────────────────────────────
+    // 快照按"一趟菜单"缓存：MaterialsInChapter / Summary / BuildResolved 开头各 ResetBag() 一次，
+    // 所以刚捡到的东西回到菜单立刻算数，又不会每行都去翻一遍 role。
+
+    static Dictionary<int, int>? _bag;
+    static bool _warnedBag;
+
+    /// <summary>重置背包快照（下一次查询重新读）。</summary>
+    static void ResetBag() => _bag = null;
+
+    /// <summary>背包快照：物品id → 数量。null = 没读到（不在游戏里 / 角色进度没就绪）。
+    /// 失败**不缓存**，下次再试。</summary>
+    static Dictionary<int, int>? Bag()
+    {
+        if (_bag != null) return _bag;
+        try
+        {
+            var ctrl = WkUtils.GetPlayerController();
+            if (ctrl == null) return null;
+            var role = BGU_DataUtil.GetReadOnlyData<BPC_PlayerRoleData>(ctrl);
+            var bag = role?.RoleData?.RoleCs?.Bag;
+            if (bag == null) return null;
+            var list = bag.ItemList;   // ReadOnlyRoleItemList：Count + this[i]{ItemId,Num}
+            if (list == null) return null;
+            var d = new Dictionary<int, int>(list.Count);
+            for (int i = 0; i < list.Count; i++)
+            {
+                var it = list[i];
+                if (it != null && it.ItemId > 0) d[it.ItemId] = it.Num;
+            }
+            _bag = d;
+            A11yLog.Info($"[RareMaterialOverview] 背包快照: {d.Count} 种物品");
+            return d;
+        }
+        catch (Exception ex)
+        {
+            if (!_warnedBag)
+            {
+                _warnedBag = true;   // 只记一次，别刷屏
+                A11yLog.Error($"[RareMaterialOverview] 背包读取异常（后续同类只记一次）: {ex.Message}");
+            }
+            return null;
+        }
+    }
+
+    /// <summary>背包兜底与 boss 反向核对（见类型注释 ⑤）：
+    /// ① **`OnlySource` 的行**：包里有这件材料 ⇒ 这一处就是已获取（覆盖任何"读不到/念未获取"）；
+    /// ② 其它行一律不动分子，只在"boss 报未击败、背包里却有它的材料"时记一条 Warning
+    ///    —— 那说明这只 boss 的键很可能又认错了人。**不许**拿背包数量去改多来源材料的账。</summary>
+    static void ResolveBag(RareSource s)
+    {
+        var bag = Bag();
+        if (bag == null) return;
+        if (!bag.TryGetValue(s.ItemId, out int num) || num <= 0) return;
+
+        if (s.OnlySource)
+        {
+            if (!s.Done)
+                A11yLog.Info($"[RareMaterialOverview] 背包兜底（这件材料全区只有这一处来源）: "
+                             + $"{s.Place} item={s.ItemId} 包里有{num}个 kind={s.Kind}");
+            s.Known = true;
+            s.Done = true;
+            s.Bought = 1;
+            return;
+        }
+        if (s.Kind == KindBoss && !s.Done)
+            A11yLog.Warning($"[RareMaterialOverview] boss 报未击败、背包里却有它的材料（键可能认错人）: "
+                            + $"{s.Place} id={s.Guid} item={s.ItemId} 包里有{num}个");
     }
 
     /// <summary>商店：读存档里的购买记录（`BuyRecords[].Id` = 商品 ID、`Num` = 买过几个）。
