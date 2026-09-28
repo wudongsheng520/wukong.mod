@@ -460,10 +460,13 @@ public static class SettingsRegistry
                     Kind = SettingKind.Action,
                     // 第 1 层边翻边念：停在这条就知道这一件拿了几个。
                     // ★ 必须现算，不能用构建列表时那份快照——拿完东西回到菜单，值要立刻变
+                    // ★ 状态未知的处数也念出来（2026-09-28 实机投诉：分子按"份"算，9 处的地方
+                    //   念成 9/9"收集完了"，进去却有两处念"状态未知"）
                     ValueProvider = () =>
                     {
-                        var (done, total) = RareMaterialOverview.Summary(chapter, captured.ItemId);
-                        return total == 0 ? "这一回没有" : $"{done}/{total}";
+                        var (done, total, unknown) = RareMaterialOverview.Summary(chapter, captured.ItemId);
+                        if (total == 0) return "这一回没有";
+                        return unknown > 0 ? $"{done}/{total}，{unknown}处状态未知" : $"{done}/{total}";
                     },
                     DetailProvider = () => BuildRareSourceList(chapter, captured),
                 });

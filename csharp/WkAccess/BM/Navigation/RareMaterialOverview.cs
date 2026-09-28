@@ -40,10 +40,21 @@ public sealed class RareSource
     public AActor? Actor;
     /// <summary>是否在当前加载的这片区域里。**判据只有一条：枚举到了它的活体**（同 ChestOverview）。</summary>
     public bool SameMap;
-    /// <summary>这一处是否已拿到。对 shop 行 = 这一份买满了（见 Bought 与计数口径）。</summary>
+    /// <summary>这一处是否已拿到。对 shop 行 = 这一份买到了（见 Bought 与计数口径）。</summary>
     public bool Done;
-    /// <summary>这一处的已获取份数：collect/jar/chest 是 0/1；shop 是 min(买过几个, 限购)。</summary>
+    /// <summary>这一处算不算已获取：**只有 0 / 1**（处数，不是份数）。
+    /// 2026-09-28 实机踩坑：原来 shop 行直接写 `Num`（这个商品一共买过几份），同一商品在多个
+    /// 土地庙共用一份计数（细金线 993953 在盘丝岭/隐·紫云山各写一行），于是 9 处的地方
+    /// 算出"已获取 9 处"而里面还有 2 处念"状态未知" —— 用户原话"明明你自己都说了有两个未知
+    /// 状态，却说这个材料收集完了"。计数一律按"处"，份数只给 Guidance 念。</summary>
     public int Bought;
+    /// <summary>shop 行专用：这个商品**一共买过几份**（存档按商品 id 记，-1 = 没读到）。
+    /// 只用来播报"你买过 N 份"，**不参与任何计数**。</summary>
+    public int Owned = -1;
+    /// <summary>shop 行专用：这是同一 (物品, 回, 商品id) 的第几行（1 起）。存档的购买记录只有
+    /// 商品 id + 总份数，没有"在哪个土地庙买的"，所以只能按行序切分：第 i 行算买到了 ⇔ 总数 ≥ i。
+    /// 非 shop 行恒为 0。</summary>
+    public int Ordinal;
     /// <summary>状态读到了吗。false = 两条路都失效（**不许**当成"没拿到"，菜单要念"状态未知"）。</summary>
     public bool Known;
     /// <summary>水平距离（米）；-1 = 不在本图 / 算不出。</summary>
@@ -70,8 +81,12 @@ public sealed class RareMaterial
 /// 数据 = 随 mod 打包的 rare-materials.tsv（16 列，离线对账出来的清单：24 件品阶 ≥ 仙品的材料
 /// × 六回里的每一处来源）。生成脚本 tools\gen-rare-materials.ps1；口径见 docs\稀罕材料概览-调研与计划.md。
 ///
-/// 计数口径（手册 §3.2，别改）：**分母 = 这件材料在当前这一回的行数；分子 = 这些行里已获取的份数**。
+/// 计数口径（手册 §3.2，别改）：**分母 = 这件材料在当前这一回的行数；分子 = 这些行里已获取的"处"数**。
 /// 别章拿过的不参与、背包里有几个也不参与。本章一行都没有的材料压根不进列表。
+/// ★ "处"不是"份"（2026-09-28 实机订正）：每行最多记 1。原来 shop 行把"N 份"直接塞进分子，
+///   同一商品在多个土地庙共用一个购买计数（细金线 993953 在第四回写了两行），于是 9 处的地方
+///   会念成"已拿到 9 处"、里面却有两处"状态未知" —— 分子分母不同口径，菜单自己打自己的脸。
+///   现在 `RareSource.Bought` 恒为 0/1，`Owned` 才是一共买过几份（只给商店文案念）。
 ///
 /// 状态判定按 kind 分开写，每条都有依据：
 ///   ① collect（采集物）—— **只认 `BUC_CollectionData.BeCollected`**（2026-09-28 存档实证）：
@@ -103,10 +118,13 @@ public sealed class RareMaterial
 ///      读不到 = Known false（菜单念"状态未知"，**不许**当成"没砸"）。
 ///   ③ shop —— 读存档里的购买记录：`BPC_PlayerRoleData.RoleData.RoleCs.Shop.BuyRecords`，
 ///      每项 `Id` = 商品 ID、`Num` = 买过几个（取 role 的写法同 MeditationOverview.cs:177）。
-///      tsv 里限购 N 就写 N 行，第 i 行"买到了"的判据是 `Num >= i`。
-///   ④ boss —— 击败标志**在仓库里查不到可信接口**（T5 结论），所以这一版按手册的"最差方案"处理：
-///      `Known = false`，菜单念「状态未知」；分子退化为"这件材料在本章的已确认处数一律记 0"。
-///      实机验证后再定首选/兜底口径（见实现记录文档的未验证清单）。
+///      tsv 里限购 N 就写 N 行，第 i 行"买到了"的判据是 `Num >= i`（`RareSource.Ordinal`，
+///      加载清单时按 (物品, 回, 商品id) 数出来的）。**买过几份只写进 `Owned`**，不进分子。
+///   ④ boss —— 「打没打过」读**整章场景物状态机**（游戏自己的记录，见 ResolveBoss）：
+///      `Performer.State_Completed` = 已击败、`State_Waiting` = 还没打、
+///      **表里完全没有这条记录 = 这个 boss 的场景物从没注册过 = 还没打过**（依据写在 ResolveBoss）。
+///      键（`UGuid.<图>.<代号>`）来自游戏自己的 `FUStBossRoomConfigDesc`（boss 房间 → 键）
+///      与存档语料翻转实证；键没对上的行仍然念「状态未知」，**不许瞎填**。
 /// </summary>
 public static class RareMaterialOverview
 {
@@ -193,7 +211,25 @@ public static class RareMaterialOverview
         int badKind = 0;
         foreach (var s in list) if (!IsKind(s.Kind)) badKind++;
         if (badKind > 0) A11yLog.Warning($"[RareMaterialOverview] {FileName} 有 {badKind} 行 kind 不认识（仍按未获取处理）");
+        NumberShopOrdinals(list);
         return list;
+    }
+
+    /// <summary>给 shop 行编号：同一 (物品, 回, 商品id) 的第 N 行 = 第 N 份。
+    /// 存档的购买记录只按商品 id 记总份数（同一个商品在多个土地庙共用一个计数），
+    /// 所以"这一处买到了吗"只能按行序切分（ResolveShop）。</summary>
+    static void NumberShopOrdinals(List<RareSource> list)
+    {
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var s in list)
+        {
+            if (s.Kind != KindShop || s.GoodsId <= 0) continue;
+            string key = s.ItemId + "/" + s.Chapter + "/" + s.GoodsId;
+            seen.TryGetValue(key, out int n);
+            n++;
+            seen[key] = n;
+            s.Ordinal = n;
+        }
     }
 
     static bool IsKind(string k) => k == KindCollect || k == KindJar || k == KindChest || k == KindShop || k == KindBoss;
@@ -250,8 +286,10 @@ public static class RareMaterialOverview
         return result;
     }
 
-    /// <summary>单件材料在当前这一回的「已拿到 / 共几处」（菜单第 1 层值文本用）。</summary>
-    public static (int Done, int Total) Summary(int chapter, int itemId)
+    /// <summary>单件材料在当前这一回的「已拿到 / 共几处 / 状态未知几处」（菜单第 1 层值文本用）。
+    /// 分子分母同口径（处数）；`Unknown` 单独报，别把它藏起来 —— 藏起来就会念成
+    /// "还差 N 处"而 N 处里全是未知（用户 2026-09-28 实机投诉的正是这个）。</summary>
+    public static (int Done, int Total, int Unknown) Summary(int chapter, int itemId)
     {
         int total = 0, done = 0, unknown = 0;
         try
@@ -268,10 +306,10 @@ public static class RareMaterialOverview
             }
             if (total > 0 && unknown == total)
                 A11yLog.Warning($"[RareMaterialOverview] 物品{itemId} 第{chapter}回: {total} 处**状态全都没读到**"
-                                + "→ 本次概览会全报未获取，请把日志发回来");
+                                + "；本次概览会全报未获取，请把日志发回来");
         }
         catch (Exception ex) { A11yLog.Warning($"[RareMaterialOverview] 统计异常: {ex.Message}"); }
-        return (done, total);
+        return (done, total, unknown);
     }
 
     /// <summary>第 2 层：这一章这一件材料的全部来源，解析好状态/距离并排好序
@@ -504,14 +542,17 @@ public static class RareMaterialOverview
     }
 
     /// <summary>商店：读存档里的购买记录（`BuyRecords[].Id` = 商品 ID、`Num` = 买过几个）。
-    /// tsv 里限购 N 写了 N 行，第 i 行"买到了"的判据是 Num >= i（见 Resolve 的 Bought 说明）。</summary>
+    /// tsv 里限购 N 写了 N 行，第 i 行"买到了"的判据是 Num >= i（`RareSource.Ordinal`）。
+    /// **`Owned` = 总份数（只给文案念），`Bought` = 这一处算不算已获取（0/1）**。</summary>
     static void ResolveShop(RareSource s)
     {
         int num = ReadBoughtCount(s.GoodsId);
         s.Known = num >= 0;
+        s.Owned = num;
         if (num < 0) return;
-        s.Bought = num;
-        s.Done = s.Limit > 0 && num >= s.Limit;
+        bool got = num >= Math.Max(1, s.Ordinal);
+        s.Done = got;
+        s.Bought = got ? 1 : 0;
     }
 
     /// <summary>某商品买过几个；-1 = 没读到（角色进度还没就绪 / 不在游戏里）。
@@ -551,8 +592,14 @@ public static class RareMaterialOverview
     /// Completed；第四章毒敌大王/猪八戒两行是同型 W→C 翻转，见实现记录 §13.5/§13.7）。
     /// 判据要的是 boss **自己的场景物持久 id**（策划手命名的 `UGuid.<图>.<代号>`，比如
     /// `UGuid.PSD.LaoZhiZhu` = 紫蛛儿），**不是** actor 摆位 guid —— 后者在这张表里查不到。
-    /// tsv 的 guid 列没填 / 表里没这条 → Known = false（菜单念「状态未知」），
-    /// **不许**降级成"没打过"（那会让盲人白跑一趟，也可能白不跑）。</summary>
+    /// tsv 的 guid 列没填 → Known = false（菜单念「状态未知」）。
+    ///
+    /// ★ 表里**完全没有这条记录**时按「未击败」处理（2026-09-28 订正，原来一律念"状态未知"）：
+    ///   这份表是**跨子关卡、跨回目一直留着**的（活档同一份里 HFS/HFM/LYS/PSD 四回的记录都在，
+    ///   全部 170 条 UGuid 记录），等待中的 boss 也会写 `State_Waiting`
+    ///   （活档实例：`Tudipo.NPC` / `WLG` / `WuLong.4H` 都是 Waiting）。
+    ///   所以"没记录"只可能是这个场景物**从没注册过** = 这个 boss 还没被触发/击败。
+    ///   读状态机本身失败（世界/表拿不到、抛异常）仍然念「状态未知」，**不许**当成没打过。</summary>
     static void ResolveBoss(RareSource s, UObject? world)
     {
         s.Known = false;
@@ -563,7 +610,12 @@ public static class RareMaterialOverview
         {
             var smd = BGU_DataUtil.GetGameInstanceReadonlyData<IBIC_StateMachineData, BIC_StateMachineData>(world);
             if (smd == null) return;
-            if (!smd.GetCurrentSceneObjState(s.Guid, out var tags, bOuterQuery: false)) return;
+            if (!smd.GetCurrentSceneObjState(s.Guid, out var tags, bOuterQuery: false))
+            {
+                s.Known = true;   // 没记录 = 这个 boss 还没打过（见上面的依据）
+                A11yLog.Info($"[RareMaterialOverview] boss 没有状态记录，按未击败处理: {s.Place} id={s.Guid}");
+                return;
+            }
             s.Known = true;
             if (tags.HasTag(BGW_FlowUtils.PerformerTag.State_Completed)) { s.Done = true; s.Bought = 1; }
             else if (tags.HasTag(BGW_FlowUtils.PerformerTag.State_Waiting)) { s.Done = false; s.Bought = 0; }
@@ -634,31 +686,31 @@ public static class RareMaterialOverview
         return sb.ToString();
     }
 
-    /// <summary>一条来源的状态词。shop 行按"这一份买到了吗"报（限购 3 写了 3 行，逐行判）；
+    /// <summary>一条来源的状态词。shop 行按"这一份买到了吗"报（限购 N 写了 N 行，逐行判）；
     /// boss 行报「已击败/未击败」（那是"打没打过"，不是"材料到手没有"）。</summary>
     static string StatusWord(RareSource s)
     {
         if (s.Kind == KindBoss) return s.Known ? (s.Done ? "已击败" : "未击败") : "状态未知";
-        if (s.Kind == KindShop && s.Limit > 0)
-        {
-            // 分母已按限购展开成多行，这里只报"这一份"的实况
-            return s.Done ? "已获取" : (s.Bought > 0 ? "已获取" : "未获取");
-        }
         if (!s.Known) return "状态未知";
         return s.Done ? "已获取" : "未获取";
     }
 
-    /// <summary>进列表时的摘要：「共7处，已拿到5处，还差2处」；本图有的话再接「其中3处在这片区域」。
+    /// <summary>进列表时的摘要：「共9处，已拿到7处，2处状态未知」；本图有的话再接「其中3处在这片区域」。
+    /// **状态未知的处数必须报出来**，而且不并进"还差"里（还差 = 总处数 − 已拿到 − 未知）：
+    /// 2026-09-28 实机投诉原话「明明你自己都说了有两个未知状态，却说这个材料收集完了」——
+    /// 既不能拿未知凑满分子（份数口径的老 bug），也不能把未知说成"还差"（让人白跑）。
     /// 本图一处都没有时不播报这件事（同 ChestOverview：每条自己会念「不在这片区域」）。</summary>
     public static string Header(int chapter, RareMaterial m, List<RareSource> list)
     {
         if (list.Count == 0)
             return chapter <= 0 ? "不知道现在在第几回" : "这一回没有它的来源";
         int done = 0, here = 0, unknown = 0;
-        foreach (var s in list) { done += s.Bought; if (s.SameMap) here++; if (!s.Known && s.Kind != KindBoss) unknown++; }
-        var text = $"共{list.Count}处，已拿到{done}处，还差{list.Count - done}处";
-        if (here > 0) text += $"，其中{here}处在这片区域";
+        foreach (var s in list) { done += s.Bought; if (s.SameMap) here++; if (!s.Known) unknown++; }
+        var text = $"共{list.Count}处，已拿到{done}处";
+        int rest = list.Count - done - unknown;
+        if (rest > 0) text += $"，还差{rest}处";
         if (unknown > 0) text += $"，{unknown}处状态未知";
+        if (here > 0) text += $"，其中{here}处在这片区域";
         return text;
     }
 
@@ -699,7 +751,11 @@ public static class RareMaterialOverview
         }
         if (s.SameMap && s.Actor != null) return true;
         A11yLog.Info($"[RareMaterialOverview] {action}跳过（不在这片区域）: {s.Place} 图[{s.Level}] kind={s.Kind}");
-        A11yTolk.Speak($"它在{s.Place}，不在这片区域；先过去，到了再打开概览就能带路",
+        // boss 行**没有可站的活体**，导航/传送本来就走不通：别再说"到了再打开概览就能带路"
+        // （2026-09-28：boss 状态一旦能报"未击败"，用户一定会试着让它带路，那句承诺就是空头支票）。
+        A11yTolk.Speak(s.Kind == KindBoss
+                           ? $"{s.Place}是 boss，概览不带路；自己过去打，打完再回来看状态"
+                           : $"它在{s.Place}，不在这片区域；先过去，到了再打开概览就能带路",
                        interrupt: true, bypassSuppress: true);
         return false;
     }
@@ -721,7 +777,7 @@ public static class RareMaterialOverview
             if (s.Limit > 0)
             {
                 sb.Append("，限购 ").Append(s.Limit).Append(" 份");
-                if (s.Known) sb.Append("，你买过 ").Append(Math.Min(s.Bought, s.Limit)).Append(" 份");
+                if (s.Known && s.Owned >= 0) sb.Append("，你买过 ").Append(s.Owned).Append(" 份");
                 else sb.Append("，你买过几份没读到");
             }
             else
