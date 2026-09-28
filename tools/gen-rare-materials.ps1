@@ -532,12 +532,32 @@ $bossDrop = @(
     @{ item = 3962; boss = 'boss.erlang';            qty = 1 },
     @{ item = 3962; boss = 'boss.dashengcanqu';      qty = 1 }
 )
+# Persistent scene-object id of the boss itself -> what the whole-save state machine keys on.
+# Discovered 2026-09-28 from the 006 save corpus (see docs 13.5/13.7): a boss's defeat is recorded
+# as the gameplay tag  B1.SceneObj.Performer.State_Completed  (never fought = State_Waiting,
+# plus State_Bowing/State_Showing for scripted story phases). The key is NOT the actor placement
+# guid from the dump -- it is the hand-authored persistent id, e.g. "UGuid.PSD.LaoZhiZhu".
+# ONLY rows verified by the corpus are listed here: the chapter-progress saves (before/after that
+# boss's checkpoint) must show Waiting-or-nothing -> Completed and stay Completed afterwards.
+# Rows without an entry keep an empty guid column and the menu keeps saying "state unknown"
+# (never "not defeated").
+$bossStateKey = @{
+    'boss.erjie'          = 'UGuid.PSD.Erjie.Village'      # - - C C ... from the 01 ErJie checkpoint on
+    'boss.baizuchong'     = 'UGuid.PSD.YouYan'             # level PSD_Monster_YouYan; C from 04 BaiZuChong
+    'boss.youshouchong'   = 'UGuid.PSD.FSC01.foshouchong'  # FoShouChong = the right-hand worm; C from 05
+    'boss.zhubajie'       = 'UGuid.PSD.BaJie.Mo'           # State_Waiting AT the 08 ZhuBaJie save -> C at 09
+    'boss.zhizhuer'       = 'UGuid.PSD.LaoZhiZhu'          # LaoZhiZhu = the old spider; no record at 09 -> C from 10
+    'boss.dudidawang'     = 'UGuid.ZYS.XieZi.Fight'        # State_Waiting AT the 13 DuDiDawang save -> C at 14
+    'boss.huiyuemojun'    = 'UGuid.ZYS.MRXG'               # C from the 16 checkpoint on (medium confidence)
+}
 foreach ($b in $bossDrop) {
     $key = $b.boss
     $info = NS 'boss.info'
     if ($b.qty -gt 1) { $info = (NS 'boss.dropQty') -f $b.qty }
     $ga = $null
     if ($key -and $bossActor.ContainsKey($key)) { $ga = $bossActor[$key] }
+    $sk = ''
+    if ($key -and $bossStateKey.ContainsKey($key)) { $sk = $bossStateKey[$key] }
     $bp = $null
     if ($key -and $bossArena.ContainsKey($key)) {
         $bp = $bossArena[$key]
@@ -558,12 +578,12 @@ foreach ($b in $bossDrop) {
         # game-native actor (level + coordinates) wins over the community point when we have it
         $lvl = ''; $x = $bp.x; $y = $bp.y; $z = $bp.z
         if ($ga) { $lvl = $ga.lv; $x = $ga.x; $y = $ga.y; $z = $ga.z }
-        Add-Row $b.item $ch 'boss' $lvl $place '' $x $y $z '' '' 0 $info
+        Add-Row $b.item $ch 'boss' $lvl $place $sk $x $y $z '' '' 0 $info
     } elseif ($key -and $bossPlaceOnly.ContainsKey($key)) {
         $po = $bossPlaceOnly[$key]
         $lvl = ''; $x = 0; $y = 0; $z = 0
         if ($ga) { $lvl = $ga.lv; $x = $ga.x; $y = $ga.y; $z = $ga.z }
-        Add-Row $b.item $po.ch 'boss' $lvl (NS $po.place) '' $x $y $z '' '' 0 $info
+        Add-Row $b.item $po.ch 'boss' $lvl (NS $po.place) $sk $x $y $z '' '' 0 $info
     } else {
         Add-Row $b.item 0 'boss' '' (NS 'boss.unknown') '' 0 0 0 '' '' 0 (NS 'boss.infoUnknown')
     }
