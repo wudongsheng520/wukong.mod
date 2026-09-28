@@ -912,7 +912,7 @@ public static class ShopAnnouncer
     /// UIEquipShop.DataStore（DSEquipShop）.EquipDetailCompare（DSEquipDetailCompare）
     /// .SelectEquipDetail（DSEquipDetail）——GoodsId=商品装备 ID / AttrEffectId=属性 /
     /// CostItemList=锻造材料（游戏实时计算，含灵蕴与已有数量）/ SuitDetail=套装。
-    /// 返回"名字。属性。需要：材料x个（已有y）。套装：XX。N件套：效果。描述"。
+    /// 返回"名字。品阶。属性。需要：材料x个（已有y）。套装：XX。N件套：效果。描述"。
     /// </summary>
     static string? GetEquipShopDescription(GSUIPage topPage)
     {
@@ -942,6 +942,12 @@ public static class ShopAnnouncer
             if (string.IsNullOrEmpty(name)) return null;
 
             var parts = new List<string> { name! };
+
+            // 品阶（2026-09-28 补）：09-19 那批只补了行囊/披挂页，铸造页一直不念品阶，
+            // 而"名字完全一样的两套套装只能靠品阶区分"在铸造页同样成立。
+            // 口径与行囊/披挂页一致：紧跟在名字后面（游戏详情面板里品阶就是名字上面那一行）。
+            var tier = NpcInteractAnnouncer.ResolveItemTier(equipId);
+            if (!string.IsNullOrEmpty(tier)) parts.Add(tier!);
 
             // 属性（AttrEffectId → CalcEquipAttrByAttrId，与披挂页/铸造页同款链路）
             var attrText = BagItemTracker.ResolveEquipAttributeText(equipId);
