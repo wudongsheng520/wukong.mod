@@ -57,6 +57,14 @@ public static class A11yTolk
     // 32.156（=击杀日志 +3.5s）DefeatSpeaker 的延迟"已击败"抢断式开口，把掉落从第 23 毫秒处掐掉，
     // 而且它永不重念 —— 用户只能靠复查记录 Ctrl+L 找回来。日志里当时完全看不出是谁掐的（延迟播报
     // 的开口时刻跟它的日志行差 3.5 秒）。所以这里补两笔留痕：谁抢断、静音闸挡了谁。
+    //
+    // 2026-09-28 降级：那条"⚡抢断"留痕原来记 Warning，实机日志统计 5251 条 = 全部警告的 83.8%、
+    // 整份日志的 29.9%，而同一时段真正有信号的抢断（排队线被掐）只有 40 条（SpeechQueue 那两条：
+    // "排回队首补念一次" 33 + "补念又被抢断，放弃" 7）——真信号只占 0.8%。它当初要查的 bug
+    // （掉落被念一半就没了）已由 SpeechQueue 的补念机制修掉，这条无差别大喇叭就只剩刷屏，
+    // 还会让 5MB 截断提前冲掉真问题的证据。故降为 Debug（fileMinLevel=Info，文件日志不再收录，
+    // 需要时把门槛调回 Debug 即可全看见）。
+    // ⚠️ 只降级了日志文字：下面那个抢断代际计数器必须保留，SpeechQueue 的"被掐断自动补念"在读它。
     static int _interruptSeq;                     // 抢断代际：每有一次抢断式开口 +1（排队线据此判"我被掐了"）
     static volatile string _lastText = "";        // 上一句文本（只为日志取前 20 字）
     /// <summary>抢断代际（原子读）。排队线开口时读一次，之后变了就说明有人插嘴。</summary>
@@ -153,9 +161,10 @@ public static class A11yTolk
             int start = interrupt ? now : Math.Max(now, _busyUntilMs);
 
             // 抢断留痕（2026-09-23）：抢断式开口时上一句自估还没念完 → 这次的开口就是"截断源"，记名字。
+            // 2026-09-28 降为 Debug（详见字段区注释）。整块只有这一行日志；代际计数器在块外，不受影响。
             if (interrupt && _spokenOnce && now - _busyUntilMs < 0)
             {
-                A11yLog.Warning($"{Prefix} ⚡抢断：上一句自估还剩 {(_busyUntilMs - now) / 1000.0:F1}s 没念完"
+                A11yLog.Debug($"{Prefix} ⚡抢断：上一句自估还剩 {(_busyUntilMs - now) / 1000.0:F1}s 没念完"
                                 + $"（\"{Head(_lastText)}\"）——这次开口会把它截断");
             }
 

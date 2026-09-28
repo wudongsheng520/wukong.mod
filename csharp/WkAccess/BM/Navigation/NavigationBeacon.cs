@@ -217,10 +217,13 @@ internal static class NavigationBeacon
         lock (Sync)
         {
             long num10 = DateTime.UtcNow.Ticks / 10000;
+            // 2026-09-28 降为 Debug：实测 981 条、占整份日志 5.6%，属开发留痕（fileMinLevel=Info，
+            // 文件日志不再收录）。⚠️ 注意这个 5000ms 只是**日志**节流，与出声无关——
+            // 真正的"叮"由上面 _beaconPingIntervalMs（默认 500ms）控制，两者是分开的，别混。
             if (num10 - _lastDiagnosticLog >= 5000)
             {
                 _lastDiagnosticLog = num10;
-                A11yLog.Info($"[NavigationBeacon] beacon emitted: azimuth={num8:F0}, distance={num9:F1}m, progress={num2 / 100f:F0}m/{num3 / 100f:F0}m");
+                A11yLog.Debug($"[NavigationBeacon] beacon emitted: azimuth={num8:F0}, distance={num9:F1}m, progress={num2 / 100f:F0}m/{num3 / 100f:F0}m");
             }
         }
     }
