@@ -209,9 +209,11 @@ public static class BattleSpeaker
         public bool Add(int dmg)
         {
             if (dmg <= 0) return false;
+            int reportTotal;   // 本次需播报的汇总总伤（0 = 无）；锁外播报，见 FlushSummaryLocked 注释
             lock (_lock)
             {
                 var now = Environment.TickCount;
+                reportTotal = 0;
 
                 // 活跃串：同值且间隔内 → 延续；异值/间隔超时 → 先汇总上一串再按普通跳处理
                 if (_active)
@@ -223,16 +225,18 @@ public static class BattleSpeaker
                         if (now - _startMs > MaxBurstMs)
                         {
                             // 超长串：汇总一次并重启计时，保持连续模式（继续吞跳）
-                            FlushSummaryLocked();
+                            var burstTotal = FlushSummaryLocked();
                             _active = true;
                             _value = dmg;
                             _total = dmg;
                             _startMs = now;
+                            reportTotal = burstTotal;
                         }
                         RestartTimerLocked();
+                        ReportSummary(reportTotal);   // 游戏线程非阻塞；锁外语义见注释
                         return true;
                     }
-                    FlushSummaryLocked();
+                    reportTotal = FlushSummaryLocked();
                 }
 
                 // 未激活：统计同值连续跳
@@ -257,8 +261,10 @@ public static class BattleSpeaker
                     _total = dmg;
                 }
                 _lastMs = now;
-                return false;
             }
+            // 锁外播报（游戏线程调用 → RunOnGameThread 直接执行，不阻塞）
+            ReportSummary(reportTotal);
+            return false;
         }
 
         /// <summary>卸载时停止定时器（挂起串丢弃，与 DamageMerger.Stop 同策略）。</summary>
@@ -278,8 +284,14 @@ public static class BattleSpeaker
             }
         }
 
-        /// <summary>串结束汇总（持锁调用）：播报"共受击X血"并复位。</summary>
-        void FlushSummaryLocked()
+        /// <summary>串结束汇总（持锁调用）：复位状态并**返回**本次应播报的总伤。
+        /// 【不要在本方法里播报】2026-09-28 修死锁：
+        /// Speak() 内部走 FThreading.RunOnGameThread(..., waitForComplete:true) —— 阻塞式等游戏线程。
+        /// OnTimeout() 是 System.Threading.Timer 回调（**非游戏线程**）持锁调用本方法，若在锁内 Speak，
+        /// 就变成"计时器线程持锁等游戏线程"；而同一时刻游戏线程正走在 OnPlayerDamage → _playerBurst.Add()
+        /// 排队等同一把锁 → 互等死锁（中毒/灼烧这类连续掉血时两跳恰好撞上汇总时刻即触发，游戏卡死）。
+        /// 现在改成"锁内只算账、锁外再喊"，与同文件 DamageMerger.Flush 的写法一致。</summary>
+        int FlushSummaryLocked()
         {
             _active = false;
             if (_timer != null)
@@ -291,11 +303,16 @@ public static class BattleSpeaker
             _value = 0;
             _count = 0;
             _total = 0;
-            if (total > 0)
-            {
-                A11yLog.Info($"[BattleSpeaker] 连续受击结束: 共受击{total}血");
-                Speak($"共受击{total}血", interrupt: true);
-            }
+            return total;
+        }
+
+        /// <summary>汇总播报（**必须在锁外调用**：游戏线程调用时非阻塞，计时器线程调用时不许持锁，
+        /// 否则与游戏线程的 Add() 构成死锁——见 FlushSummaryLocked 注释）。</summary>
+        static void ReportSummary(int total)
+        {
+            if (total <= 0) return;
+            A11yLog.Info($"[BattleSpeaker] 连续受击结束: 共受击{total}血");
+            Speak($"共受击{total}血", interrupt: true);
         }
 
         /// <summary>续期结束定时器（持锁调用）。</summary>
@@ -309,13 +326,15 @@ public static class BattleSpeaker
 
         void OnTimeout()
         {
+            int total;
             lock (_lock)
             {
                 if (!_active) return;
                 // 续期竞态：定时器到期瞬间新跳刚进来（Change 后旧回调可能仍在排队），忽略
                 if (Environment.TickCount - _lastMs < MaxGapMs) return;
-                FlushSummaryLocked();
+                total = FlushSummaryLocked();
             }
+            ReportSummary(total);   // ← 锁外（2026-09-28 修死锁：持锁 Speak 会与游戏线程互等）
         }
     }
     /// <summary>X 键单击（已在游戏线程）：自己状态播报。面前有交互物时静默（视为交互）。</summary>

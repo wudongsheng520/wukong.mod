@@ -740,7 +740,7 @@ public static class PopupSpeaker
                 var e = list[i];
                 if (e is not UnrealEngine.UMG.UWidget ew || !ew.IsValidLowLevel())
                 {
-                    _announcedDropKeys.Remove($"s{i}");
+                    RemoveKeyByPrefix($"s{i}|");
                     continue;
                 }
                 // 池中槽位复用，只读在用条目（探针实锤 2026-08-12：在用槽位 ShowState="Show"，
@@ -750,7 +750,10 @@ public static class PopupSpeaker
                 {
                     // 槽位未在用/播完：移除该槽位的已抓键（复用后重新播报——
                     // 连续采同种药材：上一件播完清键，新掉落同物品可再播）
-                    _announcedDropKeys.Remove($"s{i}");
+                    // 2026-09-28 修：键的实际格式是 "s{槽位}|{获得名×N}"（见本方法 keys.Add），
+                    // 原来按 "s{槽位}" 精确删永远匹配不上 → 键只进不出（集合无限膨胀）+ 槽位复用后
+                    // 同物品不再播报。改按前缀删（"s1|" 不会误伤 "spirit|" 等其它前缀）。
+                    RemoveKeyByPrefix($"s{i}|");
                     continue;
                 }
                 // 2026-08-14 诊断：槽位状态异常（非 Show/Min/HideComplete 的未知值）也要留痕——
