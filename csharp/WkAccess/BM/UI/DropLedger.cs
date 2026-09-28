@@ -24,6 +24,17 @@ namespace WkAccess.BM.UI;
 ///   · <see cref="ClaimItems"/>：普通物品便签（听到 EVT_ui_hud_hint_itemsmall_drop 时）；
 ///   · <see cref="ClaimMoney"/>：灵蕴便签（听到 EVT_ui_hud_hint_lingyun_drop 时，能带上数量）；
 ///   · 兜底走 <see cref="OnFallback"/> 回调——每条便签记下时排一个 1.5 秒的闹钟，响时若还没人取走就喊话。
+///
+/// 2026-09-28（用户拍板"方案二"）：**一声锣念一件**。原来是"一声锣把账上整批一次领走"，
+/// 于是"东西进包"（数据，几毫秒内全到）和"锣"（HUD 提示音，Boss 奖励能拖十几二十秒）本就
+/// 不同步的两种信号被压成了一句话，后面的锣再来就只剩空账本、听着像"响了几声锣却什么都没念"。
+/// 用户实机原话："获得掉落物的播报和音效不同步……播报完后又响了几声锣"（毒敌大王，
+/// WkAccess.log 12:08:39：4 件在 39.382–39.390 记账 → 39.821 一声锣把 4 件一起念了 →
+/// 52.0 / 56.8 / 01.5 / 06.2 四声 itemmedium_drop_level02 空响）。
+/// 现在改成：**一次锣只领一张便签（最早那张）**，听感就是"锣响一件、念一件"；同一批剩下的
+/// 若迟迟没有锣来认领，仍由 1.5 秒兜底**整批**念掉（兜底那条腿保持"合一句"，不拆碎）。
+/// 同一次爆发里几声锣挨得近（&lt; 250 毫秒）时，<see cref="SoundHintSpeaker"/> 的攒稿窗口
+/// 照样把它们合成一句，所以小怪一两件掉落听起来跟以前一样。
 /// </summary>
 public static class DropLedger
 {
@@ -112,17 +123,19 @@ public static class DropLedger
             if (text == null) return;          // 名字解不出来不念（已写 Warning 留痕）
 
             int now = Environment.TickCount;
-            bool first;
             lock (_lock)
             {
                 _pending.RemoveAll(e => now - e.Tick > StaleMs);   // 防意外堆积（正常走不到这里）
-                first = _pending.Count == 0;
                 _pending.Add(new Entry { Text = text, Money = id == MONEY_ITEM_ID, Tick = now });
             }
-            // 每"批"只排一个闹钟（一批物品是几毫秒内连发好几个事件，进包顺序就是记账顺序）。
+            // 每张便签各排一个闹钟（原来是每"批"一个，只有第一张记下时才排）。
+            // 改成一签一钟（2026-09-28 方案二）：一声锣只领走一张，后面几张可能本来就来得晚，
+            // "只有第一张排钟"会让它们错过自己那班车、一直没人认领（旧写法下第二批货甚至可能
+            // 到 StaleMs 被静默清掉）。现在每张都有自己的 1.5 秒：先到点的闹钟把当时
+            // 已过期的一起念掉（正常只有最早那个闹钟能取到东西，后面的取到空账本就静默返回）。
             // 记一行痕：事后要区分"这声锣是重复的"还是"真漏了东西"，对数最直接。
             A11yLog.Info($"[DropLedger] 记账: {text}");
-            if (first) ScheduleFallback();
+            ScheduleFallback();
         }
         catch (Exception ex)
         {
@@ -148,18 +161,22 @@ public static class DropLedger
         });
     }
 
-    /// <summary>取走普通物品便签（收到 EVT_ui_hud_hint_itemsmall_drop 时调）。没有则 null。</summary>
-    public static string? ClaimItems() => Claim(money: false, olderThanMs: -1);
+    /// <summary>取走一张普通物品便签（收到 EVT_ui_hud_hint_itemsmall_drop 时调）：**只取最早那张**。
+    /// 没有则 null。</summary>
+    public static string? ClaimItems() => Claim(money: false, olderThanMs: -1, one: true);
 
-    /// <summary>取走灵蕴便签（收到 EVT_ui_hud_hint_lingyun_drop 时调）。没有则 null。</summary>
-    public static string? ClaimMoney() => Claim(money: true, olderThanMs: -1);
+    /// <summary>取走一张灵蕴便签（收到 EVT_ui_hud_hint_lingyun_drop 时调）：**只取最早那张**。
+    /// 没有则 null。</summary>
+    public static string? ClaimMoney() => Claim(money: true, olderThanMs: -1, one: true);
 
-    /// <summary>取走放了超过 <paramref name="olderThanMs"/> 毫秒还没人认领的便签（不分种类，一起念）。</summary>
-    public static string? ClaimExpired(int olderThanMs) => Claim(null, olderThanMs);
+    /// <summary>兜底取件：把放了超过 <paramref name="olderThanMs"/> 毫秒还没人认领的便签**整批**取走
+    /// （不分种类，一起念一句）。</summary>
+    public static string? ClaimExpired(int olderThanMs) => Claim(null, olderThanMs, one: false);
 
-    /// <summary>取便签：<paramref name="money"/> 为 null = 只看年龄；<paramref name="olderThanMs"/> 为负 = 只看种类。
-    /// 取走的从账本上划掉（同一批不会被念两遍）。返回按进包顺序拼好的一句，没取到则 null。</summary>
-    static string? Claim(bool? money, int olderThanMs)
+    /// <summary>取便签。<paramref name="money"/> 为 null = 不分种类；<paramref name="olderThanMs"/> 为负 = 不看年龄；
+    /// <paramref name="one"/> = 只取**最早的一张**（一声锣念一件），false = 把够条件的全取走（兜底那条腿）。
+    /// 取走的从账本上划掉（同一张不会被念两遍）。返回按进包顺序拼好的一句，没取到则 null。</summary>
+    static string? Claim(bool? money, int olderThanMs, bool one)
     {
         try
         {
@@ -167,18 +184,20 @@ public static class DropLedger
             List<string>? got = null;
             lock (_lock)
             {
-                for (int i = _pending.Count - 1; i >= 0; i--)
+                // 从最早那张往后扫：`one` 时取到第一张就走，剩下的留给后面的锣。
+                for (int i = 0; i < _pending.Count; i++)
                 {
                     var e = _pending[i];
                     if (money.HasValue && e.Money != money.Value) continue;
                     if (olderThanMs >= 0 && now - e.Tick < olderThanMs) continue;
                     (got ??= new List<string>()).Add(e.Text);
                     _pending.RemoveAt(i);
+                    if (one) break;
+                    i--;   // 划掉一张，后面的往前挪了一格
                 }
-                if (got != null) got.Reverse();   // 倒着扫出来的，翻回进包顺序
                 if (got != null && got.Count > 0) _lastClaimTick = now;   // 取走过 → 记时刻（日志用）
             }
-            return got == null || got.Count == 0 ? null : string.Join("。", got);
+            return got == null ? null : string.Join("。", got);
         }
         catch (Exception ex)
         {

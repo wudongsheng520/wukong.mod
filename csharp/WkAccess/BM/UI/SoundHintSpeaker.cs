@@ -36,6 +36,7 @@ namespace WkAccess.BM.UI;
 /// 于是把两条路拼起来，做成"音效发令 + 数据记账"：
 ///   · 记账：<see cref="DropLedger"/> 挂 DSDropMain.DoASetDropItem，只把"获得X×N"记在便签上，不出声；
 ///   · 同步：听到 itemsmall_drop / lingyun_drop → 取走便签当场念（名字数量准，且起点就是那声提示音）；
+///     2026-09-28 起一次锣只取一张（一声锣念一件，"方案二"，见 <see cref="DropLedger"/> 头注）；
 ///   · 兜底：便签放满 <see cref="DropLedger.FallbackMs"/> 还没人来取（= 那声我们不认识，或这东西没提示音）
 ///     → 记账本自己喊话，晚一点但绝不漏（2026-09-27 实机：采仙藤一声不吭就是这么漏的）。
 ///   · 不认识的新提示音：日志记一行（同一个名字只记一次，Ctrl+W 都不用按）。
@@ -305,14 +306,16 @@ static class SoundHintSpeaker
     {
         // ① 东西到手（含大件展示）：取走记账本上的便签当场念——名字/数量来自数据侧，
         //    开口时机来自这声音效。itembig_show 走门 4（AkEvent），其余走门 1/2。
+        //    2026-09-28 起**一声锣只取一张**（方案二，见 DropLedger 头注）：锣响一件念一件，
+        //    同一批剩下的由 1.5 秒兜底整批念；几声锣挨得近（< 250ms）时下面的攒稿窗口自会合并。
         if (IsPickupHint(e))
         {
             var got = DropLedger.ClaimItems();
             if (got != null) { QueueItem(got); return; }
             // 账本上没有便签。两种情形用"刚刚才念过"分开，事后看日志一眼可辨：
-            //   · 这件东西一整批已经在上一句里念过了（一件东西一声锣时，第一声就把整批取走）；
-            //   · 真没走记账入口（例如大件展示是习得法术的过场，不进 DSDropMain）——这种若是
-            //     数据侧有便签，1.5 秒兜底会念，不必在这里重复。
+            //   · 这一声锣是重复的/追着来的（这件东西刚在上一声锣上念过）；
+            //   · 真没走记账入口（例如大件展示是习得法术的过场、精魄收取，都不进 DSDropMain）
+            //     ——这种若是数据侧有便签，1.5 秒兜底会念，不必在这里重复。
             if (DropLedger.ClaimedWithin())
                 A11yLog.Debug($"[SoundHint] 重复的到手提示音（这批刚念过）: {e}");
             else
