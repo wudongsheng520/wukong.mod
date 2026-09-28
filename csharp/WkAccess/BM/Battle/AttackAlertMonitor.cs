@@ -8,7 +8,7 @@ using WkAccess.BM.Navigation;
 namespace WkAccess.BM.Battle;
 
 /// <summary>
-/// 攻击预警提示音（响铃版 + 学习器）。
+/// 攻击预警提示音（响铃版 + 招式表积累）。
 ///
 /// 信号（全部客户端触发）：
 ///   1) 全局 Evt_BGW_UnitCastSkillSuccess(attacker, skillId) —— 怪物起手放技能
@@ -16,24 +16,23 @@ namespace WkAccess.BM.Battle;
 ///   3) 单位级 Evt_SweepCheckBegin/End —— 攻击判定框开启/关闭（每段攻击都有；无红光技能的主锚点，2026-08-25 接入）
 ///   4) 全局 GS 级 Evt_SweepCheckInPreciseDodgeRange —— 游戏自带精确闪避窗口（2026-08-25 修正：单位级从不触发，
 ///      窗口在动画里位置固定 → 原生学习后响铃改到"窗口前 650ms"，按用户反应速度提前提醒"该按闪避"）
-///   5) 全局 Evt_BGW_BeHurt —— 命中时刻（学习器数据源）
+///   5) 全局 Evt_BGW_BeHurt —— 命中时刻（招式表段延迟学习的数据源）
 ///
 /// 时序方案（预警窗口太短 16~266ms，盲人反应需 300~500ms，不能直接当提示音）：
-///   - 学习器：按（怪物ResID/类名 + 技能ID）记录"起手→命中"实测时长（EMA α=0.35，离群拒绝），
-///     ≥1 样本即用，持久化 attack-timings.json（JSONL，防抖 5s 落盘 + 脏标记防重写）。
-///     样本窗口 300ms~8s（2026-08-23 放宽上限：广智蓄力招 4296ms 此前被 4s 上限拒收）。
+///   - 2026-09-28 清理：删掉了"起手→命中"学习库（EMA 提前量那套）。它自 2026-08-27 改"官方红圈
+///     唯一铃"起就不再参与任何调度，却仍在每次命中白算一遍并反复重写 attack-timings.json。
+///     响铃现在只认官方红圈（见下条），不再依赖任何学出来的提前量。
 ///   - 招式表（2026-08-25 重构：预警锚点制）：按 (技能 + 动画判定时间 NotifyBegin 聚类) 分段，
 ///     每段学两个实测时长：WarnMs="起手→本段预警"、HitLag="预警→命中"。
 ///     幽魂实测：起手事件相对动画起点漂移 -450~-1950ms（同一技能两个变体还不一样），
 ///     动画时间只作身份，调度一律用 WarnMs——起手只排"最早实测段"一声铃，其余段挂起休眠，
 ///     第一段预警到达确认本场漂移后按绝对时间补排/作废（命中已过的段不响废铃）。
-///   - 起手事件（锁定目标=玩家）：有招式表 → 上表驱动；无表但有学习数据 → 命中前 LEAD_MS 响"躲"音；
-///     无数据 → 按距离预估默认提前量（远程更久），预警事件可改期到预警时刻（更准）。
+///   - 起手事件（锁定目标=玩家）：有招式表 → 上表驱动；无表 → 按距离预估默认提前量
+///     （远程更久），预警事件可改期到预警时刻（更准）。
 ///   - 预警事件：命中配对锚点（预警后 0~800ms 的命中=同一招）；
 ///     去重（2026-08-23）：同一怪 1.5s 内已响过铃 → 红光晚铃不补第二声（实测 214 声预警铃里
 ///     211 声是同一招的重复第二声）；没响过铃的（没学过的招/首遇）仍响"躲"音兜底，保证不闷声打人。
-///   - 命中事件：学习并作废该攻击未响的铃；连招延续（1s 内同怪再中）不再学习；
-///     段间隔学习（2026-08-23）：窗口 2.5s→6s 覆盖起手后 5~6s 落下的延迟段，补铃按最近样本最短调度。
+///   - 命中事件：作废该攻击未响的铃；连招延续（1s 内同怪再中）不再学习。
 ///
 /// 单位级订阅防抖（血条状态闪烁会导致枚举忽有忽无、反复退订重订）：
 ///   起手事件回调里对攻击者按需订阅 + 周期扫描补充 + 连续缺席且近 60 秒无战斗活动才退订
@@ -167,23 +166,16 @@ public static class AttackAlertMonitor
     static readonly Dictionary<long, (long Cast, int Count)> _skeletonRingsPerCast = new();
     const int MAX_SKELETON_RING_PER_CAST = 5;    // 骨架铃每招最多真响 5 声（一铃制下实际只用 1）
 
-    // ── 学习库：resId/类名_技能ID → 起手→命中毫秒 ────────
-    // 2026-08-26 分档：变速招（灵虚子 102509 类）同一技能命中时刻呈双峰（快档 ~1.3s / 慢档 ~2.6s），
-    // 单均值两头对不齐 → 主/副双档各记 EMA + 档命中距离；起手按距离就近选档。
-    sealed class TimingEntry
-    {
-        public int N;       // 主档累计样本数
-        public float Ms;    // 主档 EMA（毫秒）
-        public int N2;      // 副档累计样本数（0 = 无副档）
-        public float Ms2;   // 副档 EMA（毫秒）
-        public float D1;    // 主档最近命中距离（米，选档参考）
-        public float D2;    // 副档最近命中距离（米）
-    }
-    static readonly Dictionary<string, TimingEntry> _timings = new();
-    static bool _timingsLoaded;
-    static bool _timingsDirty;    // 有新学习未落盘（脏标记，防重载风暴重复写盘）
-    static long _lastSaveMs;
+    static long _lastSaveMs;      // 招式表落盘节流（SaveSegmentsSoon/SaveSegmentsNow 共用）
     static bool _warningsLoaded;  // 预警表一次性载入守卫（同上）
+
+    // 2026-09-28 清理：删除"起手→命中"学习库（原 _timings / TimingEntry / LearnTiming /
+    // SaveTimingsNow / EnsureTimingsLoaded / SaveTimingsSoon / TimingsPath）。
+    // 删除理由（老师审计核实）：该库只写不读——全项目 29 处引用全是"算/存/清"，
+    // 没有任何一处拿它去调度响铃（响铃 2026-08-27 已改成"官方红圈唯一铃"，不再用 EMA 提前量；
+    // 第 1084 行注释"段间隔学习已随唯一铃移除"即此事）。但它仍在每次命中时白算一遍
+    // （含一次 DistanceToPlayerM 的 UObject 读取），并按脏标记反复重写 attack-timings.json。
+    // 招式表（_segments / attack-movesets.bundled.json）才是现在真正参与调度的那一套，未动。
 
     // ── 招式表（2026-08-25 学习积累；2026-08-25 重构：预警锚点制）────────
     // 实测：每个攻击段落有固定动画内判定时间 NotifyBegin（毫秒级稳定，跨遭遇不变），
@@ -223,12 +215,14 @@ public static class AttackAlertMonitor
     const int MIN_UNIT_BELL_GAP_MS = 900;     // 同怪两铃最小间隔（2026-08-25 用户反馈"叮叮叮太吵"：600→900）
     const int MAX_BELLS_PER_CAST = 3;         // 一次起手最多响 3 声（2026-08-25 数据：3+ 段连招被 2 声上限吞成"没叮声"，放开到 3 仍限流）
     const int COMBO_HIT_MS = 1000;            // 同怪连续命中间隔（连招延续判定）
+    // 2026-09-28：LEARN_MIN_MS / LEARN_MAX_MS 原先只被已删除的 LearnTiming（"起手→命中"库）使用，
+    // 现已无引用，但其语义（合理命中窗口 300ms~8s）对将来写段学习校验仍有参考价值，故保留常量。
     const int LEARN_MIN_MS = 300;             // 学习样本下限（过滤异常快）
     const int LEARN_MAX_MS = 8000;            // 学习样本上限（2026-08-23：广智蓄力招 4296ms 此前被 4s 上限拒收）
-    const int SAVE_DEBOUNCE_MS = 5000;        // 学习库落盘防抖
-    // 学习数据版本（2026-08-26）：文件首行 {"meta":"dataver=N"}，版本不符 → 整文件忽略——
+    const int SAVE_DEBOUNCE_MS = 5000;        // 招式表落盘防抖
+    // 招式表数据版本（2026-08-26）：文件首行 {"meta":"dataver=N"}，版本不符 → 整文件忽略——
     // 防旧版本代码学出来的脏数据（旧铃规则/幽灵段）在换代码后静默生效。
-    // v3（2026-08-26）：学习库加变速分档字段（n2/ms2/d1/d2）；v3 起接受 v2（迁移为主档，实测数据不丢）。
+    // v3（2026-08-26）：招式表加变速分档字段（n2/ms2/d1/d2）；v3 起接受 v2（迁移为主档，实测数据不丢）。
     const int DATA_VERSION = 3;
     const string DATA_HEADER_PREFIX = "{\"meta\":\"dataver=";
 
@@ -239,7 +233,6 @@ public static class AttackAlertMonitor
     {
         try
         {
-            EnsureTimingsLoaded();
             EnsureSegmentsLoaded();
             EnsureWarningsLoaded();
             if (ProbeEnabled)
@@ -278,7 +271,6 @@ public static class AttackAlertMonitor
         _skeletonRingsPerCast.Clear();
         try { _schedTimer?.Dispose(); } catch { }
         _schedTimer = null;
-        SaveTimingsNow();
         SaveSegmentsNow();
         UnsubscribePlayer();
         _global = null;
@@ -1061,10 +1053,9 @@ public static class AttackAlertMonitor
             if (p != null)
             {
                 bool isSegment = p.BeginMs > 0;   // 招式表分段（2026-08-25 起以 AnimBegin 身份判定，不再依赖编号）
-                // 一铃制（2026-08-27）：所有命中都学"起手→命中" EMA——响铃主数据，
-                // 段预测（墙钟）受起手漂移/距离错位毒害，EMA 是"哪一段真的打到我"的地面真值。
-                LearnTiming(attacker, p, now);
-                // 段延迟照旧学（无 EMA 时段预测用）
+                // 段延迟照旧学（供招式表段预测用）
+                // 2026-09-28：删掉了这里的 LearnTiming（"起手→命中" EMA）——它随 2026-08-27
+                // "官方红圈唯一铃"改版后已无人读，见类头注释与 _timings 删除说明。
                 if (isSegment)
                 {
                     if (p.TWarn >= 0) LearnHitLag(attacker, p, now);
@@ -1511,10 +1502,7 @@ public static class AttackAlertMonitor
         return true;
     }
 
-    // ════════════════ 学习库 ════════════════
-
-    static string TimingsPath =>
-        Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "attack-timings.json");
+    // ════════════════ 招式表（学习库） ════════════════
 
     static string SegmentsPath =>
         Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "attack-movesets.json");
@@ -1981,163 +1969,14 @@ public static class AttackAlertMonitor
         SaveSegmentsNow();
     }
 
-    static void EnsureTimingsLoaded()
-    {
-        if (_timingsLoaded) return;
-        _timingsLoaded = true;   // 只尝试一次；失败下次热重载再试（与 AreasData 同口径）
-        try
-        {
-            var path = TimingsPath;
-            if (!File.Exists(path)) return;
-            if (!DataVersionOk(path))
-            {
-                A11yLog.Info($"[AttackAlert] 📚 学习库版本不符（dataver≠{DATA_VERSION}）→ 旧数据忽略，干净起步");
-                return;
-            }
-            // JSONL：{"k":"resId_skillId","n":3,"ms":975}  / v3 增 n2/ms2/d1/d2（变速分档）
-            foreach (var line in File.ReadAllLines(path, System.Text.Encoding.UTF8))
-            {
-                if (string.IsNullOrWhiteSpace(line) || !line.TrimStart().StartsWith("{")) continue;
-                string? k = ExtractStr(line, "\"k\":");
-                if (string.IsNullOrEmpty(k)) continue;
-                int n = ExtractInt(line, "\"n\":");
-                float ms = ExtractFloat(line, "\"ms\":");
-                if (n > 0 && ms > 0)
-                    _timings[k] = new TimingEntry
-                    {
-                        N = n,
-                        Ms = ms,
-                        N2 = ExtractInt(line, "\"n2\":"),
-                        Ms2 = ExtractFloat(line, "\"ms2\":"),
-                        D1 = ExtractFloat(line, "\"d1\":"),
-                        D2 = ExtractFloat(line, "\"d2\":"),
-                    };
-            }
-            if (_timings.Count > 0)
-                A11yLog.Info($"[AttackAlert] 📚 学习库加载: {_timings.Count} 条（attack-timings.json）");
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[AttackAlert] 学习库加载失败: {ex.Message}");
-        }
-    }
-
-    static void SaveTimingsNow()
-    {
-        // 脏标记（2026-08-22）：无新学习就不写盘——连按 Ctrl+F5 重载时 Stop 反复调用，
-        // 避免每次都重写一遍没变化的 attack-timings.json
-        if (!_timingsDirty) return;
-        try
-        {
-            var sb = new System.Text.StringBuilder();
-            sb.Append(DATA_HEADER_PREFIX).Append(DATA_VERSION).AppendLine("\"}");   // 版本头
-            foreach (var kv in _timings)
-            {
-                // v3：n/ms 主档 + n2/ms2 副档 + d1/d2 档距离（变速分档）
-                sb.Append("{\"k\":\"").Append(kv.Key).Append("\",\"n\":").Append(kv.Value.N)
-                  .Append(",\"ms\":").Append(kv.Value.Ms.ToString("F0", System.Globalization.CultureInfo.InvariantCulture))
-                  .Append(",\"n2\":").Append(kv.Value.N2)
-                  .Append(",\"ms2\":").Append(kv.Value.Ms2.ToString("F0", System.Globalization.CultureInfo.InvariantCulture))
-                  .Append(",\"d1\":").Append(kv.Value.D1.ToString("F1", System.Globalization.CultureInfo.InvariantCulture))
-                  .Append(",\"d2\":").Append(kv.Value.D2.ToString("F1", System.Globalization.CultureInfo.InvariantCulture))
-                  .AppendLine("}");
-            }
-            File.WriteAllText(TimingsPath, sb.ToString(), System.Text.Encoding.UTF8);
-            _timingsDirty = false;
-            _lastSaveMs = Environment.TickCount;
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[AttackAlert] 学习库保存失败: {ex.Message}");
-        }
-    }
-
-    static void SaveTimingsSoon()
-    {
-        if (Environment.TickCount - _lastSaveMs < SAVE_DEBOUNCE_MS) return;
-        SaveTimingsNow();
-    }
-
     /// <summary>立即把内存学习成果落盘（游戏线程调用，2026-08-29 老师核对后新增）。
     /// 战斗期间写盘被节流成"最多每 5 秒一次"，战斗结束没人触发写盘——最后 ≤5 秒学到的段
     /// 一直留在内存（脏标记），崩溃/强退会真丢，Ctrl+S 同步到的也是缺最后几招的旧文件。
-    /// 同步前调用：先落盘，盘上文件才代表"此刻全部学习成果"。不脏时两个 Save 内部直接跳过，零开销。</summary>
+    /// 同步前调用：先落盘，盘上文件才代表"此刻全部学习成果"。不脏时 Save 内部直接跳过，零开销。
+    /// 2026-09-28：随"起手→命中"学习库一并删掉了 SaveTimingsNow 那一半，现只剩招式表。</summary>
     public static void FlushLearned()
     {
-        try { SaveTimingsNow(); SaveSegmentsNow(); } catch { }
-    }
-
-    /// <summary>学习一次"起手→命中"（2026-08-26 分档版）：
-    /// 变速招（灵虚子 102509 类）命中时刻呈双峰，单 EMA 均值两头对不齐（早 1.4s / 晚 0.4s 都挨打）
-    /// → 主/副双档：delta 与主档偏离超 ±50% 且无副档时开副档；有副档时按"与两档均值的接近度"归档。
-    /// 各档内 EMA α=0.35；同时记档命中距离（起手选档参考）。</summary>
-    static void LearnTiming(AActor attacker, PendingAttack p, long hitTick)
-    {
-        try
-        {
-            var delta = hitTick - p.TCast;
-            if (delta < LEARN_MIN_MS || delta > LEARN_MAX_MS) return;
-
-            var idKey = TimingKeyOf(attacker, p.Skill);
-            if (!_timings.TryGetValue(idKey, out var e))
-            {
-                e = new TimingEntry();
-                _timings[idKey] = e;
-            }
-            double dist = DistanceToPlayerM(attacker);
-
-            // 无主档（首个样本）：直接入主档
-            if (e.N == 0)
-            {
-                e.Ms = delta; e.N = 1; e.D1 = (float)dist;
-                _timingsDirty = true;
-                SaveTimingsSoon();
-                return;
-            }
-
-            // 无副档：与主档差 >500ms 且超 ±35% → 视为另一档（快/慢），开副档；否则并入主档
-            // （2026-08-26 收敏：原 ±50% 阈值把 1.24s/2.4s 两种出手合并成一档，两头都不准）
-            if (e.N2 <= 0)
-            {
-                float gap = Math.Abs(delta - e.Ms);
-                if (gap > 500 && (delta > e.Ms * 1.35f || delta < e.Ms * 0.65f))
-                {
-                    e.Ms2 = delta; e.N2 = 1; e.D2 = (float)dist;
-                    _timingsDirty = true;
-                    A11yLog.Info($"[AttackAlert] 📈开副档 {p.Name} 技能={p.Skill} {delta}ms（主档{e.Ms:F0}ms，双峰/变速）");
-                    SaveTimingsSoon();
-                    return;
-                }
-                e.Ms = e.Ms * 0.65f + delta * 0.35f;
-                e.N++;
-                e.D1 = e.D1 <= 0 ? (float)dist : e.D1 * 0.7f + (float)dist * 0.3f;
-                _timingsDirty = true;
-                SaveTimingsSoon();
-                return;
-            }
-
-            // 有副档：按与两档均值的接近度归档（各自 EMA α=0.35 + 距离 EMA）
-            float dMain = Math.Abs(e.Ms - delta), dSub = Math.Abs(e.Ms2 - delta);
-            if (dMain <= dSub)
-            {
-                e.Ms = e.Ms * 0.65f + delta * 0.35f;
-                e.N++;
-                e.D1 = e.D1 <= 0 ? (float)dist : e.D1 * 0.7f + (float)dist * 0.3f;
-                _timingsDirty = true;
-            }
-            else
-            {
-                e.Ms2 = e.Ms2 * 0.65f + delta * 0.35f;
-                e.N2++;
-                e.D2 = e.D2 <= 0 ? (float)dist : e.D2 * 0.7f + (float)dist * 0.3f;
-                _timingsDirty = true;
-            }
-            SaveTimingsSoon();
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[AttackAlert] 学习异常: {ex.Message}");
-        }
+        try { SaveSegmentsNow(); } catch { }
     }
 
     // ════════════════ 工具 ════════════════
@@ -2200,16 +2039,5 @@ public static class AttackAlertMonitor
         int j = i;
         while (j < line.Length && (char.IsDigit(line[j]) || line[j] == '-')) j++;
         return int.TryParse(line.Substring(i, j - i), out var v) ? v : 0;
-    }
-
-    static float ExtractFloat(string line, string key)
-    {
-        int i = line.IndexOf(key, StringComparison.Ordinal);
-        if (i < 0) return 0;
-        i += key.Length;
-        int j = i;
-        while (j < line.Length && (char.IsDigit(line[j]) || line[j] == '.' || line[j] == '-')) j++;
-        return float.TryParse(line.Substring(i, j - i),
-            System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
     }
 }
