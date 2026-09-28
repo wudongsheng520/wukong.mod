@@ -530,15 +530,9 @@ public static class AttackAlertMonitor
             };
 
             double dist = DistanceToPlayerM(actor);
-            // 起手时攻击者血量百分比（记入日志：Boss 阶段与招式选择的相关性）
-            string hpTxt = "";
-            try
-            {
-                float hp = BGUFunctionLibraryCS.GetAttrValue(actor, EBGUAttrFloat.Hp);
-                float hpMax = BGUFunctionLibraryCS.GetAttrValue(actor, EBGUAttrFloat.HpMax);
-                if (hpMax > 0) hpTxt = $" 血={hp / hpMax * 100:F0}%";
-            }
-            catch { }
+            // 2026-09-28 删除：这里原来还算了"起手时攻击者血量百分比"（hpTxt），注释写着"记入日志"，
+            // 但那行日志早已不打这个字段——全项目搜过，hpTxt 只有赋值、没有任何读取点，等于每次敌人
+            // 起手白读两次 GetAttrValue。要恢复这条线索，请把它真的拼进日志再提交，别再留"赋值不用"。
 
             var (castAnim, castPos, castOk) = CurrentMontageOf(actor);
 
