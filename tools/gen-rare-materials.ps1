@@ -414,7 +414,15 @@ $bossActor = @{
     'boss.huiyuemojun'       = @{ lv = 'ZYS01_Seq_MRXG02';        x = 11609.4;  y = 38255;     z = 8256.6 }
     'boss.huangmei'          = @{ lv = 'LYS_Monster_HMPhaseOne';  x = -232012;  y = -105366.6; z = -14532.7 }
     'boss.dashigandang'      = @{ lv = 'BYS_Monster_SGD';         x = -280334;  y = -89581.9;  z = -7170.4 }
-    'boss.xiaohuanglong'     = @{ lv = 'PSD_Monster_WuLong';      x = 148928.8; y = -44127.7;  z = 9592.3 }
+    # 2026-09-28 correction: this row used to carry the PSD_Monster_WuLong actor, but that actor is
+    # HeiShouDaoRen, not XiaoHuangLong. The game's own unit table separates them cleanly:
+    # UnitBattleInfoExtend resId 3016 = XiaoHuangLong, whose death-disp asset is
+    # .../Enemy/LYS/LYS_Dage/UDDConfig_LYS_Dage_dep01; resId 5001 = HeiShouDaoRen, whose death-disp
+    # asset is .../Enemy/PSD/PSD_WuLong/UDDConfig_PSD_WuLong_dep01. The native boss library
+    # (game-coords.json) lists both as well: XiaoHuangLong 151383/-18715/47, HeiShouDaoRen
+    # 148463/-43888/9601. Actor dump: TAMER_lys_dage_C_1 sits in level PSD_Monster_Dage at
+    # 151382.9/-18714.8/77.6, i.e. 0.2 m / 30 m from the library point -> that is the level below.
+    'boss.xiaohuanglong'     = @{ lv = 'PSD_Monster_Dage';        x = 151383;   y = -18715;    z = 47 }
     'boss.bishuijinjingshou' = @{ lv = 'BSD02_seq_JJS';           x = 97967.5;  y = -75928.6;  z = 20724.5 }
     'boss.zhizhuer'          = @{ lv = 'PSD_Monster_ZiZhuEr';     x = 122953.1; y = 11329.7;   z = -4458.1 }
     'boss.suixianfeng'       = @{ lv = 'HYS_Monster_HeavenRoad';  x = -2302.6;  y = 17796.6;   z = 34235.4 }
@@ -432,7 +440,9 @@ $bossActor = @{
     'boss.buyunlu'           = @{ lv = 'BYS_Seq_Cpt040_Seq020';   x = -50423.1; y = -90118.4;  z = 5537.4 }
     'boss.biyuanlang'        = @{ lv = 'BYS_Monster_Tanglang';    x = -30070.7; y = 142073.8;  z = 109033.8 }
     'boss.erjie'             = @{ lv = 'PSD_Monster_ErJie';       x = 125342.6; y = -86921.6;  z = 30359 }
-    'boss.heishoudaoren'     = @{ lv = 'BYS_Monster_heimoshou';   x = -24496.5; y = 70059.8;   z = 2318.9 }
+    # 2026-09-28 correction: BYS_Monster_heimoshou is a ch6 sublevel (the same one the ShiZi row
+    # uses); the ch4 HeiShouDaoRen is the PSD_WuLong unit -- see the note at boss.xiaohuanglong.
+    'boss.heishoudaoren'     = @{ lv = 'PSD_Monster_WuLong';      x = 148463;   y = -43888;    z = 9601 }
     'boss.jiruhuokuairufeng' = @{ lv = 'HYS_Monster_JRHKRF';      x = 94042.6;  y = -69813.3;  z = 22629.4 }
     'boss.xinghongxian'      = @{ lv = 'BSD02_monster_XGX';       x = 200783.1; y = -44811.6;  z = 31971 }
     'boss.erlang'            = @{ lv = 'MS_b01_Cpt040_seq010';    x = 809063;   y = 797676;    z = 115552 }
@@ -549,6 +559,14 @@ $bossStateKey = @{
     'boss.zhizhuer'       = 'UGuid.PSD.LaoZhiZhu'          # LaoZhiZhu = the old spider; no record at 09 -> C from 10
     'boss.dudidawang'     = 'UGuid.ZYS.XieZi.Fight'        # State_Waiting AT the 13 DuDiDawang save -> C at 14
     'boss.huiyuemojun'    = 'UGuid.ZYS.MRXG'               # C from the 16 checkpoint on (medium confidence)
+    # 2026-09-28: both of these came out of the same unit-table reading as the actor fix above.
+    # XiaoHuangLong = the Dage unit (resId 3016). Corpus: State_Waiting AT the 06 XiaoHuangLong save
+    # -> C from 07, and its Dage.NPC twin is already C at 06 (he is met as an NPC before the fight).
+    # Live save: Completed while the bag holds jiahaijin 3918, which only this boss drops.
+    'boss.xiaohuanglong'  = 'UGuid.PSD.Dage'
+    # HeiShouDaoRen = the WuLong unit (resId 5001). Corpus: no record before, C from 03 on, i.e. the
+    # 02 HeiShouDaoRen save is his checkpoint. WuLong.4H is his second (HuangHuaGuan) fight.
+    'boss.heishoudaoren'  = 'UGuid.PSD.WuLong'
 }
 foreach ($b in $bossDrop) {
     $key = $b.boss

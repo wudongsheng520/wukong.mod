@@ -70,7 +70,7 @@ itemid	itemname	alias	tier	ch	kind	level	place	guid	x	y	z	shopgroup	goodsid	limi
 3928	妖生角		5	4	boss	ZYS01_Seq_MRXG02	盘丝岭·隐·紫云山·晦月魔君	UGuid.ZYS.MRXG	11609.4	38255	8256.6			0	击败后获取
 3923	万象圆光		5	3	boss	LYS_Monster_HMPhaseOne	小西天·小雷音寺·黄眉		-232012	-105366.6	-14532.7			0	击败后获取
 3967	识蕴		6	6	boss	BYS_Monster_SGD	花果山·大石敢当		-280334	-89581.9	-7170.4			0	击败后获取
-3918	架海筋		6	4	boss	PSD_Monster_WuLong	盘丝洞-3·小黄龙		148928.8	-44127.7	9592.3			0	击败后获取
+3918	架海筋		6	4	boss	PSD_Monster_Dage	盘丝洞-3·小黄龙	UGuid.PSD.Dage	151383	-18715	47			0	击败后获取
 3926	毒敌钩		5	4	boss	ZYS01_Monster_XieZi	盘丝岭·隐·紫云山·毒敌大王	UGuid.ZYS.XieZi.Fight	-18513.7	-5568.8	2272.1			0	击败后获取
 3924	金睛兽嚼		5	5	boss	BSD02_seq_JJS	火焰山·隐·璧水洞·璧水金睛兽		97967.5	-75928.6	20724.5			0	击败后获取
 3927	大力铁角		6	5	boss	BSD02_seq_JJS	火焰山·隐·璧水洞·璧水金睛兽		97967.5	-75928.6	20724.5			0	击败后获得 3 个
@@ -118,7 +118,7 @@ itemid	itemname	alias	tier	ch	kind	level	place	guid	x	y	z	shopgroup	goodsid	limi
 3961	金趁心		5	4	boss	PSD_Monster_ErJie	盘丝洞-1·二姐	UGuid.PSD.Erjie.Village	125342.6	-86921.6	30359			0	击败后获取
 3961	金趁心		5	4	boss	PSD_Monster_YouYan	盘丝洞-3·百足虫	UGuid.PSD.YouYan	146138	-67201	5646			0	击败后获取
 3961	金趁心		5	4	boss	PSD_Monster_ZiZhuEr	盘丝洞-4·紫蛛儿	UGuid.PSD.LaoZhiZhu	122953.1	11329.7	-4458.1			0	击败后获取
-3961	金趁心		5	4	boss	BYS_Monster_heimoshou	盘丝洞-2·黑手道人		-24496.5	70059.8	2318.9			0	击败后获取
+3961	金趁心		5	4	boss	PSD_Monster_WuLong	盘丝洞-2·黑手道人	UGuid.PSD.WuLong	148463	-43888	9601			0	击败后获取
 3961	金趁心		5	4	boss	ZYS01_Monster_XieZi	盘丝岭·隐·紫云山·毒敌大王	UGuid.ZYS.XieZi.Fight	-18513.7	-5568.8	2272.1			0	击败后获取
 3961	金趁心		5	4	boss	ZYS01_Seq_MRXG02	盘丝岭·隐·紫云山·晦月魔君	UGuid.ZYS.MRXG	11609.4	38255	8256.6			0	击败后获得 2 个
 3961	金趁心		5	4	boss	PSD_Monster_BaiYanMoJun	黄花观·百眼魔君		74690.7	142629.6	51989.5			0	击败后获得 2 个
@@ -127,7 +127,7 @@ itemid	itemname	alias	tier	ch	kind	level	place	guid	x	y	z	shopgroup	goodsid	limi
 3961	金趁心		5	5	boss	HYS_Monster_HHE	火焰山·夜叉王		-27929.2	95112.4	39614.1			0	击败后获得 2 个
 3961	金趁心		5	6	boss	BYS_Seq_Cpt020_Seq020	花果山·王灵官		106582.4	94231	15130.2			0	击败后获得 2 个
 3961	金趁心		5	6	boss	BYS_Monster_Tanglang	花果山·碧臂螂		-30070.7	142073.8	109033.8			0	击败后获取
-3962	先天锟钢		6	4	boss	PSD_Monster_WuLong	盘丝洞-3·小黄龙		148928.8	-44127.7	9592.3			0	击败后获取
+3962	先天锟钢		6	4	boss	PSD_Monster_Dage	盘丝洞-3·小黄龙	UGuid.PSD.Dage	151383	-18715	47			0	击败后获取
 3962	先天锟钢		6	4	boss	ZYS01_Seq_MRXG02	盘丝岭·隐·紫云山·晦月魔君	UGuid.ZYS.MRXG	11609.4	38255	8256.6			0	击败后获取
 3962	先天锟钢		6	4	boss	PSD_Monster_BaiYanMoJun	黄花观·百眼魔君		74690.7	142629.6	51989.5			0	击败后获取
 3962	先天锟钢		6	5	boss	HYS_Monster_HHE	火焰山·夜叉王		-27929.2	95112.4	39614.1			0	击败后获取
