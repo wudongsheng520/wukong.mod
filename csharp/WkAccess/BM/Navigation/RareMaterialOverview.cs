@@ -628,18 +628,24 @@ public static class RareMaterialOverview
     {
         var sb = new System.Text.StringBuilder();
         sb.Append(MaterialName(s.ItemId, s.ItemName, s.Alias));
-        if (s.ShopGroup > 0) sb.Append("，第").Append(s.Chapter).Append("回 ").Append(StripChapterPrefix(s.Place)).Append(" 可购买");
+        bool shelf = s.ShopGroup > 0;
+        if (shelf) sb.Append("，第").Append(s.Chapter).Append("回 ").Append(StripChapterPrefix(s.Place)).Append(" 可购买");
         else sb.Append("，在").Append(s.Place);
         if (!string.IsNullOrEmpty(s.Info)) sb.Append('，').Append(s.Info);
-        if (s.Limit > 0)
+        // 限购/不限量只对商店货位有意义：boss / 采集 / 宝箱行的 limit 是 0，念「不限量」是假信息
+        // （2026-09-28：boss 行会念成「…击败后获取，不限量」）。
+        if (shelf)
         {
-            sb.Append("，限购 ").Append(s.Limit).Append(" 份");
-            if (s.Known) sb.Append("，你买过 ").Append(Math.Min(s.Bought, s.Limit)).Append(" 份");
-            else sb.Append("，你买过几份没读到");
-        }
-        else
-        {
-            sb.Append("，不限量");
+            if (s.Limit > 0)
+            {
+                sb.Append("，限购 ").Append(s.Limit).Append(" 份");
+                if (s.Known) sb.Append("，你买过 ").Append(Math.Min(s.Bought, s.Limit)).Append(" 份");
+                else sb.Append("，你买过几份没读到");
+            }
+            else
+            {
+                sb.Append("，不限量");
+            }
         }
         return sb.ToString();
     }
