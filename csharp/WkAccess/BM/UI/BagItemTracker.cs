@@ -736,6 +736,11 @@ public static class BagItemTracker
     /// 数据链路（IL 实锤）：EquipDesc.SuitId → BGW_GameDB.GetSuitDesc → FUStSuitDesc
     /// （SuitName 套装名 + SuitInfo 效果列表：TriggerNum 触发件数 + SuitEffectDesc 效果描述）。
     /// 返回如"套装：玄铁甲。2件套：效果A。4件套：效果B"。
+    /// 调用点（2026-09-28 对齐，四处口径完全一致）：铸造页 ShopAnnouncer（本来就有）、
+    /// 行囊/披挂页 ResolveEquipDescription（补）、披挂强化页 EquipBuildAnnouncer（补）、
+    /// 商店页装备类商品走 ResolveEquipDescription（顺带补上）。
+    /// 注：08-14 写这个函数时注释写的是"套装装备 Y 键播报"，但实际只接进了铸造页，
+    /// 行囊/披挂页漏了这根线，直到 2026-09-28 用户报"披挂页 Y 键念不出套装效果"才补上。
     /// </summary>
     public static string? ResolveEquipSuitText(int equipId)
     {
@@ -884,10 +889,12 @@ public static class BagItemTracker
         catch { return null; }
     }
 
-    /// <summary>按装备 ID 查描述：基础属性数值始终优先，文字描述跟在后面
+    /// <summary>按装备 ID 查描述：品阶 → 基础属性数值 → 套装效果 → 文字描述
     /// （2026-08-12 需求：柳木棍无描述也要播报攻击力；2026-08-13 修正：有描述时属性也要读，
     /// 格式如"攻击 30。防御 6。{效果描述}"）。
-    /// 2026-08-20：法宝（辟火罩等）优先走三表拼装（品阶/元气消耗/属性/激活/携带/背景故事）。</summary>
+    /// 2026-08-20：法宝（辟火罩等）优先走三表拼装（品阶/元气消耗/属性/激活/携带/背景故事）。
+    /// 2026-09-28：补套装效果（头冠/衣甲/臂甲/腿甲），此前行囊/披挂页 Y 键漏念，
+    /// 只有铸造页念得出来。</summary>
     public static string? ResolveEquipDescription(int equipId)
     {
         try
@@ -913,16 +920,30 @@ public static class BagItemTracker
                 var attr = BuildEquipAttrText(desc.AttrEffectId);
                 if (!string.IsNullOrEmpty(attr)) parts.Add(attr!);
             }
-            // 2) 文字描述（属性之后拼接）
+            // 2) 套装效果（2026-09-28 补）：只有头冠/衣甲/臂甲/腿甲有 SuitId，武器/珍玩/葫芦
+            //    查出来是空 → 自动不念，不会多嘴。
+            //    这份数据 2026-08-14 就写好了（ResolveEquipSuitText），但当时只接过一根线——
+            //    铸造页（ShopAnnouncer.GetEquipShopDescription），行囊/披挂页一直漏接，
+            //    于是披挂页 Y 键念品阶、属性、自带效果，唯独套装效果念不出来（用户 2026-09-28 报）。
+            //    位置照游戏详情面板排版：BI_EquipDetail 里属性区（AttrCon）下面紧挨着就是
+            //    套装区（RetainerMaskSuitDesc），也跟铸造页一致（套装名 + N件套效果）。
+            var suitText = ResolveEquipSuitText(equipId);
+            if (!string.IsNullOrEmpty(suitText)) parts.Add(suitText!);
+            // 3) 文字描述（属性之后拼接）
             var effectDesc = B1WidgetResolvers.CleanEquipName(desc?.EquipEffectDesc);
             if (!string.IsNullOrEmpty(effectDesc)) parts.Add(effectDesc!);
-            // 3) 功能描述兜底（2026-08-31）：葫芦等"装备+物品同 ID"对象，EquipEffectDesc
+            // 4) 功能描述兜底（2026-08-31）：葫芦等"装备+物品同 ID"对象，EquipEffectDesc
             // 为空，功能描述在物品表 ItemDesc.EffectDesc（与 VIMatDetail.TxtEffectDesc 同源，
             // 反编译实锤）。复用 ResolveItemEffectDesc 只取 EffectDesc 单字段，不混入故事背景。
             var itemEffect = ResolveItemEffectDesc(equipId);
             if (!string.IsNullOrEmpty(itemEffect) && !parts.Contains(itemEffect!, StringComparer.Ordinal))
                 parts.Add(itemEffect!);
-            return parts.Count > 0 ? string.Join("。", parts) : null;
+            var text = parts.Count > 0 ? string.Join("。", parts) : null;
+            // 留痕（与铸造页 ShopAnnouncer 那条同款：一次按键一行，不是每帧）。
+            // 披挂页 Y 键原本没有日志，"套装效果到底接上没"只能靠耳朵；2026-09-28 补这根线时
+            // 就是拿铸造页那条日志当证据的，所以这里也留一条，出问题能直接回看。
+            A11yLog.Info($"[BagItemTracker] 装备Y键: equipId={equipId} 品阶={tier ?? "无"} 套装={suitText ?? "无"} 完整={text}");
+            return text;
         }
         catch
         {
