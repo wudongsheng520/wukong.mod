@@ -327,6 +327,7 @@ public static class RareMaterialOverview
     static string _liveMapName = "";
     static bool _warnedLookup;
     static bool _warnedShop;
+    static bool _warnedBoss;
 
     static FVector? PlayerPos()
     {
@@ -385,7 +386,7 @@ public static class RareMaterialOverview
         try
         {
             if (s.Kind == KindShop) { ResolveShop(s); return; }
-            if (s.Kind == KindBoss) { ResolveBoss(s); return; }
+            if (s.Kind == KindBoss) { ResolveBoss(s, WkUtils.GetWorld()); return; }
 
             // ① 本区域活体
             EnsureLiveIndex(force: false);
@@ -544,13 +545,43 @@ public static class RareMaterialOverview
         }
     }
 
-    /// <summary>boss：击败标志在仓库里查不到可信接口（T5 结论），这一版一律 Known = false。
-    /// 菜单会念「状态未知」——**不许**降级成"没打过"（那会让盲人白跑一趟）。</summary>
-    static void ResolveBoss(RareSource s)
+    /// <summary>boss：「打没打过」读**整章场景物状态机**——游戏把 boss 的演出状态记在
+    /// `B1.SceneObj.Performer.State_*` 上：`State_Completed` = 打完了，`State_Waiting` = 还没打
+    /// （2026-09-28 存档实证：第一章金池长老在「08金池长老」档是 Waiting、「09黑风大圣」档变
+    /// Completed；第四章毒敌大王/猪八戒两行是同型 W→C 翻转，见实现记录 §13.5/§13.7）。
+    /// 判据要的是 boss **自己的场景物持久 id**（策划手命名的 `UGuid.<图>.<代号>`，比如
+    /// `UGuid.PSD.LaoZhiZhu` = 紫蛛儿），**不是** actor 摆位 guid —— 后者在这张表里查不到。
+    /// tsv 的 guid 列没填 / 表里没这条 → Known = false（菜单念「状态未知」），
+    /// **不许**降级成"没打过"（那会让盲人白跑一趟，也可能白不跑）。</summary>
+    static void ResolveBoss(RareSource s, UObject? world)
     {
         s.Known = false;
         s.Done = false;
         s.Bought = 0;
+        if (world == null || string.IsNullOrEmpty(s.Guid)) return;
+        try
+        {
+            var smd = BGU_DataUtil.GetGameInstanceReadonlyData<IBIC_StateMachineData, BIC_StateMachineData>(world);
+            if (smd == null) return;
+            if (!smd.GetCurrentSceneObjState(s.Guid, out var tags, bOuterQuery: false)) return;
+            s.Known = true;
+            if (tags.HasTag(BGW_FlowUtils.PerformerTag.State_Completed)) { s.Done = true; s.Bought = 1; }
+            else if (tags.HasTag(BGW_FlowUtils.PerformerTag.State_Waiting)) { s.Done = false; s.Bought = 0; }
+            else
+            {
+                // 有记录但落在剧情态（Bowing/Showing 等）：**不算击败**，也不说"没打过"
+                s.Known = false;
+                A11yLog.Info($"[RareMaterialOverview] boss 状态不是 Completed/Waiting（按未知处理）: {s.Place} id={s.Guid}");
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_warnedBoss)
+            {
+                _warnedBoss = true;
+                A11yLog.Warning($"[RareMaterialOverview] boss 状态读取异常（后续同类只记一次）: {ex.Message}");
+            }
+        }
     }
 
     // ── 播报文本 ────────────────────────────────────────────────
@@ -603,9 +634,11 @@ public static class RareMaterialOverview
         return sb.ToString();
     }
 
-    /// <summary>一条来源的状态词。shop 行按"这一份买到了吗"报（限购 3 写了 3 行，逐行判）。</summary>
+    /// <summary>一条来源的状态词。shop 行按"这一份买到了吗"报（限购 3 写了 3 行，逐行判）；
+    /// boss 行报「已击败/未击败」（那是"打没打过"，不是"材料到手没有"）。</summary>
     static string StatusWord(RareSource s)
     {
+        if (s.Kind == KindBoss) return s.Known ? (s.Done ? "已击败" : "未击败") : "状态未知";
         if (s.Kind == KindShop && s.Limit > 0)
         {
             // 分母已按限购展开成多行，这里只报"这一份"的实况
@@ -658,7 +691,9 @@ public static class RareMaterialOverview
         if (s.Done)
         {
             A11yLog.Info($"[RareMaterialOverview] {action}跳过（已获取）: {s.Place} kind={s.Kind}");
-            A11yTolk.Speak($"{s.Place}这一处已经拿到了，不用再跑一趟",
+            A11yTolk.Speak(s.Kind == KindBoss
+                               ? $"{s.Place}已经打过了，不用再跑一趟"
+                               : $"{s.Place}这一处已经拿到了，不用再跑一趟",
                            interrupt: true, bypassSuppress: true);
             return false;
         }
