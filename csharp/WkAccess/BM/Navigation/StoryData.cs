@@ -592,39 +592,77 @@ public static class StoryData
                 A11yLog.Info($"[StoryData] {st.Name} 邻近活体兜底：半径 {st.LiveRadius:F0} 米内没找到带交互数据的活体");
             }
         }
-        // ② 原生坐标库 Boss 首见位置（2026-08-13：见过的 Boss 统一入库，跨会话可用）
-        //    2026-09-23：站名查不到就按 alsoAt 别名再查（独角仙/蝜蝂）
+        // ②③④ 静态兜底：原生坐标库 → 本会话记录 → areas.json，2026-09-28 起先收成一份候选清单再定
+        //    为什么不能"谁优先级高就用谁"就完事：这三处数据源**全按名字存坐标**，一个名字只能存一处，
+        //    而同一个名字可能对应两个战场——黑手道人（碎玉池 / 黄花观）、赤尻马猴（第1次半血逃跑 /
+        //    第2次得安身法）、疯虎（areas.json 里两处相隔 1.6 公里）。于是"没扫到活体"时，
+        //    两个同名站点被解析到同一个点。实机日志 2026-09-28 05:28:20、05:29:27：
+        //    第4章第40站「黑手道人（打败后交互画卷解锁紫云山地图）」静态兜底被导去 1447~1895 米外的
+        //    碎玉池（原生库里那一处），和第8站「黑手道人」撞成一处，用户在菜单里看到两条同名站同一方向。
+        //    规则：候选之间最远超过 AmbiguousDistCm 米 = 判为"同名多战场"，此时单条名字记录不可信，
+        //    取离玩家最近的一处（人站在哪个战场附近，八成要去的的就是那一处），并写 Warning 把候选
+        //    清单打进日志；不歧义时沿用老优先级（候选按老顺序入列，pick=0 就是老行为，一字不变）。
+        //    （要彻底固定某一站的战场，正路是给那一站写 x/y/z —— 见第4章两处「黑手道人」的备注。）
+        const double AmbiguousDistCm = 30000;   // 30 万厘米 = 300 米
         FVector? bNative = null;
         foreach (var n in StationNames(st))
         {
             bNative = RebirthPointLibrary.FindBossPosByStationName(n);
             if (bNative.HasValue) break;
         }
-        if (bNative.HasValue)
+        // 本会话见过真实位置（比 areas.json 准，实测位置不带"可能不准"提示）
+        // 原点坐标除外（历史脏数据，如 story-coords.json 里的"王灵官":0,0,0）
+        bool bKnownOk = _knownPos.TryGetValue(key, out var bknown) && IsValidPos(bknown);
+        var bCands = new List<(string Src, FVector Pos)>();
+        if (bNative.HasValue) bCands.Add(("原生坐标库", bNative.Value));
+        if (bKnownOk) bCands.Add(("本会话记录", bknown));
+        foreach (var n in StationNames(st))
         {
-            A11yLog.Debug($"[StoryData] {st.Name} 用原生坐标库Boss位置");
-            return new StationResolve { Pos = bNative.Value, BackupPos = FindAreasPosAlias(st, new[] { "boss", "toumu" }) };
+            // areas.json 静态兜底（过时社区数据，可能偏差 40 米）：同名多点时取离玩家最近的一处
+            var ap = AreasData.FindNearestPointByName(n, new[] { "boss", "toumu" }, px, py, pz);
+            if (ap != null) bCands.Add(("areas.json", new FVector(ap.X, ap.Y, ap.Z)));
         }
-        // ③ 本会话见过真实位置（比 areas.json 准，实测位置不带"可能不准"提示）
-        //    原点坐标除外（历史脏数据，如 story-coords.json 里的"王灵官":0,0,0）
-        if (_knownPos.TryGetValue(key, out var bknown) && IsValidPos(bknown))
+        if (bCands.Count == 0) return null;
+        var player = new FVector(px, py, pz);
+        int pick = 0;
+        double farCm = 0;
+        for (int i = 0; i < bCands.Count; i++)
+            for (int j = i + 1; j < bCands.Count; j++)
+                farCm = System.Math.Max(farCm, System.Math.Sqrt(Dist2(bCands[i].Pos, bCands[j].Pos)));
+        if (farCm > AmbiguousDistCm)
         {
-            A11yLog.Debug($"[StoryData] {st.Name} 用本会话见过的真实位置");
-            return new StationResolve { Pos = bknown, BackupPos = FindAreasPosAlias(st, new[] { "boss", "toumu" }) };
-        }
-        // ④ areas.json 静态坐标兜底（过时社区数据，可能偏差 40 米；站名查不到按 alsoAt 别名再查）
-        var bp2 = FindAreasPointAlias(st, new[] { "boss", "toumu" });
-        if (bp2 != null)
-        {
-            A11yLog.Debug($"[StoryData] {st.Name} 无存活Boss，回退areas.json坐标");
-            return new StationResolve
+            double nearD = double.MaxValue;
+            for (int i = 0; i < bCands.Count; i++)
             {
-                Pos = new FVector(bp2.X, bp2.Y, bp2.Z),
-                CoordsFallback = true,
-                BackupPos = bNative ?? (bknown.X != 0 || bknown.Y != 0 || bknown.Z != 0 ? bknown : (FVector?)null),
-            };
+                double d = Dist2(bCands[i].Pos, player);
+                if (d < nearD) { nearD = d; pick = i; }
+            }
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < bCands.Count; i++)
+                sb.Append(i == pick ? "【取】" : "").Append(bCands[i].Src)
+                  .Append($"({bCands[i].Pos.X:F0},{bCands[i].Pos.Y:F0},{bCands[i].Pos.Z:F0} 距玩家"
+                          + $"{System.Math.Sqrt(Dist2(bCands[i].Pos, player)) / 100:F0}米) ");
+            A11yLog.Warning($"[StoryData] {st.Name} 同名多战场: {bCands.Count}处候选最远相距 {farCm / 100:F0}米, "
+                            + $"取离玩家最近的一处 {sb}（要让这一站固定指某一个战场，就在 story.json 给它写 x/y/z）");
         }
-        return null;
+        else
+        {
+            var src = bCands[0].Src;
+            A11yLog.Debug(src == "原生坐标库" ? $"[StoryData] {st.Name} 用原生坐标库Boss位置"
+                        : src == "本会话记录" ? $"[StoryData] {st.Name} 用本会话见过的真实位置"
+                                             : $"[StoryData] {st.Name} 无存活Boss，回退areas.json坐标");
+        }
+        var chosen = bCands[pick];
+        bool fromAreas = chosen.Src == "areas.json";
+        return new StationResolve
+        {
+            Pos = chosen.Pos,
+            CoordsFallback = fromAreas,
+            // 备用坐标（另一来源）：主坐标寻路失败时重试用（areas.json 与游戏内实测互为备用）
+            BackupPos = fromAreas
+                ? (bNative ?? (bKnownOk ? bknown : (FVector?)null))
+                : FindAreasPosAlias(st, new[] { "boss", "toumu" }),
+        };
     }
 
     /// <summary>两点距离平方（比较远近用，省一次开方）。</summary>
