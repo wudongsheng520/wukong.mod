@@ -20,6 +20,12 @@ namespace WkAccess.BM.UI;
 ///
 /// 播报策略：打开页报"精魂强化"；Y 键读详情+数据表综合描述
 /// （名字/类型/等级/神力消耗/效果/升级效果/材料）。
+///
+/// 行列播报（2026-09-29 补）：格子原来只报精魄名，不报行列。格子控件由 BP 生成、类名不在
+/// C# 侧（本页字段实锤：GSTileView BITileView + VIItemPanel ItemPanel + DSSoulSkillStrength
+/// DataStore），所以按"页面 + 带 CurEntryItemObj"识别，补尾缀的代码在聚焦链路
+/// A11yMod\Patches\BUI_Button.cs（H_FocusEnter），行列本身走 BagGridLocator.CellPosSuffix
+/// 的权威索引；本类不重复播，也不接管播报（首格吞掉/重复抑制仍由 UIFocusBuffer 原样负责）。
 /// </summary>
 public static class SoulSkillStrengthAnnouncer
 {

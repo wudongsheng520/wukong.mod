@@ -54,6 +54,19 @@ public static class BagGridLocator
         return (idx.Value / cols + 1, idx.Value % cols + 1, cols);
     }
 
+    /// <summary>
+    /// 行列尾缀（含前导"，"）："，1行2格，共4格"。定位不到返回 null，调用方直接不加。
+    /// 2026-09-29 加，给"格子类名未知、只能按页面判定"的页面用（如炼精=精魂强化页
+    /// UISoulSkillStrength，格子由 BP 生成、类名不在 C# 侧）——聚焦链路统一在拿到文本后补尾缀。
+    /// 复用同一套权威索引（TileView.GetIndexForItem + GetColumnNum），
+    /// 与行囊/商店/泡制/种植页的"X行Y格，共Z格"逐字一致。
+    /// </summary>
+    public static string? CellPosSuffix(UUserWidget w, params string[] pageDsTypes)
+    {
+        var loc = LocateFocusedIn(w, pageDsTypes);
+        return loc == null ? null : $"，{loc.Value.Row}行{loc.Value.Col}格，共{loc.Value.Cols}格";
+    }
+
     /// <summary>当前聚焦格子的 0 起网格索引：TileView.GetIndexForItem(条目对象)。
     /// 取不到返回 null（调用方回退为只报名字/空，不报错误行列）。</summary>
     static int? GetFocusedGridIndex(UUserWidget w, params string[] pageDsTypes)

@@ -51,6 +51,24 @@ static class H_FocusEnter
             else if (isAlchemyCell)
                 AlchemyAnnouncer.NotifyCellFocus(__instance as UnrealEngine.UMG.UUserWidget);
             var text = (isEquipBuildCell || isFarmCell || isShopCell || isAlchemyCell) ? null : UIScreenTextProvider.Extract(__instance as UnrealEngine.UMG.UUserWidget);
+
+            // 土地庙炼精=精魂强化页（UISoulSkillStrength，2026-09-29）：格子原来只报精魄名，
+            // 没有行列——这一页的格子控件由 BP 生成、类名不在 C# 侧（页面 UISoulSkillStrength
+            // 的格子是 GSTileView BITileView + VIItemPanel ItemPanel，条目类名查不到），
+            // 所以和披挂强化页同款思路：按"页面 + 带 CurEntryItemObj"识别，在聚焦链路拿到文本后
+            // 统一补行列尾缀。不接管播报、只补尾缀，是为了保住原来的既有行为——
+            // 首格吞掉（防打断页面名"精魂强化"）和重复抑制都还在 UIFocusBuffer 里按原样生效。
+            bool isSoulStrengthCell = GameState.IsPageOpen((int)EnPageID.SoulSkillStrength)
+                                      && HasField(__instance, "CurEntryItemObj");
+            if (isSoulStrengthCell && text != null)
+            {
+                var pos = BagGridLocator.CellPosSuffix(
+                    __instance as UnrealEngine.UMG.UUserWidget, "DSSoulSkillStrength");
+                text += pos;
+                // 留痕：一次按键一行（与商店格子那条同款），行列没定位到也能从日志看出来
+                A11yLog.Info($"[SoulSkillStrength] 格子: {text}" + (pos == null ? "（行列未定位到）" : ""));
+            }
+
             UIFocusTracker.NotifyEnter(gsid, cn, text);
         }
         catch (System.Exception ex)
