@@ -418,7 +418,7 @@ $bossActor = @{
     'boss.bishuijinjingshou' = @{ lv = 'BSD02_seq_JJS';           x = 97967.5;  y = -75928.6;  z = 20724.5 }
     'boss.zhizhuer'          = @{ lv = 'PSD_Monster_ZiZhuEr';     x = 122953.1; y = 11329.7;   z = -4458.1 }
     'boss.suixianfeng'       = @{ lv = 'HYS_Monster_HeavenRoad';  x = -2302.6;  y = 17796.6;   z = 34235.4 }
-    'boss.suitongling'       = @{ lv = 'HYS_Monster_LavaPavement';x = 38799.7;  y = 11525.4;   z = 7192.4 }
+    'boss.suitongling'       = @{ lv = 'HYS_Monster_LavaPavement';x = 38903;    y = 11977;     z = 7189 }
     'boss.chongzongbing'     = @{ lv = 'PSD_Monster_HuangHuaGuan';x = 139011.8; y = 101356;    z = 45745.6 }
     'boss.yunliwu'           = @{ lv = 'HYS_Cpt060_Seq';          x = 22620;    y = 10578.1;   z = 12210 }
     'boss.jiuyelingzhijing'  = @{ lv = 'HYS_Monster_RoundAbout';  x = 35416.8;  y = 64431.5;   z = 36258.6 }
@@ -437,6 +437,23 @@ $bossActor = @{
     'boss.xinghongxian'      = @{ lv = 'BSD02_monster_XGX';       x = 200783.1; y = -44811.6;  z = 31971 }
     'boss.erlang'            = @{ lv = 'MS_b01_Cpt040_seq010';    x = 809063;   y = 797676;    z = 115552 }
     'boss.langbobo'          = @{ lv = 'BYS_Monster_Shiwa';       x = 67208.5;  y = -68621.7;  z = -2473.2 }
+    # ---- filled 2026-09-28 from the mod's OWN native boss table -------------------------------
+    # Source: the deployed WkAccess\game-coords.json (272 rows; the boss rows carry name + x/y/z,
+    # id=0 map=0) -- the "native boss coordinate library" the main-story station notes refer to.
+    # Every value was cross-checked against the actor dump: the matching actor instance sits
+    # 0.0-10 m away and its class/level name names that boss ("PSD_Monster_ZhuBaJie" etc.), which
+    # is how the level name below was derived. This is what finally filled the rows areas.json
+    # (the third-party table) had no point for.
+    'boss.fuban'             = @{ lv = 'HFM_DuJiaoXIan_Seq_Enter';x = 324;     y = -6204;    z = -2083 }  # LSP_dujiaoxian_C, 10.0 m
+    'boss.huolingyuanmu'     = @{ lv = 'HYS_Monster_HeavenRoad';  x = -6074;   y = -3978;    z = 28752 }  # TAMER_hys_huolingsha_01_C, 0.2 m
+    'boss.baizuchong'        = @{ lv = 'PSD_Monster_YouYan';      x = 146138;  y = -67201;   z = 5646 }   # TAMER_psd_youyan_02_C, 0.0 m
+    'boss.shifu'             = @{ lv = 'HYS_Monster_HMS';         x = 91689;   y = -91818;   z = 29652 }  # TAMER_hys_hms_C, 0.3 m
+    'boss.dutongling'        = @{ lv = 'BYS_Monster_Shitongling'; x = 1759;    y = 1422;     z = -492 }   # TAMER_sl_shitongling_01_C, 0.8 m
+    'boss.shizi'             = @{ lv = 'BYS_Monster_heimoshou';   x = -24546;  y = 70049;    z = 2444 }   # TAMER_szlc_hms_C, 1.3 m
+    'boss.tiaolangjiao'      = @{ lv = 'BYS_Monster_Yihuoshe';    x = 68924;   y = 68495;    z = 313 }    # TAMER_gycy_baiyi_04_C, 1.0 m
+    'boss.dashengcanqu'      = @{ lv = 'ENDA02_Monster';          x = -9807;   y = -2285;    z = 6555 }   # TAMER_mgd_jsds_C, 0.2 m
+    'boss.honghaier'         = @{ lv = 'HYS_Monster_HHE';         x = -27929;  y = 95112;    z = 39619 }  # TAMER_hys_honghaier_01a_C (same spot as YeChaWang)
+    'boss.monv'              = @{ lv = 'PSD_Monster_HuangHuaGuan';x = 99803;   y = 95097;    z = 54355 }  # trigger TAMER_psd_zhusun_03_C, 0.08 m (story.json note)
 }
 $bossDrop = @(
     # --- one-off boss materials ---------------------------------------------------------------
