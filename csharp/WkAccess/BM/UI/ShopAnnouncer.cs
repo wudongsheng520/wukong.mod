@@ -50,10 +50,6 @@ public static class ShopAnnouncer
         System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
         | System.Reflection.BindingFlags.Instance;
 
-    /// <summary>商品价格缓存（tab, itemId）→ 价格：同一商品再次选中立即播报，免等稳定窗口。
-    /// 买入/卖出价格不同，按页签区分存储。只在价格稳定（稳定窗口到期）后写入，防滞后价格污染。</summary>
-    static readonly Dictionary<(int Tab, int ItemId), int> _priceCache = new();
-
     /// <summary>页面激活通知（SceneMonitor.OnEvtUIActived 调用）。</summary>
     public static void NotifyPageActivated(EnPageID pageId)
     {
@@ -323,7 +319,6 @@ public static class ShopAnnouncer
             // 价格：从商品配置表读（静态可靠），不再读滞后的 SecConfirm.MoneyCostItem.CostNum
             // （2026-09-04 修复：聚焦事件先于游戏异步价格更新，读 CostNum 会串到上一个商品的价格）
             int price = ReadGoodsPrice(goods);
-            if (price > 0) _priceCache[(tabIdx, itemId)] = price;
 
             var hint = ReadBuyHint(goods);
             var text = price > 0 ? $"{name}，{price}灵蕴" : name;
