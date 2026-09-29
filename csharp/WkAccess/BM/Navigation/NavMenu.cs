@@ -496,7 +496,9 @@ public static class NavMenu
 
         StealNavigation(_storyLock);   // 导航归别人 → 撕旧票（锁与导航一一对应）
         // backup = 备用坐标（areas.json 岸边点）：主坐标（Boss 实测水面位置）寻路失败时重试用（2026-08-14）
-        RouteFollower.StartFollowTo(st.Name, res.Pos.X, res.Pos.Y, res.Pos.Z, _storyLock, res.BackupPos);
+        // arriveRadius = 本站到达半径覆盖（story.json，米）：坐标压在过场触发盒正中的站收紧到达判定，
+        // 免得"已到达"落在盒子外面、人停下却触发不了剧情（2026-09-29 铁球路，见站点的 arriveRadius 字段）
+        RouteFollower.StartFollowTo(st.Name, res.Pos.X, res.Pos.Y, res.Pos.Z, _storyLock, res.BackupPos, st.ArriveRadius);
         return true;
     }
 

@@ -66,6 +66,11 @@ internal static class RouteFollower
     const int OffRouteConfirmMs = 3500;             // 偏离持续 3.5 秒才重规划（确认窗口，防误触发）
     const float OffRouteProgressGraceCm = 900f;     // 偏离期间路径进度前进 ≥9m 视为赶路，不算偏离
     const float ArriveCm = 800f;        // 到达 8m
+    /// <summary>本站到达半径覆盖（厘米，0=用默认 ArriveCm）：站点坐标压在过场触发盒正中时，默认的
+    /// "平面 8 米"会把人留在盒外（2026-09-29 铁球路：盒半长只有 3.93 米，到达时停在盒子前脸外 1.7 米，
+    /// 听见"已到达"却触发不了剧情）。由 story.json 的 arriveRadius 字段（米）换算，只在 NavMenu
+    /// 锁剧情站时传进来；别的站一律 0 = 行为一字不变。</summary>
+    static float _arriveOverrideCm;
     const int ProgressStepM = 50;       // 每 50m 播报进度
     const int MaxEndReplans = 3;        // 截断续航最多重规划次数（2026-08-15）
     const float EndReplanProgressCm = 500f; // 续航重规划后终点需比旧终点前进 5m 才算有进展（2026-08-15）
@@ -231,13 +236,17 @@ internal static class RouteFollower
     /// <summary>以指定目标启动路线跟随（左键/右键/剧情锁定调用）：完整跟随循环（弯道/进度/偏离/到达）。
     /// owner = 导航发起者（锁槽引用），解锁对应锁槽时只有 owner 匹配才会停导航（互不误伤）。
     /// backup = 备用坐标（可选）：主坐标（Boss 实测活动区，水面/崖下）NavMesh 不可达时重试用（2026-08-14）。
+    /// arriveRadiusM = 本站到达半径覆盖（米，0=默认 8 米）：剧情站的坐标压在过场触发盒正中时收紧它，
+    /// 免得"已到达"落在盒子外面、人停下却触发不了剧情（2026-09-29 铁球路，见 _arriveOverrideCm）。
     /// 导航进行中再次调用 = 切换目标（2026-08-09 修复"只停不启"：写入新坐标+插重规划旗子，
     /// 跟随线程下一轮检测到即重新寻路，不断线不重启线程）。</summary>
-    public static void StartFollowTo(string name, float goalX, float goalY, float goalZ, object? owner = null, FVector? backup = null)
+    public static void StartFollowTo(string name, float goalX, float goalY, float goalZ, object? owner = null, FVector? backup = null, float arriveRadiusM = 0f)
     {
+        float arriveOverride = arriveRadiusM > 0f ? arriveRadiusM * 100f : 0f;
         lock (Lock)
         {
             _owner = owner;
+            _arriveOverrideCm = arriveOverride;
             if (_running)
             {
                 // 停止窗口内（StopIfOwner 打旗后旧线程还没退出，最多 600ms）切换目标：
@@ -573,8 +582,11 @@ internal static class RouteFollower
                 _lastGoalDistCm = _interimMode
                     ? DistanceCm(pos, new FVector(_finalX, _finalY, _finalZ))
                     : goalDist;
-                // 到达判断：接力点链放宽到 15m（接力点是怪物站位，不必踩正——踩正反而常常够不着）
-                float arriveCm = (_relayActive && !_interimMode) ? RelayArriveCm : ArriveCm;
+                // 到达判断：接力点链放宽到 15m（接力点是怪物站位，不必踩正——踩正反而常常够不着）；
+                // 剧情站可用 story.json 的 arriveRadius 覆盖默认 8m（坐标压在过场触发盒正中时收紧，2026-09-29）
+                float arriveCm = (_relayActive && !_interimMode)
+                    ? RelayArriveCm
+                    : (_arriveOverrideCm > 0f ? _arriveOverrideCm : ArriveCm);
                 // 内置折线到达闸门（2026-09-27 若仙庵实测，详见 CacheArriveEndCm 注释）：本次导航用过内置折线、
                 // 且折线末点就在目标 8m 内（这条路真走到目标脚下）→ 必须真的走到折线末点跟前才算到。
                 // 注意盯的是 _cacheEndPt（折线末点），不是当前路径末点——末尾"截断续航"会把路径换成一小段

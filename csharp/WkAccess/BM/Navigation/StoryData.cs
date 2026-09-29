@@ -23,6 +23,11 @@ public static class StoryData
         public string Note = "";
         public int UnitId = 0;   // 任务NPC的 InteractiveUnitID（别名NPC用：黄袍员外=朱子真 2008）
         public string NavBackup = "";   // 备用导航点名：主坐标在隐藏地图内不可达时改导到入口（如藏龙洞→沙瀑入口）
+        public float ArriveRadius = 0;  // 到达判定半径（米，0=用默认 8 米）：站点坐标落在**过场触发盒正中**时，
+                                        // 默认的"平面 8 米就算到"会把人留在盒子外面（2026-09-29 铁球路实测：
+                                        // 到达时离盒心平面 7.95m，而盒子沿路人走的那条轴半长只有 3.93m →
+                                        // 停在盒子前脸外 1.7m，听见"已到达"却触发不了剧情）。这一项让该站
+                                        // 必须真的走进半径内才算到（铁球路写 3 ⇒ 必然已在盒内）。
         public List<string> AlsoAt = new();   // 该站点在 areas.json 里的其它名字（同一移动NPC的多处落脚点）：
                                               // 活体扫不到时在"站点名 + alsoAt"这些候选里取**离玩家最近**的一处。
                                               // 2026-09-23 新增（朱子真/黄袍员外：枕石坪给醒酒石 → 卧虎寺院内给碧藕）
@@ -792,6 +797,7 @@ public static class StoryData
                 case "unitId": st.UnitId = (int)Num(rk.Value); break;
                 case "liveRadius": st.LiveRadius = (float)Num(rk.Value); break;
                 case "navBackup": st.NavBackup = rk.Value as string ?? ""; break;
+                case "arriveRadius": st.ArriveRadius = (float)Num(rk.Value); break;
                 case "alsoAt":
                     if (rk.Value is List<object> al)
                         foreach (var av in al)
