@@ -73,13 +73,12 @@ public static class TeleportHelper
 {
     const int PreDelayMs = 800;     // "正在前往" → 第一次坐标瞬移（模拟过场开始）
     const int PostDelayMs = 1800;   // 按住结束 → "已到达"（场景加载 + 落地稳定的静置）
-    const int VerifyGapMs = 500;    // 每次瞬移后核验落地的间隔（2026-08-19）
-    const int ArriveThresholdM = 200;  // 距目标 ≤ 此值 = 已落地（容忍坐标兜底误差）
-    const int MovedThresholdM = 150;   // 距瞬移前位置 ≥ 此值 = 已离开原地
+    const int MovedThresholdM = 150;   // 距瞬移前位置 ≥ 此值 = 已离开原地（只在"一次都没掉过"时生效）
     const double FallCm = 250;         // 人已掉到落点下方 ≥ 此值 = 该处没地板，继续按住不放（2026-10-01）
 
-    /// <summary>「按住落点」的重按间隔（2026-10-01）：比 <see cref="VerifyGapMs"/> 密，
-    /// 因为每次重按都会把人拉回落点，间隔越小人越不容易掉远。300ms 兼顾"掉得少"与"日志不刷屏"。</summary>
+    /// <summary>「按住落点」的重按间隔（2026-10-01）：间隔越小人越不容易掉远。
+    /// 300ms 兼顾"掉得少"与"日志不刷屏"（含 <see cref="PressSettleReadMs"/> 的回读等待，
+    /// 实测一次完整的"按 + 读"约 0.5~0.7 秒）。</summary>
     const int HoldGapMs = 300;
 
     /// <summary>「按住落点」的时间上限（2026-10-01）：超过就放弃并留日志。
@@ -90,9 +89,11 @@ public static class TeleportHelper
     /// 落位与贴地，立刻回读会拿到旧值（水帘洞-天真顶那次按 11110、读回 41587 就是这个问题）。</summary>
     const int PressSettleReadMs = 200;
 
-    /// <summary>「按住落点」最多按几次（2026-10-01）：按一次实测 0.5~0.7 秒，
-    /// 上限按 <see cref="VerifyGapMs"/> 折算，兜住"单次瞬移本身很慢"的情况，防按出天文数字。</summary>
-    const int HoldMaxPresses = HoldMaxMs / VerifyGapMs + 4;
+    /// <summary>「按住落点」最多按几次（2026-10-01）：按一次实测 0.5~0.7 秒，这里按 0.5 秒估，
+    /// 再加 4 次余量，兜住"单次瞬移本身很慢"的情况，防按出天文数字。
+    /// （原来的 <c>VerifyGapMs</c> 只在这里当估算因子、且名字已与实际机制不符，
+    /// 2026-09-30 清理时删掉，把 0.5 秒直接写在这里。）</summary>
+    const int HoldMaxPresses = HoldMaxMs / 500 + 4;
 
     /// <summary>判"被游戏接住了"的窗口（2026-10-01，厘米）：按完人停在落点**上方** 0~300cm。
     /// 依据（关键事实）：游戏的贴地动作固定把人抬到地板之上约 100~150cm（胶囊体中心在脚底上方约一米）；
@@ -138,8 +139,11 @@ public static class TeleportHelper
             bool anchorLanding = false;
             float offset = offsetCm;
             // 调用方给 ≥4 米的避让偏移 = 活体敌人（NavMenu.LockedTargetOffsetCm 的 5 米口径）：
-            // 这类目标默认不参与"贴到物件正前方"（大个子身体半径远超 3 米，贴上去会卡住，2026-09-19 实锤）；
-            // 例外与"落空兜底绝不踢到它身上"都靠这个标记，所以提到方法作用域（2026-09-29）。
+            // 只作为 InteractLanding 的入参——这类目标默认不参与"贴到物件正前方"
+            // （大个子身体半径远超 3 米，贴上去会卡住，2026-09-19 实锤）；
+            // 例外是游戏给它单独摆了交互锚点的活体（见 InteractLanding.DETACH_BODY_CM）。
+            // 注：2026-09-29 时它还被用来决定"落空后往哪兜"，那段兜底已于 2026-10-01
+            // 被"按住落点"取代，所以这里不再有这个用途。
             bool liveEnemy = offsetCm >= 400f;
             try
             {
@@ -357,10 +361,10 @@ public static class TeleportHelper
     {
         double landZ = landZ0;
         int settledHits = 0;
-        bool settleLogged = false;
         bool fallLogged = false;   // 已经报过一次"掉了"（之后降级成 Info 免得刷屏）
         bool everFell = false;     // 本次传送是否出现过"掉到落点下方"（2026-09-30 加，见下）
         int attempt = 0;
+        string outcome = "退出时未知";   // 循环为什么结束（收尾日志按它说话，不靠猜）
         // 按一次实测 0.5~0.7 秒（含游戏线程往返 + HoldGapMs），HoldMaxPresses 留了余量
         var sw = System.Diagnostics.Stopwatch.StartNew();
 
@@ -370,7 +374,7 @@ public static class TeleportHelper
             attempt++;
 
             var loc = PressAndRead(name, (float)landX, (float)landY, (float)landZ, attempt);
-            if (!loc.HasValue) break;   // 没角色/已销毁：别再空转
+            if (!loc.HasValue) { outcome = "读不到角色位置（已销毁？）"; break; }
             var cur = loc.Value;
             pressedZ = (float)landZ;
 
@@ -386,8 +390,8 @@ public static class TeleportHelper
                 double moved = System.Math.Sqrt(bx * bx + by * by) / 100.0;
                 if (moved >= MovedThresholdM)
                 {
-                    A11yLog.Info($"[传送] 按住落点: {name} 未出现过下落且已离开原地{moved:F0}米，视为落地（第{attempt}次）");
-                    settleLogged = true;
+                    outcome = $"未出现过下落且已离开原地{moved:F0}米，视为落地";
+                    A11yLog.Info($"[传送] 按住落点: {name} {outcome}（第{attempt}次）");
                     break;
                 }
             }
@@ -399,7 +403,6 @@ public static class TeleportHelper
                 everFell = true;
                 if (!fallLogged) { A11yLog.Warning($"[传送] 按住落点: {name} 第{attempt}次按回{landZ:F0}仍掉到下方{-dz / 100.0:F1}米，继续按"); fallLogged = true; }
                 else A11yLog.Info($"[传送] 按住落点: {name} 第{attempt}次按回{landZ:F0}掉到下方{-dz / 100.0:F1}米，继续按");
-                settleLogged = false;
                 if (settledHits > 0) settledHits = 0;   // 一旦还在掉，"已稳定"计数作废
 
                 // 往实测高度再试一次：锚点 Z 偏高时（地板在更低处）人会掉到真地板高度被接住
@@ -412,7 +415,7 @@ public static class TeleportHelper
                 settledHits++;
                 if (settledHits >= SettledNeedChecks)
                 {
-                    settleLogged = true;
+                    outcome = "站住";
                     break;
                 }
             }
@@ -424,21 +427,28 @@ public static class TeleportHelper
 
             Thread.Sleep(HoldGapMs);
         }
+        if (outcome == "退出时未知")
+        {
+            outcome = sw.ElapsedMilliseconds >= HoldMaxMs
+                ? $"按满{HoldMaxMs}ms 上限"
+                : $"按满{HoldMaxPresses}次上限";
+        }
 
-        // 收尾日志：距目标距离 + 相对最后落点的高度差（与"到达核验"同口径）
+        // 收尾日志：为什么退出 + 距目标距离 + 相对最后落点的高度差（与"到达核验"同口径）
         var final = ReadLoc();
         if (final.HasValue)
         {
             var f = final.Value;
             double dx = f.X - targetX, dy = f.Y - targetY;
             double d = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
-            double drop = (f.Z - pressedZ) / 100.0;
-            if (settleLogged)
-                A11yLog.Info($"[传送] 落地核验: {name} @ ({f.X:F0},{f.Y:F0},{f.Z:F0}) 距目标{d:F0}米"
-                             + (anchorLanding ? $" 落差{drop:F1}米（按住{attempt}次站住）" : $"（按住{attempt}次站住）"));
+            double drop = anchorLanding ? (f.Z - pressedZ) / 100.0 : 0;
+            string tail = anchorLanding ? $" 落差{drop:F1}米" : "";
+            if (outcome == "站住" || outcome.StartsWith("未出现过下落"))
+                A11yLog.Info($"[传送] 落地核验: {name} @ ({f.X:F0},{f.Y:F0},{f.Z:F0}) 距目标{d:F0}米{tail}"
+                             + $"（按住{attempt}次，{outcome}）");
             else
-                A11yLog.Warning($"[传送] 按住落点仍未站住: {name} @ ({f.X:F0},{f.Y:F0},{f.Z:F0}) 距目标{d:F0}米"
-                                + $" 落差{drop:F1}米，按了{attempt}次/{sw.ElapsedMilliseconds}ms，该处可能确实没地板");
+                A11yLog.Warning($"[传送] 按住落点仍未站住: {name} @ ({f.X:F0},{f.Y:F0},{f.Z:F0}) 距目标{d:F0}米{tail}"
+                                + $"，按了{attempt}次/{sw.ElapsedMilliseconds}ms（{outcome}），该处可能确实没地板");
         }
     }
 
