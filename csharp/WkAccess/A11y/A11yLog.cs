@@ -18,8 +18,10 @@ namespace WkAccess.A11y;
 public class A11yLog
 {
     const string LOG_PREFIX = "A11y";
-    const long MAX_FILE_SIZE = 5 * 1024 * 1024;   // 5 MB，超过则截断
-    const long KEEP_FILE_SIZE = 1 * 1024 * 1024;   // 保留 1 MB
+    /// <summary>当前日志文件名。</summary>
+    const string LOG_FILE_NAME = "WkAccess.log";
+    /// <summary>保留的历史日志份数（.1 ~ .5）。加上当前正在写的 WkAccess.log，盘上共 6 个文件。</summary>
+    const int KEEP_LOG_FILES = 5;
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetConsoleOutputCP(uint wCodePageID);
@@ -34,8 +36,7 @@ public class A11yLog
     static readonly object _fileLock = new();
     static StreamWriter? _fileWriter;
     static LogType _fileMinLevel = LogType.Debug;
-    static string? _filePath;                    // 当前日志文件路径（周期尺寸检查用）
-    static int _linesSinceSizeCheck;
+    static string? _filePath;                    // 当前日志文件路径
     /// <summary>500ms 定时冲刷（2026-08-27 性能优化：关 AutoFlush 后批量落盘，替代每行同步 flush）。</summary>
     static System.Threading.Timer? _flushTimer;
     /// <summary>是否有可用控制台句柄（GUI 宿主无控制台时 Console 写很慢，直接短路）。</summary>
@@ -47,7 +48,8 @@ public class A11yLog
 
     /// <summary>
     /// 初始化日志系统：设置控制台 UTF-8 编码，启动文件日志。
-    /// 文件默认写入 mod 所在文件夹下的 WkAccess.log，超过 5MB 自动截断保留末尾 1MB。
+    /// 文件默认写入 mod 所在文件夹下的 WkAccess.log；每次启动轮换，最多保留
+    /// <see cref="KEEP_LOG_FILES"/> 个（WkAccess.log + .1 + .2 ……），更旧的删除。
     /// </summary>
     /// <param name="fileLogDir">日志目录，默认使用 mod DLL 所在目录。设为空字符串禁用文件日志。</param>
     /// <param name="fileMinLevel">文件日志最低级别，默认 Debug（全部写入）</param>
@@ -62,10 +64,10 @@ public class A11yLog
         if (fileLogDir == DefaultModDir) fileLogDir = GetDefaultLogDir();
 
         _fileMinLevel = fileMinLevel;
-        var filePath = Path.Combine(fileLogDir, "WkAccess.log");
+        var filePath = Path.Combine(fileLogDir, LOG_FILE_NAME);
         _filePath = filePath;
         try { Directory.CreateDirectory(fileLogDir); } catch { }
-        ManageFileSize(filePath);
+        RotateLogFiles(filePath);
 
         if (_hasConsole) Console.WriteLine($"[A11y] Log file: {filePath}");
 
@@ -221,63 +223,43 @@ public class A11yLog
 
                 // Error 立即落盘（关键日志不丢）；其余由 500ms 定时冲刷批量写（2026-08-27）
                 if (type == LogType.Error) _fileWriter?.Flush();
-
-                // 周期尺寸检查（2026-08-09 修复：原只在启动时裁剪，长会话无限增长）：
-                // 每 200 行看一眼，超限则关闭写入器 → 裁剪 → 重新打开（避免与打开句柄冲突）
-                if (++_linesSinceSizeCheck >= 200 && _filePath != null && _fileWriter != null)
-                {
-                    _linesSinceSizeCheck = 0;
-                    try
-                    {
-                        if (new FileInfo(_filePath).Length > MAX_FILE_SIZE)
-                        {
-                            _fileWriter.Close();
-                            _fileWriter = null;
-                            ManageFileSize(_filePath);
-                            _fileWriter = new StreamWriter(_filePath, append: true, Encoding.UTF8) { AutoFlush = false };
-                            _fileWriter.WriteLine($"--- 日志已截断 @ {DateTime.Now:yyyy-MM-dd HH:mm:ss} ---");
-                        }
-                    }
-                    catch
-                    {
-                        // 截断失败不影响主流程（下次检查重试）
-                    }
-                }
+                // 2026-09-30：原来这里每 200 行查一次文件大小、超 5MB 就把末尾 1MB
+                // 读出来整份重写（游戏线程上的同步读+写，周期性卡顿）。改成启动时轮换后，
+                // 写入路径不再有任何文件大小检查。
             }
         }
         catch { }   // 磁盘异常不影响游戏线程（2026-08-27）
     }
 
     /// <summary>
-    /// 文件超过 MAX_FILE_SIZE 时，保留末尾 KEEP_FILE_SIZE 字节。
-    /// 用简单读取-截断-重写的方式，不依赖第三方库。
+    /// 启动时轮换日志：把现有 WkAccess.log 挪成 .1，原 .1 挪成 .2 …… 超过
+    /// <see cref="KEEP_LOG_FILES"/> 个的删掉。这样每次启动拿到一份干净的新文件，
+    /// 写入路径不需要再做"读末尾再整份重写"的大小裁剪（那是游戏线程上的卡顿源）。
     /// </summary>
-    static void ManageFileSize(string filePath)
+    static void RotateLogFiles(string filePath)
     {
-        if (!File.Exists(filePath)) return;
-
         try
         {
-            var fi = new FileInfo(filePath);
-            if (fi.Length <= MAX_FILE_SIZE) return;
+            // ① 先删掉所有序号 > KEEP_LOG_FILES 的历史文件（含早前版本可能留下的残留，
+            //    比如旧机制留下的 .6/.7…），否则它们的槽位不会被顺移覆盖，会一直堆在盘上。
+            for (int i = KEEP_LOG_FILES + 1; i <= KEEP_LOG_FILES + 24; i++)
+            {
+                try { if (File.Exists($"{filePath}.{i}")) File.Delete($"{filePath}.{i}"); } catch { }
+            }
 
-            // 保留末尾 KEEP_FILE_SIZE 字节
-            using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var keep = Math.Min(KEEP_FILE_SIZE, fs.Length);
-            fs.Seek(-keep, SeekOrigin.End);
-            var buf = new byte[keep];
-            _ = fs.Read(buf, 0, buf.Length);
+            // ② 从最老的往新的顺移（倒序，避免互相覆盖）
+            for (int i = KEEP_LOG_FILES - 1; i >= 1; i--)
+            {
+                var from = $"{filePath}.{i}";
+                try { if (File.Exists(from)) File.Move(from, $"{filePath}.{i + 1}"); } catch { }
+            }
 
-            // 跳过第一行（可能被截断），写入新文件
-            var text = Encoding.UTF8.GetString(buf);
-            var firstNewline = text.IndexOf('\n');
-            if (firstNewline > 0) text = text.Substring(firstNewline + 1);
-
-            File.WriteAllText(filePath, $"[日志截断 — 保留最近条目]\n{text}", Encoding.UTF8);
+            // ③ 当前日志挪成 .1，本次启动从空文件开始
+            try { if (File.Exists(filePath)) File.Move(filePath, $"{filePath}.1"); } catch { }
         }
         catch
         {
-            // 截断失败不影响主流程
+            // 轮换失败不影响本次启动：退化为继续往当前文件追加（下次启动再试）
         }
     }
 
