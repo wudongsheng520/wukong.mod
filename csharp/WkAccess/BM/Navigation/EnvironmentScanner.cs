@@ -582,7 +582,9 @@ public static class EnvironmentScanner
     ///   ③ 资产名里的物种词命中「环境生物词表」（<see cref="EnemyTracker.IsAmbientPreyByName"/>，
     ///      2026-09-23 补老鼠）——同批 2.0 猎场野生动物里，死亡表没有资产路径、拿不到 resId 的那些。
     /// 判据与 <see cref="Battle.CombatGate"/> 的 IsAmbientCreature 同源（那边判"算不算战斗"，用同一张ID表）；
-    /// 读不到玩家/异常 → 返回 false（宁可多扫，不可漏掉真怪）。</summary>
+    /// 读不到玩家/异常 → 返回 false（宁可多扫，不可漏掉真怪）。
+    /// 2026-09-29：同一张表还收进了火焰山环道的**大铁球**（4499，会打人但属"机关"）——
+    /// 它也一样默认不列进扫怪结果，要含它按 Ctrl+Q（它不列进来只为少刷屏，不是因为它无害）。</summary>
     static bool IsAmbientForScan(AActor unit, AActor? player)
     {
         try

@@ -46,6 +46,11 @@ namespace WkAccess.BM.Battle;
 /// 就把 mod 推进小怪战斗闸门 → 跑图时 左/上/右 静默、导航被暂停。判据两条任一命中即豁免：
 /// ① 已知猎物单位ID（EnemyTracker.IsAmbientPrey，4180~4185，精确）；② 游戏口径敌我
 /// （BGUIsEnemyTeam(玩家,它)=false，通用）。真怪两条都不命中，行为一字不变。
+/// 2026-09-29 机关单位豁免（用户实机：火焰山环道那个滚来滚去的大铁球 resId 4499）：它跟猎物相反，
+/// **会打人**，但属于"沿路机关"——一路滚过来、人只要在道上就一直在交战圈里，闸门一进，
+/// 导航被暂停，用户就是卡在"没法顺着导航冲过这段路"。于是把它一并放进
+/// <see cref="EnemyTracker.IsAmbientPrey"/> 那张 ID 表（精确到单位ID，零误伤）：
+/// 不计战斗、十字键与导航照常；它该撞你还是撞你（豁免的只是"算不算一场战斗"）。
 /// </summary>
 public static class CombatGate
 {
