@@ -22,8 +22,10 @@ namespace WkAccess.BM.Navigation;
 ///      0.5 秒就比落点低 3.6 米、当场摔 420 血，再往下掉到锚点下方 13 米；
 ///      同一处改走锚点落点就稳稳站在地板上（日志 09-24 02:16 vs 02:17）。
 ///   ② 落空保护：锚点落点靠"锚点高度=地板高度"这个假设，一旦核验时发现人已掉到落点下方
-///      FallCm 以上，就判定那块是空的 → 改用"目标原点 + 0 偏移"重踢（土地庙的目标原点
-///      就是游戏自己的重生点，最保险）。
+///      FallCm 以上，就判定那块是空的 → 分两种收拾（2026-09-29 分开）：
+///        非活体（土地庙等）：改用"目标原点 + 0 偏移"重踢（土地庙的目标原点就是游戏的重生点，最保险）；
+///        活体（怪/Boss）：**它的目标原点就是它自己的身体**，踢过去就是卡在它身上
+///        （2026-09-29 蟋蟀击杀点实锤）→ 改成"同一个落点 XY、顺着已经掉到的高度往下钉"。
 ///   ③ 落点距离/方向由游戏自己的配置算（见 InteractLanding）：够得着距离用
 ///      InteractDistance、方向优先取"玩家来向那一侧"，不合格才落到物件正前方。
 ///
@@ -75,12 +77,13 @@ public static class TeleportHelper
             float landX = x, landY = y, landZ = z;
             bool anchorLanding = false;
             float offset = offsetCm;
+            // 调用方给 ≥4 米的避让偏移 = 活体敌人（NavMenu.LockedTargetOffsetCm 的 5 米口径）：
+            // 这类目标默认不参与"贴到物件正前方"（大个子身体半径远超 3 米，贴上去会卡住，2026-09-19 实锤）；
+            // 例外与"落空兜底绝不踢到它身上"都靠这个标记，所以提到方法作用域（2026-09-29）。
+            bool liveEnemy = offsetCm >= 400f;
             try
             {
                 var ppos = pawn.GetActorLocation();
-                // 调用方给 ≥4 米的避让偏移 = 活体敌人（NavMenu.LockedTargetOffsetCm 的 5 米口径）：
-                // 这类目标不参与"贴到物件正前方"（大个子身体半径远超 3 米，贴上去会卡住，2026-09-19 实锤）。
-                bool liveEnemy = offsetCm >= 400f;
                 if (interactTarget != null && !interactTarget.IsDestroyed &&
                     InteractLanding.TryComputeLanding(interactTarget, ppos, liveEnemy, out var p, out var diag))
                 {
@@ -137,17 +140,25 @@ public static class TeleportHelper
 
                     bool landed = false;
                     bool fallDetected = false;   // 锚点落点悬空（脚下没地板）→ 之后改用保底落点
+                    double fallZ = 0;            // 悬空时"已经掉到"的高度（活体补踢用）
+                    bool fallZValid = false;
                     double lastCheck = 0;   // 最后一次核验的"距目标/位移"（日志用）
                     float usedZ = (float)curLandZ;   // 最后一次实际用的落点高度（日志用）
                     for (int attempt = 1; attempt <= 3; attempt++)
                     {
                         if (!_alive) return;
-                        // 落点悬空后的保底（2026-09-24）：改用"目标原点 + 0 偏移"——
-                        // 土地庙的目标原点就是游戏自己的重生点（最保险），交互物/怪则是它自己身上。
-                        bool useSafe = fallDetected && anchorLanding;
-                        float sx = useSafe ? x : (float)curLandX;
-                        float sy = useSafe ? y : (float)curLandY;
-                        float sz = useSafe ? z : (float)curLandZ;
+                        // 落点悬空后的保底（2026-09-24；2026-09-29 按"活体/非活体"分开）：
+                        //   非活体（土地庙等）：改用"目标原点 + 0 偏移"——土地庙的目标原点就是游戏
+                        //     自己的重生点（最保险），交互物也一直是这么兜的（原行为不变）。
+                        //   活体（怪/Boss）：**它的目标原点就是它自己的身体**，踢过去 = 钻进它怀里
+                        //     （2026-09-29 蟋蟀击杀点 12:11 卡模实锤：人落在距目标 0 米、动不了）。
+                        //     改成"同一个落点 XY、顺着已经掉到的高度往下钉"——人最后停在落点正下方
+                        //     能站的地方，离怪远、不会再卡；三次都没钉住就随它落，不再动它。
+                        bool useSafe = fallDetected && anchorLanding && !liveEnemy;
+                        bool useGround = fallDetected && anchorLanding && liveEnemy && fallZValid;
+                        float sx = useGround ? (float)curLandX : (useSafe ? x : (float)curLandX);
+                        float sy = useGround ? (float)curLandY : (useSafe ? y : (float)curLandY);
+                        float sz = useGround ? (float)fallZ : (useSafe ? z : (float)curLandZ);
                         usedZ = sz;
                         DoSet(name, sx, sy, sz, attempt);
                         if (attempt == 3) break;   // 第三次踢完不再核验（留给"已到达"播报判断）
@@ -167,7 +178,7 @@ public static class TeleportHelper
                             if (anchorLanding)
                             {
                                 dropCm = cur.Z - sz;
-                                if (dropCm < -FallCm) { falling = true; return; }
+                                if (dropCm < -FallCm) { falling = true; fallZ = cur.Z; fallZValid = true; return; }
                             }
                             double dx = cur.X - x, dy = cur.Y - y;
                             double dTarget = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
@@ -186,8 +197,10 @@ public static class TeleportHelper
                         if (falling)
                         {
                             fallDetected = true;
-                            A11yLog.Warning($"[传送] 落点悬空: {name} 已掉到落点下方{dropCm / 100.0:F1}米"
-                                             + $"，改用目标原点重踢#{attempt + 1}");
+                            string next = liveEnemy
+                                ? $"改用落点正下方({curLandX:F0},{curLandY:F0})的 {fallZ:F0} 重踢#{attempt + 1}"
+                                : $"改用目标原点重踢#{attempt + 1}";
+                            A11yLog.Warning($"[传送] 落点悬空: {name} 已掉到落点下方{dropCm / 100.0:F1}米，{next}");
                             continue;
                         }
                         A11yLog.Info($"[传送] 第{attempt}次瞬移未落地（距目标{lastCheck:F0}米），自动补踢#{attempt + 1}");
@@ -204,10 +217,13 @@ public static class TeleportHelper
                             double dx = cur.X - x, dy = cur.Y - y;
                             double d = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
                             string drop = anchorLanding ? $" 落差{(cur.Z - usedZ) / 100.0:F1}米" : "";
-                            if (!landed)
-                                A11yLog.Warning($"[传送] 多次补踢仍未落地: {name}，当前距目标{d:F0}米{drop}");
-                            else
+                            if (landed)
                                 A11yLog.Info($"[传送] 落地核验: {name} @ ({cur.X:F0},{cur.Y:F0},{cur.Z:F0}) 距目标{d:F0}米{drop}");
+                            else if (fallDetected && liveEnemy)
+                                // 第三次是"钉到落点正下方"，按设计不再核验：这里只把真实位置记下来
+                                A11yLog.Info($"[传送] 活体落点悬空，已钉在落点正下方: {name} @ ({cur.X:F0},{cur.Y:F0},{cur.Z:F0}) 距目标{d:F0}米{drop}");
+                            else
+                                A11yLog.Warning($"[传送] 多次补踢仍未落地: {name}，当前距目标{d:F0}米{drop}");
                         }
                     });
                 }
@@ -244,6 +260,9 @@ public static class TeleportHelper
                                     NavMenu.PlayNearBeep(target, az, dist);
                                 }
                                 arrival = dist < 80 ? $"已到达{name}" : $"已到达{name}，距离目标{Math.Max(0, (int)dist)}米";
+                                // 稳定后的真实位置（2026-09-29 加）：落点悬空时这里的高差才是"最后站哪了"
+                                A11yLog.Info($"[传送] 到达核验: {name} @ ({cur.X:F0},{cur.Y:F0},{cur.Z:F0})"
+                                             + $" 距目标{dist:F0}米 高度差{(cur.Z - z) / 100.0:F1}米");
                             }
                             else
                             {

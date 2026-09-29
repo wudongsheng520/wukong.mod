@@ -33,6 +33,8 @@ namespace WkAccess.BM.Navigation;
 /// 现在：优先沿用"来向那一侧"的旧落点（历史验证过不悬空，且那个方向必然是玩家走过的地面）；
 /// 一旦它过不了①②（距离超了、或不在物件正面扇形里）→ 改落"**物件正前方 InteractDistance×0.6**"
 /// （正角 0°、距离 0.6 倍，稳稳在门内：宝箱 = 正前方 1.8 米）。
+/// 2026-09-29 补：活体目标（怪/Boss）**只有游戏给它单独摆了锚点**（锚点离它身体 ≥3 米）才准贴过去，
+/// 这种"击杀点"式的锚点贴过去才有交互；锚点就是它身体中心的活体仍旧退到 5 米外（2026-09-19 卡死教训）。
 ///
 /// ── 关键事实②：朝向 ──
 ///   游戏挑目标还要求"玩家正面与目标夹角 ≤90°"（除非该交互物设了 IgnorePlayerOrientation）：
@@ -63,10 +65,15 @@ public static class InteractLanding
     /// <summary>判"旧落点是否本来就合格"时留的余量（0.9 = 别贴着门槛站，距离和角度都留 10%）。</summary>
     public const double GATE_MARGIN = 0.9;
 
+    /// <summary>锚点与目标身体原点相距 ≥ 此值（厘米）＝锚点是游戏作者单独摆的一个"站这儿"的点，
+    /// 而不是"它身体中心"。活体目标只有这种情况才准贴到锚点旁（2026-09-29 蟋蟀击杀点）。</summary>
+    public const double DETACH_BODY_CM = 300.0;
+
     /// <summary>交互锚点 + 各项配置（厘米/度）。成功 = 拿得到交互数据。</summary>
     public struct InteractInfo
     {
         public FVector Anchor;          // 交互锚点世界坐标（QAInteractRangeAnchor，没设才退回 actor 位置）
+        public FVector ActorPos;        // 目标自己的身体原点（判"锚点是不是单独摆的"用）
         public double ActivableCm;      // ActivableDistance：多远开始激活/高亮（旧口径用的那个）
         public double InteractCm;       // InteractDistance：真正"够得着"的距离（0 = 配置缺失）
         public double AngleDeg;         // InteractAngle：物件正面扇形的**总**角度（0 = 配置缺失）
@@ -121,6 +128,7 @@ public static class InteractLanding
             if (data == null) return false;
 
             var anchor = actor.GetActorLocation();
+            info.ActorPos = anchor;
             try
             {
                 var a = data.QAInteractRangeAnchor;   // 交互范围锚点（可能为空 → 用 actor 位置）
@@ -160,14 +168,19 @@ public static class InteractLanding
         catch { return false; }
     }
 
-    /// <summary>算交互落点方案。两个口径：
+    /// <summary>算交互落点方案。三个口径：
     ///   旧（来向那侧）：锚点 + "锚点→玩家"方向 × clamp(ActivableDistance×0.8, 2米, 5米)；
-    ///   新（物件正前方）：锚点 + 物件朝向 × clamp(InteractDistance×0.6, 0.8米, 3米)。
+    ///   近（宝箱那套）：锚点 + 方向 × clamp(InteractDistance×0.6, 0.8米, 3米)，方向优先物件正前方；
+    ///   兜底（来向那侧）：同旧，只在上面两条都用不了时用。
     /// 先用旧的——它历史验证过、且"来向"必然是玩家走过的地面；只有旧的过不了游戏的①②关
-    /// （距离超 InteractDistance，或不在物件正面扇形内）才改用新的（见类注释）。
-    /// liveEnemy（调用方给 5 米避让偏移的活体敌人）：**不参与"贴到物件正前方"**——
-    /// 大个子（凤翅将军）身体半径远超 3 米，贴上去会卡在它身上（2026-09-19 实锤），
-    /// 敌人本来也不需要交互提示。
+    /// （距离超 InteractDistance，或不在物件正面扇形内）才改用近的（见类注释）。
+    ///
+    /// 活体敌人（调用方给 5 米避让偏移的怪/Boss）默认**不参与"贴到锚点旁"**——
+    /// 2026-09-19 凤翅将军：贴到 2 米直接卡在它身上。但那条经验针对的是"锚点=它身体中心"的怪；
+    /// 2026-09-29 蟋蟀击杀点（第六章跑图蟋蟀）：游戏给它单独摆了个交互锚点
+    /// （锚点=(5574,140655,10759)，离它身体水平 13.5 米、高 8.9 米），能互动距离 2 米、正面 ±180°。
+    /// 这种"锚点是单独摆的"（见 <see cref="DETACH_BODY_CM"/>）活体，反而必须贴到锚点旁——
+    /// 老的 5 米口径把它往"来向那侧"推 5 米，正好推出平台边缘（日志 12:10:58 / 12:15:04 悬空 10~18 米）。
     /// 玩家与锚点水平重合、又没有物件朝向时返回 false（调用方退回固定偏移规则）；
     /// 配置里 ActivableDistance / InteractDistance 都是 0 的（不能用）同样返回 false。</summary>
     public static bool TryComputeLanding(AActor actor, FVector playerPos, bool liveEnemy,
@@ -189,6 +202,15 @@ public static class InteractLanding
         double distOld = haveOldDist ? Clamp(info.ActivableCm * RATIO, MIN_CM, MAX_CM) : 0;
         double distNew = Clamp(info.InteractCm * FRONT_RATIO, FRONT_MIN_CM, FRONT_MAX_CM);
 
+        // 锚点是不是"游戏单独摆的一个点"（与目标身体原点分开 ≥3 米，水平或高度任一）
+        double sepX = info.Anchor.X - info.ActorPos.X, sepY = info.Anchor.Y - info.ActorPos.Y;
+        double sepCm = Math.Sqrt(sepX * sepX + sepY * sepY);
+        double sepZCm = Math.Abs(info.Anchor.Z - info.ActorPos.Z);
+        bool anchorDetached = sepCm >= DETACH_BODY_CM || sepZCm >= DETACH_BODY_CM;
+
+        // 旧的落点在不在怪物身上也一样安全？——"锚点=它身体中心"的活体不许贴（2026-09-19 卡死）
+        bool nearAllowed = info.InteractCm > 0 && (!liveEnemy || anchorDetached);
+
         // 旧落点过得了游戏的真判据吗（够得着 + 在正面扇形里）
         bool oldOk = haveApproach && haveOldDist;
         if (oldOk && info.InteractCm > 0)
@@ -205,21 +227,32 @@ public static class InteractLanding
 
         double ux, uy, dist, aux, auy, adist;
         bool frontUsed;
+        string mode;
         if (oldOk)
         {
             ux = ax; uy = ay; dist = distOld; frontUsed = false;
+            mode = "来向那侧";
             aux = info.HasForward ? info.Fx : 0; auy = info.HasForward ? info.Fy : 0;
             adist = info.HasForward ? distNew : 0;
         }
-        else if (!liveEnemy && info.HasForward && info.InteractCm > 0)
+        else if (nearAllowed && info.HasForward)
         {
             ux = info.Fx; uy = info.Fy; dist = distNew; frontUsed = true;
+            mode = "锚点旁·物件正前方";
             aux = ax; auy = ay; adist = haveApproach ? distOld : 0;
+        }
+        else if (nearAllowed && liveEnemy && anchorDetached && haveApproach)
+        {
+            // 活体 + 锚点单独摆的 + 取不出物件朝向：沿"来向"贴到锚点旁（蟋蟀正面 ±180°，方向无所谓）
+            ux = ax; uy = ay; dist = distNew; frontUsed = true;
+            mode = "锚点旁·来向";
+            aux = 0; auy = 0; adist = haveOldDist ? distOld : 0;
         }
         else if (haveApproach && haveOldDist)
         {
-            // 活体敌人 / 物件朝向取不出来 → 维持老行为
+            // 物件朝向取不出来、锚点又贴着身体的活体 → 维持老行为
             ux = ax; uy = ay; dist = distOld; frontUsed = false;
+            mode = "来向那侧(兜底)";
             aux = 0; auy = 0; adist = 0;
         }
         else return false;
@@ -228,8 +261,10 @@ public static class InteractLanding
         plan = new LandingPlan(info.Anchor, ux, uy, dist, landing, aux, auy, adist,
                                info.InteractCm, info.AngleDeg, frontUsed);
         diag = $"锚点=({info.Anchor.X:F0},{info.Anchor.Y:F0},{info.Anchor.Z:F0})"
+             + $" 身体=({info.ActorPos.X:F0},{info.ActorPos.Y:F0},{info.ActorPos.Z:F0})"
+             + $" 相距{sepCm / 100.0:F1}米/高差{(info.Anchor.Z - info.ActorPos.Z) / 100.0:F1}米"
              + $" 能互动距离={info.InteractCm / 100.0:F1}米/正面±{info.AngleDeg / 2.0:F0}°"
-             + $" 落点=距锚点{dist / 100.0:F1}米({(frontUsed ? "物件正前方" : "来向那侧")})"
+             + $" 落点=距锚点{dist / 100.0:F1}米({mode})"
              + $" 激活范围={info.ActivableCm / 100.0:F1}米";
         return true;
     }
