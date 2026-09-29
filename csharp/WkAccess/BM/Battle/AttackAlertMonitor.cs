@@ -2143,13 +2143,4 @@ public static class AttackAlertMonitor
         return line.Substring(i, j - i);
     }
 
-    static int ExtractInt(string line, string key)
-    {
-        int i = line.IndexOf(key, StringComparison.Ordinal);
-        if (i < 0) return 0;
-        i += key.Length;
-        int j = i;
-        while (j < line.Length && (char.IsDigit(line[j]) || line[j] == '-')) j++;
-        return int.TryParse(line.Substring(i, j - i), out var v) ? v : 0;
-    }
 }
