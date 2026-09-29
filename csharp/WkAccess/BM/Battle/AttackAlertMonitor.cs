@@ -1940,8 +1940,18 @@ public static class AttackAlertMonitor
     ///
     /// 2026-09-28 性能修复（老师审计实测）：`File.WriteAllText` 写这张 309KB 的表实测量到 **9.6ms**，
     /// 而 60 帧下一帧只有 16.7ms——原来整段写在游戏线程上，于是战斗中学新招那段时间每 5 秒卡一下。
-    /// 现在：**拼字符串仍留在调用线程**（它读的是战斗线程正在改的 <see cref="_segments"/>，挪到后台
-    /// 就成了"一边写一边改"，那是没必要的风险），只把"写硬盘"这一步交给后台线程。
+    /// 当时只把"写硬盘"挪到了后台，**拼字符串仍留在调用线程**。
+    ///
+    /// 2026-09-30 第二刀：拼字符串也搬走。实测这张表已有 2376 条 / 10317 段，而**每学到任意一条新招
+    /// 都要把全表重拼一遍**（原 `kv.Value.Select(x => Math.Round(x.WarnMs) + ...)` 每条都分配字符串），
+    /// 开销随累计招式单调上升——正是"越玩越卡"的来源。现在改成：
+    ///   ① 调用线程（游戏线程）只做**快照**：把每段的标量值深拷出来（9 个 int/float，线性、无分配放大），
+    ///      表再大也不做任何格式化；
+    ///   ② **拼字符串 + 写硬盘都在后台线程**。
+    /// 为什么快照必须深拷：<see cref="SegmentInfo"/> 的字段是**原地改**的（如 existing.AnimBegin = …），
+    /// 只拷引用的话后台格式化会读到写一半的数据。
+    /// 为什么拍快照不需要加锁：`_segments` 全部改动都在游戏线程（本方法由游戏线程调用），同线程串行天然安全；
+    /// 快照完成后与 `_segments` 再无共享，后台线程可以放心慢慢格式化。
     /// 并发保护：<see cref="_saveInFlight"/> 保证同一时刻只有一个线程写这个文件；上一次还没写完就
     /// 跳过本次（脏标记留着，下个周期重试），绝不排队堆积。
     /// </summary>
@@ -1965,18 +1975,78 @@ public static class AttackAlertMonitor
 
         if (!_segmentsDirty) return;           // 后台那次已经把这批写完了，没有新东西要写
 
+        // ① 调用线程只做这一步：拍快照（深拷标量，表再大也不做格式化）
+        var snapshot = CaptureSegmentsSnapshot();
+
+        // 快照已取走；之后的新学习会重新置脏。必须在格式化之前落定，否则与后台快速完成竞态。
+        _segmentsDirty = false;
+        _lastSaveMs = Environment.TickCount;
+
+        if (!asyncWrite) { BackgroundFormatAndWrite(snapshot); return; }
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try { BackgroundFormatAndWrite(snapshot); }
+            finally { Interlocked.Exchange(ref _saveInFlight, 0); }
+        });
+    }
+
+    /// <summary>招式表深拷贝快照的一行：每段 9 个标量字段（不含任何引用）。</summary>
+    struct SegmentRow
+    {
+        public int AnimBegin, N, SweepN, PreciseN;
+        public float WarnMs, HitLag, SweepMs, SweepHitLag, PreciseMs;
+    }
+
+    /// <summary>
+    /// 拍招式表快照（2026-09-30）：只深拷每段的标量值，**不做任何格式化/字符串分配**。
+    /// 调用线程（游戏线程）专用——与 <see cref="_segments"/> 的改动同线程，无需加锁。
+    /// </summary>
+    static List<KeyValuePair<string, List<SegmentRow>>> CaptureSegmentsSnapshot()
+    {
+        var snap = new List<KeyValuePair<string, List<SegmentRow>>>(_segments.Count);
+        foreach (var kv in _segments)
+        {
+            var src = kv.Value;
+            var rows = new List<SegmentRow>(src.Count);
+            for (int i = 0; i < src.Count; i++)
+            {
+                var x = src[i];
+                rows.Add(new SegmentRow
+                {
+                    AnimBegin = x.AnimBegin, WarnMs = x.WarnMs, HitLag = x.HitLag, N = x.N,
+                    SweepMs = x.SweepMs, SweepN = x.SweepN, SweepHitLag = x.SweepHitLag,
+                    PreciseMs = x.PreciseMs, PreciseN = x.PreciseN,
+                });
+            }
+            snap.Add(new KeyValuePair<string, List<SegmentRow>>(kv.Key, rows));
+        }
+        return snap;
+    }
+
+    /// <summary>
+    /// 把快照格式化成 JSONL 并落盘（2026-09-30：整段搬到后台线程，含字符串拼接）。
+    /// 只读快照、不碰 <see cref="_segments"/>，因此不存在"一边写一边改"。
+    /// </summary>
+    static void BackgroundFormatAndWrite(List<KeyValuePair<string, List<SegmentRow>>> snapshot)
+    {
         string payload;
         try
         {
-            var sb = new System.Text.StringBuilder();
+            var sb = new System.Text.StringBuilder(snapshot.Count * 96);
             sb.Append(DATA_HEADER_PREFIX).Append(DATA_VERSION).AppendLine("\"}");   // 版本头（2026-08-26 防旧数据残留）
-            foreach (var kv in _segments)
+            foreach (var kv in snapshot)
             {
+                var rows = kv.Value;
+                var parts = new string[rows.Count];
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    var x = rows[i];
+                    parts[i] = x.AnimBegin + ":" + (int)Math.Round(x.WarnMs) + ":" + (int)Math.Round(x.HitLag) + ":" + x.N
+                             + ":" + (int)Math.Round(x.SweepMs) + ":" + x.SweepN + ":" + (int)Math.Round(x.SweepHitLag)
+                             + ":" + (int)Math.Round(x.PreciseMs) + ":" + x.PreciseN;
+                }
                 sb.Append("{\"k\":\"").Append(kv.Key)
-                  .Append("\",\"s\":\"").Append(string.Join(",", kv.Value.Select(x =>
-                      x.AnimBegin + ":" + (int)Math.Round(x.WarnMs) + ":" + (int)Math.Round(x.HitLag) + ":" + x.N +
-                      ":" + (int)Math.Round(x.SweepMs) + ":" + x.SweepN + ":" + (int)Math.Round(x.SweepHitLag) +
-                      ":" + (int)Math.Round(x.PreciseMs) + ":" + x.PreciseN)))
+                  .Append("\",\"s\":\"").Append(string.Join(",", parts))
                   .AppendLine("\"}");
             }
             payload = sb.ToString();
@@ -1984,19 +2054,11 @@ public static class AttackAlertMonitor
         catch (Exception ex)
         {
             A11yLog.Warning($"[AttackAlert] 招式表序列化失败: {ex.Message}");
-            if (asyncWrite) Interlocked.Exchange(ref _saveInFlight, 0);
+            _segmentsDirty = true;             // 没写成：重新置脏，下个周期重试
             return;
         }
 
-        _segmentsDirty = false;                // 快照已取走；之后的新学习会重新置脏
-        _lastSaveMs = Environment.TickCount;
-
-        if (!asyncWrite) { WriteSegmentsFile(payload); return; }
-        System.Threading.Tasks.Task.Run(() =>
-        {
-            try { WriteSegmentsFile(payload); }
-            finally { Interlocked.Exchange(ref _saveInFlight, 0); }
-        });
+        WriteSegmentsFile(payload);
     }
 
     /// <summary>只做"写硬盘"这一半（同步路径在调用线程直接调，异步路径在后台线程调）。</summary>
