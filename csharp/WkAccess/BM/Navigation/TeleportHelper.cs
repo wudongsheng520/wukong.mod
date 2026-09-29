@@ -86,6 +86,10 @@ public static class TeleportHelper
     /// 正常（地板在）第一按 0.5 秒内就被接住并放手；只有"这块真没地板"才会用满这 4 秒。</summary>
     const int HoldMaxMs = 4000;
 
+    /// <summary>按下之后等多久再回读位置（2026-09-30 加）：BGUSetActorLocation 之后引擎还要算完
+    /// 落位与贴地，立刻回读会拿到旧值（水帘洞-天真顶那次按 11110、读回 41587 就是这个问题）。</summary>
+    const int PressSettleReadMs = 200;
+
     /// <summary>「按住落点」最多按几次（2026-10-01）：按一次实测 0.5~0.7 秒，
     /// 上限按 <see cref="VerifyGapMs"/> 折算，兜住"单次瞬移本身很慢"的情况，防按出天文数字。</summary>
     const int HoldMaxPresses = HoldMaxMs / VerifyGapMs + 4;
@@ -285,14 +289,24 @@ public static class TeleportHelper
         return loc;
     }
 
-    /// <summary>在游戏线程执行一次坐标瞬移（BGUSetActorLocation，游戏官方封装，同图有效），
-    /// 并把瞬移后的实际位置读回来（"按住"靠这个回读判断游戏有没有把人接住）。
+    /// <summary>等一下再读角色位置（2026-09-30 加）。
+    /// 起因：水帘洞-天真顶那次，按下后立刻回读拿到的是**旧值**——按的是 Z=11110，
+    /// 读回来却是 41587（跟没按一样），说明 BGUSetActorLocation 之后引擎还没算完落位/贴地。
+    /// 判定"站住没有"依赖这个回读，读数不实会把"已站住"误判成"没站住"（或反过来）。
+    /// 只在"接住判定"这条路上用（0.2 秒读一次，代价可接受）；频繁读取走 <see cref="ReadLoc"/>。</summary>
+    static FVector? ReadLocAfter(int delayMs)
+    {
+        Thread.Sleep(delayMs);
+        return ReadLoc();
+    }
+
+    /// <summary>在游戏线程执行一次坐标瞬移（BGUSetActorLocation，游戏官方封装，同图有效）。
     /// BGUSetActorLocation(actor, pos, bSweep, bTeleport, NeedReturnHitResult, bForceUpdate)
     /// ——按位置传参（C# 绑定参数名与反射 dump 有出入，具名会编译失败，2026-08-18 沿用 Ctrl+T 验证写法）。
-    /// 返回 null = 没角色/已销毁/读位置异常。</summary>
-    static FVector? PressAndRead(string name, float x, float y, float z, int attempt)
+    /// 这里只负责"按"；按下之后的实际位置由 <see cref="PressAndRead"/> 等一下再读
+    /// （立刻读会拿到旧值，2026-09-30 加）。日志里那句"当前="是按下瞬间的读数，仅作对照。</summary>
+    static void Press(string name, float x, float y, float z, int attempt)
     {
-        FVector? after = null;
         FThreading.RunOnGameThread(() =>
         {
             try
@@ -303,7 +317,6 @@ public static class TeleportHelper
                 b1.BGUFuncLibActorTransformCS.BGUSetActorLocation(
                     p, new FVector(x, y, z), false, true, false, false);
                 var cur = p.GetActorLocation();
-                after = cur;
                 A11yLog.Info($"[传送] 瞬移#{attempt}: {name} 目标=({x:F0},{y:F0},{z:F0}) 当前=({cur.X:F0},{cur.Y:F0},{cur.Z:F0})");
             }
             catch (Exception ex)
@@ -311,7 +324,13 @@ public static class TeleportHelper
                 A11yLog.Error($"[传送] 坐标就位异常: {ex.Message}");
             }
         });
-        return after;
+    }
+
+    /// <summary>按一次 + 等一下 + 回读实际位置（2026-09-30 起：中间那 200ms 等待是必须的，见 <see cref="ReadLocAfter"/>）。</summary>
+    static FVector? PressAndRead(string name, float x, float y, float z, int attempt)
+    {
+        Press(name, x, y, z, attempt);
+        return ReadLocAfter(PressSettleReadMs);
     }
 
     /// <summary>
@@ -324,8 +343,9 @@ public static class TeleportHelper
     ///
     /// 终止条件（任一命中）：
     ///   ① 连续 <see cref="SettledNeedChecks"/> 次都停在落点上方 → 地板来了，放手；
-    ///   ② 已明显离开原地（<see cref="MovedThresholdM"/>）→ 当已落地，放手
-    ///      （沿用旧机制"坐标兜底有误差时以离开原地为准"的口径，防个别目标因坐标偏差空转到超时）；
+    ///   ② **一次都没掉过**、且已明显离开原地（<see cref="MovedThresholdM"/>）→ 当已落地，放手
+    ///      （沿用旧机制"坐标兜底有误差时以离开原地为准"的口径，防个别目标因坐标偏差空转到超时；
+    ///      ⚠️ 这个"一次都没掉过"的前缀是 2026-09-30 实机摔死事故后补的，理由见循环里那段注释）；
     ///   ③ 按满 <see cref="HoldMaxMs"/>（默认 4 秒）→ 放弃并留 Warning，脚下确实没地板。
     ///
     /// 不做"没落地就不播报"的处理：按满上限照样播"已到达"，日志里那条 Warning 负责留证。
@@ -338,7 +358,8 @@ public static class TeleportHelper
         double landZ = landZ0;
         int settledHits = 0;
         bool settleLogged = false;
-        bool giveUpLogged = false;
+        bool fallLogged = false;   // 已经报过一次"掉了"（之后降级成 Info 免得刷屏）
+        bool everFell = false;     // 本次传送是否出现过"掉到落点下方"（2026-09-30 加，见下）
         int attempt = 0;
         // 按一次实测 0.5~0.7 秒（含游戏线程往返 + HoldGapMs），HoldMaxPresses 留了余量
         var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -353,11 +374,30 @@ public static class TeleportHelper
             var cur = loc.Value;
             pressedZ = (float)landZ;
 
+            // 「已离开原地」提前收工（沿用旧机制"坐标兜底有误差时以离开原地为准"的口径）：
+            // ⚠️ 2026-09-30 实机反面教材（水帘洞-天真顶）：这个条件**只要掉过就绝不能再放行**——
+            //    那次掉到落点下方 304 米，本该系统继续按满 4 秒，结果在第 4 按（945ms）被
+            //    "已离开原地 1404 米"直接掐断，人接着往下掉、71 米后摔死（血 0→520）。
+            //    起因是它拿"传送前位置"当基准，而**传送本来就要跨几百上千米**，条件恒真。
+            //    现在只允许它兜"一次都没掉过、纯粹是坐标差得离谱"这一种情形。
+            if (!everFell && haveBefore)
+            {
+                double bx = cur.X - beforeX, by = cur.Y - beforeY;
+                double moved = System.Math.Sqrt(bx * bx + by * by) / 100.0;
+                if (moved >= MovedThresholdM)
+                {
+                    A11yLog.Info($"[传送] 按住落点: {name} 未出现过下落且已离开原地{moved:F0}米，视为落地（第{attempt}次）");
+                    settleLogged = true;
+                    break;
+                }
+            }
+
             double dz = cur.Z - landZ;   // 正 = 在落点上方
             if (dz < -FallCm)
             {
                 // 掉到落点下方：这块没地板。第一次说重话，之后降级成 Info 免得刷屏
-                if (!giveUpLogged) { A11yLog.Warning($"[传送] 按住落点: {name} 第{attempt}次按回{landZ:F0}仍掉到下方{-dz / 100.0:F1}米，继续按"); giveUpLogged = true; }
+                everFell = true;
+                if (!fallLogged) { A11yLog.Warning($"[传送] 按住落点: {name} 第{attempt}次按回{landZ:F0}仍掉到下方{-dz / 100.0:F1}米，继续按"); fallLogged = true; }
                 else A11yLog.Info($"[传送] 按住落点: {name} 第{attempt}次按回{landZ:F0}掉到下方{-dz / 100.0:F1}米，继续按");
                 settleLogged = false;
                 if (settledHits > 0) settledHits = 0;   // 一旦还在掉，"已稳定"计数作废
@@ -365,18 +405,6 @@ public static class TeleportHelper
                 // 往实测高度再试一次：锚点 Z 偏高时（地板在更低处）人会掉到真地板高度被接住
                 double fallZ = cur.Z;
                 if (!double.IsNaN(fallZ) && !double.IsInfinity(fallZ) && fallZ < landZ) landZ = fallZ;
-
-                // 沿落点水平方向的水平位移（判断"已离开原地"，只在拿得到瞬移前位置时用）
-                if (haveBefore)
-                {
-                    double bx = cur.X - beforeX, by = cur.Y - beforeY;
-                    double moved = System.Math.Sqrt(bx * bx + by * by) / 100.0;
-                    if (moved >= MovedThresholdM)
-                    {
-                        A11yLog.Info($"[传送] 按住落点: {name} 已离开原地{moved:F0}米，视为落地（第{attempt}次）");
-                        break;
-                    }
-                }
             }
             else if (dz >= LandedUpMinCm && dz <= LandedUpMaxCm)
             {
