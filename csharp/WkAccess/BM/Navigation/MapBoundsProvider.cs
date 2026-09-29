@@ -49,8 +49,21 @@ public static class MapBoundsProvider
     ///   ④ 以上都判不出 → 退回老边界框逻辑（保持原行为，不乱放行）。
     /// 为什么不能按坐标范围判：火焰山(50) 与碧水洞(70) 的坐标范围大面积重叠（碧水洞-水火道
     /// (96268,-68920) 距火焰山灰铜战车仅百余米），范围判定必然把两个关卡混成一个。
+    ///
+    /// ── 2026-10-01 追加：<paramref name="trustedCoords"/>「站点自带实测坐标」放行 ──
+    /// 起因（实机）：第 6 章「识蕴（石敢当身上）」坐标取自关卡数据
+    /// <c>BYS_Volume:BP_OverlapBoxForSeq_C_3</c>（剧情触发盒），整条判定链**没有任何一环认识它**——
+    /// ① 静态坐标没有 actor；② 它不是土地庙，原生表查不到；③ areas.json 里没有"识蕴"这个点（它是丹药素材），
+    /// 按点名也查不到 → 目标图编号 -1 → 退回第 ④ 步老边界框。而第 6 章的地图资产
+    /// <c>DA_MapArea_Base_98</c> 实测<b>加载失败</b>（<c>[MapBounds] 候选资产ID=98 加载失败(null)</c>），
+    /// 于是拿黑风山(10) 的 1500×1500 米方框去套花果山的点 → 判"跨图，不瞬移"，
+    /// 而那一站明明就在花果山（当前=98）。日志：<c>判不出图编号（当前=98 目标=-1），退回边界框：拒绝</c>。
+    ///
+    /// 结论：**站点自带实测坐标是人工按章节录进 story.json 的（写在哪个章节就是哪张图的点），
+    /// 比"退回一张加载失败的地图资产去猜"可信得多**，因此图编号判不出时直接放行。
+    /// 判得出编号时仍按编号走——这一条只补第 ④ 步的窟窿，不放宽"确知跨图"的拦截。
     /// </summary>
-    public static bool IsSameMap(FVector pos, string? stationName, bool hasLiveActor)
+    public static bool IsSameMap(FVector pos, string? stationName, bool hasLiveActor, bool trustedCoords = false)
     {
         int cur = CurrentMapId();
         if (hasLiveActor)
@@ -65,6 +78,13 @@ public static class MapBoundsProvider
             bool same = cur == tgt;
             A11yLog.Info($"[MapCheck] {Tag(stationName)} → 图编号 当前={cur} 目标={tgt} ⇒ {(same ? "同图，可瞬移" : "跨图，不瞬移")}");
             return same;
+        }
+        // 站点自带实测坐标（story.json 直接写 x/y/z）→ 放行（2026-10-01 追加，见下方 <paramref name="trustedCoords"/> 说明）。
+        // 放在"图编号已确认跨图"之后：能判出编号且确实不同图时，仍按跨图拒绝。
+        if (trustedCoords)
+        {
+            A11yLog.Info($"[MapCheck] {Tag(stationName)} → 站点自带实测坐标（当前图={cur} 目标={tgt}），同图放行");
+            return true;
         }
         bool legacy = IsPointInCurrentMapLegacy(pos);
         A11yLog.Info($"[MapCheck] {Tag(stationName)} → 判不出图编号（当前={cur} 目标={tgt}），退回边界框：{(legacy ? "放行" : "拒绝")}");

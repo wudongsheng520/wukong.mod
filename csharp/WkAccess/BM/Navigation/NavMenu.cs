@@ -519,7 +519,7 @@ public static class NavMenu
             try { res = StoryData.ResolveStation(st, playerPos.Value.X, playerPos.Value.Y, playerPos.Value.Z); }
             catch { }
         }
-        if (res == null || playerPos == null || !MapBoundsProvider.IsSameMap(res.Pos, st.Name, res.Actor != null))
+        if (res == null || playerPos == null || !MapBoundsProvider.IsSameMap(res.Pos, st.Name, res.Actor != null, trustedCoords: st.Pos.HasValue))
         {
             A11yLog.Warning($"[NavMenu] 传送执行失败（解析不到/跨图）: {st.Name}");
             Speak("该站传送不了，走过去吧");
@@ -668,7 +668,10 @@ public static class NavMenu
         }
         // 同图判定（2026-09-18 重做：比"图编号"，不再只看边界框——第 5 章地图资产加载不到，
         // 老边界框会拿别章地图的框硬套，把同图的春秋寨判成"不在当前地图"。详见 MapBoundsProvider.IsSameMap）
-        if (!MapBoundsProvider.IsSameMap(res.Pos, st.Name, res.Actor != null))
+        // 2026-10-01：站点自带实测坐标（story.json 写了 x/y/z）多传一个 trustedCoords——
+        // 第 6 章「识蕴（石敢当身上）」坐标取自剧情触发盒，三个信息源都不认识它，
+        // 退回边界框时又撞上"第 6 章地图资产加载失败 → 拿黑风山的框硬套"，被误判跨图。
+        if (!MapBoundsProvider.IsSameMap(res.Pos, st.Name, res.Actor != null, trustedCoords: st.Pos.HasValue))
         {
             A11yLog.Info($"[NavMenu] 传送：{st.Name} 跨图（不在当前地图），不瞬移");
             Speak($"{st.Name}不在当前地图，传送不了，走过去吧");
