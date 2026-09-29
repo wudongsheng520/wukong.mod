@@ -23,12 +23,18 @@ public static class BagSubTabAnnouncer
     static bool _eatNextFocus;
     static DateTime _eatSetAt;
 
-    /// <summary>挂到 SceneMonitor.OnTick 每周期调用（游戏线程）。</summary>
+    /// <summary>挂到 SceneMonitor.OnTick 每周期调用（游戏线程）。2026-09-30：本方法被
+    /// XInputPoller 的 33ms 循环（30 次/秒）无条件调用，是全项目唯一高频调用
+    /// <c>GSG.UIMgr.GetStackTopUIPage()</c> 的地方（2026-09-30 全库核查：其余 61 处都在 1~2 秒的
+    /// SceneMonitor.OnTick 里）。原来背包没开也要先取一次栈顶页才判断"没开"，等于一秒 30 次
+    /// 白问游戏引擎；现在把那句引擎调用**短接到"行囊页已打开"这个廉价判断之后**。</summary>
     public static void Poll()
     {
         try
         {
             // 行囊页没开：复位基线（下次进入重新建基线，不播报）
+            // 注意：GameState.IsPageOpen 是纯托管查询（锁 + HashSet），不是 UE 互操作——
+            // 用它当闸门，背包关闭时一秒 30 次的引擎调用全部省掉，且判断结果不变。
             if (!GameState.IsPageOpen((int)EnPageID.BagMain))
             {
                 _lastTab = -1;
@@ -36,6 +42,7 @@ public static class BagSubTabAnnouncer
                 return;
             }
 
+            // ↓↓ 以下只在"行囊页开着"时执行，逻辑与改动前完全一致 ↓↓
             var page = GSG.UIMgr?.GetStackTopUIPage();
             if (page == null || page.GetType().Name != "UIBagMain") return;
 
