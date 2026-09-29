@@ -576,6 +576,38 @@ $bossStateKey = @{
     # i.e. the Hundred-Eye Demon Lord plus the four spider sisters, exactly the room's boss set.
     # The tsv rows for him used to carry an EMPTY guid, which is why the menu said "state unknown".
     'boss.baiyanmojun'    = 'UGuid.PSD.BaiYanMoJun'
+    # 2026-09-29: JiuYeLingZhiJing is a plain unit (the lingzhi plant that turns hostile when you
+    # harvest it), so the game keys its record by the ACTOR PLACEMENT guid instead of a UGuid.*
+    # name. Verified against the chapter-5 progress corpus:
+    #   00 KaiPian / 08 HuoYanShanTuDi / 09 HongYinZhanChe -> no record at all
+    #   10 JiuYeLingZhiJing -> B1.SceneObj.Performer.State_Completed, and it stays Completed
+    #   in 11 SuiXianFeng / 12 HuoLingYuanMu / 13 ChiJinZhanChe / 17 HongHaiEr / 第六章00.
+    # The same guid is the native placement row (resId 3058, TAMER Pds Lingzhijing 03a, ext
+    # 305801) in GMMapStaticData.json, so the two sources agree.
+    'boss.jiuyelingzhijing' = '1717274196393-6b25c5f04b1967cd5863e485d95e3cd9-TAMER_pds_lingzhijing_03a_C_1'
+    # 2026-09-29: ChiJinZhanChe is the 4th chariot -- 01a/01b/01c are the brown/copper/silver ones
+    # (all Completed long before). Corpus chapter-5 progress saves: 00 KaiPian has no ZhanChe key at
+    # all; 09/12/13 carry only 01a/01b/01c; 第五章14 XianHongXing introduces
+    # UGuid.HYS.ZhanChe.01d as State_Completed (+ BossControl.State_Idled) and 15/17/第六章00 keep it
+    # Completed -- so 13 (ChiJinZhanChe) is its checkpoint and 01d is its key.
+    'boss.chijinzhanche'    = 'UGuid.HYS.ZhanChe.01d'
+    # 2026-09-29: TiaoLangJiao (6th chapter, level BYS_Monster_Yihuoshe). Key read out of the
+    # player's own saves around the kill (RealtimeBackup 11-27-53 / 11-40-03 / 11-51-14 /
+    # 12-02-31, same run):
+    #   11-27-53 (WangLingGuan checkpoint)  -> NO Baishe record at all
+    #   11-40-03 (written at the kill; the defeat line is 11:40:07 and the mod delays defeat
+    #             announcements by 3.5 s, so the kill is ~11:40:03.5)
+    #                                       -> present: Performer.State_Completed + BossControl.State_Fought
+    #   11-51-14 / 12-02-31                 -> Performer.State_Completed + BossControl.State_Idled (stays)
+    #   WangLingGuan (UGuid.BYS.WLG.01) in those same saves goes Waiting -> Completed and never
+    #   carries Fought in this window, so the two bosses are cleanly separated.
+    # (BossControl.State_Fought is a transient "fight running" marker; it drops back to Idled.)
+    # Corpus (chapter-6 progress saves): 00 KaiPian and 01 WangLingGuan carry no BYS.Baishe record;
+    # 02 TiaoLangJiao onward (03 / 04 / ... / 14, plus the post-ErLang save) all carry
+    # Performer.State_Completed -- i.e. exactly the same shape as the other keys above.
+    # NOTE: the code name says "Baishe" (white snake) while the boss is TiaoLangJiao and the level
+    # is ...Yihuoshe -- unexplained; the before/after evidence above is what pins it.
+    'boss.tiaolangjiao'     = 'UGuid.BYS.Baishe'
 }
 # Journal card id (ResB1.CardDesc.Id) per boss -> the game's own "have I beaten this thing" ledger.
 # 2026-09-28 night: RoleDataCS.f8 RoleCollection.f1 MonsterCollectionList is the monster journal

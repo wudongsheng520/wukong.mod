@@ -86,7 +86,7 @@ itemid	itemname	alias	tier	ch	kind	level	place	guid	x	y	z	shopgroup	goodsid	limi
 3310	虚空结		5	5	boss	HYS_Monster_HMS	火焰山·石父		91689	-91818	29652			0	击败后获取	502003	
 3310	虚空结		5	5	boss	HYS_Monster_LavaPavement	火焰山·燧统领		38903	11977	7189			0	击败后获取	502009	
 3310	虚空结		5	5	boss	HYS_Cpt060_Seq	火焰山·云里雾、雾里云		22620	10578.1	12210			0	击败后获取	502004	
-3310	虚空结		5	5	boss	HYS_Monster_RoundAbout	火焰山·火光地-火燎三关（九叶灵芝精）		35416.8	64431.5	36258.6			0	击败后获取		
+3310	虚空结		5	5	boss	HYS_Monster_RoundAbout	火焰山·火光地-火燎三关（九叶灵芝精）	1717274196393-6b25c5f04b1967cd5863e485d95e3cd9-TAMER_pds_lingzhijing_03a_C_1	35416.8	64431.5	36258.6			0	击败后获取		
 3310	虚空结		5	5	boss	HYS_Monster_HeavenRoad	火焰山·燧先锋		-2302.6	17796.6	34235.4			0	击败后获取	502008	
 3310	虚空结		5	5	boss	HYS_Monster_HeavenRoad	火焰山·火灵元母		-6074	-3978	28752			0	击败后获取	502014	
 3953	细金线		5	3	boss	LYS_Seq_JianLong	小西天-7·青背龙		18017.3	-176030.6	-16611.8			0	击败后获得 2 个	302004	
@@ -98,13 +98,13 @@ itemid	itemname	alias	tier	ch	kind	level	place	guid	x	y	z	shopgroup	goodsid	limi
 3953	细金线		5	4	boss	PSD_Monster_BaiYanMoJun	黄花观·百眼魔君	UGuid.PSD.BaiYanMoJun	74690.7	142629.6	51989.5			0	击败后获得 2 个	403007	
 3953	细金线		5	5	boss	HYS_Cpt060_Seq	火焰山·云里雾、雾里云		22620	10578.1	12210			0	击败后获取	502004	
 3953	细金线		5	5	boss		火焰山土地		-10293	38532	19248			0	击败后获得 2 个	503002	
-3953	细金线		5	5	boss	HYS_Monster_JDS	火焰山·赤金战车		51696.6	-2989.1	26508.8			0	击败后获取		
+3953	细金线		5	5	boss	HYS_Monster_JDS	火焰山·赤金战车	UGuid.HYS.ZhanChe.01d	51696.6	-2989.1	26508.8			0	击败后获取		
 3953	细金线		5	5	boss	BSD02_seq_JJS	火焰山·隐·璧水洞·璧水金睛兽		97967.5	-75928.6	20724.5			0	击败后获取	703001	
 3953	细金线		5	5	boss	HYS_Monster_HHE	火焰山·夜叉王		-27929.2	95112.4	39614.1			0	击败后获取	503004	
 3953	细金线		5	6	boss	BYS_Seq_Cpt020_Seq020	花果山·王灵官		106582.4	94231	15130.2			0	击败后获得 2 个	602001	
 3953	细金线		5	6	boss	BYS_Monster_heimoshou	花果山·石子		-24546	70049	2444			0	击败后获取	602007	
 3953	细金线		5	6	boss	BYS_Monster_Shitongling	花果山·毒统领		1759	1422	-492			0	击败后获得 4 个	602006	
-3953	细金线		5	6	boss	BYS_Monster_Yihuoshe	花果山·跳浪蛟		68924	68495	313			0	击败后获取		
+3953	细金线		5	6	boss	BYS_Monster_Yihuoshe	花果山·跳浪蛟	UGuid.BYS.Baishe	68924	68495	313			0	击败后获取		
 3953	细金线		5	6	boss	BYS_Monster_Shiwa	花果山·浪波波		67208.5	-68621.7	-2473.2			0	击败后获取	602008	
 3953	细金线		5	6	boss	BYS_Monster_Xiniu	花果山·金甲犀		82584.2	-31238.6	14806			0	击败后获取	602002	
 3953	细金线		5	6	boss	BYS_Seq_Cpt040_Seq020	花果山·步云鹿		-50423.1	-90118.4	5537.4			0	击败后获取	602004	
