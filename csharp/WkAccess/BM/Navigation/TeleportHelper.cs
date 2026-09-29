@@ -45,6 +45,18 @@ namespace WkAccess.BM.Navigation;
 /// 不打射线（多层的汉堡包地图里"从天上往下打"会停在最上层，是错的）。
 /// 一直按不住（脚下确实没地板）就按 <see cref="HoldMaxMs"/> 放弃，日志留证。
 ///
+/// ── 2026-10-01 追加：删掉"已离开原地"逃生门（用户拍板"直接删"）──
+/// 原终止条件里有一条"一次都没掉过 + 已离开原地 150 米 = 视为落地"，本意是兜"坐标差得离谱、
+/// 会白按到超时"的个别站点。但它在真实使用里恒真（**传送本来就跨几百上千米**，那条"离开原地"
+/// 必然成立），等于把整套按住机制在它起作用之前就关掉；而且"一次都没掉过"≠"脚下有地板"——
+/// 人悬空、还没开始掉的时候也满足它。
+/// 实机事故（山脚-见鹿林）：落点 Z=7227 那块没地板，第 1 次按后 0.2 秒读到 7148（在落点上方 0.8 米）
+/// → 逃生门盖章"视为落地" → 约 10ms 后撒手 → 人自由落体 1.8 秒掉到 1201（**-60.3 米**）
+/// → 摔伤 51999 → 黑屏死亡重生。
+/// 结论：**唯一的落地证据只能是"按完没往下掉"**，其余口径（离开原地/距离够近/读数在窗口里）
+/// 都不足以证明脚下有地板。逃生门删除后，"悬在落点上方还没掉"这种情形会继续按到掉下来再接住，
+/// 或者按满 4 秒后留 Warning。
+///
 /// 2026-09-24 落点统一（用户要求"所有传送都改交互点锚点"）：
 ///   ① 落点计算收到本类里做（原先只有锁定点传送走锚点、剧情站点传送走固定 2 米偏移）：
 ///      目标带交互数据（土地庙/宝箱/门/机关/NPC…）→ 一律用游戏自己的交互锚点，
@@ -73,7 +85,6 @@ public static class TeleportHelper
 {
     const int PreDelayMs = 800;     // "正在前往" → 第一次坐标瞬移（模拟过场开始）
     const int PostDelayMs = 1800;   // 按住结束 → "已到达"（场景加载 + 落地稳定的静置）
-    const int MovedThresholdM = 150;   // 距瞬移前位置 ≥ 此值 = 已离开原地（只在"一次都没掉过"时生效）
     const double FallCm = 250;         // 人已掉到落点下方 ≥ 此值 = 该处没地板，继续按住不放（2026-10-01）
 
     /// <summary>「按住落点」的重按间隔（2026-10-01）：间隔越小人越不容易掉远。
@@ -177,7 +188,8 @@ public static class TeleportHelper
                     await System.Threading.Tasks.Task.Delay(PreDelayMs);
                     if (!_alive) return;   // mod 已卸载/重载：放弃执行（2026-08-18）
 
-                    // 瞬移前的玩家位置（"是否真的离开原地"的判定基准）
+                    // 瞬移前的玩家位置：**只**用来算"玩家来向那一侧"的退让方向
+                    // （2026-10-01 起不再兼任"是否已离开原地"的基准——那个判定已随逃生门删除）
                     var locBefore = ReadLoc();
                     bool haveBefore = locBefore.HasValue;
                     double beforeX = haveBefore ? locBefore!.Value.X : 0;
@@ -200,7 +212,7 @@ public static class TeleportHelper
                     }
 
                     HoldUntilLanded(name, landX, landY, landZ, x, y,
-                                    anchorLanding, haveBefore, beforeX, beforeY, ref pressedZ);
+                                    anchorLanding, ref pressedZ);
                 }
                 catch (Exception ex)
                 {
@@ -346,23 +358,25 @@ public static class TeleportHelper
     /// （这样"锚点 Z 偏高"也能自己收敛，蟋蟀击杀点锚点 10759 / 实际地 9869 就靠这条）。
     ///
     /// 终止条件（任一命中）：
-    ///   ① 连续 <see cref="SettledNeedChecks"/> 次都停在落点上方 → 地板来了，放手；
-    ///   ② **一次都没掉过**、且已明显离开原地（<see cref="MovedThresholdM"/>）→ 当已落地，放手
-    ///      （沿用旧机制"坐标兜底有误差时以离开原地为准"的口径，防个别目标因坐标偏差空转到超时；
-    ///      ⚠️ 这个"一次都没掉过"的前缀是 2026-09-30 实机摔死事故后补的，理由见循环里那段注释）；
-    ///   ③ 按满 <see cref="HoldMaxMs"/>（默认 4 秒）→ 放弃并留 Warning，脚下确实没地板。
+    ///   • 连续 <see cref="SettledNeedChecks"/> 次都停在落点上方 → 地板来了，放手；
+    ///   • 按满 <see cref="HoldMaxMs"/>（默认 4 秒）→ 放弃并留 Warning，脚下确实没地板。
+    ///
+    /// ⚠️ 2026-10-01 删掉了一条旧终止条件"**一次都没掉过 + 已离开原地 150 米 → 视为落地**"逃生门
+    /// （用户拍板"直接删"）：它在"远距离传送"这个本场景里恒为真，等于**只看 0.2 秒就给人盖章**，
+    /// 而"一次都没掉过"完全不代表"脚下有地板"——人悬空还没开始掉时也满足它。
+    /// 实机事故（07:09:22 山脚-见鹿林）：落点 Z=7227 那块没地板，第 1 次按后读到 7148（在落点上方 0.8 米）
+    /// → 逃生门盖章 → 10ms 后撒手 → 人 1.8 秒掉到 1201（**-60.3 米**）→ 摔伤 51999 → 死亡重生。
+    /// 唯一的证据只能是"按完没往下掉"，别的口径都不算数。
     ///
     /// 不做"没落地就不播报"的处理：按满上限照样播"已到达"，日志里那条 Warning 负责留证。
     /// </summary>
     static void HoldUntilLanded(string name, double landX, double landY, double landZ0,
                                 float targetX, float targetY,
-                                bool anchorLanding, bool haveBefore, double beforeX, double beforeY,
-                                ref float pressedZ)
+                                bool anchorLanding, ref float pressedZ)
     {
         double landZ = landZ0;
         int settledHits = 0;
         bool fallLogged = false;   // 已经报过一次"掉了"（之后降级成 Info 免得刷屏）
-        bool everFell = false;     // 本次传送是否出现过"掉到落点下方"（2026-09-30 加，见下）
         int attempt = 0;
         string outcome = "退出时未知";   // 循环为什么结束（收尾日志按它说话，不靠猜）
         // 按一次实测 0.5~0.7 秒（含游戏线程往返 + HoldGapMs），HoldMaxPresses 留了余量
@@ -378,29 +392,14 @@ public static class TeleportHelper
             var cur = loc.Value;
             pressedZ = (float)landZ;
 
-            // 「已离开原地」提前收工（沿用旧机制"坐标兜底有误差时以离开原地为准"的口径）：
-            // ⚠️ 2026-09-30 实机反面教材（水帘洞-天真顶）：这个条件**只要掉过就绝不能再放行**——
-            //    那次掉到落点下方 304 米，本该系统继续按满 4 秒，结果在第 4 按（945ms）被
-            //    "已离开原地 1404 米"直接掐断，人接着往下掉、71 米后摔死（血 0→520）。
-            //    起因是它拿"传送前位置"当基准，而**传送本来就要跨几百上千米**，条件恒真。
-            //    现在只允许它兜"一次都没掉过、纯粹是坐标差得离谱"这一种情形。
-            if (!everFell && haveBefore)
-            {
-                double bx = cur.X - beforeX, by = cur.Y - beforeY;
-                double moved = System.Math.Sqrt(bx * bx + by * by) / 100.0;
-                if (moved >= MovedThresholdM)
-                {
-                    outcome = $"未出现过下落且已离开原地{moved:F0}米，视为落地";
-                    A11yLog.Info($"[传送] 按住落点: {name} {outcome}（第{attempt}次）");
-                    break;
-                }
-            }
+            // 注（2026-10-01）：这里原有"已离开原地 150 米 → 视为落地"的逃生门，已按用户要求删除。
+            // 它拿"传送前位置"当基准、而传送本来就要跨几百上千米，条件恒真；更糟的是它只检查
+            // "有没有掉到落点下方"，人**悬在落点上方还没开始掉**时照样满足——见方法注释里的事故。
 
             double dz = cur.Z - landZ;   // 正 = 在落点上方
             if (dz < -FallCm)
             {
                 // 掉到落点下方：这块没地板。第一次说重话，之后降级成 Info 免得刷屏
-                everFell = true;
                 if (!fallLogged) { A11yLog.Warning($"[传送] 按住落点: {name} 第{attempt}次按回{landZ:F0}仍掉到下方{-dz / 100.0:F1}米，继续按"); fallLogged = true; }
                 else A11yLog.Info($"[传送] 按住落点: {name} 第{attempt}次按回{landZ:F0}掉到下方{-dz / 100.0:F1}米，继续按");
                 if (settledHits > 0) settledHits = 0;   // 一旦还在掉，"已稳定"计数作废
@@ -443,7 +442,7 @@ public static class TeleportHelper
             double d = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
             double drop = anchorLanding ? (f.Z - pressedZ) / 100.0 : 0;
             string tail = anchorLanding ? $" 落差{drop:F1}米" : "";
-            if (outcome == "站住" || outcome.StartsWith("未出现过下落"))
+            if (outcome == "站住")
                 A11yLog.Info($"[传送] 落地核验: {name} @ ({f.X:F0},{f.Y:F0},{f.Z:F0}) 距目标{d:F0}米{tail}"
                              + $"（按住{attempt}次，{outcome}）");
             else
