@@ -128,6 +128,17 @@ public static class StoryData
     static bool IsValidPos(FVector p)
         => System.Math.Abs(p.X) + System.Math.Abs(p.Y) + System.Math.Abs(p.Z) > 100f;
 
+    /// <summary>story-coords.json 写入开关（2026-09-30 退役第一步：断写、保读）。
+    /// 用 static readonly 而非 const：const false 会让编译器把 SaveKnownCoords 整个函数体
+    /// 判成"无法访问的代码"并报 CS0162 警告，readonly 只在运行期求值，不产生噪音。
+    /// 退役理由（2026-09-30 数据核查）：该文件 101 条已被 game-coords.json（294 条）完全覆盖——
+    /// 名字 101/101 重叠、其中 92 条坐标误差在 1m 内；RebirthPointLibrary.SeedFromStoryCoords()
+    /// 还专门做了一次性搬家。为免继续白涨，这里停掉写入。
+    /// 为什么还保留读取（<see cref="LoadKnownCoords"/>）：万一有坐标没搬完，导航兜底链仍要用；
+    /// 等跑一两个版本确认无遗漏，再连文件和读取一起删（第二步）。
+    /// 回退：把下面这行改成 true 即可。</summary>
+    static readonly bool PersistKnownCoords = false;
+
     /// <summary>记录实测坐标（位置变化 &gt;3m 才写，落盘 5 秒防抖）。</summary>
     static void RecordKnownPos(string key, FVector pos)
     {
@@ -135,7 +146,8 @@ public static class StoryData
         bool changed = !_knownPos.TryGetValue(key, out var old) ||
                        System.Math.Abs(old.X - pos.X) + System.Math.Abs(old.Y - pos.Y) > 300;
         if (!changed) return;
-        _knownPos[key] = pos;
+        _knownPos[key] = pos;           // 内存内继续学（本次会话导航仍受益），只是不落盘
+
         long now = Environment.TickCount;
         if (now - _lastCoordsSaveMs < 5000) return;
         _lastCoordsSaveMs = now;
@@ -143,7 +155,9 @@ public static class StoryData
         catch (Exception ex) { A11yLog.Warning($"[StoryData] 校准坐标保存失败: {ex.Message}"); }
     }
 
-    /// <summary>启动时加载 story-coords.json（跨会话坐标学习）。</summary>
+    /// <summary>启动时加载 story-coords.json（跨会话坐标学习）。
+    /// 2026-09-30 退役期**仍在读取**：写入已由 <see cref="PersistKnownCoords"/> 关闭，
+    /// 但文件里可能有还没搬进 game-coords.json 的坐标，导航兜底链仍需要它。</summary>
     static void LoadKnownCoords()
     {
         try
@@ -179,8 +193,12 @@ public static class StoryData
         }
     }
 
+    /// <summary>写 story-coords.json（2026-09-30 起**休眠**：入口处直接返回，不再落盘）。
+    /// 保留本体是为了退役第二步（确认无遗漏后删文件）能连它一起删；回退只需删除开头那句 return。</summary>
     static void SaveKnownCoords()
     {
+        if (!PersistKnownCoords) return;   // 2026-09-30 退役：不再写 story-coords.json
+
         var sb = new System.Text.StringBuilder();
         sb.Append("[\n");
         bool first = true;

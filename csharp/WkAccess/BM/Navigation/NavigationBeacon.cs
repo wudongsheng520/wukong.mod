@@ -122,7 +122,8 @@ internal static class NavigationBeacon
         // 窄桥居中（2026-09-26 蛛丝桥）：站在关卡数据里登记过的窄桥上时，信标不指路线拐点，而是钉在
         // "桥面中线前方 3.5 米"那一点——人偏左，叮声就落在右耳，主动朝叮声回中＝走在桥面中线上。
         // 这是"防掉桥"的关键：老逻辑（弯道/直路前探 12 米）只会告诉你往哪走，不会告诉你偏了多少。
-        // 只认 NarrowCenterline 里登记的中线（bundled-paths.json 的 narrow:true 条目），别处一律走老逻辑。
+        // 只认 NarrowCenterline 里登记的中线（数据在 bundled-narrow.json；2026-09-30 更正：原先
+        // 记的是 bundled-paths.json 的 narrow:true 条目，该键已不存在），别处一律走老逻辑。
         if (NarrowCenterline.TryAnchor(out FVector narrowAnchor))
         {
             lock (Sync)
