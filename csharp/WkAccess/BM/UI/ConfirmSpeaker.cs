@@ -12,32 +12,48 @@ namespace WkAccess.BM.UI;
 /// 一个字都听不到；热重载一次 Mod 又能听到一次，再升一件又哑了。
 ///
 /// 根因（静态考证 + 实机日志）：**这页以前根本没有页面级朗读器**——全仓唯一沾它的地方是
-/// <c>BI_ReconfirmBtn_C</c> 的**焦点**提取器（<see cref="B1WidgetExtractors.Extract_ReconfirmBtn"/>，
-/// Lua 时代移植），把题面拼在「确定」按钮名后面；焦点链路本身走 Debug 日志，这页又不像别的页面
-/// 那样一开就报一句，于是"没听见"是**静默失败**，事后查不出任何痕迹。
-/// 12:50 那次日志里连按钮的焦点留痕都没有（当时据此误以为这页不走 UMG 焦点），
-/// 12:55 热重载后在同一个弹窗上左右切换，`BI_ReconfirmBtn_C#7301/#7302` 的焦点事件其实**是正常触发的**
-/// → 焦点通道能用，但**不能把题面押在它身上**：它是"用户按了键才出声"，弹窗刚弹出来时一个字都没有。
+/// <c>BI_ReconfirmBtn_C</c> 的**焦点**提取器（Lua 时代移植的 `Extract_ReconfirmBtn`，把题面拼在
+/// 「确定」按钮名后面；2026-09-30 已退役，原代码留档在
+/// <c>docs/archive-ue4ss/确认弹窗朗读-老焦点提取器.md</c>）。它有两个致命点：
+/// 一是"用户按了键才出声"，弹窗刚弹出来时一个字都没有；二是**通不通不由 mod 决定**
+/// （12:50 那次弹窗在屏上待了 5 分钟、一条焦点留痕都没有，12:55 同一个弹窗上焦点事件又正常触发）。
+/// 焦点链路本身还只走 Debug 日志，所以失败是**静默**的，事后查不出任何痕迹。
 ///
 /// 方案（不去猜游戏焦点，直接读数据）：页面激活事件（即时）+ 200ms 轮询兜底（管热重载时弹窗已开着）
 /// → 反射读 DSConfirm → 念「题面，选项：确定、取消」（<see cref="Poll"/> 的读取部分）。
-/// 念完之后**同一个 200ms 轮询继续跑**，盯两个选项按钮谁被选中（<see cref="ProbeOptions"/>），
+/// 念完之后**同一个 200ms 轮询继续跑**，盯选项按钮谁被选中（<see cref="ProbeOptions"/>），
 /// 玩家左右切换时把当前选项单独念一声（用户 2026-09-30 追加要求：切换要有反馈）。
 /// **只读不写**：不碰游戏焦点、不改任何游戏状态；探针只调 Has 系方法，读不到就整个不吭声。
 ///
-/// 两条通道不打架（谁先念谁算数）：焦点链路先念了整句（<see cref="A11yMod.UIFocusSpeaker"/> 确认真的
-/// 念出去后调 <see cref="NotifyFocusSpokeQuestion"/>），本类这一次就整句让路、也不再做选项探针；
-/// 本类先念了，按钮提取器此后只报按钮名（<see cref="ShouldButtonCarryQuestion"/> 为假）。
-/// 选项**切换**两条通道都会看到，靠 <see cref="TryClaimOptionSpeech"/> 做同名回声去重（见探针区注释）。
+/// 两条通道不打架（各管一段，见 <see cref="OnFocusButton"/> / <see cref="TryClaimOptionSpeech"/>）：
+/// ① **整句（题面）**：本类一激活就念，不靠焦点；念出来之前先把焦点链路按住，
+///    免得弹窗刚开就冒出一声孤零零的按钮名（退出到桌面那个弹窗弹出后 1 毫秒焦点就响）。
+/// ② **选项切换**：两条都看得见，谁先看到谁出声（600ms 同名回声去重）。
+///    焦点链路念过某一次切换后，说明它对这个弹窗是活的 → 探针**就地退休**，不再每 200ms 轮询
+///    （<see cref="ProbeOptions"/> 里的"选项探针退休"）；它要是压根不响，探针就继续兜着。
+/// ③ **兜底**：本类读不到数据时把 <c>_handling</c> 放下，恢复"焦点链路报按钮名"（题面这次听不到）。
 /// 注意"念没念出去"只能由 <see cref="A11yMod.UIFocusSpeaker"/> 判定：
-/// 提取器（<see cref="B1WidgetExtractors.Extract_ReconfirmBtn"/>）跑在
-/// <see cref="A11yMod.UIFocusBuffer"/> 过滤**之前**，它拿到的文本有可能随后被去重吃掉。
+/// 提取器跑在 <see cref="A11yMod.UIFocusBuffer"/> 过滤**之前**，它拿到的文本有可能随后被去重吃掉。
 /// </summary>
 public static class ConfirmSpeaker
 {
-    // ── 页面 ID（B1GSUIMgr.RegUIPage 实锤：27 = BUI_Reconfirm，28 = BUI_ReconfirmThree）──
+    // ── 页面 ID（B1GSUIMgr.RegUIPage 实锤）──
+    // 全游戏**只有四个**页面类会造「确定/取消」按钮（反编译 grep FindChildUserWidget("Btn_Confirm") 穷举），
+    // 也就是"确认弹窗"这个领域的全部成员，本类把这四个全管上：
+    //   27 = BUI_Reconfirm                        （UIConfirm，数据 DSConfirm）
+    //   28 = BUI_ReconfirmThree                   （UIConfirm，同一套数据/字段，多一个「返回」）
+    //   86 = BUI_ShaderCompilingConfirm           （UIShaderCompilingConfirm，数据也是 DSConfirm）
+    //   97 = BUI_GM_Reconfirm                     （UIGMConfirm，数据 DSGMConfirm，只有确定/取消）
+    // 第 5 个造 Btn_Confirm 的是 89 = BUI_MusicExport（博物馆音乐导出页）——那**不是弹窗**，
+    // 是页面自己的两个普通按钮，按弹窗读法读它反而会念错，故不收。
     const int PageConfirm = 27;
     const int PageConfirmThree = 28;
+    const int PageShaderConfirm = 86;
+    const int PageGMConfirm = 97;
+
+    /// <summary>是不是"确认弹窗"这四个页面之一。</summary>
+    static bool IsConfirmPage(int id)
+        => id == PageConfirm || id == PageConfirmThree || id == PageShaderConfirm || id == PageGMConfirm;
 
     // ── 轮询参数 ──
     const int FirstDelayMs = 200;       // 首次读取延迟：先让游戏把默认焦点落到「确定」上
@@ -46,45 +62,43 @@ public static class ConfirmSpeaker
 
     static System.Threading.Timer? _timer;
     static GSUIPage? _dialog;           // 正在处理的弹窗实例
-    static bool _handling;              // 本类在管这个弹窗（题面由本类或焦点链路念）
+    static bool _handling;              // 本类在管这个弹窗（题面由本类念，切换双通道）
     static bool _announced;             // 本类念过了
-    static bool _covered;               // 焦点链路先念了（本类不重复念）
     static string? _lastText;           // 本类念过的那句（同一实例同一句不重念）
-    static GSUIPage? _focusDialog;      // 焦点链路念题面时，屏上那个确认弹窗实例（归属判定）
-    static string? _focusText;          // 焦点链路念过的那句（留痕用）
     static int _tries;
 
     // ── 选项探针状态 ──
     static string? _confirmName;        // 确定 的按钮名（读 DSConfirm 得来）
     static string? _cancelName;         // 取消 的按钮名
-    static int _selIndex = -1;          // 探针认定当前选中：0=确定 1=取消 -1=还没基线
+    static string? _backName;           // 返回 的按钮名（三选一那页 = 页 28）
+    static int _selIndex = -1;          // 探针认定当前选中：0=确定 1=取消 2=返回 -1=还没基线
     static int _probeTicks;             // 探针拍数（开头几拍只记基线）
     static bool _probeWarned;           // "取不到按钮引用"只警告一次
 
     /// <summary>有确认弹窗、本类正在管（<see cref="A11yMod.UIFocusBuffer"/> 留痕用）。</summary>
     public static bool IsDialogOpen => _handling;
 
-    /// <summary>焦点提取器（<c>BI_ReconfirmBtn_C</c>）该不该把题面拼在按钮名后面：
-    /// 本类还没整句念过 → 照旧拼（老行为，一个字不改）；本类已经念过 → 只报按钮名。</summary>
-    public static bool ShouldButtonCarryQuestion => !_announced;
-
-    /// <summary>焦点链路**真的念出去了**含题面的一句（<see cref="A11yMod.UIFocusSpeaker"/> 调用——
-    /// 必须是"真的念了"：提取器跑在 <see cref="A11yMod.UIFocusBuffer"/> 过滤之前）。
-    /// 记下归属的弹窗实例，本类就不重复念这一句。按实例归属、不按时间窗：
-    /// 披挂升阶每次问的都是同一句话，时间窗会把下一回误伤成"已念过"。</summary>
-    public static void NotifyFocusSpokeQuestion(string text)
+    /// <summary>焦点链路看到确认弹窗按钮了（<see cref="A11yMod.UIFocusSpeaker"/> 调用）。
+    /// 返回 true = 这一声该由焦点链路出；false = 让路。
+    ///
+    /// 两种情形：
+    /// ① 本类还没念出整句（<c>!_announced</c>）→ **按住**：弹窗刚开就有焦点事件的地方
+    ///    （退出到桌面那个弹窗弹出后 1 毫秒焦点就响）会先冒出一声孤零零的按钮名，
+    ///    听着像"抢话"；等本类把整句念了再放行。
+    /// ② 本类已经念过整句 → 放行（这一声就是切换反馈，只出按钮名），
+    ///    顺手记下"这条切换是焦点链路念的"，探针那边据此退休。
+    /// 本类没在管这个弹窗（读不到数据、或压根不是那四页）时 <c>_handling</c> 为假 → 直接放行。</summary>
+    public static bool OnFocusButton(string text)
     {
-        _focusText = text;
-        // 优先按"此刻屏上那个确认弹窗"归属（_dialog 可能是上一个弹窗的残留——轮询两秒才复位一次）；
-        // 焦点事件发生时弹窗必在屏上，所以 GetAllShowingPage 一定找得到它。
-        _focusDialog = FindConfirmPage() ?? _dialog;
+        if (_handling && !_announced) return false;
+        return TryClaimOptionSpeech(text, byFocus: true);
     }
 
     /// <summary>页面激活事件通道（SceneMonitor.OnEvtUIActived 调用）。</summary>
     public static void NotifyPageActivated(EnPageID pageId)
     {
         var id = (int)pageId;
-        if (id != PageConfirm && id != PageConfirmThree) return;
+        if (!IsConfirmPage(id)) return;
         A11yLog.Info($"[Confirm] 确认弹窗激活: {pageId} (ID={id})");
         MaybeWatch();
     }
@@ -111,30 +125,29 @@ public static class ConfirmSpeaker
         _dialog = null;
         _handling = false;
         _announced = false;
-        _covered = false;
         _lastText = null;
-        _focusDialog = null;
-        _focusText = null;
         _confirmName = null;
         _cancelName = null;
+        _backName = null;
         _selIndex = -1;
         _probeTicks = 0;
         _probeWarned = false;
         _optionSpokenName = null;
         _optionSpokenTick = 0;
+        _optionSpokenByFocus = false;
         _tries = 0;
     }
 
     // ── 内部 ──
 
-    /// <summary>要不要开读：换实例就开；同一实例已经念过（或已被焦点链路覆盖）就不念。
+    /// <summary>要不要开读：换实例就开；同一实例已经念过就不念。
     /// 同一实例内容换了也重念——防同一实例被复用于新弹窗
     /// （正常流程 IsKeepAlive=false，关一次就销毁换新实例）。</summary>
     static void MaybeWatch()
     {
         var page = FindConfirmPage();
         if (page == null) return;
-        if (ReferenceEquals(page, _dialog) && (_announced || _covered)) return;
+        if (ReferenceEquals(page, _dialog) && _announced) return;
         if (ReferenceEquals(page, _dialog))
         {
             var now = ReadDialog(page);
@@ -149,15 +162,16 @@ public static class ConfirmSpeaker
         _dialog = null;
         _handling = true;
         _announced = false;
-        _covered = false;
         _lastText = null;
         _confirmName = null;
         _cancelName = null;
+        _backName = null;
         _selIndex = -1;
         _probeTicks = 0;
         _probeWarned = false;
         _optionSpokenName = null;
         _optionSpokenTick = 0;
+        _optionSpokenByFocus = false;
         _tries = 0;
         if (_timer == null)
             _timer = new System.Threading.Timer(_ => OnTick(), null, FirstDelayMs, PollIntervalMs);
@@ -172,17 +186,16 @@ public static class ConfirmSpeaker
         _dialog = null;
         _handling = false;
         _announced = false;
-        _covered = false;
         _lastText = null;
-        _focusDialog = null;   // 焦点链路的归属判定只对"当前这个弹窗"有效
-        _focusText = null;
         _confirmName = null;
         _cancelName = null;
+        _backName = null;
         _selIndex = -1;
         _probeTicks = 0;
         _probeWarned = false;
         _optionSpokenName = null;
         _optionSpokenTick = 0;
+        _optionSpokenByFocus = false;
         _tries = 0;
         StopTimer();
     }
@@ -207,7 +220,6 @@ public static class ConfirmSpeaker
     static void Tick()
     {
         if (!_handling) { StopTimer(); return; }
-        if (_covered) { StopTimer(); return; }   // 焦点链路负责这个弹窗，本类不再掺和
 
         var page = _dialog ?? FindConfirmPage();
         if (page == null)
@@ -223,11 +235,11 @@ public static class ConfirmSpeaker
             var text = ReadDialog(page);
             if (string.IsNullOrEmpty(text))
             {
-                // 读不到（字段没绑上/结构变了）：留一条痕，并把"题面让路"撤掉——
-                // 退回焦点链路原来的「按钮名 + 题面」兜底，不至于整句话没了。
+                // 读不到（字段没绑上/结构变了）：留一条痕并放下 _handling——
+                // 让焦点链路照常报按钮名（切换还有反馈），只是这一句题面这次听不到。
                 if (_tries >= RetryMaxTicks)
                 {
-                    A11yLog.Warning("[Confirm] 确认弹窗在显示但读不到文本（DSConfirm 字段空），交回焦点链路兜底");
+                    A11yLog.Warning("[Confirm] 确认弹窗在显示但读不到文本（DSConfirm 字段空）：题面这次听不到，切换仍由焦点链路报按钮名");
                     _handling = false;
                     StopTimer();
                 }
@@ -237,15 +249,6 @@ public static class ConfirmSpeaker
             if (string.Equals(text, _lastText, StringComparison.Ordinal))
             {
                 _announced = true;   // 同一实例同一句：已经念过（相位被打断又重来时走到这里）
-            }
-            else if (ReferenceEquals(_focusDialog, page))
-            {
-                // 这个弹窗的题面已经由焦点链路念出去了 → 本类不再整句念，也不再做选项探针
-                // （切换反馈交给焦点链路）。
-                _covered = true;
-                A11yLog.Info($"[Confirm] 题面已由焦点链路念出（{_focusText}），本次页面级朗读让路");
-                StopTimer();
-                return;
             }
             else
             {
@@ -267,6 +270,10 @@ public static class ConfirmSpeaker
     // → 能把两个按钮区分开的只有 HasAnyUserFocus / HasKeyboardFocus（两个永远同步翻转、且只有一个是真）；
     //   HasFocusedDescendants 恒否、IsHovered 恒否；焦点框可见性/透明度、按钮透明度/缩放四个视觉读数
     //   全程恒定（缩放那个还读不出来）——**视觉兜底实测无效，已删**，只留这条实锤通道。
+    // 三个按钮都盯（页 28 三选一的「返回」= BtnBackRef，字段实锤存在；它 Collapsed 时永远读不到焦点，
+    // 不会误判）。本通道与焦点链路是同一条"谁被选中"的信息源，所以：
+    //   焦点链路念过同一次切换 → 本实例探针**就地退休**（常态下只跑开头一两秒）；
+    //   焦点链路一直不响 → 探针继续每 200ms 兜着。
     // **只读**：只调 Has 系方法，不碰任何 Set/开关；读不到就返回"判不出来"，一切照旧。
 
     /// <summary>选项回声去重（焦点链路 ⇄ 本探针）：同一个"选项换人"两条通道都会看到——
@@ -276,10 +283,12 @@ public static class ConfirmSpeaker
     const int OptionEchoWindowMs = 600;
     static string? _optionSpokenName;   // 最近一次真的念出去的选项名
     static int _optionSpokenTick;       // 那次念的时刻（Environment.TickCount）
+    static bool _optionSpokenByFocus;   // 那次是不是焦点链路念的（探针据此判断能不能退休）
 
     /// <summary>抢这条选项名的播报权：抢到 → 可以出声；没抢到（窗口内同名刚念过）→ 闭嘴。
     /// 只按"同名"去重：左右来回切时名字是交替的，不会误伤真正的新切换。</summary>
-    public static bool TryClaimOptionSpeech(string name)
+    /// <param name="byFocus">true=焦点链路来抢，false=探针来抢（只影响记账，见探针退休逻辑）</param>
+    public static bool TryClaimOptionSpeech(string name, bool byFocus = false)
     {
         if (string.IsNullOrEmpty(name)) return false;
         int now = Environment.TickCount;
@@ -287,8 +296,17 @@ public static class ConfirmSpeaker
             && unchecked(now - _optionSpokenTick) < OptionEchoWindowMs) return false;
         _optionSpokenName = name;
         _optionSpokenTick = now;
+        _optionSpokenByFocus = byFocus;
         return true;
     }
+
+    /// <summary>探针刚看到的这次切换，是不是焦点链路刚刚念出去的那一次。
+    /// 是 → 说明这条通道在这个弹窗上是活的：可以让它接管、探针就地退休（不再每 200ms 打扰游戏线程）。
+    /// 判据用"同一个选项名 + 600ms 窗口"，和回声去重共用一本账。</summary>
+    static bool JustSpokenByFocus(string name)
+        => _optionSpokenByFocus
+           && string.Equals(name, _optionSpokenName, StringComparison.Ordinal)
+           && unchecked(Environment.TickCount - _optionSpokenTick) < OptionEchoWindowMs;
 
     /// <summary>按钮此刻是否被选中（两条状态 API 任一为真；两条实测同步，取或只是为了不挑食）。</summary>
     static bool Focused(UUserWidget w)
@@ -307,9 +325,16 @@ public static class ConfirmSpeaker
             }
             return;
         }
+        // 第三个按钮（页 28 三选一的「返回」）读不到就不参与判断——那个按钮不可见时本来也抢不到焦点
+        var btnBack = ReflectCache.FieldValue(page, "BtnBackRef") as UUserWidget;
 
         bool fc = Focused(btnConfirm), fx = Focused(btnCancel);
-        int sel = fc == fx ? -1 : (fc ? 0 : 1);   // 都选中/都没选中 → 判不出来，等下一拍
+        bool fb = btnBack != null && Focused(btnBack);
+        int sel = -1;
+        if (fc && !fx && !fb) sel = 0;
+        else if (fx && !fc && !fb) sel = 1;
+        else if (fb && !fc && !fx) sel = 2;
+        // 都选中/都没选中/两个以上同时选中 → 判不出来，等下一拍
 
         // 开头三拍（约 600ms）只记基线不吭声：刚念完题面，再把默认选项念一遍是噪音；
         // 也容得下探针晚一拍才读出来的情况（基线若是 -1，下一拍读出来仍算基线）。
@@ -322,12 +347,22 @@ public static class ConfirmSpeaker
         if (sel < 0 || sel == _selIndex) return;
         _selIndex = sel;
 
-        var name = sel == 0 ? _confirmName : _cancelName;
+        var name = sel == 0 ? _confirmName : (sel == 1 ? _cancelName : _backName);
         if (string.IsNullOrEmpty(name)) return;
+
+        // 焦点链路刚念的正是这一次切换 → 这条通道在这个弹窗上是活的：交给它，探针就地退休。
+        // （退休只影响"还要不要每 200ms 盯"，整句朗读与让路状态一律不动。）
+        if (JustSpokenByFocus(name!))
+        {
+            A11yLog.Info($"[Confirm] 选项探针退休：焦点通道已接管本次切换（{name}），不再轮询");
+            StopTimer();
+            return;
+        }
+
         if (!TryClaimOptionSpeech(name!))
         {
-            // 焦点链路刚刚念过同一个选项（它比探针快半拍）——让路，不重复念
-            A11yLog.Info($"[Confirm] 选项切换: {name}（焦点链路刚念过，本类让路）");
+            // 窗口内同名刚念过（多是本类上一拍重复读到，或焦点链路没走 OnFocusButton 那条路）
+            A11yLog.Info($"[Confirm] 选项切换: {name}（窗口内刚念过，本类让路）");
             return;
         }
         A11yLog.Info($"[Confirm] 选项切换: {name}");
@@ -348,7 +383,8 @@ public static class ConfirmSpeaker
     }
 
     /// <summary>找正在显示的确认弹窗实例（弹窗可能不在栈顶——掉落/教学弹窗会压在它上面，
-    /// 与 <see cref="PopupSpeaker"/> / <see cref="GuidePopboxSpeaker"/> 同款 GetAllShowingPage 遍历）。</summary>
+    /// 与 <see cref="PopupSpeaker"/> / <see cref="GuidePopboxSpeaker"/> 同款 GetAllShowingPage 遍历）。
+    /// 四个确认页都认（见页面 ID 区）。</summary>
     static GSUIPage? FindConfirmPage()
     {
         try
@@ -358,8 +394,7 @@ public static class ConfirmSpeaker
             foreach (var p in pages)
             {
                 if (p == null) continue;
-                var id = p.PageID;
-                if (id == PageConfirm || id == PageConfirmThree) return p;
+                if (IsConfirmPage(p.PageID)) return p;
             }
         }
         catch { }
@@ -398,9 +433,10 @@ public static class ConfirmSpeaker
             if (!string.IsNullOrEmpty(back)) opts.Add(back!);
         }
 
-        // 探针要用的两个按钮名（选项切换时单独念）
+        // 探针要用的按钮名（选项切换时单独念）：确定 / 取消 / 返回
         _confirmName = CleanOne(confirm);
         _cancelName = CleanOne(ButtonText(ds, "Cancel"));
+        _backName = CleanOne(ButtonText(ds, "Back"));
 
         // 复用弹窗朗读器那套装饰器处理（<KB>/<GP> 翻中文按键名、剥富文本标签）
         var bodyText = Join(body, "，");

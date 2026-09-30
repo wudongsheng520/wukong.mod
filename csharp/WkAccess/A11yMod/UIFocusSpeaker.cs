@@ -24,21 +24,18 @@ public static class UIFocusSpeaker
         {
             A11yLog.Debug($"[UI.Focus] 聚焦 {className}#{gsid}: {text}");
 
-            // 确认弹窗按钮（2026-09-30）：这一下是**真的念出去了**（事件已过 UIFocusBuffer 过滤），
-            // 而它那句里带着题面 → 通知 ConfirmSpeaker 这次别整句重念（两条通道只响一次）。
-            // Info 留痕同时也回答"焦点链路到底有没有触发"。
-            // 选项切换这条链路和 ConfirmSpeaker 的探针都会看到（本链路立刻、探针慢半拍），
-            // 所以出声前先抢播报权：抢不到 = 探针刚念过同一个选项 → 这一声不出，
-            // 免得同一个选项被念两遍（12:55 实测两条留痕只差 2~143ms）。
+            // 确认弹窗按钮（2026-09-30）：这一下是不是**真的念出去了**、要不要由本链路念，
+            // 一律交给 ConfirmSpeaker 裁决（事件已过 UIFocusBuffer 过滤，所以这里就是"真出声"的判定点）。
+            // 三种情形：① 它还没念出整句 → 按住本链路（抢先念会带题面、还会把它踢出局）；
+            // ② 它已经念过整句 → 放行，只出按钮名；
+            // ③ 它没在管这个弹窗（读不到数据/不是页 27、28）→ 老行为，一个字不改。
             if (className.StartsWith("BI_ReconfirmBtn", StringComparison.Ordinal))
             {
-                A11yLog.Info($"[Confirm] 焦点按钮已念: {className}#{gsid} 文本={text}");
-                ConfirmSpeaker.NotifyFocusSpokeQuestion(text!);
-                if (!ConfirmSpeaker.TryClaimOptionSpeech(text!))
-                {
-                    A11yLog.Info("[Confirm] 焦点按钮: 探针刚念过同一个选项，本链路让路");
-                    return;
-                }
+                bool speak = ConfirmSpeaker.OnFocusButton(text!);
+                A11yLog.Info(speak
+                    ? $"[Confirm] 焦点按钮已念: {className}#{gsid} 文本={text}"
+                    : $"[Confirm] 焦点按钮让路: {className}#{gsid} 文本={text}（整句由页面级朗读器负责）");
+                if (!speak) return;
             }
 
             A11yTolk.Speak(text!, interrupt: true);

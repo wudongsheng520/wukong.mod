@@ -23,6 +23,7 @@ public static partial class SceneMonitor
         EnPageID.Death, EnPageID.Name, EnPageID.RoleMain, EnPageID.Background,
         EnPageID.EquipMain, EnPageID.BagMain, EnPageID.BlackOut, EnPageID.Confirm,
         EnPageID.ConfirmThree,   // 三选一确认（同一 UIConfirm 类，2026-09-30 起由 ConfirmSpeaker 朗读）
+        EnPageID.ShaderCompilingConfirm, EnPageID.GMConfirm,   // 着色器编译确认 / GM 确认（同一族确认页）
         EnPageID.TalentMain, EnPageID.MapTips, EnPageID.Setting, EnPageID.TravelNotesMain,
         EnPageID.GuidePopbox, EnPageID.ShrineMain, EnPageID.EditionAward, EnPageID.LearnTalent,
         EnPageID.Shop, EnPageID.EquipShop,   // 土地庙商店/装备商店（2026-08-11 适配）

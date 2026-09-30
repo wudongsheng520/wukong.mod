@@ -49,7 +49,10 @@ public static class B1WidgetExtractors
         register("BI_GearItem_Slot_C",        Extract_GearItem);
         register("BI_QuickItem_C",            Extract_QuickItem);
         register("BI_InteractIcon",           Extract_Interact);
-        register("BI_ReconfirmBtn_C",          Extract_ReconfirmBtn);
+        // BI_ReconfirmBtn_C（确认弹窗按钮）**2026-09-30 已退役**：老焦点提取器（题面拼在按钮名后面）
+        // 由 BM/UI/ConfirmSpeaker.cs 页面级直读 DSConfirm 取代，原代码与 Lua 原版留档在
+        // docs/archive-ue4ss/确认弹窗朗读-老焦点提取器.md。此处不再注册——
+        // 未注册的控件类走 UIScreenTextProvider 通用兜底，仍会念出按钮名（切换反馈就靠这一声）。
         register("BUI_InputTipsOne",           Extract_InputTipsOne);
         register("BUI_InputActionIcon",        Extract_InputActionIcon);
         // 申猴页面（2026-08-13 探针实锤）
@@ -240,45 +243,9 @@ public static class B1WidgetExtractors
         return UIScreenTextProvider.FindAnyText(w);
     }
 
-    static string? Extract_ReconfirmBtn(UUserWidget w)
-    {
-        var text = UIScreenTextProvider.FindAnyText(w);
-        if (text == null) return null;
-
-        // 题面已经念过了（ConfirmSpeaker 页面级整句，或焦点链路先响的那一下）→ 这里只报按钮名：
-        // 免得玩家每按一次左右切换选项就把题面重念一遍，也免得 interrupt 掉刚念的那整句。
-        // 题面还没念过时照旧把题面拼在按钮名后面（老行为，一个字不改）。
-        if (!ConfirmSpeaker.ShouldButtonCarryQuestion) return text;
-
-        try
-        {
-            var fname = w.GetFName().ToString();
-            if (fname == "Btn_Confirm" || fname.StartsWith("Btn_Confirm"))
-            {
-                var boxCon = w.GetParent();
-                boxCon = boxCon?.GetParent();
-                boxCon = boxCon?.GetParent();
-                if (boxCon != null && boxCon.GetChildrenCount() > 1)
-                {
-                    var contentCon = boxCon.GetChildAt(1);
-                    if (contentCon is UPanelWidget panel && panel.GetChildrenCount() > 0)
-                    {
-                        var txt = panel.GetChildAt(0);
-                        if (txt != null)
-                        {
-                            var m = txt.GetType().GetMethod("GetText", System.Type.EmptyTypes);
-                            var content = m?.Invoke(txt, null)?.ToString();
-                            if (!string.IsNullOrEmpty(content))
-                                return $"{text} {content}";
-                        }
-                    }
-                }
-            }
-        }
-        catch { }
-
-        return text;
-    }
+    // BI_ReconfirmBtn_C 的 Extract_ReconfirmBtn（老方案：焦点事件上把题面拼在按钮名后面）
+    // 已于 2026-09-30 退役删除，原样代码 + Lua 原版见
+    // docs/archive-ue4ss/确认弹窗朗读-老焦点提取器.md。
 
     static string? Extract_FirstStartBtn(UUserWidget w) => UIScreenTextProvider.FindAnyText(w);
     static string? Extract_ShrineMenu(UUserWidget w)

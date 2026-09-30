@@ -60,7 +60,7 @@
 | 焦点进入事件 Hook | `BUI_Button:OnAddedToFocusPath` | `H_FocusEnter.Postfix` + `UIFocusTracker` |
 | 鼠标点击日志 | `BUI_Button:OnMouseButtonDown` | `H_MouseDown.Postfix` |
 | 按键绑定 | `RegisterKeyBind` | `Utils.RegisterKeyBind` |
-| 确认对话框（BI_ReconfirmBtn_C） | `WkUIHook.lua:77-99` | `B1WidgetExtractors.cs` 中 `Extract_ReconfirmBtn` |
+| 确认对话框（BI_ReconfirmBtn_C） | `WkUIHook.lua:77-99` | `BM/UI/ConfirmSpeaker.cs`（页面级直读 `DSConfirm`）<br>※老焦点提取器 `Extract_ReconfirmBtn` 2026-09-30 退役，留档见 [`docs/archive-ue4ss/确认弹窗朗读-老焦点提取器.md`](../archive-ue4ss/确认弹窗朗读-老焦点提取器.md) |
 | 设置菜单 8 种控件类型 | `SettingMenu.lua` | `B1WidgetExtractors.cs` |
 | 修行/技能提取器（KB/GP 系列） | `Ability.lua` + LeftRoot 导航 | `B1WidgetExtractors.cs` + LeftRoot 导航 |
 | 土地庙菜单 | `Tudi.lua` | `Extract_ShrineMenu` |
@@ -107,7 +107,7 @@
 | `BI_GearItem_Slot_C` | 纹理检测 | **数据驱动（GameDB）** | C# 更优 |
 | `BI_QuickItem_C` | 纹理检测 | **数据驱动（GSG）** | C# 更优 |
 | `BI_InteractIcon` | **仅 TODO** | 有 | C# 已实现 |
-| `BI_ReconfirmBtn_C` | 有 | 有 | 持平 |
+| `BI_ReconfirmBtn_C` | 有（焦点提取器：题面拼在按钮名后面，按键才响） | **页面级直读、不依赖焦点**（2026-09-30 取代焦点提取器） | C# 更优 |
 | `BI_TravelNotesMain_Tab_C` | 有 | **缺失** | — |
 | `BI_TravelNotesMain_ListBar_C` | 有（DevNote） | **缺失** | — |
 
