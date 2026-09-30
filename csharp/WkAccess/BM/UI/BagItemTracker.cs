@@ -741,6 +741,11 @@ public static class BagItemTracker
     /// 商店页装备类商品走 ResolveEquipDescription（顺带补上）。
     /// 注：08-14 写这个函数时注释写的是"套装装备 Y 键播报"，但实际只接进了铸造页，
     /// 行囊/披挂页漏了这根线，直到 2026-09-28 用户报"披挂页 Y 键念不出套装效果"才补上。
+    ///
+    /// 2026-09-30 补神珍（Red）专属追加行（用户报"行者套装升到神珍，Y 键描述毫无变化"）：
+    /// <b>SuitInfo 本身与品阶无关</b>——同一个套装的 2/4 件套文字从凡品到神珍逐字相同
+    /// （反编译 + 表格实锤，见 ResolveRedQualitySuitText 注释），所以光读 SuitInfo 永远看不出升级。
+    /// 神珍的新效果存在 <c>FUStSuitDesc.RedQualityInfo.RedQualityEffectDesc</c>，由本函数尾部拼上。
     /// </summary>
     public static string? ResolveEquipSuitText(int equipId)
     {
@@ -760,6 +765,7 @@ public static class BagItemTracker
             if (!string.IsNullOrEmpty(suitName)) parts.Add($"套装：{suitName}");
 
             var infos = GetFieldInHierarchy(suit, "suitInfo_") as System.Collections.IList;
+            int lastTrigger = 0;
             if (infos != null)
             {
                 foreach (var info in infos)
@@ -772,9 +778,66 @@ public static class BagItemTracker
                     var resolved = B1WidgetResolvers.ResolveFText(effect);
                     if (!string.IsNullOrEmpty(resolved) && resolved != effect) effect = resolved;
                     parts.Add($"{trigger}件套：{effect}");
+                    lastTrigger = trigger;
                 }
             }
+            // 神珍专属追加行（2026-09-30）：游戏只在红品（神珍）才多渲染这一行
+            var redText = ResolveRedQualitySuitText(equipId, suit, lastTrigger);
+            if (!string.IsNullOrEmpty(redText)) parts.Add(redText!);
             return parts.Count > 0 ? string.Join("。", parts) : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// 神珍（ItemQuality.Red = 6）专属套装追加效果（2026-09-30 用户报"行者套装升到最高品阶，
+    /// 披挂铸造和背包里的 Y 键描述都跟原来一模一样"）。
+    ///
+    /// 根因（反编译 + 游戏表格双证）：
+    /// ① 套装主体 <c>FUStSuitDesc.SuitInfo</c> 是"一套一行、与品阶无关"，2/4 件套文字从凡品到
+    ///    神珍逐字相同——所以只读 SuitInfo 的话，升级前后念出来必然一字不差。
+    ///    实锤：pak 解出的 FUStSuitDesc 表里 id=4（日行千里/行者套装）只有两条 SuitInfo
+    ///    （TriggerNum=2「少许增加疾奔速度」、TriggerNum=4「疾奔时，每秒可垒叠…自然消散」），
+    ///    没有任何按品阶分叉的字段。
+    /// ② 神珍的新效果单独存在 <c>FUStSuitDesc.RedQualityInfo</c>（AttrEffectID / TalentID /
+    ///    RedQualityEffectDesc），游戏<b>只</b>在 <c>ItemDesc.Quality == ItemQuality.Red</c> 且
+    ///    AttrEffectID 或 TalentID > 0 时才多渲染一行：B1UI.GSUI\DSSuitDetail.cs:86-96 ——
+    ///    命中就 SuitDescSP.SetSuitInfo(ConvertRedQualityInfoToSuitInfo(...))，否则 SetVisable(false)。
+    ///    ConvertRedQualityInfoToSuitInfo（同文件 :104-115）把件数取成 <c>SuitInfos.Last().TriggerNum</c>
+    ///    （即最后一条基础套装效果的件数，日行千里=4），文案取 RedQualityEffectDesc。
+    /// ③ 我们此前只走 ①，神珍那行从来没念过。
+    ///
+    /// 例：日行千里 RedQualityInfo = { TalentID=900421, RedQualityEffectDesc="疾奔时，每秒获得些微棍势" }
+    /// （同一份表里另有 5 套也有神珍行：浪里白条/走石飞砂/龙血玄黄/乘风乱舞/举步生风）。
+    ///
+    /// 口播格式：<c>{件数}件套（神珍）：{文案}</c>——游戏 UI 这行只画圆点表示件数、不写"N件套"三个字，
+    /// 这里保留件数前缀与上一行对仗，另加"（神珍）"让耳朵能听出它是升级后才出现的（用户看不见颜色）。
+    /// </summary>
+    static string? ResolveRedQualitySuitText(int equipId, object suit, int lastTrigger)
+    {
+        try
+        {
+            // 游戏的前置条件之一：只有红品（神珍）才显示。ResB1.ItemQuality: Red = 6
+            // （与 NpcInteractAnnouncer.ResolveItemTier 的 6→"神珍" 同一枚举）。
+            var item = GameDBRuntime.GetItemDesc(equipId);
+            if (item == null || Convert.ToInt32(item.Quality) != 6) return null;
+
+            var red = GetFieldInHierarchy(suit, "redQualityInfo_");
+            if (red == null) return null;
+            // 游戏的前置条件之二：AttrEffectID / TalentID 至少要有一个（否则是空壳，如"心灵福至"）
+            int attrId = GetIntField(red, "attrEffectID_");
+            int talentId = GetIntField(red, "talentID_");
+            if (attrId <= 0 && talentId <= 0) return null;
+
+            var desc = B1WidgetResolvers.CleanEquipName(GetStringField(red, "redQualityEffectDesc_"));
+            if (string.IsNullOrEmpty(desc)) return null;
+            var resolved = B1WidgetResolvers.ResolveFText(desc);
+            if (!string.IsNullOrEmpty(resolved) && resolved != desc) desc = resolved;
+            // 留痕（2026-09-30）：神珍这件到底有没有追加行、文案是什么，一行看清——
+            // 只在按 Y 且该件是神珍时打，不会刷屏。
+            A11yLog.Info($"[BagItemTracker] 神珍套装行: equipId={equipId} 件数={lastTrigger} attr={attrId} talent={talentId} 文案={desc}");
+
+            return lastTrigger > 0 ? $"{lastTrigger}件套（神珍）：{desc}" : $"神珍套装：{desc}";
         }
         catch { return null; }
     }
