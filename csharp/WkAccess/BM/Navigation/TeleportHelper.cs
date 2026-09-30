@@ -12,7 +12,8 @@ namespace WkAccess.BM.Navigation;
 /// 恰好符合游戏真实加载逻辑：角色先到新坐标，场景才以新位置为中心流式加载。
 ///
 /// 流程：播"正在前往XX" → 约 0.8s 后坐标瞬移（BGUSetActorLocation，游戏官方封装，同图有效）
-///      → **按住落点不放**（2026-10-01：等到脚下真有地板为止，见下）
+///      **+ 顺手清下落速度**
+///      → **按住落点不放**（2026-10-01：等到脚下真有地板为止，见下；2026-09-30 起真的是"悬停"，见下）
 ///      → 静置约 1.8s → 播"已到达XX" → 交给 NavMenu 解除导航。
 ///
 /// ── 2026-10-01「按住落点」替代「补踢 3 次」（用户实机反馈"远距离传送偶尔虚空摔死"）──
@@ -30,6 +31,38 @@ namespace WkAccess.BM.Navigation;
 /// 所以"每 300ms 按回去一次"在体感上就是悬停；而每按一次游戏都会做它那个"+1.0~1.4 米"的
 /// 贴地动作（见下"关键事实"），所以**"按完没掉下去"本身就是"地板到了"的信号**。
 ///
+/// ── 2026-09-30：把"按住"补成**真悬停**（用户拍板"悬停机制保留，就是那个下落清零"）──
+/// 事故背景（用户实机）：传送到「浮屠界-下层」，落在 (86774,78816,-40447)、脚下什么都没有，
+/// 自由落体 → 出界伤害 51999 → 三次死亡（锁血扛了两次，关掉无敌后真死）。
+/// 日志实锤：第 1 次按完 0.2 秒回读就已经比落点低 0.1 米，随后 −38.5 米 / −132990 / −199705
+/// （落点下方 1592 米）；落点 Z 全程追着人往下改，4 秒预算又被一次 2.6 秒的游戏线程卡顿吃掉。
+/// 根因不是跨图（浮屠界-下层与照鉴湖同图 30），而是**同图里 4 公里外那个子关卡还没流式加载**，
+/// 落点那片暂时没有碰撞。
+///
+/// 本次只改一处（用户要求"就保留那个下落清零"，判据与兜底都不动）：
+/// **每次瞬移之后顺手把下落速度清零**（CharacterMovement.StopMovementImmediately + Velocity = 0，
+/// 与瞬移同一次游戏线程往返里做，见 <see cref="Press"/> / <see cref="StopFall"/>）。
+/// 为什么这一条就管用：旧写法只改位置不改速度，人带着几十米/秒的下落速度，按完 0.2 秒已经又掉十几米，
+/// "按住"于是变成"追着往下掉"；清零之后每个循环只掉 0.2~0.5 米，按回去就真停在那儿，
+/// 等区域流式加载完（实测一次加载卡 2.6 秒）地板一出现，游戏那个"+1.0~1.4 米"的兜底动作
+/// 立刻把人抬到地板上 → 老判据（停在落点上方 0~300cm）照样成立。
+///
+/// 清零**不会**把老判据带成误判（重要）：落点上方 0~300cm 那个窗口只有"游戏把人兜上去"才可能出现——
+/// 清零后人只会被重力往下带（回读时已掉 20~45cm），读数恒在落点**下方**（dz ≈ −20cm），
+/// 既进不了"站住"窗口、也够不到"掉到下方 2.5 米"那条告警线。
+/// 顺带一个后果：落点 Z 往下追（<c>landZ = cur.Z</c>）几乎不再被触发（要一次循环掉够 2.5 米才会），
+/// 上次那种"一路追到落点下方 1592 米"的情形不会再出现。
+///
+/// 只动速度、不动移动模式/重力（DisableMovement / SetMovementMode / GravityScale 都不用）：
+/// 游戏自己的状态机（反编译确认 <c>UBGUCharacterMovementComponent : UCharacterMovementComponent</c>）
+/// 每帧都在管移动模式，跟它抢容易出别的事；清速度已经够——重力 0.5 秒只给人 490cm/s，按一次归零一次。
+///
+/// 本次没做（用户要求只保留清速度，2026-09-30 先撤回后又只捡回这一条）：
+///   ① 判据换成游戏自己的 MovementMode —— 能修掉"山神"那种"锚点比地板高、人明明站着却判不合格"
+///      的假警报（人白按满 4 秒，还留一句"该处可能确实没地板"）；
+///   ② 悬停仍等不到地板时**退回传送前的位置** —— 现在这种情况会撒手让人继续掉，
+///      是上面那次事故唯一没堵上的口子（加载超过 4 秒或那处确实没地板时还会摔）。
+///
 /// ── 关键事实：游戏的"往上兜"（本机制成立的根据）──
 /// 锚点落点的 Z 就是锚点高度，人踢进地板里之后**游戏引擎自己会把胶囊体抬到地面上**，
 /// 日志里表现为"落地高度总比目标高 +1.0~1.4 米"（胶囊体中心在脚底上方约 1 米的正常结果，
@@ -41,7 +74,8 @@ namespace WkAccess.BM.Navigation;
 /// 人就自由落体到 9869 被接住，此时把落点 Z 改成实测到的 9869 继续按，就稳了。
 /// 所以"越按越低、直到被接住"这条路径同时覆盖了"区域没加载"和"锚点 Z 偏高"两种情形。
 ///
-/// 不做的（用户明确不要）：不读角色速度/下落速度（本类至今未用过 GetVelocity，能否读到未验证）、
+/// 不做的：不读 GetVelocity 做判定（本类只在"清速度"时**写** CharacterMovement.Velocity，
+/// 2026-09-30 起；"按完有没有掉下去"仍然只看坐标 Z）、
 /// 不打射线（多层的汉堡包地图里"从天上往下打"会停在最上层，是错的）。
 /// 一直按不住（脚下确实没地板）就按 <see cref="HoldMaxMs"/> 放弃，日志留证。
 ///
@@ -316,9 +350,11 @@ public static class TeleportHelper
         return ReadLoc();
     }
 
-    /// <summary>在游戏线程执行一次坐标瞬移（BGUSetActorLocation，游戏官方封装，同图有效）。
+    /// <summary>在游戏线程执行一次坐标瞬移（BGUSetActorLocation，游戏官方封装，同图有效）
+    /// **+ 顺手清下落速度**（2026-09-30，见类注释"真悬停"）。
     /// BGUSetActorLocation(actor, pos, bSweep, bTeleport, NeedReturnHitResult, bForceUpdate)
     /// ——按位置传参（C# 绑定参数名与反射 dump 有出入，具名会编译失败，2026-08-18 沿用 Ctrl+T 验证写法）。
+    /// 清速度放在同一次游戏线程往返里（省一次往返，也保证"按位置"与"清速度"之间引擎没机会积分）。
     /// 这里只负责"按"；按下之后的实际位置由 <see cref="PressAndRead"/> 等一下再读
     /// （立刻读会拿到旧值，2026-09-30 加）。日志里那句"当前="是按下瞬间的读数，仅作对照。</summary>
     static void Press(string name, float x, float y, float z, int attempt)
@@ -332,6 +368,7 @@ public static class TeleportHelper
                 if (p == null || p.IsDestroyed) return;
                 b1.BGUFuncLibActorTransformCS.BGUSetActorLocation(
                     p, new FVector(x, y, z), false, true, false, false);
+                StopFall(p);
                 var cur = p.GetActorLocation();
                 A11yLog.Info($"[传送] 瞬移#{attempt}: {name} 目标=({x:F0},{y:F0},{z:F0}) 当前=({cur.X:F0},{cur.Y:F0},{cur.Z:F0})");
             }
@@ -340,6 +377,42 @@ public static class TeleportHelper
                 A11yLog.Error($"[传送] 坐标就位异常: {ex.Message}");
             }
         });
+    }
+
+    /// <summary>拿角色的 CharacterMovementComponent（2026-09-30 加）。
+    /// 路径：APawn → ACharacter → .CharacterMovement。
+    /// 依据：游戏角色类是 <c>ABGUCharacter：ACharacter</c>、移动组件是游戏自己的
+    /// <c>UBGUCharacterMovementComponent : UCharacterMovementComponent</c>（均为官方反编译确认），
+    /// 所以写它的 Velocity 就是写游戏自己在用的那一份。
+    /// 拿不到（角色不是 ACharacter / 组件为空）返回 null，调用方静默跳过（退回改动前的行为）。</summary>
+    static UCharacterMovementComponent? GetMovement(APawn p)
+    {
+        try
+        {
+            var ch = p as ACharacter;
+            if (ch == null || ch.IsDestroyed) return null;
+            var cm = ch.CharacterMovement;
+            if (cm == null || cm.IsDestroyed) return null;
+            return cm;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[传送] 读移动组件失败: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>把下落速度清零（2026-09-30 加，"真悬停"的关键一步）。
+    /// 只动速度、不动移动模式/重力：游戏自己的状态机每帧都在管移动模式，跟它抢容易出别的事；
+    /// 而清速度已经够——重力 0.5 秒只给人 490cm/s，按一次归零一次，体感就是悬停。
+    /// StopMovementImmediately 与直接写 Velocity 都做（前者是引擎标准入口、顺带更新组件速度，
+    /// 后者兜住游戏自己重载过的实现）。拿不到组件就什么都不做（退回改动前的行为）。</summary>
+    static void StopFall(APawn p)
+    {
+        var cm = GetMovement(p);
+        if (cm == null) return;
+        try { cm.StopMovementImmediately(); } catch { }
+        try { cm.Velocity = new FVector(0f, 0f, 0f); } catch { }
     }
 
     /// <summary>按一次 + 等一下 + 回读实际位置（2026-09-30 起：中间那 200ms 等待是必须的，见 <see cref="ReadLocAfter"/>）。</summary>
@@ -356,6 +429,10 @@ public static class TeleportHelper
     /// （胶囊体中心在脚底上方约一米），所以**按完人停在落点上方 0~300cm = 站住了**；
     /// 停在落点下方 = 那块没地板，继续按，并且把落点 Z 一路下调到实测高度
     /// （这样"锚点 Z 偏高"也能自己收敛，蟋蟀击杀点锚点 10759 / 实际地 9869 就靠这条）。
+    ///
+    /// 2026-09-30 起：每次按都**清下落速度**（见 <see cref="Press"/>），人是真悬停——
+    /// 回读恒在落点下方一点点（20~45cm），所以"停在落点上方 0~300cm"这个窗口
+    /// 仍然只有"游戏把人兜上地板"时才可能出现，判据不会被清速度带歪。
     ///
     /// 终止条件（任一命中）：
     ///   • 连续 <see cref="SettledNeedChecks"/> 次都停在落点上方 → 地板来了，放手；
@@ -400,7 +477,7 @@ public static class TeleportHelper
             if (dz < -FallCm)
             {
                 // 掉到落点下方：这块没地板。第一次说重话，之后降级成 Info 免得刷屏
-                if (!fallLogged) { A11yLog.Warning($"[传送] 按住落点: {name} 第{attempt}次按回{landZ:F0}仍掉到下方{-dz / 100.0:F1}米，继续按"); fallLogged = true; }
+                if (!fallLogged) { A11yLog.Warning($"[传送] 按住落点: {name} 第{attempt}次按回{landZ:F0}仍掉到下方{-dz / 100.0:F1}米，继续按（已清下落速度）"); fallLogged = true; }
                 else A11yLog.Info($"[传送] 按住落点: {name} 第{attempt}次按回{landZ:F0}掉到下方{-dz / 100.0:F1}米，继续按");
                 if (settledHits > 0) settledHits = 0;   // 一旦还在掉，"已稳定"计数作废
 
