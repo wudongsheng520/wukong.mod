@@ -15,7 +15,11 @@ namespace WkAccess;
 
 public sealed class WkAccess : ICSharpMod
 {
-    static readonly Harmony _harmony = new($"{BuildInfo.ModName}.{BuildInfo.ModVersion}");
+    /// <summary>Harmony 标识（按"模块名.版本"）。2026-09-30 提出来单独存一份：
+    /// Init 里要用它把**热重载残留**的旧补丁按同一个 Id 摘干净（见 <see cref="Init"/>）。</summary>
+    static readonly string HarmonyId = $"{BuildInfo.ModName}.{BuildInfo.ModVersion}";
+
+    static readonly Harmony _harmony = new(HarmonyId);
 
     // 事件订阅句柄（热重载可拆线：DeInit 时全部 -=，防发布模式订阅叠加）
     static Action<string>? _onEditionItemChanged;
@@ -59,6 +63,7 @@ public sealed class WkAccess : ICSharpMod
     {
         A11yLog.Info($"{ModNameFull} Init() Start:");
         DebugCommands.PrintModBuildInfo();
+        NoteLeftoverInstance();
         _alive = true;   // 热重载复位生命周期标志
 
         KeyBindings.RegisterAll();
@@ -130,6 +135,12 @@ public sealed class WkAccess : ICSharpMod
         InteractSpeaker.Init();
         UIFocusBuffer.Init();
         UIFocusSpeaker.Init();
+        // 热重载防重复挂（2026-09-30）：Mono 卸不掉程序集，若上一份没走完 DeInit（实测 35 次
+        // 加载里有 10 次如此），它的补丁还挂在游戏方法上——同一个 Id 就还在补丁链里，
+        // 于是同一个焦点事件被处理两遍、"确定/取消"被念两遍（用户 16:06 报告的现象）。
+        // 摘干净再挂本份的；失败只留一行警告，不影响启动。
+        try { _harmony.UnpatchAll(HarmonyId); }
+        catch (Exception ex) { A11yLog.Warning($"[生命周期] 清理热重载残留补丁失败（不影响启动）: {ex.Message}"); }
         _harmony.PatchAll();
         // 棍式切换闸门已于 2026-09-20 按用户要求**整体删除**（StanceSwitchGate.cs 已从仓库移除）：
         // 左/上/右 十字键的切棍式恢复游戏原样（按一下切一下），mod 不再拦、不再复核播报，
@@ -171,6 +182,37 @@ public sealed class WkAccess : ICSharpMod
         //   git show 4e7749f:csharp/WkAccess/BM/UI/DropLedger.cs      （记账本 + 听锣取便签，09-27~09-28）
 
         A11yLog.Info($"{ModNameFull} Init END.");
+    }
+
+    // ── 热重载残留交接（2026-09-30）──────────────────────────────────────────────
+    // 由来：确认弹窗"每个选项被念两遍"排查（用户 2026-09-30 16:06 报告）。查下来两条硬事实：
+    //   ① Mono 卸载不掉程序集——探针实测每按一次 Ctrl+F5，进程里就多留一份 WkAccess（1→2→3）；
+    //   ② 主日志里 35 次加载只有 25 次干净卸载（有 DeInit() Start + Session end），
+    //      也就是**有 10 次是上一份还没收摊就又加载了一份**（其中 14:08/14:10/14:11/14:16
+    //      几分钟内连着四次，显然是连续热重载，不可能是重启游戏）。
+    // 残留的那一份：定时器可能还活着、事件订阅还在、**Harmony 补丁可能还挂在游戏方法上**，
+    // 于是同一个焦点事件被处理两遍、同一个按钮名被念两遍，而它自己的日志句柄早已关掉，
+    // 主日志里只剩一遍的痕迹。下面用进程级数据槽给相邻两份做"收摊交接"：Init 占坑、DeInit 放坑，
+    // Init 时发现坑还占着就留一行警告（纯留痕）；补丁侧由 Init 里的 UnpatchAll(同 Id) 兜住。
+    const string SlotAlive = "WkAccess.Lifecycle.Alive";
+
+    /// <summary>Init 时看一眼上一份有没有收摊，然后自己占坑。</summary>
+    static void NoteLeftoverInstance()
+    {
+        try
+        {
+            if (AppDomain.CurrentDomain.GetData(SlotAlive) is bool alive && alive)
+                A11yLog.Warning("[生命周期] 上一份程序集没走完 DeInit（热重载残留）：已按 Harmony Id 清理其残留补丁；"
+                                + "若出现重复播报，请把这一行连同前后日志一起看");
+            AppDomain.CurrentDomain.SetData(SlotAlive, true);
+        }
+        catch { }
+    }
+
+    /// <summary>DeInit 第一步就放坑：后面即使某步抛异常，下一份也不会误报"残留"。</summary>
+    static void ClearAliveSlot()
+    {
+        try { AppDomain.CurrentDomain.SetData(SlotAlive, false); } catch { }
     }
 
     /// <summary>学习天赋页详情就绪时播报（技能名/类型/冷却/消耗/描述）</summary>
@@ -243,6 +285,7 @@ public sealed class WkAccess : ICSharpMod
     public void DeInit()
     {
         A11yLog.Info($"{ModNameFull} DeInit() Start:");
+        ClearAliveSlot();   // 先放坑（热重载残留交接），后面某步抛异常也不会让下一份误报
         _alive = false;   // 延迟播报任务存活标志关闭
 
         // 拆线全部事件订阅（热重载防重复播报；发布模式下程序集复用，必须 -=）
@@ -265,6 +308,13 @@ public sealed class WkAccess : ICSharpMod
 
         _harmony.UnpatchAll();
         InteractMonitor.Stop();
+        // 焦点朗读这条链（2026-09-30 新增 Stop，热重载防"同一个按钮名被念两遍"）：
+        // 它是全仓唯一的"纯事件驱动"播报链（补丁→Tracker→Buffer→Speaker，没有定时器），
+        // 别的模块靠各自 Stop() 停了，这一条此前没人停 → 旧程序集跟着新程序集一起念。
+        // 顺序：先拆末端（谁念），再拆中段（谁转发），最后拆入口（谁收事件）。
+        UIFocusSpeaker.Stop();
+        UIFocusBuffer.Stop();
+        InteractSpeaker.Stop();
         BattleDamageMonitor.Stop();
         AttackAlertMonitor.Stop();   // 攻击预警信号探针（Phase 0）：退订全局+单位级事件
         DefeatSpeaker.Stop();   // 击败播报（2026-09-03）：退订事件 + 清空关注表

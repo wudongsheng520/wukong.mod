@@ -10,16 +10,40 @@ namespace WkAccess.A11yMod;
 public static class UIFocusSpeaker
 {
     static bool _initialized;   // 热重载防重复订阅
+    static bool _dead;          // Stop() 置真：补丁即使还挂着也不再开口（2026-09-30）
 
     public static void Init()
     {
         if (_initialized) return;
         _initialized = true;
+        _dead = false;          // 发布模式程序集复用：DeInit 后再 Init 必须重新武装
         UIFocusBuffer.OnFocusOutput += OnFocusEnter;
+    }
+
+    /// <summary>热重载/卸载（2026-09-30 新增）：把焦点朗读这条链**整个拆掉**。
+    ///
+    /// 由来（实机 2026-09-30 16:06 用户报告）：铸造披挂弹出的确认弹窗里，左右切换时
+    /// "确定/取消"每个选项被念两遍。主日志里每次切换只有一行 `<c>[Confirm] 焦点按钮已念</c>`
+    /// ——因为**旧程序集**的 A11yLog 句柄已被 DeInit 关掉，它再念也不留痕。
+    /// 全仓其它模块（GuideTip/SoundHint/CommTips/各 Announcer）都有 Stop() 让旧程序集闭嘴，
+    /// 只有这条焦点链没有：它是**纯事件驱动**（Harmony 补丁 → UIFocusTracker → UIFocusBuffer
+    /// → 本类），一个定时器都没有，所以别的模块停了、它还能响。热重载后若旧补丁仍在
+    /// （Mono 下 Harmony 的 UnpatchAll 不一定真摘干净），旧副本就会和新副本**同时**把
+    /// 同一个按钮名念一遍——用户听到的就是"每个选项两遍"。
+    ///
+    /// 两道防线：① 退订事件（谁都不听）；② _dead 标志（万一补丁还调进来，进门就返回）。
+    /// _initialized 复位是为了发布模式：程序集复用，DeInit 之后再 Init 必须能重新订阅。</summary>
+    public static void Stop()
+    {
+        _dead = true;
+        try { UIFocusBuffer.OnFocusOutput -= OnFocusEnter; } catch { }
+        _initialized = false;
     }
 
     static void OnFocusEnter(int gsid, string className, string? text)
     {
+        if (_dead) return;
+
         if (!string.IsNullOrEmpty(text))
         {
             A11yLog.Debug($"[UI.Focus] 聚焦 {className}#{gsid}: {text}");

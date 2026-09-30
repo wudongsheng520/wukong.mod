@@ -35,16 +35,29 @@ public static class UIFocusBuffer
     static string? _lastSpeakText;
     static DateTime _lastSpeakTime;   // 真正播报时刻（双触发合并的时间基准，2026-08-09 修复：原误用 _lastTime 致同文本永远被吞）
     static bool _initialized;   // 热重载防重复订阅
+    static bool _dead;          // Stop() 置真：补丁即使还挂着也不再往下走（2026-09-30）
 
     public static void Init()
     {
         if (_initialized) return;
         _initialized = true;
+        _dead = false;          // 发布模式程序集复用：DeInit 后再 Init 必须重新武装
         UIFocusTracker.OnFocusEnter += Enqueue;
+    }
+
+    /// <summary>热重载/卸载（2026-09-30 新增）：退订焦点事件入口，旧程序集这条链彻底断掉。
+    /// 与 <see cref="UIFocusSpeaker.Stop"/> 同源同因（热重载后旧副本和本副本一起念同一个
+    /// 按钮名 → 用户听到"每个选项两遍"），理由与两道防线详见那边的注释。</summary>
+    public static void Stop()
+    {
+        _dead = true;
+        try { UIFocusTracker.OnFocusEnter -= Enqueue; } catch { }
+        _initialized = false;
     }
 
     static void Enqueue(int gsid, string className, string? text)
     {
+        if (_dead) return;
         // 0) 背包分类切换检测：必须始终执行（RB 切页签时更新 CurrentTab；
         //    若被静默守卫吞掉，属性菜单的自动关闭判定会失效——2026-08-10 修复）
         bool bagEat = BagTabAnnouncer.NotifyFocusEnter(className);
