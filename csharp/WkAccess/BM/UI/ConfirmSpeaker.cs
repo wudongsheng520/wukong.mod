@@ -20,7 +20,8 @@ namespace WkAccess.BM.UI;
 /// 焦点链路本身还只走 Debug 日志，所以失败是**静默**的，事后查不出任何痕迹。
 ///
 /// 方案（不去猜游戏焦点，直接读数据）：页面激活事件（即时）+ 200ms 轮询兜底（管热重载时弹窗已开着）
-/// → 反射读 DSConfirm → 念「题面，选项：确定、取消」（<see cref="Poll"/> 的读取部分）。
+/// → 反射读 DSConfirm → **只念题面**（<see cref="Poll"/> 的读取部分；选项列表不念，
+/// 2026-09-30 用户拍板"播报问题就好，切换选项能播报就可以"）。
 /// 念完之后**同一个 200ms 轮询继续跑**，盯选项按钮谁被选中（<see cref="ProbeOptions"/>），
 /// 玩家左右切换时把当前选项单独念一声（用户 2026-09-30 追加要求：切换要有反馈）。
 /// **只读不写**：不碰游戏焦点、不改任何游戏状态；探针只调 Has 系方法，读不到就整个不吭声。
@@ -524,11 +525,12 @@ public static class ConfirmSpeaker
         return null;
     }
 
-    /// <summary>组句：「题面（Title + Info + ItemName），选项：确定、取消」。
+    /// <summary>组句：**只念题面**（Title + Info + ItemName，逗号连）。
+    /// 选项列表不再拼进整句（2026-09-30 用户拍板"播报问题就好"，念列表跟切换播报重复）；
+    /// 按钮名只用于切换时逐个报（见 <see cref="_confirmName"/> 等）。题面全空时退回只念选项。
     /// 数据源 DSConfirm（反编译）：Title/Info 是 <c>GSUIBiProp&lt;FText&gt;</c>，
-    /// Confirm/Cancel/Back 是 <c>GSUIBiProp&lt;DSButtonBase&gt;</c>（按钮名在 DSButtonBase.Name）。
-    /// 按钮名带「选项：」前缀，是为了不让"确定，取消"跟题面尾巴连成一句、听不出是选项
-    /// （与 <see cref="Navigation.NavMenu"/> 传送确认那句"…？十字键左右选确认或取消"同款口径）。</summary>
+    /// Confirm/Cancel/Back 是 <c>GSUIBiProp&lt;DSButtonBase&gt;</c>（按钮名在 DSButtonBase.Name），
+    /// ShowCancel/ShowBack 决定后两个按钮在不在，DefaultBtnId 是游戏声明的默认按钮。</summary>
     static string? ReadDialog(GSUIPage page)
     {
         var ds = ReflectCache.FieldValue(page, "DataStore");
@@ -581,12 +583,12 @@ public static class ConfirmSpeaker
         // 复用弹窗朗读器那套装饰器处理（<KB>/<GP> 翻中文按键名、剥富文本标签）
         var bodyText = Join(body, "，");
         var optText = Join(opts, "、");
-        if (bodyText == null && optText == null) return null;
-        if (bodyText == null) return $"选项：{optText}";
-        if (optText == null) return bodyText;
-        // 题面自带句末标点（"…吗？"）就别再塞逗号，读起来是"…吗？选项：…"
-        bool endPunct = "。？！?!…".IndexOf(bodyText[bodyText.Length - 1]) >= 0;
-        return endPunct ? $"{bodyText}选项：{optText}" : $"{bodyText}，选项：{optText}";
+        // 2026-09-30 用户拍板：第一次**只念"问什么"，选项列表不念**——选项等玩家按键时逐个报
+        // （用户原话："播报问题就好，我切换选项的时候能播报就可以了"；念列表跟切换播报重复）。
+        // 题面本身什么都没有时（极少见）才退回只念选项：宁可念得干巴，也不能整句为空、
+        // 让这页又变成没声（读不到文本会被当作"这页读不了"处理）。
+        if (bodyText == null) return optText == null ? null : $"选项：{optText}";
+        return bodyText;
     }
 
     /// <summary>清理 + 用指定分隔符拼接；全空返回 null。</summary>
