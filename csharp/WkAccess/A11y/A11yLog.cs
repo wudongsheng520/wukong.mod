@@ -235,6 +235,12 @@ public class A11yLog
     /// 启动时轮换日志：把现有 WkAccess.log 挪成 .1，原 .1 挪成 .2 …… 超过
     /// <see cref="KEEP_LOG_FILES"/> 个的删掉。这样每次启动拿到一份干净的新文件，
     /// 写入路径不需要再做"读末尾再整份重写"的大小裁剪（那是游戏线程上的卡顿源）。
+    ///
+    /// 2026-09-30 修的坑：原来直接用 <c>File.Move</c> 顺移，而**目标文件已存在时
+    /// File.Move 会直接抛异常**（它不覆盖）。于是从第二次启动起 .1~.5 都在，
+    /// ② 的第一趟就抛、.1 永远腾不出来，③ 也抛 —— 整条链从那一刻起彻底卡死、只涨不轮换：
+    /// 实机 WkAccess.log 里堆了 **35 次会话**（一直回溯到 06:48，而 .1 停在 06:48）。
+    /// 现在每步先删目标再移；删/移失败仍按原样退化为追加。
     /// </summary>
     static void RotateLogFiles(string filePath)
     {
@@ -249,18 +255,29 @@ public class A11yLog
 
             // ② 从最老的往新的顺移（倒序，避免互相覆盖）
             for (int i = KEEP_LOG_FILES - 1; i >= 1; i--)
-            {
-                var from = $"{filePath}.{i}";
-                try { if (File.Exists(from)) File.Move(from, $"{filePath}.{i + 1}"); } catch { }
-            }
+                MoveOver($"{filePath}.{i}", $"{filePath}.{i + 1}");
 
             // ③ 当前日志挪成 .1，本次启动从空文件开始
-            try { if (File.Exists(filePath)) File.Move(filePath, $"{filePath}.1"); } catch { }
+            MoveOver(filePath, $"{filePath}.1");
         }
         catch
         {
             // 轮换失败不影响本次启动：退化为继续往当前文件追加（下次启动再试）
         }
+    }
+
+    /// <summary>把 <paramref name="from"/> 挪到 <paramref name="to"/>，目标已存在先删掉
+    /// （File.Move 不覆盖——这就是 2026-09-30 那条"轮换卡死"的根因）。源文件不存在就什么都不做；
+    /// 被旧程序集残留的 StreamWriter 占着时抛异常，在这里吞掉、由调用方退化为追加。</summary>
+    static void MoveOver(string from, string to)
+    {
+        try
+        {
+            if (!File.Exists(from)) return;
+            if (File.Exists(to)) File.Delete(to);
+            File.Move(from, to);
+        }
+        catch { }
     }
 
     /// <summary>获取默认日志目录：mod DLL 所在目录（Release）/ CSharpLoader/Mods/（Develop）。</summary>
