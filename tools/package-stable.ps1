@@ -50,6 +50,14 @@ $zip   = Join-Path $repo "release\WkAccess-deploy-$Version-stable.zip"
 
 if (-not (Test-Path $bin64)) { throw "游戏目录不可用: $bin64（先确认 GameDir 软链接）" }
 
+# ⓪-0 传送机制防回归闸门（2026-10-01）：09-30 那套「按住落点 / 清下落速度」已整体回退到
+# 09-29「补踢 3 次」版（提交 2bc8186）。打包前扫一遍源码，命中即中止，防止把回退掉的代码打进包。
+$guard = Join-Path $repo 'tools\guard-teleport.ps1'
+if (Test-Path $guard) {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $guard
+    if ($LASTEXITCODE -ne 0) { throw '传送机制防回归闸门未通过（见上方 [GUARD] 输出），打包已中止' }
+}
+
 # ⓪ 构建稳定版 DLL（关键：包里的 DLL 必须由源码现场构建，不能拿游戏目录里的调试版）
 try { $dotnet = Get-Command dotnet -ErrorAction Stop }
 catch {
