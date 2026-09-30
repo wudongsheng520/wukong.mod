@@ -46,6 +46,8 @@ public static class A11yTolk
     // 排队播报（SpeechQueue）必须知道什么时候轮到它，只能按字数估一个截止时刻。
     // 经验值与 NavMenu 雷达同一套（300ms 基准 + 170ms/字），再加 250ms 余量——估短了会
     // 提前插嘴把上一句尾巴切掉，估长了只是多等一会儿，所以宁松不紧。
+    // 2026-10-01：排队线（A11y/SpeechQueue.cs）已按用户要求整体下线，本自估机制**目前没有使用者**；
+    // 留着给以后升级 NVDA 读屏后用真实的"是否正在念"重做播报协调时用（到那时按字数估时即可退场）。
     const int EST_BASE_MS = 300;
     const int EST_CHAR_MS = 170;
     const int EST_PAD_MS = 250;
@@ -67,9 +69,10 @@ public static class A11yTolk
     // ⚠️ 只降级了日志文字：下面那个抢断代际计数器必须保留，SpeechQueue 的"被掐断自动补念"在读它。
     static int _interruptSeq;                     // 抢断代际：每有一次抢断式开口 +1（排队线据此判"我被掐了"）
     static volatile string _lastText = "";        // 上一句文本（只为日志取前 20 字）
-    /// <summary>抢断代际（原子读）。排队线开口时读一次，之后变了就说明有人插嘴。</summary>
+    /// <summary>抢断代际（原子读）。排队线开口时读一次，之后变了就说明有人插嘴
+    /// （排队线 2026-10-01 已下线，暂无人读）。</summary>
     public static int InterruptSeq => Interlocked.CompareExchange(ref _interruptSeq, 0, 0);
-    /// <summary>上一句自估念完的时刻（TickCount）。排队线用它算"还剩多少没念完"。</summary>
+    /// <summary>上一句自估念完的时刻（TickCount）。排队线用它算"还剩多少没念完"（同上，已下线）。</summary>
     public static int EstimatedEndMs => _busyUntilMs;
 
     /// <summary>日志里只留开头，免得一条抢断日志把整句长文本抄一遍。</summary>
@@ -129,7 +132,8 @@ public static class A11yTolk
     /// <summary>自估"读屏大概还占着嗓子"（离上次开口还没到自估截止时刻）。
     ///
     /// 为什么不用 <see cref="IsSpeaking"/>：NVDA 驱动没实现它，恒 false，问了等于没问。
-    /// 用途：<see cref="SpeechQueue"/> 排队时判断"能不能轮到我"。
+    /// 用途：判断"上一句念完没有"。排队线 2026-10-01 已下线，暂无使用者，留给以后用真实
+    /// IsSpeaking 重做播报协调时用。
     /// 注意：只统计走本类的播报，读屏自己去念别的东西（浏览网页等）不在内。</summary>
     public static bool IsLikelySpeaking
         => _spokenOnce && Environment.TickCount - _busyUntilMs < 0;

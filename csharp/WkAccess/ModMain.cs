@@ -85,7 +85,6 @@ public sealed class WkAccess : ICSharpMod
         // 2026-09-21 用户方案）。必须早于下面各处播报，否则开局那几句会记不上。
         SpeechHistory.Init(modDir);
         ReviewMode.Start();
-        SpeechQueue.Start();   // 播报排队线（2026-09-22）：走它的是击败/等级提升；掉落 2026-09-23 已退出（改回当场开口）
         EnvironmentScanSpeaker.SetAlive();   // 扫描后台任务存活标志（热重载复位，2026-08-11）
         TalentOverviewSpeaker.SetAlive();    // 灵光点修正任务存活标志（热重载复位，2026-08-11）
         XInputPoller.Start();
@@ -351,7 +350,6 @@ public sealed class WkAccess : ICSharpMod
         SoundHintSpeaker.Stop();  // 提示音播报（经验/游记/棍势，2026-09-27 捞回）：退订经验绑定 + 作废在途攒稿
         CommTipsSpeaker.Stop();   // 界面提示朗读（2026-09-27）：旧程序集不再开口
         ConfirmSpeaker.Stop();    // 通用确认弹窗朗读（2026-09-30）：停重试定时器
-        SpeechQueue.Stop();       // 播报排队线：停轮询 + 作废在队的话（2026-09-22）
         ReviewMode.Stop();        // 复查播报记录：旧程序集不再响应按键回调（记录文件保留）
         SpeechHistory.Stop();     // 复查记录缓存清空（文件已在每条记录时逐条落盘，不会丢）
         SettingsMenu.Stop();      // 设置菜单：复位打开状态 + 解除全局静音闸

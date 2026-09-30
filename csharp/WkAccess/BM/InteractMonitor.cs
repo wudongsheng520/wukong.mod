@@ -35,7 +35,7 @@ public static class InteractMonitor
     /// <summary>交互提示补报用（2026-09-24）：把当前最佳交互目标的提示补报一次。
     /// 为什么需要：传送途中弹的那句提示会被紧随其后的"已到达X"抢断（两者都是抢断式播报），
     /// 于是用户听不到"现在能按 X 开这个箱子"。清空去重缓存 → 下一帧当作"最佳目标变了"，
-    /// 这一遍走排队线（SpeechQueue），接在"已到达X"念完之后出声。</summary>
+    /// 这一遍改成**追加式开口**（interrupt:false，手上那句念完再接它），不再抢断"已到达X"。</summary>
     public static void ForceReannounce()
     {
         _reannouncePending = true;
@@ -118,10 +118,12 @@ public static class InteractMonitor
             A11yLog.Info($"[Interact] {text} (UnitID={data.InteractiveUnitID})");
             if (_reannouncePending)
             {
-                // 传送后补报（2026-09-24）：走排队线，别抢断"已到达X"
+                // 传送后补报（2026-09-24）：目的是别抢断"已到达X"，所以用读屏自己的追加式开口
+                // （interrupt:false，手上这句念完再接它）。2026-10-01 用户拍板「不排队了」，
+                // mod 自带的排队线（原 SpeechQueue）整体下线，这里改成它原来想达到的效果。
                 _reannouncePending = false;
-                A11yLog.Info($"[Interact] 传送后补报（排队）: {text}");
-                SpeechQueue.Say(text!, "交互补报");
+                A11yLog.Info($"[Interact] 传送后补报（追加式）: {text}");
+                A11yTolk.Speak(text!, interrupt: false);
             }
             else OnInteractTextChanged?.Invoke(text!);
         }

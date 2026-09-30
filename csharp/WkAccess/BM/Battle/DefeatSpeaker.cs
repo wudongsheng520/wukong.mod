@@ -13,6 +13,8 @@ namespace WkAccess.BM.Battle;
 /// 原生 BeKilled 只在单位真被击杀时触发，玩家死亡重置不触发——天然免疫假播报。
 /// 实测（白衣秀士两阶段）：A=被击杀者(BossBar) B=击杀者(玩家)，A 直接读出名字+类型。
 /// 延迟 3.5s 播报：避开击杀瞬间"等级提升/获得灵魄/掉落"播报潮互相抢断（带剧情结算的 Boss 掉落更晚）。
+/// 2026-10-01：不再走排队线（已整体下线），改回抢断式直接开口——排队线的自动补念会把同一句
+/// 念两遍，详见 <see cref="OnBeKilled"/> 里的实机记录。
 /// </summary>
 public static class DefeatSpeaker
 {
@@ -77,13 +79,19 @@ public static class DefeatSpeaker
             if (name == "怪物" || name == "NPC") name = "头目";   // 名字都没解析出来，退而求其次
             string speakText = $"已击败 {name}";
             A11yLog.Info($"[DefeatSpeaker] 已击败 {name}");
+            // 复查记录 Ctrl+L（2026-10-01）：排队线下线后这句再没有"被掐自动补念"兜底，
+            // 万一被别的即时播报掐掉，用户仍能在复查记录里翻到。
+            SpeechHistory.Add(speakText);
             try { Defeated?.Invoke(name); } catch (Exception ex) { A11yLog.Warning($"[DefeatSpeaker] 击败通知异常: {ex.Message}"); }
 
             // 延迟 3.5s 播报：避开击杀瞬间的结算播报潮（等级提升/获得灵魄/掉落互相抢断）
-            // 2026-09-23 改走排队线（原来 interrupt:true 抢断）：实机日志 08:43:32.133 掉落排队线
-            // 刚开口念「获得受蕴×1。获得玲珑内丹×1。获得铁石心×1」（自估 4.5 秒），
-            // 32.156（=本行日志 +3.5s）这句抢断式开口，把掉落从第 23 毫秒处掐掉——用户"最后几个
-            // 播报全没了"就是这个。现在它排队等掉落念完，不会掐别人；被抢也由排队线补念。
+            // 2026-09-23 曾改走排队线（A11y/SpeechQueue.cs），2026-10-01 按用户要求**整条排队线下线**：
+            // 排队线那句"被抢断就排回队首补念一次"会让同一句话在耳朵里念两遍——实机 06:33:27.802
+            //「已击败 地狼」开口 0.14 秒后被精魄自动收取「地狼，收取」抢断，06:33:29.403 整句又补念
+            // 一遍；06:23 的「已击败 浪里个波」同样被导航"点3 右转"抢断后补念。用户拍板「不排队了」
+            // （计划升级 NVDA 读屏后再用真实"是否正在念"重做播报协调），故本句回到抢断式直接开口：
+            // 一次就是一次，绝不再重念。代价是被掐掉就没了 —— 所以上面补了 SpeechHistory.Add，
+            // 复查记录 Ctrl+L 里仍翻得到这句。
             int gen = ++_speechGen;
             System.Threading.Tasks.Task.Run(async () =>
             {
@@ -91,7 +99,7 @@ public static class DefeatSpeaker
                 {
                     await System.Threading.Tasks.Task.Delay(3500);
                     if (gen != _speechGen || !_alive) return;   // 被新播报顶替 / mod 卸载 → 放弃
-                    FThreading.RunOnGameThread(() => SpeechQueue.Say(speakText, "击败"));
+                    FThreading.RunOnGameThread(() => A11yTolk.Speak(speakText, interrupt: true));
                 }
                 catch { }
             });
