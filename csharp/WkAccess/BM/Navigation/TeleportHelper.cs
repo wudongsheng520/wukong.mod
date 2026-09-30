@@ -1,4 +1,3 @@
-using System.Threading;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using WkAccess.BM.Battle;
@@ -12,84 +11,8 @@ namespace WkAccess.BM.Navigation;
 /// 恰好符合游戏真实加载逻辑：角色先到新坐标，场景才以新位置为中心流式加载。
 ///
 /// 流程：播"正在前往XX" → 约 0.8s 后坐标瞬移（BGUSetActorLocation，游戏官方封装，同图有效）
-///      **+ 顺手清下落速度**
-///      → **按住落点不放**（2026-10-01：等到脚下真有地板为止，见下；2026-09-30 起真的是"悬停"，见下）
+///      → 落地核验（2026-08-19：瞬移后确认玩家真离开原地，没走就自动补踢，最多3次）
 ///      → 静置约 1.8s → 播"已到达XX" → 交给 NavMenu 解除导航。
-///
-/// ── 2026-10-01「按住落点」替代「补踢 3 次」（用户实机反馈"远距离传送偶尔虚空摔死"）──
-/// 旧机制（2026-08-19~09-29）：踢完等 500ms 核验，没落地就换个落点重踢，**最多 3 次、
-/// 全程 1.5 秒就放弃**，然后照样念"已到达"。为什么不够（3.6MB 归档日志实测，全库 17 次"落点悬空"）：
-///   ① 时间太短：第一脚只给 500ms，区域没流式加载好就开始判；三脚加起来 1.5 秒，
-///      放弃之后人还在往下掉 —— 日志实锤「隐·璧水洞」每 500ms 掉 7~10 米（自由落体速度），
-///      这时 mod 已经撒手，"虚空摔死"就发生在撒手后那几秒。
-///   ② 掉的是"人"不是"状态"：日志 Z 逐次下降（水帘洞-峰回路 -12271 → -14313；
-///      蟋蟀击杀点 9381 → 9733 → 8844），不是卡住不动。
-///   ③ 落点会被换掉：非活体走"目标原点重踢"，于是精度丢了（蟋蟀那次最终"距目标0米"就是被挪走的）。
-///
-/// 新机制（用户拍板方案「按住」，2026-10-01）：**不换落点、不数次数，就反复把人按回同一个落点**，
-/// 直到脚下真有地板为止。为什么这样算"悬停"：角色有重力、脚下空就一定往下掉，
-/// 所以"每 300ms 按回去一次"在体感上就是悬停；而每按一次游戏都会做它那个"+1.0~1.4 米"的
-/// 贴地动作（见下"关键事实"），所以**"按完没掉下去"本身就是"地板到了"的信号**。
-///
-/// ── 2026-09-30：把"按住"补成**真悬停**（用户拍板"悬停机制保留，就是那个下落清零"）──
-/// 事故背景（用户实机）：传送到「浮屠界-下层」，落在 (86774,78816,-40447)、脚下什么都没有，
-/// 自由落体 → 出界伤害 51999 → 三次死亡（锁血扛了两次，关掉无敌后真死）。
-/// 日志实锤：第 1 次按完 0.2 秒回读就已经比落点低 0.1 米，随后 −38.5 米 / −132990 / −199705
-/// （落点下方 1592 米）；落点 Z 全程追着人往下改，4 秒预算又被一次 2.6 秒的游戏线程卡顿吃掉。
-/// 根因不是跨图（浮屠界-下层与照鉴湖同图 30），而是**同图里 4 公里外那个子关卡还没流式加载**，
-/// 落点那片暂时没有碰撞。
-///
-/// 本次只改一处（用户要求"就保留那个下落清零"，判据与兜底都不动）：
-/// **每次瞬移之后顺手把下落速度清零**（CharacterMovement.StopMovementImmediately + Velocity = 0，
-/// 与瞬移同一次游戏线程往返里做，见 <see cref="Press"/> / <see cref="StopFall"/>）。
-/// 为什么这一条就管用：旧写法只改位置不改速度，人带着几十米/秒的下落速度，按完 0.2 秒已经又掉十几米，
-/// "按住"于是变成"追着往下掉"；清零之后每个循环只掉 0.2~0.5 米，按回去就真停在那儿，
-/// 等区域流式加载完（实测一次加载卡 2.6 秒）地板一出现，游戏那个"+1.0~1.4 米"的兜底动作
-/// 立刻把人抬到地板上 → 老判据（停在落点上方 0~300cm）照样成立。
-///
-/// 清零**不会**把老判据带成误判（重要）：落点上方 0~300cm 那个窗口只有"游戏把人兜上去"才可能出现——
-/// 清零后人只会被重力往下带（回读时已掉 20~45cm），读数恒在落点**下方**（dz ≈ −20cm），
-/// 既进不了"站住"窗口、也够不到"掉到下方 2.5 米"那条告警线。
-/// 顺带一个后果：落点 Z 往下追（<c>landZ = cur.Z</c>）几乎不再被触发（要一次循环掉够 2.5 米才会），
-/// 上次那种"一路追到落点下方 1592 米"的情形不会再出现。
-///
-/// 只动速度、不动移动模式/重力（DisableMovement / SetMovementMode / GravityScale 都不用）：
-/// 游戏自己的状态机（反编译确认 <c>UBGUCharacterMovementComponent : UCharacterMovementComponent</c>）
-/// 每帧都在管移动模式，跟它抢容易出别的事；清速度已经够——重力 0.5 秒只给人 490cm/s，按一次归零一次。
-///
-/// 本次没做（用户要求只保留清速度，2026-09-30 先撤回后又只捡回这一条）：
-///   ① 判据换成游戏自己的 MovementMode —— 能修掉"山神"那种"锚点比地板高、人明明站着却判不合格"
-///      的假警报（人白按满 4 秒，还留一句"该处可能确实没地板"）；
-///   ② 悬停仍等不到地板时**退回传送前的位置** —— 现在这种情况会撒手让人继续掉，
-///      是上面那次事故唯一没堵上的口子（加载超过 4 秒或那处确实没地板时还会摔）。
-///
-/// ── 关键事实：游戏的"往上兜"（本机制成立的根据）──
-/// 锚点落点的 Z 就是锚点高度，人踢进地板里之后**游戏引擎自己会把胶囊体抬到地面上**，
-/// 日志里表现为"落地高度总比目标高 +1.0~1.4 米"（胶囊体中心在脚底上方约 1 米的正常结果，
-/// 不是 mod 加的偏移）。例：目标 50040 → 落地 50170（+1.3）；-193 → -53（+1.4）。
-/// 地板在 → 0.5 秒内稳稳站住（这就是"现在传送其实挺好"的原因）；地板不在 → 往下掉。
-///
-/// 另一个用途：**Z 假设错了也能自己收敛**。锚点的 Z 不一定等于地板高度
-/// （蟋蟀击杀点锚点在 10759，地却在 9869 附近，差 19 米）——按在 10759 上没人接，
-/// 人就自由落体到 9869 被接住，此时把落点 Z 改成实测到的 9869 继续按，就稳了。
-/// 所以"越按越低、直到被接住"这条路径同时覆盖了"区域没加载"和"锚点 Z 偏高"两种情形。
-///
-/// 不做的：不读 GetVelocity 做判定（本类只在"清速度"时**写** CharacterMovement.Velocity，
-/// 2026-09-30 起；"按完有没有掉下去"仍然只看坐标 Z）、
-/// 不打射线（多层的汉堡包地图里"从天上往下打"会停在最上层，是错的）。
-/// 一直按不住（脚下确实没地板）就按 <see cref="HoldMaxMs"/> 放弃，日志留证。
-///
-/// ── 2026-10-01 追加：删掉"已离开原地"逃生门（用户拍板"直接删"）──
-/// 原终止条件里有一条"一次都没掉过 + 已离开原地 150 米 = 视为落地"，本意是兜"坐标差得离谱、
-/// 会白按到超时"的个别站点。但它在真实使用里恒真（**传送本来就跨几百上千米**，那条"离开原地"
-/// 必然成立），等于把整套按住机制在它起作用之前就关掉；而且"一次都没掉过"≠"脚下有地板"——
-/// 人悬空、还没开始掉的时候也满足它。
-/// 实机事故（山脚-见鹿林）：落点 Z=7227 那块没地板，第 1 次按后 0.2 秒读到 7148（在落点上方 0.8 米）
-/// → 逃生门盖章"视为落地" → 约 10ms 后撒手 → 人自由落体 1.8 秒掉到 1201（**-60.3 米**）
-/// → 摔伤 51999 → 黑屏死亡重生。
-/// 结论：**唯一的落地证据只能是"按完没往下掉"**，其余口径（离开原地/距离够近/读数在窗口里）
-/// 都不足以证明脚下有地板。逃生门删除后，"悬在落点上方还没掉"这种情形会继续按到掉下来再接住，
-/// 或者按满 4 秒后留 Warning。
 ///
 /// 2026-09-24 落点统一（用户要求"所有传送都改交互点锚点"）：
 ///   ① 落点计算收到本类里做（原先只有锁定点传送走锚点、剧情站点传送走固定 2 米偏移）：
@@ -98,13 +21,11 @@ namespace WkAccess.BM.Navigation;
 ///      起因（用户实测）：浮屠界-上层站点用"重生点坐标 + 固定 2 米偏移"，人落在平台外，
 ///      0.5 秒就比落点低 3.6 米、当场摔 420 血，再往下掉到锚点下方 13 米；
 ///      同一处改走锚点落点就稳稳站在地板上（日志 09-24 02:16 vs 02:17）。
-///   ② 落空保护（2026-09-24 加；**2026-10-01 被"按住落点"取代**）：
-///      锚点落点靠"锚点高度=地板高度"这个假设，人掉到落点下方 FallCm 以上就说明那块是空的。
-///      旧做法是"换个落点重踢"——非活体改用"目标原点 + 0 偏移"（土地庙的目标原点就是游戏的重生点），
-///      活体改成"同一落点 XY、顺着已掉到的高度往下钉"（因为活体的目标原点就是它自己的身体，
-///      踢过去等于钻进它怀里，2026-09-29 蟋蟀击杀点实锤）。
-///      现在统一成"按住落点"：**XY 死不换**（精度不丢），只把 Z 往下校准到实测高度，
-///      详见类注释开头的「按住落点」一节。
+///   ② 落空保护：锚点落点靠"锚点高度=地板高度"这个假设，一旦核验时发现人已掉到落点下方
+///      FallCm 以上，就判定那块是空的 → 分两种收拾（2026-09-29 分开）：
+///        非活体（土地庙等）：改用"目标原点 + 0 偏移"重踢（土地庙的目标原点就是游戏的重生点，最保险）；
+///        活体（怪/Boss）：**它的目标原点就是它自己的身体**，踢过去就是卡在它身上
+///        （2026-09-29 蟋蟀击杀点实锤）→ 改成"同一个落点 XY、顺着已经掉到的高度往下钉"。
 ///   ③ 落点距离/方向由游戏自己的配置算（见 InteractLanding）：够得着距离用
 ///      InteractDistance、方向优先取"玩家来向那一侧"，不合格才落到物件正前方。
 ///
@@ -118,37 +39,11 @@ namespace WkAccess.BM.Navigation;
 public static class TeleportHelper
 {
     const int PreDelayMs = 800;     // "正在前往" → 第一次坐标瞬移（模拟过场开始）
-    const int PostDelayMs = 1800;   // 按住结束 → "已到达"（场景加载 + 落地稳定的静置）
-    const double FallCm = 250;         // 人已掉到落点下方 ≥ 此值 = 该处没地板，继续按住不放（2026-10-01）
-
-    /// <summary>「按住落点」的重按间隔（2026-10-01）：间隔越小人越不容易掉远。
-    /// 300ms 兼顾"掉得少"与"日志不刷屏"（含 <see cref="PressSettleReadMs"/> 的回读等待，
-    /// 实测一次完整的"按 + 读"约 0.5~0.7 秒）。</summary>
-    const int HoldGapMs = 300;
-
-    /// <summary>「按住落点」的时间上限（2026-10-01）：超过就放弃并留日志。
-    /// 正常（地板在）第一按 0.5 秒内就被接住并放手；只有"这块真没地板"才会用满这 4 秒。</summary>
-    const int HoldMaxMs = 4000;
-
-    /// <summary>按下之后等多久再回读位置（2026-09-30 加）：BGUSetActorLocation 之后引擎还要算完
-    /// 落位与贴地，立刻回读会拿到旧值（水帘洞-天真顶那次按 11110、读回 41587 就是这个问题）。</summary>
-    const int PressSettleReadMs = 200;
-
-    /// <summary>「按住落点」最多按几次（2026-10-01）：按一次实测 0.5~0.7 秒，这里按 0.5 秒估，
-    /// 再加 4 次余量，兜住"单次瞬移本身很慢"的情况，防按出天文数字。
-    /// （原来的 <c>VerifyGapMs</c> 只在这里当估算因子、且名字已与实际机制不符，
-    /// 2026-09-30 清理时删掉，把 0.5 秒直接写在这里。）</summary>
-    const int HoldMaxPresses = HoldMaxMs / 500 + 4;
-
-    /// <summary>判"被游戏接住了"的窗口（2026-10-01，厘米）：按完人停在落点**上方** 0~300cm。
-    /// 依据（关键事实）：游戏的贴地动作固定把人抬到地板之上约 100~150cm（胶囊体中心在脚底上方约一米）；
-    /// 所以"在落点上方一点点"就是站在地板上的正常读数，而"在落点下方"就是还没地板。</summary>
-    const double LandedUpMinCm = 0.0;
-    const double LandedUpMaxCm = 300.0;
-
-    /// <summary>"已稳定"需要连续几次都停在落点上方（2026-10-01）：单次可能是下落途中穿过该高度带，
-    /// 连续两次（加一次重按）才算真站住，避免"路过一下"就误判落地。</summary>
-    const int SettledNeedChecks = 2;
+    const int PostDelayMs = 1800;   // 坐标就位 → "已到达"（场景加载 + 落地稳定）
+    const int VerifyGapMs = 500;    // 每次瞬移后核验落地的间隔（2026-08-19）
+    const int ArriveThresholdM = 200;  // 距目标 ≤ 此值 = 已落地（容忍坐标兜底误差）
+    const int MovedThresholdM = 150;   // 距瞬移前位置 ≥ 此值 = 已离开原地
+    const double FallCm = 250;         // 人已掉到落点下方 ≥ 此值 = 锚点落点悬空，改保底落点重踢（2026-09-24）
 
     static volatile bool _alive = true;
 
@@ -179,16 +74,12 @@ public static class TeleportHelper
 
             // ── 统一落点（2026-09-24 用户要求"所有传送都改交互点锚点"）──
             // 目标带交互数据 → 游戏交互锚点 + 按游戏配置算出的距离/方向，Z 取锚点高度；拿不到才用固定偏移。
-            // 带 0 后缀 = 本次传送"初始算出来的"落点；按住过程中会在局部变量里被重新校准（见 HoldUntilLanded）。
-            float landX0 = x, landY0 = y, landZ0 = z;
+            float landX = x, landY = y, landZ = z;
             bool anchorLanding = false;
             float offset = offsetCm;
             // 调用方给 ≥4 米的避让偏移 = 活体敌人（NavMenu.LockedTargetOffsetCm 的 5 米口径）：
-            // 只作为 InteractLanding 的入参——这类目标默认不参与"贴到物件正前方"
-            // （大个子身体半径远超 3 米，贴上去会卡住，2026-09-19 实锤）；
-            // 例外是游戏给它单独摆了交互锚点的活体（见 InteractLanding.DETACH_BODY_CM）。
-            // 注：2026-09-29 时它还被用来决定"落空后往哪兜"，那段兜底已于 2026-10-01
-            // 被"按住落点"取代，所以这里不再有这个用途。
+            // 这类目标默认不参与"贴到物件正前方"（大个子身体半径远超 3 米，贴上去会卡住，2026-09-19 实锤）；
+            // 例外与"落空兜底绝不踢到它身上"都靠这个标记，所以提到方法作用域（2026-09-29）。
             bool liveEnemy = offsetCm >= 400f;
             try
             {
@@ -196,7 +87,7 @@ public static class TeleportHelper
                 if (interactTarget != null && !interactTarget.IsDestroyed &&
                     InteractLanding.TryComputeLanding(interactTarget, ppos, liveEnemy, out var p, out var diag))
                 {
-                    landX0 = p.Landing.X; landY0 = p.Landing.Y; landZ0 = p.Landing.Z;
+                    landX = p.Landing.X; landY = p.Landing.Y; landZ = p.Landing.Z;
                     offset = 0f;
                     anchorLanding = true;
                     A11yLog.Info($"[传送] 交互落点: {name} {diag}");
@@ -205,16 +96,10 @@ public static class TeleportHelper
             catch (Exception ex) { A11yLog.Warning($"[传送] 交互落点计算失败: {ex.Message}"); }
 
             A11yLog.Info($"[传送] 开始: {name} @ ({x:F0},{y:F0},{z:F0}) 落点偏移{offset / 100.0:F1}米"
-                         + (anchorLanding ? $"（锚点落点 {landX0:F0},{landY0:F0},{landZ0:F0}）" : ""));
+                         + (anchorLanding ? $"（锚点落点 {landX:F0},{landY:F0},{landZ:F0}）" : ""));
             Speak($"正在前往{name}");
 
-            // ── 按住落点（2026-10-01）：全程与"已到达"播报共用一个完成信号 ──
-            // 为什么要这个信号：旧代码是"固定 0.8+1.8=2.6 秒后播已到达"，
-            // 按住可能按到 4 秒，不能按固定时刻播（否则人还悬着就念"已到达"）。
-            var holdDone = new ManualResetEventSlim(false);
-            var pressedZ = landZ0;   // 最后实际按在哪个高度（到达日志的"落差"基准）
-
-            // 坐标瞬移 + 「按住落点不放」（2026-10-01 取代"补踢 3 次"）
+            // 坐标瞬移（延时后执行，先播"正在前往"再咻）+ 落地核验/自动补踢（2026-08-19）
             System.Threading.Tasks.Task.Run(async () =>
             {
                 try
@@ -222,17 +107,25 @@ public static class TeleportHelper
                     await System.Threading.Tasks.Task.Delay(PreDelayMs);
                     if (!_alive) return;   // mod 已卸载/重载：放弃执行（2026-08-18）
 
-                    // 瞬移前的玩家位置：**只**用来算"玩家来向那一侧"的退让方向
-                    // （2026-10-01 起不再兼任"是否已离开原地"的基准——那个判定已随逃生门删除）
-                    var locBefore = ReadLoc();
-                    bool haveBefore = locBefore.HasValue;
-                    double beforeX = haveBefore ? locBefore!.Value.X : 0;
-                    double beforeY = haveBefore ? locBefore!.Value.Y : 0;
+                    // 瞬移前的玩家位置（"是否真的落地"的判定基准）
+                    bool haveBefore = false;
+                    double beforeX = 0, beforeY = 0;
+                    FThreading.RunOnGameThread(() =>
+                    {
+                        if (!_alive) return;
+                        var p = WkUtils.GetControlledPawn();
+                        if (p != null && !p.IsDestroyed)
+                        {
+                            var l = p.GetActorLocation();
+                            beforeX = l.X; beforeY = l.Y;
+                            haveBefore = true;
+                        }
+                    });
 
                     // 第 1 次瞬移的落点：锚点落点（调用前已算好）；没有交互锚点才退回固定偏移——
                     // 沿"目标→玩家传送前位置"方向退 offset 米，避免与目标（宝箱/交互物/怪物）重叠导致贴脸无法交互。
                     // 方向取"目标→玩家"，落在玩家来向一侧（2026-08-31；2026-09-19 起偏移由调用方给值）。
-                    double landX = landX0, landY = landY0, landZ = landZ0;
+                    double curLandX = landX, curLandY = landY, curLandZ = landZ;
                     if (!anchorLanding && haveBefore)
                     {
                         double odx = beforeX - x, ody = beforeY - y;
@@ -240,33 +133,112 @@ public static class TeleportHelper
                         if (olen > 1.0)   // 方向可用（>1cm）就退；只有和目标重合才退不了
                         {
                             double ok = offset / olen;
-                            landX = x + odx * ok;
-                            landY = y + ody * ok;
+                            curLandX = x + odx * ok;
+                            curLandY = y + ody * ok;
                         }
                     }
 
-                    HoldUntilLanded(name, landX, landY, landZ, x, y,
-                                    anchorLanding, ref pressedZ);
+                    bool landed = false;
+                    bool fallDetected = false;   // 锚点落点悬空（脚下没地板）→ 之后改用保底落点
+                    double fallZ = 0;            // 悬空时"已经掉到"的高度（活体补踢用）
+                    bool fallZValid = false;
+                    double lastCheck = 0;   // 最后一次核验的"距目标/位移"（日志用）
+                    float usedZ = (float)curLandZ;   // 最后一次实际用的落点高度（日志用）
+                    for (int attempt = 1; attempt <= 3; attempt++)
+                    {
+                        if (!_alive) return;
+                        // 落点悬空后的保底（2026-09-24；2026-09-29 按"活体/非活体"分开）：
+                        //   非活体（土地庙等）：改用"目标原点 + 0 偏移"——土地庙的目标原点就是游戏
+                        //     自己的重生点（最保险），交互物也一直是这么兜的（原行为不变）。
+                        //   活体（怪/Boss）：**它的目标原点就是它自己的身体**，踢过去 = 钻进它怀里
+                        //     （2026-09-29 蟋蟀击杀点 12:11 卡模实锤：人落在距目标 0 米、动不了）。
+                        //     改成"同一个落点 XY、顺着已经掉到的高度往下钉"——人最后停在落点正下方
+                        //     能站的地方，离怪远、不会再卡；三次都没钉住就随它落，不再动它。
+                        bool useSafe = fallDetected && anchorLanding && !liveEnemy;
+                        bool useGround = fallDetected && anchorLanding && liveEnemy && fallZValid;
+                        float sx = useGround ? (float)curLandX : (useSafe ? x : (float)curLandX);
+                        float sy = useGround ? (float)curLandY : (useSafe ? y : (float)curLandY);
+                        float sz = useGround ? (float)fallZ : (useSafe ? z : (float)curLandZ);
+                        usedZ = sz;
+                        DoSet(name, sx, sy, sz, attempt);
+                        if (attempt == 3) break;   // 第三次踢完不再核验（留给"已到达"播报判断）
+
+                        await System.Threading.Tasks.Task.Delay(VerifyGapMs);
+                        if (!_alive) return;
+                        bool falling = false;
+                        double dropCm = 0;
+                        FThreading.RunOnGameThread(() =>
+                        {
+                            if (!_alive) return;
+                            var p = WkUtils.GetControlledPawn();
+                            if (p == null || p.IsDestroyed) { landed = true; return; }
+                            var cur = p.GetActorLocation();
+                            // 脚下没地板（2026-09-24 加）：锚点落点的前提是"锚点高度=地板高度"，
+                            // 人已掉到落点下方 FallCm 还在往下 → 那块是空的，不能把人丢在那儿。
+                            if (anchorLanding)
+                            {
+                                dropCm = cur.Z - sz;
+                                if (dropCm < -FallCm) { falling = true; fallZ = cur.Z; fallZValid = true; return; }
+                            }
+                            double dx = cur.X - x, dy = cur.Y - y;
+                            double dTarget = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
+                            lastCheck = dTarget;
+                            // 已到目标附近 → 落地
+                            if (dTarget <= ArriveThresholdM) { landed = true; return; }
+                            // 没到目标但已明显离开原地（坐标兜底有误差时，以"离开原地"为准）
+                            if (haveBefore)
+                            {
+                                double bx = cur.X - beforeX, by = cur.Y - beforeY;
+                                double moved = System.Math.Sqrt(bx * bx + by * by) / 100.0;
+                                if (moved >= MovedThresholdM) { landed = true; lastCheck = moved; }
+                            }
+                        });
+                        if (landed) break;
+                        if (falling)
+                        {
+                            fallDetected = true;
+                            string next = liveEnemy
+                                ? $"改用落点正下方({curLandX:F0},{curLandY:F0})的 {fallZ:F0} 重踢#{attempt + 1}"
+                                : $"改用目标原点重踢#{attempt + 1}";
+                            A11yLog.Warning($"[传送] 落点悬空: {name} 已掉到落点下方{dropCm / 100.0:F1}米，{next}");
+                            continue;
+                        }
+                        A11yLog.Info($"[传送] 第{attempt}次瞬移未落地（距目标{lastCheck:F0}米），自动补踢#{attempt + 1}");
+                    }
+
+                    // 落地结果日志：距目标距离 + 相对落点的落差（核验循环结束时）
+                    FThreading.RunOnGameThread(() =>
+                    {
+                        if (!_alive) return;
+                        var p = WkUtils.GetControlledPawn();
+                        if (p != null && !p.IsDestroyed)
+                        {
+                            var cur = p.GetActorLocation();
+                            double dx = cur.X - x, dy = cur.Y - y;
+                            double d = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
+                            string drop = anchorLanding ? $" 落差{(cur.Z - usedZ) / 100.0:F1}米" : "";
+                            if (landed)
+                                A11yLog.Info($"[传送] 落地核验: {name} @ ({cur.X:F0},{cur.Y:F0},{cur.Z:F0}) 距目标{d:F0}米{drop}");
+                            else if (fallDetected && liveEnemy)
+                                // 第三次是"钉到落点正下方"，按设计不再核验：这里只把真实位置记下来
+                                A11yLog.Info($"[传送] 活体落点悬空，已钉在落点正下方: {name} @ ({cur.X:F0},{cur.Y:F0},{cur.Z:F0}) 距目标{d:F0}米{drop}");
+                            else
+                                A11yLog.Warning($"[传送] 多次补踢仍未落地: {name}，当前距目标{d:F0}米{drop}");
+                        }
+                    });
                 }
                 catch (Exception ex)
                 {
                     A11yLog.Error($"[传送] 瞬移任务异常: {ex.Message}");
                 }
-                finally
-                {
-                    holdDone.Set();   // 无论成败都放行"已到达"播报，别把播报卡死
-                }
             });
 
-            // "已到达"播报 + 导航解除（按住结束之后，而不是固定 2.6 秒）
+            // "已到达"播报 + 导航解除（传完全程后）
             System.Threading.Tasks.Task.Run(async () =>
             {
                 try
                 {
-                    // 等"按住"收工；给 800ms 余量（HoldUntilLanded 自带 HoldMaxMs 上限，不会真卡住）
-                    holdDone.Wait(HoldMaxMs + 800);
-                    holdDone.Dispose();
-                    await System.Threading.Tasks.Task.Delay(PostDelayMs);
+                    await System.Threading.Tasks.Task.Delay(PreDelayMs + PostDelayMs);
                     if (!_alive) return;   // mod 已卸载/重载：放弃执行（2026-08-18）
                     FThreading.RunOnGameThread(() =>
                     {
@@ -288,10 +260,9 @@ public static class TeleportHelper
                                     NavMenu.PlayNearBeep(target, az, dist);
                                 }
                                 arrival = dist < 80 ? $"已到达{name}" : $"已到达{name}，距离目标{Math.Max(0, (int)dist)}米";
-                                // 稳定后的真实位置（2026-09-29 加）：高差以"最后按在哪个高度"为基准，
-                                // 与"落地核验"的落差同口径，方便对照日志判断到底站住没有
+                                // 稳定后的真实位置（2026-09-29 加）：落点悬空时这里的高差才是"最后站哪了"
                                 A11yLog.Info($"[传送] 到达核验: {name} @ ({cur.X:F0},{cur.Y:F0},{cur.Z:F0})"
-                                             + $" 距目标{dist:F0}米 高度差{(cur.Z - pressedZ) / 100.0:F1}米");
+                                             + $" 距目标{dist:F0}米 高度差{(cur.Z - z) / 100.0:F1}米");
                             }
                             else
                             {
@@ -321,43 +292,10 @@ public static class TeleportHelper
         }
     }
 
-    /// <summary>读完一次角色位置。拿不到角色（或已销毁）返回 null。游戏线程内同步读取。</summary>
-    static FVector? ReadLoc()
-    {
-        FVector? loc = null;
-        FThreading.RunOnGameThread(() =>
-        {
-            try
-            {
-                if (!_alive) return;
-                var p = WkUtils.GetControlledPawn();
-                if (p == null || p.IsDestroyed) return;
-                loc = p.GetActorLocation();
-            }
-            catch { }
-        });
-        return loc;
-    }
-
-    /// <summary>等一下再读角色位置（2026-09-30 加）。
-    /// 起因：水帘洞-天真顶那次，按下后立刻回读拿到的是**旧值**——按的是 Z=11110，
-    /// 读回来却是 41587（跟没按一样），说明 BGUSetActorLocation 之后引擎还没算完落位/贴地。
-    /// 判定"站住没有"依赖这个回读，读数不实会把"已站住"误判成"没站住"（或反过来）。
-    /// 只在"接住判定"这条路上用（0.2 秒读一次，代价可接受）；频繁读取走 <see cref="ReadLoc"/>。</summary>
-    static FVector? ReadLocAfter(int delayMs)
-    {
-        Thread.Sleep(delayMs);
-        return ReadLoc();
-    }
-
-    /// <summary>在游戏线程执行一次坐标瞬移（BGUSetActorLocation，游戏官方封装，同图有效）
-    /// **+ 顺手清下落速度**（2026-09-30，见类注释"真悬停"）。
+    /// <summary>在游戏线程执行一次坐标瞬移（BGUSetActorLocation，游戏官方封装，同图有效）。
     /// BGUSetActorLocation(actor, pos, bSweep, bTeleport, NeedReturnHitResult, bForceUpdate)
-    /// ——按位置传参（C# 绑定参数名与反射 dump 有出入，具名会编译失败，2026-08-18 沿用 Ctrl+T 验证写法）。
-    /// 清速度放在同一次游戏线程往返里（省一次往返，也保证"按位置"与"清速度"之间引擎没机会积分）。
-    /// 这里只负责"按"；按下之后的实际位置由 <see cref="PressAndRead"/> 等一下再读
-    /// （立刻读会拿到旧值，2026-09-30 加）。日志里那句"当前="是按下瞬间的读数，仅作对照。</summary>
-    static void Press(string name, float x, float y, float z, int attempt)
+    /// ——按位置传参（C# 绑定参数名与反射 dump 有出入，具名会编译失败，2026-08-18 沿用 Ctrl+T 验证写法）。</summary>
+    static void DoSet(string name, float x, float y, float z, int attempt)
     {
         FThreading.RunOnGameThread(() =>
         {
@@ -368,7 +306,6 @@ public static class TeleportHelper
                 if (p == null || p.IsDestroyed) return;
                 b1.BGUFuncLibActorTransformCS.BGUSetActorLocation(
                     p, new FVector(x, y, z), false, true, false, false);
-                StopFall(p);
                 var cur = p.GetActorLocation();
                 A11yLog.Info($"[传送] 瞬移#{attempt}: {name} 目标=({x:F0},{y:F0},{z:F0}) 当前=({cur.X:F0},{cur.Y:F0},{cur.Z:F0})");
             }
@@ -377,155 +314,6 @@ public static class TeleportHelper
                 A11yLog.Error($"[传送] 坐标就位异常: {ex.Message}");
             }
         });
-    }
-
-    /// <summary>拿角色的 CharacterMovementComponent（2026-09-30 加）。
-    /// 路径：APawn → ACharacter → .CharacterMovement。
-    /// 依据：游戏角色类是 <c>ABGUCharacter：ACharacter</c>、移动组件是游戏自己的
-    /// <c>UBGUCharacterMovementComponent : UCharacterMovementComponent</c>（均为官方反编译确认），
-    /// 所以写它的 Velocity 就是写游戏自己在用的那一份。
-    /// 拿不到（角色不是 ACharacter / 组件为空）返回 null，调用方静默跳过（退回改动前的行为）。</summary>
-    static UCharacterMovementComponent? GetMovement(APawn p)
-    {
-        try
-        {
-            var ch = p as ACharacter;
-            if (ch == null || ch.IsDestroyed) return null;
-            var cm = ch.CharacterMovement;
-            if (cm == null || cm.IsDestroyed) return null;
-            return cm;
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[传送] 读移动组件失败: {ex.Message}");
-            return null;
-        }
-    }
-
-    /// <summary>把下落速度清零（2026-09-30 加，"真悬停"的关键一步）。
-    /// 只动速度、不动移动模式/重力：游戏自己的状态机每帧都在管移动模式，跟它抢容易出别的事；
-    /// 而清速度已经够——重力 0.5 秒只给人 490cm/s，按一次归零一次，体感就是悬停。
-    /// StopMovementImmediately 与直接写 Velocity 都做（前者是引擎标准入口、顺带更新组件速度，
-    /// 后者兜住游戏自己重载过的实现）。拿不到组件就什么都不做（退回改动前的行为）。</summary>
-    static void StopFall(APawn p)
-    {
-        var cm = GetMovement(p);
-        if (cm == null) return;
-        try { cm.StopMovementImmediately(); } catch { }
-        try { cm.Velocity = new FVector(0f, 0f, 0f); } catch { }
-    }
-
-    /// <summary>按一次 + 等一下 + 回读实际位置（2026-09-30 起：中间那 200ms 等待是必须的，见 <see cref="ReadLocAfter"/>）。</summary>
-    static FVector? PressAndRead(string name, float x, float y, float z, int attempt)
-    {
-        Press(name, x, y, z, attempt);
-        return ReadLocAfter(PressSettleReadMs);
-    }
-
-    /// <summary>
-    /// 按住落点不放：反复把人按回同一个落点，直到脚下真有地板（2026-10-01 取代旧"补踢 3 次"）。
-    ///
-    /// 判定"被接住"的根据（见类注释"关键事实"）：游戏会把人抬到地板之上约 100~150cm
-    /// （胶囊体中心在脚底上方约一米），所以**按完人停在落点上方 0~300cm = 站住了**；
-    /// 停在落点下方 = 那块没地板，继续按，并且把落点 Z 一路下调到实测高度
-    /// （这样"锚点 Z 偏高"也能自己收敛，蟋蟀击杀点锚点 10759 / 实际地 9869 就靠这条）。
-    ///
-    /// 2026-09-30 起：每次按都**清下落速度**（见 <see cref="Press"/>），人是真悬停——
-    /// 回读恒在落点下方一点点（20~45cm），所以"停在落点上方 0~300cm"这个窗口
-    /// 仍然只有"游戏把人兜上地板"时才可能出现，判据不会被清速度带歪。
-    ///
-    /// 终止条件（任一命中）：
-    ///   • 连续 <see cref="SettledNeedChecks"/> 次都停在落点上方 → 地板来了，放手；
-    ///   • 按满 <see cref="HoldMaxMs"/>（默认 4 秒）→ 放弃并留 Warning，脚下确实没地板。
-    ///
-    /// ⚠️ 2026-10-01 删掉了一条旧终止条件"**一次都没掉过 + 已离开原地 150 米 → 视为落地**"逃生门
-    /// （用户拍板"直接删"）：它在"远距离传送"这个本场景里恒为真，等于**只看 0.2 秒就给人盖章**，
-    /// 而"一次都没掉过"完全不代表"脚下有地板"——人悬空还没开始掉时也满足它。
-    /// 实机事故（07:09:22 山脚-见鹿林）：落点 Z=7227 那块没地板，第 1 次按后读到 7148（在落点上方 0.8 米）
-    /// → 逃生门盖章 → 10ms 后撒手 → 人 1.8 秒掉到 1201（**-60.3 米**）→ 摔伤 51999 → 死亡重生。
-    /// 唯一的证据只能是"按完没往下掉"，别的口径都不算数。
-    ///
-    /// 不做"没落地就不播报"的处理：按满上限照样播"已到达"，日志里那条 Warning 负责留证。
-    /// </summary>
-    static void HoldUntilLanded(string name, double landX, double landY, double landZ0,
-                                float targetX, float targetY,
-                                bool anchorLanding, ref float pressedZ)
-    {
-        double landZ = landZ0;
-        int settledHits = 0;
-        bool fallLogged = false;   // 已经报过一次"掉了"（之后降级成 Info 免得刷屏）
-        int attempt = 0;
-        string outcome = "退出时未知";   // 循环为什么结束（收尾日志按它说话，不靠猜）
-        // 按一次实测 0.5~0.7 秒（含游戏线程往返 + HoldGapMs），HoldMaxPresses 留了余量
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-
-        while (attempt < HoldMaxPresses && sw.ElapsedMilliseconds < HoldMaxMs)
-        {
-            if (!_alive) return;
-            attempt++;
-
-            var loc = PressAndRead(name, (float)landX, (float)landY, (float)landZ, attempt);
-            if (!loc.HasValue) { outcome = "读不到角色位置（已销毁？）"; break; }
-            var cur = loc.Value;
-            pressedZ = (float)landZ;
-
-            // 注（2026-10-01）：这里原有"已离开原地 150 米 → 视为落地"的逃生门，已按用户要求删除。
-            // 它拿"传送前位置"当基准、而传送本来就要跨几百上千米，条件恒真；更糟的是它只检查
-            // "有没有掉到落点下方"，人**悬在落点上方还没开始掉**时照样满足——见方法注释里的事故。
-
-            double dz = cur.Z - landZ;   // 正 = 在落点上方
-            if (dz < -FallCm)
-            {
-                // 掉到落点下方：这块没地板。第一次说重话，之后降级成 Info 免得刷屏
-                if (!fallLogged) { A11yLog.Warning($"[传送] 按住落点: {name} 第{attempt}次按回{landZ:F0}仍掉到下方{-dz / 100.0:F1}米，继续按（已清下落速度）"); fallLogged = true; }
-                else A11yLog.Info($"[传送] 按住落点: {name} 第{attempt}次按回{landZ:F0}掉到下方{-dz / 100.0:F1}米，继续按");
-                if (settledHits > 0) settledHits = 0;   // 一旦还在掉，"已稳定"计数作废
-
-                // 往实测高度再试一次：锚点 Z 偏高时（地板在更低处）人会掉到真地板高度被接住
-                double fallZ = cur.Z;
-                if (!double.IsNaN(fallZ) && !double.IsInfinity(fallZ) && fallZ < landZ) landZ = fallZ;
-            }
-            else if (dz >= LandedUpMinCm && dz <= LandedUpMaxCm)
-            {
-                // 停在落点上方 = 游戏把人接到地板上了
-                settledHits++;
-                if (settledHits >= SettledNeedChecks)
-                {
-                    outcome = "站住";
-                    break;
-                }
-            }
-            else
-            {
-                if (settledHits > 0) settledHits = 0;   // 高度不落在窗口内（例如悬在半空），重新数
-                A11yLog.Info($"[传送] 按住落点: {name} 第{attempt}次高度差{dz / 100.0:F1}米，继续按");
-            }
-
-            Thread.Sleep(HoldGapMs);
-        }
-        if (outcome == "退出时未知")
-        {
-            outcome = sw.ElapsedMilliseconds >= HoldMaxMs
-                ? $"按满{HoldMaxMs}ms 上限"
-                : $"按满{HoldMaxPresses}次上限";
-        }
-
-        // 收尾日志：为什么退出 + 距目标距离 + 相对最后落点的高度差（与"到达核验"同口径）
-        var final = ReadLoc();
-        if (final.HasValue)
-        {
-            var f = final.Value;
-            double dx = f.X - targetX, dy = f.Y - targetY;
-            double d = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
-            double drop = anchorLanding ? (f.Z - pressedZ) / 100.0 : 0;
-            string tail = anchorLanding ? $" 落差{drop:F1}米" : "";
-            if (outcome == "站住")
-                A11yLog.Info($"[传送] 落地核验: {name} @ ({f.X:F0},{f.Y:F0},{f.Z:F0}) 距目标{d:F0}米{tail}"
-                             + $"（按住{attempt}次，{outcome}）");
-            else
-                A11yLog.Warning($"[传送] 按住落点仍未站住: {name} @ ({f.X:F0},{f.Y:F0},{f.Z:F0}) 距目标{d:F0}米{tail}"
-                                + $"，按了{attempt}次/{sw.ElapsedMilliseconds}ms（{outcome}），该处可能确实没地板");
-        }
     }
 
     static void Speak(string text)
