@@ -425,9 +425,11 @@ public static class SettingsRegistry
         return list;
     }
 
-    /// <summary>这一回的打坐点明细（第 2 层）。顺序由 MeditationOverview 定：没用过的在前、本图的在前（近→远）。
-    /// 每项动作：「导航」恒有（本图的会带路，不在本图的会告诉你它在哪儿）；「传送」只在**本图枚举到了活体**时给
-    /// ——坐标瞬移没有跨关卡加载，判错图会把人丢进未加载区域（与宝箱列表同一条守则）。</summary>
+    /// <summary>这一回的打坐点明细（第 2 层）。顺序由 MeditationOverview 定：没用过的在前、现在能去的在前（近→远）。
+    /// 每项动作：「导航」恒有（能去的会带路，去不了的会告诉你它在哪座土地庙那侧）；「传送」在
+    /// <see cref="MeditationOverview.MeditationEntry.Reachable"/> 时给——活体枚举到（精确）或坐标兜底判定同图
+    /// （估算）都算；跨图不给（坐标瞬移没有跨关卡加载，判错图会把人丢进未加载区域，与宝箱列表同一条守则）。
+    /// 2026-10-01 前这里只看 `e.Actor != null`，于是火焰山里 290 米外的打坐点连传送按钮都不给。</summary>
     static MenuList BuildMeditationList(int chapter)
     {
         var entries = MeditationOverview.BuildResolved(chapter);
@@ -445,7 +447,7 @@ public static class SettingsRegistry
                 Text = () => MeditationOverview.ItemText(e, idx, total),
                 Actions = { new MenuAction { Name = "导航", Run = () => MeditationOverview.TryNavigate(e) } },
             };
-            if (e.Actor != null)
+            if (e.Reachable)
                 item.Actions.Add(new MenuAction { Name = "传送", Run = () => MeditationOverview.TryTeleport(e) });
             list.Items.Add(item);
         }

@@ -84,6 +84,9 @@
               Link="hrtf\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
         <!-- 地图静态数据（社区提取：Boss/头目/土地庙 名字+坐标） -->
         <None Include="areas.json" CopyToOutputDirectory="PreserveNewest" />
+        <!-- 打坐点坐标兜底表（2026-10-01）：游戏自己的打坐点总表里**没有坐标**，本表给 24 个点补上
+             世界坐标，只在"活体 actor 枚举不到"时当兜底（来源 areas.json 社区数据，7 处实机互证差 0.3~5.4 米） -->
+        <None Include="meditation-coords.bundled.json" CopyToOutputDirectory="PreserveNewest" />
         <!-- 剧情路线表（网络攻略核稿：剧情顺序站点，运行时按名字匹配游戏 actor） -->
         <None Include="story.json" CopyToOutputDirectory="PreserveNewest" />
         <!-- 章节宝箱清单（2026-09-25：从游戏 pak 的奖励掉落表离线对账出的 176 个容器，
@@ -170,6 +173,8 @@
         <Copy SourceFiles="@(HrtfFiles)" DestinationFolder="$(ModFolder)\hrtf" SkipUnchangedFiles="true" />
         <!-- 地图静态数据 -->
         <Copy SourceFiles="$(OutputPath)\areas.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+        <!-- 打坐点坐标兜底表（静态数据，每次构建覆盖） -->
+        <Copy SourceFiles="$(OutputPath)\meditation-coords.bundled.json" DestinationFolder="$(ModFolder)" />
         <!-- 剧情路线表 -->
         <Copy SourceFiles="$(OutputPath)\story.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
         <!-- 章节宝箱清单（静态数据，每次构建覆盖） -->

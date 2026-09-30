@@ -570,10 +570,15 @@ public static class NavMenu
 
     /// <summary>面板路径（设置菜单 →「章节宝箱概览」→ 传送）：**直接传送，不再二次确认**（与剧情站口径一致）。
     /// 同图才传（MapBoundsProvider.IsSameMap）；跨图不瞬移——本作没有跨关卡加载，坐标瞬移只会把人丢到
-    /// 本图的同名坐标上。传送本身不动锁定与导航（落地由 OnTeleportArrived 收尾）。</summary>
-    public static bool TryTeleportInteractPoint(string name, float x, float y, float z, AActor? actor)
+    /// 本图的同名坐标上。传送本身不动锁定与导航（落地由 OnTeleportArrived 收尾）。
+    /// <paramref name="trustedCoords"/>（2026-10-01 追加，打坐点坐标兜底要用）：调用方**已经自己按关卡图号
+    /// 核对过同图**时置 true——此时目标点没有活体、点名也不在 areas.json 里（如"春秋寨崖像前"），
+    /// IsSameMap 认不出图号会退回老边界框逻辑乱判；标成可信即放行"图号判不出"这一步，
+    /// **不放宽"确知跨图"的拦截**（判得出编号且确实不同图时照样拒绝）。</summary>
+    public static bool TryTeleportInteractPoint(string name, float x, float y, float z, AActor? actor,
+                                               bool trustedCoords = false)
     {
-        if (!MapBoundsProvider.IsSameMap(new FVector(x, y, z), name, actor != null))
+        if (!MapBoundsProvider.IsSameMap(new FVector(x, y, z), name, actor != null, trustedCoords))
         {
             A11yLog.Info($"[NavMenu] 宝箱传送：{name} 跨图（不在当前地图），不瞬移");
             Speak("它不在当前地图，传送不了，用剧情站点过去");
