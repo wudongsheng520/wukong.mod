@@ -31,7 +31,16 @@ namespace WkAccess.BM.UI;
 /// ② **选项切换**：两条都看得见，谁先看到谁出声（600ms 同名回声去重）。
 ///    焦点链路念过某一次切换后，说明它对这个弹窗是活的 → 探针**就地退休**，不再每 200ms 轮询
 ///    （<see cref="ProbeOptions"/> 里的"选项探针退休"）；它要是压根不响，探针就继续兜着。
-/// ③ **兜底**：本类读不到数据时把 <c>_handling</c> 放下，恢复"焦点链路报按钮名"（题面这次听不到）。
+/// ③ **基线不猜**（2026-09-30 反编译 + 日志两边对上）：探针"当前选中是谁"的初始值不再靠
+///    "开头三拍看引擎读到谁"去猜，而是照抄游戏自己的规则：读 <c>DSConfirm.DefaultBtnId</c>
+///    （<c>UIConfirm.OnChangeDefaultBtnId</c> 实锤：值 == 确定的 Id(0) → 焦点给确定，否则给取消；
+///    而 <c>GSUIBiProp.SetValue</c> 值没变**根本不回调**）。所以"同一个页面实例再开一次同样的弹窗"
+///    （值一直是 0）时游戏一次都不会给焦点，弹窗开出来**没有任何按钮被选中**——
+///    升阶弹窗（实例复用，按钮号 #7301 两次相同）哑、退出弹窗（每次新实例，-1→0 算变化，
+///    激活后 1 毫秒焦点就位）能读，都是这一条决定的，跟"游戏抽风"无关。
+///    另外每拍对照"框架账"（<c>GSUIPage.GetFocusWidgetBtn</c>，框架自己记的本页焦点控件）与
+///    "引擎账"（<c>HasAnyUserFocus</c>/<c>HasKeyboardFocus</c>）并留日志：实测一致再考虑换主判据。
+/// ④ **兜底**：本类读不到数据时把 <c>_handling</c> 放下，恢复"焦点链路报按钮名"（题面这次听不到）。
 /// 注意"念没念出去"只能由 <see cref="A11yMod.UIFocusSpeaker"/> 判定：
 /// 提取器跑在 <see cref="A11yMod.UIFocusBuffer"/> 过滤**之前**，它拿到的文本有可能随后被去重吃掉。
 /// </summary>
@@ -71,9 +80,15 @@ public static class ConfirmSpeaker
     static string? _confirmName;        // 确定 的按钮名（读 DSConfirm 得来）
     static string? _cancelName;         // 取消 的按钮名
     static string? _backName;           // 返回 的按钮名（三选一那页 = 页 28）
-    static int _selIndex = -1;          // 探针认定当前选中：0=确定 1=取消 2=返回 -1=还没基线
-    static int _probeTicks;             // 探针拍数（开头几拍只记基线）
+    static int _selIndex = -1;          // 探针认定当前选中：0=确定 1=取消 2=返回 -1=判不出来
+    static bool _selObserved;           // 已经真的读到过一次焦点（引擎账或框架账）
+    static int _openedTick;             // 念完整句的时刻（判"第一拍算不算刚开"用，见 FreshWindowMs）
     static bool _probeWarned;           // "取不到按钮引用"只警告一次
+
+    // ── 默认项与账本对照 ──
+    static int _defaultBtnId = -1;      // DSConfirm.DefaultBtnId 原样读数（0=确定 1=取消 2=返回 -1=没声明）
+    static int _fwLast = -1;            // 框架账上一次读数（变化才打日志，防每 200ms 刷屏）
+    static bool _bookLogged;            // "弹窗刚开"那行账本对照只打一次
 
     /// <summary>有确认弹窗、本类正在管（<see cref="A11yMod.UIFocusBuffer"/> 留痕用）。</summary>
     public static bool IsDialogOpen => _handling;
@@ -130,7 +145,11 @@ public static class ConfirmSpeaker
         _cancelName = null;
         _backName = null;
         _selIndex = -1;
-        _probeTicks = 0;
+        _selObserved = false;
+        _defaultBtnId = -1;
+        _openedTick = 0;
+        _fwLast = -1;
+        _bookLogged = false;
         _probeWarned = false;
         _optionSpokenName = null;
         _optionSpokenTick = 0;
@@ -167,7 +186,11 @@ public static class ConfirmSpeaker
         _cancelName = null;
         _backName = null;
         _selIndex = -1;
-        _probeTicks = 0;
+        _selObserved = false;
+        _defaultBtnId = -1;
+        _openedTick = 0;
+        _fwLast = -1;
+        _bookLogged = false;
         _probeWarned = false;
         _optionSpokenName = null;
         _optionSpokenTick = 0;
@@ -191,7 +214,11 @@ public static class ConfirmSpeaker
         _cancelName = null;
         _backName = null;
         _selIndex = -1;
-        _probeTicks = 0;
+        _selObserved = false;
+        _defaultBtnId = -1;
+        _openedTick = 0;
+        _fwLast = -1;
+        _bookLogged = false;
         _probeWarned = false;
         _optionSpokenName = null;
         _optionSpokenTick = 0;
@@ -249,10 +276,12 @@ public static class ConfirmSpeaker
             if (string.Equals(text, _lastText, StringComparison.Ordinal))
             {
                 _announced = true;   // 同一实例同一句：已经念过（相位被打断又重来时走到这里）
+                _openedTick = Environment.TickCount;
             }
             else
             {
                 _announced = true;
+                _openedTick = Environment.TickCount;   // "刚开"基准：第一拍读数算不算默认焦点，看它
                 _lastText = text;
                 A11yLog.Info($"[Confirm] 弹窗朗读: {text}");
                 try { SpeechHistory.Add(text!); } catch { }   // 复查记录（Ctrl+L）：弹窗挡住流程，没听清还能翻回来
@@ -274,7 +303,8 @@ public static class ConfirmSpeaker
     // 不会误判）。本通道与焦点链路是同一条"谁被选中"的信息源，所以：
     //   焦点链路念过同一次切换 → 本实例探针**就地退休**（常态下只跑开头一两秒）；
     //   焦点链路一直不响 → 探针继续每 200ms 兜着。
-    // **只读**：只调 Has 系方法，不碰任何 Set/开关；读不到就返回"判不出来"，一切照旧。
+    // **只读**：只调 Has 系方法 / GetFocusWidgetBtn / GetGSID，不碰任何 Set/开关；读不到就返回
+    // "判不出来"，一切照旧。
 
     /// <summary>选项回声去重（焦点链路 ⇄ 本探针）：同一个"选项换人"两条通道都会看到——
     /// 焦点链路是事件驱动（立刻出声），探针 200ms 一拍（慢半拍）。谁先看到谁出声，
@@ -284,6 +314,11 @@ public static class ConfirmSpeaker
     static string? _optionSpokenName;   // 最近一次真的念出去的选项名
     static int _optionSpokenTick;       // 那次念的时刻（Environment.TickCount）
     static bool _optionSpokenByFocus;   // 那次是不是焦点链路念的（探针据此判断能不能退休）
+
+    /// <summary>第一拍读数在多久之内算"刚开"：用它区分"游戏给的默认焦点"（跟数据声明的默认项
+    /// 一致 → 静默，免得刚念完整句又重复报一遍默认项）和"玩家自己按键才出现的焦点"
+    /// （读数晚到或者跟声明不符 → 播报，宁可多报不漏报）。</summary>
+    const int FreshWindowMs = 600;
 
     /// <summary>抢这条选项名的播报权：抢到 → 可以出声；没抢到（窗口内同名刚念过）→ 闭嘴。
     /// 只按"同名"去重：左右来回切时名字是交替的，不会误伤真正的新切换。</summary>
@@ -308,7 +343,8 @@ public static class ConfirmSpeaker
            && string.Equals(name, _optionSpokenName, StringComparison.Ordinal)
            && unchecked(Environment.TickCount - _optionSpokenTick) < OptionEchoWindowMs;
 
-    /// <summary>按钮此刻是否被选中（两条状态 API 任一为真；两条实测同步，取或只是为了不挑食）。</summary>
+    /// <summary>按钮此刻是否被选中（两条状态 API 任一为真；两条实测同步，取或只是为了不挑食）。
+    /// 这是**引擎账**：UMG/Slate 自己的键盘焦点状态，游戏的 SetFocusOn() 写的就是它。</summary>
     static bool Focused(UUserWidget w)
         => Signal(w, "HasAnyUserFocus") == 1 || Signal(w, "HasKeyboardFocus") == 1;
 
@@ -330,21 +366,50 @@ public static class ConfirmSpeaker
 
         bool fc = Focused(btnConfirm), fx = Focused(btnCancel);
         bool fb = btnBack != null && Focused(btnBack);
-        int sel = -1;
-        if (fc && !fx && !fb) sel = 0;
-        else if (fx && !fc && !fb) sel = 1;
-        else if (fb && !fc && !fx) sel = 2;
-        // 都选中/都没选中/两个以上同时选中 → 判不出来，等下一拍
+        int eng = -1;
+        if (fc && !fx && !fb) eng = 0;
+        else if (fx && !fc && !fb) eng = 1;
+        else if (fb && !fc && !fx) eng = 2;
+        // 都选中/都没选中/两个以上同时选中 → 引擎账判不出来，留给框架账兜（见下）
 
-        // 开头三拍（约 600ms）只记基线不吭声：刚念完题面，再把默认选项念一遍是噪音；
-        // 也容得下探针晚一拍才读出来的情况（基线若是 -1，下一拍读出来仍算基线）。
-        if (++_probeTicks <= 3)
+        // ── 账本对照（只读、只打日志）：框架账 vs 引擎账 ──
+        // 框架账 = GSUIPage.GetFocusWidgetBtn()，游戏框架自己记的"本页当前焦点控件"
+        // （反编译实锤：SetFocusWidget 维护它，页面隐藏时清空，PageResetFocus 也用它）。
+        // 只在"弹窗刚开"和"框架账读数变化"时各打一行，不做每 200ms 刷屏。
+        int fw = FrameworkSel(page, btnConfirm, btnCancel, btnBack);
+        bool firstBook = !_bookLogged;
+        if (firstBook || fw != _fwLast)
         {
-            if (sel >= 0) _selIndex = sel;
-            return;
+            LogBooks(fw, eng, firstBook);
+            _bookLogged = true;
+            _fwLast = fw;
         }
 
-        if (sel < 0 || sel == _selIndex) return;
+        // 引擎账优先；引擎判不出来时（升阶弹窗那种"谁都没被选中"）用框架账填。
+        // 故意不让框架账覆盖引擎账：先按"只填不抢"跑一版，实测账本一致再谈换主判据。
+        int sel = eng >= 0 ? eng : fw;
+        if (sel < 0) return;   // 两本账都判不出来 → 等下一拍
+
+        // 基线由 ReadDialog 按 DefaultBtnId 算好（照抄游戏规则：0 → 确定，其余 → 取消），
+        // 所以这里不再"开头三拍看引擎读到谁"去猜。四种收尾：
+        bool fresh = unchecked(Environment.TickCount - _openedTick) < FreshWindowMs;
+        if (!_selObserved)
+        {
+            _selObserved = true;
+            // ① 刚开这一拍读到、且与数据声明的默认项一致 → 游戏确实把默认焦点给了它：
+            //    静默确认（刚念完整句，不再重复报一遍默认项）
+            if (sel == _selIndex && fresh) return;
+            // ② 数据没给出默认项（DefaultBtnId 读不到/没声明），又是刚开那一拍 → 静默立基线
+            if (_selIndex < 0 && fresh) { _selIndex = sel; return; }
+            // ③ 其余一律播报：读数晚到（升阶弹窗那种"谁都没给焦点，玩家按键后焦点才第一次出现"，
+            //    这时哪怕落在声明过的默认项上也要出声——不然玩家按了键却听不到任何反馈）
+            //    或跟声明不符（游戏自己改了默认）→ 宁可多报，不漏报
+        }
+        else if (sel == _selIndex)
+        {
+            return;   // ④ 没换人
+        }
+
         _selIndex = sel;
 
         var name = sel == 0 ? _confirmName : (sel == 1 ? _cancelName : _backName);
@@ -365,8 +430,59 @@ public static class ConfirmSpeaker
             A11yLog.Info($"[Confirm] 选项切换: {name}（窗口内刚念过，本类让路）");
             return;
         }
-        A11yLog.Info($"[Confirm] 选项切换: {name}");
+        // 引擎账读不到、靠框架账填出来的，日志里标一下：对照实测就是看这个
+        string via = eng >= 0 ? "" : "（框架账，引擎读不到）";
+        A11yLog.Info($"[Confirm] 选项切换: {name}{via}");
         A11yTolk.Speak(name!, interrupt: true);
+    }
+
+    /// <summary>选项序号 → 中文（只用于日志）。</summary>
+    static string NameOf(int sel)
+        => sel == 0 ? "确定" : (sel == 1 ? "取消" : (sel == 2 ? "返回" : "无"));
+
+    /// <summary>账本对照日志：框架账（GSUIPage.GetFocusWidgetBtn）vs 引擎账（Has 系）。
+    /// 实测两本账一致 → 以后可以把探针主判据换成框架账（更"官方"）；
+    /// 不一致 / 框架账恒"无" → 保持引擎账，并按日志把原因记下来。</summary>
+    static void LogBooks(int fw, int eng, bool open)
+    {
+        var sb = new System.Text.StringBuilder("[Confirm] 账本对照");
+        if (open) sb.Append("（弹窗刚开）");
+        sb.Append($": 框架={NameOf(fw)} 引擎={NameOf(eng)}");
+        if (open) sb.Append($" 数据默认={NameOf(_selIndex)}（DefaultBtnId={_defaultBtnId}）");
+        if (fw >= 0 && eng >= 0 && fw != eng) sb.Append(" ⚠两本账不一致");
+        A11yLog.Info(sb.ToString());
+    }
+
+    /// <summary>框架账：调 <c>GSUIPage.GetFocusWidgetBtn()</c> 拿游戏框架自己记的"本页当前焦点控件"，
+    /// 再用 GSID 与三个按钮引用比对（不靠引用相等——框架返回的是 BUI_Button，与 FindChildUserWidget
+    /// 拿到的包装对象未必是同一个 C# 代理）。读不到就返回 -1，绝不猜、绝不改状态。</summary>
+    static int FrameworkSel(GSUIPage page, UUserWidget confirm, UUserWidget cancel, UUserWidget? back)
+    {
+        try
+        {
+            var mi = ReflectCache.Method(page.GetType(), "GetFocusWidgetBtn")
+                     ?? ReflectCache.Method(page.GetType(), "GetFocusWidgetBtn", flatten: true);
+            var fw = mi?.Invoke(page, null) as UUserWidget;
+            if (fw == null) return -1;
+            int g = Gsid(fw);
+            if (g < 0) return -1;
+            if (g == Gsid(confirm)) return 0;
+            if (g == Gsid(cancel)) return 1;
+            if (back != null && g == Gsid(back)) return 2;
+            return -1;   // 焦点在别的控件上 → 对我们判断选项没意义
+        }
+        catch { return -1; }
+    }
+
+    /// <summary>控件的 GSID（游戏方法，反射拿；拿不到返回 -1）。与聚焦链路日志里的 #NNNN 同源。</summary>
+    static int Gsid(UUserWidget w)
+    {
+        try
+        {
+            var v = ReflectCache.Method(w.GetType(), "GetGSID")?.Invoke(w, null);
+            return v is int i ? i : -1;
+        }
+        catch { return -1; }
     }
 
     /// <summary>单个 Has 系状态 API 的读数（1=真 0=假 -1=这个方法不存在/调用失败）。</summary>
@@ -422,21 +538,38 @@ public static class ConfirmSpeaker
         var opts = new List<string>();
         var confirm = ButtonText(ds, "Confirm");
         if (!string.IsNullOrEmpty(confirm)) opts.Add(confirm!);
-        if (PropBoolOrNull(ds, "ShowCancel") != false)
+        bool showCancel = PropBoolOrNull(ds, "ShowCancel") != false;   // 读不到当"有"（老行为）
+        bool showBack = PropBoolOrNull(ds, "ShowBack") == true;
+        if (showCancel)
         {
             var cancel = ButtonText(ds, "Cancel");
             if (!string.IsNullOrEmpty(cancel)) opts.Add(cancel!);
         }
-        if (PropBoolOrNull(ds, "ShowBack") == true)
+        if (showBack)
         {
             var back = ButtonText(ds, "Back");
             if (!string.IsNullOrEmpty(back)) opts.Add(back!);
         }
 
-        // 探针要用的按钮名（选项切换时单独念）：确定 / 取消 / 返回
+        // 探针要用的按钮名（选项切换时单独念）：确定 / 取消 / 返回。
+        // 隐藏的按钮不记名字：Collapsed 按钮理论上抢不到焦点，但游戏对 Collapsed 按钮调
+        // SetFocusOn 是可能的（UIConfirm 就是"不是确定就调取消"），那时探针会念出一个
+        // 玩家根本看不见的选项——宁可不念。
         _confirmName = CleanOne(confirm);
-        _cancelName = CleanOne(ButtonText(ds, "Cancel"));
-        _backName = CleanOne(ButtonText(ds, "Back"));
+        _cancelName = showCancel ? CleanOne(ButtonText(ds, "Cancel")) : null;
+        _backName = showBack ? CleanOne(ButtonText(ds, "Back")) : null;
+
+        // ── 默认项：读游戏自己声明的 DefaultBtnId，不再"开头三拍看引擎读到谁"去猜 ──────────
+        // 反编译实锤（UIConfirm.OnChangeDefaultBtnId + GSUIBiProp.SetValue）：
+        //   ① 这页给默认焦点只有一条路——DefaultBtnId 在运行期**发生一次变化**时，
+        //      值 == 确定的 Id(0) → 焦点给确定，否则给取消（所以我们照抄这条规则算基线）；
+        //   ② 值没变**根本不回调**（GSEquals 相等就 return）→ 同一个页面实例再开一次同样的弹窗
+        //      （值一直是 0）时一次都不给焦点 → 弹窗开出来没有任何按钮被选中 → 只听焦点事件的
+        //      老方案必然哑。这就是"升阶弹窗时好时坏、退出弹窗一直能读"的机制层原因。
+        // 只读数据，不改游戏任何状态（铁律）。
+        _defaultBtnId = PropIntOrNull(ds, "DefaultBtnId") ?? -1;
+        _selIndex = !showCancel ? 0
+                  : (_defaultBtnId < 0 ? -1 : (_defaultBtnId == 0 ? 0 : 1));
 
         // 复用弹窗朗读器那套装饰器处理（<KB>/<GP> 翻中文按键名、剥富文本标签）
         var bodyText = Join(body, "，");
@@ -482,6 +615,13 @@ public static class ConfirmSpeaker
     {
         var v = ReflectCache.BiPropValue(ReflectCache.FieldValue(ds, name));
         return v is bool b ? b : (bool?)null;
+    }
+
+    /// <summary>GSUIBiProp&lt;int&gt; → 值；读不到返回 null（DefaultBtnId 用，见 ReadDialog）。</summary>
+    static int? PropIntOrNull(object ds, string name)
+    {
+        var v = ReflectCache.BiPropValue(ReflectCache.FieldValue(ds, name));
+        return v is int i ? i : (int?)null;
     }
 
     /// <summary>FText → 文本（照抄 <see cref="CommTipsSpeaker"/> 的口径：FText 是引用还是值类型
