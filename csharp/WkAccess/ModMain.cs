@@ -300,6 +300,7 @@ public sealed class WkAccess : ICSharpMod
         GuideTipSpeaker.Stop();   // 教学提示条朗读（ID=65）：卸载后旧代码不再开口（2026-09-21）
         SoundHintSpeaker.Stop();  // 提示音播报（经验/游记/棍势，2026-09-27 捞回）：退订经验绑定 + 作废在途攒稿
         CommTipsSpeaker.Stop();   // 界面提示朗读（2026-09-27）：旧程序集不再开口
+        ConfirmSpeaker.Stop();    // 通用确认弹窗朗读（2026-09-30）：停重试定时器
         SpeechQueue.Stop();       // 播报排队线：停轮询 + 作废在队的话（2026-09-22）
         ReviewMode.Stop();        // 复查播报记录：旧程序集不再响应按键回调（记录文件保留）
         SpeechHistory.Stop();     // 复查记录缓存清空（文件已在每条记录时逐条落盘，不会丢）

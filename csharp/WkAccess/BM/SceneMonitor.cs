@@ -22,6 +22,7 @@ public static partial class SceneMonitor
         EnPageID.BattleMainCon, EnPageID.Story, EnPageID.Interact, EnPageID.BloodBarList,
         EnPageID.Death, EnPageID.Name, EnPageID.RoleMain, EnPageID.Background,
         EnPageID.EquipMain, EnPageID.BagMain, EnPageID.BlackOut, EnPageID.Confirm,
+        EnPageID.ConfirmThree,   // 三选一确认（同一 UIConfirm 类，2026-09-30 起由 ConfirmSpeaker 朗读）
         EnPageID.TalentMain, EnPageID.MapTips, EnPageID.Setting, EnPageID.TravelNotesMain,
         EnPageID.GuidePopbox, EnPageID.ShrineMain, EnPageID.EditionAward, EnPageID.LearnTalent,
         EnPageID.Shop, EnPageID.EquipShop,   // 土地庙商店/装备商店（2026-08-11 适配）
@@ -314,6 +315,7 @@ public static partial class SceneMonitor
             AlchemyAnnouncer.NotifyPageActivated((EnPageID)pageId); // 炼丹-药方/炼丹主页朗读（2026-08-18）
             ChapterAwardAnnouncer.NotifyPageActivated((EnPageID)pageId); // 通关结算/章节奖励朗读（2026-08-14）
             LearnLegacyTalentAnnouncer.NotifyPageActivated((EnPageID)pageId); // 根器朗读（2026-08-15）
+            ConfirmSpeaker.NotifyPageActivated((EnPageID)pageId);       // 通用确认弹窗朗读（2026-09-30）
             if ((EnPageID)pageId == EnPageID.TravelNotesMain)
             {
                 EnemyTracker.CaptureB2DFromUI();

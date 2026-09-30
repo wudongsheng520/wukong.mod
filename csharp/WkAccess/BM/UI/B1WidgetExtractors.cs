@@ -245,6 +245,11 @@ public static class B1WidgetExtractors
         var text = UIScreenTextProvider.FindAnyText(w);
         if (text == null) return null;
 
+        // 题面已经念过了（ConfirmSpeaker 页面级整句，或焦点链路先响的那一下）→ 这里只报按钮名：
+        // 免得玩家每按一次左右切换选项就把题面重念一遍，也免得 interrupt 掉刚念的那整句。
+        // 题面还没念过时照旧把题面拼在按钮名后面（老行为，一个字不改）。
+        if (!ConfirmSpeaker.ShouldButtonCarryQuestion) return text;
+
         try
         {
             var fname = w.GetFName().ToString();

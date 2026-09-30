@@ -102,6 +102,12 @@ public static class UIFocusBuffer
         {
             A11yLog.Debug($"[UI.Focus] 抑制重复 {className}#{gsid}: {text}");
 
+            // 确认弹窗按钮（2026-09-30）：这一条是"确认弹窗第二次出现却一声不吭"的头号嫌疑——
+            // 控件 GSID 是框架稳定 id（同一按钮每回都是它），题面又是同一句时，这里会把整句吃掉。
+            // ConfirmSpeaker 已改成页面级直读 DSConfirm，不再受这条影响；留一行 Info 作证据。
+            if (className.StartsWith("BI_ReconfirmBtn", StringComparison.Ordinal))
+                A11yLog.Info($"[Confirm] 焦点链路被去重吃掉（同控件同文本）: {className}#{gsid} 文本={text}");
+
             // 焦点被"卡住"：疑似处于滑块界面（滑块不抢焦点）→ 通知检测器
             SliderPageDetector.NotifyFocusSuppressed();
             return;

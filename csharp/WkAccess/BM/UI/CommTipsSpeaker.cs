@@ -94,7 +94,9 @@ public static class CommTipsSpeaker
             var text = Text(__args[0]);
             if (string.IsNullOrEmpty(text)) return;
 
-            // 类型：ResetTips（洗点确认）走的是带参数的确认弹窗，文字在页面上、由 PopupSpeaker 读，
+            // 类型：ResetTips（洗点确认）走的是带参数的确认弹窗（UIConfirm=页 27），
+            // 文字在页面的 DSConfirm 里、由 ConfirmSpeaker 整句念（2026-09-30 起；此前
+            // 这里是"由 PopupSpeaker 读"的假设，但 PopupSpeaker 的候选页里压根没有 27/28），
             // 这里不掺和（否则同一次操作会听见两遍）。
             if (__args.Length > 1 && __args[1] is ETipsType t && t == ETipsType.ResetTips) return;
 
