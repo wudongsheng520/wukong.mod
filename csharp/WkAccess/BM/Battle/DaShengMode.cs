@@ -57,6 +57,18 @@ public static class DaShengMode
         VerifyAfterEnable();
     }
 
+    /// <summary>冷启动/热重载时把 WkConfig.json 里的值贴回来（2026-10-01 修）——**只设真值，不跑校验**。
+    ///
+    /// 为什么必须和 <see cref="SetEnabled"/> 分开：那两句提示（「需完整大圣套装」「大圣模式不可用（已跳过）」）
+    /// 是给"用户此刻在菜单里按开"准备的，判据都要求**人已经在关卡里**（读得到身上装备、游戏那个组件真在 tick）。
+    /// 而贴配置发生在进游戏之前（主菜单 / 启动加载条），于是每次开游戏都误报两声：
+    ///   ① 250ms 后 `GSG.GamePlayer == null` → <see cref="IsSetComplete"/> 返回"不齐" → 念「需完整大圣套装」；
+    ///   ② 2 秒后补丁当然没被调用过 → 念「大圣模式不可用（已跳过）」，还把开关说成无效（其实人压根不在关卡里）。
+    /// 实机日志（2026-09-30 11:25，用户报"一进游戏/出加载条就播这句"）：
+    ///   Init 11:24:59.320 → 贴配置 11:25:03.400 → 11:25:05.751 打出「补丁已挂但 2 秒内从未被调用」。
+    /// 贴配置这条路本来就不播报（见 <c>SettingsRegistry.ApplyLoaded</c>），提示只在用户手按开关时才该出现。</summary>
+    public static void ApplyFromConfig(bool on) => _enabled = on;
+
     /// <summary>补丁命中留痕（游戏线程每个大圣模式判定都会调，稳态只多一次 volatile 读）。</summary>
     public static void NotePatchHit()
     {
@@ -123,6 +135,8 @@ public static class DaShengMode
                         try
                         {
                             if (!_enabled) return;          // 用户已经关掉了 / 热重载过了
+                            // 不在关卡里（主菜单/加载条）读不到身上装备，这时候说"不齐"是误报 —— 直接闭嘴（2026-10-01 修）
+                            if (!GameState.IsInGame) return;
                             if (IsSetComplete()) return;
                             A11yTolk.Speak("需完整大圣套装", interrupt: false, bypassSuppress: true);
                         }
@@ -138,6 +152,9 @@ public static class DaShengMode
                         try
                         {
                             if (!_enabled || _patchHit) return;
+                            // "两秒没被调用"只有在关卡里才说明补丁没生效：主菜单/启动加载条上
+                            // 游戏根本不跑那套判定，这时下结论就是误报（2026-10-01 修）
+                            if (!GameState.IsInGame) return;
                             A11yLog.Warning("[大圣模式] 补丁已挂但 2 秒内从未被调用 —— 可能被 JIT 内联绕过，"
                                             + "开关实际无效（见 docs/大圣模式常驻-实施计划.md 6.1 风险 1 / 6.3 备选方案乙）");
                             A11yTolk.Speak("大圣模式不可用（已跳过）", interrupt: true, bypassSuppress: true);

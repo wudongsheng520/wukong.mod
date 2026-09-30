@@ -19,6 +19,11 @@ public sealed class SettingDef
     public string OffText = "关";
     public Func<bool>? ReadBool;
     public Action<bool>? ApplyBool;
+    /// <summary>启动时（冷启动 / 热重载）把 WkConfig.json 里的值贴回来用的入口（2026-10-01 加）。
+    /// 为空则退回 <see cref="ApplyBool"/>。分开的原因：<see cref="ApplyBool"/> 是"用户此刻按了开关"，
+    /// 允许附带提示/校验（如大圣模式的"套装齐没齐 / 补丁活没活"）；而启动贴配置时人还在主菜单，
+    /// 那些校验的前提不成立，会误报 —— 详见 <c>BM/Battle/DaShengMode.ApplyFromConfig</c> 的注释。</summary>
+    public Action<bool>? ApplyBoolFromConfig;
     // 数值
     public int DefaultInt;
     public int Min;
@@ -178,7 +183,8 @@ public static class SettingsRegistry
         // 注意：字段名与本类同名的类会冲突，所以回调写全名 global::WkAccess.BM.Battle.DaShengMode。
         DaShengMode = Bool(battle, "battle.daShengMode", "大圣模式", false,
             () => global::WkAccess.BM.Battle.DaShengMode.Enabled,
-            global::WkAccess.BM.Battle.DaShengMode.SetEnabled);
+            global::WkAccess.BM.Battle.DaShengMode.SetEnabled,
+            global::WkAccess.BM.Battle.DaShengMode.ApplyFromConfig);
         // 口语与实施计划第 4.4 节一致：念「大圣模式：开启／关闭」（别再自己念一遍，会打架）
         DaShengMode.OnText = "开启";
         DaShengMode.OffText = "关闭";
@@ -530,9 +536,14 @@ public static class SettingsRegistry
         return list;
     }
 
-    static SettingDef Bool(SettingGroup g, string key, string name, bool def, Func<bool> read, Action<bool> apply)
+    static SettingDef Bool(SettingGroup g, string key, string name, bool def, Func<bool> read, Action<bool> apply,
+        Action<bool>? applyFromConfig = null)
     {
-        var d = new SettingDef { Key = key, Name = name, Kind = SettingKind.Bool, DefaultBool = def, ReadBool = read, ApplyBool = apply };
+        var d = new SettingDef
+        {
+            Key = key, Name = name, Kind = SettingKind.Bool, DefaultBool = def,
+            ReadBool = read, ApplyBool = apply, ApplyBoolFromConfig = applyFromConfig,
+        };
         g.Items.Add(d);
         return d;
     }
@@ -568,7 +579,7 @@ public static class SettingsRegistry
             switch (d.Kind)
             {
                 case SettingKind.Bool:
-                    if (WkConfig.TryGetBool(d.Key, out var b)) d.ApplyBool?.Invoke(b);
+                    if (WkConfig.TryGetBool(d.Key, out var b)) (d.ApplyBoolFromConfig ?? d.ApplyBool)?.Invoke(b);
                     break;
                 case SettingKind.Int:
                     if (WkConfig.Has(d.Key)) d.ApplyInt?.Invoke(WkConfig.TryGetInt(d.Key, d.DefaultInt));
