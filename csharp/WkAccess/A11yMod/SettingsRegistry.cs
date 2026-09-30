@@ -84,6 +84,7 @@ public static class SettingsRegistry
     public static SettingDef NoSkillCd = null!;
     public static SettingDef SummonKeeper = null!;
     public static SettingDef QueryMonkeys = null!;
+    public static SettingDef DaShengMode = null!;
     public static SettingDef AttackAlert = null!;
     public static SettingDef DamageSpeech = null!;
     public static SettingDef ScanAmbient = null!;
@@ -170,6 +171,17 @@ public static class SettingsRegistry
             global::WkAccess.BM.Battle.SummonKeeper.QueryCountForMenu);
         // 光标停上去就自动念一遍（省一次回车）；播报接在条目名后面，不抢断。
         QueryMonkeys.FocusAction = global::WkAccess.BM.Battle.SummonKeeper.QueryCountOnFocus;
+        // 大圣模式（2026-10-01 用户需求；方案与实锤见 docs/大圣模式常驻-实施计划.md）：
+        // 开着 = 不限地图、不限时长、不查六根，只保留游戏自己那条准入（穿齐 5 件神珍大圣套，含如意金箍棒）。
+        // 做法是一个补丁让游戏那个私有的 IsInHGSLevel() 恒回答「是」（A11yMod/Patches/QiTianDaSheng.cs），
+        // 开关真值+提示在 BM/Battle/DaShengMode.cs。位置紧跟「查询毛猴数量」（战斗开关连成一串）。
+        // 注意：字段名与本类同名的类会冲突，所以回调写全名 global::WkAccess.BM.Battle.DaShengMode。
+        DaShengMode = Bool(battle, "battle.daShengMode", "大圣模式", false,
+            () => global::WkAccess.BM.Battle.DaShengMode.Enabled,
+            global::WkAccess.BM.Battle.DaShengMode.SetEnabled);
+        // 口语与实施计划第 4.4 节一致：念「大圣模式：开启／关闭」（别再自己念一遍，会打架）
+        DaShengMode.OnText = "开启";
+        DaShengMode.OffText = "关闭";
         AttackAlert = Bool(battle, "battle.attackAlert", "攻击预警提示音", true,
             () => AttackAlertMonitor.Enabled, AttackAlertMonitor.SetEnabled);
         DamageSpeech = Bool(battle, "battle.damageSpeech", "伤害播报", true,

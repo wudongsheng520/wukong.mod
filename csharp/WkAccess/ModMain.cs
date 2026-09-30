@@ -139,6 +139,10 @@ public sealed class WkAccess : ICSharpMod
         // 目标同样是 internal 类（b1.BUIAToggleCloudMove），单独按名字挂。
         CloudMoveGate.Apply(_harmony);
 
+        // 大圣模式常驻（2026-10-01 用户需求）：只打一个补丁（开关开着时让游戏那个私有的
+        // IsInHGSLevel() 恒回答「在花果山」）。同样按名字挂：挂不上只写日志、开关空转，游戏照旧。
+        DaShengModeGate.Apply(_harmony);
+
 #if !WKA_STABLE
         // 战斗捕获的音效入口（Ctrl+W 用）：目标类 internal，PatchAll 挂不上，跟 CloudMoveGate 一样按名字挂
         CaptureProbe.ApplyPatches(_harmony);
