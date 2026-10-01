@@ -65,14 +65,21 @@ public sealed class RareSource
     /// 状态，却说这个材料收集完了"。计数一律按"处"，份数只给 Guidance 念。</summary>
     public int Bought;
     /// <summary>shop 行专用：这个商品**一共买过几份**（存档按商品 id 记，-1 = 没读到）。
-    /// 只用来播报"你买过 N 份"，**不参与任何计数**。</summary>
+    /// 只用来播报"你买过 N 份（终身）"，**不参与任何计数**。</summary>
     public int Owned = -1;
+    /// <summary>shop 行专用：**本周目**这个货位还剩几份（`ShopItem.StoreNum`，-1 = 没读到）。
+    /// 这是"还能不能买"的真值，`Done` 就是按它算的（见 <see cref="RareMaterialOverview.ResolveShop"/>）；
+    /// 只额外用于播报。非 shop 行恒为 -1。</summary>
+    public int Stock = -1;
     /// <summary>shop 行专用：这是同一 (物品, 回, 商品id) 的第几行（1 起）。存档的购买记录只有
     /// 商品 id + 总份数，没有"在哪个土地庙买的"，所以只能按行序切分：第 i 行算买到了 ⇔ 总数 ≥ i。
     /// 非 shop 行恒为 0。</summary>
     public int Ordinal;
     /// <summary>状态读到了吗。false = 两条路都失效（**不许**当成"没拿到"，菜单要念"状态未知"）。</summary>
     public bool Known;
+    /// <summary>boss 行专用：影神图里"曾经打死过"（跨轮回的**历史**台账）。
+    /// **只用于播报补一句说明**，不参与 Known/Done/Bought（见 <see cref="RareMaterialOverview.ResolveBoss"/>）。</summary>
+    public bool HistoryBeaten;
     /// <summary>水平距离（米）；-1 = 不在本图 / 算不出。</summary>
     public double Distance = -1;
     /// <summary>方位角（0 = 正前，顺时针）；只有本图才有意义。</summary>
@@ -119,11 +126,13 @@ public sealed class RareMaterial
 ///      （2026-09-28：蕴拾取物 `HFS_Tudipo_Yun_C` 身上只有 `BUC_InteractData` 且默认值
 ///       `f1=1`，`1` 在"什么都没拿"的初始档和"五蕴齐全"的档里一模一样 —— 退回那一支必然假报
 ///      "已获取"。见下 ⑤ 的任务阶段判据）。
-///   ①b chest（宝箱）—— **与右键扫描同一口径**（<see cref="EnvironmentScanner.IsInteractDone"/>：
-///      持久状态 BeforeInactive(1) 或 AfterInactive(3) = 已交互）。两条路：本图活体的
-///      `BUC_InteractData.InteractUnitStatePersistent`，兜底读存档持久表
-///      `BIC_PersistentECSData.FindBUCDataByGuid`（只读；**FindOrAlloc 会给没记录的目标凭空建一条 =
-///      写存档，禁用**）。两处都没记录 = 从没交互过 = 未获取（口径同 ChestOverview，别分叉）。
+///   ①b chest（宝箱）—— **只认 `AfterInactive(3)` = 已开**（2026-10-01 订正，见 ChestOverview 类注释）。
+///      旧口径「1 或 3」是错的：`1` 是 `OnSendUpdateInteractGroup` 写的"此刻这个交互组不可交互"
+///      默认桶，玩家什么都不用做它就会出现（一份"开局什么都没做"的存档里 661 条记录中 `3` 有 0 条、
+///      `1` 有 180 条）。两条路：本图活体的 `BUC_InteractData.InteractUnitStatePersistent`，
+///      兜底读存档持久表 `BIC_PersistentECSData.FindBUCDataByGuid`（只读；**FindOrAlloc 会给没记录的
+///      目标凭空建一条 = 写存档，禁用**）。两处都没记录 = 从没交互过 = **未获取**（不是"未知"，
+///      理由见 <see cref="ResolvePersistentTable"/>）。
 ///   ② jar（缸）—— 只走一条路（整章状态机，不用加载地图）：
 ///      `BIC_StateMachineData.GetCurrentSceneObjState(guid, out tags, bOuterQuery: false)`
 ///      的标签里有没有 `BGW_FlowUtils.DestructionTag.State_CantGen_CantDrop`
@@ -136,15 +145,20 @@ public sealed class RareMaterial
 ///      ★ `bOuterQuery` **必须传 false**：传 true（默认值）会对本图活体发一次 `Spawn` 事件
 ///        （反编译 BIC_StateMachineData.GetCurrentSceneObjState 实锤），那是有副作用的。
 ///      读不到 = Known false（菜单念"状态未知"，**不许**当成"没砸"）。
-///   ③ shop —— 读存档里的购买记录：`BPC_PlayerRoleData.RoleData.RoleCs.Shop.BuyRecords`，
-///      每项 `Id` = 商品 ID、`Num` = 买过几个（取 role 的写法同 MeditationOverview.cs:177）。
-///      tsv 里限购 N 就写 N 行，第 i 行"买到了"的判据是 `Num >= i`（`RareSource.Ordinal`，
-///      加载清单时按 (物品, 回, 商品id) 数出来的）。**买过几份只写进 `Owned`**，不进分子。
-///   ④ boss —— 「打没打过」读**整章场景物状态机**（游戏自己的记录，见 ResolveBoss）：
-///      `Performer.State_Completed` = 已击败、`State_Waiting` = 还没打、
-///      **表里完全没有这条记录 = 这个 boss 的场景物从没注册过 = 还没打过**（依据写在 ResolveBoss）。
-///      键（`UGuid.<图>.<代号>`）来自游戏自己的 `FUStBossRoomConfigDesc`（boss 房间 → 键）
-///      与存档语料翻转实证；键没对上的行仍然念「状态未知」，**不许瞎填**。
+///   ③ shop —— **先读货架 `RoleShop.ShopList[*].ItemList[*].StoreNum`（本周目口径）**，读不到才退回
+///      `RoleCs.Shop.BuyRecords`（`Id` = 商品 ID、`Num` = **终身**买过几个；取 role 的写法同
+///      MeditationOverview.cs:177）。tsv 里限购 N 就写 N 行，第 i 行"本周目已买"的判据 =
+///      本周目已买份数 >= i（`RareSource.Ordinal`，加载清单时按 (物品, 回, 商品id) 数出来的）。
+///      **`Owned` = 终身总份数（只给文案念），不进分子。** 为什么换见 <see cref="ResolveShop"/>：
+///      BuyRecords 跨轮回不清，而"删除"类商品二周目会重新上架 ⇒ 旧口径二周目虚报。
+///   ④ boss —— 「**这一轮回**打没打过」读游戏自己的**死亡单位台账**
+///      （<see cref="EnvironmentScanner.IsUnitDead"/>：运行时 `BIC_GlobalActorData.GetActorAliveState(键)`，
+///      存档里是 `LevelArchiveBaseData.DeadUnitData`）。它进轮回整表重建（`BIS_LevelManager.cs:59-63`
+///      ↔ `:185-191`）⇒ 按本轮回。tsv 的 guid 列就是那个 `UGuid.<图>.<代号>` 场景物键。
+///      台账读不到才退回场景物状态机的 `Performer.State_Completed`（**结构性不可靠**：
+///      `BUS_PerformerComp.cs:173` 非等待型演员一出生就是 Completed）。**影神图只作历史说明**
+///      （它跨轮回保留）。详见 <see cref="ResolveBoss"/> 与
+///      docs\宝箱与稀罕材料-获取判据考证.md。
 ///   ⑤ 任务阶段判据（2026-09-28 夜加，**取代原来的"背包兜底"**）——
 ///      `BPC_PlayerRoleData.RoleData.RoleCs.Task.QuestList[i].Id / .Stage`
 ///      （`ReadOnlyRoleTask` → `ReadOnlyQuestStageOne`；`ResB1.QuestStage { Default=0, Activated=1,
@@ -162,8 +176,21 @@ public sealed class RareMaterial
 ///      所以"现在包里剩几个"**事后会变 0**。拿它当判据 = 给玩家一个会自己往回跳的仪表
 ///      （用户原话："一会儿已获取，一会儿又没获取吗？"）。
 ///      背包现在**只写日志**（<see cref="DiagnoseBag"/>），**永不改 Known/Done/Bought**。
-///      "拿过没拿过"只能靠事件记录：采集物 `BeCollected`、宝箱交互状态、商店 `BuyRecords`、
-///      boss 状态机 + 影神图、任务阶段 —— 这几样都是只前进不回头的。
+///      "拿过没拿过"只能靠事件记录：采集物 `BeCollected`、宝箱交互状态、商店货架 `StoreNum`、
+///      boss 死亡台账、任务阶段 —— 这几样都是只前进不回头的。
+///   ⑦ **周目（NG+）** —— 2026-10-01 全量实证，这是"二周目不准"的根：
+///      进轮回时 `BIC_PersistentECSData.ResetOnNewGamePlus()`（`BIC_PersistentECSData.cs:97-122`）
+///      把整张场景物持久表逐条筛，只留配了 `PersistentDataDontResetOnNewGamePlus` 的；
+///      312 份存档实测白名单**恒为 7 条**（`BP_JiuSpawner_*_C_1` ×6 + `BP_lys_guilei_spawnctrl_C_1`），
+///      **宝箱/采集/缸罐/boss 一条都不在**。所以：
+///        · 宝箱交互状态、采集 `BeCollected`、缸罐状态机、boss 死亡台账 = **按本轮回**（清了重记）；
+///        · **影神图 `MonsterCollectionList`、商店 `BuyRecords` = 跨轮回保留**（`b1ui-all.cs:213536-213547`
+///          的清理名单里都没有）⇒ 拿它们判本轮回必错，本文件的 boss / shop 两支已改掉。
+///        · 任务阶段 `QuestList` 进轮回被 `Clear()`（`b1ui-all.cs:214717-214720`）⇒ 按本轮回。
+///      另一个结构性差异：一周目开局游戏会把**全游戏**场景物预注册进存档，二周目重置后
+///      **只有进过的关卡才有记录**（实测：一周目第二回开篇档里第三~六回 171 个箱子全有记录；
+///      用户二周目实档第三回 54 个箱子一条都没有）⇒ 二周目「没记录」是常态，
+///      **必须当成"没拿"**，当成"未知"就会满屏状态未知。
 /// </summary>
 public static class RareMaterialOverview
 {
@@ -479,6 +506,8 @@ public static class RareMaterialOverview
         s.Done = false;
         s.Bought = 0;
         s.Known = false;
+        s.HistoryBeaten = false;
+        s.Stock = -1;
 
         try
         {
@@ -572,13 +601,31 @@ public static class RareMaterialOverview
 
     /// <summary>采集点 / 宝箱的兜底：存档持久表（整章都在，含没加载的地图）。
     /// **只读查询**：FindOrAllocBUCDataByGuid 会给没记录的目标凭空建一条 = 写存档，禁用。
-    /// 采集物走 `BUCCollectionData.BeCollected`（全地图权威判据）；宝箱走交互状态。</summary>
+    /// 采集物走 `BUCCollectionData.BeCollected`（全地图权威判据）；宝箱走交互状态。
+    ///
+    /// ★ 2026-10-01：`FindBUCDataByGuid` 返回 false（表里没这条）时**算"未获取"**，不是"未知"。
+    /// 理由：一周目开局游戏会把全游戏场景物预注册进存档，二周目重置后**只有进过的关卡才有记录**
+    /// （实测：一周目第二回开篇档里第三~六回 171 个箱子全有记录；用户二周目实档第三回 54 个箱子
+    /// 一条记录都没有）⇒ 没记录只可能是"这块地图本轮回没进过"，那当然**没拿**。
+    /// 只有"持久表本身读不到"（`pes == null`、角色进度没就绪）才叫未知。</summary>
     static void ResolvePersistentTable(RareSource s, UObject? world)
     {
         if (world == null || string.IsNullOrEmpty(s.Guid)) return;
         var pes = BGU_DataUtil.GetGameInstanceReadonlyData<BIC_PersistentECSData, BIC_PersistentECSData>(world);
-        if (pes == null) return;
-        if (!pes.FindBUCDataByGuid(s.Guid, 0, out var buc) || buc == null) return;
+        if (pes == null) return;   // 表读不到 → 保持 Known=false（未知）
+        // 表**整个是空的**（连内部 map 都没建起来）= 接口没就绪，不能据此说"没拿" → 保持未知。
+        // 只有"表在、里面确实没这个 guid"才算"没进过这块地图"。
+        if (pes.PersistentBUCData == null)
+        {
+            A11yLog.Warning($"[RareMaterialOverview] 场景物持久表是空的（PersistentBUCData == null），"
+                            + $"本次按「状态未知」处理: {s.Place} item={s.ItemId}");
+            return;
+        }
+        if (!pes.FindBUCDataByGuid(s.Guid, 0, out var buc) || buc == null)
+        {
+            SetNotObtained(s, "存档持久表里没这条记录（本轮回没进过这块地图）");
+            return;
+        }
         if (s.Kind == KindCollect && buc.BUCCollectionData != null)
         {
             SetCollected(s, buc.BUCCollectionData.BeCollected);
@@ -586,25 +633,46 @@ public static class RareMaterialOverview
         }
         if (buc.BUCInteractData != null)
             SetInteractState(s, buc.BUCInteractData.InteractUnitStatePersistent);
+        else
+            SetNotObtained(s, "有记录但没有可判的字段");
     }
 
-    /// <summary>破坏物的整章判据：场景物状态机。bOuterQuery 必须 false（true 会发 Spawn 事件）。</summary>
+    /// <summary>确定地判成"未获取"（区别于"读不到 = 未知"）。
+    /// 用在"没记录"这类**信息完整**的情况上：没记录 = 这件事本轮回没发生过 = 没拿到。</summary>
+    static void SetNotObtained(RareSource s, string why)
+    {
+        s.Known = true;
+        s.Done = false;
+        s.Bought = 0;
+        A11yLog.Info($"[RareMaterialOverview] 判为未获取（{why}）: {s.Place} item={s.ItemId} kind={s.Kind}");
+    }
+
+    /// <summary>破坏物的整章判据：场景物状态机。bOuterQuery 必须 false（true 会发 Spawn 事件）。
+    /// 状态机里没这条记录 = 这个缸本轮回从没注册过 = **没砸**（不是"未知"）——
+    /// 状态机进轮回会被清空重建（`BIS_StateMachineManager.cs:395-428` ↔ `:499-562`），
+    /// 二周目只有进过的关卡才有记录（同一周目存档实测：一周目开篇档有全游戏的记录，二周目只有进过的）。</summary>
     static void ResolveJarStateMachine(RareSource s, UObject? world)
     {
         if (world == null || string.IsNullOrEmpty(s.Guid)) return;
         var smd = BGU_DataUtil.GetGameInstanceReadonlyData<IBIC_StateMachineData, BIC_StateMachineData>(world);
-        if (smd == null) return;
-        if (!smd.GetCurrentSceneObjState(s.Guid, out var tags, bOuterQuery: false)) return;
+        if (smd == null) return;   // 状态机读不到 → 保持 Known=false（未知）
+        if (!smd.GetCurrentSceneObjState(s.Guid, out var tags, bOuterQuery: false))
+        {
+            SetNotObtained(s, "状态机里没这条记录（本轮回没进过这块地图）");
+            return;
+        }
         s.Known = true;
         s.Done = tags.HasTag(BGW_FlowUtils.DestructionTag.State_CantGen_CantDrop);
         s.Bought = s.Done ? 1 : 0;
     }
 
-    /// <summary>交互物持久状态 → 已获取（口径同 EnvironmentScanner.IsInteractDone：1/3 = 已交互）。</summary>
+    /// <summary>交互物持久状态 → 已获取。**只认 `AfterInactive(3)`**（2026-10-01 订正，见类型注释 ①b）：
+    /// `1` 是 `OnSendUpdateInteractGroup` 写的"此刻这个交互组不可交互"默认桶，
+    /// 玩家什么都不用做它就会出现，**不是"干预过了"**。</summary>
     static void SetInteractState(RareSource s, int state)
     {
         s.Known = true;
-        s.Done = state == 1 || state == 3;
+        s.Done = state == 3;
         s.Bought = s.Done ? 1 : 0;
     }
 
@@ -675,27 +743,18 @@ public static class RareMaterialOverview
         }
     }
 
-    /// <summary>boss 的影神图判据：条目在且 stage ≥ 1 = 已击败；条目不在 = 从没遭遇过 = 未击败
-    /// （条目在遇到时就建，stage 0 = 只见过面）。读不到影神图就什么都不设（菜单念"状态未知"）。</summary>
-    static void ResolveBossJournal(RareSource s)
+    /// <summary>影神图里"这只曾经被打死过"吗 —— **只用来生成说明文字，永不判本轮回已获取**
+    /// （2026-10-01 从判据降级为说明，理由见 <see cref="ResolveBoss"/>）。
+    /// 判据：条目在且 `CollectionStage >= 1`（`ResB1.ECollectionStage.Story1` = 至少击杀过一次；
+    /// 写入点 `b1ui-all.cs:162184` `HandleActorKillUnitReq`，单调性 `:215618` 只升不降）。
+    /// 返回 false 也表示"没读到"——因为调用方只拿它补一句"历史：击败过"，读不到就别提。</summary>
+    static bool ResolveBossHistory(RareSource s)
     {
-        if (s.CardId <= 0) return;
+        if (s.CardId <= 0) return false;
         var j = Journal();
-        if (j == null) return;
-        if (j.TryGetValue(s.CardId, out int stage))
-        {
-            s.Known = true;
-            s.Done = stage >= 1;
-            s.Bought = s.Done ? 1 : 0;
-            if (s.Done)
-                A11yLog.Info($"[RareMaterialOverview] boss 按影神图判为已击败: {s.Place} card={s.CardId} stage={stage}");
-        }
-        else
-        {
-            s.Known = true;   // 影神图里没这张卡 = 从没遭遇过
-            s.Done = false;
-            s.Bought = 0;
-        }
+        if (j == null) return false;
+        if (!j.TryGetValue(s.CardId, out int stage)) return false;
+        return stage >= 1;
     }
 
     /// <summary>背包快照：物品id → 数量。null = 没读到（不在游戏里 / 角色进度没就绪）。
@@ -823,18 +882,102 @@ public static class RareMaterialOverview
                      + "—— 材料会被消耗/交出，数量说明不了这一处拿没拿");
     }
 
-    /// <summary>商店：读存档里的购买记录（`BuyRecords[].Id` = 商品 ID、`Num` = 买过几个）。
-    /// tsv 里限购 N 写了 N 行，第 i 行"买到了"的判据是 Num >= i（`RareSource.Ordinal`）。
-    /// **`Owned` = 总份数（只给文案念），`Bought` = 这一处算不算已获取（0/1）**。</summary>
+    /// <summary>商店：**先问货架还剩几份**（本周目口径），读不到再退回终身购买记录（会警告）。
+    ///
+    /// 为什么要换（2026-10-01）：`RoleShop.BuyRecords[].Num` 是**终身累计**
+    /// （`b1ui-all.cs:214330-214347` `FindOrInsertBuyRecord(...).Num += BuyNum`，只加不减），
+    /// 而进轮回时 `PlayerShop.NewGamePlusClearRoleData()` 只按 `ShopItemDesc.NewGameResetType`
+    /// 删/藏货架条目（`:214446-214478`），**一个字节都没碰 BuyRecords**；
+    /// "删除"类商品二周目还会 `StoreNum = AddGoodsNum` 重新上架（`:214275-214287`）
+    /// ⇒ 上周目买满的东西本周目又能买，旧口径仍报「已获取」= 虚报。
+    ///
+    /// `ShopItem.StoreNum` = **这个货位此刻还剩几份**，扣减点就是买的那一刻
+    /// （`b1ui-all.cs:214357-214365`：`if (shopItem.StoreNum < BuyNum) return ErrClientShopItemNotEnough;
+    /// shopItem.StoreNum -= BuyNum;`）。对玩家来说"还能不能买"就是它。
+    /// tsv 里限购 N 写了 N 行，第 i 行"本周目已买"的判据 = 本周目已买份数 >= i。</summary>
     static void ResolveShop(RareSource s)
     {
-        int num = ReadBoughtCount(s.GoodsId);
-        s.Known = num >= 0;
+        int stock = ReadStoreNum(s);              // -1 = 读不到
+        int num = ReadBoughtCount(s.GoodsId);     // 终身累计；-1 = 读不到
         s.Owned = num;
-        if (num < 0) return;
-        bool got = num >= Math.Max(1, s.Ordinal);
-        s.Done = got;
-        s.Bought = got ? 1 : 0;
+        s.Stock = stock;
+        if (stock >= 0)
+        {
+            s.Known = true;
+            int boughtThisRun = s.Limit > 0
+                ? Math.Max(0, s.Limit - stock)
+                : (stock <= 0 ? Math.Max(1, s.Ordinal) : 0);
+            bool got = boughtThisRun >= Math.Max(1, s.Ordinal);
+            s.Done = got;
+            s.Bought = got ? 1 : 0;
+            A11yLog.Info($"[RareMaterialOverview] 商店按货架判定: {s.Place} goods={s.GoodsId} 限购{s.Limit} "
+                         + $"货架剩{stock} → 本周目已买{boughtThisRun}，第{s.Ordinal}行={(got ? "已获取" : "未获取")}"
+                         + $"（终身累计 {num}）");
+            return;
+        }
+        if (num < 0) { s.Known = false; return; }   // 货架 + 购买记录都读不到 → 未知
+        s.Known = true;
+        bool fallback = num >= Math.Max(1, s.Ordinal);
+        s.Done = fallback;
+        s.Bought = fallback ? 1 : 0;
+        A11yLog.Warning($"[RareMaterialOverview] 货架条目读不到，退回**终身**购买记录判定（二周目可能虚报）: "
+                        + $"{s.Place} goods={s.GoodsId} 累计={num}");
+    }
+
+    /// <summary>本周目这个货位还剩几份（`RoleShop.ShopList[*].ItemList[*].StoreNum` 里
+    /// `ShopItem.Id == goodsId` 的那一条）。-1 = 货架上没有这条（没逛过店 / 已经下架 / 字段没对上）。
+    ///
+    /// 两趟查：**先按 `ShopId == s.ShopGroup` 精确命中那一座店**（同一商品可能在几座土地庙各有一行，
+    /// 各自有自己的库存 —— 细金线 993953 就是这种），找不到再全局扫一遍兜底。
+    /// 只读，不写。</summary>
+    static int ReadStoreNum(RareSource s)
+    {
+        int goodsId = s.GoodsId;
+        if (goodsId <= 0) return -1;
+        try
+        {
+            var ctrl = WkUtils.GetPlayerController();
+            if (ctrl == null) return -1;
+            var role = BGU_DataUtil.GetReadOnlyData<BPC_PlayerRoleData>(ctrl);
+            var shop = role?.RoleData?.RoleCs?.Shop;
+            if (shop == null) return -1;
+            var shops = shop.ShopList;
+            if (s.ShopGroup > 0)
+            {
+                for (int i = 0; i < shops.Count; i++)
+                {
+                    var one = shops[i];
+                    if (one == null || one.ShopId != s.ShopGroup) continue;
+                    var items = one.ItemList;   // 不抽成带类型参数的小函数：ReadOnlyShopOne 在 CommB1，本文件没引那个命名空间
+                    for (int j = 0; j < items.Count; j++)
+                    {
+                        var it = items[j];
+                        if (it != null && it.Id == goodsId) return it.StoreNum;
+                    }
+                }
+            }
+            for (int i = 0; i < shops.Count; i++)
+            {
+                var one = shops[i];
+                if (one == null) continue;
+                var items = one.ItemList;
+                for (int j = 0; j < items.Count; j++)
+                {
+                    var it = items[j];
+                    if (it != null && it.Id == goodsId) return it.StoreNum;
+                }
+            }
+            return -1;
+        }
+        catch (Exception ex)
+        {
+            if (!_warnedShop)
+            {
+                _warnedShop = true;
+                A11yLog.Error($"[RareMaterialOverview] 货架读取异常（后续同类只记一次）: {ex.Message}");
+            }
+            return -1;
+        }
     }
 
     /// <summary>某商品买过几个；-1 = 没读到（角色进度还没就绪 / 不在游戏里）。
@@ -868,66 +1011,79 @@ public static class RareMaterialOverview
         }
     }
 
-    /// <summary>boss：「打没打过」读**整章场景物状态机**——游戏把 boss 的演出状态记在
-    /// `B1.SceneObj.Performer.State_*` 上：`State_Completed` = 打完了，`State_Waiting` = 还没打
-    /// （2026-09-28 存档实证：第一章金池长老在「08金池长老」档是 Waiting、「09黑风大圣」档变
-    /// Completed；第四章毒敌大王/猪八戒两行是同型 W→C 翻转，见实现记录 §13.5/§13.7）。
-    /// 判据要的是 boss **自己的场景物持久 id**（策划手命名的 `UGuid.<图>.<代号>`，比如
-    /// `UGuid.PSD.LaoZhiZhu` = 紫蛛儿），**不是** actor 摆位 guid —— 后者在这张表里查不到。
-    /// tsv 的 guid 列没填 → Known = false（菜单念「状态未知」）。
+    /// <summary>boss：「**这一轮回**打没打过」的权威判据是游戏自己的**死亡单位台账**
+    /// （`EnvironmentScanner.IsUnitDead` → 存档 `LevelArchiveBaseData.DeadUnitData`），
+    /// 它进轮回整表重建 ⇒ 按本轮回。tsv 的 guid 列就是那个 `UGuid.<图>.<代号>` 场景物键
+    /// （27 条带键的行已逐条在成品存档里核到：键同时存在于状态机与死亡台账）。
     ///
-    /// ★ 表里**完全没有这条记录**时按「未击败」处理（2026-09-28 订正，原来一律念"状态未知"）：
-    ///   这份表是**跨子关卡、跨回目一直留着**的（活档同一份里 HFS/HFM/LYS/PSD 四回的记录都在，
-    ///   全部 170 条 UGuid 记录），等待中的 boss 也会写 `State_Waiting`
-    ///   （活档实例：`Tudipo.NPC` / `WLG` / `WuLong.4H` 都是 Waiting）。
-    ///   所以"没记录"只可能是这个场景物**从没注册过** = 这个 boss 还没被触发/击败。
-    ///   读状态机本身失败（世界/表拿不到、抛异常）仍然念「状态未知」，**不许**当成没打过。
+    /// 优先级（2026-10-01 重写）：
+    ///   ① 有键 → 问死亡台账：死了 = 本轮回已击败；活着 = 本轮回未击败。**这是终审。**
+    ///   ② 台账读不到（世界没就绪/接口异常）→ 退回场景物状态机的
+    ///      `Performer.State_Completed`/`State_Waiting`（有键且状态机有记录时才有意义）。
+    ///   ③ 两者都拿不到 → 问影神图，但**只用来生成"历史上击败过"的说明**，
+    ///      `Known` 仍为 false（菜单念「本轮回状态未知（历史：击败过）」）。
     ///
-    /// ★★ 2026-09-28 夜：**没键 / 状态机没记录时改问影神图**（`ResolveBossJournal`）——那是游戏
-    ///   自己的"这只我打过"台账，表驱动、覆盖全部 boss，不用再逐个手写 persistent id。优先级：
-    ///   ① 有键 + 状态机有记录 → 用状态机（**按本轮回**的实况，最准）；
-    ///   ② 否则 → 影神图（`CollectionStage >= 1` = 至少击杀过一次）；
-    ///   ③ 影神图也读不到 → 「状态未知」。
-    ///   两条都不完美：状态机的键只对上了一部分 boss；影神图是"曾经打死过"（二周目里 boss 复活了
-    ///   它仍会记着，而且像黑手道人这种两阶段的 boss 要打完第二场才登记）。所以**能用状态机就用**。</summary>
+    /// ★★ 为什么必须弃用影神图当判据（2026-10-01 实证）：
+    ///   影神图 `RoleCs.Collection.MonsterCollectionList[].StoryStatus.CollectionStage` 跨轮回保留
+    ///   （轮回清理函数 `PlayerDataMgr.Actor.NewGamePlusClear()`，`b1ui-all.cs:213536-213547`
+    ///   的名单里**没有** Collection；清卡是另一个函数 `:215789-215792`），语义是"**曾经**打死过"。
+    ///   二周目 boss 复活后它仍然记着 ⇒ 开局就把上周目打过的 boss 全报「已击败」。
+    ///   用户实机日志实锤：二周目第二回，`boss 按影神图判为已击败: 蝜蝂 card=213001 stage=1`
+    ///   → 「通天角 1/1」；而同一份存档的死亡台账里**没有蝜蝂**（本轮回确实没打）。
+    ///   旧版还有第二个问题：`Performer.State_Completed` **结构性不可靠**——
+    ///   `BUS_PerformerComp.cs:173` `InitialState = 等待型 ? Waiting : Completed`，
+    ///   非等待型演员**一出生就是 Completed**。所以它只配当兜底，不配当主判据。
+    ///
+    /// 另外：状态机进轮回会被清空重建（`BIS_StateMachineManager.cs:395-428` ↔ `:499-562`），
+    /// 二周目只有进过的关卡才有记录 —— 所以"有键但状态机没记录"在二周目是常态，**不能**当成
+    /// "这个 boss 从没注册过 = 没打过"（旧注释就是这么写的），必须转去问死亡台账。</summary>
     static void ResolveBoss(RareSource s, UObject? world)
     {
         s.Known = false;
         s.Done = false;
         s.Bought = 0;
+        s.HistoryBeaten = false;
         if (world == null) return;
         try
         {
-            var smd = string.IsNullOrEmpty(s.Guid) ? null
-                : BGU_DataUtil.GetGameInstanceReadonlyData<IBIC_StateMachineData, BIC_StateMachineData>(world);
-            if (smd != null)
+            // ① 死亡单位台账（权威，按本轮回）
+            bool? dead = string.IsNullOrEmpty(s.Guid) ? null : EnvironmentScanner.IsUnitDead(world, s.Guid);
+            if (dead.HasValue)
             {
-                if (smd.GetCurrentSceneObjState(s.Guid, out var tags, bOuterQuery: false))
-                {
-                    s.Known = true;
-                    if (tags.HasTag(BGW_FlowUtils.PerformerTag.State_Completed)) { s.Done = true; s.Bought = 1; }
-                    else if (tags.HasTag(BGW_FlowUtils.PerformerTag.State_Waiting)) { s.Done = false; s.Bought = 0; }
-                    else
-                    {
-                        // 有记录但落在剧情态（Bowing/Showing 等）：**不算击败**，也不说"没打过"
-                        s.Known = false;
-                        A11yLog.Info($"[RareMaterialOverview] boss 状态不是 Completed/Waiting（按未知处理）: {s.Place} id={s.Guid}");
-                    }
-                    return;
-                }
-                // 有键但状态机里没这条记录 → 往下走影神图
+                s.Known = true;
+                s.Done = dead.Value;
+                s.Bought = s.Done ? 1 : 0;
+                A11yLog.Info($"[RareMaterialOverview] boss 按死亡台账判定: {s.Place} id={s.Guid} "
+                             + $"→ {(s.Done ? "本轮回已击败" : "本轮回未击败")}");
+                // 台账说没死，就别再拿影神图往上贴金了；死了才顺手记一句历史
+                if (s.Done) s.HistoryBeaten = true;
+                return;
             }
 
-            ResolveBossJournal(s);
-            if (!s.Known)
+            // ② 兜底：场景物状态机（只在台账读不到时走）
+            if (!string.IsNullOrEmpty(s.Guid))
             {
-                // 两类情况落到这里：① 这一行压根没键/表拿不到且没卡片；② 影神图读不到。
-                if (s.CardId <= 0 && !string.IsNullOrEmpty(s.Guid))
+                var smd = BGU_DataUtil.GetGameInstanceReadonlyData<IBIC_StateMachineData, BIC_StateMachineData>(world);
+                if (smd != null && smd.GetCurrentSceneObjState(s.Guid, out var tags, bOuterQuery: false))
                 {
-                    s.Known = true;   // 有键、状态机确实没记录、也没有卡片可比 → 未击败（见上面 13.9.3 依据）
-                    A11yLog.Info($"[RareMaterialOverview] boss 没有状态记录，按未击败处理: {s.Place} id={s.Guid}");
+                    if (tags.HasTag(BGW_FlowUtils.PerformerTag.State_Completed))
+                    {
+                        s.Known = true; s.Done = true; s.Bought = 1;
+                        A11yLog.Info($"[RareMaterialOverview] boss 按状态机兜底判为已击败: {s.Place} id={s.Guid}");
+                        return;
+                    }
+                    if (tags.HasTag(BGW_FlowUtils.PerformerTag.State_Waiting))
+                    {
+                        s.Known = true; s.Done = false; s.Bought = 0;
+                        A11yLog.Info($"[RareMaterialOverview] boss 按状态机兜底判为未击败: {s.Place} id={s.Guid}");
+                        return;
+                    }
+                    // 落在别的剧情态 → 不算击败也不说没打过，继续往下问影神图（只补历史说明）
                 }
             }
+
+            // ③ 影神图：**永不判本轮回已获取**，只补"历史上击败过"
+            s.HistoryBeaten = ResolveBossHistory(s);
         }
         catch (Exception ex)
         {
@@ -989,11 +1145,17 @@ public static class RareMaterialOverview
         return sb.ToString();
     }
 
-    /// <summary>一条来源的状态词。shop 行按"这一份买到了吗"报（限购 N 写了 N 行，逐行判）；
-    /// boss 行报「已击败/未击败」（那是"打没打过"，不是"材料到手没有"）。</summary>
+    /// <summary>一条来源的状态词。shop 行按"本周目这个货位还能不能买"报；
+    /// boss 行报「本轮回已击败/未击败」（那是"这一轮回打没打"，不是"材料到手没有"），
+    /// 判不出来时念「本轮回状态未知」，并把跨轮回的影神图结论作为**历史说明**补在后面。</summary>
     static string StatusWord(RareSource s)
     {
-        if (s.Kind == KindBoss) return s.Known ? (s.Done ? "已击败" : "未击败") : "状态未知";
+        if (s.Kind == KindBoss)
+        {
+            if (s.Known) return s.Done ? "本轮回已击败" : "本轮回未击败";
+            return s.HistoryBeaten ? "本轮回状态未知（历史记录：击败过）" : "本轮回状态未知";
+        }
+        if (s.Kind == KindShop && !s.Known) return "货架没读到";
         if (!s.Known) return "状态未知";
         return s.Done ? "已获取" : "未获取";
     }
@@ -1080,8 +1242,22 @@ public static class RareMaterialOverview
             if (s.Limit > 0)
             {
                 sb.Append("，限购 ").Append(s.Limit).Append(" 份");
-                if (s.Known && s.Owned >= 0) sb.Append("，你买过 ").Append(s.Owned).Append(" 份");
-                else sb.Append("，你买过几份没读到");
+                // 2026-10-01：口径改成本周目。`Owned` 是**终身**累计，二周目念它就等于把上周目的账
+                // 算到这一轮回头上（"删除"类商品二周目会重新上架）。有货架读数就只念本周目。
+                if (s.Stock >= 0)
+                {
+                    int boughtThisRun = Math.Max(0, s.Limit - s.Stock);
+                    sb.Append("，本周目已买 ").Append(boughtThisRun)
+                      .Append(" 份，货架还剩 ").Append(s.Stock).Append(" 份");
+                }
+                else if (s.Owned >= 0)
+                {
+                    sb.Append("，你一共买过 ").Append(s.Owned).Append(" 份（终身累计，货架没读到）");
+                }
+                else
+                {
+                    sb.Append("，你买过几份没读到");
+                }
             }
             else
             {
