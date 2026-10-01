@@ -14,6 +14,7 @@ $py = 'C:\Users\32477\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\
 & $py tools\savprobe\savprobe.py buc     <save.sav> [--guid 子串]   # 场景物持久表逐条
 & $py tools\savprobe\savprobe.py sm      <save.sav> [--filter 子串] # 场景物状态机
 & $py tools\savprobe\savprobe.py dead    <save.sav>          # 死亡单位台账（本轮回谁死了）
+& $py tools\savprobe\savprobe.py cards   <save.sav>          # 影神图卡片 CollectionStage（**跨轮回**的历史账）
 & $py tools\savprobe\savprobe.py chest   <save.sav> [--chest-tsv 路径]  # 按箱清单逐章对账
 & $py tools\savprobe\savprobe.py collect <save.sav> [--rare-tsv 路径]   # 采集点 BeCollected
 ```
@@ -27,6 +28,7 @@ $py = 'C:\Users\32477\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\
 | `buc` / `flags` | `PersistentECSData.f6 → f3[] → f2[]` | 宝箱 `InteractUnitStatePersistent`、采集 `BeCollected`、周目白名单开关 |
 | `sm` | `StateMachineArchiveData`（归档 f4） | 缸罐 `Destruction.State_*`、boss `BossControl/Performer.State_*` |
 | `dead` | `LevelArchiveData`（归档 f2）→ `LevelArchiveBaseData.f3 DeadUnitData` | **本轮回哪个单位死了**（boss 的权威台账） |
+| `cards` | 归档 f1 `RoleData` → f1 `RoleDataCS` → f8 `RoleCollection` → f1[] `MonsterCollection` | 影神图卡片阶段（**跨轮回保留**，只说明"曾经"）。字段号来自 `Protobuf.RunTime.dll` 反编译；校验：用户实档读出 201 张卡，与 mod 日志 `影神图快照: 201 条` 一致 |
 
 ## 格式（实证，不是抄文档）
 

@@ -134,6 +134,53 @@ def payload(path):
     return None
 
 
+# ── 面 4：RoleData 里的影神图卡片阶段 ───────────────────────────────────────
+
+def card_stages(path):
+    """逐条 (卡片id, CollectionStage, IsRead)。
+
+    链路（字段号全部来自 Protobuf.RunTime.dll 的反编译 WriteRawTag）：
+      归档 f1 RoleData → f1 RoleDataCS → f8 RoleCollection → f1 repeated MonsterCollection
+      MonsterCollection: f1 Id(int) / f4 CardStoryStatus{ f1 CollectionStage(enum) / f2 IsRead(bool) }
+    `CollectionStage >= 1` 就是 mod 里说的"曾经击败过"（跨轮回保留，**不能**判本轮回）。
+    """
+    d = payload(path)
+    if d is None:
+        return
+    rd = _inner(d, 1)                      # 归档 f1 = RoleData
+    if rd is None:
+        return
+    rcs = None
+    for fn, wt, s, e in rfields(d, rd[0], rd[1]):
+        if fn == 1 and wt == 2:            # RoleData.f1 = RoleDataCS
+            rcs = (s, e)
+    if rcs is None:
+        return
+    coll = None
+    for fn, wt, s, e in rfields(d, rcs[0], rcs[1]):
+        if fn == 8 and wt == 2:            # RoleDataCS.f8 = RoleCollection
+            coll = (s, e)
+    if coll is None:
+        return
+    for fn, wt, s, e in rfields(d, coll[0], coll[1]):
+        if fn != 1 or wt != 2:             # RoleCollection.f1 = repeated MonsterCollection
+            continue
+        cid = None
+        stage = None
+        isread = None
+        for a, b_, s2, e2 in rfields(d, s, e):
+            if a == 1 and b_ == 0:
+                cid = s2
+            elif a == 4 and b_ == 2:
+                for c, w, s3, e3 in rfields(d, s2, e2):
+                    if c == 1 and w == 0:
+                        stage = s3
+                    elif c == 2 and w == 0:
+                        isread = s3
+        if cid is not None:
+            yield cid, stage, isread
+
+
 def _inner(d, field):
     for fn, wt, s, e in rfields(d, 0, len(d)):
         if fn == field and wt == 2:
@@ -272,7 +319,7 @@ def _tsv(path, keyidx, mincols):
 
 def main():
     ap = argparse.ArgumentParser(description='黑神话悟空存档只读探针')
-    ap.add_argument('cmd', choices=['flags', 'buc', 'sm', 'dead', 'chest', 'collect'])
+    ap.add_argument('cmd', choices=['flags', 'buc', 'sm', 'dead', 'chest', 'collect', 'cards'])
     ap.add_argument('save')
     ap.add_argument('--guid')
     ap.add_argument('--filter')
@@ -329,6 +376,20 @@ def main():
         for u in sorted(set(u for u, _ in du if u and u.startswith('UGuid.'))):
             print('     ', u)
         print('  判读：这里有的单位 = **本轮回**已死。影神图有的 ≠ 本轮回打过。')
+        return 0
+
+    if a.cmd == 'cards':
+        rows = list(card_stages(a.save))
+        c = collections.Counter(st for _, st, _ in rows)
+        print('%s\n  影神图卡片 %d 条；CollectionStage 分布: %s' % (a.save, len(rows), dict(c)))
+        print('  判读：CollectionStage>=1 = **曾经**击败过（跨轮回保留）。'
+              '和死亡台账对比可看出哪些是上周目的账。')
+        beaten = [i for i, st, _ in rows if st and st >= 1]
+        print('  其中 >=1 的卡片 %d 张' % len(beaten))
+        if a.filter:
+            for i, st, r in rows:
+                if a.filter in str(i):
+                    print('     card=%d stage=%s isRead=%s' % (i, st, r))
         return 0
 
     if a.cmd == 'chest':
