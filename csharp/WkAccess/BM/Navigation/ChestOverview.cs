@@ -50,9 +50,29 @@ public sealed class ChestEntry
 /// 数据 = 打包携带的 chest-overview.tsv（176 行，从游戏 pak 的奖励掉落表离线对账出来的容器清单，
 /// 含章节/分类/区域名/guid/坐标；对账过程见 _saves-probe/章节宝箱-离线结论.md）。
 ///
-/// 状态判定：**只认 `InteractUnitStatePersistent == AfterInactive(3)` = 已开**。
+/// 状态判定（**2026-10-02 二次订正**）：看 **`InteractUnitStatePersistent` 与
+/// `ActionGroupIDPersistent` 这一对儿**，不是只看 state。游戏存档只存这两个字段（`BUC_InteractData`
+/// 的 `f1/f2`；`RewardDropID` 不进存档），所以"开没开"只能从这一对儿读出来。
 ///
-/// 2026-10-01 重大订正（见 docs\宝箱与稀罕材料-获取判据考证.md）：
+/// **两种"已开"写法**（236 份存档全量对账 + 官方交互单位表 `interactive-comm-pb.txt` 交叉核对；
+/// 复算方法见 docs\宝箱与稀罕材料-获取判据考证.md §三：导全量 BUC 记录 → 按 guid 聚合 (state, ag)
+/// → 与官方表 `f10`（默认组）对账 → 逐容器定签名）：
+///   ① 主流写法（清单 176 条里 **170 条**）：开完 `state` 落 `AfterInactive(3)`，`ag` 全程不变
+///      （语料里同一个箱子在 `2`＝未开·可交互 ↔ `3`＝已开 之间来回，ag 一直是同一个默认组）。
+///   ② 换组写法（清单里 5 条有换组证据）：开完 `state` 落 `1`（"交互后不可交互"没写进 state），
+///      真凭据是 **`ag` 从默认组（`unitId*100+1`）换成了下一组**。
+///      这 5 条里 4 条是战场宝箱（已改走 boss 死亡台账），**只有 1 条必须靠 ag 认**：
+///      **沙门村-井底·疯虎洞棺材**（交互单位 2010「黄风庙棺材」，官方表 f10=201001）——
+///      未开 = `ag=0`（本轮回没进过这张子图）或 `state=2/ag=201001`（进了、可交互）；
+///      已开 = `state=1/ag=201002`。**它永远到不了 3**（236 份语料里 3 出现 0 次）。
+///      ⇒ 上一版"只认 3"会让这口棺材**开完照旧念未开**（用户 2026-10-02 实机原话）。
+///      互证（同一个存档位、同一个周目、state 一动没动）：开之前 2026-10-01 17:29 那份档是 `(1,0)`，
+///      开完 2026-10-02 06:41:12 那份档是 `(1,201002)`，同一时刻日志里念的是「获得灵蕴×3600」。
+///      "已开组"作为**例外表**写在代码里（<see cref="DoneByAg"/>，键 = guid 末段资产名，值 = 已开组 ID），
+///      跟 <see cref="ArenaBossKey"/> 一个路子：例外一条一条带证据进表；
+///      **不在表里的容器一律只认 3**（保守：宁可漏报已开，也绝不虚报已开）。
+///
+/// 2026-10-01 订正（见 docs\宝箱与稀罕材料-获取判据考证.md）：
 /// 原来用 `EnvironmentScanner.IsInteractDone` 的「1 或 3 = 已开」，那是**错的**。
 /// 官方枚举名（protobufdb-all.cs）：`0 默认 / 1 交互前不可交互 / 2 交互前可交互 / 3 交互后不可交互`。
 /// `1` 是 `OnSendUpdateInteractGroup` 按交互组重算时**随手写进去的默认桶**
@@ -60,12 +80,8 @@ public sealed class ChestEntry
 /// `BIS_InteractiveObjControlSystem.cs:41-79`），玩家什么都不用做它就会出现。
 /// 而 `3` 全游戏**只有一个写入点**：`BUS_InteractCompImpl.cs:825-829`，
 /// 一次性交互（`ResetAction == No`）跑完那一刻。
-/// 312 份存档实测：一份「第一章00开篇、什么都没做」的档里 661 条 BUC 记录中 `3` 有 0 条、`1` 有 180 条；
-/// 而清单里这 5 个箱子的 `1` 是**恒定的**——
-///   赤髯龙战场 / 小骊龙战场 / 青背龙战场：311/311 份存档全是 `1`（**永远到不了 3**）
-///   沙门村-井底·疯虎洞棺材（关卡名 `HFM_HouHu_Cave01`，游戏关卡表叫「业缘洞天」）231/311、
-///   盘丝洞·村前大院 154/311（这两处是 1 →（真开）→ 3）
-/// ⇒ 旧口径让这 5 个箱子**从开局第一秒就报「已开」**，其中 2 个还是开之前开之后念的一模一样。
+/// 312 份存档实测：一份「第一章00开篇、什么都没做」的档里 661 条 BUC 记录中 `3` 有 0 条、`1` 有 180 条。
+/// ⇒ 旧口径让这几个"从来不是 3"的箱子**从开局第一秒就报「已开」**。
 ///
 /// 战场宝箱的特殊处理（<see cref="ArenaBossKey"/>）：那 4 个箱子的交互位根本不携带"开过"信息，
 /// 「开没开」只能问「本轮回这个 boss 死了没有」——走游戏自己的**死亡单位台账**
@@ -76,8 +92,8 @@ public sealed class ChestEntry
 /// 两处不一致时**以概览为准**（概览是逐条对着存档状态表算的，不是启发式）。
 ///
 /// 状态的两个来源（先活体、后持久表），这是本功能能做"整章"的关键：
-///   ① 活体：当前地图的交互物 actor 按 guid 匹配 → 读它身上的 BUC_InteractData.InteractUnitStatePersistent
-///      （与右键扫描读的是同一个字段）；
+///   ① 活体：当前地图的交互物 actor 按 guid 匹配 → 读它身上的 BUC_InteractData 那两个字段
+///      （与右键扫描读的是同一个 actor）；
 ///   ② 存档持久表：BIC_PersistentECSData.FindBUCDataByGuid(guid, levelId, out buc) —— 复活/读档时整张表都在内存里，
 ///      **没加载的地图也有记录**（但注意：二周目重置后只有**进过的关卡**才有记录，见下方 ④）；
 ///      注意必须用 FindBUCDataByGuid（只读）：FindOrAllocBUCDataByGuid 会给没记录的目标凭空建一条，
@@ -111,6 +127,27 @@ public static class ChestOverview
         { "LYS_Item_Jianlong", "UGuid.LYS.JianLong.Fight" },          // 青背龙战场
         { "PSD_Monster_FoShouChong", "UGuid.PSD.FSC01.foshouchong" }, // 佛手虫战场
     };
+
+    /// <summary>「换交互组」型容器 → 它**开过以后**的 `ActionGroupIDPersistent`（"已开组"）。
+    /// 这类容器开完 `state` 会落 `1`（跟"没进过这张图"长得一样），凭据只有交互组。
+    /// 键 = guid 的资产名段（末段，如 `HFM_Coffin_C_1`）。依据见类注释「两种已开写法」：
+    /// 语料 236 份存档的逐容器签名 + 官方交互单位表 `f10`（默认组）对账 + 用户实机开箱前后同档互证。
+    /// **别凭猜加第 2 条**（口径同 <see cref="ArenaBossKey"/>）：加之前先在语料里核出"未开/已开"两组值，
+    /// 并确认已开组 ≠ 默认组（`unitId*100+1`）。</summary>
+    static readonly Dictionary<string, int> DoneByAg = new(StringComparer.Ordinal)
+    {
+        // 沙门村-井底·疯虎洞棺材（关卡 HFM_HouHu_Cave01，交互单位 2010「黄风庙棺材」，默认组 201001）：
+        // 未开 = ag 0 或 (state2, ag201001)；已开 = (state1, ag201002)。236 份语料里 state 从没到过 3。
+        { "HFM_Coffin_C_1", 201002 },
+    };
+
+    /// <summary>这条记录"已开"要认的交互组 ID（0 = 只认 state==3）。guid 末段是资产名。</summary>
+    static int DoneAgOf(string guid)
+    {
+        int i = guid.LastIndexOf('-');
+        var asset = i >= 0 && i + 1 < guid.Length ? guid.Substring(i + 1) : guid;
+        return DoneByAg.TryGetValue(asset, out var v) ? v : 0;
+    }
 
     static List<ChestEntry>? _all;
     static bool _loadFailed;
@@ -242,6 +279,7 @@ public static class ChestOverview
         e.HasRecord = false;
 
         int? state = null;
+        int ag = 0;              // ActionGroupIDPersistent：少数容器（棺材那类）靠它认"开过"，见类注释
         UObject? world = null;   // 出了 try 还要用（战场宝箱问 boss 死亡台账）
         try
         {
@@ -255,6 +293,7 @@ public static class ChestOverview
                 if (d != null)
                 {
                     state = (int)d.InteractUnitStatePersistent;
+                    ag = d.ActionGroupIDPersistent;
                     e.ObjName = SafeObjectName(d);
                 }
             }
@@ -274,6 +313,7 @@ public static class ChestOverview
                     if (d2 != null)
                     {
                         state = (int)d2.InteractUnitStatePersistent;
+                        ag = d2.ActionGroupIDPersistent;
                         e.ObjName = SafeObjectName(d2);
                     }
                 }
@@ -287,6 +327,7 @@ public static class ChestOverview
                     && buc != null && buc.BUCInteractData != null)
                 {
                     state = buc.BUCInteractData.InteractUnitStatePersistent;
+                    ag = buc.BUCInteractData.ActionGroupIDPersistent;
                 }
             }
         }
@@ -299,9 +340,17 @@ public static class ChestOverview
             }
         }
 
-        // 没有记录 = 从没交互过 = 未开（口径：只认 AfterInactive(3)，1 是"暂不可交互"的默认桶）
+        // 判据 = (`InteractUnitStatePersistent`, `ActionGroupIDPersistent`) 这一对儿，见类注释「两种已开写法」：
+        //   ① 绝大多数容器（清单里 170/176）开完 state 落 `AfterInactive(3)` → 认 3；
+        //   ② 少数容器（棺材那类）开完是**换交互组 + state 落 1**，永远到不了 3 → 认"已开组"。
+        // 没有记录 = 从没交互过 = 未开（口径：1 是"此刻这个交互组不可交互"的默认桶，单独一个 1 不算开）。
+        int wantAg = DoneAgOf(e.Guid);   // 0 = 这个容器不走换组机制，只认 state==3
+        bool doneByAg = wantAg > 0 && ag == wantAg;
         e.HasRecord = state != null;
-        e.Done = state == 3;
+        e.Done = state == 3 || doneByAg;
+        if (wantAg > 0)   // 走换组机制的容器逐条留痕（这类容器的 state 长得跟"没开"一样，必须能复盘）
+            A11yLog.Info($"[ChestOverview] 交互组判据: {e.Name} state={(state.HasValue ? state.Value.ToString() : "无记录")}"
+                         + $" ag={ag} 已开组={wantAg} → {(e.Done ? "已开" : "未开")}");
 
         // 战场宝箱：交互位不携带"开过"信息（永远是 1），改成问「本轮回这只 boss 死了没有」。
         // 台账读不到时保留上面按 3 算的结果（宁可保守报未开，也不虚报已开）。
