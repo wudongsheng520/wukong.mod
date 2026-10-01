@@ -439,12 +439,54 @@ public static class EnvironmentScanner
     public static string AppendDone(string name, AActor actor)
         => IsInteractDone(actor) ? $"{name}【已激活】" : name;
 
+    /// <summary>本轮回这个单位死了没有 —— 游戏自己的**死亡单位台账**（2026-10-01 新增）。
+    /// `BIC_GlobalActorData.GetActorAliveState(键)`：表里没这个键 = 默认活着。
+    /// 存档侧对应 `ArchiveB1.LevelArchiveBaseData.DeadUnitData`：
+    /// 写 `BIS_LevelManager.cs:185-191`（`GlobalActorData.GetDeadUnitsDataToArchive()`），
+    /// 读回 `:140-144`（`Evt_LoadActorAliveState`），进轮回整表重建（`:59-63`）⇒ **按本轮回**。
+    /// 这是"boss 本轮回打没打过"的**权威判据**，游戏自己在 `FGuardCondition_UnitsDead` 里用的也是它。
+    ///
+    /// **影神图（`RoleCs.Collection.MonsterCollectionList[].StoryStatus.CollectionStage`）不是**：
+    /// 它跨轮回保留（`b1ui-all.cs:213536-213547` 的轮回清理名单里没有 Collection），
+    /// 只说明"曾经打死过"。二周目拿它判本轮回必然虚报。
+    ///
+    /// 返回 null = 台账读不到（不在游戏里 / 世界没就绪）——调用方**不许**把 null 当活着或死了，
+    /// 只能退回别的判据。</summary>
+    public static bool? IsUnitDead(UObject? world, string unitGuid)
+    {
+        if (world == null || string.IsNullOrEmpty(unitGuid)) return null;
+        try
+        {
+            var gad = BGU_DataUtil.GetGameInstanceReadonlyData<IBIC_GlobalActorData, BIC_GlobalActorData>(world);
+            if (gad == null) return null;
+            return !gad.GetActorAliveState(unitGuid);
+        }
+        catch (Exception ex)
+        {
+            if (!_warnedUnitDead)
+            {
+                _warnedUnitDead = true;
+                A11yLog.Error($"[EnvironmentScanner] 死亡单位台账读取异常（后续同类只记一次）: {ex.Message}");
+            }
+            return null;
+        }
+    }
+
+    static bool _warnedUnitDead;
+
     /// <summary>这个交互物是不是"已经交互过、再也没价值了"（宝箱已开 / 采集物已采 / 大门已开 /
     /// 拨浪鼓已摇）。白名单只认 宝箱(StandardObj/StrangeBox)/采集物(Collection)——
     /// TaskNpc(马面)/boss 等即使 state 落 AfterInactive/BeforeInactive 也不算
     /// （血条单位死亡也落这档，不能当成"已激活"）。
     /// 2026-09-24 加：扫描播报给这类目标加"【已激活】"后缀，玩家一眼（一耳朵）知道不用再跑一趟。
-    /// （原先还被传送落点微调用来跳过已开过的目标；那套微调已于 2026-09-24 晚撤掉。）</summary>
+    /// （原先还被传送落点微调用来跳过已开过的目标；那套微调已于 2026-09-24 晚撤掉。）
+    ///
+    /// ⚠️ 2026-10-01 已知局限：`BeforeInactive(1)` 是 `OnSendUpdateInteractGroup` 写的
+    /// "此刻这个交互组不可交互"默认桶，**不代表已经干预过**（一份"开局什么都没做"的存档里
+    /// 就有 180 条记录是 1）。这里保留 1 是因为**机关类**（大门/拨浪鼓）交互完确实落 1
+    /// （团队实机探针），但它在宝箱上是假信号。
+    /// ⇒ **两个概览（ChestOverview / RareMaterialOverview）已改成只认 3**，这里的后缀只是
+    /// "可能已激活"的提示，**冲突时以概览为准**。要彻底修这里，得先按交互类型分开定判据。</summary>
     public static bool IsInteractDone(AActor actor)
     {
         try

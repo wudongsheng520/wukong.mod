@@ -33,7 +33,7 @@ public sealed class ChestEntry
     /// 坐标在"子关卡之间空间重叠"的关卡（隐·旧观音禅院就是主寺的同坐标旧版）根本没法判归属，
     /// 所以只认活体。</summary>
     public bool SameMap;
-    /// <summary>是否已开/已领（持久状态 1 或 3）。</summary>
+    /// <summary>是否已开（持久状态 `AfterInactive(3)`）。**只认 3**，见类注释。</summary>
     public bool Done;
     /// <summary>两条路（活体 / 存档持久表）里读到过记录吗。false = 从没交互过，或**两条路都失效了**
     /// ——后者会让整章的箱子全报"未开"，是这套功能唯一需要盯的失败模式，所以单留一个标记进日志。</summary>
@@ -50,19 +50,43 @@ public sealed class ChestEntry
 /// 数据 = 打包携带的 chest-overview.tsv（176 行，从游戏 pak 的奖励掉落表离线对账出来的容器清单，
 /// 含章节/分类/区域名/guid/坐标；对账过程见 _saves-probe/章节宝箱-离线结论.md）。
 ///
-/// 状态判定**与右键扫描同一口径**（<see cref="EnvironmentScanner.IsInteractDone"/>）：
-/// 持久状态 <c>BeforeInactive(1)</c> 或 <c>AfterInactive(3)</c> = 已开；<c>2</c>/<c>0</c> = 未开。
-/// 那条口径是 2026-08-30 → 09-05 四轮实机修订出来的（探针实锤：拨浪鼓已摇=1、鼠村出口门已开=1、
-/// 未开大门/未采集=2），**不要另立一套**。
+/// 状态判定：**只认 `InteractUnitStatePersistent == AfterInactive(3)` = 已开**。
+///
+/// 2026-10-01 重大订正（见 docs\宝箱与稀罕材料-获取判据考证.md）：
+/// 原来用 `EnvironmentScanner.IsInteractDone` 的「1 或 3 = 已开」，那是**错的**。
+/// 官方枚举名（protobufdb-all.cs）：`0 默认 / 1 交互前不可交互 / 2 交互前可交互 / 3 交互后不可交互`。
+/// `1` 是 `OnSendUpdateInteractGroup` 按交互组重算时**随手写进去的默认桶**
+/// （`BUS_InteractCompImpl.cs:875-885`；没活体 actor 时甚至直接写存档 proto，
+/// `BIS_InteractiveObjControlSystem.cs:41-79`），玩家什么都不用做它就会出现。
+/// 而 `3` 全游戏**只有一个写入点**：`BUS_InteractCompImpl.cs:825-829`，
+/// 一次性交互（`ResetAction == No`）跑完那一刻。
+/// 312 份存档实测：一份「第一章00开篇、什么都没做」的档里 661 条 BUC 记录中 `3` 有 0 条、`1` 有 180 条；
+/// 而清单里这 5 个箱子的 `1` 是**恒定的**——
+///   赤髯龙战场 / 小骊龙战场 / 青背龙战场：311/311 份存档全是 `1`（**永远到不了 3**）
+///   业缘洞天棺材 231/311、盘丝洞·村前大院 154/311（这两处是 1 →（真开）→ 3）
+/// ⇒ 旧口径让这 5 个箱子**从开局第一秒就报「已开」**，其中 2 个还是开之前开之后念的一模一样。
+///
+/// 战场宝箱的特殊处理（<see cref="ArenaBossKey"/>）：那 4 个箱子的交互位根本不携带"开过"信息，
+/// 「开没开」只能问「本轮回这个 boss 死了没有」——走游戏自己的**死亡单位台账**
+/// `BIC_GlobalActorData.GetActorAliveState(键)`（就是游戏 `FGuardCondition_UnitsDead` 用的那个）。
+///
+/// ★ 这条口径**不再和右键扫描的 `EnvironmentScanner.IsInteractDone` 共用**：
+/// 那个还留着「1 或 3」，因为门/拨浪鼓这类机关的"已开"确实落在 1 上（团队实机探针）。
+/// 两处不一致时**以概览为准**（概览是逐条对着存档状态表算的，不是启发式）。
 ///
 /// 状态的两个来源（先活体、后持久表），这是本功能能做"整章"的关键：
 ///   ① 活体：当前地图的交互物 actor 按 guid 匹配 → 读它身上的 BUC_InteractData.InteractUnitStatePersistent
-///      （与右键扫描读的是同一个字段，所以同一张图里概览与右键绝不会互相矛盾）；
-///   ② 存档持久表：BIC_PersistentECSData.FindBUCDataByGuid(guid) —— 复活/读档时整张表都在内存里，
-///      **没加载的地图也有记录**，所以能统计整章（一期只有当前地图是做不到"本章还剩几个"的）。
+///      （与右键扫描读的是同一个字段）；
+///   ② 存档持久表：BIC_PersistentECSData.FindBUCDataByGuid(guid, levelId, out buc) —— 复活/读档时整张表都在内存里，
+///      **没加载的地图也有记录**（但注意：二周目重置后只有**进过的关卡**才有记录，见下方 ④）；
 ///      注意必须用 FindBUCDataByGuid（只读）：FindOrAllocBUCDataByGuid 会给没记录的目标凭空建一条，
 ///      那是写游戏存档数据，不能干。
-/// 两处都没有记录 = 从没交互过 = 未开（离线交叉表里没开过的箱子就是缺记录或读 2）。
+/// 两处都没有记录 = 从没交互过 = 未开。
+///
+/// ★ 周目（2026-10-01 实证）：宝箱状态是**按本轮回**的——进轮回时 `BIC_PersistentECSData.ResetOnNewGamePlus()`
+/// （`BIC_PersistentECSData.cs:97-122`）把整张 BUC 表逐条筛，只留配了
+/// `PersistentDataDontResetOnNewGamePlus` 的；312 份存档实测白名单**恒为 7 条**（全是 `BP_JiuSpawner_*`
+/// 之类的生成器），**宝箱一条都不在**。所以"记录在 = 本周目的状态"，不需要再乘周目号。
 /// </summary>
 public static class ChestOverview
 {
@@ -71,6 +95,21 @@ public static class ChestOverview
     public const string BucketSpecial = "special";
 
     const string FileName = "chest-overview.tsv";
+
+    /// <summary>战场宝箱 → 它那只 boss 的场景物键（`UGuid.*`）。
+    /// 这 4 个箱子的 `InteractUnitStatePersistent` **永远读 1、永远到不了 3**（312 份存档实测），
+    /// 所以"开没开"只能等价成"本轮回这只 boss 死了没有"，读游戏自己的死亡单位台账
+    /// `BIC_GlobalActorData.GetActorAliveState(键)`（游戏自己在 `FGuardCondition_UnitsDead` 里就是这么用的）。
+    /// 键的来源：反编译状态机在成品存档里逐条核到（见 docs\宝箱与稀罕材料-获取判据考证.md）；
+    /// **别凭名字猜第 5 条**，加之前先在同一份存档里核到键。
+    /// 按 `Level`（子关卡名）索引，一个战场箱一个关卡。</summary>
+    static readonly Dictionary<string, string> ArenaBossKey = new(StringComparer.Ordinal)
+    {
+        { "HFS_WoodDragon_01", "UGuid.HFS.WoodDragon" },              // 赤髯龙战场
+        { "HFM_DustDragon_01", "UGuid.HFM.LiLong" },                  // 小骊龙战场
+        { "LYS_Item_Jianlong", "UGuid.LYS.JianLong.Fight" },          // 青背龙战场
+        { "PSD_Monster_FoShouChong", "UGuid.PSD.FSC01.foshouchong" }, // 佛手虫战场
+    };
 
     static List<ChestEntry>? _all;
     static bool _loadFailed;
@@ -202,6 +241,7 @@ public static class ChestOverview
         e.HasRecord = false;
 
         int? state = null;
+        UObject? world = null;   // 出了 try 还要用（战场宝箱问 boss 死亡台账）
         try
         {
             // ① 本区域活体（与右键扫描同源：同一个 actor、同一个字段）
@@ -218,8 +258,8 @@ public static class ChestOverview
                 }
             }
 
-            var world = WkUtils.GetWorld();
-            if (world == null) { e.HasRecord = state != null; e.Done = state == 1 || state == 3; return; }
+            world = WkUtils.GetWorld();
+            if (world == null) { e.HasRecord = state != null; e.Done = state == 3; return; }
 
             // ② 兜底找活体（世界枚举里没有：可能没挂 BUS_GuidComp，走游戏自己的 guid→actor 表）
             if (e.Actor == null)
@@ -258,9 +298,23 @@ public static class ChestOverview
             }
         }
 
-        // 没有记录 = 从没交互过 = 未开（口径同 EnvironmentScanner.IsInteractDone：1/3 已开，2/0 未开）
+        // 没有记录 = 从没交互过 = 未开（口径：只认 AfterInactive(3)，1 是"暂不可交互"的默认桶）
         e.HasRecord = state != null;
-        e.Done = state == 1 || state == 3;
+        e.Done = state == 3;
+
+        // 战场宝箱：交互位不携带"开过"信息（永远是 1），改成问「本轮回这只 boss 死了没有」。
+        // 台账读不到时保留上面按 3 算的结果（宁可保守报未开，也不虚报已开）。
+        if (e.Bucket == BucketArena && ArenaBossKey.TryGetValue(e.Level, out var bossKey))
+        {
+            bool? dead = EnvironmentScanner.IsUnitDead(world, bossKey);
+            if (dead.HasValue)
+            {
+                e.Done = dead.Value;
+                e.HasRecord = true;
+                A11yLog.Info($"[ChestOverview] 战场宝箱按 boss 死亡台账判定: {e.Name} "
+                             + $"boss={bossKey} → {(dead.Value ? "已击败(箱可拿)" : "未击败")}");
+            }
+        }
 
         // 距离方位：**只对枚举到活体的箱子算**。没活体时坐标是 pak 里的静态值，跨子关卡不可比——
         // 算出来的"4 米"会指向空地（2026-09-25 实机踩坑，见 SameMap 注释）。
