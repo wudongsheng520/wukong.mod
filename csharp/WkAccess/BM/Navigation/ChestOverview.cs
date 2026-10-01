@@ -13,7 +13,7 @@ public sealed class ChestEntry
     public string Bucket = ChestOverview.BucketChapter;
     /// <summary>游戏内部子关卡名（如 HFS01_Item_Treasure_Forest），只进日志。</summary>
     public string Level = "";
-    /// <summary>菜单里的显示名（区域中文名 / "赤髯龙战场" / "业缘洞天棺材"）。</summary>
+    /// <summary>菜单里的显示名（区域中文名 / "赤髯龙战场" / "沙门村-井底·疯虎洞棺材"）。</summary>
     public string Name = "";
     /// <summary>存档持久表的主键（= BUS_GuidComp.UnitRandomGuid，见离线结论 §二）。</summary>
     public string Guid = "";
@@ -63,7 +63,8 @@ public sealed class ChestEntry
 /// 312 份存档实测：一份「第一章00开篇、什么都没做」的档里 661 条 BUC 记录中 `3` 有 0 条、`1` 有 180 条；
 /// 而清单里这 5 个箱子的 `1` 是**恒定的**——
 ///   赤髯龙战场 / 小骊龙战场 / 青背龙战场：311/311 份存档全是 `1`（**永远到不了 3**）
-///   业缘洞天棺材 231/311、盘丝洞·村前大院 154/311（这两处是 1 →（真开）→ 3）
+///   沙门村-井底·疯虎洞棺材（关卡名 `HFM_HouHu_Cave01`，游戏关卡表叫「业缘洞天」）231/311、
+///   盘丝洞·村前大院 154/311（这两处是 1 →（真开）→ 3）
 /// ⇒ 旧口径让这 5 个箱子**从开局第一秒就报「已开」**，其中 2 个还是开之前开之后念的一模一样。
 ///
 /// 战场宝箱的特殊处理（<see cref="ArenaBossKey"/>）：那 4 个箱子的交互位根本不携带"开过"信息，
