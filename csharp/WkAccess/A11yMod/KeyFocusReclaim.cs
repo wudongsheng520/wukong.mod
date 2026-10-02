@@ -44,6 +44,14 @@ namespace WkAccess.A11yMod;
 /// "框架焦点=无 引擎焦点=无"，于是孪生翻译一次都没轮到；现在这种情形下用页面自己的
 /// <c>CurFocusType</c>（当前类型）定位到键盘那棵（只对自带双树映射表的页面生效）。</para>
 ///
+/// <para><b>2026-10-03 的第三步：方向键为什么还是不动</b>：焦点、朗读、回车都通了以后，
+/// 实机日志（<c>[导航诊断]</c>）证明方向键**确实进到了游戏的 UI 导航里**，可游戏给回来的落点
+/// 全在被折叠的手柄那棵树上（<c>OnCustomWidgetNav</c> 只查 <c>GPItemDic</c>，见
+/// <c>_decomp-b1ui/B1UI.GSUI/UITalentMain.cs:651</c>），焦点过去不了 → "按了跟没按一样"。
+/// 于是加第三个入口 <see cref="TranslateNavTarget"/>：**只把落点换成同格的键盘侧控件**
+/// （<c>KBItemDic</c> 同一个键，严格版查找 <c>StrictTwin</c>），方向仍由游戏自己算。
+/// 挂在 <c>A11yMod/Patches/TalentNavBridge.cs</c>（<c>BUI_Button.OnCustomWidgetNavigation</c> 的后置）。</para>
+///
 /// <para><b>闸（为什么不会乱抢焦点）</b>：开关关着不动；手柄在用不动（那条路游戏自己在走）；
 /// 不是界面输入态不动（战斗中/HUD 上绝不插手）；不是栈顶本页不动；页面框架没记着焦点控件时
 /// 只在双树页面上按页面自己的类型定位；**焦点控件可见、且引擎焦点已经在上头不动**
@@ -55,8 +63,9 @@ namespace WkAccess.A11yMod;
 /// <para><b>两个开关</b>：父开关＝设置菜单 F3 →「界面显示」→「键盘焦点框」（<see cref="KeyFocusFrame"/>，
 /// 管焦点外观 + 本类回推）；子开关＝同一组里的「修行页键盘焦点」（<see cref="TwinEnabled"/>，
 /// 只管这页的双树翻译）——留着它是因为修行页这一套还在观察期，出怪状态可以一句话关掉、
-/// 不影响别的页面。触发点见 <c>A11yMod/Patches/GSUIPage.cs</c>（页面回栈顶、输入触发）
-/// 与 <c>A11yMod/Patches/BUI_Button.cs</c>（焦点进入）。</para>
+/// 不影响别的页面。触发点见 <c>A11yMod/Patches/GSUIPage.cs</c>（页面回栈顶、输入触发）、
+/// <c>A11yMod/Patches/BUI_Button.cs</c>（焦点进入）与 <c>A11yMod/Patches/TalentNavBridge.cs</c>
+/// （方向键落点桥接）——三个入口共用这两个开关。</para>
 /// </summary>
 public static class KeyFocusReclaim
 {
@@ -161,6 +170,58 @@ public static class KeyFocusReclaim
         }
     }
 
+    // ── 入口 3：游戏问"这个方向往哪走"（Patches/TalentNavBridge.cs 的 Post 里调）─────
+
+    /// <summary>把游戏自己那条导航图算出来的落点，从"折叠的手柄树"翻译成"看得见的键盘树"
+    /// （2026-10-03 实机日志定的案，见 <c>docs/键盘焦点框实验-20261002.md</c> 第十节）。
+    ///
+    /// <para><b>为什么需要这一步</b>：这一页给两棵树注册的是**同一个**导航委托
+    /// （<c>UITalentMain.SetCustomNav</c>，<c>_decomp-b1ui/B1UI.GSUI/UITalentMain.cs:638</c>），
+    /// 而委托本体 <c>OnCustomWidgetNav</c>（<c>:651</c>）算目标时**只查 <c>GPItemDic</c>**
+    /// （<c>:653</c>）—— 于是键盘那棵上的控件按方向键，游戏算出来的落点全在已折叠的手柄树上，
+    /// 焦点过去不了，方向键等于没反应（实机日志：<c>方向=Right → 目标=BI_SkillIcon_GP_Left_C</c>，
+    /// 之后再无任何焦点事件）。<b>这里只把落点换成"同一个键在 <c>KBItemDic</c> 里的那一项"</b>
+    /// —— 方向的判定仍然完全由游戏自己的 <c>SpellTypeNavDic</c> 做，不注入按键、不模拟手柄。</para>
+    ///
+    /// <para><b>闸（为什么不会乱改别的页面）</b>：两个开关关着不动；出发点必须**是这一页键盘字典
+    /// 里的控件**（手柄那棵当出发点时一律不插手）；落点必须**不在**键盘字典里（游戏没指错就不动）；
+    /// 栈顶页必须带 GP/KB 双字典；找不到同格项、或同格项自己不可用（被藏/不能聚焦）就原样返回。
+    /// <paramref name="why"/> 只在"没改"时给一句原因进日志，便于下一次实机分辨是哪条闸挡的。</summary>
+    public static BUI_Button? TranslateNavTarget(BUI_Button? source, BUI_Button? target, out string why)
+    {
+        why = "";
+        try
+        {
+            if (!KeyFocusFrame.Enabled) { why = "总开关关着"; return null; }
+            if (!TwinEnabled) { why = "修行页开关关着"; return null; }
+            if (source == null || target == null) { why = "这一方向游戏本来就没邻居"; return null; }
+            if (source == target) { why = "落点就是自己"; return null; }
+
+            var page = GSG.UIMgr?.GetStackTopUIPage();
+            if (page == null) { why = "读不到栈顶页面"; return null; }
+            if (!IsTwinPage(page)) { why = "栈顶页不是双树页"; return null; }
+
+            var kb = Dict(page, "KBItemDic");
+            if (kb == null || kb.Count == 0) { why = "页面键盘字典是空的"; return null; }
+            if (!InDict(kb, source)) { why = "出发点不在页面键盘字典里"; return null; }
+            if (InDict(kb, target)) { why = "落点本来就在键盘那棵上"; return null; }
+
+            var twin = StrictTwin(page, target);
+            if (twin == null) { why = "键盘字典里没有同格的项"; return null; }
+            if (!Usable(twin))
+            {
+                why = $"同格项不可用（可见={Shown(twin)}，被藏={HiddenInTree(twin)}，可聚焦={CanFocus(twin)}）";
+                return null;
+            }
+            return twin;
+        }
+        catch (Exception ex)
+        {
+            why = $"异常: {ex.GetType().Name}: {ex.Message}";
+            return null;
+        }
+    }
+
     // ── 孪生翻译：看不见的 GP 控件 → 同格的 KB 控件 ──────────────────────────────
 
     /// <summary>这一页是不是"自带 GP/KB 双树映射表"的页面（修行页）。</summary>
@@ -220,6 +281,40 @@ public static class KeyFocusReclaim
             if (Usable(b)) return b;
         }
         return null;
+    }
+
+    /// <summary>严格版孪生查找（导航桥接专用）：**只认**"在 GP 字典里按 GSID 认出这一格、再用同一个键取
+    /// KB 项"这一步 —— <see cref="TwinOf"/> 后面那两级兜底（当前类型、字典里第一个可用的）是给
+    /// "找回丢掉的焦点"用的，当**导航落点**用会跳到不相干的格子上去，所以这里一级都不要。</summary>
+    static BUI_Button? StrictTwin(GSUIPage page, BUI_Button gpBtn)
+    {
+        var gp = Dict(page, "GPItemDic");
+        var kb = Dict(page, "KBItemDic");
+        if (gp == null || kb == null) return null;
+
+        int gsid = SafeGsid(gpBtn);
+        if (gsid < 0) return null;
+
+        foreach (DictionaryEntry e in gp)
+        {
+            var b = ButtonOf(e.Value);
+            if (b == null || SafeGsid(b) != gsid) continue;
+            return ButtonOf(SafeIndex(kb, e.Key));      // 同一个键 = 同一格的键盘侧
+        }
+        return null;
+    }
+
+    /// <summary>这个控件是不是字典里那一项（按 GSID 认）。</summary>
+    static bool InDict(IDictionary dict, BUI_Button btn)
+    {
+        int gsid = SafeGsid(btn);
+        if (gsid < 0) return false;
+        foreach (DictionaryEntry e in dict)
+        {
+            var b = ButtonOf(e.Value);
+            if (b != null && SafeGsid(b) == gsid) return true;
+        }
+        return false;
     }
 
     /// <summary>当前栈顶链上"带 GP/KB 双树映射表"的那一页（修行页）。找不到就返回 null。</summary>

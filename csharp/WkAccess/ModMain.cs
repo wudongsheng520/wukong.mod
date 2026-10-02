@@ -166,9 +166,11 @@ public sealed class WkAccess : ICSharpMod
         // 机制/闸/风险见 KeyFocusReclaim 类注释。
         KeyFocusReclaimPatch.Apply(_harmony);
 
-        // 临时诊断（2026-10-03，验证完即撤）：修行页方向键到底有没有进到游戏的 UI 导航里。
-        // 只写日志、不改返回值、不改状态；由来与两条岔路见 BUI_ButtonNavProbe 类注释。
-        BUI_ButtonNavProbe.Apply(_harmony);
+        // 修行页方向键桥接（2026-10-03，同一实验的第三半）：实机日志证明方向键**进了**游戏的 UI 导航，
+        // 只是游戏算出来的落点全在被折叠的手柄那棵树上（OnCustomWidgetNav 只查 GPItemDic），
+        // 焦点过去不了。这里把落点换成同格的键盘侧控件 —— 方向仍由游戏自己算，不模拟手柄、不注入按键。
+        // 闸与由来见 TalentNavBridge / KeyFocusReclaim.TranslateNavTarget 的类注释。
+        TalentNavBridge.Apply(_harmony);
 
         // 物品到手播报（2026-09-28 用户拍板"换回第一个最原始的那个"）：回退到最原始的面板朗读——
         // 读 UIMDropMain 的 DropItemList/DropMiddleItem/SpiritItem，挂在 PopupSpeaker 的轮询里
