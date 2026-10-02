@@ -81,6 +81,7 @@ public sealed class WkAccess : ICSharpMod
         EnvironmentScanSpeaker.SetAlive();   // 扫描后台任务存活标志（热重载复位，2026-08-11）
         TalentOverviewSpeaker.SetAlive();    // 灵光点修正任务存活标志（热重载复位，2026-08-11）
         XInputPoller.Start();
+        MouseHoldKeys.Start();   // 键盘 J/K = 鼠标左/右键按住松开（2026-10-03 用户键位表）
 
         // 剧情导航数据（story.json 剧情表；进度记录已按用户要求移除，2026-08-10）
         StoryData.TryLoad();
@@ -323,6 +324,7 @@ public sealed class WkAccess : ICSharpMod
         BattleSpeaker.Stop();
         SceneMonitor.Stop();
         XInputPoller.Stop();
+        MouseHoldKeys.Stop();   // 鼠标键注入轮询停（停时会把按着的左/右键松开，2026-10-03）
         SpatialBeep.Stop();
         EnvironmentScanSpeaker.Stop();   // 扫描后台任务（叮声循环/延迟播报）存活标志关闭（2026-08-11）
         TalentOverviewSpeaker.Stop();    // 灵光点修正任务存活标志关闭（2026-08-11）

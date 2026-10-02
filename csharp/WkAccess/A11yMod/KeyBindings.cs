@@ -95,13 +95,17 @@ internal static class KeyBindings
         // V 朗读当前物品/装备/技能描述（手柄 Y 键的键盘等价键，同一段实现）
         Utils.RegisterKeyBind(Key.V, SpeakCurrentItemDescription);
 
+        // J / K 不在这里注册：它们是"按住/松开"而不是"按一下"，加载器键位只有按下沿、没有松开回调，
+        // 所以 J/K 由 A11yMod/MouseHoldKeys.cs 自己 10ms 轮询（读 GetAsyncKeyState → 注入鼠标消息）。
+        // 那一路的守卫（前台窗口/输入页面/mod 的门/非游戏内）写在 MouseHoldKeys.Allowed 里。
+
         // 注册结果留一行日志：实机若按 F3 没反应，先看这里有没有注册上
         A11yLog.Info("[键位] 已注册: 设置菜单=" + menuKey.KeyString
                      + " 上下=" + upKey.KeyString + "/" + downKey.KeyString + " 左右/回车/E=门内"
                      + " 剧情菜单=F2"
                      + " 环境=O/U/I(反向=Shift+O/U/I)"
                      + " Alt+O/U/I=锁定 Alt+Shift+O/U/I=传送 Alt+Enter=解锁全部"
-                     + " \\=朝向 G=血量 H=状态 Alt+\\=信标 Shift+\\=坐标 V=物品描述");
+                     + " \\=朝向 G=血量 H=状态 Alt+\\=信标 Shift+\\=坐标 V=物品描述 J/K=鼠标左/右键按住松开");
 
         // Y（手柄）→ 朗读当前聚焦背包物品的描述（2026-08-14 实测：RegisterGamePadBind 有效，
         // 保持加载器绑定通道；勿改 XInputPoller 双通道——会双播报）
