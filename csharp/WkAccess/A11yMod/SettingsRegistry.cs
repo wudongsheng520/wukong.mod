@@ -115,6 +115,12 @@ public static class SettingsRegistry
     /// <summary>「本章稀罕材料概览」组（2026-09-27：这一回还有哪些稀罕材料没拿到、在哪拿）。</summary>
     public static SettingGroup RareMaterialGroup = null!;
 
+    /// <summary>「界面显示」组（2026-10-02：键盘焦点框实验开关单开一条主菜单）。</summary>
+    public static SettingGroup UiGroup = null!;
+
+    /// <summary>键盘焦点框开关（实验，默认关；见 <see cref="KeyFocusFrame"/>）。</summary>
+    public static SettingDef KeyFocusFrameSetting = null!;
+
     public static void Init()
     {
         Build();
@@ -275,6 +281,15 @@ public static class SettingsRegistry
             EmptyHint = "现在列不出稀罕材料（不在游戏里，或者材料清单没装上）",
         };
         _groups.Add(RareMaterialGroup);
+
+        // 「界面显示」（2026-10-02 用户实验：键盘方向键能不能像手柄那样看见焦点框）。
+        // **加在最后（第 8 条）**，不动前面七条的位置——盲人靠"第几条"记路径。
+        // 默认关：不打开时这条链一个字节都不改，行为与加它之前完全一致（可随时对比开关前后）。
+        // 机制、为什么默认不显示、风险边界（只改运行期显示属性，不碰文件/存档）见 A11yMod/KeyFocusFrame.cs。
+        UiGroup = new SettingGroup { Name = "界面显示" };
+        KeyFocusFrameSetting = Bool(UiGroup, "ui.keyFocusFrame", "键盘焦点框", false,
+            () => KeyFocusFrame.Enabled, KeyFocusFrame.SetEnabled);
+        _groups.Add(UiGroup);
     }
 
     /// <summary>「剧情站点」组的条目 = 当前章节的线路。空列表 = 判不出章节（不在游戏内/story.json 没加载），
