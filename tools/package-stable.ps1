@@ -3,9 +3,10 @@
 #   Set-ExecutionPolicy -Scope Process Bypass -Force; .\tools\package-stable.ps1 -Version 9.21.1
 #
 # 本脚本自己构建稳定版 DLL（dotnet build -p:Stable=true）：
-#   · 编译期整个排除开发用的"战斗捕获"（Ctrl+W：A11y\CaptureLog.cs + BM\Diag\CaptureProbe.cs
-#     连 Harmony 补丁一起不进包，见 WkAccess.csproj 的 Stable 开关）；
-#   · 这份 DLL 不会被部署进游戏目录——开发机的 mod 目录照旧留着带 Ctrl+W 的调试版。
+#   · 2026-10-02 起包里**不可能**再出现开发功能：战斗捕获（原 Ctrl+W）/ 全量单位清单导出 / 路线录制（原 Ctrl+E）/
+#     真实轨迹录制（原 Ctrl+Y）/ 技能表同步（原 Ctrl+S）的文件与调用点已整块移出主线源码
+#     （归档在分支 archive/dev-features-20261002），普通构建也不带；
+#     -p:Stable=true 现在只剩一个作用——**不把这份 DLL 部署进游戏目录**（开发机的 mod 目录留着调试版）。
 # 其余文件（加载器框架 / NAudio / json 数据 / hrtf / ypdh.wav）仍从游戏目录镜像：
 # 游戏目录里的 attack-movesets.bundled.json 等是玩家实机跑出来的最新学习数据，比仓库副本新。
 #
@@ -26,7 +27,7 @@
 #                                           Tolk=LGPLv3、nvdaControllerClient=LGPLv2.1。
 #                                           LGPL 随包分发二进制必须附许可证全文，放包根好找。
 #
-# 打完包自检（2026-09-21 加）：重新打开 zip 逐条目比大小 + MD5，再断言包里没有 CaptureProbe/CaptureLog。
+# 打完包自检（2026-09-21 加）：重新打开 zip 逐条目比大小 + MD5，再断言包里没有 5 个开发功能的类型名。
 #   2026-09-28 加第三道：断言运行时数据文件一个不少（防"新加数据文件忘了补打包清单"）；
 #   名单含 ypdh.wav 与 sounds\ 下随包的 wav（后者有才拷、才验）。
 # 注意: 本文件必须保存为带 BOM 的 UTF-8（PowerShell 5.1 对无 BOM 的 UTF-8 按 GBK 解码，中文会把代码行吃掉）。
@@ -67,7 +68,7 @@ catch {
 }
 $proj      = Join-Path $repo 'csharp\WkAccess\WkAccess.csproj'
 $stableDll = Join-Path $repo 'csharp\WkAccess\bin\Debug\net472\WkAccess.dll'
-Write-Host "[BUILD] 稳定版 DLL（-p:Stable=true，排除 Ctrl+W 战斗捕获）..." -ForegroundColor Yellow
+Write-Host "[BUILD] 稳定版 DLL（-p:Stable=true，只是不部署进游戏目录）..." -ForegroundColor Yellow
 & $dotnet build $proj -c Debug -p:Stable=true -v minimal
 if ($LASTEXITCODE -ne 0) { throw "稳定版构建失败（exit code $LASTEXITCODE）" }
 if (-not (Test-Path $stableDll)) { throw "找不到构建产物: $stableDll" }
@@ -185,14 +186,15 @@ $za.Dispose()
 $stagedCount = $staged.Count + 1                             # +1 = 文件校验.txt
 if ($checked -ne $stagedCount) { [void]$bad.Add("条目数不对: zip=$checked staging=$stagedCount") }
 
-# ⑨ 自检二：稳定包里绝不能出现开发功能（CaptureProbe/CaptureLog 是类型名，在 .NET 元数据里是 UTF-8 字节串，
-#    所以直接搜字节就能查；只要这两个类的名字在，就说明 Stable 开关没生效）
+# ⑨ 自检二：包里绝不能出现开发功能（类型名在 .NET 元数据里是 UTF-8 字节串，直接搜字节就能查）。
+#    2026-10-02 起这 5 个开发功能已从主线源码整体删除（归档在分支 archive/dev-features-20261002），
+#    所以这一道从"验证 Stable 开关生效"变成了**回归护栏**：防以后手滑把开发代码拷回主线又打进包。
 if ($null -eq $dllBytes) { [void]$bad.Add('zip 里没有 WkAccess.dll') }
 else {
     $latin = [System.Text.Encoding]::GetEncoding(28591).GetString($dllBytes)
-    # 2026-10-02：名单补齐 csproj 里 Stable 开关排除的全部 5 个文件对应的类型名，不再只看前两个。
-    # （UnitTableDump=全量单位清单导出、RouteRecorder=Ctrl+E 路线录制、TrailRecorder=Ctrl+Y 真实轨迹录制）
-    foreach ($forbidden in 'CaptureProbe', 'CaptureLog', 'UnitTableDump', 'RouteRecorder', 'TrailRecorder') {
+    # 名单 = 已移出主线的全部 5 个文件对应的类型名
+    # （UnitTableDump=全量单位清单导出、RouteRecorder=路线录制、TrailRecorder=真实轨迹录制、SkillTableSyncer=技能表同步）
+    foreach ($forbidden in 'CaptureProbe', 'CaptureLog', 'UnitTableDump', 'RouteRecorder', 'TrailRecorder', 'SkillTableSyncer') {
         if ($latin.Contains($forbidden)) { [void]$bad.Add("稳定包里混进了开发功能: $forbidden") }
     }
 }
@@ -242,5 +244,5 @@ if ($present.ContainsKey('b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\WkAccess.
 Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 $z = Get-Item $zip
 Write-Host "打包完成: $($z.FullName)  $([math]::Round($z.Length/1KB,1)) KB" -ForegroundColor Green
-Write-Host "  自检通过: 条目 $checked 个（逐个比对大小 + MD5）；无 CaptureProbe/CaptureLog/UnitTableDump/RouteRecorder/TrailRecorder" -ForegroundColor Green
+Write-Host "  自检通过: 条目 $checked 个（逐个比对大小 + MD5）；无 CaptureProbe/CaptureLog/UnitTableDump/RouteRecorder/TrailRecorder/SkillTableSyncer" -ForegroundColor Green
 Write-Host "  DLL MD5 : $((Get-FileHash $stableDll -Algorithm MD5).Hash)" -ForegroundColor Green

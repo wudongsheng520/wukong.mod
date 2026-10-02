@@ -1485,7 +1485,7 @@ internal static class RouteFollower
     /// 只影响再接力时的播报用词。
     /// </summary>
     /// <param name="reason">本次寻路的由头（发起导航/截断续航/玩家重询/CG恢复自动重询/偏离重规划…），
-    /// 只用于开发版路线录制（Ctrl+E）里标注每条路线是怎么来的。</param>
+    /// 用于播报措辞分流（"偏离"那条走内置路线续接时只播偏离，不叠"沿内置路线行走"）。</param>
     static bool ComputeRoute(FVector origin, bool fromInterimArrival = false, string reason = "")
     {
         // 接力模式下发起的重规划（玩家重询/CG 恢复/截断续航）一律问"真目标"——
@@ -1654,12 +1654,6 @@ internal static class RouteFollower
         _lastAnnouncedTurnNow = -1;
         _lastProgressM = 9999;
         A11yLog.Warning($"[路线跟随] 寻路模式={mode} 全长={total / 100f:F0}m 路径点={_path.Count}");
-#if !WKA_STABLE
-        // 开发版路线录制（Ctrl+E 开/关，2026-09-21 用户方案）：把这一次问出来并采纳的路线整条落盘，
-        // 供事后固化成 bundled-paths.json 内置路线（NavMesh 断口处靠"从通的那一侧"录一条反向复用）。
-        Diag.RouteRecorder.Record(reason, _targetName, mode, origin,
-            new FVector(_goalX, _goalY, _goalZ), _path);
-#endif
         return true;
     }
 

@@ -5,9 +5,6 @@ using WkAccess.A11yMod;
 using WkAccess.A11yMod.Patches;
 using WkAccess.BM;
 using WkAccess.BM.Battle;
-#if !WKA_STABLE
-using WkAccess.BM.Diag;   // 战斗捕获（Ctrl+W，开发功能，稳定版整块不编译）
-#endif
 using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
 
@@ -69,20 +66,17 @@ public sealed class WkAccess : ICSharpMod
         KeyBindings.RegisterAll();
         SettingsMenu.Stop();          // 热重载复位菜单打开状态与静音闸
         SettingsRegistry.Init();      // 建注册表 + 读 WkConfig.json + 应用持久化设置
-        InvisibleMonitor.TryInit();   // 无限隐身轮询兜底（Ctrl+I，2026-08-16）
-        SkillCdMonitor.TryInit();     // 技能无冷却轮询兜底（Ctrl+U，2026-09-24 用户需求）
-        SummonKeeper.TryInit();       // 群殴模式轮询（Ctrl+X，2026-09-24 用户需求 A 方案：毛猴常驻）
+        InvisibleMonitor.TryInit();   // 无限隐身轮询兜底（开关在 F3 设置菜单 → 战斗辅助，2026-08-16）
+        SkillCdMonitor.TryInit();     // 技能无冷却轮询兜底（开关在设置菜单 → 战斗辅助，2026-09-24 用户需求）
+        SummonKeeper.TryInit();       // 群殴模式轮询（开关在设置菜单 → 战斗辅助，2026-09-24 用户需求 A 方案：毛猴常驻）
         B1WidgetExtractors.RegisterAll(UIScreenTextProvider.Register);
 
         // 空间音效引擎（HRTF 数据在 mod 目录 hrtf/ 下）
         var modDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName);
         SpatialBeep.TryInit(modDir);
         SpatialBeep.TryLoadSample(Path.Combine(modDir, "ypdh.wav"));   // 声呐信标自定义导航音效（可选，缺失回退合成"叮"，2026-09-03）
-#if !WKA_STABLE
-        CaptureLog.Init(modDir);   // 战斗捕获日志（Ctrl+W）写 mod 目录，独立文件（2026-09-21 用户需求）
-#endif
-        // 复查播报记录（Ctrl+L）：读回 mod 目录"复查记录.txt"（热重载/重装 mod 都不丢，
-        // 2026-09-21 用户方案）。必须早于下面各处播报，否则开局那几句会记不上。
+        // 复查播报记录（F3 设置菜单 → 首页「复查记录」）：读回 mod 目录"复查记录.txt"
+        // （热重载/重装 mod 都不丢，2026-09-21 用户方案）。必须早于下面各处播报，否则开局那几句会记不上。
         SpeechHistory.Init(modDir);
         ReviewMode.Start();
         EnvironmentScanSpeaker.SetAlive();   // 扫描后台任务存活标志（热重载复位，2026-08-11）
@@ -152,11 +146,6 @@ public sealed class WkAccess : ICSharpMod
         // 大圣模式常驻（2026-10-01 用户需求）：只打一个补丁（开关开着时让游戏那个私有的
         // IsInHGSLevel() 恒回答「在花果山」）。同样按名字挂：挂不上只写日志、开关空转，游戏照旧。
         DaShengModeGate.Apply(_harmony);
-
-#if !WKA_STABLE
-        // 战斗捕获的音效入口（Ctrl+W 用）：目标类 internal，PatchAll 挂不上，跟 CloudMoveGate 一样按名字挂
-        CaptureProbe.ApplyPatches(_harmony);
-#endif
 
         // 教学提示条（页面 ID=65 UIGuideNormal）朗读：控件树读不到文字，改走官方引导表
         // （组 ID → 节点 ID → GetGuideNodeDesc 的标题/正文）。目标类 internal，同样按名字挂。
@@ -319,8 +308,8 @@ public sealed class WkAccess : ICSharpMod
         DefeatSpeaker.Stop();   // 击败播报（2026-09-03）：退订事件 + 清空关注表
         CgSpeaker.Stop();   // 剧情 CG 状态（2026-09-18）：退订游戏电影事件 + 复位（防热重载后残留"CG 中"把导航静默死）
         InvisibleMonitor.Stop();   // 无限隐身轮询（2026-08-16）：停轮询并移除隐身状态
-        SkillCdMonitor.Stop();     // 技能无冷却轮询（Ctrl+U，2026-09-24）：停轮询并摘掉 33 号状态
-        SummonKeeper.Stop();       // 群殴模式轮询（Ctrl+X，2026-09-24）：只停轮询，不放开已按住的毛猴寿命
+        SkillCdMonitor.Stop();     // 技能无冷却轮询（设置菜单 → 战斗辅助，2026-09-24）：停轮询并摘掉 33 号状态
+        SummonKeeper.Stop();       // 群殴模式轮询（设置菜单 → 战斗辅助，2026-09-24）：只停轮询，不放开已按住的毛猴寿命
                                    // （热重载后新实例会立刻重新接管；放开反而会让毛猴当场消失）
         BattleSpeaker.Stop();
         SceneMonitor.Stop();
@@ -342,10 +331,6 @@ public sealed class WkAccess : ICSharpMod
         NavigationBeacon.Stop();   // 声呐信标停（2026-09-03）
         TeleportHelper.Stop();  // 传送延迟任务存活标志关闭（2026-08-18）
         RebirthPointLibrary.Save(force: true);   // 原生坐标库落盘（2026-08-13）
-#if !WKA_STABLE
-        CaptureProbe.Stop();   // 战斗捕获（Ctrl+W）：卸载/热重载时关闭并冲刷捕获文件（2026-09-21）
-        TrailRecorder.Stop(speak: false);   // 真实轨迹录制（Ctrl+Y）：卸载/热重载时把缓冲落盘（2026-09-25）
-#endif
         GuideTipSpeaker.Stop();   // 教学提示条朗读（ID=65）：卸载后旧代码不再开口（2026-09-21）
         SoundHintSpeaker.Stop();  // 提示音播报（经验/游记/棍势，2026-09-27 捞回）：退订经验绑定 + 作废在途攒稿
         CommTipsSpeaker.Stop();   // 界面提示朗读（2026-09-27）：旧程序集不再开口

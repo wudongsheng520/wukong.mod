@@ -523,10 +523,6 @@ public static class EnvironmentScanner
     /// <summary>扫描并排序怪物/Boss（近→远）。</summary>
     public static List<ScanTarget> ScanEnemies()
     {
-#if !WKA_STABLE
-        // 全量单位清单导出（仅开发构建；进游戏后第一次按下键时导一次，写 unit-names-dump.txt）
-        Diag.UnitTableDump.DumpOnceInGame();
-#endif
         _lastEnemies = CollectEnemies();
         return _lastEnemies;
     }

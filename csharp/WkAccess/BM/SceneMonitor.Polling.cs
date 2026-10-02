@@ -131,11 +131,6 @@ public static partial class SceneMonitor
         // 战斗闸门轮询（2026-08-21）：内部 1 秒节流，战斗（Boss/头目/小怪）中禁用 左/上/右 辅助键
         CombatGate.Poll();
 
-#if !WKA_STABLE
-        // 战斗捕获节拍（Ctrl+W，2026-09-21）：未开启时第一行就返回，零开销
-        Diag.CaptureProbe.OnTick();
-#endif
-
         // 提示音播报（2026-09-27 捞回，原本 2026-09-21）：内部 1 秒节流，只做"维持经验绑定订阅"一件事
         SoundHintSpeaker.Tick();
 
