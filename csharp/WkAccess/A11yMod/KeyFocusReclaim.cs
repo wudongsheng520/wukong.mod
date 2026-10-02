@@ -143,10 +143,13 @@ public static class KeyFocusReclaim
             if (_translating) return;                                                // 自己翻译出来的焦点，不再处理
             if (BGW_EnhancedInputMgrV2.GetCurrentInputType() == EGSInputType.Gamepad) return;
             if (Shown(btn) && !HiddenInTree(btn)) return;                            // 看得见 → 游戏自己的事，一概不插手
-            if (!IsUiInputMode(null)) return;                                        // 战斗中一律不插手
 
             var page = FindTwinPage();
             if (page == null) return;
+            // 输入态这条闸必须**拿页面当上下文**再读：这一页实机（2026-10-03）里 GSG.Context 取不到，
+            // 传 null 会把"界面输入态"读成否 —— 于是焦点进入这一条入口一次都没生效过，
+            // 全靠"输入触发"补上（日志里只有 来源=输入触发，没有 来源=焦点进入）。
+            if (!IsUiInputMode(page)) return;
 
             _translating = true;
             try { ReclaimTwin(page, btn, "焦点进入"); }
@@ -277,7 +280,19 @@ public static class KeyFocusReclaim
             ? "框架账本无焦点 → "
             : $"落点={WkUtils.GetClassName(from)}#{SafeGsid(from)} 看不见 → ";
         A11yLog.Info($"[焦点回推] {fromText}{WkUtils.GetClassName(twin)}#{gsid} 键盘侧孪生"
-                     + $"（来源={source}，回推后引擎焦点={EngineFocused(twin)}）");
+                     + $"（来源={source}，回推后引擎焦点={EngineFocused(twin)}，框架账本={LedgerText()}）");
+    }
+
+    /// <summary>此刻游戏那本聚焦账记的是哪个控件（回推有没有把游戏账也带走，靠这一行看）。
+    /// 2026-10-03 加：只进日志，不参与任何判断。</summary>
+    static string LedgerText()
+    {
+        try
+        {
+            var btn = GSG.UIMgr?.GetStackTopUIPage()?.GetFocusWidgetBtn();
+            return btn == null ? "无" : $"{WkUtils.GetClassName(btn)}#{SafeGsid(btn)}";
+        }
+        catch { return "?"; }
     }
 
     // ── 读数与闸 ────────────────────────────────────────────────────────────────
