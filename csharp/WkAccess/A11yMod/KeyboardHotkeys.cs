@@ -128,8 +128,48 @@ internal static class KeyboardHotkeys
 
     // ── 锁定 / 解锁（Alt + 键，等价手柄长按）────────────────
 
-    /// <summary>Alt+I：锁定/解锁怪物并语音带路（等价手柄长按下键）。</summary>
-    public static void ToggleEnemyLock() => NavMenu.OnDownLongPress();
+    /// <summary>Alt+I：一个键管两个场景（2026-10-03 用户键位表原话「游戏内解锁/锁定怪物并语音带路，
+    /// 界面内激活当前焦点项」）：
+    /// <list type="bullet">
+    /// <item>界面内（背包/商店/修行/土地庙等输入型页面打开）→ <b>激活当前焦点项</b>；</item>
+    /// <item>世界里 → 锁定/解锁怪物并语音带路（等价手柄长按下键）。</item>
+    /// </list>
+    /// mod 自己的门（设置菜单/复查门）开着时什么都不做——那两扇门的"确认"是回车/E，
+    /// 让这个键去点游戏界面会点到底下那个页面，用户根本不知道点了什么。</summary>
+    public static void AltI()
+    {
+        if (SettingsMenu.IsOpen || ReviewMode.IsOpen)
+        {
+            A11yLog.Debug("[键位] Alt+I 忽略: mod 自己的门开着");
+            return;
+        }
+        if (EnvironmentScanSpeaker.IsInputPageBlocked()) { ActivateFocusedItem(); return; }
+        NavMenu.OnDownLongPress();
+    }
+
+    /// <summary>激活游戏界面里当前聚焦的那一项：拿页面框架自己记的焦点控件
+    /// （<c>GSUIPage.GetFocusWidgetBtn</c>，键盘焦点那一套已经在往它身上搬焦点），
+    /// 调它自己的 <c>BUI_Button.TriggerGSClicked()</c>
+    /// —— 这正是游戏手柄 A 键 / 鼠标点击走的那条路（<c>DoGSClicked</c>：能点就触发
+    /// <c>OnGSButtonActived</c>，"当前不可用"的按钮则走它自带的那条锁定分支），
+    /// 所以不涉及任何输入模拟。取不到焦点控件就出声说明，别让用户以为键坏了。</summary>
+    static void ActivateFocusedItem()
+    {
+        try
+        {
+            var page = GSG.UIMgr?.GetStackTopUIPage();
+            var btn = page?.GetFocusWidgetBtn();
+            if (btn == null)
+            {
+                A11yLog.Info("[键位] Alt+I 激活：本页没有框架焦点控件");
+                A11yTolk.Speak("这个界面没有可激活的焦点项", interrupt: true);
+                return;
+            }
+            A11yLog.Info($"[键位] Alt+I 激活界面焦点: {WkUtils.GetClassName(btn)}#{btn.GetGSID()} 可点={btn.IsCanClick()}");
+            btn.TriggerGSClicked();
+        }
+        catch (Exception ex) { A11yLog.Warning($"[键位] Alt+I 激活界面焦点异常: {ex.Message}"); }
+    }
 
     /// <summary>Alt+U：锁定/解锁建筑并语音带路（等价手柄长按左键）。</summary>
     public static void ToggleBuildingLock() => NavMenu.OnLeftLongPress();

@@ -78,7 +78,7 @@ internal static class KeyBindings
         Utils.RegisterKeyBind(Key.OEM_5, KeyboardHotkeys.SpeakLockHeading);     // \ 锁定目标朝向
         Utils.RegisterKeyBind(Key.G, KeyboardHotkeys.SpeakLockVitals);          // G 锁定目标血量
         Utils.RegisterKeyBind(Key.H, KeyboardHotkeys.SpeakSelfStatus);          // H 自身状态（=手柄 X 键）
-        Utils.RegisterKeyBind(ModifierKeys.Alt, Key.I, KeyboardHotkeys.ToggleEnemyLock);
+        Utils.RegisterKeyBind(ModifierKeys.Alt, Key.I, KeyboardHotkeys.AltI);   // 世界里=锁怪，界面里=激活焦点项
         Utils.RegisterKeyBind(ModifierKeys.Alt, Key.U, KeyboardHotkeys.ToggleBuildingLock);
         Utils.RegisterKeyBind(ModifierKeys.Alt, Key.O, KeyboardHotkeys.ToggleInteractLock);
         Utils.RegisterKeyBind(ModifierKeys.Alt | ModifierKeys.Shift, Key.I, KeyboardHotkeys.TeleportToEnemyLock);
