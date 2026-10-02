@@ -463,15 +463,21 @@ public static class B1WidgetExtractors
             var top = GSG.UIMgr?.GetStackTopUIPage();
             if (top != null && top.GetType().Name == "UITalentMain")
             {
-                // 槽位号：父链 SkillIconCon{N}_GP（N=1 基）
+                // 槽位号：父链 SkillIconCon{N}_GP（手柄/鼠标那棵）**或** _KB（键盘那棵，2026-10-03 补）。
+                // 以前只认 _GP，键盘那棵的四个图标全落到下面写死的"奇术X点"兜底上 ——
+                // 四格报同一句话，被"同一句话不重复"那条闸吃掉，实机表现就是
+                // "焦点过去了、音效也有，就是不朗读"。两棵树用的是同一个槽位号
+                // （UITalentMain 里同一个循环、同一个 ShortcutSpellList），所以 GetSlotText(slot) 通用。
                 UWidget? parent = w.GetParent();
                 while (parent != null && parent.IsValidLowLevel())
                 {
                     var fname = parent.GetFName().ToString();
-                    if (fname.StartsWith("SkillIconCon") && fname.EndsWith("_GP"))
+                    if (fname.StartsWith("SkillIconCon")
+                        && (fname.EndsWith("_GP") || fname.EndsWith("_KB")))
                     {
-                        var numStr = fname.Substring("SkillIconCon".Length, fname.Length - "SkillIconCon".Length - "_GP".Length);
-                        if (int.TryParse(numStr, out var slot))
+                        var mid = fname.Substring("SkillIconCon".Length);
+                        mid = mid.Substring(0, mid.Length - 3);     // 去掉 "_GP" / "_KB"
+                        if (int.TryParse(mid, out var slot))
                         {
                             var slotText = SpellBuildAnnouncer.GetSlotText(slot);
                             if (!string.IsNullOrEmpty(slotText)) return slotText;
@@ -482,6 +488,7 @@ public static class B1WidgetExtractors
                 }
 
                 // 非槽位布局兜底（旧行为）：右侧神通（奇术）入口占用灵光点
+                DiagParentChainOnce(w);          // 临时诊断，验证完即撤（见方法注释）
                 var spent = TalentOverviewSpeaker.GetSpent("QiShu");
                 return spent.HasValue ? $"奇术{spent.Value}点" : "奇术";
             }
@@ -493,6 +500,31 @@ public static class B1WidgetExtractors
         }
         catch { }
         return null;
+    }
+
+    /// <summary>临时诊断（2026-10-03，**验证完即撤**）：键盘侧技能图标走到"奇术X点"兜底时，
+    /// 把它的父链名字记一行 —— 用来确认键盘那棵的外层容器是不是也叫 <c>SkillIconCon{N}_KB</c>
+    /// （若是别的名字，槽位就取不到，上面的 _KB 分支等于没加上）。每个类名只记一次。</summary>
+    static readonly System.Collections.Generic.HashSet<string> _chainLogged = new System.Collections.Generic.HashSet<string>();
+
+    static void DiagParentChainOnce(UUserWidget w)
+    {
+        try
+        {
+            var cn = w.GetType().Name;
+            if (!cn.StartsWith("BI_SkillIcon_KB")) return;
+            if (!_chainLogged.Add(cn)) return;
+
+            var names = new List<string>();
+            var p = w.GetParent();
+            for (int i = 0; i < 6 && p != null && p.IsValidLowLevel(); i++)
+            {
+                names.Add(p.GetFName().ToString());
+                p = p.GetParent();
+            }
+            A11yLog.Info($"[修行页朗读] {cn} 父链=" + string.Join(" < ", names));
+        }
+        catch { }
     }
 
     /// <summary>
