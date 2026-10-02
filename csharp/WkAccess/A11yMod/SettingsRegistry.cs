@@ -118,10 +118,11 @@ public static class SettingsRegistry
     /// <summary>「界面显示」组（2026-10-02：键盘焦点框实验开关单开一条主菜单）。</summary>
     public static SettingGroup UiGroup = null!;
 
-    /// <summary>键盘焦点框开关（实验，默认关；见 <see cref="KeyFocusFrame"/>）。</summary>
+    /// <summary>键盘焦点框开关（<b>默认开</b>，2026-10-03 实机确认可用后按用户要求改成默认开；
+    /// 见 <see cref="KeyFocusFrame"/>）。</summary>
     public static SettingDef KeyFocusFrameSetting = null!;
 
-    /// <summary>「修行页键盘焦点」子开关（实验，默认开；见 <see cref="KeyFocusReclaim"/> 的 TwinEnabled）。</summary>
+    /// <summary>「修行页键盘焦点」子开关（默认开；见 <see cref="KeyFocusReclaim"/> 的 TwinEnabled）。</summary>
     public static SettingDef TalentTwinSetting = null!;
 
     public static void Init()
@@ -287,15 +288,18 @@ public static class SettingsRegistry
 
         // 「界面显示」（2026-10-02 用户实验：键盘方向键能不能像手柄那样看见焦点框）。
         // **加在最后（第 8 条）**，不动前面七条的位置——盲人靠"第几条"记路径。
-        // 默认关：不打开时这条链一个字节都不改，行为与加它之前完全一致（可随时对比开关前后）。
-        // 这一个开关管两半（同日实机反馈后补的第二半）：① 焦点外观（键盘焦点框）；
-        // ② 键盘引擎焦点回推（返回页面后"得碰一下手柄才能接着走"的那个坑，见 KeyFocusReclaim）。
-        // 机制、为什么默认不显示、风险边界（只改运行期显示属性/只推一次引擎焦点，不碰文件/存档）
+        // 默认开（2026-10-03 实机确认可用后按用户要求从"默认关"改成"默认开"）：
+        // 关掉时这条链一个字节都不改，行为与加它之前完全一致（可随时对比开关前后）。
+        // 这一个开关管三半：① 焦点外观（键盘焦点框）；② 键盘引擎焦点回推（返回页面后
+        // "得碰一下手柄才能接着走"的那个坑）；③ 修行页双树翻译与方向键落点桥接
+        // （②③ 见 A11yMod/KeyFocusReclaim.cs、A11yMod/Patches/TalentNavBridge.cs）。
+        // 机制、风险边界（只改运行期显示属性/只推一次引擎焦点，不碰文件/存档）
         // 见 A11yMod/KeyFocusFrame.cs 与 A11yMod/KeyFocusReclaim.cs 的类注释。
         UiGroup = new SettingGroup { Name = "界面显示" };
-        KeyFocusFrameSetting = Bool(UiGroup, "ui.keyFocusFrame", "键盘焦点框", false,
+        KeyFocusFrameSetting = Bool(UiGroup, "ui.keyFocusFrame", "键盘焦点框", true,
             () => KeyFocusFrame.Enabled, KeyFocusFrame.SetEnabled);
-        // 「修行页键盘焦点」（2026-10-03）：修行页 GP/KB 双树的孪生翻译，默认开着（父开关关着时它没作用）。
+        // 「修行页键盘焦点」（2026-10-03）：修行页 GP/KB 双树的孪生翻译 + 键盘侧方向键注册，
+        // 默认开着（父开关关着时它没作用）。
         // 单独一条是为了万一这页还有怪状态，能在设置菜单里一句话关掉这一页的处理，别的页面不受影响。
         TalentTwinSetting = Bool(UiGroup, "ui.talentTwin", "修行页键盘焦点", true,
             () => KeyFocusReclaim.TwinEnabled, KeyFocusReclaim.SetTwinEnabled);
