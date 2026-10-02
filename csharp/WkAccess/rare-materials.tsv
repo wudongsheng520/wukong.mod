@@ -64,7 +64,7 @@ itemid	itemname	alias	tier	ch	kind	level	place	guid	x	y	z	shopgroup	goodsid	limi
 3961	金趁心		5	5	shop		第五回 火焰山土地庙		0	0	0	9500	993961	1	4500 灵蕴		
 3961	金趁心		5	5	shop		第五回 隐·璧水洞土地庙		0	0	0	9550	993961	1	4500 灵蕴		
 3961	金趁心		5	6	shop		第六回 花果山土地庙		0	0	0	9600	993961	1	4500 灵蕴		
-3925	通天角		6	2	boss	HFM_DuJiaoXIan_Seq_Enter	黄风岭·隐·斯哈哩国·蝜蝂		324	-6204	-2083			0	击败后获取	213001	
+3925	通天角		6	2	boss	HFM_DuJiaoXIan_Seq_Enter	黄风岭·隐·斯哈哩国·蝜蝂	UGuid.LSH.DuJiaoXian	324	-6204	-2083			0	击败后获取	213001	
 3925	通天角		6	4	boss	ZYS01_Monster_XieZi	盘丝岭·隐·紫云山·毒敌大王	UGuid.ZYS.XieZi.Fight	-18513.7	-5568.8	2272.1			0	击败后获取	803001	
 3925	通天角		6	4	boss	PSD_Monster_BaiYanMoJun	黄花观·百眼魔君	UGuid.PSD.BaiYanMoJun	74690.7	142629.6	51989.5			0	击败后获取	403007	
 3928	妖生角		5	4	boss	ZYS01_Seq_MRXG02	盘丝岭·隐·紫云山·晦月魔君	UGuid.ZYS.MRXG	11609.4	38255	8256.6			0	击败后获取	803002	

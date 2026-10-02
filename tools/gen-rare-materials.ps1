@@ -608,6 +608,24 @@ $bossStateKey = @{
     # NOTE: the code name says "Baishe" (white snake) while the boss is TiaoLangJiao and the level
     # is ...Yihuoshe -- unexplained; the before/after evidence above is what pins it.
     'boss.tiaolangjiao'     = 'UGuid.BYS.Baishe'
+    # 2026-10-02: FuBan (chapter 2, the DuJiaoXian arena boss; the live unit name the game shows is
+    # the other one, so the journal card and this level are the "FuBan" side of that pair). Key read
+    # out of the player's own run, from the tightest before/after pair we have ever had for one of
+    # these keys -- the game's realtime backups land ~20 s either side of the kill:
+    #   RealtimeBackup 2026-10-02 12-31-50 : ABSENT  (384 ledger rows; the live log still shows
+    #            [CombatGate] treating this boss as the live target at 12:31:56 = fight running)
+    #   ArchiveSaveFile.1.sav 12:35:01     : PRESENT (390 rows). The mod's own defeat line is
+    #            12:33:17 (DefeatSpeaker, via Evt_BGW_BeKilled), so the key appeared inside that
+    #            20 s window and it is the ONLY UGuid.* key the whole 12:09:13 -> 12:35:01 diff
+    #            adds around that kill.
+    #   Same save, state machine: UGuid.LSH.DuJiaoXian = Performer.State_Completed +
+    #            BossControl.State_Idled -- exactly the shape every other killed boss shows here.
+    #   Independent older confirmation: the rare-material evidence doc already used this very key
+    #            on 2026-10-01 as the NEGATIVE control (absent in a 2nd-cycle save where this boss
+    #            was not killed that cycle, while journal card 213001 read stage=1 = history only).
+    # NOTE: the namespace does NOT match the level asset (HFM_DuJiaoXIan_Seq_Enter vs UGuid.LSH.*),
+    # which is why the before/after pair above -- not the name -- is what pins it.
+    'boss.fuban' = 'UGuid.LSH.DuJiaoXian'
 }
 # Journal card id (ResB1.CardDesc.Id) per boss -> the game's own "have I beaten this thing" ledger.
 # 2026-09-28 night: RoleDataCS.f8 RoleCollection.f1 MonsterCollectionList is the monster journal
