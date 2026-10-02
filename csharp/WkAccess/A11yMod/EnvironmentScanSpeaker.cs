@@ -38,75 +38,64 @@ public static class EnvironmentScanSpeaker
         SpatialBeep.Stop();   // 停掉正在响的叮声
     }
 
-    /// <summary>右键：交互物循环。</summary>
-    public static void OnInteractScanKey()
-    {
-        A11yLog.Debug("[EnvScan] 右键按键触发");
-        if (!CanScan()) return;
-        try
-        {
-            var targets = EnvironmentScanner.ScanInteractables();
-            A11yLog.Debug($"[EnvScan] 交互物扫描到 {targets.Count} 个");
-            if (targets.Count == 0)
-            {
-                A11yTolk.Speak("附近没有可交互物品", interrupt: true);
-                return;
-            }
-            var t = EnvironmentScanner.NextInteractTarget();
-            if (t == null) return;
-            SpeakTarget(t, ScanKind.Interact);
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Error($"[EnvScan] 交互物扫描异常: {ex.Message}");
-        }
-    }
+    /// <summary>右键：交互物循环（正向）。</summary>
+    public static void OnInteractScanKey() => ScanOnce(ScanKind.Interact, false);
 
-    /// <summary>下十字：怪物/Boss 循环。</summary>
-    public static void OnEnemyScanKey()
-    {
-        A11yLog.Debug("[EnvScan] 下十字按键触发");
-        if (!CanScan()) return;
-        try
-        {
-            var targets = EnvironmentScanner.ScanEnemies();
-            A11yLog.Debug($"[EnvScan] 怪物扫描到 {targets.Count} 个");
-            if (targets.Count == 0)
-            {
-                A11yTolk.Speak("附近没有怪物", interrupt: true);
-                return;
-            }
-            var t = EnvironmentScanner.NextEnemyTarget();
-            if (t == null) return;
-            SpeakTarget(t, ScanKind.Enemy);
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Error($"[EnvScan] 怪物扫描异常: {ex.Message}");
-        }
-    }
+    /// <summary>键盘 Shift+O：交互物反向循环（往回翻，2026-10-03 用户键位表）。</summary>
+    public static void OnInteractScanKeyBack() => ScanOnce(ScanKind.Interact, true);
 
-    /// <summary>左十字：建筑（土地庙/打坐点）循环。</summary>
-    public static void OnBuildingScanKey()
+    /// <summary>下十字：怪物/Boss 循环（正向）。</summary>
+    public static void OnEnemyScanKey() => ScanOnce(ScanKind.Enemy, false);
+
+    /// <summary>键盘 Shift+I：怪物反向循环（往回翻）。</summary>
+    public static void OnEnemyScanKeyBack() => ScanOnce(ScanKind.Enemy, true);
+
+    /// <summary>左十字：建筑（土地庙/打坐点）循环（正向）。</summary>
+    public static void OnBuildingScanKey() => ScanOnce(ScanKind.Building, false);
+
+    /// <summary>键盘 Shift+U：建筑反向循环（往回翻）。</summary>
+    public static void OnBuildingScanKeyBack() => ScanOnce(ScanKind.Building, true);
+
+    /// <summary>三类扫描共用的编排（2026-10-03 从三段重复代码抽出来，顺手加反向）：
+    /// 守卫 → 重扫 → 指针步进（正向/反向）→ 播报（HRTF 叮 + 名字）。
+    /// 正向那三条与抽出前逐字等价：同样的空列表提示语、同样的日志与异常兜底。</summary>
+    static void ScanOnce(ScanKind kind, bool reverse)
     {
-        A11yLog.Debug("[EnvScan] 左十字按键触发");
+        string tag = kind == ScanKind.Enemy ? "怪物" : kind == ScanKind.Building ? "建筑" : "交互物";
+        A11yLog.Debug($"[EnvScan] {tag}扫描触发（{(reverse ? "反向" : "正向")}）");
         if (!CanScan()) return;
         try
         {
-            var targets = EnvironmentScanner.ScanBuildings();
-            A11yLog.Debug($"[EnvScan] 建筑扫描到 {targets.Count} 个");
-            if (targets.Count == 0)
+            int count;
+            ScanTarget? t;
+            if (kind == ScanKind.Interact)
             {
-                A11yTolk.Speak("附近没有建筑", interrupt: true);
+                count = EnvironmentScanner.ScanInteractables().Count;
+                t = reverse ? EnvironmentScanner.PrevInteractTarget() : EnvironmentScanner.NextInteractTarget();
+            }
+            else if (kind == ScanKind.Enemy)
+            {
+                count = EnvironmentScanner.ScanEnemies().Count;
+                t = reverse ? EnvironmentScanner.PrevEnemyTarget() : EnvironmentScanner.NextEnemyTarget();
+            }
+            else
+            {
+                count = EnvironmentScanner.ScanBuildings().Count;
+                t = reverse ? EnvironmentScanner.PrevBuildingTarget() : EnvironmentScanner.NextBuildingTarget();
+            }
+            A11yLog.Debug($"[EnvScan] {tag}扫描到 {count} 个");
+            if (count == 0)
+            {
+                A11yTolk.Speak(kind == ScanKind.Interact ? "附近没有可交互物品"
+                                : kind == ScanKind.Enemy ? "附近没有怪物" : "附近没有建筑", interrupt: true);
                 return;
             }
-            var t = EnvironmentScanner.NextBuildingTarget();
             if (t == null) return;
-            SpeakTarget(t, ScanKind.Building);
+            SpeakTarget(t, kind);
         }
         catch (Exception ex)
         {
-            A11yLog.Error($"[EnvScan] 建筑扫描异常: {ex.Message}");
+            A11yLog.Error($"[EnvScan] {tag}扫描异常: {ex.Message}");
         }
     }
 

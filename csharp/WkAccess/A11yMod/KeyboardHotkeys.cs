@@ -77,6 +77,31 @@ internal static class KeyboardHotkeys
         EnvironmentScanSpeaker.OnEnemyScanKey();
     }
 
+    // ── 三类扫描的反向（Shift + 同一个键）：往回翻上一个念过的目标 ──
+
+    /// <summary>Shift+O：可交互物反向扫描（往回翻）。</summary>
+    public static void InteractScanBack()
+    {
+        if (!WorldKeyOk("Shift+O 交互物反向扫描")) return;
+        if (CombatSilent("Shift+O 交互物反向扫描")) return;
+        EnvironmentScanSpeaker.OnInteractScanKeyBack();
+    }
+
+    /// <summary>Shift+U：建筑反向扫描（往回翻）。</summary>
+    public static void BuildingScanBack()
+    {
+        if (!WorldKeyOk("Shift+U 建筑反向扫描")) return;
+        if (CombatSilent("Shift+U 建筑反向扫描")) return;
+        EnvironmentScanSpeaker.OnBuildingScanKeyBack();
+    }
+
+    /// <summary>Shift+I：怪物反向扫描（往回翻）。</summary>
+    public static void EnemyScanBack()
+    {
+        if (!WorldKeyOk("Shift+I 怪物反向扫描")) return;
+        EnvironmentScanSpeaker.OnEnemyScanKeyBack();
+    }
+
     // ── 锁定目标的即时播报 ──────────────────────────────────
 
     /// <summary>\：播报锁定目标的朝向（等价手柄短按上键：导航中报路线朝向，没导航时报实时方位距离）。</summary>

@@ -694,6 +694,40 @@ public static class EnvironmentScanner
         return t;
     }
 
+    // ── 反向步进（键盘 Shift+O / Shift+U / Shift+I，2026-10-03 用户键位表）──
+    //
+    // 语义：把"往回翻"接到同一个指针上——正向刚念完第 k 个，反向下一次就该念第 k-1 个。
+    // 正向的 NextXxxTarget 是"先念、后进指针"，所以按键那一刻指针指向的是**下一个**要念的，
+    // 上一个念过的在 ptr-1；想让它念 ptr-1，就把指针先退两步再走正向那一步（退化到 -1 时按圈绕回末尾）。
+    // 三个指针各退各的，互不影响（与正向混着按也不会乱：都是同一套取模）。
+
+    /// <summary>交互物指针反向步进（键盘 Shift+O）：上一个播报过的交互物（绕圈）。</summary>
+    public static ScanTarget? PrevInteractTarget()
+    {
+        if (_lastInteract.Count == 0) return null;
+        int n = _lastInteract.Count;
+        _interactPtr = (((_interactPtr - 2) % n) + n) % n;
+        return NextInteractTarget();
+    }
+
+    /// <summary>怪物/Boss 指针反向步进（键盘 Shift+I）：上一只播报过的怪（绕圈）。</summary>
+    public static ScanTarget? PrevEnemyTarget()
+    {
+        if (_lastEnemies.Count == 0) return null;
+        int n = _lastEnemies.Count;
+        _enemyPtr = (((_enemyPtr - 2) % n) + n) % n;
+        return NextEnemyTarget();
+    }
+
+    /// <summary>建筑指针反向步进（键盘 Shift+U）：上一座播报过的建筑（绕圈）。</summary>
+    public static ScanTarget? PrevBuildingTarget()
+    {
+        if (_lastBuildings.Count == 0) return null;
+        int n = _lastBuildings.Count;
+        _buildingPtr = (((_buildingPtr - 2) % n) + n) % n;
+        return NextBuildingTarget();
+    }
+
     // ── 建筑扫描（左十字键）：土地庙 + 打坐点（游戏实时交互列表）──
 
     static List<ScanTarget> _lastBuildings = new();

@@ -71,6 +71,10 @@ internal static class KeyBindings
         Utils.RegisterKeyBind(Key.O, KeyboardHotkeys.InteractScan);
         Utils.RegisterKeyBind(Key.U, KeyboardHotkeys.BuildingScan);
         Utils.RegisterKeyBind(Key.I, KeyboardHotkeys.EnemyScan);
+        // 反向扫描 = 同一套键加 Shift（Shift 在游戏里是疾跑，按住 Shift 时正向键自然不响应）
+        Utils.RegisterKeyBind(ModifierKeys.Shift, Key.O, KeyboardHotkeys.InteractScanBack);
+        Utils.RegisterKeyBind(ModifierKeys.Shift, Key.U, KeyboardHotkeys.BuildingScanBack);
+        Utils.RegisterKeyBind(ModifierKeys.Shift, Key.I, KeyboardHotkeys.EnemyScanBack);
         Utils.RegisterKeyBind(Key.OEM_5, KeyboardHotkeys.SpeakLockHeading);     // \ 锁定目标朝向
         Utils.RegisterKeyBind(Key.G, KeyboardHotkeys.SpeakLockVitals);          // G 锁定目标血量
         Utils.RegisterKeyBind(Key.H, KeyboardHotkeys.SpeakSelfStatus);          // H 自身状态（=手柄 X 键）
@@ -92,7 +96,7 @@ internal static class KeyBindings
         A11yLog.Info("[键位] 已注册: 设置菜单=" + menuKey.KeyString
                      + " 上下=" + upKey.KeyString + "/" + downKey.KeyString + " 左右/回车/E=门内"
                      + " 剧情菜单=F2"
-                     + " 环境=O/U/I(反向+Shift)"
+                     + " 环境=O/U/I(反向=Shift+O/U/I)"
                      + " Alt+O/U/I=锁定 Alt+Shift+O/U/I=传送"
                      + " \\=朝向 G=血量 H=状态 Alt+\\=信标 V=物品描述");
 
