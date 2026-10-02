@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Reflection;
 using b1.Plugins.GSInput;   // EGSInputType（b1.BGW 里那些方法用的枚举，不在全局 using 里）
+using UnrealEngine.SlateCore;   // EUINavigation（补导航规则时要用）
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 
@@ -108,6 +109,11 @@ public static class KeyFocusReclaim
             if (page == null || !page.IsRealTopingUI()) return;                      // 只认栈顶这一页
             if (!IsUiInputMode(page)) return;                                        // 只认"界面输入态"，战斗中一律不插手
             if (HasEditableText(page)) return;                                       // 输入框页面：不抢
+
+            // 入口 4（2026-10-03 第三轮实机后补）：这一页的键盘侧**技能图标**游戏漏了自定义导航，
+            // 得先把它补上，否则方向键在那几个格子上走的是 Slate 的默认几何导航（会跑到顶部标签栏去）。
+            // 幂等、只在双树页面上做，详见 EnsureKbNavRules。
+            if (TwinEnabled && IsTwinPage(page)) EnsureKbNavRules(page);
 
             var btn = page.GetFocusWidgetBtn();
 
@@ -219,6 +225,131 @@ public static class KeyFocusReclaim
         {
             why = $"异常: {ex.GetType().Name}: {ex.Message}";
             return null;
+        }
+    }
+
+    // ── 入口 4：给"游戏漏掉自定义导航"的键盘侧控件补上（修行页技能图标）───────────────
+
+    /// <summary>四个方向各设一次规则（与游戏自己 <c>SetCustomNav</c> 里那四句同序同义）。</summary>
+    static readonly EUINavigation[] Directions =
+        { EUINavigation.Up, EUINavigation.Down, EUINavigation.Left, EUINavigation.Right };
+
+    static bool _noNavApiWarned;
+
+    /// <summary>给这一页键盘字典里"游戏没给自定义导航"的控件补上（2026-10-03 第三轮实机日志定的案）。
+    ///
+    /// <para><b>为什么</b>：<c>UITalentMain</c> 建这一页时，<b>手柄侧</b>的技能图标调了
+    /// <c>SetCustomNav</c>（<c>_decomp-b1ui/B1UI.GSUI/UITalentMain.cs:310</c>），而<b>键盘侧</b>那一段
+    /// （<c>:340-382</c>，建 <c>vISpellItemV4</c> 到 <c>KBItemDic.Add</c>）<b>漏了这一次调用</b>
+    /// —— 于是键盘侧技能图标的四个方向没有任何规则，走的是 Slate 的默认几何导航：
+    /// 实机表现就是"焦点看着在，方向键按了不动、也不播报"，偶尔还会被扔到顶部标签栏去
+    /// （05:25:58 那次 <c>进入背包分类: 根器</c> 就是这么来的；同一段时间
+    /// <c>[导航桥接]</c> 一条都没有，因为那条自定义导航压根没被挂上）。</para>
+    ///
+    /// <para><b>判据</b>：只认"这一项的 <c>OnGSCustomWidgetNavigationDelegate</c> 还是空的"——
+    /// 游戏自己给过的（能力图标、以及手柄侧全部）都非空，一律不碰；补过的也非空，所以天然幂等。
+    /// 补的动作与游戏 <c>SetCustomNav</c> 一字不差：先 <c>InitCustomWidgetNavigationDelegate()</c>、
+    /// 再往委托链上接一个"问页面自己的 <c>OnCustomWidgetNav</c>"的委托、最后四个方向各设一次规则。
+    /// <b>方向怎么算仍然完全由游戏自己的 <c>SpellTypeNavDic</c> 决定</b>，这里只是把"缺的那一次注册"补上。</para></summary>
+    static void EnsureKbNavRules(GSUIPage page)
+    {
+        try
+        {
+            var kb = Dict(page, "KBItemDic");
+            if (kb == null || kb.Count == 0) return;
+
+            var fld = ReflectCache.Field(typeof(BUI_Button), "OnGSCustomWidgetNavigationDelegate");
+            var navOf = ReflectCache.Method(page.GetType(), "OnCustomWidgetNav", flatten: true);
+            if (fld == null || navOf == null)
+            {
+                if (!_noNavApiWarned)
+                {
+                    _noNavApiWarned = true;
+                    A11yLog.Warning("[导航桥接] 找不到 BUI_Button.OnGSCustomWidgetNavigationDelegate"
+                                    + " 或页面的 OnCustomWidgetNav，键盘侧技能图标的导航补不上（其余照旧）");
+                }
+                return;
+            }
+
+            int fixedCount = 0;
+            foreach (DictionaryEntry e in kb)
+            {
+                var btn = ButtonOf(e.Value);
+                if (btn == null || HasGSNavDelegate(fld, btn)) continue;    // 游戏给过了 / 我们补过了
+                if (InstallCustomNav(page, btn, e.Key, navOf, fld)) fixedCount++;
+            }
+
+            if (fixedCount > 0)
+            {
+                A11yLog.Info($"[导航桥接] 已给 {fixedCount} 个键盘侧控件补上自定义导航"
+                             + "（游戏只给了手柄那棵：UITalentMain.cs:310 有、:340-382 漏了）");
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Debug($"[导航桥接] 补导航异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>把游戏 <c>SetCustomNav</c> 那三件事照做一遍（**不看** <c>Navigation == null</c> 那个闸，
+    /// 因为设计器里可能已经给了规则、而那种规则正是要覆盖掉的）。成功返回 true。</summary>
+    static bool InstallCustomNav(GSUIPage page, BUI_Button btn, object? spellType, MethodInfo navOf, FieldInfo fld)
+    {
+        bool hadRules = false;
+        try { hadRules = btn.Navigation != null; } catch { }
+
+        btn.InitCustomWidgetNavigationDelegate();       // 游戏自己的公开方法：把 UMG 那个委托绑到 OnCustomWidgetNavigation
+
+        var src = new KbNavSource(page, spellType, navOf);
+        var mine = Delegate.CreateDelegate(fld.FieldType, src, nameof(KbNavSource.Nav), ignoreCase: false, throwOnBindFailure: false);
+        if (mine == null)
+        {
+            if (!_noNavApiWarned)
+            {
+                _noNavApiWarned = true;
+                A11yLog.Warning($"[导航桥接] 造不出 {fld.FieldType.Name} 委托，键盘侧技能图标的导航补不上（其余照旧）");
+            }
+            return false;
+        }
+        fld.SetValue(btn, Delegate.Combine(fld.GetValue(btn) as Delegate, mine));
+
+        foreach (var dir in Directions) btn.SetCustomWidgetNavigation(dir);
+
+        A11yLog.Info($"[导航桥接] 补导航：{WkUtils.GetClassName(btn)}#{SafeGsid(btn)} 类型={spellType}"
+                     + $"（原 Navigation={hadRules}）");
+        return true;
+    }
+
+    /// <summary>这一项是不是已经有"按类型算方向"的那个委托（游戏给过、或我们补过）。</summary>
+    static bool HasGSNavDelegate(FieldInfo fld, BUI_Button btn)
+    {
+        try { return fld.GetValue(btn) != null; } catch { return false; }
+    }
+
+    /// <summary>补上去的那个委托本体：把方向原样交给**页面自己的** <c>OnCustomWidgetNav(Type, Navigation)</c>
+    /// —— 与游戏 <c>SetCustomNav</c> 里那句 lambda 一模一样（落点的手柄树→键盘树翻译由
+    /// <c>TalentNavBridge</c> 的后置统一做，这里不重复）。</summary>
+    sealed class KbNavSource
+    {
+        readonly GSUIPage _page;
+        readonly object? _spellType;
+        readonly MethodInfo _navOf;
+
+        public KbNavSource(GSUIPage page, object? spellType, MethodInfo navOf)
+        {
+            _page = page;
+            _spellType = spellType;
+            _navOf = navOf;
+        }
+
+        public UWidget? Nav(EUINavigation navigation, bool repeated)
+        {
+            try { return _navOf.Invoke(_page, new[] { _spellType, (object)navigation }) as UWidget; }
+            catch (Exception ex)
+            {
+                A11yLog.Debug($"[导航桥接] 键盘侧导航委托异常: {ex.Message}");
+                return null;
+            }
         }
     }
 

@@ -83,10 +83,12 @@ static class TalentNavBridge
             _lastTick = now;
             if (!quiet)
             {
+                bool canInput = false;
+                try { canInput = __instance.IsCanInput(); } catch { }
                 string line = kb != null
-                    ? $"[导航桥接] {cn}#{SafeGsid(__instance)} 方向={__0} 游戏落点={Name(target)}"
+                    ? $"[导航桥接] {cn}#{SafeGsid(__instance)} 方向={__0} 可输入={canInput} 游戏落点={Name(target)}"
                       + $"（折叠的手柄树）→ 键盘侧 {Name(kb)}"
-                    : $"[导航桥接] {cn}#{SafeGsid(__instance)} 方向={__0} 游戏落点={Name(target)}，未改：{why}";
+                    : $"[导航桥接] {cn}#{SafeGsid(__instance)} 方向={__0} 可输入={canInput} 游戏落点={Name(target)}，未改：{why}";
                 if (line != _lastLine) { _lastLine = line; A11yLog.Info(line); }
             }
 
