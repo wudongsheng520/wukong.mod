@@ -4,7 +4,8 @@ namespace WkAccess.BM.UI;
 
 /// <summary>
 /// 控件树遍历/转储工具。
-/// 供 DebugCommands 和 B1InputTipsScanner 共用。
+/// 各播报器（背包/商店/炼丹/影神图…）与 DebugCommands 共用。
+/// 注：原来还供 F1 的 B1InputTipsScanner 用；该扫描器已随 F1 一起从主线删除（2026-10-02）。
 /// </summary>
 internal static class WidgetTreeDumper
 {

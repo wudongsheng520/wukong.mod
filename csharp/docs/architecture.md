@@ -35,7 +35,7 @@ A11yMod ──→ BM ──→ A11y
 ## BM 类命名前缀
 
 - 通用类不加前缀（如 `WidgetTreeDumper`、`SceneMonitor`、`GameState`）
-- 悟空特有类加 `B1` 前缀（如 `B1WidgetExtractors`、`B1InputTipsScanner`）
+- 悟空特有类加 `B1` 前缀（如 `B1WidgetExtractors`、`B1WidgetResolvers`、`B1PageCache`）
 - B2 出现后提取通用部分到 BM 根，`B1*` → `BM.UI` 同理
 
 ## Harmony Patch 归属

@@ -20,7 +20,6 @@ public sealed class WkAccess : ICSharpMod
 
     // 事件订阅句柄（热重载可拆线：DeInit 时全部 -=，防发布模式订阅叠加）
     static Action<string>? _onEditionItemChanged;
-    static Action<string>? _onInputTipsScanned;
     static Action? _onSliderEnter;
     static Action<string>? _onShopAnnounce;
     static Action<string>? _onSoulCollectAnnounce;
@@ -99,9 +98,6 @@ public sealed class WkAccess : ICSharpMod
         LearnTalentAnnouncer.OnDetailReady += OnLearnTalentDetail;
         _onEditionItemChanged = (text) => A11yTolk.Speak(text, true);
         EditionAwardSpeaker.OnItemChanged += _onEditionItemChanged;
-        B1InputTipsScanner.Init();
-        _onInputTipsScanned = (text) => A11yTolk.Speak(text, false);
-        B1InputTipsScanner.OnInputTipsScanned += _onInputTipsScanned;
         _onSliderEnter = () => A11yTolk.Speak("场景亮度调整，左右键调整亮度，按确定继续", true);
         SliderPageDetector.OnSliderEnter += _onSliderEnter;
         _onShopAnnounce = (text) => A11yTolk.Speak(text, true);
@@ -281,7 +277,6 @@ public sealed class WkAccess : ICSharpMod
         BagTabAnnouncer.OnTabEnter -= OnBagTabEnter;
         LearnTalentAnnouncer.OnDetailReady -= OnLearnTalentDetail;
         if (_onEditionItemChanged != null) EditionAwardSpeaker.OnItemChanged -= _onEditionItemChanged;
-        if (_onInputTipsScanned != null) B1InputTipsScanner.OnInputTipsScanned -= _onInputTipsScanned;
         if (_onSliderEnter != null) SliderPageDetector.OnSliderEnter -= _onSliderEnter;
         if (_onShopAnnounce != null) ShopAnnouncer.OnAnnounce -= _onShopAnnounce;
         if (_onSoulCollectAnnounce != null) SoulCollectAnnouncer.OnAnnounce -= _onSoulCollectAnnounce;

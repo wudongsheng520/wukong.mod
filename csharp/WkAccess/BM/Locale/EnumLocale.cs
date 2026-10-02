@@ -8,17 +8,6 @@ namespace WkAccess.BM.Locale;
 /// </summary>
 internal static class EnumLocale
 {
-    /// <summary>GameScene → 中文场景名</summary>
-    internal static string Scene(GameState.GameScene scene) => scene switch
-    {
-        GameState.GameScene.Startup         => "启动画面",
-        GameState.GameScene.LogIn           => "登录界面",
-        GameState.GameScene.MainMenu        => "主菜单",
-        GameState.GameScene.Loading         => "加载中",
-        GameState.GameScene.InGame          => "游戏中",
-        _                                   => $"UnknownScene({(int)scene}):{scene}",
-    };
-
     /// <summary>EnPageID → 中文页面名</summary>
     internal static string Page(EnPageID page) => page switch
     {
