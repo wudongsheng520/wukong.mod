@@ -85,6 +85,7 @@ internal static class KeyBindings
         Utils.RegisterKeyBind(ModifierKeys.Alt | ModifierKeys.Shift, Key.U, KeyboardHotkeys.TeleportToBuildingLock);
         Utils.RegisterKeyBind(ModifierKeys.Alt | ModifierKeys.Shift, Key.O, KeyboardHotkeys.TeleportToInteractLock);
         Utils.RegisterKeyBind(ModifierKeys.Alt, Key.OEM_5, KeyboardHotkeys.ToggleBeacon);   // Alt+\ 声呐信标
+        Utils.RegisterKeyBind(ModifierKeys.Shift, Key.OEM_5, KeyboardHotkeys.SpeakCoords);  // Shift+\ 当前坐标
         // F2 剧情站点菜单开/关（等价手柄"长按上键"：门开着=返回/退出，传送确认框=取消，Idle=开门）
         Utils.RegisterKeyBind(Key.F2, OnStoryMenuKey);
         // E 剧情菜单内确认当前项（只在 mod 自己的菜单里响应；游戏里 E 是交互键，绝不碰）
@@ -98,7 +99,7 @@ internal static class KeyBindings
                      + " 剧情菜单=F2"
                      + " 环境=O/U/I(反向=Shift+O/U/I)"
                      + " Alt+O/U/I=锁定 Alt+Shift+O/U/I=传送"
-                     + " \\=朝向 G=血量 H=状态 Alt+\\=信标 V=物品描述");
+                     + " \\=朝向 G=血量 H=状态 Alt+\\=信标 Shift+\\=坐标 V=物品描述");
 
         // Y（手柄）→ 朗读当前聚焦背包物品的描述（2026-08-14 实测：RegisterGamePadBind 有效，
         // 保持加载器绑定通道；勿改 XInputPoller 双通道——会双播报）

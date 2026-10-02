@@ -1,4 +1,5 @@
 using WkAccess.A11y;
+using WkAccess.A11y.UE;
 using WkAccess.BM;
 using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
@@ -148,6 +149,26 @@ internal static class KeyboardHotkeys
     public static void TeleportToInteractLock() => NavMenu.OnInteractTeleportRequest();
 
     // ── 设置类 ──────────────────────────────────────────────
+
+    /// <summary>Shift+\：播报当前坐标（2026-10-03 用户键位表）。
+    /// <para>三个数是游戏世界坐标（厘米，与 areas.json / story.json / 打坐点兜底表同一套口径），
+    /// 和网上的地图数据、mod 数据表能直接对上——用户报给帮忙的人时不用换算。</para>
+    /// <para>守卫比别的世界键松一档：<b>背包/商店/土地庙页开着时也允许</b>（站在土地庙里问坐标是很自然的用法），
+    /// 只挡"mod 自己的门开着"这一种，免得跟菜单朗读抢喇叭。不在游戏内（主菜单/加载）静默。</para></summary>
+    public static void SpeakCoords()
+    {
+        if (!GameState.IsInGame) { A11yLog.Debug("[键位] Shift+\\ 坐标 忽略: 非游戏内"); return; }
+        if (ModDoorOpen) { A11yLog.Debug("[键位] Shift+\\ 坐标 忽略: mod 的门开着"); return; }
+        try
+        {
+            var pos = WkUtils.GetControlledPawn()?.GetActorLocation();
+            if (pos == null) { A11yTolk.Speak("拿不到当前位置", interrupt: true); return; }
+            var text = $"坐标 {pos.Value.X:F0}，{pos.Value.Y:F0}，{pos.Value.Z:F0}";
+            A11yLog.Info($"[键位] 播报坐标: ({pos.Value.X:F0},{pos.Value.Y:F0},{pos.Value.Z:F0})");
+            A11yTolk.Speak(text, interrupt: true);
+        }
+        catch (Exception ex) { A11yLog.Error($"[键位] Shift+\\ 坐标播报异常: {ex.Message}"); }
+    }
 
     /// <summary>Alt+\：声呐信标开关（原 Ctrl+A，2026-10-02 撤键后只剩设置菜单，这里给键盘留个快捷键）。
     /// 与设置菜单里那一项共用 <see cref="NavigationBeacon"/>，两边永远同一个状态。</summary>
