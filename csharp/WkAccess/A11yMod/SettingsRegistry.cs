@@ -285,7 +285,10 @@ public static class SettingsRegistry
         // 「界面显示」（2026-10-02 用户实验：键盘方向键能不能像手柄那样看见焦点框）。
         // **加在最后（第 8 条）**，不动前面七条的位置——盲人靠"第几条"记路径。
         // 默认关：不打开时这条链一个字节都不改，行为与加它之前完全一致（可随时对比开关前后）。
-        // 机制、为什么默认不显示、风险边界（只改运行期显示属性，不碰文件/存档）见 A11yMod/KeyFocusFrame.cs。
+        // 这一个开关管两半（同日实机反馈后补的第二半）：① 焦点外观（键盘焦点框）；
+        // ② 键盘引擎焦点回推（返回页面后"得碰一下手柄才能接着走"的那个坑，见 KeyFocusReclaim）。
+        // 机制、为什么默认不显示、风险边界（只改运行期显示属性/只推一次引擎焦点，不碰文件/存档）
+        // 见 A11yMod/KeyFocusFrame.cs 与 A11yMod/KeyFocusReclaim.cs 的类注释。
         UiGroup = new SettingGroup { Name = "界面显示" };
         KeyFocusFrameSetting = Bool(UiGroup, "ui.keyFocusFrame", "键盘焦点框", false,
             () => KeyFocusFrame.Enabled, KeyFocusFrame.SetEnabled);

@@ -158,6 +158,14 @@ public sealed class WkAccess : ICSharpMod
         // 文案就是参数里那个 FText（游戏已本地化的原话），一个字不用猜。
         CommTipsSpeaker.Apply(_harmony);
 
+        // 键盘引擎焦点回推（实验"键盘焦点框"的第二半，2026-10-02 用户实机反馈后补）：
+        // 用键盘点进设置再返回时，游戏框架的 SetFocusOn() 会被"账上已聚焦"挡回来，引擎焦点停在空中
+        // ——手柄有游戏自己那句只对手柄生效的补写，键盘没有，于是"必须碰一下手柄才能接着走"。
+        // 这里把同一句话按同样判断补给键盘。目标类 GSUIPage 是游戏框架基类，按名字手工挂：
+        // 找不到方法只写日志、触发点不挂，绝不影响启动。开关挂在「界面显示 → 键盘焦点框」上，
+        // 机制/闸/风险见 KeyFocusReclaim 类注释。
+        KeyFocusReclaimPatch.Apply(_harmony);
+
         // 物品到手播报（2026-09-28 用户拍板"换回第一个最原始的那个"）：回退到最原始的面板朗读——
         // 读 UIMDropMain 的 DropItemList/DropMiddleItem/SpiritItem，挂在 PopupSpeaker 的轮询里
         // （DropPoll，不用单独接线）。横幅在屏上时把话攒着，等横幅消失再念。
