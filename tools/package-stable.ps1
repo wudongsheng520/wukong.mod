@@ -102,8 +102,12 @@ EnableJit=1
 # ④ mod 本体（DLL 取刚构建的稳定版；数据文件取游戏目录最新镜像；剔除玩家数据: 日志/坐标缓存）
 $mod = Join-Path $loader 'Mods\WkAccess'
 Copy-Item $stableDll "$modDst\WkAccess.dll"
+# 2026-10-02 补齐：meditation-coords.bundled.json（2026-10-01 新增的"打坐点坐标兜底表"）。
+# 它跟下面那 3 个 tsv 是同一类隐患——csproj 的 CopyToModsFolder 有、打包清单没有，
+# 结果是稳定包里"本章打坐点概览"在枚举不到活体 actor 时又退化成"不在这片区域"，
+# 而开发机上文件一直在，本机永远测不出来。加文件时两处（拷贝 + 下面第 ⑨.5 节的自检名单）都要补。
 Copy-Item "$mod\NAudio.Core.dll", "$mod\NAudio.Wasapi.dll", "$mod\NAudio.WinMM.dll", `
-          "$mod\NAudio.dll", "$mod\areas.json", "$mod\story.json", "$mod\bundled-paths.json", "$mod\bundled-marks.json", `
+          "$mod\NAudio.dll", "$mod\areas.json", "$mod\meditation-coords.bundled.json", "$mod\story.json", "$mod\bundled-paths.json", "$mod\bundled-marks.json", `
           "$mod\attack-movesets.bundled.json", "$mod\attack-skeletons.bundled.json", `
           "$mod\attack-warnings.bundled.json", "$mod\shrine-coords.bundled.json", `
           "$mod\ypdh.wav" $modDst
@@ -186,7 +190,9 @@ if ($checked -ne $stagedCount) { [void]$bad.Add("条目数不对: zip=$checked s
 if ($null -eq $dllBytes) { [void]$bad.Add('zip 里没有 WkAccess.dll') }
 else {
     $latin = [System.Text.Encoding]::GetEncoding(28591).GetString($dllBytes)
-    foreach ($forbidden in 'CaptureProbe', 'CaptureLog') {
+    # 2026-10-02：名单补齐 csproj 里 Stable 开关排除的全部 5 个文件对应的类型名，不再只看前两个。
+    # （UnitTableDump=全量单位清单导出、RouteRecorder=Ctrl+E 路线录制、TrailRecorder=Ctrl+Y 真实轨迹录制）
+    foreach ($forbidden in 'CaptureProbe', 'CaptureLog', 'UnitTableDump', 'RouteRecorder', 'TrailRecorder') {
         if ($latin.Contains($forbidden)) { [void]$bad.Add("稳定包里混进了开发功能: $forbidden") }
     }
 }
@@ -205,6 +211,7 @@ if ($bad.Count -gt 0) {
 $missingData = New-Object System.Collections.ArrayList
 $requiredData = @(
     'areas.json', 'story.json',
+    'meditation-coords.bundled.json',           # 2026-10-02 补：打坐点坐标兜底表（同一天新加）
     'bundled-paths.json', 'bundled-marks.json', 'bundled-narrow.json',
     'attack-movesets.bundled.json', 'attack-skeletons.bundled.json', 'attack-warnings.bundled.json',
     'shrine-coords.bundled.json',
@@ -235,5 +242,5 @@ if ($present.ContainsKey('b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\WkAccess.
 Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 $z = Get-Item $zip
 Write-Host "打包完成: $($z.FullName)  $([math]::Round($z.Length/1KB,1)) KB" -ForegroundColor Green
-Write-Host "  自检通过: 条目 $checked 个（逐个比对大小 + MD5）；无 CaptureProbe/CaptureLog" -ForegroundColor Green
+Write-Host "  自检通过: 条目 $checked 个（逐个比对大小 + MD5）；无 CaptureProbe/CaptureLog/UnitTableDump/RouteRecorder/TrailRecorder" -ForegroundColor Green
 Write-Host "  DLL MD5 : $((Get-FileHash $stableDll -Algorithm MD5).Hash)" -ForegroundColor Green
