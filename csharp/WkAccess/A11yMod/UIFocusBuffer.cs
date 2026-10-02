@@ -58,43 +58,28 @@ public static class UIFocusBuffer
     static void Enqueue(int gsid, string className, string? text)
     {
         if (_dead) return;
-        // 修行页朗读诊断（临时 2026-10-03，由来见 TalentFocusDiag；验证完连同那个类一起撤）
-        bool diag = TalentFocusDiag.Armed(className);
-        if (diag) TalentFocusDiag.Note("进入", gsid, className, text);
+
         // 0) 背包分类切换检测：必须始终执行（RB 切页签时更新 CurrentTab；
         //    若被静默守卫吞掉，属性菜单的自动关闭判定会失效——2026-08-10 修复）
         bool bagEat = BagTabAnnouncer.NotifyFocusEnter(className);
         if (bagEat)
         {
             TalentEntryDedup.Reset();   // 分类切换 → 修行页入口循环去重复位（2026-08-10）
-            if (diag) TalentFocusDiag.Note("静默:分类切换", gsid, className, text);
             return;
         }
 
         // 0.1) 行囊二级分类切换吞首格子（2026-09 修复：切"药品"分类时，首格"避凶药"
         //      聚焦播报会 interrupt 截断刚播的分类名 → 吞掉首个物品格子）
-        if (BagSubTabAnnouncer.NotifyFocusEnter(className))
-        {
-            if (diag) TalentFocusDiag.Note("静默:二级分类切换", gsid, className, text);
-            return;
-        }
+        if (BagSubTabAnnouncer.NotifyFocusEnter(className)) return;
 
         // 0.5) 玩家属性菜单打开期间：除分类切换外，游戏焦点播报全部静默
         //      （上下键翻属性时游戏焦点同步移动，不静默会双重播报；菜单关闭即恢复）
-        if (PlayerAttrMenu.IsOpen)
-        {
-            if (diag) TalentFocusDiag.Note("静默:属性菜单打开", gsid, className, text);
-            return;
-        }
+        if (PlayerAttrMenu.IsOpen) return;
 
         // 1) 无意义控件过滤（2026-08-10 起分类检测在 0 步先行执行——RB 切页签需即时更新
         //    CurrentTab；代价是按键提示图标聚焦可能触发分类复位，由 BagTabAnnouncer 的
         //    "仅离开全部背包页才复位"兜底（2026-08-11 修复））
-        if (_ignoredClasses.Contains(className))
-        {
-            if (diag) TalentFocusDiag.Note("静默:无意义控件", gsid, className, text);
-            return;
-        }
+        if (_ignoredClasses.Contains(className)) return;
 
         // 1.5) 商店商品格子（2026-08-16）：BI_InventoryItem_Shop_C 聚焦事件会提取商品名
         //      （无价格），与 ShopAnnouncer 轮询播报"名字+价格"重复 → 盲人听到名字两遍。
@@ -102,24 +87,16 @@ public static class UIFocusBuffer
         if (className.StartsWith("BI_InventoryItem_Shop", StringComparison.Ordinal))
         {
             A11yLog.Debug($"[UI.Focus] 商店商品格子跳过（由 ShopAnnouncer 轮询负责）: {className}");
-            if (diag) TalentFocusDiag.Note("静默:商店格子", gsid, className, text);
             return;
         }
 
         // 2) 修行页入口循环去重：同入口双焦点位循环聚焦（提取文本相同）→ 静默（2026-08-10）
-        if (TalentEntryDedup.ShouldEat(className, text))
-        {
-            if (diag) TalentFocusDiag.Note("静默:修行入口同文本", gsid, className, text);
-            return;
-        }
+        if (TalentEntryDedup.ShouldEat(className, text)) return;
 
         // 2) Pointer dedup: 同 gsid 短窗口内重复 → 合并为一次
         if (gsid == _lastGsid
             && (DateTime.Now - _lastTime).TotalMilliseconds < PointerDedupWindowMs)
-        {
-            if (diag) TalentFocusDiag.Note("静默:同gsid短窗", gsid, className, text);
             return;
-        }
 
         _lastGsid = gsid;
         _lastTime = DateTime.Now;
@@ -129,10 +106,7 @@ public static class UIFocusBuffer
         //      时间基准 = 上次真正播报的时刻（修复：原用 _lastTime 恒为 0ms，同文本永远被吞）
         if (string.Equals(text, _lastSpeakText, StringComparison.Ordinal)
             && (DateTime.Now - _lastSpeakTime).TotalMilliseconds < 100)
-        {
-            if (diag) TalentFocusDiag.Note("静默:同文本100ms", gsid, className, text);
             return;
-        }
 
         // 3) 重复抑制: 同控件同文本 → 焦点未真正变化，不重复朗读。
         //    滑块等不参与焦点导航的界面中，旧控件会被反复"聚焦"；
@@ -148,8 +122,6 @@ public static class UIFocusBuffer
             if (className.StartsWith("BI_ReconfirmBtn", StringComparison.Ordinal))
                 A11yLog.Info($"[Confirm] 焦点链路被去重吃掉（同控件同文本）: {className}#{gsid} 文本={text}");
 
-            if (diag) TalentFocusDiag.Note("静默:同控件同文本", gsid, className, text);
-
             // 焦点被"卡住"：疑似处于滑块界面（滑块不抢焦点）→ 通知检测器
             SliderPageDetector.NotifyFocusSuppressed();
             return;
@@ -162,7 +134,6 @@ public static class UIFocusBuffer
         _lastSpeakText = text;
         _lastSpeakTime = DateTime.Now;
 
-        if (diag) TalentFocusDiag.Note("播报", gsid, className, text);
         OnFocusOutput?.Invoke(gsid, className, text);
     }
 }
