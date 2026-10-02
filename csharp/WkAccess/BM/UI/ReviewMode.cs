@@ -56,11 +56,12 @@ public static class ReviewMode
     }
 
     /// <summary>开门/关门（2026-10-02 起由设置菜单首页「复查记录」条目的回车调用；原先的 Ctrl+L 已撤键）。
-    /// 按着 Shift 时不响应（那是原清空键 Ctrl+Shift+L 的防误触判断，留作兜底）。</summary>
+    /// <para>原来这里有一条"按着 Shift 不响应"的前置判断，是给 Ctrl+L / Ctrl+Shift+L 两条绑定分工用的；
+    /// 两条绑定都撤了（关门现在走 F3），这条判断就只剩坏处：键盘上按着 Shift（跑步一类）时按 F3
+    /// 会静默失效。故 2026-10-02 一并删除。</para></summary>
     public static void Toggle()
     {
         if (!_alive) return;
-        if (Held(ModifierKeys.Shift)) return;
         try
         {
             if (_open)
