@@ -1346,6 +1346,42 @@ public static class NavMenu
         if (_storyLock == t) _storyLock = null;
     }
 
+    /// <summary>键盘 Alt+Enter：把四个锁定槽一次性全解开（2026-10-03 用户键位表）。
+    /// <para>与单键解锁同一套规矩：先 <see cref="RouteFollower.StopIfOwner"/>——只停"这个锁自己发起的导航"，
+    /// 不误伤别人（这条规则是 2026-08-17 定的，Alt+Enter 不该破例）。最后兜一道
+    /// "导航还在跑但已经没有任何锁持有它" → 也停掉，免得留下一个谁都关不掉的导航。</para>
+    /// <para>播报解开了几个；一个都没有就直说"没有锁定的目标"——按了键必须有回音。
+    /// 传送确认框开着时顺手把框关掉（锁都没了，确认下去会往一个已经解锁的目标跳）。</para></summary>
+    public static void UnlockAll()
+    {
+        if (TutorialBlocked()) return;
+        try
+        {
+            int n = 0;
+            var slots = new[] { _storyLock, _enemyLock, _landmarkLock, _interactLock };
+            foreach (var t in slots)
+            {
+                if (t == null) continue;
+                RouteFollower.StopIfOwner(t);
+                n++;
+            }
+            _storyLock = null;
+            _enemyLock = null;
+            _landmarkLock = null;
+            _interactLock = null;
+            _lastLockSlot = null;
+            if (RouteFollower.IsFollowing)
+            {
+                RouteFollower.Stop();
+                A11yLog.Info("[NavMenu] Alt+Enter 解锁全部：导航还在跑但已无锁持有，一并停掉");
+            }
+            if (CurrentMode == Mode.TeleportConfirm) ExitTeleportConfirm();
+            A11yLog.Info($"[NavMenu] Alt+Enter 解锁全部：解开 {n} 个锁");
+            Speak(n == 0 ? "没有锁定的目标" : $"已全部解锁，共{n}个", true);
+        }
+        catch (Exception ex) { A11yLog.Warning($"[NavMenu] Alt+Enter 解锁全部异常: {ex.Message}"); }
+    }
+
     /// <summary>抢导航前撕旧票（2026-08-10）：当前导航归别人的锁 → 旧锁当场自动解除。
     /// 规则：导航归谁，锁就跟谁——锁与导航严格一一对应，导航被新锁抢走时旧锁不再挂空。
     /// 四个锁定槽（建筑/交互/剧情/怪物）均可发起导航，均会被撕票/被撕（2026-08-17 怪物槽加入）。</summary>

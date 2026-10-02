@@ -86,6 +86,8 @@ internal static class KeyBindings
         Utils.RegisterKeyBind(ModifierKeys.Alt | ModifierKeys.Shift, Key.O, KeyboardHotkeys.TeleportToInteractLock);
         Utils.RegisterKeyBind(ModifierKeys.Alt, Key.OEM_5, KeyboardHotkeys.ToggleBeacon);   // Alt+\ 声呐信标
         Utils.RegisterKeyBind(ModifierKeys.Shift, Key.OEM_5, KeyboardHotkeys.SpeakCoords);  // Shift+\ 当前坐标
+        // Alt+Enter 解锁全部锁定目标（等价"每个锁各按一次解锁"；导航只停这些锁自己发起的那条）
+        Utils.RegisterKeyBind(ModifierKeys.Alt, Key.ENTER, KeyboardHotkeys.UnlockAllLocks);
         // F2 剧情站点菜单开/关（等价手柄"长按上键"：门开着=返回/退出，传送确认框=取消，Idle=开门）
         Utils.RegisterKeyBind(Key.F2, OnStoryMenuKey);
         // E 剧情菜单内确认当前项（只在 mod 自己的菜单里响应；游戏里 E 是交互键，绝不碰）
@@ -98,7 +100,7 @@ internal static class KeyBindings
                      + " 上下=" + upKey.KeyString + "/" + downKey.KeyString + " 左右/回车/E=门内"
                      + " 剧情菜单=F2"
                      + " 环境=O/U/I(反向=Shift+O/U/I)"
-                     + " Alt+O/U/I=锁定 Alt+Shift+O/U/I=传送"
+                     + " Alt+O/U/I=锁定 Alt+Shift+O/U/I=传送 Alt+Enter=解锁全部"
                      + " \\=朝向 G=血量 H=状态 Alt+\\=信标 Shift+\\=坐标 V=物品描述");
 
         // Y（手柄）→ 朗读当前聚焦背包物品的描述（2026-08-14 实测：RegisterGamePadBind 有效，

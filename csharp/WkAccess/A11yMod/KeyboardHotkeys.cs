@@ -137,6 +137,10 @@ internal static class KeyboardHotkeys
     /// <summary>Alt+O：锁定/解锁可交互物并语音带路（等价手柄长按右键）。</summary>
     public static void ToggleInteractLock() => NavMenu.OnInteractLongPress();
 
+    /// <summary>Alt+Enter：解锁全部锁定目标（2026-10-03 用户键位表）。
+    /// 实现在 <see cref="NavMenu.UnlockAll"/>（四个槽 + 导航归属判定都在那边，键位层不碰状态）。</summary>
+    public static void UnlockAllLocks() => NavMenu.UnlockAll();
+
     // ── 传送到已锁定的目标（Alt+Shift + 键，等价手柄双击）──
 
     /// <summary>Alt+Shift+I：传送到当前锁定的怪物（弹传送询问，回车/E 确认）。</summary>
