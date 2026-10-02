@@ -17,6 +17,13 @@ namespace WkAccess.BM.UI;
 ///   - 只在自己人按着 Shift 时才是"清空"，防止 Ctrl+L / Ctrl+Shift+L 两条绑定被同时命中时误清；
 ///   - **清空只在门内生效**：避免平时手一抖把刚打完 boss 的记录洗掉。
 ///
+/// <para><b>2026-10-02 键位变更（用户要求撤掉全部键盘绑定）：</b>本类自己的 <c>Ctrl+L</c> /
+/// <c>Ctrl+Shift+L</c> 两条绑定已撤。现在<b>开门</b>的唯一入口是设置菜单首页那条「复查记录」
+/// （F3 → 回车），<b>关门</b>用 F3（<see cref="A11yMod.KeyBindings.OnMenuKey"/> 在复查门开着时改去关复查）；
+/// 门内翻条目仍是 ↑↓（那两条绑定留给设置菜单用，分发顺序"复查优先"不变）。
+/// <c>ClearAll()</c>（原 Ctrl+Shift+L）目前**没有入口**了——方法保留着，等以后给它安个菜单条目
+/// 或另定按键，不要以为它还能被按出来。</para>
+///
 /// 念法：进门报「复查，共N条」+ 最新那条；以后每翻一下只念条目本身（用户要求短，
 /// 不带时间、不带"被打断"标记——都来复查了，不需要再解释）。
 /// </summary>
@@ -48,7 +55,8 @@ public static class ReviewMode
         _open = false;
     }
 
-    /// <summary>Ctrl+L：开门/关门。按着 Shift 时不响应（那是清空键）。</summary>
+    /// <summary>开门/关门（2026-10-02 起由设置菜单首页「复查记录」条目的回车调用；原先的 Ctrl+L 已撤键）。
+    /// 按着 Shift 时不响应（那是原清空键 Ctrl+Shift+L 的防误触判断，留作兜底）。</summary>
     public static void Toggle()
     {
         if (!_alive) return;
@@ -120,7 +128,8 @@ public static class ReviewMode
         }
     }
 
-    /// <summary>Ctrl+Shift+L：清空（**只在门内生效**）。清内存 + 删记录文件，念一句确认。</summary>
+    /// <summary>清空（**只在门内生效**）。清内存 + 删记录文件，念一句确认。
+    /// 2026-10-02：原 Ctrl+Shift+L 绑定已撤，**当前没有任何入口**——实现保留，等以后给它安个菜单条目或另定按键。</summary>
     public static void ClearAll()
     {
         if (!_alive) return;

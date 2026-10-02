@@ -3,7 +3,8 @@ using System.Text;
 namespace WkAccess.A11y;
 
 /// <summary>
-/// 复查播报记录（2026-09-21 用户方案，Ctrl+L 翻看）。
+/// 复查播报记录（2026-09-21 用户方案；2026-10-02 起入口 = F3 设置菜单首页 →「复查记录」→ 回车，
+/// 原 Ctrl+L 键已按用户要求撤掉）。
 ///
 /// 由来：掉落/教学/弹窗的播报经常被后来的播报抢断——玩家打完 boss 以为领完了，转头去扫周围，
 /// 这时"获得X"才冒出来，前半句已经没了；事后想问"这波到底得了什么"没处查。
@@ -145,7 +146,7 @@ public static class SpeechHistory
         A11yLog.Debug($"[Review] 记录: {t}");
     }
 
-    /// <summary>清空（Ctrl+Shift+L）：内存清掉 + **文件删掉**。返回清掉的条数。</summary>
+    /// <summary>清空（原 Ctrl+Shift+L；2026-10-02 撤键后暂无入口）：内存清掉 + **文件删掉**。返回清掉的条数。</summary>
     public static int Clear()
     {
         int n;
