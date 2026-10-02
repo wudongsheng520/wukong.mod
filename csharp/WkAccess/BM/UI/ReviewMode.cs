@@ -1,11 +1,10 @@
-using CSharpModBase.Input;
 using WkAccess.A11y;
 
 namespace WkAccess.BM.UI;
 
 /// <summary>
-/// 复查播报记录（2026-09-21 用户方案）：<c>Ctrl+L</c> 开/关，门内用 <b>上下光标</b> 翻条目，
-/// <c>Ctrl+Shift+L</c> 清空（清内存 + 删记录文件）。
+/// 复查播报记录（2026-09-21 用户方案）：门内用 <b>上下光标</b> 翻条目，
+/// <b>Ctrl+回车</b> 清空（清内存 + 删记录文件）。
 ///
 /// 为什么要有它：掉落/教学/弹窗的播报会被后来的播报抢断（扫周围时突然插一句"获得X"），
 /// 事后靠记忆查不回来。记录本身在 <see cref="SpeechHistory"/>（落盘 + 内存环形），这里只管翻看。
@@ -14,15 +13,15 @@ namespace WkAccess.BM.UI;
 ///   - 上下光标在游戏里没绑功能（用户实机确认），可以放心当翻页键；
 ///   - 记录器是"按键偷看"（加载器的 GetKeyState 轮询），**不抢按键**，所以进门后按上下光标
 ///     游戏那边也收得到——当前游戏里方向键没功能，不受影响；
-///   - 只在自己人按着 Shift 时才是"清空"，防止 Ctrl+L / Ctrl+Shift+L 两条绑定被同时命中时误清；
-///   - **清空只在门内生效**：避免平时手一抖把刚打完 boss 的记录洗掉。
+///   - 清空要按住 Ctrl 再回车（两道手），且**只在门内生效**：清空不可逆，
+///     得防"门内随手回车"和"平时手一抖"把刚打完 boss 的记录洗掉。
 ///
-/// <para><b>2026-10-02 键位变更（用户要求撤掉全部键盘绑定）：</b>本类自己的 <c>Ctrl+L</c> /
+/// <para><b>2026-10-02 键位变更（用户要求撤掉全部键盘绑定）：</b>本类自己原来的 <c>Ctrl+L</c> /
 /// <c>Ctrl+Shift+L</c> 两条绑定已撤。现在<b>开门</b>的唯一入口是设置菜单首页那条「复查记录」
-/// （F3 → 回车），<b>关门</b>用 F3（<see cref="A11yMod.KeyBindings.OnMenuKey"/> 在复查门开着时改去关复查）；
-/// 门内翻条目仍是 ↑↓（那两条绑定留给设置菜单用，分发顺序"复查优先"不变）。
-/// <c>ClearAll()</c>（原 Ctrl+Shift+L）目前**没有入口**了——方法保留着，等以后给它安个菜单条目
-/// 或另定按键，不要以为它还能被按出来。</para>
+/// （F3 → 回车），<b>关门</b>用 F3（<see cref="A11yMod.KeyBindings.OnMenuKey"/> 在复查门开着时改去关复查），
+/// <b>清空</b>改为门内 <b>Ctrl+回车</b>（2026-10-02 用户指定；组合键判断在键位层
+/// <see cref="A11yMod.KeyBindings.OnEnterOrClearReview"/>，本类只管"门开着没有"这层状态）。
+/// 门内翻条目仍是 ↑↓（那两条绑定留给设置菜单用，分发顺序"复查优先"不变）。</para>
 ///
 /// 念法：进门报「复查，共N条」+ 最新那条；以后每翻一下只念条目本身（用户要求短，
 /// 不带时间、不带"被打断"标记——都来复查了，不需要再解释）。
@@ -32,10 +31,14 @@ public static class ReviewMode
     /// <summary>翻页最小间隔（毫秒）：防"按住键连响"一次跳好几条。</summary>
     const int NAV_GUARD_MS = 120;
 
+    /// <summary>清空最小间隔（毫秒）：防"按住 Ctrl+回车 连清连念"。</summary>
+    const int CLEAR_GUARD_MS = 400;
+
     static volatile bool _alive = true;
     static volatile bool _open;
     static int _pos;             // 0 = 最旧，Count-1 = 最新
     static int _lastNavAt;
+    static int _lastClearAt;
 
     public static bool IsOpen => _open;
 
@@ -46,6 +49,7 @@ public static class ReviewMode
         _open = false;
         _pos = 0;
         _lastNavAt = 0;
+        _lastClearAt = 0;
     }
 
     /// <summary>DeInit：旧程序集不再响应按键回调（热重载后残留绑定兜底）。</summary>
@@ -129,17 +133,23 @@ public static class ReviewMode
         }
     }
 
-    /// <summary>清空（**只在门内生效**）。清内存 + 删记录文件，念一句确认。
-    /// 2026-10-02：原 Ctrl+Shift+L 绑定已撤，**当前没有任何入口**——实现保留，等以后给它安个菜单条目或另定按键。</summary>
+    /// <summary>清空（**只在门内生效**，且要按住 Ctrl 再回车）。清内存 + 删记录文件，念一句确认。
+    /// <para>2026-10-02：原 Ctrl+Shift+L 绑定撤掉后，用户指定改挂"复查门内 Ctrl+回车"，
+    /// 由 <see cref="A11yMod.KeyBindings.OnEnterOrClearReview"/> 分发。原来那条"必须按着 Shift"
+    /// 的前置判断（给 Ctrl+L / Ctrl+Shift+L 分工用的）随之删除——Ctrl 这层改由键位层判断。</para></summary>
     public static void ClearAll()
     {
         if (!_alive) return;
-        if (!Held(ModifierKeys.Shift)) return;
         if (!_open)
         {
             A11yTolk.Speak("要先进复查再清空", interrupt: true);
             return;
         }
+        // 防"按住 Ctrl+回车 连清"：加载器的按键是 10ms 轮询、没有边沿检测，
+        // 按住不放会每 10ms 调一次（翻页那边的 NAV_GUARD_MS 是同一个道理）。
+        int now = Environment.TickCount;
+        if (now - _lastClearAt < CLEAR_GUARD_MS) return;
+        _lastClearAt = now;
         try
         {
             int n = SpeechHistory.Clear();
@@ -158,13 +168,6 @@ public static class ReviewMode
         if (string.IsNullOrEmpty(t)) return;
         A11yLog.Info($"[Review] 第{_pos + 1}/{n}条: {t}");
         A11yTolk.Speak(t!, interrupt: true);
-    }
-
-    /// <summary>键位组合查询（加载器的 GetKeyState 轮询，读的是"此刻物理按住"）。</summary>
-    static bool Held(ModifierKeys m)
-    {
-        try { return (KeyUtils.Modifiers & m) != 0; }
-        catch { return false; }
     }
 
     /// <summary>翻页防抖。</summary>

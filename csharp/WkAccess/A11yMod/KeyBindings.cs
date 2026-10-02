@@ -11,13 +11,21 @@ namespace WkAccess.A11yMod;
 ///
 /// <para><b>2026-10-02 用户要求：Mod 的键盘绑定全部撤掉，键盘上只留设置菜单这一套。</b>
 /// 入口 <c>F3</c>（原 Ctrl+Z），门内 <c>↑↓</c> 选、<c>←→</c> 调数值或选「导航／传送」、
-/// <c>回车</c> 开关/进入/执行、<c>退格</c> 返回/退出。</para>
+/// <c>回车</c> 开关/进入/执行、<c>退格</c> 返回/退出；<b>复查门内</b> <c>Ctrl+回车</c> 清空记录（见下）。</para>
 ///
-/// <para>撤掉的键（不再注册，按了 mod 什么都不做）：<c>F1</c> 场景播报；<c>Ctrl+D</c> 秒怪 / <c>Ctrl+H</c> 无敌 /
-/// <c>Ctrl+I</c> 隐身 / <c>Ctrl+U</c> 技能无冷却 / <c>Ctrl+X</c> 群殴 / <c>Ctrl+G</c> 攻击预警 /
-/// <c>Ctrl+A</c> 信标 / <c>Ctrl+K</c> 伤害播报 / <c>Ctrl+Q</c> 环境生物扫描；<c>Ctrl+L</c> 复查（含 Shift 清空）；
-/// <c>Ctrl+S</c> 技能表同步；<c>Ctrl+W/E/Y</c> 开发功能。这些功能本身都还在，只是入口统一到设置菜单里
-/// （见 <see cref="SettingsRegistry"/>）。</para>
+/// <para>撤掉的键（不再注册，按了 mod 什么都不做）：
+/// <c>Ctrl+D</c> 秒怪 / <c>Ctrl+H</c> 无敌 / <c>Ctrl+I</c> 隐身 / <c>Ctrl+U</c> 技能无冷却 /
+/// <c>Ctrl+X</c> 群殴 / <c>Ctrl+G</c> 攻击预警 / <c>Ctrl+A</c> 信标 / <c>Ctrl+K</c> 伤害播报 /
+/// <c>Ctrl+Q</c> 环境生物扫描——这 9 个功能都还在，只是入口统一到设置菜单里
+/// （见 <see cref="SettingsRegistry"/>）；<c>Ctrl+L</c>/<c>Ctrl+Shift+L</c> 复查开关与清空（开=F3 菜单首页
+/// 「复查记录」，关=F3，清空=门内 Ctrl+回车）；<c>Ctrl+Z</c> 设置菜单（现为 F3）。
+/// <c>Ctrl+S</c> 技能表同步与 <c>Ctrl+W/E/Y</c> 开发功能是**整块移出主线**，见下。</para>
+///
+/// <para><b>F1（场景/页面状态播报）是唯一"删功能"而不是"换入口"的一条</b>（用户 2026-10-02：
+/// 页面状态播报不准，不要了）：<c>A11yMod/PageSpeaker.cs</c> 与它专用的按键提示扫描器
+/// <c>BM/UI/B1InputTipsScanner.cs</c>（F1 顺手念页面底部那些"确认/返回"提示的半截）连同
+/// <c>ModMain</c> 里的初始化与事件订阅，已一并从主线删除，菜单里也不加入口。
+/// 想看回原实现：<c>git show bc9d45a:csharp/WkAccess/A11yMod/PageSpeaker.cs</c> 之类即可。</para>
 ///
 /// <para>开发功能（战斗捕获 / 全量单位清单导出 / 路线录制 / 真实轨迹录制 / 技能表同步）已于同日
 /// **整块移出主线源码**——不再是"靠 -p:Stable=true 编译期排除"，而是文件与调用点都从主线删掉了，
@@ -42,7 +50,8 @@ internal static class KeyBindings
         var reviewNext = Utils.RegisterKeyBind(Key.DOWN, OnDownOrReviewNext);
 
         // 设置菜单门内：回车 开关/进入/动作、退格 返回/退出、←→ 调数值
-        Utils.RegisterKeyBind(Key.ENTER, SettingsMenu.OnEnter);
+        // 回车在复查门开着时改去"清空记录"（要按住 Ctrl，2026-10-02 用户指定），见 OnEnterOrClearReview
+        Utils.RegisterKeyBind(Key.ENTER, OnEnterOrClearReview);
         Utils.RegisterKeyBind(Key.BACK, SettingsMenu.OnBack);
         Utils.RegisterKeyBind(Key.LEFT, SettingsMenu.OnLeft);
         Utils.RegisterKeyBind(Key.RIGHT, SettingsMenu.OnRight);
@@ -51,6 +60,7 @@ internal static class KeyBindings
         A11yLog.Info("[键位] 已注册: 设置菜单=" + menuKey.KeyString
                      + " 上一条=" + reviewPrev.KeyString
                      + " 下一条=" + reviewNext.KeyString
+                     + " 清空复查=Ctrl+回车"
                      + "（2026-10-02 起键盘上只剩这一套，其余键盘绑定已全部撤掉）");
 
         // Y（手柄）→ 朗读当前聚焦背包物品的描述（2026-08-14 实测：RegisterGamePadBind 有效，
@@ -91,6 +101,33 @@ internal static class KeyBindings
     {
         if (ReviewMode.IsOpen) ReviewMode.Next();
         else if (SettingsMenu.IsOpen) SettingsMenu.OnDown();
+    }
+
+    /// <summary>回车：复查门开着 → <b>Ctrl+回车</b> 清空记录（不按 Ctrl 则静默不动作）；
+    /// 否则 → 交给设置菜单（开关/进入/执行）。
+    /// <para>为什么清空藏在"Ctrl+回车"里：清空不可逆，而回车是门内最顺手的键，单按回车就清太容易误清；
+    /// 加一个 Ctrl 等于"两道手"，且只在复查门内有效（<see cref="ReviewMode.ClearAll"/> 自己还会再核一遍门开着没有）。</para>
+    /// <para>为什么不在 <see cref="ReviewMode"/> 里判断 Ctrl：那层只管"门"的状态，组合键归键位层管
+    /// （2026-10-02 撤 Ctrl+L 时把原来藏在 ReviewMode 里的 Shift 判断移到了这里）。</para></summary>
+    static void OnEnterOrClearReview()
+    {
+        try
+        {
+            if (ReviewMode.IsOpen)
+            {
+                if (HeldCtrl()) ReviewMode.ClearAll();
+                return;
+            }
+            SettingsMenu.OnEnter();
+        }
+        catch (Exception ex) { A11yLog.Error($"[键位] 回车处理异常: {ex.Message}"); }
+    }
+
+    /// <summary>此刻物理按住的修饰键里有没有 Ctrl（加载器的 GetKeyState 轮询，读"此刻按住"）。</summary>
+    static bool HeldCtrl()
+    {
+        try { return (KeyUtils.Modifiers & ModifierKeys.Control) != 0; }
+        catch { return false; }
     }
 
     /// <summary>朗读当前聚焦背包物品/装备的描述（实时查询，感知当前界面类型）</summary>

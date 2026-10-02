@@ -146,7 +146,8 @@ public static class SpeechHistory
         A11yLog.Debug($"[Review] 记录: {t}");
     }
 
-    /// <summary>清空（原 Ctrl+Shift+L；2026-10-02 撤键后暂无入口）：内存清掉 + **文件删掉**。返回清掉的条数。</summary>
+    /// <summary>清空（原 <c>Ctrl+Shift+L</c>；2026-10-02 起由复查门内 <c>Ctrl+回车</c> 调用，
+    /// 见 <see cref="WkAccess.BM.UI.ReviewMode.ClearAll"/>）：内存清掉 + **文件删掉**。返回清掉的条数。</summary>
     public static int Clear()
     {
         int n;
