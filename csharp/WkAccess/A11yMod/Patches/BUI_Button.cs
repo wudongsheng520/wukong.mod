@@ -18,6 +18,11 @@ static class H_FocusEnter
             // 开关、风险边界、为什么改完要重算一次外观，见 KeyFocusFrame 类注释。
             KeyFocusFrame.Ensure(__instance);
 
+            // 修行页 GP/KB 双树（2026-10-03）：焦点落在"躲在折叠祖先底下"的那棵树（GP）上时，
+            // 当场换成同格的键盘侧控件。其余页面什么都不做（只有自带 KBItemDic 的页面会动），
+            // 判据、闸、开关见 KeyFocusReclaim 类注释。
+            KeyFocusReclaim.OnFocusEnter(__instance);
+
             var gsid = __instance.GetGSID();
             if (gsid < 0) return;
             var cn = WkUtils.GetClassName(__instance);

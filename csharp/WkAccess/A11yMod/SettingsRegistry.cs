@@ -121,6 +121,9 @@ public static class SettingsRegistry
     /// <summary>键盘焦点框开关（实验，默认关；见 <see cref="KeyFocusFrame"/>）。</summary>
     public static SettingDef KeyFocusFrameSetting = null!;
 
+    /// <summary>「修行页键盘焦点」子开关（实验，默认开；见 <see cref="KeyFocusReclaim"/> 的 TwinEnabled）。</summary>
+    public static SettingDef TalentTwinSetting = null!;
+
     public static void Init()
     {
         Build();
@@ -292,6 +295,10 @@ public static class SettingsRegistry
         UiGroup = new SettingGroup { Name = "界面显示" };
         KeyFocusFrameSetting = Bool(UiGroup, "ui.keyFocusFrame", "键盘焦点框", false,
             () => KeyFocusFrame.Enabled, KeyFocusFrame.SetEnabled);
+        // 「修行页键盘焦点」（2026-10-03）：修行页 GP/KB 双树的孪生翻译，默认开着（父开关关着时它没作用）。
+        // 单独一条是为了万一这页还有怪状态，能在设置菜单里一句话关掉这一页的处理，别的页面不受影响。
+        TalentTwinSetting = Bool(UiGroup, "ui.talentTwin", "修行页键盘焦点", true,
+            () => KeyFocusReclaim.TwinEnabled, KeyFocusReclaim.SetTwinEnabled);
         _groups.Add(UiGroup);
     }
 

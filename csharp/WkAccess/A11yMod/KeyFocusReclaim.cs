@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Reflection;
 using b1.Plugins.GSInput;   // EGSInputType（b1.BGW 里那些方法用的枚举，不在全局 using 里）
 using WkAccess.A11y;
@@ -6,10 +7,13 @@ using WkAccess.A11y.UE;
 namespace WkAccess.A11yMod;
 
 /// <summary>
-/// 键盘引擎焦点回推（"键盘焦点框"实验的第二半，2026-10-02 用户实机反馈后补）。
+/// 键盘引擎焦点回推（"键盘焦点框"实验的第二半，2026-10-02 用户实机反馈后补；
+/// 2026-10-03 加修行页 GP/KB 双树翻译，判据按当天的实机日志修正过）。
 ///
 /// <para><b>用户报的现象</b>：用手柄点进设置再返回，焦点能保持；用键盘点进设置再返回，
-/// 焦点就没了，得先碰一下手柄把焦点"叫出来"，键盘才能接着走格子。</para>
+/// 焦点就没了，得先碰一下手柄把焦点"叫出来"，键盘才能接着走格子。
+/// 修行页（<c>UITalentMain</c>）更彻底：手柄能找到焦点，一按键盘焦点就没了，
+/// 之后键盘再也找不到（方向键没有起点、读屏也没有事件）。</para>
 ///
 /// <para><b>为什么（反编译实锤，不是猜）</b>：页面重新回到栈顶时，游戏框架的收尾是
 /// <c>GSUIPage.PageResetFocus</c>（<c>_decomp-b1ui/GSE.GSUI/GSUIPage.cs:592</c>）→
@@ -23,25 +27,44 @@ namespace WkAccess.A11yMod;
 /// <c>if (InputType == Gamepad &amp;&amp; GetFocusWidgetBtn() != null &amp;&amp; !GetFocusWidgetBtn().HasRealFocus())
 /// GetFocusWidgetBtn()?.SetFocus();</c> —— 键盘输入根本走不到这个分支。</para>
 ///
-/// <para><b>做法</b>：把上面那句手柄专有的补写，按同样的判断、同样那个 API 补一份给键盘
-/// （<c>SetFocus()</c> 就是游戏自己用的那一句，不是 mod 另造的通道）。触发点两个：
-/// ① 页面重新回到栈顶（<c>PageResetFocus</c> postfix，等于"一返回就把焦点交还"）；
-/// ② 任意输入触发（<c>OnCurInputTypeTrigger</c> postfix，手柄那句本来就住在方法里，等于"按键时兜底"）。
-/// 两个触发点共用下面同一套闸，任何一条不满足就什么都不做。</para>
+/// <para><b>为什么修行页单独要一层"孪生翻译"</b>：这一页给手柄和鼠标各准备了一棵平行控件树
+/// （GP / KB），<c>UITalentMain.OnChangeInputType</c>（<c>_decomp-b1ui/B1UI.GSUI/UITalentMain.cs:1091</c>）
+/// 在键盘输入时把 GP 那两棵根（<c>AbilityRoot_GP</c>、<c>SkillRoot_GP</c>，:1096-1099）
+/// 整棵 <c>Collapsed</c>、把 KB 两棵露出来；而这一页**键盘分支里完全没有"设置焦点"的代码**，
+/// 游戏对键盘的预期就是"用鼠标点"。于是引擎焦点留在已经折叠的 GP 控件上，
+/// 方向键从一个看不见的控件出发走不动。该页自己的 <c>GPItemDic</c>/<c>KBItemDic</c>
+/// （键＝法术类型）正好给出"同一格的键盘侧控件是谁"，这里就把它接过来：
+/// **走到哪一格仍由游戏自己的导航图决定，mod 只把落点"翻译"成键盘能用的那一棵。**</para>
+///
+/// <para><b>2026-10-03 实机日志查出来的两个判据错误（这一版改的就是这两处）</b>：
+/// ① 老代码只看控件**自己**的可见性，而游戏折叠的是 GP 的**根节点**，子控件自己的
+/// <c>GetVisibility()</c> 一个字都没改 —— 于是一个被藏起来的 GP 控件被误判成"可见、焦点健康"，
+/// 代码主动不插手；现在连父级一起看（<see cref="HiddenInTree"/>）。
+/// ② 框架账本里没记焦点控件时老代码直接 <c>return</c>；可实机日志（04:59）在修行页读到的正是
+/// "框架焦点=无 引擎焦点=无"，于是孪生翻译一次都没轮到；现在这种情形下用页面自己的
+/// <c>CurFocusType</c>（当前类型）定位到键盘那棵（只对自带双树映射表的页面生效）。</para>
 ///
 /// <para><b>闸（为什么不会乱抢焦点）</b>：开关关着不动；手柄在用不动（那条路游戏自己在走）；
-/// 不是界面输入态不动（战斗中/HUD 上绝不插手）；栈顶页面不成立不动；页面框架没记着焦点控件不动；
-/// <b>引擎焦点已经在它身上不动</b>（正常导航每一格都命中这条，等于空转）；页面自带可编辑文本不动
-/// （照抄游戏自己鼠标那条路的 <c>HasEditableText</c> 闸，免得把焦点从输入框里抢走）；
+/// 不是界面输入态不动（战斗中/HUD 上绝不插手）；不是栈顶本页不动；页面框架没记着焦点控件时
+/// 只在双树页面上按页面自己的类型定位；**焦点控件可见、且引擎焦点已经在上头不动**
+/// （正常导航每一格都命中这条，等于空转）；页面自带可编辑文本不动（照抄游戏自己鼠标那条路的
+/// <c>HasEditableText</c> 闸）；孪生翻译只发生在"落点看不见"且页面自带 GP/KB 字典时；
+/// 翻译过程中或控件焦点进入事件里不重入（<see cref="_translating"/>，防两棵树互相踢）；
 /// 同一个控件 250ms 内不重复回推。任何一步异常只留一行日志，不往外抛。</para>
 ///
-/// <para>开关与外观那一半共用：设置菜单 F3 →「界面显示」→「键盘焦点框」（见 <see cref="KeyFocusFrame"/>）。
-/// 挂补丁的地方在 <c>A11yMod/Patches/GSUIPage.cs</c>（手工按名字挂，找不到方法只留日志）。</para>
+/// <para><b>两个开关</b>：父开关＝设置菜单 F3 →「界面显示」→「键盘焦点框」（<see cref="KeyFocusFrame"/>，
+/// 管焦点外观 + 本类回推）；子开关＝同一组里的「修行页键盘焦点」（<see cref="TwinEnabled"/>，
+/// 只管这页的双树翻译）——留着它是因为修行页这一套还在观察期，出怪状态可以一句话关掉、
+/// 不影响别的页面。触发点见 <c>A11yMod/Patches/GSUIPage.cs</c>（页面回栈顶、输入触发）
+/// 与 <c>A11yMod/Patches/BUI_Button.cs</c>（焦点进入）。</para>
 /// </summary>
 public static class KeyFocusReclaim
 {
     /// <summary>同一个控件在这个窗口内不重复回推（防"回推没生效"时每次按键都刷一行日志）。</summary>
     const int RepeatWindowMs = 250;
+
+    /// <summary>向上找"被藏起来的祖先"最多走几层（防控件树成环时走不出来）。</summary>
+    const int MaxParentHops = 16;
 
     static int _lastGsid = int.MinValue;
     static int _lastTick;
@@ -52,8 +75,18 @@ public static class KeyFocusReclaim
     /// <summary>找不到 HasEditableText 时只警告一次。</summary>
     static bool _noEditableProbeWarned;
 
+    /// <summary>正在做孪生翻译（防"翻译→焦点进入→又翻译"两棵树互相踢）。</summary>
+    [ThreadStatic] static bool _translating;
+
+    /// <summary>「修行页键盘焦点」子开关（默认开）。父开关 <see cref="KeyFocusFrame.Enabled"/> 关着时整个实验都不动。</summary>
+    public static bool TwinEnabled { get; private set; } = true;
+
+    public static void SetTwinEnabled(bool on) => TwinEnabled = on;
+
+    // ── 入口 1：页面回到栈顶 / 任意输入触发（两个补丁点都调这里）───────────────────
+
     /// <summary>回推入口（两个补丁点都把自己的页面实例传进来）。
-    /// <paramref name="page"/> 必须是**此刻真正在最上面**的那一页（<c>IsRealTopingUI()</c>）—— 
+    /// <paramref name="page"/> 必须是**此刻真正在最上面**的那一页（<c>IsRealTopingUI()</c>）——
     /// 游戏那个输入触发事件是所有活着的页面**都收到一遍**的（每页各订阅一次），
     /// 所以这里第一件事就是把"不是在最上面的那一页"挡掉。<paramref name="source"/> 只进日志，
     /// 便于分清是哪条触发点生效。</summary>
@@ -61,25 +94,36 @@ public static class KeyFocusReclaim
     {
         try
         {
-            if (!KeyFocusFrame.Enabled) return;                                      // 与"键盘焦点框"共用一个开关
+            if (!KeyFocusFrame.Enabled) return;                                      // 实验总开关
             if (BGW_EnhancedInputMgrV2.GetCurrentInputType() == EGSInputType.Gamepad) return;  // 手柄那条路游戏自己在走
             if (page == null || !page.IsRealTopingUI()) return;                      // 只认栈顶这一页
             if (!IsUiInputMode(page)) return;                                        // 只认"界面输入态"，战斗中一律不插手
             if (HasEditableText(page)) return;                                       // 输入框页面：不抢
 
             var btn = page.GetFocusWidgetBtn();
-            if (btn == null) return;                                                 // 框架没记着焦点控件，无从回推
+
+            if (btn == null)
+            {
+                // 判据②：框架账本里没记焦点控件。修行页实机就是这种状态（日志"框架焦点=无 引擎焦点=无"），
+                // 老代码在这里就回去了，所以那一页永远轮不到翻译。双树页面用页面自己的当前类型定位。
+                if (IsTwinPage(page)) ReclaimTwin(page, null, source);
+                return;
+            }
+
+            if (!Shown(btn) || HiddenInTree(btn))
+            {
+                // 判据①：落点在"看不见的那棵树"上（GP 根被折叠，子控件自己还报"可见"）。
+                // 双树页面：换成同格的键盘侧控件，换完就结束（别再去推那个看不见的）。
+                if (IsTwinPage(page))
+                {
+                    ReclaimTwin(page, btn, source);
+                    return;
+                }
+                // 非双树页面：维持老行为，落到下面原有那条路上
+            }
+
             if (EngineFocused(btn)) return;                                          // 引擎焦点已经在它身上 → 空转
-
-            var gsid = btn.GetGSID();
-            int now = Environment.TickCount;
-            if (gsid == _lastGsid && unchecked(now - _lastTick) < RepeatWindowMs) return;
-            _lastGsid = gsid;
-            _lastTick = now;
-
-            btn.SetFocus();                                                          // 游戏手柄分支用的就是这一句
-            A11yLog.Info($"[焦点回推] {WkUtils.GetClassName(btn)}#{gsid} 键盘焦点已交还引擎"
-                         + $"（来源={source}，回推后引擎焦点={EngineFocused(btn)}）");
+            Focus(btn, source);                                                      // 可见控件、引擎没焦点 → 交还给它
         }
         catch (Exception ex)
         {
@@ -87,21 +131,179 @@ public static class KeyFocusReclaim
         }
     }
 
+    // ── 入口 2：引擎焦点进入某个控件（Patches/BUI_Button.cs 的 H_FocusEnter 里调）────
+
+    /// <summary>引擎焦点刚落到某个控件上时调。正常情况什么都不做；**当这个控件落在看不见的那棵树上时**
+    /// （修行页的 GP 树），立刻换成同格的键盘侧控件 —— 这样按一次方向键就能当场停在键盘那一格里。</summary>
+    public static void OnFocusEnter(BUI_Button btn)
+    {
+        try
+        {
+            if (!KeyFocusFrame.Enabled || !TwinEnabled || btn == null) return;
+            if (_translating) return;                                                // 自己翻译出来的焦点，不再处理
+            if (BGW_EnhancedInputMgrV2.GetCurrentInputType() == EGSInputType.Gamepad) return;
+            if (Shown(btn) && !HiddenInTree(btn)) return;                            // 看得见 → 游戏自己的事，一概不插手
+            if (!IsUiInputMode(null)) return;                                        // 战斗中一律不插手
+
+            var page = FindTwinPage();
+            if (page == null) return;
+
+            _translating = true;
+            try { ReclaimTwin(page, btn, "焦点进入"); }
+            finally { _translating = false; }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Debug($"[焦点回推] 焦点进入处理异常: {ex.Message}");
+        }
+    }
+
+    // ── 孪生翻译：看不见的 GP 控件 → 同格的 KB 控件 ──────────────────────────────
+
+    /// <summary>这一页是不是"自带 GP/KB 双树映射表"的页面（修行页）。</summary>
+    static bool IsTwinPage(GSUIPage page)
+    {
+        var kb = Dict(page, "KBItemDic");
+        return kb != null && kb.Count > 0;
+    }
+
+    /// <summary>把落在"看不见"控件上的焦点换成页面自己的 GP/KB 映射表里同格的键盘侧控件。
+    /// <paramref name="from"/> 为 null = 框架账本里根本没记焦点（用页面自己的当前类型定位）。
+    /// 找不到孪生就什么都不做。</summary>
+    static void ReclaimTwin(GSUIPage page, BUI_Button? from, string source)
+    {
+        if (!TwinEnabled) return;
+
+        var kb = Dict(page, "KBItemDic");
+        if (kb == null || kb.Count == 0) return;
+
+        var twin = TwinOf(page, Dict(page, "GPItemDic"), kb, from);
+        if (twin == null || twin == from) return;
+        if (Shown(twin) && !HiddenInTree(twin) && EngineFocused(twin)) return;        // 已经停在孪生身上 → 空转
+        FocusTwin(twin, source, from);
+    }
+
+    /// <summary>同格孪生怎么找：① GP 字典里按 GSID 认出"这一格是哪一格"，再用同一个键取 KB 项
+    /// （最准，等于"用户刚才在哪一格就落到哪一格"）；② 退一步按页面自己的 <c>CurFocusType</c>（当前类型）；
+    /// ③ 再退一步取 KB 字典里第一个可见可聚焦的。三步都不成 → 返回 null，什么都不做。</summary>
+    static BUI_Button? TwinOf(GSUIPage page, IDictionary? gp, IDictionary kb, BUI_Button? from)
+    {
+        if (from != null && gp != null)
+        {
+            int gsid = SafeGsid(from);
+            if (gsid >= 0)
+            {
+                foreach (DictionaryEntry e in gp)
+                {
+                    var b = ButtonOf(e.Value);
+                    if (b == null || SafeGsid(b) != gsid) continue;
+                    var twin = ButtonOf(SafeIndex(kb, e.Key));      // 同一个键 = 同一格的键盘侧
+                    if (Usable(twin)) return twin;
+                    break;
+                }
+            }
+        }
+
+        var cur = ReflectCache.FieldValue(page, "CurFocusType");
+        if (cur != null)
+        {
+            var byCur = ButtonOf(SafeIndex(kb, cur));
+            if (Usable(byCur)) return byCur;
+        }
+
+        foreach (DictionaryEntry e in kb)
+        {
+            var b = ButtonOf(e.Value);
+            if (Usable(b)) return b;
+        }
+        return null;
+    }
+
+    /// <summary>当前栈顶链上"带 GP/KB 双树映射表"的那一页（修行页）。找不到就返回 null。</summary>
+    static GSUIPage? FindTwinPage()
+    {
+        try
+        {
+            var pages = GSG.UIMgr?.GetAllShowingPage();
+            if (pages == null) return null;
+            foreach (var p in pages)
+            {
+                if (p == null || !IsTwinPage(p)) continue;
+                if (!IsOnTopChain(p)) continue;
+                var root = p.GetRootBUIWidget();
+                if (root != null && (!Shown(root) || HiddenInTree(root))) continue;
+                return p;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    // ── 真正把焦点交出去 ────────────────────────────────────────────────────────
+
+    /// <summary>可见控件这条路：与 2026-10-02 实机确认过的那版一字不差（游戏手柄分支用的就是这一句
+    /// <c>SetFocus()</c>）。</summary>
+    static void Focus(BUI_Button btn, string source)
+    {
+        var gsid = btn.GetGSID();
+        int now = Environment.TickCount;
+        if (gsid == _lastGsid && unchecked(now - _lastTick) < RepeatWindowMs) return;
+        _lastGsid = gsid;
+        _lastTick = now;
+
+        btn.SetFocus();
+        A11yLog.Info($"[焦点回推] {WkUtils.GetClassName(btn)}#{gsid} 键盘焦点已交还引擎"
+                     + $"（来源={source}，回推后引擎焦点={EngineFocused(btn)}）");
+    }
+
+    /// <summary>孪生那条路：先走游戏自己的 <c>SetFocusOn()</c>（手柄分支同一句，会顺带把游戏那本账、
+    /// 详情面板、焦点外观都带上），框架不认（例如焦点账已经记着别的控件，<c>SetFocusOn</c> 会早退）
+    /// 时再用引擎的 <c>SetFocus()</c> 兜底 —— 后者保证键盘真的能从这一格继续走。</summary>
+    static void FocusTwin(BUI_Button twin, string source, BUI_Button? from)
+    {
+        var gsid = SafeGsid(twin);
+        int now = Environment.TickCount;
+        if (gsid == _lastGsid && unchecked(now - _lastTick) < RepeatWindowMs) return;
+        _lastGsid = gsid;
+        _lastTick = now;
+
+        try { twin.SetFocusOn(); } catch (Exception ex) { A11yLog.Debug($"[焦点回推] 孪生 SetFocusOn 异常: {ex.Message}"); }
+        if (!EngineFocused(twin))
+        {
+            try { twin.SetFocus(); } catch (Exception ex) { A11yLog.Debug($"[焦点回推] 孪生 SetFocus 异常: {ex.Message}"); }
+        }
+
+        string fromText = from == null
+            ? "框架账本无焦点 → "
+            : $"落点={WkUtils.GetClassName(from)}#{SafeGsid(from)} 看不见 → ";
+        A11yLog.Info($"[焦点回推] {fromText}{WkUtils.GetClassName(twin)}#{gsid} 键盘侧孪生"
+                     + $"（来源={source}，回推后引擎焦点={EngineFocused(twin)}）");
+    }
+
+    // ── 读数与闸 ────────────────────────────────────────────────────────────────
+
     /// <summary>此刻是不是"界面输入态"（<c>UIOnly</c> / <c>UIAndGame</c>）。
     /// 战斗中（<c>GameOnly</c>）与读不到一律不算 —— 这条闸是照抄游戏自己的写法
     /// （<c>GSUIPage.cs:199</c> 的 <c>InputMgr.InputModeTracker.InputMode != EGSInputMode.GameOnly</c>），
     /// 用途是**绝不在打斗/HUD 上往界面控件里塞焦点**。</summary>
-    static bool IsUiInputMode(GSUIPage page)
+    static bool IsUiInputMode(GSUIPage? page)
     {
         try
         {
             var ctx = GSG.Context;                       // 世界上下文（主菜单/游戏内都指向当前 World）
-            if (ctx == null) ctx = page.GetRootBUIWidget();   // 取不到就退一步用页面自己的根控件当上下文
+            if (ctx == null && page != null) ctx = page.GetRootBUIWidget();   // 取不到就退一步用页面自己的根控件
             if (ctx == null) return false;
             var mode = BGW_EnhancedInputMgrV2.Get(ctx)?.InputModeTracker?.InputMode;
             return mode == EGSInputMode.UIOnly || mode == EGSInputMode.UIAndGame;
         }
         catch { return false; }
+    }
+
+    /// <summary>这一页是不是"当前界面的那一页"：栈顶本页，或栈顶页声明的依赖页
+    /// （游戏自己的判据 <c>GSUIPage.IsTopingUI()</c>）。</summary>
+    static bool IsOnTopChain(GSUIPage page)
+    {
+        try { return page.IsTopingUI(); } catch { return false; }
     }
 
     /// <summary>页面自己认的"这页有可编辑文本"闸（游戏鼠标那条路也用同一句，见 <c>GSUIPage.cs:517</c>）。
@@ -125,12 +327,52 @@ public static class KeyFocusReclaim
         catch { return false; }
     }
 
+    /// <summary>控件此刻可见吗（Collapsed/Hidden 视为不可见）—— 注意这只看**控件自己**，
+    /// "祖先被折叠"要用 <see cref="HiddenInTree"/>。</summary>
+    static bool Shown(UWidget? w)
+    {
+        try
+        {
+            if (w == null || !w.IsValidLowLevel()) return false;
+            var v = w.GetVisibility();
+            return v != ESlateVisibility.Collapsed && v != ESlateVisibility.Hidden;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>控件是不是"躲在被折叠的祖先底下"（判据①，2026-10-03 修正）。
+    /// 游戏折叠的是修行页 GP 的**根节点**（<c>UITalentMain.cs:1096-1099</c>），
+    /// 子控件自己的可见性不会跟着变，所以必须顺着父链一路看到顶。
+    /// 读不到（拿不到父级）就当"没被藏"——保守，宁可不插手。</summary>
+    static bool HiddenInTree(UWidget? w)
+    {
+        try
+        {
+            if (w == null || !w.IsValidLowLevel()) return true;
+            var parent = w.GetParent();
+            for (int i = 0; i < MaxParentHops && parent != null; i++)
+            {
+                if (!parent.IsValidLowLevel()) break;
+                var v = parent.GetVisibility();
+                if (v == ESlateVisibility.Collapsed || v == ESlateVisibility.Hidden) return true;
+                parent = parent.GetParent();
+            }
+            return false;
+        }
+        catch { return false; }
+    }
+
+    static bool CanFocus(BUI_Button btn)
+    {
+        try { return btn.IsCanFocus(); } catch { return false; }
+    }
+
     /// <summary>引擎账：这个控件（或它里面的子控件）此刻是否握着引擎焦点。
     /// 两个读数取或：<c>HasAnyUserFocus</c>（自己或子孙被聚焦）/ <c>HasKeyboardFocus</c>（自己就是键盘焦点）。
     /// 口径来源：<c>BM/UI/ConfirmSpeaker.cs</c> 的"确定/取消"探针注释（2026-09-30 实机：两个读数同步翻转，
     /// 只有一个是真；<c>HasFocusedDescendants</c> 恒否，所以不能用游戏那句 <c>HasRealFocus()</c>）。
     /// 两个读数都取不到（游戏改了 API）→ 返回 true（当作"已经有焦点"）—— 宁可不插手，也不乱推。</summary>
-    static bool EngineFocused(BUI_Button btn)
+    internal static bool EngineFocused(BUI_Button btn)
     {
         var t = btn.GetType();
         var mAny = ReflectCache.Method(t, "HasAnyUserFocus", flatten: true);
@@ -152,5 +394,37 @@ public static class KeyFocusReclaim
         if (m == null) return false;
         try { return m.Invoke(target, null) is bool b && b; }
         catch { return false; }
+    }
+
+    /// <summary>控件可不可用（整条父链上没被藏起来 + 游戏自己认的"能聚焦"）：孪生翻译的验收标准。</summary>
+    static bool Usable(BUI_Button? btn)
+        => btn != null && Shown(btn) && !HiddenInTree(btn) && CanFocus(btn);
+
+    static int SafeGsid(BUI_Button btn)
+    {
+        try { return btn.GetGSID(); } catch { return -1; }
+    }
+
+    static IDictionary? Dict(GSUIPage page, string field)
+    {
+        try { return ReflectCache.FieldValue(page, field) as IDictionary; } catch { return null; }
+    }
+
+    static object? SafeIndex(IDictionary dict, object? key)
+    {
+        if (key == null) return null;
+        try { return dict.Contains(key) ? dict[key] : null; } catch { return null; }
+    }
+
+    /// <summary>字典里的"项"（VISpellItemV2 这类包装）→ 它包着的按钮。</summary>
+    static BUI_Button? ButtonOf(object? item)
+    {
+        if (item == null) return null;
+        try
+        {
+            var m = ReflectCache.Method(item.GetType(), "GetBUIButton", flatten: true);
+            return m?.Invoke(item, null) as BUI_Button;
+        }
+        catch { return null; }
     }
 }
