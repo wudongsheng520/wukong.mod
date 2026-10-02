@@ -166,6 +166,10 @@ public sealed class WkAccess : ICSharpMod
         // 机制/闸/风险见 KeyFocusReclaim 类注释。
         KeyFocusReclaimPatch.Apply(_harmony);
 
+        // 临时诊断（2026-10-03，验证完即撤）：修行页方向键到底有没有进到游戏的 UI 导航里。
+        // 只写日志、不改返回值、不改状态；由来与两条岔路见 BUI_ButtonNavProbe 类注释。
+        BUI_ButtonNavProbe.Apply(_harmony);
+
         // 物品到手播报（2026-09-28 用户拍板"换回第一个最原始的那个"）：回退到最原始的面板朗读——
         // 读 UIMDropMain 的 DropItemList/DropMiddleItem/SpiritItem，挂在 PopupSpeaker 的轮询里
         // （DropPoll，不用单独接线）。横幅在屏上时把话攒着，等横幅消失再念。
