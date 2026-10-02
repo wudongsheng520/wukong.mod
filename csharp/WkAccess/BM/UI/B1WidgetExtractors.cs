@@ -488,7 +488,6 @@ public static class B1WidgetExtractors
                 }
 
                 // 非槽位布局兜底（旧行为）：右侧神通（奇术）入口占用灵光点
-                DiagParentChainOnce(w);          // 临时诊断，验证完即撤（见方法注释）
                 var spent = TalentOverviewSpeaker.GetSpent("QiShu");
                 return spent.HasValue ? $"奇术{spent.Value}点" : "奇术";
             }
@@ -500,31 +499,6 @@ public static class B1WidgetExtractors
         }
         catch { }
         return null;
-    }
-
-    /// <summary>临时诊断（2026-10-03，**验证完即撤**）：键盘侧技能图标走到"奇术X点"兜底时，
-    /// 把它的父链名字记一行 —— 用来确认键盘那棵的外层容器是不是也叫 <c>SkillIconCon{N}_KB</c>
-    /// （若是别的名字，槽位就取不到，上面的 _KB 分支等于没加上）。每个类名只记一次。</summary>
-    static readonly System.Collections.Generic.HashSet<string> _chainLogged = new System.Collections.Generic.HashSet<string>();
-
-    static void DiagParentChainOnce(UUserWidget w)
-    {
-        try
-        {
-            var cn = w.GetType().Name;
-            if (!cn.StartsWith("BI_SkillIcon_KB")) return;
-            if (!_chainLogged.Add(cn)) return;
-
-            var names = new List<string>();
-            var p = w.GetParent();
-            for (int i = 0; i < 6 && p != null && p.IsValidLowLevel(); i++)
-            {
-                names.Add(p.GetFName().ToString());
-                p = p.GetParent();
-            }
-            A11yLog.Info($"[修行页朗读] {cn} 父链=" + string.Join(" < ", names));
-        }
-        catch { }
     }
 
     /// <summary>
