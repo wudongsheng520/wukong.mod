@@ -1390,6 +1390,31 @@ public static class NavMenu
     // 2026-08-30 方案二重新启用：导航到达后交互锁保留，短按右键 = 复读锁定宝箱实时方位/距离，
     // 不再走扫描循环（XInputPoller 锁定时分流到本方法）。
 
+    /// <summary>键盘 G：只念锁定目标的血量（2026-10-03 用户键位表）。
+    /// 血量口径与锁定怪雷达 <see cref="AnnounceEnemyLive"/> 一字不差（血条被游戏点亮时用血条字段，
+    /// 第六章花果山那类没点亮的走属性 Hp/HpMax）；锁的是静态目标（土地庙/剧情站）没有活体就直说
+    /// "没有血量"，读不到就直说"读不到"——按了键必须有回音，静默会被当成键坏了。
+    /// 一个锁都没有时那句由 <see cref="Speak"/> 出声。
+    /// <para>为什么和"\"（短按上键那套）分开：上键那套是方位+距离为主（导航中还是路线引导），
+    /// G 只管血条这一个数，打 Boss 时要的是"还剩多少"，不该夹带方位词。</para></summary>
+    public static void SpeakLockVitals()
+    {
+        try
+        {
+            var t = CurrentLock();
+            if (t == null) { Speak("没有锁定的目标", true); return; }
+            var actor = t.Actor;
+            if (actor == null || actor.IsDestroyed) { Speak($"{t.Name}，没有血量", true); return; }
+            var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
+            float hpPct = bar != null ? bar.BloodBarPercent * 100f : -1f;
+            if (bar == null || bar.BarType == BtlShare.EBGUBloodBarType.None)
+                hpPct = WorldEntityScanner.ReadHpPercent(actor);
+            if (hpPct < 0) Speak($"{t.Name}，血量读不到", true);
+            else Speak($"{t.Name}，血量{hpPct:F0}%", true);
+        }
+        catch (Exception ex) { A11yLog.Warning($"[NavMenu] G 键血量播报异常: {ex.Message}"); }
+    }
+
     /// <summary>短按上键（Idle）：导航中 → 路线朝向引导；没在导航 → 播报当前锁定目标的实时方位/距离。
     /// 2026-09-19 用户要求：问不到路（接力也没找到落脚点）时导航根本起不来，短按上键照样要知道
     /// 目标此刻在哪、多远，好朝那儿走几步重新锁。</summary>

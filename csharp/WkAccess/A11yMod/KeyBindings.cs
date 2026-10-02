@@ -1,6 +1,7 @@
 using CSharpModBase.Input;
 using WkAccess.A11y;
 using WkAccess.BM;
+using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
 
 namespace WkAccess.A11yMod;
@@ -31,6 +32,16 @@ namespace WkAccess.A11yMod;
 /// **整块移出主线源码**——不再是"靠 -p:Stable=true 编译期排除"，而是文件与调用点都从主线删掉了，
 /// 代码留档在分支 <c>archive/dev-features-20261002</c>。</para>
 ///
+/// <para><b>2026-10-03 键盘适配（用户键位表）：导航/扫描/锁定/传送/状态这一整套搬回键盘</b>，
+/// 一字一句都对着用户给的表：<c>O</c> 可交互物扫描、<c>U</c> 建筑扫描、<c>I</c> 怪物扫描（反向都加 Shift）、
+/// <c>\</c> 锁定目标朝向、<c>G</c> 锁定目标血量、<c>H</c> 自身状态、<c>Alt+O/U/I</c> 锁定/解锁、
+/// <c>Alt+Shift+O/U/I</c> 传送到那个锁、<c>Alt+Enter</c> 解锁全部、<c>Alt+\</c> 声呐信标、
+/// <c>Shift+\</c> 当前坐标、<c>F2</c> 剧情站点菜单、门内 <c>↑↓</c> 翻站 / <c>→</c> 传送询问 / <c>E</c> 确认 /
+/// <c>F2</c> 退出、<c>J</c>/<c>K</c> 鼠标左/右键按住松开、<c>V</c> 朗读当前物品描述。
+/// 实现体在 <see cref="KeyboardHotkeys"/>（本文件只管注册与"谁的门归谁"的分发）。
+/// <b>注意这是"加回键盘"，不是"恢复旧键位"</b>：旧的那批 <c>Ctrl+字母</c> 一个都没回来，
+/// 战斗类开关（秒怪/无敌/隐身/无冷却/群殴/攻击预警/伤害播报/环境生物扫描）仍然只在设置菜单里。</para>
+///
 /// <para>手柄那套一字未动：XInputPoller（右/下/左十字、上键长按、L3 双击、左摇杆双击）
 /// 与加载器手柄绑定 <c>Y</c>（读当前聚焦物品描述）。</para>
 /// </summary>
@@ -38,30 +49,52 @@ internal static class KeyBindings
 {
     public static void RegisterAll()
     {
+        // ── 设置菜单 / 复查门 / 剧情菜单：方向键与回车按"谁的门开着"分发（2026-10-03 起三扇门共用）──
         // F3 → 设置菜单呼出/关闭（2026-10-02 由 Ctrl+Z 改为 F3，用户指定键位）。
         // 复查门开着时这一下改去关复查门，理由见 OnMenuKey 的注释。
         var menuKey = Utils.RegisterKeyBind(Key.F3, OnMenuKey);
 
-        // 上下光标 → 复查门内翻条目（不在门内时静默什么也不做）。
+        // 上下左右 → 复查门 > 设置菜单 > 剧情菜单（前一扇开着，后面的就听不见）。
         // 键盘方向键在游戏里没绑功能（用户 2026-09-21 实机确认），可以安全借用。
-        // 2026-09-23 定下的顺序是"复查优先"：复查门开着就翻记录，只有复查关着、设置菜单开着时才归菜单
-        // （两个门不会同时开，见 SettingsMenu.Open 的互斥）。
-        var reviewPrev = Utils.RegisterKeyBind(Key.UP, OnUpOrReviewPrev);
-        var reviewNext = Utils.RegisterKeyBind(Key.DOWN, OnDownOrReviewNext);
-
-        // 设置菜单门内：回车 开关/进入/动作、退格 返回/退出、←→ 调数值
+        // 2026-09-23 定下的顺序是"复查优先"；2026-10-03 把剧情菜单接在最后一级。
+        var upKey = Utils.RegisterKeyBind(Key.UP, OnUpKey);
+        var downKey = Utils.RegisterKeyBind(Key.DOWN, OnDownKey);
+        Utils.RegisterKeyBind(Key.LEFT, OnLeftKey);
+        Utils.RegisterKeyBind(Key.RIGHT, OnRightKey);
         // 回车在复查门开着时改去"清空记录"（要按住 Ctrl，2026-10-02 用户指定），见 OnEnterOrClearReview
         Utils.RegisterKeyBind(Key.ENTER, OnEnterOrClearReview);
         Utils.RegisterKeyBind(Key.BACK, SettingsMenu.OnBack);
-        Utils.RegisterKeyBind(Key.LEFT, SettingsMenu.OnLeft);
-        Utils.RegisterKeyBind(Key.RIGHT, SettingsMenu.OnRight);
+
+        // ── 2026-10-03 键盘适配（用户键位表）：游戏内环境 / 导航 / 状态 ──
+        // 三类扫描正向键 O/U/I（反向 = 加 Shift，见下）；Alt+键 锁定/解锁；Alt+Shift+键 传送。
+        // 全部走 KeyboardHotkeys：守卫口径与手柄那套一致（非游戏内/教学/输入页面/mod 的门开着 → 静默）。
+        Utils.RegisterKeyBind(Key.O, KeyboardHotkeys.InteractScan);
+        Utils.RegisterKeyBind(Key.U, KeyboardHotkeys.BuildingScan);
+        Utils.RegisterKeyBind(Key.I, KeyboardHotkeys.EnemyScan);
+        Utils.RegisterKeyBind(Key.OEM_5, KeyboardHotkeys.SpeakLockHeading);     // \ 锁定目标朝向
+        Utils.RegisterKeyBind(Key.G, KeyboardHotkeys.SpeakLockVitals);          // G 锁定目标血量
+        Utils.RegisterKeyBind(Key.H, KeyboardHotkeys.SpeakSelfStatus);          // H 自身状态（=手柄 X 键）
+        Utils.RegisterKeyBind(ModifierKeys.Alt, Key.I, KeyboardHotkeys.ToggleEnemyLock);
+        Utils.RegisterKeyBind(ModifierKeys.Alt, Key.U, KeyboardHotkeys.ToggleBuildingLock);
+        Utils.RegisterKeyBind(ModifierKeys.Alt, Key.O, KeyboardHotkeys.ToggleInteractLock);
+        Utils.RegisterKeyBind(ModifierKeys.Alt | ModifierKeys.Shift, Key.I, KeyboardHotkeys.TeleportToEnemyLock);
+        Utils.RegisterKeyBind(ModifierKeys.Alt | ModifierKeys.Shift, Key.U, KeyboardHotkeys.TeleportToBuildingLock);
+        Utils.RegisterKeyBind(ModifierKeys.Alt | ModifierKeys.Shift, Key.O, KeyboardHotkeys.TeleportToInteractLock);
+        Utils.RegisterKeyBind(ModifierKeys.Alt, Key.OEM_5, KeyboardHotkeys.ToggleBeacon);   // Alt+\ 声呐信标
+        // F2 剧情站点菜单开/关（等价手柄"长按上键"：门开着=返回/退出，传送确认框=取消，Idle=开门）
+        Utils.RegisterKeyBind(Key.F2, OnStoryMenuKey);
+        // E 剧情菜单内确认当前项（只在 mod 自己的菜单里响应；游戏里 E 是交互键，绝不碰）
+        Utils.RegisterKeyBind(Key.E, OnConfirmKey);
+        // V 朗读当前物品/装备/技能描述（手柄 Y 键的键盘等价键，同一段实现）
+        Utils.RegisterKeyBind(Key.V, SpeakCurrentItemDescription);
 
         // 注册结果留一行日志：实机若按 F3 没反应，先看这里有没有注册上
         A11yLog.Info("[键位] 已注册: 设置菜单=" + menuKey.KeyString
-                     + " 上一条=" + reviewPrev.KeyString
-                     + " 下一条=" + reviewNext.KeyString
-                     + " 清空复查=Ctrl+回车"
-                     + "（2026-10-02 起键盘上只剩这一套，其余键盘绑定已全部撤掉）");
+                     + " 上下=" + upKey.KeyString + "/" + downKey.KeyString + " 左右/回车/E=门内"
+                     + " 剧情菜单=F2"
+                     + " 环境=O/U/I(反向+Shift)"
+                     + " Alt+O/U/I=锁定 Alt+Shift+O/U/I=传送"
+                     + " \\=朝向 G=血量 H=状态 Alt+\\=信标 V=物品描述");
 
         // Y（手柄）→ 朗读当前聚焦背包物品的描述（2026-08-14 实测：RegisterGamePadBind 有效，
         // 保持加载器绑定通道；勿改 XInputPoller 双通道——会双播报）
@@ -89,22 +122,70 @@ internal static class KeyBindings
         catch (Exception ex) { A11yLog.Error($"[键位] F3 处理异常: {ex.Message}"); }
     }
 
-    /// <summary>↑：复查门开着 → 复查上一条（与加设置菜单之前一致）；否则设置菜单开着 → 菜单上一项。</summary>
-    static void OnUpOrReviewPrev()
+    /// <summary>↑：三扇门按优先级分发 —— 复查门开着 → 复查上一条（与加设置菜单之前一致）；
+    /// 设置菜单开着 → 菜单上一项；剧情菜单开着 → 上一站（线路表里就是上一条线路）。都不开 → 静默。</summary>
+    static void OnUpKey()
     {
-        if (ReviewMode.IsOpen) ReviewMode.Prev();
-        else if (SettingsMenu.IsOpen) SettingsMenu.OnUp();
+        if (ReviewMode.IsOpen) { ReviewMode.Prev(); return; }
+        if (SettingsMenu.IsOpen) { SettingsMenu.OnUp(); return; }
+        NavMenu.OnUp();
     }
 
-    /// <summary>↓：复查门开着 → 复查下一条；否则设置菜单开着 → 菜单下一项。</summary>
-    static void OnDownOrReviewNext()
+    /// <summary>↓：同 ↑ 的三级分发（复查下一条 / 菜单下一项 / 剧情下一站）。</summary>
+    static void OnDownKey()
     {
-        if (ReviewMode.IsOpen) ReviewMode.Next();
-        else if (SettingsMenu.IsOpen) SettingsMenu.OnDown();
+        if (ReviewMode.IsOpen) { ReviewMode.Next(); return; }
+        if (SettingsMenu.IsOpen) { SettingsMenu.OnDown(); return; }
+        NavMenu.OnDown();
+    }
+
+    /// <summary>←：设置菜单门内调数值；传送确认框里选"取消"（与手柄十字键左同款）。
+    /// 复查门/剧情菜单里没有左键功能 → 静默。</summary>
+    static void OnLeftKey()
+    {
+        if (SettingsMenu.IsOpen) { SettingsMenu.OnLeft(); return; }
+        if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm) NavMenu.OnTeleportChoiceSet(false);
+    }
+
+    /// <summary>→：设置菜单门内调数值；传送确认框里选"确认"；剧情菜单里对当前站发起传送询问。
+    /// 2026-10-03 用户键位表：「→：剧情菜单内传送选中的站点」。</summary>
+    static void OnRightKey()
+    {
+        if (SettingsMenu.IsOpen) { SettingsMenu.OnRight(); return; }
+        if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm) { NavMenu.OnTeleportChoiceSet(true); return; }
+        if (NavMenu.CurrentMode == NavMenu.Mode.Selecting) NavMenu.OnTeleportRequest();
+    }
+
+    /// <summary>F2：剧情站点菜单开/关——就是把"手柄长按上键"那一下搬到键盘上，全部分支都归它：
+    /// 门开着 → 返回线路表 / 退出；传送确认框 → 取消传送；Idle → 打开剧情菜单；
+    /// 已经锁着剧情站 → 解锁。设置菜单开着时 <see cref="NavMenu.OnUpLongPress"/> 自己会装聋（两套菜单不能同时在门里），
+    /// 复查门开着时这里先挡一下（复查门吃 ↑↓，两个门同时在门里用户会不知道在跟谁说话）。</summary>
+    static void OnStoryMenuKey()
+    {
+        try
+        {
+            if (ReviewMode.IsOpen) return;
+            NavMenu.OnUpLongPress();
+        }
+        catch (Exception ex) { A11yLog.Error($"[键位] F2 处理异常: {ex.Message}"); }
+    }
+
+    /// <summary>E：剧情菜单内确认当前项（线路表里 = 进入该线路；站点表里 = 锁定该站并导航）。
+    /// 传送确认框里 = 执行传送（←→ 先选确认/取消）。
+    /// <b>其余情况一律静默</b>——游戏里 E 是交互键，mod 绝不能在这里插一脚。</summary>
+    static void OnConfirmKey()
+    {
+        try
+        {
+            if (NavMenu.CurrentMode == NavMenu.Mode.Selecting) NavMenu.OnConfirm();
+            else if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm) NavMenu.OnTeleportConfirm();
+        }
+        catch (Exception ex) { A11yLog.Error($"[键位] E 处理异常: {ex.Message}"); }
     }
 
     /// <summary>回车：复查门开着 → <b>Ctrl+回车</b> 清空记录（不按 Ctrl 则静默不动作）；
-    /// 否则 → 交给设置菜单（开关/进入/执行）。
+    /// 设置菜单开着 → 交给设置菜单（开关/进入/执行）；
+    /// 剧情菜单/传送确认框 → 与 E 同款（确认当前项 / 执行传送）。
     /// <para>为什么清空藏在"Ctrl+回车"里：清空不可逆，而回车是门内最顺手的键，单按回车就清太容易误清；
     /// 加一个 Ctrl 等于"两道手"，且只在复查门内有效（<see cref="ReviewMode.ClearAll"/> 自己还会再核一遍门开着没有）。</para>
     /// <para>为什么不在 <see cref="ReviewMode"/> 里判断 Ctrl：那层只管"门"的状态，组合键归键位层管
@@ -118,7 +199,9 @@ internal static class KeyBindings
                 if (HeldCtrl()) ReviewMode.ClearAll();
                 return;
             }
-            SettingsMenu.OnEnter();
+            if (SettingsMenu.IsOpen) { SettingsMenu.OnEnter(); return; }
+            if (NavMenu.CurrentMode == NavMenu.Mode.Selecting) { NavMenu.OnConfirm(); return; }
+            if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm) NavMenu.OnTeleportConfirm();
         }
         catch (Exception ex) { A11yLog.Error($"[键位] 回车处理异常: {ex.Message}"); }
     }

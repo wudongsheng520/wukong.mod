@@ -1,0 +1,139 @@
+using WkAccess.A11y;
+using WkAccess.BM;
+using WkAccess.BM.Navigation;
+using WkAccess.BM.UI;
+
+namespace WkAccess.A11yMod;
+
+/// <summary>
+/// 键盘键位的回调实现（2026-10-03 用户键位表）。
+///
+/// <para><b>注册一律写在 <see cref="KeyBindings"/></b>（全项目唯一一处 <c>RegisterKeyBind</c>），
+/// 本类只负责"按下之后干什么"，以及"什么时候装作没听见"。</para>
+///
+/// <para><b>守卫口径与手柄那套一致</b>（用户听感上两套输入不该有两套规矩）：
+/// ①非游戏内（主菜单/加载）静默；②教学序章地图静默；③背包/设置/修行等输入型页面打开时静默
+/// （页面里方向键和字母键都可能属于游戏，扫描/播报插进去只会抢播报）；
+/// ④mod 自己的门（设置菜单/复查门/剧情菜单）开着时，除了门内那几个键一律静默
+/// —— 这条抄的是手柄的"菜单打开期间非菜单键全部忽略"。</para>
+///
+/// <para><b>战斗中</b>（<see cref="global::WkAccess.BM.Battle.CombatGate.IsActive"/>）：
+/// 与手柄同款 —— 建筑扫描（U）与交互物扫描（O）静默、怪物扫描（I）照常。
+/// 理由：手柄那三键战斗静默是为了不让 mod 抢战斗键/抢喇叭，键盘上同样的"战斗中别扫建筑与宝箱"口径
+/// 更能对齐用户已有的肌肉记忆；扫怪在战斗里是刚需，所以照手柄下键一样放行。</para>
+/// </summary>
+internal static class KeyboardHotkeys
+{
+    // ── 守卫 ────────────────────────────────────────────────
+
+    /// <summary>mod 自己的门有没有开着（设置菜单 / 复查门 / 剧情菜单 / 传送确认框）。</summary>
+    static bool ModDoorOpen => SettingsMenu.IsOpen || ReviewMode.IsOpen || NavMenu.CurrentMode != NavMenu.Mode.Idle;
+
+    /// <summary>世界类按键的通用守卫（扫描/朝向/血量/状态一个口径）。
+    /// 返回 false = 这次按键静默，交给游戏，mod 不出声。</summary>
+    static bool WorldKeyOk(string tag)
+    {
+        if (!GameState.IsInGame) { A11yLog.Debug($"[键位] {tag} 忽略: 非游戏内"); return false; }
+        if (GameState.IsTutorialMap) { A11yLog.Debug($"[键位] {tag} 忽略: 教学序章地图"); return false; }
+        if (EnvironmentScanSpeaker.IsInputPageBlocked())
+        {
+            A11yLog.Debug($"[键位] {tag} 忽略: 输入型页面 ({string.Join(",", GameState.VisiblePages)})");
+            return false;
+        }
+        if (ModDoorOpen) { A11yLog.Debug($"[键位] {tag} 忽略: mod 的门开着"); return false; }
+        return true;
+    }
+
+    /// <summary>战斗中"只扫怪"的那道闸（O/U 静默，I 照常）。</summary>
+    static bool CombatSilent(string tag)
+    {
+        if (!global::WkAccess.BM.Battle.CombatGate.IsActive) return false;
+        A11yLog.Debug($"[键位] {tag} 忽略: 战斗中（扫怪 I 不受影响）");
+        return true;
+    }
+
+    // ── 三类扫描（正向；反向由 Shift + 同一个键进来）────────────
+
+    /// <summary>O：可交互物正向扫描（宝箱/采集物/NPC，近→远循环）。</summary>
+    public static void InteractScan()
+    {
+        if (!WorldKeyOk("O 交互物扫描")) return;
+        if (CombatSilent("O 交互物扫描")) return;
+        EnvironmentScanSpeaker.OnInteractScanKey();
+    }
+
+    /// <summary>U：建筑正向扫描（土地庙/打坐点/剧情建筑）。</summary>
+    public static void BuildingScan()
+    {
+        if (!WorldKeyOk("U 建筑扫描")) return;
+        if (CombatSilent("U 建筑扫描")) return;
+        EnvironmentScanSpeaker.OnBuildingScanKey();
+    }
+
+    /// <summary>I：怪物正向扫描（含 Boss；战斗中照常，同手柄下键）。</summary>
+    public static void EnemyScan()
+    {
+        if (!WorldKeyOk("I 怪物扫描")) return;
+        EnvironmentScanSpeaker.OnEnemyScanKey();
+    }
+
+    // ── 锁定目标的即时播报 ──────────────────────────────────
+
+    /// <summary>\：播报锁定目标的朝向（等价手柄短按上键：导航中报路线朝向，没导航时报实时方位距离）。</summary>
+    public static void SpeakLockHeading()
+    {
+        if (!WorldKeyOk("\\ 锁定目标朝向")) return;
+        NavMenu.OnUpShortPress();
+    }
+
+    /// <summary>G：播报锁定目标的血量（与锁定怪雷达同一口径）。</summary>
+    public static void SpeakLockVitals()
+    {
+        if (!WorldKeyOk("G 锁定目标血量")) return;
+        NavMenu.SpeakLockVitals();
+    }
+
+    /// <summary>H：播报玩家自身状态（血量/蓝量/棍势，与手柄 X 键同一段实现与守卫）。</summary>
+    public static void SpeakSelfStatus()
+    {
+        if (!WorldKeyOk("H 自身状态")) return;
+        BattleSpeaker.OnXKeyShortPress();
+    }
+
+    // ── 锁定 / 解锁（Alt + 键，等价手柄长按）────────────────
+
+    /// <summary>Alt+I：锁定/解锁怪物并语音带路（等价手柄长按下键）。</summary>
+    public static void ToggleEnemyLock() => NavMenu.OnDownLongPress();
+
+    /// <summary>Alt+U：锁定/解锁建筑并语音带路（等价手柄长按左键）。</summary>
+    public static void ToggleBuildingLock() => NavMenu.OnLeftLongPress();
+
+    /// <summary>Alt+O：锁定/解锁可交互物并语音带路（等价手柄长按右键）。</summary>
+    public static void ToggleInteractLock() => NavMenu.OnInteractLongPress();
+
+    // ── 传送到已锁定的目标（Alt+Shift + 键，等价手柄双击）──
+
+    /// <summary>Alt+Shift+I：传送到当前锁定的怪物（弹传送询问，回车/E 确认）。</summary>
+    public static void TeleportToEnemyLock() => NavMenu.OnEnemyTeleportRequest();
+
+    /// <summary>Alt+Shift+U：传送到当前锁定的建筑。</summary>
+    public static void TeleportToBuildingLock() => NavMenu.OnLandmarkTeleportRequest();
+
+    /// <summary>Alt+Shift+O：传送到当前锁定的可交互物。</summary>
+    public static void TeleportToInteractLock() => NavMenu.OnInteractTeleportRequest();
+
+    // ── 设置类 ──────────────────────────────────────────────
+
+    /// <summary>Alt+\：声呐信标开关（原 Ctrl+A，2026-10-02 撤键后只剩设置菜单，这里给键盘留个快捷键）。
+    /// 与设置菜单里那一项共用 <see cref="NavigationBeacon"/>，两边永远同一个状态。</summary>
+    public static void ToggleBeacon()
+    {
+        try
+        {
+            bool on = !NavigationBeacon.IsEnabled;
+            NavigationBeacon.SetEnabled(on);
+            A11yTolk.Speak(on ? "声呐信标开" : "声呐信标关", interrupt: true);
+        }
+        catch (Exception ex) { A11yLog.Error($"[键位] Alt+\\ 信标开关异常: {ex.Message}"); }
+    }
+}
