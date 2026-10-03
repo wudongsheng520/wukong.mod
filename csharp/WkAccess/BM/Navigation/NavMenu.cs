@@ -1145,7 +1145,6 @@ public static class NavMenu
         RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, lockPoint);
     }
 
-    
     public static void PollLockedTarget()
     {
         try

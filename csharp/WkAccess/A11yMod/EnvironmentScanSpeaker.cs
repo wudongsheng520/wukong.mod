@@ -104,8 +104,6 @@ public static class EnvironmentScanSpeaker
         }
     }
 
-    
-
     /// <summary>会阻挡扫描的输入型页面（菜单/背包/商店等）。HUD 常驻页（BattleMainCon/Interact/BloodBarList 等）不阻挡。</summary>
     static readonly HashSet<int> BlockingPages = new()
     {
