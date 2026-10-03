@@ -71,10 +71,8 @@ public static class TeleportPreloader
 
     // 2026-10-03 晚（用户定）：**不做开关**。它已经是传送机制的一部分（跟落点计算、落地补踢同级），
     // 面板里不占一条；要不要预载全由本类按距离/接口可用性自己判断，异常一律自动退回老路子。
-    // 真要临时关掉，改这一行常量即可（TeleportHelper 那边按"返回 null = 不预载"处理）。
-
-    /// <summary>预加载总开关（编译期常量；关掉 = 传送回到"人先过去、场景随后加载"的老样子）。</summary>
-    const bool Enabled = true;
+    // 真要临时关掉：让 Arm 一进来就 return null 即可（TeleportHelper 那边按"返回 null = 不预载"处理），
+    // 或者直接回退本次提交。（不写成 const 开关：常量一旦为 true，编译器会报"无法访问的代码"告警。）
 
     // ── 一轮预载的状态（都只在游戏线程里改动；_gen 是"第几次请求"的序号，后台线程只读它判自己是否过期）──
     static int _gen;             // 第几次预载请求（新的顶掉旧的）
@@ -90,7 +88,6 @@ public static class TeleportPreloader
     /// </summary>
     public static Task? Arm(string name, float x, float y, float z)
     {
-        if (!Enabled) return null;
         int gen = ++_gen;
         try
         {
