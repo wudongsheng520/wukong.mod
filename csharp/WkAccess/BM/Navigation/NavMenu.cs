@@ -7,7 +7,7 @@ namespace WkAccess.BM.Navigation;
 
 /// <summary>
 /// 导航锁定与剧情路线菜单（2026-08-10 定稿）：
-/// 长按上键 → 弹出剧情路线菜单：当前章节全部站点按主线顺序列出（念「序号、站名」，见 StationText），
+/// 长按上键 → 弹出剧情路线菜单：当前章节全部站点按主线顺序列出（念「序号、站名、距离」，见 StationText），
 /// 十字键上下翻站，A 键锁定并自动导航，再长按上键退出。
 /// 不做任何进度记录/死亡判定（血条"死"信号不可靠，玩家自己掌握进度，乱跳站自行承担路线断裂）。
 /// 四个独立锁定槽（左键建筑/下键怪物/右键交互/上键剧情），互不读写：
@@ -327,16 +327,19 @@ public static class NavMenu
     /// <summary>拼装当前菜单项播报文本：**只念「序号、名字」**——线路表「1、主线」，站点表「6、浮屠界-下层」。
     /// 2026-10-03 用户要求精简（原话「第6站，共49站，浮屠界-下层，土地庙，右后方，175米，不要播报这么冗长，
     /// 直接6、浮屠界下层就好」；这条精简在 docs/设置菜单-实施计划.md §11 遗留问题第 1 条挂了很久）。
-    /// 砍掉的信息都有别处接着说：类型/可选/隐藏/最后一站/坐标可能不准/方位/距离，在**锁定那一刻**由
+    /// 砍掉的信息都有别处接着说：类型/可选/隐藏/最后一站/坐标可能不准在**锁定那一刻**由
     /// <see cref="LockStationCore"/> 一并念（「已锁定，名字，方位，N米，…」）；线路条数与每线站数在
     /// 开菜单（"共N条线路"）和进线路（"进入主线，共49站"）时各报一次，浏览时不必重复。
-    /// 副作用（是有利的那个方向）：浏览不再调 ResolveStation——那是每翻一项做一次全场景交互物枚举，
-    /// 现在翻站更快；站点实时坐标的"校准记录"仍由锁定/导航/短按上键播报那几条路写，不靠这里。</summary>
+    /// 2026-10-03 当天追加（用户原话「那个6、浮屠戒，后面也带上距离吧」）：**站点行末尾把距离加回来**
+    /// （「6、浮屠界-下层，175米」），方位仍不念（锁定那一刻会念）。距离要解析站点坐标，
+    /// 所以翻站又走一次 <see cref="StoryData.ResolveStation"/>（含全场景交互物枚举 + 坐标校准记录），
+    /// 这是用户点名要的代价；解析不到（没走到附近/actor 没出生）就只念序号与站名。</summary>
     static string SpeakCurrentText()
     {
         if (CurrentMode != Mode.Selecting || _menuCount == 0 || _menuChapter == null) return "";
 
-        // 线路表态：报"1、主线"（原来的"第1条，共4条，主线，共49站"与开菜单那句"共4条线路"重复）
+        // 线路表态：报"1、主线"（原来的"第1条，共4条，主线，共49站"与开菜单那句"共4条线路"重复；
+        // 线路行不带距离——线路没有自己的坐标，用户要的是站点行）
         if (!_inStations)
         {
             if (_lines == null || _sel < 0 || _sel >= _lines.Count) return "";
@@ -350,12 +353,34 @@ public static class NavMenu
     }
 
     /// <summary>站点播报文本（菜单与设置面板共用，2026-09-22 从 SpeakCurrentText 抽出）：
-    /// 「6、浮屠界-下层」＝序号 + 站名，仅此而已（2026-10-03 精简，取舍理由见 <see cref="SpeakCurrentText"/>）。
-    /// 两套入口念法必须一致，否则同一个站两个说法。
+    /// 「6、浮屠界-下层，175米」＝序号 + 站名 +（解析得到时）距离。两套入口念法必须一致，否则同一个站两个说法。
+    /// 2026-10-03 定稿：类型/可选/隐藏/最后一站/方位/坐标可能不准都不再念（精简），
+    /// 只有距离按用户要求留在行尾；方位与类型在锁定那一刻由 <see cref="LockStationCore"/> 念。
     /// total：只为了不改两处调用方的签名而留着，播报里不再念（原来念的是"共N站"）。</summary>
     public static string StationText(StoryData.StoryStation st, int index, int total)
     {
-        return $"{index + 1}、{st.Name}";
+        var sb = new System.Text.StringBuilder();
+        sb.Append(index + 1).Append('、').Append(st.Name);
+        var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
+        if (playerPos != null)
+        {
+            try
+            {
+                var res = StoryData.ResolveStation(st, playerPos.Value.X, playerPos.Value.Y, playerPos.Value.Z);
+                if (res != null)
+                {
+                    double dx = res.Pos.X - playerPos.Value.X, dy = res.Pos.Y - playerPos.Value.Y;
+                    double dist = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
+                    sb.Append('，').Append((int)System.Math.Round(dist)).Append('米');
+                }
+                else
+                {
+                    A11yLog.Info($"[NavMenu] 剧情点未匹配（菜单播报）: {st.Name}");
+                }
+            }
+            catch (Exception ex) { A11yLog.Warning($"[NavMenu] 菜单播报解析站点异常: {ex.Message}"); }
+        }
+        return sb.ToString();
     }
 
     /// <summary>菜单上键：上一站（仅 Selecting）。</summary>
