@@ -256,7 +256,7 @@ public static class XInputPoller
                             else if (!inputBlocked && NavMenu.CurrentMode != NavMenu.Mode.TeleportConfirm)
                             {
                                 A11yLog.Debug($"[XInputPoller] 下十字触发 (buttons=0x{st.Gamepad.wButtons:X4})");
-                                FThreading.RunOnGameThread(EnvironmentScanSpeaker.OnEnemyScanKey);
+                                FThreading.RunOnGameThread(() => EnvironmentScanSpeaker.OnEnemyScanKey());
                             }
                         }
                         _downLongFired = false;
@@ -410,7 +410,7 @@ public static class XInputPoller
                                     _rightArmedAt = 0;
                                     _rightDoubleAt = nowCombatR;
                                     A11yLog.Debug("[XInputPoller] 右十字双击（战斗交互物扫描）");
-                                    FThreading.RunOnGameThread(EnvironmentScanSpeaker.OnInteractScanKey);
+                                    FThreading.RunOnGameThread(() => EnvironmentScanSpeaker.OnInteractScanKey());
                                 }
                                 // 第一次短按：只武装
                                 else
@@ -473,7 +473,7 @@ public static class XInputPoller
                                 else
                                 {
                                     A11yLog.Debug("[XInputPoller] 右十字短按（交互物扫描）");
-                                    FThreading.RunOnGameThread(EnvironmentScanSpeaker.OnInteractScanKey);
+                                    FThreading.RunOnGameThread(() => EnvironmentScanSpeaker.OnInteractScanKey());
                                 }
                             }
                             _rightLongFired = false;

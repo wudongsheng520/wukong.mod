@@ -27,6 +27,15 @@ internal static class KeyboardHotkeys
 {
     // ── 守卫 ────────────────────────────────────────────────
 
+    /// <summary>键盘动作留一行 Info（2026-10-03 诊断）。为什么值得花这一行：
+    /// 日志文件的最低级别是 Info（<c>ModMain</c> 里 <c>A11yLog.Init(fileMinLevel: Info)</c>），
+    /// 用户报"按了没反应"时，日志里一眼就能分出三种情形 ——
+    /// ①<b>没有这一行</b>：键根本没到 mod（加载器没注册上、或焦点不在游戏窗口）；
+    /// ②<b>有这一行、后面跟着"忽略"那一行</b>：键到了，但被守卫挡了（守卫理由同样是 Info）；
+    /// ③<b>有这一行、后面跟着动作日志</b>：正常执行。
+    /// 扫描键不在这里留（那三条由 <c>EnvironmentScanSpeaker.ScanOnce</c> 统一留，还带"手柄/键盘"字样）。</summary>
+    static void Fire(string what) => A11yLog.Info($"[键位] {what}");
+
     /// <summary>mod 自己的门有没有开着（设置菜单 / 复查门 / 剧情菜单 / 传送确认框）。</summary>
     static bool ModDoorOpen => SettingsMenu.IsOpen || ReviewMode.IsOpen || NavMenu.CurrentMode != NavMenu.Mode.Idle;
 
@@ -34,14 +43,14 @@ internal static class KeyboardHotkeys
     /// 返回 false = 这次按键静默，交给游戏，mod 不出声。</summary>
     static bool WorldKeyOk(string tag)
     {
-        if (!GameState.IsInGame) { A11yLog.Debug($"[键位] {tag} 忽略: 非游戏内"); return false; }
-        if (GameState.IsTutorialMap) { A11yLog.Debug($"[键位] {tag} 忽略: 教学序章地图"); return false; }
+        if (!GameState.IsInGame) { A11yLog.Info($"[键位] {tag} 忽略: 非游戏内"); return false; }
+        if (GameState.IsTutorialMap) { A11yLog.Info($"[键位] {tag} 忽略: 教学序章地图"); return false; }
         if (EnvironmentScanSpeaker.IsInputPageBlocked())
         {
-            A11yLog.Debug($"[键位] {tag} 忽略: 输入型页面 ({string.Join(",", GameState.VisiblePages)})");
+            A11yLog.Info($"[键位] {tag} 忽略: 输入型页面 ({string.Join(",", GameState.VisiblePages)})");
             return false;
         }
-        if (ModDoorOpen) { A11yLog.Debug($"[键位] {tag} 忽略: mod 的门开着"); return false; }
+        if (ModDoorOpen) { A11yLog.Info($"[键位] {tag} 忽略: mod 的门开着"); return false; }
         return true;
     }
 
@@ -49,7 +58,7 @@ internal static class KeyboardHotkeys
     static bool CombatSilent(string tag)
     {
         if (!global::WkAccess.BM.Battle.CombatGate.IsActive) return false;
-        A11yLog.Debug($"[键位] {tag} 忽略: 战斗中（扫怪 I 不受影响）");
+        A11yLog.Info($"[键位] {tag} 忽略: 战斗中（扫怪 I 不受影响）");
         return true;
     }
 
@@ -60,7 +69,7 @@ internal static class KeyboardHotkeys
     {
         if (!WorldKeyOk("O 交互物扫描")) return;
         if (CombatSilent("O 交互物扫描")) return;
-        EnvironmentScanSpeaker.OnInteractScanKey();
+        EnvironmentScanSpeaker.OnInteractScanKey(fromKeyboard: true);
     }
 
     /// <summary>U：建筑正向扫描（土地庙/打坐点/剧情建筑）。</summary>
@@ -68,14 +77,14 @@ internal static class KeyboardHotkeys
     {
         if (!WorldKeyOk("U 建筑扫描")) return;
         if (CombatSilent("U 建筑扫描")) return;
-        EnvironmentScanSpeaker.OnBuildingScanKey();
+        EnvironmentScanSpeaker.OnBuildingScanKey(fromKeyboard: true);
     }
 
     /// <summary>I：怪物正向扫描（含 Boss；战斗中照常，同手柄下键）。</summary>
     public static void EnemyScan()
     {
         if (!WorldKeyOk("I 怪物扫描")) return;
-        EnvironmentScanSpeaker.OnEnemyScanKey();
+        EnvironmentScanSpeaker.OnEnemyScanKey(fromKeyboard: true);
     }
 
     // ── 三类扫描的反向（Shift + 同一个键）：往回翻上一个念过的目标 ──
@@ -85,7 +94,7 @@ internal static class KeyboardHotkeys
     {
         if (!WorldKeyOk("Shift+O 交互物反向扫描")) return;
         if (CombatSilent("Shift+O 交互物反向扫描")) return;
-        EnvironmentScanSpeaker.OnInteractScanKeyBack();
+        EnvironmentScanSpeaker.OnInteractScanKeyBack(fromKeyboard: true);
     }
 
     /// <summary>Shift+U：建筑反向扫描（往回翻）。</summary>
@@ -93,14 +102,14 @@ internal static class KeyboardHotkeys
     {
         if (!WorldKeyOk("Shift+U 建筑反向扫描")) return;
         if (CombatSilent("Shift+U 建筑反向扫描")) return;
-        EnvironmentScanSpeaker.OnBuildingScanKeyBack();
+        EnvironmentScanSpeaker.OnBuildingScanKeyBack(fromKeyboard: true);
     }
 
     /// <summary>Shift+I：怪物反向扫描（往回翻）。</summary>
     public static void EnemyScanBack()
     {
         if (!WorldKeyOk("Shift+I 怪物反向扫描")) return;
-        EnvironmentScanSpeaker.OnEnemyScanKeyBack();
+        EnvironmentScanSpeaker.OnEnemyScanKeyBack(fromKeyboard: true);
     }
 
     // ── 锁定目标的即时播报 ──────────────────────────────────
@@ -108,6 +117,7 @@ internal static class KeyboardHotkeys
     /// <summary>\：播报锁定目标的朝向（等价手柄短按上键：导航中报路线朝向，没导航时报实时方位距离）。</summary>
     public static void SpeakLockHeading()
     {
+        Fire("\\ 锁定目标朝向");
         if (!WorldKeyOk("\\ 锁定目标朝向")) return;
         NavMenu.OnUpShortPress();
     }
@@ -115,13 +125,15 @@ internal static class KeyboardHotkeys
     /// <summary>G：播报锁定目标的血量（与锁定怪雷达同一口径）。</summary>
     public static void SpeakLockVitals()
     {
+        Fire("G 锁定目标血量");
         if (!WorldKeyOk("G 锁定目标血量")) return;
         NavMenu.SpeakLockVitals();
     }
 
-    /// <summary>H：播报玩家自身状态（血量/蓝量/棍势，与手柄 X 键同一段实现与守卫）。</summary>
+    /// <summary>H：播报玩家自身状态（血量/蓝量/棍势/葫芦剩余，与手柄 X 键同一段实现与守卫）。</summary>
     public static void SpeakSelfStatus()
     {
+        Fire("H 自身状态");
         if (!WorldKeyOk("H 自身状态")) return;
         BattleSpeaker.OnXKeyShortPress();
     }
@@ -138,9 +150,10 @@ internal static class KeyboardHotkeys
     /// 让这个键去点游戏界面会点到底下那个页面，用户根本不知道点了什么。</summary>
     public static void AltI()
     {
+        Fire("Alt+I 世界里锁怪 / 界面里激活焦点项");
         if (SettingsMenu.IsOpen || ReviewMode.IsOpen)
         {
-            A11yLog.Debug("[键位] Alt+I 忽略: mod 自己的门开着");
+            A11yLog.Info("[键位] Alt+I 忽略: mod 自己的门开着");
             return;
         }
         if (EnvironmentScanSpeaker.IsInputPageBlocked()) { ActivateFocusedItem(); return; }
@@ -176,6 +189,7 @@ internal static class KeyboardHotkeys
     /// 键盘这边少了这一道，在背包里按 Alt+U 会拿"上次扫到的建筑"去锁，用户根本不知道锁了哪座）。</summary>
     public static void ToggleBuildingLock()
     {
+        Fire("Alt+U 锁定/解锁建筑");
         if (!WorldKeyOk("Alt+U 锁定/解锁建筑")) return;
         NavMenu.OnLeftLongPress();
     }
@@ -183,6 +197,7 @@ internal static class KeyboardHotkeys
     /// <summary>Alt+O：锁定/解锁可交互物并语音带路（等价手柄长按右键，守卫同 Alt+U）。</summary>
     public static void ToggleInteractLock()
     {
+        Fire("Alt+O 锁定/解锁可交互物");
         if (!WorldKeyOk("Alt+O 锁定/解锁可交互物")) return;
         NavMenu.OnInteractLongPress();
     }
@@ -191,13 +206,18 @@ internal static class KeyboardHotkeys
     /// 实现在 <see cref="NavMenu.UnlockAll"/>（四个槽 + 导航归属判定都在那边，键位层不碰状态）。
     /// 这一条**不**加输入型页面守卫：解锁是"收拾局面"，在哪个页面按都应该管用
     /// （用户锁了一堆目标后进了背包，出来前想清干净，这时候按不动才奇怪）。</summary>
-    public static void UnlockAllLocks() => NavMenu.UnlockAll();
+    public static void UnlockAllLocks()
+    {
+        Fire("Alt+Enter 解锁全部");
+        NavMenu.UnlockAll();
+    }
 
     // ── 传送到已锁定的目标（Alt+Shift + 键，等价手柄双击）──
 
     /// <summary>Alt+Shift+I：传送到当前锁定的怪物（弹传送询问，回车/E 确认）。</summary>
     public static void TeleportToEnemyLock()
     {
+        Fire("Alt+Shift+I 传送到怪物");
         if (!WorldKeyOk("Alt+Shift+I 传送到怪物")) return;
         NavMenu.OnEnemyTeleportRequest();
     }
@@ -205,6 +225,7 @@ internal static class KeyboardHotkeys
     /// <summary>Alt+Shift+U：传送到当前锁定的建筑。</summary>
     public static void TeleportToBuildingLock()
     {
+        Fire("Alt+Shift+U 传送到建筑");
         if (!WorldKeyOk("Alt+Shift+U 传送到建筑")) return;
         NavMenu.OnLandmarkTeleportRequest();
     }
@@ -212,6 +233,7 @@ internal static class KeyboardHotkeys
     /// <summary>Alt+Shift+O：传送到当前锁定的可交互物。</summary>
     public static void TeleportToInteractLock()
     {
+        Fire("Alt+Shift+O 传送到可交互物");
         if (!WorldKeyOk("Alt+Shift+O 传送到可交互物")) return;
         NavMenu.OnInteractTeleportRequest();
     }
@@ -226,15 +248,16 @@ internal static class KeyboardHotkeys
     /// 键盘这边挡掉了——因为 Tab 在背包里是游戏在用的「对比」，抢了就会一边对比一边重规划路线。</para></summary>
     public static void RepathRoute()
     {
-        if (!GameState.IsInGame) { A11yLog.Debug("[键位] Tab 忽略: 非游戏内"); return; }
-        if (!RouteFollower.IsFollowing) { A11yLog.Debug("[键位] Tab 忽略: 没在导航"); return; }
+        Fire("Tab 主动重询路线");
+        if (!GameState.IsInGame) { A11yLog.Info("[键位] Tab 忽略: 非游戏内"); return; }
+        if (!RouteFollower.IsFollowing) { A11yLog.Info("[键位] Tab 忽略: 没在导航"); return; }
         if (EnvironmentScanSpeaker.IsInputPageBlocked())
         {
-            A11yLog.Debug("[键位] Tab 忽略: 输入型页面（那里 Tab 属于游戏）");
+            A11yLog.Info("[键位] Tab 忽略: 输入型页面（那里 Tab 属于游戏）");
             return;
         }
-        if (ModDoorOpen) { A11yLog.Debug("[键位] Tab 忽略: mod 的门开着"); return; }
-        A11yLog.Info("[键位] Tab 主动重询路线");
+        if (ModDoorOpen) { A11yLog.Info("[键位] Tab 忽略: mod 的门开着"); return; }
+        A11yLog.Info("[键位] Tab 主动重询路线: 执行");
         RouteFollower.RequestRepath();
     }
 
@@ -243,8 +266,9 @@ internal static class KeyboardHotkeys
     /// （不在披挂页按了会走它自己那句提示），所以这里只挡"非游戏内"和"mod 自己的门开着"。</summary>
     public static void TogglePlayerAttrMenu()
     {
-        if (!GameState.IsInGame) { A11yLog.Debug("[键位] L 忽略: 非游戏内"); return; }
-        if (ModDoorOpen) { A11yLog.Debug("[键位] L 忽略: mod 的门开着"); return; }
+        Fire("L 披挂页属性菜单");
+        if (!GameState.IsInGame) { A11yLog.Info("[键位] L 忽略: 非游戏内"); return; }
+        if (ModDoorOpen) { A11yLog.Info("[键位] L 忽略: mod 的门开着"); return; }
         PlayerAttrMenu.Toggle();
     }
 
@@ -257,8 +281,9 @@ internal static class KeyboardHotkeys
     /// 只挡"mod 自己的门开着"这一种，免得跟菜单朗读抢喇叭。不在游戏内（主菜单/加载）静默。</para></summary>
     public static void SpeakCoords()
     {
-        if (!GameState.IsInGame) { A11yLog.Debug("[键位] Shift+\\ 坐标 忽略: 非游戏内"); return; }
-        if (ModDoorOpen) { A11yLog.Debug("[键位] Shift+\\ 坐标 忽略: mod 的门开着"); return; }
+        Fire("Shift+\\ 播报坐标");
+        if (!GameState.IsInGame) { A11yLog.Info("[键位] Shift+\\ 坐标 忽略: 非游戏内"); return; }
+        if (ModDoorOpen) { A11yLog.Info("[键位] Shift+\\ 坐标 忽略: mod 的门开着"); return; }
         try
         {
             var pos = WkUtils.GetControlledPawn()?.GetActorLocation();
@@ -274,6 +299,7 @@ internal static class KeyboardHotkeys
     /// 与设置菜单里那一项共用 <see cref="NavigationBeacon"/>，两边永远同一个状态。</summary>
     public static void ToggleBeacon()
     {
+        Fire("Alt+\\ 声呐信标开关");
         try
         {
             bool on = !NavigationBeacon.IsEnabled;

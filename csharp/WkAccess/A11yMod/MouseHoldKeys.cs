@@ -163,7 +163,9 @@ internal static class MouseHoldKeys
         try
         {
             mouse_event(flag, 0, 0, 0, UIntPtr.Zero);
-            A11yLog.Debug($"[鼠标键] {what}（J/K 注入鼠标消息）");
+            // Info 级（不是 Debug）：日志文件最低级别是 Info，用户报"J 按了没反应"时，
+            // 有这一行 = 注入成功发出去了、没有 = 被闸挡了（闸的判定在 Allowed 里）。
+            A11yLog.Info($"[鼠标键] {what}（J/K 注入鼠标消息）");
         }
         catch (Exception ex) { A11yLog.Warning($"[鼠标键] {what} 注入失败: {ex.Message}"); }
     }

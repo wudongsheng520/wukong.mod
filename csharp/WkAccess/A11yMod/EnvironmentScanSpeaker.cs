@@ -39,30 +39,35 @@ public static class EnvironmentScanSpeaker
     }
 
     /// <summary>右键：交互物循环（正向）。</summary>
-    public static void OnInteractScanKey() => ScanOnce(ScanKind.Interact, false);
+    /// <param name="fromKeyboard">true = 这次是键盘键（O/U/I 与 Shift+…）进来的。只影响日志里那句"手柄/键盘"
+    /// ——2026-10-03 加：日志文件最低级别是 Info（`ModMain` 里定的），原来的 Debug 触发日志根本写不进文件，
+    /// 用户报"按了没反应"时无法分辨是手柄按的还是键盘按的。</param>
+    public static void OnInteractScanKey(bool fromKeyboard = false) => ScanOnce(ScanKind.Interact, false, fromKeyboard);
 
     /// <summary>键盘 Shift+O：交互物反向循环（往回翻，2026-10-03 用户键位表）。</summary>
-    public static void OnInteractScanKeyBack() => ScanOnce(ScanKind.Interact, true);
+    public static void OnInteractScanKeyBack(bool fromKeyboard = false) => ScanOnce(ScanKind.Interact, true, fromKeyboard);
 
     /// <summary>下十字：怪物/Boss 循环（正向）。</summary>
-    public static void OnEnemyScanKey() => ScanOnce(ScanKind.Enemy, false);
+    public static void OnEnemyScanKey(bool fromKeyboard = false) => ScanOnce(ScanKind.Enemy, false, fromKeyboard);
 
     /// <summary>键盘 Shift+I：怪物反向循环（往回翻）。</summary>
-    public static void OnEnemyScanKeyBack() => ScanOnce(ScanKind.Enemy, true);
+    public static void OnEnemyScanKeyBack(bool fromKeyboard = false) => ScanOnce(ScanKind.Enemy, true, fromKeyboard);
 
     /// <summary>左十字：建筑（土地庙/打坐点）循环（正向）。</summary>
-    public static void OnBuildingScanKey() => ScanOnce(ScanKind.Building, false);
+    public static void OnBuildingScanKey(bool fromKeyboard = false) => ScanOnce(ScanKind.Building, false, fromKeyboard);
 
     /// <summary>键盘 Shift+U：建筑反向循环（往回翻）。</summary>
-    public static void OnBuildingScanKeyBack() => ScanOnce(ScanKind.Building, true);
+    public static void OnBuildingScanKeyBack(bool fromKeyboard = false) => ScanOnce(ScanKind.Building, true, fromKeyboard);
 
     /// <summary>三类扫描共用的编排（2026-10-03 从三段重复代码抽出来，顺手加反向）：
     /// 守卫 → 重扫 → 指针步进（正向/反向）→ 播报（HRTF 叮 + 名字）。
-    /// 正向那三条与抽出前逐字等价：同样的空列表提示语、同样的日志与异常兜底。</summary>
-    static void ScanOnce(ScanKind kind, bool reverse)
+    /// 正向那三条与抽出前逐字等价：同样的空列表提示语、同样的异常兜底。
+    /// 触发那行日志升到 Info 并写明"手柄/键盘"：这是排查"键到底到没到 mod"的第一证据
+    /// （Info 以上才写文件，见 <see cref="ModMain"/> 里 A11yLog.Init 的 fileMinLevel）。</summary>
+    static void ScanOnce(ScanKind kind, bool reverse, bool fromKeyboard)
     {
         string tag = kind == ScanKind.Enemy ? "怪物" : kind == ScanKind.Building ? "建筑" : "交互物";
-        A11yLog.Debug($"[EnvScan] {tag}扫描触发（{(reverse ? "反向" : "正向")}）");
+        A11yLog.Info($"[EnvScan] {tag}扫描触发（{(reverse ? "反向" : "正向")}，{(fromKeyboard ? "键盘" : "手柄")}）");
         if (!CanScan()) return;
         try
         {
