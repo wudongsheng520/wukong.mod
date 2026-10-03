@@ -98,7 +98,7 @@ internal static class KeyBindings
         // 键位表原本写的是 V，实机核对游戏自带键位后改成 N：游戏世界里 V = 棍花、界面里 V = 排序
         // （Enhanced Input 的 IMC_Skill / IMC_GSUI 实锤），按 V 会一边念描述一边把背包排序。
         // N 在游戏世界里与界面里都空着（同一份 IMC dump 核过），2026-10-03 用户拍板换 N。
-        Utils.RegisterKeyBind(Key.N, SpeakCurrentItemDescription);
+        Utils.RegisterKeyBind(Key.N, OnDescKey);
 
         // ── 手柄独有功能的对等键（用户 2026-10-03 指定）──
         // Tab = 导航中主动重询路线（手柄左摇杆双击）；L = 披挂页玩家属性菜单（手柄左摇杆单击）。
@@ -263,6 +263,21 @@ internal static class KeyBindings
     {
         try { return (KeyUtils.Modifiers & ModifierKeys.Control) != 0; }
         catch { return false; }
+    }
+
+    /// <summary>N：朗读当前物品描述（手柄 Y 键的键盘等价键）。
+    /// <para>为什么套一层、不直接注册 <see cref="SpeakCurrentItemDescription"/>：那一段是和手柄 <c>Y</c> 共用的，
+    /// 里面没有 <c>[键位]</c> 日志（加了的话手柄按 Y 也会记成键盘）。套这一层只为留一行 Info
+    /// ——2026-10-03 诊断口径是"每个键盘动作进门先留一行"，用户报"按 N 没反应"时要能一眼看出
+    /// 是键没到 mod、还是到了但当前页面没有可读的详情。</para></summary>
+    static void OnDescKey()
+    {
+        try
+        {
+            A11yLog.Info("[键位] N 朗读物品描述（手柄 Y 同功能）");
+            SpeakCurrentItemDescription();
+        }
+        catch (Exception ex) { A11yLog.Error($"[键位] N 处理异常: {ex.Message}"); }
     }
 
     /// <summary>朗读当前聚焦背包物品/装备的描述（实时查询，感知当前界面类型）</summary>
