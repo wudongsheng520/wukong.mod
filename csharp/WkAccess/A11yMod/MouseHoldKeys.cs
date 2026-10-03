@@ -64,7 +64,13 @@ internal static class MouseHoldKeys
     public static void Stop()
     {
         _running = false;
+        var t = _thread;
         _thread = null;
+        // 先等轮询线程退出这一轮，再去"补松开"：否则它可能刚好卡在循环体里，
+        // 在下面松开之后又注入一个"按下"（旧线程注入的左键就再也没人松开了——
+        // 热重载后新实例的 _jDown 是 false，永远补不上这一下）。Join 带超时：最多等 50ms，
+        // 等不到也照常往下走，绝不在卸载路径上卡住游戏线程。
+        try { t?.Join(50); } catch { }
         // 卸载/热重载时把按着的键松开，别把游戏的左键留在按下状态
         try
         {
