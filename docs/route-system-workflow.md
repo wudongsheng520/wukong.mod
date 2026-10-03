@@ -32,7 +32,7 @@
 |---|---|
 | `BM/Navigation/GridScanner.cs` | 扫图核心：BFS 20m 网格、400m 半径、纯射线判据+空气墙盒、合并模式（旧图边界节点续扩）、落盘 maps/ |
 | `BM/Navigation/RouteSolver.cs` | A* 寻路（net472 手写 SortedSet 版）、路网 JSON 加载（自动探测目录最新文件） |
-| `BM/Navigation/RouteFollower.cs` | 路线跟随播报：起步/弯道(15m)/进度(50m)/偏离(40m 重规划)/到达(8m) |
+| `BM/Navigation/RouteFollower.cs` | 路线跟随播报：起步(目标名+全长)/进度(每 50m 报"剩余N米")/偏离(18m 重规划)/到达(8m)；**2026-10-03 起导航中不再自动播报左转/右转等转向词**（方向改短按上键按需问） |
 | `BM/Navigation/NavigationProbe.cs` | 探针（P1-P11 历史，部分保留：锁血/通道测试/空气墙枚举） |
 | `BM/Navigation/PathGuidance.cs` | 射线判据基座（三通道+垂直投射） |
 | `BM/Navigation/AreasData.cs` | areas.json（土地庙/Boss/任务点坐标+名字） |
