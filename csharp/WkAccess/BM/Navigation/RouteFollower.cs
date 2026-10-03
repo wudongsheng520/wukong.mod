@@ -21,15 +21,16 @@ namespace WkAccess.BM.Navigation;
 ///   修复①：弯道播报越过已播弯道后继续扫描下一弯；修复②：方向引导按路径进度
 ///   取"玩家前方"段的走向（不再用最近顶点，弯心不再横跳）。
 /// 流程：玩家位置 → 锁定目标 → 实时路径 → 跟随播报：
-///   起步播报目标名+全长；每 50m 播报剩余距离；
+///   起步播报目标名+全长+方位；每 50m 播报"剩余N米，方位"；
 ///   偏离路线 >40m 自动重规划；到达 <8m 播报完成。轮询 600ms。
-/// 2026-10-03（用户要求「导航时的左转右转之类去掉，短按上键那句和"剩余X米"留着」）：
-///   导航全过程的转弯指令一律不再自动出声——起步句里的方向词、每 50m 句里夹的方向词、
-///   弯道"前方X米左转/右转"与到点"左转/右转"（原 AnnounceTurn 两级播报）全部移除，
-///   相关的 _startTick 抑制窗、_lastAnnouncedTurn/Now 去重位、TurnAheadCm/TurnNowCm 阈值、
-///   段方向词 SegWord 随之删除。
-///   方向改"按需问"：短按上键走 <see cref="SpeakHeadingGuide"/>（偏左/偏右/走反/方向正确 + 空间叮），
-///   声呐 NavigationBeacon 的"叮"照旧指路；"剩余N米"进度播报保留。
+/// 2026-10-03（用户两轮要求，最终定稿）：**只去掉"转向指令"，方位词一律保留**。
+///   第一轮原话「导航时的左转右转之类的播报去掉，短按上键那句和"剩余X米"留着」，
+///   第二轮补充「左前方xx米那个还是要留着的」——于是"前方X米左转/右转"与到点"左转/右转"
+///   （原 AnnounceTurn 两级播报）连同 _startTick 抑制窗、_lastAnnouncedTurn/Now 去重位、
+///   TurnAheadCm/TurnNowCm 阈值一起删除；而起步句与每 50m 进度句里的**方位词**
+///   （前方/左前方/右前方…，来自 SegWord→AzimuthToWord）原样保留。
+///   随时想问方向仍可短按上键 <see cref="SpeakHeadingGuide"/>（偏左/偏右/走反/方向正确 + 空间叮），
+///   声呐 NavigationBeacon 的"叮"照旧指路。
 ///   窄桥 <see cref="NarrowCenterline"/> 的桥面转折提醒与横向纠偏**不在其列**——那是"不掉桥"的
 ///   保命提示（2026-09-26 用户点名要的），只有人真的站在窄桥上才出声，原样保留。
 /// 2026-08-22：战斗闸门——跟随循环看到 CombatGate.IsActive 即整轮静默（线程保活不杀），
@@ -815,10 +816,10 @@ internal static class RouteFollower
 
                 // 进度播报（起步播报已在寻路后立即执行）
                 // 2026-10-03：原来这里先问 AnnounceTurn（弯道"前方X米左转/右转"+"到点左转/右转"），
-                // 它播了就跳过进度——用户要求导航时不出转向词，AnnounceTurn 及其同轮互掐逻辑一并删除，
-                // 现在只有这一条"剩余N米"。
+                // 它播了就跳过进度——用户要求导航时不出转向指令，AnnounceTurn 及其同轮互掐逻辑一并删除；
+                // 进度句本身不变，仍是"剩余N米，方位"（方位词按用户要求保留）。
                 // 2026-09-26：窄桥上不播里程——纠偏滴答优先级最高，抢话会让人抓不住中线
-                if (!inNarrow) AnnounceProgress(remaining);
+                if (!inNarrow) AnnounceProgress(remaining, yaw, near);
 
                 // 声呐信标（NavigationBeacon，接自大佬版）：导航中每 0.5 秒一声空间"叮"指向路线前方拐点
                 // （2026-09-14 用户要求半秒一次）。响铃节流在 NavigationBeacon 内部（BeaconPingIntervalMs=500），
@@ -1970,20 +1971,32 @@ internal static class RouteFollower
     }
 
     /// <summary>
-    /// 进度播报：每 50m 报一次剩余距离。
-    /// 2026-10-03（用户要求）：句尾原来还夹一个当前段方向词（"剩余100米，左前方"），
-    /// 和转向指令一起去掉，现在只报"剩余N米"。要方向按短按上键 &lt;see cref="SpeakHeadingGuide"/&gt;。
-    /// 原弯道播报 AnnounceTurn（"前方X米左转/右转"+"到点左转/右转"）已整段删除，见类注释。
+    /// 进度播报：每 50m 报一次"剩余N米，方位"（方位 = 当前段走向相对玩家朝向的方位词，
+    /// 如"剩余100米，左前方"）。
+    /// 2026-10-03：方位词按用户第二轮要求**保留**（原话「左前方xx米那个还是要留着的」）；
+    /// 同一天早些时候删掉的是转向指令——原弯道播报 AnnounceTurn
+    /// （"前方X米左转/右转" + 到点"左转/右转"）整段删除，见类注释。
     /// </summary>
-    static void AnnounceProgress(float remaining)
+    static void AnnounceProgress(float remaining, double yaw, int near)
     {
         int bucket = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
         if (bucket < _lastProgressM - ProgressStepM + 1 && bucket > 0)
         {
             _lastProgressM = bucket;
-            A11yTolk.Speak($"剩余{bucket}米", true);
-            A11yLog.Info($"[路线跟随] 进度: 剩余{bucket}m");
+            string word = SegWord(near, yaw);
+            A11yTolk.Speak($"剩余{bucket}米，{word}", true);
+            A11yLog.Info($"[路线跟随] 进度: 剩余{bucket}m，{word}");
         }
+    }
+
+    /// <summary>当前段方向词（相对玩家朝向）。rel 归一化到 0..360（AzimuthToWord 期望顺时针 0..360）。
+    /// 2026-10-03：一度随"去掉导航方向词"一起删除，当天按用户要求恢复——**方位词留着，转向指令去掉**。</summary>
+    static string SegWord(int seg, double yaw)
+    {
+        double ang = SegAngle(seg);
+        double rel = NormalizeDeg(ang - yaw);
+        rel = ((rel % 360) + 360) % 360;
+        return EnvironmentScanner.AzimuthToWord(rel);
     }
 
     static double SegAngle(int seg)
