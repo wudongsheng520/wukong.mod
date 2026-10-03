@@ -21,8 +21,17 @@ namespace WkAccess.BM.Navigation;
 ///   修复①：弯道播报越过已播弯道后继续扫描下一弯；修复②：方向引导按路径进度
 ///   取"玩家前方"段的走向（不再用最近顶点，弯心不再横跳）。
 /// 流程：玩家位置 → 锁定目标 → 实时路径 → 跟随播报：
-///   起步播报目标名+全长+方向；弯道提前 15m 播报左转/右转；每 50m 播报剩余距离；
+///   起步播报目标名+全长；每 50m 播报剩余距离；
 ///   偏离路线 >40m 自动重规划；到达 <8m 播报完成。轮询 600ms。
+/// 2026-10-03（用户要求「导航时的左转右转之类去掉，短按上键那句和"剩余X米"留着」）：
+///   导航全过程的转弯指令一律不再自动出声——起步句里的方向词、每 50m 句里夹的方向词、
+///   弯道"前方X米左转/右转"与到点"左转/右转"（原 AnnounceTurn 两级播报）全部移除，
+///   相关的 _startTick 抑制窗、_lastAnnouncedTurn/Now 去重位、TurnAheadCm/TurnNowCm 阈值、
+///   段方向词 SegWord 随之删除。
+///   方向改"按需问"：短按上键走 <see cref="SpeakHeadingGuide"/>（偏左/偏右/走反/方向正确 + 空间叮），
+///   声呐 NavigationBeacon 的"叮"照旧指路；"剩余N米"进度播报保留。
+///   窄桥 <see cref="NarrowCenterline"/> 的桥面转折提醒与横向纠偏**不在其列**——那是"不掉桥"的
+///   保命提示（2026-09-26 用户点名要的），只有人真的站在窄桥上才出声，原样保留。
 /// 2026-08-22：战斗闸门——跟随循环看到 CombatGate.IsActive 即整轮静默（线程保活不杀），
 ///   脱战自动续上；进战斗不再解锁/停导航（NavMenu.OnCombatStarted 只退菜单）。
 /// </summary>
@@ -38,8 +47,7 @@ internal static class RouteFollower
     static List<float> _cumCm = new();      // 每点累计距离 cm
     static float _totalCm;
     static string _targetName = "";
-    static int _lastAnnouncedTurn = -1;      // 已播"前方X米转弯"的弯道点
-    static int _lastAnnouncedTurnNow = -1;   // 已播"到点转弯"的弯道点
+    // 弯道去重位 _lastAnnouncedTurn / _lastAnnouncedTurnNow 已于 2026-10-03 随转弯播报一起删除
     static float _lastProgressM = 9999;
     static float _goalX, _goalY, _goalZ;
     /// <summary>备用目标坐标（2026-08-14）：主坐标（Boss 实测活动区，水面/崖下）NavMesh 不可达时，
@@ -48,7 +56,6 @@ internal static class RouteFollower
     static int _offRouteCount;              // 连续偏离次数（防重规划死循环）
     static long _offRouteSince;             // 偏离开始时间戳（0=未偏离；2026-09-03 接大佬确认窗口）
     static float _offRouteStartProgress;    // 偏离起始的路径进度 cm（用于 9 米前进容忍）
-    static long _startTick;                 // 跟随启动时间：起步后 3 秒内不播转弯（防起步播报被吞）
     static bool _endReachedSpoken;          // "已到路线尽头"提示只播一次
     static int _endReplanCount;             // 截断续航次数（2026-08-15：防自动续航死循环）
     static volatile bool _needReplan;       // 目标切换旗子：跟随线程下一轮用新目标重新寻路
@@ -60,8 +67,7 @@ internal static class RouteFollower
     static int _narrowWarnSide;
     static long _narrowWarnTick;
 
-    const float TurnAheadCm = 1500f;    // 弯道提前 15m 播报
-    const float TurnNowCm = 300f;       // 弯道到点 3m 内播"左转/右转"
+    // 弯道播报阈值 TurnAheadCm(15m)/TurnNowCm(3m) 已于 2026-10-03 随 AnnounceTurn 一起删除
     const float OffRouteCm = 1800f;                 // 偏离 18m 触发（2026-09-03 接大佬，原 40m）
     const int OffRouteConfirmMs = 3500;             // 偏离持续 3.5 秒才重规划（确认窗口，防误触发）
     const float OffRouteProgressGraceCm = 900f;     // 偏离期间路径进度前进 ≥9m 视为赶路，不算偏离
@@ -394,21 +400,18 @@ internal static class RouteFollower
             {
                 // 进度基准初始化为全长 bucket：首次循环 remaining≈全长 时不再报进度（防打断起步播报）
                 _lastProgressM = (int)(_totalCm / (ProgressStepM * 100f)) * ProgressStepM;
-                double yaw0 = 0;
-                FThreading.RunOnGameThread(() => yaw0 = PathGuidance.GetPlayerYaw());
-                int seg0 = 0;
-                string word0 = SegWord(seg0, yaw0);
                 // 接力模式：这一段不是"前往王灵官"，是"走到落脚点"，别说成全长的距离（2026-09-19）
                 // 接力点链（2026-09-29 用户要求）：过程播报全静音——开始导航只在启用链子时播一句
                 // 「沿内置接力点行走」（在 TryRelayLegPlan 里），这里不再报"第 N 段/多少米/朝哪直行"。
+                // 2026-10-03：句尾的方向词（"右前方直行"）也按用户要求去掉，只剩目标名+全长；
+                // 方向提前一步由"已锁定，XX，方位，N米"那句给过，随时可用短按上键再问。
                 string? startLine = _relayActive
                     ? null
                     : _interimMode
-                        ? $"先走到落脚点，{_totalCm / 100f:F0}米，{word0}直行"
-                        : $"前往{_targetName}，全长{_totalCm / 100f:F0}米，{word0}直行";
+                        ? $"先走到落脚点，{_totalCm / 100f:F0}米"
+                        : $"前往{_targetName}，全长{_totalCm / 100f:F0}米";
                 if (startLine != null) A11yTolk.Speak(startLine, interrupt: false);
             }
-            _startTick = Environment.TickCount;
 
             // 3) 跟随循环
             // 线程身份校验（2026-08-11 高危修复）：热重载 Stop() 只置旗子不 Join，旧线程若卡在
@@ -531,7 +534,6 @@ internal static class RouteFollower
                         _endReplanCount = 0;        // 手动重询=玩家主动，重置自动续航计数
                         _endReachedSpoken = false;  // 允许之后再次播"路线尽头"
                         replanned = true;           // 本轮跳过偏离检查（新路径以当前位置为起点）
-                        _startTick = Environment.TickCount;   // 抑制重询后立刻的转弯播报
                         _lastProgressM = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
                         if (!silent) A11yTolk.Speak("导航路线已刷新", interrupt: false);
                         A11yLog.Warning($"[路线跟随] {who}: 终点距目标 {oldEndGap / 100f:F0}m -> {newEndGap / 100f:F0}m（距目标 {toGoal / 100f:F0}m）");
@@ -575,7 +577,6 @@ internal static class RouteFollower
                     _endReplanCount = 0;
                     _endReachedSpoken = false;
                     _lastProgressM = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
-                    _startTick = Environment.TickCount;   // 抑制接力后的立即转弯播报
                     replanned = true;                     // 本轮跳过偏离检查（新路径以当前位置为起点）
                 }
                 // 接力改动过 _goal*（换回真目标或换到新落脚点）→ 距离重新算一次，
@@ -639,7 +640,6 @@ internal static class RouteFollower
                         _endReplanCount = 0;
                         _endReachedSpoken = false;   // 换段后允许再播"已到路线尽头"
                         _lastProgressM = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
-                        _startTick = Environment.TickCount;   // 抑制换段后立刻的转弯播报
                     }
                     else
                     {
@@ -687,8 +687,7 @@ internal static class RouteFollower
                         if (newEndGap < oldEndGap - EndReplanProgressCm)
                             _endReplanCount = 0;   // 有进展：清零，允许下次截断再续航
                         A11yLog.Warning($"[路线跟随] 截断续航: 终点距目标 {oldEndGap / 100f:F0}m -> {newEndGap / 100f:F0}m (count={_endReplanCount})");
-                        // 抑制续航后的立即转弯/进度播报（同初始起步，避免掐断"自动续航"语音）
-                        _startTick = Environment.TickCount;
+                        // 抑制续航后的立即进度播报（同初始起步，避免掐断"自动续航"语音）
                         _lastProgressM = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
                         replanned = true;   // 本轮跳过偏离检查（新路径以当前位置为起点）
                     }
@@ -814,15 +813,12 @@ internal static class RouteFollower
                     }
                 }
 
-                // 弯道/进度播报（起步播报已在寻路后立即执行）
-                // 同轮不互掐（2026-08-10 修复）：弯道指令时效性最强，
-                // 本轮播过弯道则跳过进度播报，否则两个打断式连发会互吞
-                // 2026-09-26：窄桥上不播弯道/里程——纠偏滴答优先级最高，抢话会让人抓不住中线
-                if (!inNarrow)
-                {
-                    bool spoke = AnnounceTurn(near, walked, remaining);
-                    if (!spoke) spoke = AnnounceProgress(remaining, yaw, near);
-                }
+                // 进度播报（起步播报已在寻路后立即执行）
+                // 2026-10-03：原来这里先问 AnnounceTurn（弯道"前方X米左转/右转"+"到点左转/右转"），
+                // 它播了就跳过进度——用户要求导航时不出转向词，AnnounceTurn 及其同轮互掐逻辑一并删除，
+                // 现在只有这一条"剩余N米"。
+                // 2026-09-26：窄桥上不播里程——纠偏滴答优先级最高，抢话会让人抓不住中线
+                if (!inNarrow) AnnounceProgress(remaining);
 
                 // 声呐信标（NavigationBeacon，接自大佬版）：导航中每 0.5 秒一声空间"叮"指向路线前方拐点
                 // （2026-09-14 用户要求半秒一次）。响铃节流在 NavigationBeacon 内部（BeaconPingIntervalMs=500），
@@ -1650,8 +1646,6 @@ internal static class RouteFollower
             _cumCm.Add(total);
         }
         _totalCm = total;
-        _lastAnnouncedTurn = -1;
-        _lastAnnouncedTurnNow = -1;
         _lastProgressM = 9999;
         A11yLog.Warning($"[路线跟随] 寻路模式={mode} 全长={total / 100f:F0}m 路径点={_path.Count}");
         return true;
@@ -1976,81 +1970,20 @@ internal static class RouteFollower
     }
 
     /// <summary>
-    /// 弯道播报（两级）：从当前位置向后找第一个方向变化 &gt;30° 的弯道——
-    /// ①距弯道 15m 内播"前方X米左转/右转"（每弯道一次）；②进入 3m 内播"左转/右转"（到点提醒，每弯道一次）。
-    /// 起步后 3 秒内静默（防"前方X米转弯"掐断起步播报；600ms 轮询会自然补报）。
-    /// 返回 true = 本轮已发出弯道播报（调用方应跳过同轮进度播报，防两个打断式互吞，2026-08-10）。
+    /// 进度播报：每 50m 报一次剩余距离。
+    /// 2026-10-03（用户要求）：句尾原来还夹一个当前段方向词（"剩余100米，左前方"），
+    /// 和转向指令一起去掉，现在只报"剩余N米"。要方向按短按上键 &lt;see cref="SpeakHeadingGuide"/&gt;。
+    /// 原弯道播报 AnnounceTurn（"前方X米左转/右转"+"到点左转/右转"）已整段删除，见类注释。
     /// </summary>
-    static bool AnnounceTurn(int near, float walked, float remaining)
-    {
-        if (Environment.TickCount - _startTick < 3000) return false;
-        for (int i = Math.Max(near, 1); i < _path.Count - 1; i++)
-        {
-            double d0 = SegAngle(i - 1);
-            double d1 = SegAngle(i);
-            double delta = NormalizeDeg(d1 - d0);
-            if (Math.Abs(delta) > 30.0)
-            {
-                float turnDist = _cumCm[i] - walked;
-                // 2026-08-12（实测日志定位）：弯道已在身后（turnDist<0）时原逻辑直接 return false——
-                // 前一个弯道播报完、玩家越过它之后，扫描卡死在"已越过"的弯上，后续急弯（含
-                // 162° 回头弯）永远轮不到播报 → 玩家盲走撞弯，方向引导在弯心来回横跳。
-                // 越过即 continue，继续找下一个弯道。
-                if (turnDist < 0) continue;
-                // >=0 而非 >0（2026-08-11 修复）：玩家正好站在弯道点（0m）时原判定跳过，
-                // 下一轮已越过变负数 → "到点左转/右转"永远丢失。0m 也按到点播。
-                if (turnDist < TurnAheadCm)
-                {
-                    // delta>0 = 路径顺时针偏转 = 向右转（与 yaw 顺时针坐标系一致）
-                    string dir = delta > 0 ? "右转" : "左转";
-                    if (turnDist < TurnNowCm)
-                    {
-                        // ② 到点：3m 内播"左转/右转"（每弯道一次，防重复）
-                        if (_lastAnnouncedTurnNow != i)
-                        {
-                            _lastAnnouncedTurnNow = i;
-                            A11yTolk.Speak(dir, true);
-                            A11yLog.Info($"[路线跟随] 弯道到点: 点{i} {dir} 距离={turnDist / 100f:F1}m");
-                            return true;
-                        }
-                    }
-                    else if (_lastAnnouncedTurn != i)
-                    {
-                        // ① 提前：15m 内播"前方X米左转/右转"
-                        _lastAnnouncedTurn = i;
-                        A11yTolk.Speak($"前方{turnDist / 100f:F0}米{dir}", true);
-                        A11yLog.Info($"[路线跟随] 弯道: 点{i} {dir} 距离={turnDist / 100f:F0}m");
-                        return true;
-                    }
-                }
-                return false;   // 只关注第一个弯道（本轮未播弯道，进度照常）
-            }
-        }
-        return false;
-    }
-
-    /// <summary>进度播报：每 50m 报剩余距离 + 当前方向。返回 true = 本轮已播报（持续信标让位用）。</summary>
-    static bool AnnounceProgress(float remaining, double yaw, int near)
+    static void AnnounceProgress(float remaining)
     {
         int bucket = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
         if (bucket < _lastProgressM - ProgressStepM + 1 && bucket > 0)
         {
             _lastProgressM = bucket;
-            string word = SegWord(near, yaw);
-            A11yTolk.Speak($"剩余{bucket}米，{word}", true);
+            A11yTolk.Speak($"剩余{bucket}米", true);
             A11yLog.Info($"[路线跟随] 进度: 剩余{bucket}m");
-            return true;
         }
-        return false;
-    }
-
-    /// <summary>当前段方向词（相对玩家朝向）。rel 归一化到 0..360（AzimuthToWord 期望顺时针 0..360）。</summary>
-    static string SegWord(int seg, double yaw)
-    {
-        double ang = SegAngle(seg);
-        double rel = NormalizeDeg(ang - yaw);
-        rel = ((rel % 360) + 360) % 360;
-        return EnvironmentScanner.AzimuthToWord(rel);
     }
 
     static double SegAngle(int seg)
