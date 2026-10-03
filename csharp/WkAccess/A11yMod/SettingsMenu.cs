@@ -131,8 +131,8 @@ public static class SettingsMenu
             int total = line.Route.Count;
             list.Items.Add(new MenuListItem
             {
-                // 与长按上键那套同一个拼法（NavMenu.StationText）：站名/类型/标记/方位/距离。
-                // 用 Func 每翻一项现算：距离要实时，进列表时冻结会念出过期数字。
+                // 与长按上键那套同一个拼法（NavMenu.StationText）：只念「序号、站名」（2026-10-03 精简）。
+                // 仍用 Func：文本跟着实现走（2026-10-03 之前这里要每翻一项现算距离，所以非 Func 不可）。
                 Text = () => NavMenu.StationText(st, idx, total),
                 Actions =
                 {

@@ -7,7 +7,7 @@ namespace WkAccess.BM.Navigation;
 
 /// <summary>
 /// 导航锁定与剧情路线菜单（2026-08-10 定稿）：
-/// 长按上键 → 弹出剧情路线菜单：当前章节全部站点按主线顺序列出（第X站/共Y站/类型/标记/方位距离），
+/// 长按上键 → 弹出剧情路线菜单：当前章节全部站点按主线顺序列出（念「序号、站名」，见 StationText），
 /// 十字键上下翻站，A 键锁定并自动导航，再长按上键退出。
 /// 不做任何进度记录/死亡判定（血条"死"信号不可靠，玩家自己掌握进度，乱跳站自行承担路线断裂）。
 /// 四个独立锁定槽（左键建筑/下键怪物/右键交互/上键剧情），互不读写：
@@ -324,17 +324,24 @@ public static class NavMenu
         }
     }
 
-    /// <summary>拼装当前菜单项播报文本：第X站/共Y站，名字，类型，标记，方位，距离（站解析失败则只报名称）。</summary>
+    /// <summary>拼装当前菜单项播报文本：**只念「序号、名字」**——线路表「1、主线」，站点表「6、浮屠界-下层」。
+    /// 2026-10-03 用户要求精简（原话「第6站，共49站，浮屠界-下层，土地庙，右后方，175米，不要播报这么冗长，
+    /// 直接6、浮屠界下层就好」；这条精简在 docs/设置菜单-实施计划.md §11 遗留问题第 1 条挂了很久）。
+    /// 砍掉的信息都有别处接着说：类型/可选/隐藏/最后一站/坐标可能不准/方位/距离，在**锁定那一刻**由
+    /// <see cref="LockStationCore"/> 一并念（「已锁定，名字，方位，N米，…」）；线路条数与每线站数在
+    /// 开菜单（"共N条线路"）和进线路（"进入主线，共49站"）时各报一次，浏览时不必重复。
+    /// 副作用（是有利的那个方向）：浏览不再调 ResolveStation——那是每翻一项做一次全场景交互物枚举，
+    /// 现在翻站更快；站点实时坐标的"校准记录"仍由锁定/导航/短按上键播报那几条路写，不靠这里。</summary>
     static string SpeakCurrentText()
     {
         if (CurrentMode != Mode.Selecting || _menuCount == 0 || _menuChapter == null) return "";
 
-        // 线路表态：报"第X条/共Y条，线路名，共Z站"
+        // 线路表态：报"1、主线"（原来的"第1条，共4条，主线，共49站"与开菜单那句"共4条线路"重复）
         if (!_inStations)
         {
             if (_lines == null || _sel < 0 || _sel >= _lines.Count) return "";
             var line = _lines[_sel];
-            return $"第{_sel + 1}条，共{_menuCount}条，{line.Name}，共{line.Route.Count}站";
+            return $"{_sel + 1}、{line.Name}";
         }
 
         var st = CurrentStation;
@@ -343,42 +350,12 @@ public static class NavMenu
     }
 
     /// <summary>站点播报文本（菜单与设置面板共用，2026-09-22 从 SpeakCurrentText 抽出）：
-    /// 「第X站，共Y站，名字，类型，标记，方位，距离」。两套入口念法必须一致，否则同一个站两个说法。
-    /// 解析不到站点（没走到附近/actor 没出生）时只报名称与标记。</summary>
+    /// 「6、浮屠界-下层」＝序号 + 站名，仅此而已（2026-10-03 精简，取舍理由见 <see cref="SpeakCurrentText"/>）。
+    /// 两套入口念法必须一致，否则同一个站两个说法。
+    /// total：只为了不改两处调用方的签名而留着，播报里不再念（原来念的是"共N站"）。</summary>
     public static string StationText(StoryData.StoryStation st, int index, int total)
     {
-        var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
-
-        var sb = new System.Text.StringBuilder();
-        sb.Append("第").Append(index + 1).Append("站，共").Append(total).Append("站，").Append(st.Name);
-        sb.Append('，').Append(st.Kind == "boss" ? "Boss" : st.Kind == "npc" ? "NPC" : st.Kind == "interact" ? "交互点" : "土地庙");
-        if (st.Optional) sb.Append("，可打可不打");
-        if (st.Hidden) sb.Append("，隐藏站");
-        if (st.Final) sb.Append("，最后一站");
-
-        if (playerPos != null)
-        {
-            try
-            {
-                var res = StoryData.ResolveStation(st, playerPos.Value.X, playerPos.Value.Y, playerPos.Value.Z);
-                if (res != null)
-                {
-                    double dx = res.Pos.X - playerPos.Value.X, dy = res.Pos.Y - playerPos.Value.Y;
-                    double dist = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
-                    double az = CalcAzimuth(playerPos.Value, res.Pos.X, res.Pos.Y);
-                    sb.Append('，').Append(EnvironmentScanner.AzimuthToWord(az))
-                      .Append('，').Append((int)System.Math.Round(dist)).Append('米');
-                    if (res.CoordsFallback) sb.Append("，坐标可能不准");
-                }
-                else
-                {
-                    A11yLog.Info($"[NavMenu] 剧情点未匹配（菜单播报）: {st.Name}");
-                }
-            }
-            catch { }
-        }
-        // 备注播报（2026-08-19 移除：地狼等站长备注念出来又长又乱，用户要求统一简洁格式，备注不再播报）
-        return sb.ToString();
+        return $"{index + 1}、{st.Name}";
     }
 
     /// <summary>菜单上键：上一站（仅 Selecting）。</summary>
