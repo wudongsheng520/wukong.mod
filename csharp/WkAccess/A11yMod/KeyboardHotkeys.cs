@@ -212,30 +212,34 @@ internal static class KeyboardHotkeys
         NavMenu.UnlockAll();
     }
 
-    // ── 传送到已锁定的目标（Alt+Shift + 键，等价手柄双击）──
+    // ── 传送到已锁定的目标（Alt+Shift + 键，等价手柄双击，但**免询问直传**）──
+    // 2026-10-03 用户要求：组合键本身就是"想清楚了"的动作，不必再学手柄那样弹一轮
+    // "是否传送至XX？十字键左右选确认或取消，按A键确定"。三键组合键盘这边不会误触，
+    // 而手柄双击容易手滑，所以手柄路径保持原样（询问 + A 键确认），键盘传 instant: true。
+    // 存活校验（已死/已消失）、同图校验一条不少，拦下来照样出声。
 
-    /// <summary>Alt+Shift+I：传送到当前锁定的怪物（弹传送询问，回车/E 确认）。</summary>
+    /// <summary>Alt+Shift+I：直接传送到当前锁定的怪物（不弹询问）。</summary>
     public static void TeleportToEnemyLock()
     {
         Fire("Alt+Shift+I 传送到怪物");
         if (!WorldKeyOk("Alt+Shift+I 传送到怪物")) return;
-        NavMenu.OnEnemyTeleportRequest();
+        NavMenu.OnEnemyTeleportRequest(instant: true);
     }
 
-    /// <summary>Alt+Shift+U：传送到当前锁定的建筑。</summary>
+    /// <summary>Alt+Shift+U：直接传送到当前锁定的建筑（不弹询问）。</summary>
     public static void TeleportToBuildingLock()
     {
         Fire("Alt+Shift+U 传送到建筑");
         if (!WorldKeyOk("Alt+Shift+U 传送到建筑")) return;
-        NavMenu.OnLandmarkTeleportRequest();
+        NavMenu.OnLandmarkTeleportRequest(instant: true);
     }
 
-    /// <summary>Alt+Shift+O：传送到当前锁定的可交互物。</summary>
+    /// <summary>Alt+Shift+O：直接传送到当前锁定的可交互物（不弹询问）。</summary>
     public static void TeleportToInteractLock()
     {
         Fire("Alt+Shift+O 传送到可交互物");
         if (!WorldKeyOk("Alt+Shift+O 传送到可交互物")) return;
-        NavMenu.OnInteractTeleportRequest();
+        NavMenu.OnInteractTeleportRequest(instant: true);
     }
 
     // ── 手柄独有功能的对等键（用户 2026-10-03 指定：Tab 重询路线、L 披挂页属性菜单）──

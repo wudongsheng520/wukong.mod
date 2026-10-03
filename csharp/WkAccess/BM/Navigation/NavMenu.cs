@@ -754,18 +754,7 @@ public static class NavMenu
                 Exit($"{pending.Name}传送不了，走过去吧");
                 return;
             }
-            A11yLog.Info($"[NavMenu] 锁定点传送执行: {pending.Name} ({(pending.Actor != null ? "实时目标" : "静态坐标")})");
-            // 传送落点偏移（2026-09-19 改）：**只在拿不到交互锚点时生效**的兜底值——
-            // 活体敌人（怪物/Boss）退 5 米，其余（交互物/NPC/建筑）保持 2 米。
-            // 起因：凤翅将军（第六章巨型蟋蟀）锁它传送到 2 米，直接落在它背上卡住动不了、交互键也没反应——
-            // 活体目标的 Z 是它身上的高度、XY 是它的身体中心，而大个子身体半径远超 2 米。
-            // 交互物/NPC 不能跟着放大：5 米会超出它们自己的交互距离（2026-09-04 已从 8 米收到 2 米的经验）。
-            //
-            // 交互落点（2026-09-19 二改，2026-09-24 统一）：目标带交互数据时用游戏自己的"交互锚点 + 范围 R×0.8"
-            // 算落点，比从模型原点退固定米数准（R 小的时候原方案反而站范围外），且落空会自动改保底落点。
-            // 该计算已收进 TeleportHelper.StartTeleport（所有传送入口共用），这里只要把 actor 传下去。
-            float offsetCm = LockedTargetOffsetCm(pending, farLanding);
-            TeleportHelper.StartTeleport(pending.Name, tx, ty, tz, offsetCm, pending.Actor);
+            StartLockTeleport(pending, farLanding, tx, ty, tz);
             return;
         }
 
@@ -788,6 +777,24 @@ public static class NavMenu
         // 执行体与设置面板「剧情站点 → 传送」共用同一个 TryTeleportStation（2026-09-22 抽出）：
         // 里面的"解析不到/跨图"二次校验与播报口径完全一致，别再抄一份。
         if (!TryTeleportStation(st)) ExitMenuState();
+    }
+
+    /// <summary>锁定点传送执行体（2026-10-03 从 <see cref="OnTeleportConfirm"/> 抽出，供两处调用：
+    /// ① 手柄询问后确认（原来的唯一调用点）；② 键盘 Alt+Shift+I/U/O 免询问直传，见 <see cref="RequestLockTeleport"/>）。
+    /// 校验已在调用方做完（存活/同图），这里只管落点与发动：
+    /// <para>落点偏移（2026-09-19 改）：**只在拿不到交互锚点时生效**的兜底值——
+    /// 活体敌人（怪物/Boss）退 5 米，其余（交互物/NPC/建筑）保持 2 米。
+    /// 起因：凤翅将军（第六章巨型蟋蟀）锁它传送到 2 米，直接落在它背上卡住动不了、交互键也没反应——
+    /// 活体目标的 Z 是它身上的高度、XY 是它的身体中心，而大个子身体半径远超 2 米。
+    /// 交互物/NPC 不能跟着放大：5 米会超出它们自己的交互距离（2026-09-04 已从 8 米收到 2 米的经验）。</para>
+    /// <para>交互落点（2026-09-19 二改，2026-09-24 统一）：目标带交互数据时用游戏自己的"交互锚点 + 范围 R×0.8"
+    /// 算落点，比从模型原点退固定米数准（R 小的时候原方案反而站范围外），且落空会自动改保底落点。
+    /// 该计算已收进 TeleportHelper.StartTeleport（所有传送入口共用），这里只要把 actor 传下去。</para></summary>
+    static void StartLockTeleport(NavPoint pending, bool farLanding, float tx, float ty, float tz)
+    {
+        A11yLog.Info($"[NavMenu] 锁定点传送执行: {pending.Name} ({(pending.Actor != null ? "实时目标" : "静态坐标")})");
+        float offsetCm = LockedTargetOffsetCm(pending, farLanding);
+        TeleportHelper.StartTeleport(pending.Name, tx, ty, tz, offsetCm, pending.Actor);
     }
 
     /// <summary>锁定点传送的落点偏移（厘米）：活体敌人（怪物/Boss）退 500=5 米，
@@ -818,18 +825,24 @@ public static class NavMenu
     /// 进入传送确认态后左右切确认/取消、A键定、长按上键退出（与剧情菜单传送同款）。
     /// 守护：仅 Idle 态可进入；动态目标已死/已消失不给传；
     /// 坐标必须同图（MapBoundsProvider.IsSameMap，跨图不瞬移）。
+    /// instant=true（键盘 Alt+Shift+U）：免询问直传，不进入确认态，上面的校验照做。
     /// </summary>
-    public static void OnLandmarkTeleportRequest()
+    public static void OnLandmarkTeleportRequest(bool instant = false)
     {
         if (TutorialBlocked()) return;
-        if (CurrentMode != Mode.Idle) return;   // 菜单/传送确认中装聋
+        if (CurrentMode != Mode.Idle)   // 菜单/传送确认中装聋
+        {
+            A11yLog.Info($"[NavMenu] 建筑锁传送忽略：当前非空闲态（{CurrentMode}）");
+            return;
+        }
         if (_landmarkLock == null)
         {
             A11yLog.Debug("[NavMenu] 双击左键：建筑锁已空，忽略（当两次扫描）");
+            if (instant) Speak("没有锁定的建筑，先按 Alt+U 锁定");
             return;
         }
         A11yLog.Debug("[NavMenu] 建筑锁传送询问");
-        RequestLockTeleport(_landmarkLock);
+        RequestLockTeleport(_landmarkLock, instant: instant);
     }
 
     /// <summary>
@@ -838,18 +851,24 @@ public static class NavMenu
     /// 进入传送确认态后左右切确认/取消、A键定、长按上键退出（与剧情菜单传送同款）。
     /// 守护：仅 Idle 态可进入；动态目标已死/已消失不给传；
     /// 坐标必须同图（MapBoundsProvider.IsSameMap，跨图不瞬移）。
+    /// instant=true（键盘 Alt+Shift+O）：免询问直传，不进入确认态，上面的校验照做。
     /// </summary>
-    public static void OnInteractTeleportRequest()
+    public static void OnInteractTeleportRequest(bool instant = false)
     {
         if (TutorialBlocked()) return;
-        if (CurrentMode != Mode.Idle) return;   // 菜单/传送确认中装聋
+        if (CurrentMode != Mode.Idle)   // 菜单/传送确认中装聋
+        {
+            A11yLog.Info($"[NavMenu] 交互物锁传送忽略：当前非空闲态（{CurrentMode}）");
+            return;
+        }
         if (_interactLock == null)
         {
             A11yLog.Debug("[NavMenu] 双击右键：交互物锁已空，忽略（当两次扫描）");
+            if (instant) Speak("没有锁定的可交互物，先按 Alt+O 锁定");
             return;
         }
         A11yLog.Debug("[NavMenu] 交互物锁传送询问");
-        RequestLockTeleport(_interactLock);
+        RequestLockTeleport(_interactLock, instant: instant);
     }
 
     /// <summary>
@@ -857,25 +876,34 @@ public static class NavMenu
     /// 原 08.22.4"战斗窄例外"右十字入口已删除——战斗中下键本就活着，统一用双击下键）。
     /// 只认怪物锁（_enemyLock）；锁空/非空闲态忽略（锁空时双击=两次扫描，静默不打扰）。
     /// 传送目标取怪物实时位置；确认后直接闪现到怪身边继续战斗。
+    /// instant=true（键盘 Alt+Shift+I）：免询问直传，不进入确认态，存活/同图校验照做。
     /// </summary>
-    public static void OnEnemyTeleportRequest()
+    public static void OnEnemyTeleportRequest(bool instant = false)
     {
         if (TutorialBlocked()) return;
-        if (CurrentMode != Mode.Idle) return;
+        if (CurrentMode != Mode.Idle)
+        {
+            A11yLog.Info($"[NavMenu] 怪物锁传送忽略：当前非空闲态（{CurrentMode}）");
+            return;
+        }
         if (_enemyLock == null)
         {
             A11yLog.Debug("[NavMenu] 双击下键：怪物锁已空，忽略（当两次扫描）");
+            if (instant) Speak("没有锁定的怪物，先按 Alt+I 锁定");
             return;
         }
         A11yLog.Debug("[NavMenu] 怪物传送询问");
         // 落点按"大个子活体"退 5 米（2026-09-19 用户要求）：怪的身体中心 + 它所在高度，
         // 2 米落点会直接落在怪身上卡住（凤翅将军实测）。
-        RequestLockTeleport(_enemyLock, farLanding: true);
+        RequestLockTeleport(_enemyLock, farLanding: true, instant: instant);
     }
 
     /// <summary>传送询问共用逻辑（2026-08-23 初版，08.22.4 抽取复用）：存活校验 → 实时坐标 → 同图判定 → 进入传送确认态。
-    /// farLanding（2026-09-19）= 落点退 5 米（怪物锁），否则按目标类型自动判（见 LockedTargetOffsetCm）。</summary>
-    static void RequestLockTeleport(NavPoint? target, bool farLanding = false)
+    /// farLanding（2026-09-19）= 落点退 5 米（怪物锁），否则按目标类型自动判（见 LockedTargetOffsetCm）。
+    /// instant（2026-10-03）= 免询问直传（键盘 Alt+Shift+I/U/O 专用）：同样的校验照做，过了就直接
+    /// <see cref="StartLockTeleport"/>，不进入 <see cref="Mode.TeleportConfirm"/>——组合键本身就是"想清楚了"的动作，
+    /// 不必再学手柄那样选一轮确认。手柄路径（instant=false）行为完全不变。</summary>
+    static void RequestLockTeleport(NavPoint? target, bool farLanding = false, bool instant = false)
     {
         if (target == null) return;
         // 动态目标存活校验（已死/已消失不给传；槽位清理由 PollLockedTarget 巡检负责）
@@ -912,6 +940,14 @@ public static class NavMenu
         {
             A11yLog.Info($"[NavMenu] 锁定点传送：{target.Name} 跨图（不在当前地图），不瞬移");
             Speak($"{target.Name}不在当前地图，传送不了");
+            return;
+        }
+        // 键盘免询问直传（2026-10-03 用户要求）：上面的存活/同图校验一条不少，照样会拦下来并出声。
+        if (instant)
+        {
+            A11yLog.Info($"[NavMenu] 锁定点传送（键盘直传，免询问）: {target.Name} ({(target.Actor != null ? "实时目标" : "静态坐标")})");
+            Speak($"传送至{target.Name}");
+            StartLockTeleport(target, farLanding, tx, ty, tz);
             return;
         }
         _teleportPending = target;
