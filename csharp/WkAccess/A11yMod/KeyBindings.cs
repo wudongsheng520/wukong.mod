@@ -37,7 +37,9 @@ namespace WkAccess.A11yMod;
 /// <c>\</c> 锁定目标朝向、<c>G</c> 锁定目标血量、<c>H</c> 自身状态、<c>Alt+O/U/I</c> 锁定/解锁、
 /// <c>Alt+Shift+O/U/I</c> 传送到那个锁、<c>Alt+Enter</c> 解锁全部、<c>Alt+\</c> 声呐信标、
 /// <c>Shift+\</c> 当前坐标、<c>F2</c> 剧情站点菜单、门内 <c>↑↓</c> 翻站 / <c>→</c> 传送询问 / <c>E</c> 确认 /
-/// <c>F2</c> 退出、<c>J</c>/<c>K</c> 鼠标左/右键按住松开、<c>V</c> 朗读当前物品描述。
+/// <c>F2</c> 退出、<c>J</c>/<c>K</c> 鼠标左/右键按住松开、<c>N</c> 朗读当前物品描述。
+/// （物品描述键原本按用户表写成 <c>V</c>，实机核对游戏键位后换成 <c>N</c>：游戏里 <c>V</c> 是棍花与排序，
+/// 详见 <c>docs/键盘键位表-20261003.md</c> §七。）
 /// 实现体在 <see cref="KeyboardHotkeys"/>（本文件只管注册与"谁的门归谁"的分发）。
 /// <b>注意这是"加回键盘"，不是"恢复旧键位"</b>：旧的那批 <c>Ctrl+字母</c> 一个都没回来，
 /// 战斗类开关（秒怪/无敌/隐身/无冷却/群殴/攻击预警/伤害播报/环境生物扫描）仍然只在设置菜单里。</para>
@@ -92,8 +94,11 @@ internal static class KeyBindings
         Utils.RegisterKeyBind(Key.F2, OnStoryMenuKey);
         // E 剧情菜单内确认当前项（只在 mod 自己的菜单里响应；游戏里 E 是交互键，绝不碰）
         Utils.RegisterKeyBind(Key.E, OnConfirmKey);
-        // V 朗读当前物品/装备/技能描述（手柄 Y 键的键盘等价键，同一段实现）
-        Utils.RegisterKeyBind(Key.V, SpeakCurrentItemDescription);
+        // N 朗读当前物品/装备/技能描述（手柄 Y 键的键盘等价键，同一段实现）。
+        // 键位表原本写的是 V，实机核对游戏自带键位后改成 N：游戏世界里 V = 棍花、界面里 V = 排序
+        // （Enhanced Input 的 IMC_Skill / IMC_GSUI 实锤），按 V 会一边念描述一边把背包排序。
+        // N 在游戏世界里与界面里都空着（同一份 IMC dump 核过），2026-10-03 用户拍板换 N。
+        Utils.RegisterKeyBind(Key.N, SpeakCurrentItemDescription);
 
         // J / K 不在这里注册：它们是"按住/松开"而不是"按一下"，加载器键位只有按下沿、没有松开回调，
         // 所以 J/K 由 A11yMod/MouseHoldKeys.cs 自己 10ms 轮询（读 GetAsyncKeyState → 注入鼠标消息）。
@@ -105,7 +110,7 @@ internal static class KeyBindings
                      + " 剧情菜单=F2"
                      + " 环境=O/U/I(反向=Shift+O/U/I)"
                      + " Alt+O/U/I=锁定 Alt+Shift+O/U/I=传送 Alt+Enter=解锁全部"
-                     + " \\=朝向 G=血量 H=状态 Alt+\\=信标 Shift+\\=坐标 V=物品描述 J/K=鼠标左/右键按住松开");
+                     + " \\=朝向 G=血量 H=状态 Alt+\\=信标 Shift+\\=坐标 N=物品描述 J/K=鼠标左/右键按住松开");
 
         // Y（手柄）→ 朗读当前聚焦背包物品的描述（2026-08-14 实测：RegisterGamePadBind 有效，
         // 保持加载器绑定通道；勿改 XInputPoller 双通道——会双播报）
