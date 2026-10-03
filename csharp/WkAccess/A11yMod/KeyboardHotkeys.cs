@@ -216,6 +216,38 @@ internal static class KeyboardHotkeys
         NavMenu.OnInteractTeleportRequest();
     }
 
+    // ── 手柄独有功能的对等键（用户 2026-10-03 指定：Tab 重询路线、L 披挂页属性菜单）──
+
+    /// <summary>Tab：导航中向目标主动重询一次路线（手柄是左摇杆双击）——路线断在原地、或者自动续航
+    /// 把终点钉死在同一个点上时，就靠这一下让游戏重新规划（用户实机经验：百足虫/罗刹宫那类断口）。
+    /// <para>只在<b>真的在导航</b>时响应：不在导航时 Tab 是游戏自己的键
+    /// （世界里没绑，界面里是背包/披挂的「对比」、地图的「显示土地庙分组」），mod 绝不抢。</para>
+    /// <para>与手柄的一处有意差异：手柄的左摇杆双击**不看**输入型页面（背包里也能按出来），
+    /// 键盘这边挡掉了——因为 Tab 在背包里是游戏在用的「对比」，抢了就会一边对比一边重规划路线。</para></summary>
+    public static void RepathRoute()
+    {
+        if (!GameState.IsInGame) { A11yLog.Debug("[键位] Tab 忽略: 非游戏内"); return; }
+        if (!RouteFollower.IsFollowing) { A11yLog.Debug("[键位] Tab 忽略: 没在导航"); return; }
+        if (EnvironmentScanSpeaker.IsInputPageBlocked())
+        {
+            A11yLog.Debug("[键位] Tab 忽略: 输入型页面（那里 Tab 属于游戏）");
+            return;
+        }
+        if (ModDoorOpen) { A11yLog.Debug("[键位] Tab 忽略: mod 的门开着"); return; }
+        A11yLog.Info("[键位] Tab 主动重询路线");
+        RouteFollower.RequestRepath();
+    }
+
+    /// <summary>L：披挂页的玩家属性菜单开关（手柄是左摇杆单击）。
+    /// "只在披挂分类生效"的守卫在 <see cref="PlayerAttrMenu.Toggle"/> 里面，与手柄完全同一条路
+    /// （不在披挂页按了会走它自己那句提示），所以这里只挡"非游戏内"和"mod 自己的门开着"。</summary>
+    public static void TogglePlayerAttrMenu()
+    {
+        if (!GameState.IsInGame) { A11yLog.Debug("[键位] L 忽略: 非游戏内"); return; }
+        if (ModDoorOpen) { A11yLog.Debug("[键位] L 忽略: mod 的门开着"); return; }
+        PlayerAttrMenu.Toggle();
+    }
+
     // ── 设置类 ──────────────────────────────────────────────
 
     /// <summary>Shift+\：播报当前坐标（2026-10-03 用户键位表）。

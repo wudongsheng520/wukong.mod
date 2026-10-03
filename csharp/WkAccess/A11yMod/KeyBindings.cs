@@ -100,6 +100,13 @@ internal static class KeyBindings
         // N 在游戏世界里与界面里都空着（同一份 IMC dump 核过），2026-10-03 用户拍板换 N。
         Utils.RegisterKeyBind(Key.N, SpeakCurrentItemDescription);
 
+        // ── 手柄独有功能的对等键（用户 2026-10-03 指定）──
+        // Tab = 导航中主动重询路线（手柄左摇杆双击）；L = 披挂页玩家属性菜单（手柄左摇杆单击）。
+        // 两个键在游戏世界里与界面里都空着，但 Tab 在背包/披挂页是游戏自己的「对比」/地图分组，
+        // 所以 RepathRoute 只在"真在导航 + 不是输入型页面"时才响应，见那个方法的注释。
+        Utils.RegisterKeyBind(Key.TAB, KeyboardHotkeys.RepathRoute);
+        Utils.RegisterKeyBind(Key.L, KeyboardHotkeys.TogglePlayerAttrMenu);
+
         // J / K 不在这里注册：它们是"按住/松开"而不是"按一下"，加载器键位只有按下沿、没有松开回调，
         // 所以 J/K 由 A11yMod/MouseHoldKeys.cs 自己 10ms 轮询（读 GetAsyncKeyState → 注入鼠标消息）。
         // 那一路的守卫（前台窗口/输入页面/mod 的门/非游戏内）写在 MouseHoldKeys.Allowed 里。
@@ -110,7 +117,7 @@ internal static class KeyBindings
                      + " 剧情菜单=F2"
                      + " 环境=O/U/I(反向=Shift+O/U/I)"
                      + " Alt+O/U/I=锁定 Alt+Shift+O/U/I=传送 Alt+Enter=解锁全部"
-                     + " \\=朝向 G=血量 H=状态 Alt+\\=信标 Shift+\\=坐标 N=物品描述 J/K=鼠标左/右键按住松开");
+                     + " \\=朝向 G=血量 H=状态 Alt+\\=信标 Shift+\\=坐标 N=物品描述 J/K=鼠标左/右键按住松开 Tab=重询路线 L=属性菜单");
 
         // Y（手柄）→ 朗读当前聚焦背包物品的描述（2026-08-14 实测：RegisterGamePadBind 有效，
         // 保持加载器绑定通道；勿改 XInputPoller 双通道——会双播报）
@@ -138,20 +145,23 @@ internal static class KeyBindings
         catch (Exception ex) { A11yLog.Error($"[键位] F3 处理异常: {ex.Message}"); }
     }
 
-    /// <summary>↑：三扇门按优先级分发 —— 复查门开着 → 复查上一条（与加设置菜单之前一致）；
-    /// 设置菜单开着 → 菜单上一项；剧情菜单开着 → 上一站（线路表里就是上一条线路）。都不开 → 静默。</summary>
+    /// <summary>↑：四扇门按优先级分发 —— 复查门开着 → 复查上一条（与加设置菜单之前一致）；
+    /// 设置菜单开着 → 菜单上一项；披挂页属性菜单开着 → 属性菜单上一项（手柄左摇杆单击开的那扇）；
+    /// 剧情菜单开着 → 上一站（线路表里就是上一条线路）。都不开 → 静默。</summary>
     static void OnUpKey()
     {
         if (ReviewMode.IsOpen) { ReviewMode.Prev(); return; }
         if (SettingsMenu.IsOpen) { SettingsMenu.OnUp(); return; }
+        if (PlayerAttrMenu.IsOpen) { PlayerAttrMenu.OnUp(); return; }
         NavMenu.OnUp();
     }
 
-    /// <summary>↓：同 ↑ 的三级分发（复查下一条 / 菜单下一项 / 剧情下一站）。</summary>
+    /// <summary>↓：同 ↑ 的四级分发（复查下一条 / 菜单下一项 / 属性菜单下一项 / 剧情下一站）。</summary>
     static void OnDownKey()
     {
         if (ReviewMode.IsOpen) { ReviewMode.Next(); return; }
         if (SettingsMenu.IsOpen) { SettingsMenu.OnDown(); return; }
+        if (PlayerAttrMenu.IsOpen) { PlayerAttrMenu.OnDown(); return; }
         NavMenu.OnDown();
     }
 
@@ -181,6 +191,14 @@ internal static class KeyBindings
         try
         {
             if (ReviewMode.IsOpen) return;
+            // 输入型页面（背包/商店/修行等）里不许开门：手柄那条路（长按上键）在 XInputPoller 里
+            // 就被 inputBlocked 挡着，键盘这边少这一道的话，背包里按 F2 会把剧情菜单开在背包上面
+            // （菜单约定是"只能在战斗主界面用"）。菜单已经开着时仍然允许 F2——它是退出键。
+            if (NavMenu.CurrentMode == NavMenu.Mode.Idle && EnvironmentScanSpeaker.IsInputPageBlocked())
+            {
+                A11yLog.Debug("[键位] F2 忽略: 输入型页面（剧情菜单只能在战斗主界面开）");
+                return;
+            }
             NavMenu.OnUpLongPress();
         }
         catch (Exception ex) { A11yLog.Error($"[键位] F2 处理异常: {ex.Message}"); }
