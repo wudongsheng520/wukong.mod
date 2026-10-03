@@ -17,6 +17,9 @@ namespace WkAccess.BM.Battle;
 ///   4) 全局 GS 级 Evt_SweepCheckInPreciseDodgeRange —— 游戏自带精确闪避窗口（2026-08-25 修正：单位级从不触发，
 ///      窗口在动画里位置固定 → 原生学习后响铃改到"窗口前 650ms"，按用户反应速度提前提醒"该按闪避"）
 ///   5) 全局 Evt_BGW_BeHurt —— 命中时刻（招式表段延迟学习的数据源）
+///   6) 单位级 Evt_OnNotifyStateSpawnProjectileObj —— 弹波生成（2026-10-03 接入）。弹道出生的
+///      实时锚点，载荷带弹道ID/飞行速度/波数/朝向；订阅按 actor 挂，天生知道是谁放的。
+///      提前量 = 弹道飞行时间 = 距离÷速度，与红圈铃独立成账（见"弹波生成铃"段）。
 ///
 /// 时序方案（预警窗口太短 16~266ms，盲人反应需 300~500ms，不能直接当提示音）：
 ///   - 2026-09-28 清理：删掉了"起手→命中"学习库（EMA 提前量那套）。它自 2026-08-27 改"官方红圈
@@ -80,6 +83,7 @@ public static class AttackAlertMonitor
         public Del_SweepCheckBegin? OnSweepBegin;    // 攻击判定框开启（每段攻击都有；无红光技能主锚点）
         public Del_SweepCheckEnd? OnSweepEnd;        // 判定框关闭（探针：判定窗口实际长度）
         public Del_SweepCheckInPreciseDodgeRange? OnPreciseDodge;   // 游戏自带精确闪避窗口（未知攻击兜底铃）
+        public Del_OnNotifyStateSpawnProjectileObj? OnSpawnBullet;   // 弹波生成（2026-10-03：弹道出生即响一声）
         public string Name = "?";
         public int MissCount;      // 连续缺席计数（防抖退订）
         public long LastActivity;   // 最近一次起手/预警/命中时刻（战斗中不退订）
@@ -165,6 +169,23 @@ public static class AttackAlertMonitor
     // 骨架单铃独立响铃计数（与普通铃分账；一铃制下每招只排一声，闸仅兜底）
     static readonly Dictionary<long, (long Cast, int Count)> _skeletonRingsPerCast = new();
     const int MAX_SKELETON_RING_PER_CAST = 5;    // 骨架铃每招最多真响 5 声（一铃制下实际只用 1）
+
+    // ── 弹波生成铃（2026-10-03 用户要求）────────────────────────────────
+    // 触发点：BANS_GSSpawnBullets 的动画通知窗口一开，游戏立刻往**该单位的事件集合**广播
+    // Evt_OnNotifyStateSpawnProjectileObj（BANS_GSSpawnBullets.cs:1014；载荷 FGSProjecttileObjSpawnNSInfo
+    // 含弹道ID / 飞行速度 / 波数 / 每波发数 / 朝向）。这是"弹道刚出生"的精确实时锚点，
+    // 且因为订阅按 actor 挂，天生知道是谁放的（不必像读弹道对象那样反查主人）。
+    // 与红圈铃的分工：红圈铃响在"抬手"（对远程太早——翻滚无敌帧会先过期）；弹波铃响在
+    // "弹道出生"，提前量 = 弹道飞行时间 = 距离 ÷ 速度 —— 慢波/远距离够用，贴脸高速弹仍不够
+    // （黄风大圣实测中位仅 240ms，见 docs\开发进度-攻击预警探针.md 第五节）。
+    // 闸门策略：**不走 350ms 全局闸**——弹波是独立伤害源，被红圈铃撞掉就等于没有；
+    // 防吵只靠同怪 WAVE_BELL_MIN_GAP_MS 间隔 + 每招 MAX_WAVE_BELLS_PER_CAST 声上限。
+    // 也**不动 _lastBellPerUnit**：那是红圈铃的去重账，混账会误压红圈铃的兜底。
+    static readonly Dictionary<long, (long Cast, int Count)> _waveBellsPerCast = new();
+    static readonly Dictionary<long, long> _lastWaveBellMs = new();   // unitKey → 最近弹波铃 tick
+    const int WAVE_BELL_MIN_GAP_MS = 600;    // 同怪两铃最小间隔（一波多发/连发时防连响）
+    const int MAX_WAVE_BELLS_PER_CAST = 2;   // 同一招最多响 2 声
+    const int WAVE_CAST_LOOKBACK_MS = 8000;  // 归账用：弹波铃认最近 8s 内的起手（与 HIT_WINDOW_MS 同口径）
 
     static long _lastSaveMs;      // 招式表落盘节流（SaveSegmentsSoon/SaveSegmentsNow 共用）
     static int _saveInFlight;     // 招式表后台写盘：0 = 空闲，1 = 后台线程正在写（防两个线程同时写同一文件）
@@ -271,6 +292,8 @@ public static class AttackAlertMonitor
         _lastBellPerUnit.Clear();
         _bellsPerCast.Clear();
         _skeletonRingsPerCast.Clear();
+        _waveBellsPerCast.Clear();
+        _lastWaveBellMs.Clear();
         try { _schedTimer?.Dispose(); } catch { }
         _schedTimer = null;
         SaveSegmentsNow();
@@ -421,11 +444,14 @@ public static class AttackAlertMonitor
                     => OnSweepBegin(sub, notifyId, sweepGroupId, fromInstId, protectTime, anim, notifyBeginTime, shapes);
                 sub.OnSweepEnd = (notifyInstId, fromInstId, notifyEndTime) => ProbeLogSweepEnd(sub, notifyInstId, fromInstId, notifyEndTime);
                 sub.OnPreciseDodge = (attacker, montageId, groupId, notifyId, montageTime) => OnPreciseWindow(attacker, montageId, groupId, notifyId, montageTime);   // 兜底：个别单位若真发单位级事件，走同一处理
+                sub.OnSpawnBullet = (ref FGSProjecttileObjSpawnNSInfo info, bool needStop, EProjectileSpawnMethod method, int uid)
+                    => OnBulletSpawn(sub, info, method, uid);
                 col.Evt_AttackWarnningCheckBegin += sub.OnBegin;
                 col.Evt_AttackWarnningCheckEnd += sub.OnEnd;
                 col.Evt_SweepCheckBegin += sub.OnSweepBegin;
                 col.Evt_SweepCheckEnd += sub.OnSweepEnd;
                 col.Evt_SweepCheckInPreciseDodgeRange += sub.OnPreciseDodge;
+                col.Evt_OnNotifyStateSpawnProjectileObj += sub.OnSpawnBullet;   // 弹波生成铃（2026-10-03）
             }
             _unitSubs[key] = sub;
             // Boss/头目订阅变更记 Info（诊断漏响用）；小怪 Debug 防刷屏
@@ -450,6 +476,7 @@ public static class AttackAlertMonitor
                 if (sub.OnSweepBegin != null) sub.Col.Evt_SweepCheckBegin -= sub.OnSweepBegin;
                 if (sub.OnSweepEnd != null) sub.Col.Evt_SweepCheckEnd -= sub.OnSweepEnd;
                 if (sub.OnPreciseDodge != null) sub.Col.Evt_SweepCheckInPreciseDodgeRange -= sub.OnPreciseDodge;
+                if (sub.OnSpawnBullet != null) sub.Col.Evt_OnNotifyStateSpawnProjectileObj -= sub.OnSpawnBullet;
             }
         }
         catch { }
@@ -1122,6 +1149,8 @@ public static class AttackAlertMonitor
                 _pending.Clear();      // 离开游戏：挂起全部作废
                 _lastHitTick.Clear();
                 _skeletonBells.Clear();
+                _waveBellsPerCast.Clear();
+                _lastWaveBellMs.Clear();
                 return;
             }
 
@@ -1429,6 +1458,80 @@ public static class AttackAlertMonitor
             _skeletonFired.RemoveAt(i);
             if (ProbeEnabled)
                 A11yLog.Info($"[AttackAlert] 🔬对账 ⚠️骨架铃无判定框落地 {b.Name} 技能={b.Skill} 动画={b.CastKey.Split('#')[0]} 位置={b.Pos:F2}s");
+        }
+    }
+
+    /// <summary>弹波生成铃（2026-10-03）：游戏在这只怪放弹波的瞬间广播本事件（载荷带弹道ID/速度/波数）。
+    /// 每次生成都记一条 Info（试玩期要数据，含被吞的）；响铃受同怪间隔 + 每招上限约束，
+    /// 不走 350ms 全局闸（理由见常量段注释）。HRTF 未就绪 → 念"躲"。</summary>
+    static void OnBulletSpawn(UnitSub sub, FGSProjecttileObjSpawnNSInfo? info, EProjectileSpawnMethod method, int uid)
+    {
+        try
+        {
+            if (!Enabled || !GameState.IsInGame) return;
+            var actor = sub.Actor;
+            if (actor == null || actor.IsDestroyed) return;
+            TouchActivity(sub.Key);
+            // 环境生物（青蛙/兔妖等）也会放弹波，不排铃（与 OnUnitCastSkill 同口径）
+            if (EnemyTracker.IsAmbientPrey((actor as BGUCharacterCS)?.GetResID() ?? 0) ||
+                EnemyTracker.IsAmbientPreyByName(actor)) return;
+            var player = WkUtils.GetControlledPawn();
+            if (player == null || player.IsDestroyed) return;
+            var target = BGUFunctionLibraryCS.GetUnitLockTargetActor(actor);
+            if (target != null && !ReferenceEquals(target, player)) return;   // 打别人（含友方召唤物）→ 不响
+            if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
+
+            int pid = -1, waves = 0, perWave = 0;
+            string spdTxt = "?";
+            if (info != null)
+            {
+                pid = info.ProjectileID;
+                waves = info.SpawnWave;
+                perWave = info.SpawnNumPerWave;
+                var spd = info.ProjectileFlySpd.Spd;
+                spdTxt = $"{spd.LeftValue:F0}~{spd.RightValue:F0}";
+            }
+            double dist = DistanceToPlayerM(actor);
+            A11yLog.Info($"[AttackAlert] 🌊弹波生成 {sub.Name} 弹道ID={pid} 通知ID={uid} 方式={method} 弹速={spdTxt} 波={waves}×{perWave} 距={dist:F1}m");
+
+            long now = Environment.TickCount;
+            // 归账到该怪最近一次起手（找不到就当独立一波，只受同怪间隔约束）
+            long castTick = 0;
+            for (int i = _pending.Count - 1; i >= 0; i--)
+            {
+                var c = _pending[i];
+                if (c.Key != sub.Key || c.Consumed) continue;
+                if (now - c.TCast > WAVE_CAST_LOOKBACK_MS) continue;
+                castTick = c.TCast;
+                break;
+            }
+            if (_lastWaveBellMs.TryGetValue(sub.Key, out var lastTick) && now - lastTick < WAVE_BELL_MIN_GAP_MS)
+            {
+                A11yLog.Info($"[AttackAlert] 🔇吞弹波铃 {sub.Name} 弹道ID={pid}（同怪{WAVE_BELL_MIN_GAP_MS}ms闸）");
+                return;
+            }
+            if (castTick > 0)
+            {
+                _waveBellsPerCast.TryGetValue(sub.Key, out var e);
+                if (e.Cast != castTick) e = (castTick, 0);
+                if (e.Count >= MAX_WAVE_BELLS_PER_CAST)
+                {
+                    A11yLog.Info($"[AttackAlert] 🔇吞弹波铃 {sub.Name} 弹道ID={pid}（本招已达{MAX_WAVE_BELLS_PER_CAST}声上限）");
+                    return;
+                }
+                _waveBellsPerCast[sub.Key] = (castTick, e.Count + 1);
+            }
+
+            _lastWaveBellMs[sub.Key] = now;
+            var ap = actor.GetActorLocation();
+            double az = EnvironmentScanner.RecalcAzimuth(ap);
+            if (SpatialBeep.IsReady) SpatialBeep.PlayDodge(az, dist);
+            else A11yTolk.Speak("躲", interrupt: true);
+            LogCombatEvent("beep");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[AttackAlert] 弹波铃异常: {ex.Message}");
         }
     }
 
