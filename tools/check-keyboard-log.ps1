@@ -101,7 +101,8 @@ $checks = [ordered]@{
     '激活界面焦点'   = '\[键位\] Alt\+I 激活界面焦点'
     'Tab 重询执行'   = '\[键位\] Tab 主动重询路线: 执行'
     '焦点框打开'     = '\[焦点框\] .*键盘焦点外观已打开'
-    '锁定点传送'     = '\[NavMenu\] 锁定点传送(确认|执行)'
+    # 三个来源都算：手柄双击后的"传送确认"、确认执行的"传送执行"、键盘 Alt+Shift 的"键盘直传，免询问"
+    '锁定点传送'     = '\[NavMenu\] 锁定点传送'
 }
 foreach ($k in $checks.Keys) {
     $n = ($lines | Where-Object { $_ -match $checks[$k] }).Count
@@ -128,7 +129,7 @@ $expected = [ordered]@{
     'Alt+Enter 解锁全部'= 'Alt\+Enter 解锁全部'
     'Shift+\ 坐标'      = 'Shift\+\\ 播报坐标'
     'Alt+\ 信标'        = 'Alt\+\\ 声呐信标'
-    'N 物品描述'        = 'N '
+    'N 物品描述'        = 'N 朗读物品描述'
     'Tab 重询路线'      = 'Tab 主动重询路线'
     'L 属性菜单'        = 'L 披挂页属性菜单'
     'F2 剧情菜单'       = '\[键位\] F2 '
