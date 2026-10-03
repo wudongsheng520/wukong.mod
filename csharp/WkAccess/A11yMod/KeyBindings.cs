@@ -147,21 +147,25 @@ internal static class KeyBindings
 
     /// <summary>↑：四扇门按优先级分发 —— 复查门开着 → 复查上一条（与加设置菜单之前一致）；
     /// 设置菜单开着 → 菜单上一项；披挂页属性菜单开着 → 属性菜单上一项（手柄左摇杆单击开的那扇）；
-    /// 剧情菜单开着 → 上一站（线路表里就是上一条线路）。都不开 → 静默。</summary>
+    /// 剧情菜单开着 → 上一站（线路表里就是上一条线路）。都不开 → 静默。
+    /// <para>日志（2026-10-03 诊断）：只在"真分发给某扇门"时留一行 Info
+    /// —— 设置菜单那一支不记（它自己的动作日志已经够用），免得方向键把日志刷满。</para></summary>
     static void OnUpKey()
     {
-        if (ReviewMode.IsOpen) { ReviewMode.Prev(); return; }
+        if (ReviewMode.IsOpen) { A11yLog.Info("[键位] ↑ 复查上一条"); ReviewMode.Prev(); return; }
         if (SettingsMenu.IsOpen) { SettingsMenu.OnUp(); return; }
-        if (PlayerAttrMenu.IsOpen) { PlayerAttrMenu.OnUp(); return; }
+        if (PlayerAttrMenu.IsOpen) { A11yLog.Info("[键位] ↑ 属性菜单上一项"); PlayerAttrMenu.OnUp(); return; }
+        if (NavMenu.CurrentMode == NavMenu.Mode.Selecting) A11yLog.Info("[键位] ↑ 剧情菜单上一站");
         NavMenu.OnUp();
     }
 
     /// <summary>↓：同 ↑ 的四级分发（复查下一条 / 菜单下一项 / 属性菜单下一项 / 剧情下一站）。</summary>
     static void OnDownKey()
     {
-        if (ReviewMode.IsOpen) { ReviewMode.Next(); return; }
+        if (ReviewMode.IsOpen) { A11yLog.Info("[键位] ↓ 复查下一条"); ReviewMode.Next(); return; }
         if (SettingsMenu.IsOpen) { SettingsMenu.OnDown(); return; }
-        if (PlayerAttrMenu.IsOpen) { PlayerAttrMenu.OnDown(); return; }
+        if (PlayerAttrMenu.IsOpen) { A11yLog.Info("[键位] ↓ 属性菜单下一项"); PlayerAttrMenu.OnDown(); return; }
+        if (NavMenu.CurrentMode == NavMenu.Mode.Selecting) A11yLog.Info("[键位] ↓ 剧情菜单下一站");
         NavMenu.OnDown();
     }
 
@@ -170,7 +174,11 @@ internal static class KeyBindings
     static void OnLeftKey()
     {
         if (SettingsMenu.IsOpen) { SettingsMenu.OnLeft(); return; }
-        if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm) NavMenu.OnTeleportChoiceSet(false);
+        if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
+        {
+            A11yLog.Info("[键位] ← 传送确认选「取消」");
+            NavMenu.OnTeleportChoiceSet(false);
+        }
     }
 
     /// <summary>→：设置菜单门内调数值；传送确认框里选"确认"；剧情菜单里对当前站发起传送询问。
@@ -178,8 +186,17 @@ internal static class KeyBindings
     static void OnRightKey()
     {
         if (SettingsMenu.IsOpen) { SettingsMenu.OnRight(); return; }
-        if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm) { NavMenu.OnTeleportChoiceSet(true); return; }
-        if (NavMenu.CurrentMode == NavMenu.Mode.Selecting) NavMenu.OnTeleportRequest();
+        if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
+        {
+            A11yLog.Info("[键位] → 传送确认选「确认」");
+            NavMenu.OnTeleportChoiceSet(true);
+            return;
+        }
+        if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
+        {
+            A11yLog.Info("[键位] → 剧情菜单：传送询问");
+            NavMenu.OnTeleportRequest();
+        }
     }
 
     /// <summary>F2：剧情站点菜单开/关——就是把"手柄长按上键"那一下搬到键盘上，全部分支都归它：
@@ -190,13 +207,14 @@ internal static class KeyBindings
     {
         try
         {
+            A11yLog.Info("[键位] F2 剧情菜单开关");
             if (ReviewMode.IsOpen) return;
             // 输入型页面（背包/商店/修行等）里不许开门：手柄那条路（长按上键）在 XInputPoller 里
             // 就被 inputBlocked 挡着，键盘这边少这一道的话，背包里按 F2 会把剧情菜单开在背包上面
             // （菜单约定是"只能在战斗主界面用"）。菜单已经开着时仍然允许 F2——它是退出键。
             if (NavMenu.CurrentMode == NavMenu.Mode.Idle && EnvironmentScanSpeaker.IsInputPageBlocked())
             {
-                A11yLog.Debug("[键位] F2 忽略: 输入型页面（剧情菜单只能在战斗主界面开）");
+                A11yLog.Info("[键位] F2 忽略: 输入型页面（剧情菜单只能在战斗主界面开）");
                 return;
             }
             NavMenu.OnUpLongPress();
