@@ -696,17 +696,23 @@ public static class EnvironmentScanner
 
     // ── 反向步进（键盘 Shift+O / Shift+U / Shift+I，2026-10-03 用户键位表）──
     //
-    // 语义：把"往回翻"接到同一个指针上——正向刚念完第 k 个，反向下一次就该念第 k-1 个。
+    // 语义：把"往回翻"接到同一个指针上——就是"从刚念过的那个再往前退一格"。
     // 正向的 NextXxxTarget 是"先念、后进指针"，所以按键那一刻指针指向的是**下一个**要念的，
-    // 上一个念过的在 ptr-1；想让它念 ptr-1，就把指针先退两步再走正向那一步（退化到 -1 时按圈绕回末尾）。
-    // 三个指针各退各的，互不影响（与正向混着按也不会乱：都是同一套取模）。
+    // 刚念过的那个在 ptr-1；想让它念"刚念过的再往前一个"（ptr-2），把指针先退两步再走正向那一步
+    // ——正向那一步会把指针补成 ptr-1，正好等于"刚念过的"（下一次正向会重念它，符合"翻回来"的手感）。
+    //
+    // 例（列表 4 项，下标 0~3）：正向念 0、1、2（此刻 ptr=3），接着反向依次念 1、0、3、2、1…
+    // （一路往回退，退到头绕到末尾，不会卡在某一项）。三个指针各退各的，与正向混着按也不会乱。
+
+    /// <summary>指针退到"上一个要念的位置"：站在"下一个要念的"位置 <paramref name="ptr"/> 上退两步，
+    /// 负数按圈绕回末尾（ptr=0 时退回倒数第二个，这是"这一轮还没念过就按反向"的自然落点）。</summary>
+    static int BackPtr(int ptr, int n) => (((ptr - 2) % n) + n) % n;
 
     /// <summary>交互物指针反向步进（键盘 Shift+O）：上一个播报过的交互物（绕圈）。</summary>
     public static ScanTarget? PrevInteractTarget()
     {
         if (_lastInteract.Count == 0) return null;
-        int n = _lastInteract.Count;
-        _interactPtr = (((_interactPtr - 2) % n) + n) % n;
+        _interactPtr = BackPtr(_interactPtr, _lastInteract.Count);
         return NextInteractTarget();
     }
 
@@ -714,8 +720,7 @@ public static class EnvironmentScanner
     public static ScanTarget? PrevEnemyTarget()
     {
         if (_lastEnemies.Count == 0) return null;
-        int n = _lastEnemies.Count;
-        _enemyPtr = (((_enemyPtr - 2) % n) + n) % n;
+        _enemyPtr = BackPtr(_enemyPtr, _lastEnemies.Count);
         return NextEnemyTarget();
     }
 
@@ -723,8 +728,7 @@ public static class EnvironmentScanner
     public static ScanTarget? PrevBuildingTarget()
     {
         if (_lastBuildings.Count == 0) return null;
-        int n = _lastBuildings.Count;
-        _buildingPtr = (((_buildingPtr - 2) % n) + n) % n;
+        _buildingPtr = BackPtr(_buildingPtr, _lastBuildings.Count);
         return NextBuildingTarget();
     }
 
