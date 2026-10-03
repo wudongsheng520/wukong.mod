@@ -12,9 +12,17 @@ namespace WkAccess;
 
 public sealed class WkAccess : ICSharpMod
 {
-    /// <summary>Harmony 标识（按"模块名.版本"）。2026-09-30 提出来单独存一份：
-    /// Init 里要用它把**热重载残留**的旧补丁按同一个 Id 摘干净（见 <see cref="Init"/>）。</summary>
-    static readonly string HarmonyId = $"{BuildInfo.ModName}.{BuildInfo.ModVersion}";
+    /// <summary>Harmony 标识（**固定值，不再跟版本号走**，2026-10-03 改）：
+    /// 它只用来把**热重载残留**的旧补丁按同一个 Id 摘干净（见 <see cref="Init"/>）。
+    /// 原先是 <c>"WkAccess." + ModVersion</c>，于是每次发版改版本号，跨版本热重载时新实例
+    /// 就认不出上一份挂的补丁（Id 不同）→ 摘不干净 → 又回到"同一个事件处理两遍、播报念两遍"。
+    /// 现在固定成 <c>WkAccess.harmony</c>，并把历史用过的 Id 一并列进
+    /// <see cref="LegacyHarmonyIds"/>（老实例若没走完 DeInit，靠它兜底摘除）。</summary>
+    static readonly string HarmonyId = $"{BuildInfo.ModName}.harmony";
+
+    /// <summary>历史 Harmony 标识（只增不减）：<c>WkAccess.08.22.6</c> 是 2026-10-03 之前
+    /// 所有版本用的那一个；今天起本 mod 的 Id 固定，但玩家机上的旧补丁仍可能是它挂的。</summary>
+    static readonly string[] LegacyHarmonyIds = { $"{BuildInfo.ModName}.08.22.6" };
 
     static readonly Harmony _harmony = new(HarmonyId);
 
@@ -129,7 +137,13 @@ public sealed class WkAccess : ICSharpMod
         // 加载里有 10 次如此），它的补丁还挂在游戏方法上——同一个 Id 就还在补丁链里，
         // 于是同一个焦点事件被处理两遍、"确定/取消"被念两遍（用户 16:06 报告的现象）。
         // 摘干净再挂本份的；失败只留一行警告，不影响启动。
-        try { _harmony.UnpatchAll(HarmonyId); }
+        // 2026-10-03：本份的 Id 固定（见 HarmonyId），另外把历史 Id 逐个摘一遍——
+        // 跨版本热重载（旧补丁挂在 "WkAccess.08.22.6" 上）也能收干净。
+        try
+        {
+            _harmony.UnpatchAll(HarmonyId);
+            foreach (var legacyId in LegacyHarmonyIds) _harmony.UnpatchAll(legacyId);
+        }
         catch (Exception ex) { A11yLog.Warning($"[生命周期] 清理热重载残留补丁失败（不影响启动）: {ex.Message}"); }
         _harmony.PatchAll();
         // 棍式切换闸门已于 2026-09-20 按用户要求**整体删除**（StanceSwitchGate.cs 已从仓库移除）：

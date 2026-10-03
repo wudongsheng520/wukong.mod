@@ -4,7 +4,10 @@ internal static class BuildInfo
 {
     internal const string ModName = "WkAccess";
     internal const string ModDevName = "Game-A11y";
-    internal const string ModVersion = "08.22.6";
+    /// <summary>发布版本号（跟着 release\ 里的稳定包走；AssemblyVersion / AssemblyFileVersion
+    /// 与日志启动行都用它）。2026-10-03 起与发布包同名：v26.10.3.1 之前一直是 08.22.6（陈旧值，
+    /// 玩家在日志里看到的"版本"其实是它）。</summary>
+    internal const string ModVersion = "26.10.3.1";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
