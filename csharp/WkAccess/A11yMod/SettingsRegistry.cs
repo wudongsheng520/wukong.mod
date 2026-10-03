@@ -100,6 +100,10 @@ public static class SettingsRegistry
     public static SettingDef ScanVolBuilding = null!;
     public static SettingDef ScanVolInteract = null!;
 
+    // 2026-10-03 晚（用户定）：**传送预加载不做成开关** —— 它现在是传送机制的一部分，
+    // 用户面板里不再多一条；要不要预载由 TeleportPreloader 自己判断
+    // （远距才预载、近距自动跳过、放源失败自动退回老路子）。见 BM/Navigation/TeleportPreloader.cs。
+
     /// <summary>「剧情站点」组（不是设置项，是搬进面板的剧情导航入口；条目随当前章节线路变）。</summary>
     public static SettingGroup StoryGroup = null!;
 
@@ -224,6 +228,13 @@ public static class SettingsRegistry
         ScanVolInteract = Int(nav, "nav.scanVolInteract", "扫交互物音量",
             100, 0, 100, 1, "%",
             () => SpatialBeep.ScanVolumeInteract, v => SpatialBeep.SetScanVolume(ScanKind.Interact, v));
+
+        // 2026-10-03 晚（用户定）：传送预加载**不做成设置项**——它已经是传送机制的一部分，
+        // 「导航辅助」组里不再多一条。要不要预载由 TeleportPreloader 自己判断：
+        // 远距才预载（近距自动跳过）、放源失败自动退回老路子、异常自动兜底撤源。
+        // 前一天那轮"传送预加载探针"的实机数据就是它的依据：放源确实能把 4 公里外那一片地拉起来
+        // （一次最多 180 块），而撤源会把它卸回去，所以顺序必须是"先加载、再搬人、落地后才撤"。
+        // 实现见 BM/Navigation/TeleportPreloader.cs。
 
         _groups.Add(battle);
         _groups.Add(nav);

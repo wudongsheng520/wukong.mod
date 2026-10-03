@@ -35,6 +35,12 @@ namespace WkAccess.BM.Navigation;
 /// "没提示"那两次提示都在落定 1~2 秒后自己弹了出来——主要矛盾是"落定瞬间还在下落/翻滚、
 /// 游戏按规则不给交互"，不是落点错；这时换站位纯属白挪，还把人挪到别处，
 /// 用户体感就是"挪了好几次还要自己找"。现在只保留：按游戏配置算好的落点 + 落地后自动转向。
+///
+/// 2026-10-03 晚（用户拍板）：**入口加"传送预加载"**——远距离传送先在目的地放一个游戏自己的流送源，
+/// 让那个点附近的地面先加载出来（至少 3 秒；游戏还在忙最多 8 秒），再走下面的搬人节奏，
+/// 落地之后源再留 2 秒才撤。依据是当天 5 轮"传送预加载探针"的实机数据（放源真能把 4 公里外的
+/// 那一片地拉起来，而撤源会把它卸回去）。实现与全部参数见 <see cref="TeleportPreloader"/>；
+/// 预载不可用时（近距传送/游戏接口缺失/异常）会静默退回原来的传送，本类与 2026-09-30 之前完全一样。
 /// </summary>
 public static class TeleportHelper
 {
@@ -65,6 +71,15 @@ public static class TeleportHelper
     {
         try
         {
+            // 传送预加载（2026-10-03 用户拍板，见 TeleportPreloader 的类注释）：
+            // 远距离传送先在目的地放一个游戏自己的流送源、把那个点附近的地面加载出来
+            // （至少 3 秒；3 秒到点游戏手上还有活就最多等到 8 秒），再按下面的节奏搬人；
+            // 落地之后流送源再多留 2 秒才撤（撤早了目的地那几块地会被卸回去）。
+            // 返回 null = 读现场异常，本次不预载（近距传送与放源失败返回的是"已完成的任务"：马上搬人，
+            // 并由预载那边念"正在前往"）→ 一切照旧，包含下面那句"正在前往"。
+            var preload = TeleportPreloader.Arm(name, x, y, z);
+            bool preloading = preload != null;
+
             var pawn = WkUtils.GetControlledPawn();
             if (pawn == null || pawn.IsDestroyed)
             {
@@ -97,13 +112,16 @@ public static class TeleportHelper
 
             A11yLog.Info($"[传送] 开始: {name} @ ({x:F0},{y:F0},{z:F0}) 落点偏移{offset / 100.0:F1}米"
                          + (anchorLanding ? $"（锚点落点 {landX:F0},{landY:F0},{landZ:F0}）" : ""));
-            Speak($"正在前往{name}");
+            // 预载时"正在前往XX"由 TeleportPreloader 在"可以搬人"的那一刻念（免得玩家干等几秒听不到动静）。
+            if (!preloading) Speak($"正在前往{name}");
 
             // 坐标瞬移（延时后执行，先播"正在前往"再咻）+ 落地核验/自动补踢（2026-08-19）
             System.Threading.Tasks.Task.Run(async () =>
             {
                 try
                 {
+                    // 预载：先等目的地地面加载好（至少 3 秒），再走原来的节奏
+                    if (preload != null) await preload;
                     await System.Threading.Tasks.Task.Delay(PreDelayMs);
                     if (!_alive) return;   // mod 已卸载/重载：放弃执行（2026-08-18）
 
@@ -238,6 +256,8 @@ public static class TeleportHelper
             {
                 try
                 {
+                    // 预载：与搬人那条线等同一个等待任务，两条线的相对节奏（咻 → 1.8 秒 → 已到达）不变
+                    if (preload != null) await preload;
                     await System.Threading.Tasks.Task.Delay(PreDelayMs + PostDelayMs);
                     if (!_alive) return;   // mod 已卸载/重载：放弃执行（2026-08-18）
                     FThreading.RunOnGameThread(() =>
@@ -281,6 +301,10 @@ public static class TeleportHelper
                         catch { Speak($"已到达{name}"); }
                         NavMenu.OnTeleportArrived();
                     });
+                    // 落地之后再让预载的流送源留一会儿（SettleMs）再撤：
+                    // 撤早了目的地那几块地会被卸回去（探针阶段4 实测），人虽然已经站在那儿，
+                    // 但脚下那几秒正是游戏按"人的新位置"重新流送的窗口，多撑一会儿更稳。
+                    TeleportPreloader.ReleaseAfterArrival();
                 }
                 catch { }
             });

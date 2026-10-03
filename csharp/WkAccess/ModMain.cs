@@ -341,6 +341,7 @@ public sealed class WkAccess : ICSharpMod
         RouteFollower.Stop();   // 关键：mod 重载时必须停路线跟随线程，否则残留线程继续播报偏离循环
         NavigationBeacon.Stop();   // 声呐信标停（2026-09-03）
         TeleportHelper.Stop();  // 传送延迟任务存活标志关闭（2026-08-18）
+        TeleportPreloader.Abort("mod 卸载");   // 预加载挂着的流送源撤掉（2026-10-03）
         RebirthPointLibrary.Save(force: true);   // 原生坐标库落盘（2026-08-13）
         GuideTipSpeaker.Stop();   // 教学提示条朗读（ID=65）：卸载后旧代码不再开口（2026-09-21）
         SoundHintSpeaker.Stop();  // 提示音播报（经验/游记/棍势，2026-09-27 捞回）：退订经验绑定 + 作废在途攒稿
