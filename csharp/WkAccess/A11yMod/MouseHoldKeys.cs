@@ -46,12 +46,16 @@ internal static class MouseHoldKeys
     static bool _kKey;
     static bool _jDown;     // mod 已经替玩家按下了左键、还没松开
     static bool _kDown;
+    /// <summary>本进程 pid（游戏进程 = 本进程，mod 是进程内的）。启动时取一次：
+    /// <c>Process.GetCurrentProcess()</c> 每次都新建对象，10ms 一拍地调太浪费。</summary>
+    static int _pid;
 
     public static void Start()
     {
         if (_running) return;
         _running = true;
         _jKey = _kKey = _jDown = _kDown = false;
+        try { _pid = Process.GetCurrentProcess().Id; } catch { _pid = 0; }
         _thread = new Thread(Loop) { IsBackground = true, Name = "MouseHoldKeys" };
         _thread.Start();
         A11yLog.Info("[鼠标键] ✅ 启动（J=鼠标左键、K=鼠标右键，按住/松开）");
@@ -79,7 +83,11 @@ internal static class MouseHoldKeys
             {
                 bool jNow = KeyDown(VK_J);
                 bool kNow = KeyDown(VK_K);
-                bool ok = Allowed();
+                // 闸只在"真按着键"的时候问：两个键都没按 = 这轮什么都不用管。
+                // 为什么要省这一下：Allowed() 会拷一份可见页面快照（GameState.VisiblePages 内部 ToArray+锁），
+                // 10ms 一拍地空转会把游戏线程的页面锁白抢 100 次/秒。
+                bool active = jNow || kNow;
+                bool ok = !active || Allowed();
 
                 // 左键（J）
                 if (jNow && !_jKey)
@@ -139,7 +147,7 @@ internal static class MouseHoldKeys
             var h = GetForegroundWindow();
             if (h == IntPtr.Zero) return false;
             GetWindowThreadProcessId(h, out uint pid);
-            return pid == (uint)Process.GetCurrentProcess().Id;
+            return _pid != 0 && pid == (uint)_pid;
         }
         catch { return false; }
     }
