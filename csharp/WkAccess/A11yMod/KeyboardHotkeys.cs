@@ -171,26 +171,50 @@ internal static class KeyboardHotkeys
         catch (Exception ex) { A11yLog.Warning($"[键位] Alt+I 激活界面焦点异常: {ex.Message}"); }
     }
 
-    /// <summary>Alt+U：锁定/解锁建筑并语音带路（等价手柄长按左键）。</summary>
-    public static void ToggleBuildingLock() => NavMenu.OnLeftLongPress();
+    /// <summary>Alt+U：锁定/解锁建筑并语音带路（等价手柄长按左键）。
+    /// 守卫与手柄长按一致：输入型页面开着时不响应（手柄那条路在 XInputPoller 里就是先看 inputBlocked，
+    /// 键盘这边少了这一道，在背包里按 Alt+U 会拿"上次扫到的建筑"去锁，用户根本不知道锁了哪座）。</summary>
+    public static void ToggleBuildingLock()
+    {
+        if (!WorldKeyOk("Alt+U 锁定/解锁建筑")) return;
+        NavMenu.OnLeftLongPress();
+    }
 
-    /// <summary>Alt+O：锁定/解锁可交互物并语音带路（等价手柄长按右键）。</summary>
-    public static void ToggleInteractLock() => NavMenu.OnInteractLongPress();
+    /// <summary>Alt+O：锁定/解锁可交互物并语音带路（等价手柄长按右键，守卫同 Alt+U）。</summary>
+    public static void ToggleInteractLock()
+    {
+        if (!WorldKeyOk("Alt+O 锁定/解锁可交互物")) return;
+        NavMenu.OnInteractLongPress();
+    }
 
     /// <summary>Alt+Enter：解锁全部锁定目标（2026-10-03 用户键位表）。
-    /// 实现在 <see cref="NavMenu.UnlockAll"/>（四个槽 + 导航归属判定都在那边，键位层不碰状态）。</summary>
+    /// 实现在 <see cref="NavMenu.UnlockAll"/>（四个槽 + 导航归属判定都在那边，键位层不碰状态）。
+    /// 这一条**不**加输入型页面守卫：解锁是"收拾局面"，在哪个页面按都应该管用
+    /// （用户锁了一堆目标后进了背包，出来前想清干净，这时候按不动才奇怪）。</summary>
     public static void UnlockAllLocks() => NavMenu.UnlockAll();
 
     // ── 传送到已锁定的目标（Alt+Shift + 键，等价手柄双击）──
 
     /// <summary>Alt+Shift+I：传送到当前锁定的怪物（弹传送询问，回车/E 确认）。</summary>
-    public static void TeleportToEnemyLock() => NavMenu.OnEnemyTeleportRequest();
+    public static void TeleportToEnemyLock()
+    {
+        if (!WorldKeyOk("Alt+Shift+I 传送到怪物")) return;
+        NavMenu.OnEnemyTeleportRequest();
+    }
 
     /// <summary>Alt+Shift+U：传送到当前锁定的建筑。</summary>
-    public static void TeleportToBuildingLock() => NavMenu.OnLandmarkTeleportRequest();
+    public static void TeleportToBuildingLock()
+    {
+        if (!WorldKeyOk("Alt+Shift+U 传送到建筑")) return;
+        NavMenu.OnLandmarkTeleportRequest();
+    }
 
     /// <summary>Alt+Shift+O：传送到当前锁定的可交互物。</summary>
-    public static void TeleportToInteractLock() => NavMenu.OnInteractTeleportRequest();
+    public static void TeleportToInteractLock()
+    {
+        if (!WorldKeyOk("Alt+Shift+O 传送到可交互物")) return;
+        NavMenu.OnInteractTeleportRequest();
+    }
 
     // ── 设置类 ──────────────────────────────────────────────
 
