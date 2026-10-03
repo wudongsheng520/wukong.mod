@@ -1,4 +1,5 @@
 using WkAccess.A11y;
+using WkAccess.A11y.UE;
 using WkAccess.BM;
 using WkAccess.BM.Battle;
 
@@ -6,7 +7,8 @@ namespace WkAccess.A11yMod;
 
 /// <summary>
 /// 战斗辅助播报编排：
-/// 1) X 键单击 = 播报自己状态（血量/法力/棍势）；交互守卫（面前 5 米有交互物）静默透传。
+/// 1) X 键单击（键盘上还有 H 键，同一个入口）= 播报自己状态（血量/蓝量/棍势/葫芦剩余）；
+///    交互守卫（面前 5 米有交互物）静默透传。
 /// 2) 双方伤害实时播报：合并窗口（直接伤害 150ms 累计一次 interrupt；玩家受击同窗口）。
 ///    玩家受击另加"连续同值"检测（2026-08-13）：中毒/灼烧持续掉血时开头播报"连续受击"、
 ///    结束后汇总"共受击X血"，逐跳"受击3"不再刷屏；稀疏/异值受击完全走原窗口，手感不变。
@@ -362,6 +364,11 @@ public static class BattleSpeaker
             // 棍势 = EBGUAttrFloat.Pevalue(191)，0-100 百分比（探针实测：蓄力 56→100，释放 100→0）
             int stancePct = (int)System.Math.Round(s.Stance);
             var text = $"血量{hpPct}%，蓝量{mpPct}%，棍势{stancePct}%";
+            // 葫芦剩余饮数（2026-10-03 用户键位表 H 那条写的是「血量、葫芦、状态」）：
+            // 与喝葫芦播报（PopupSpeaker.GourdDrinkCheck）同源，取 EBGUAttrFloat.BloodBottomNum。
+            // 读不到 / 玩家未就绪 → 省略这一段，绝不念成「葫芦-1次」。
+            var gourd = ReadGourdLeft();
+            if (gourd != null) text += $"，葫芦{gourd}次";
             A11yLog.Debug($"[BattleSpeaker] 玩家状态: {text}");
             A11yTolk.Speak(text, interrupt: true);
         }
@@ -369,5 +376,20 @@ public static class BattleSpeaker
         {
             A11yLog.Error($"[BattleSpeaker] 异常: {ex.Message}");
         }
+    }
+
+    /// <summary>剩余葫芦饮数（<c>EBGUAttrFloat.BloodBottomNum</c>，与 PopupSpeaker 喝葫芦播报同一口径）。
+    /// 读不到、玩家不在（未就绪/正在切图）或读到负数 → 返回 null，调用方省略这一段。
+    /// 负数为什么算读不到：切场景时该属性会读到 -1（PopupSpeaker 里同样按"异常读数"处理）。</summary>
+    static int? ReadGourdLeft()
+    {
+        try
+        {
+            var player = WkUtils.GetControlledPawn();
+            if (player == null || player.IsDestroyed) return null;
+            int n = (int)System.Math.Round(BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.BloodBottomNum));
+            return n < 0 ? (int?)null : n;
+        }
+        catch { return null; }
     }
 }
