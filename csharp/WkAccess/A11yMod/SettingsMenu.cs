@@ -30,6 +30,12 @@ namespace WkAccess.A11yMod;
 /// 名字与序号之间用空格连读。理由 = 浏览效率：翻条目时头一声必须是名字，位置压尾当附注。
 /// 覆盖第 0/1/3 层（组名、条目、动作）；**第 2 层明细不动**——那里的数字是条目自己的编号/计数
 /// （"6、浮屠界-下层"、"已开 46/49"），由各列表的 Text() 定稿，不是"第几/共几"的位置提示。
+///
+/// 2026-10-04 深夜用户追加：**三个"概览"组连序号都不要**（稀罕材料／章节宝箱／打坐点）。
+/// 那些条目自带的值就是"分子/分母"（稀罕材料"三冬虫，0/2"= 本章拿到 0 处/共 2 处；
+/// 宝箱"已开 46/49，还差 3 个"；打坐点只有一条、位置恒为"1/1"），后面再跟一个"1/4"
+/// 就是两个分数连读，听不出谁是谁（用户原话：「三冬虫，0/2 1/4 这个听着太奇怪了」）。
+/// 现在由 <see cref="SettingGroup.HideItemIndex"/> 按组声明，那种组翻条目只念「名字 + 值」。
 /// </summary>
 public static class SettingsMenu
 {
@@ -443,7 +449,9 @@ public static class SettingsMenu
     /// 理由 = 浏览效率：翻条目时先听见的必须是名字，位置信息压尾（听着像"还有几个"的附注，
     /// 不占头一声）。名字与序号之间**用空格**，不加逗号——用户指定"连读"。
     /// 第 2 层（明细列表）不动：那里的数字是条目自己的编号/计数（"6、浮屠界-下层"），
-    /// 不是"第几/共几"的位置提示，由各列表的 Text() 自己定稿。</para></summary>
+    /// 不是"第几/共几"的位置提示，由各列表的 Text() 自己定稿。
+    /// <b>组可以整个关掉序号</b>：<see cref="SettingGroup.HideItemIndex"/> 为真时第 1 层只念「名字 + 值」
+    /// （三个"概览"组 = 值本身就是"0/2"这种分数，见类注释 2026-10-04 深夜那条）。</para></summary>
     static string CurrentText()
     {
         switch (_level)
@@ -463,7 +471,12 @@ public static class SettingsMenu
                 string v = "";
                 if (d.ValueProvider != null) v = "，" + d.ValueProvider();
                 else if (d.Kind != SettingKind.Action) v = "，" + SettingsRegistry.ValueText(d);
-                return $"{d.Name}{v} {_itemIdx + 1}/{CurrentItems.Count}";
+                // 位置序号（"1/4"）默认补在最后一声。但**条目自带的值本身就是"分子/分母"形状**时
+                // （「本章稀罕材料概览」的「三冬虫，0/2」），再补一个"1/4"就是两个分数连读——
+                // 2026-10-04 用户投诉「三冬虫，0/2 1/4 这个听着太奇怪了，这组就不要序号了」。
+                // 关掉的组由 SettingGroup.HideItemIndex 声明，翻条目只念「名字 + 值」。
+                var pos = CurrentGroup.HideItemIndex ? "" : $" {_itemIdx + 1}/{CurrentItems.Count}";
+                return $"{d.Name}{v}{pos}";
             }
             case 2:
             {

@@ -68,6 +68,16 @@ public sealed class SettingGroup
     /// 空 = 念通用的「这一组现在是空的」。</summary>
     public string EmptyHint = "";
 
+    /// <summary>第 1 层念条目时**不补**「第几/共几」位置序号（默认补）。2026-10-04 用户要求：
+    /// 条目自带的值本身就是"分子/分母"形状的组，补上位置就是两个分数连读
+    /// （「三冬虫，0/2 1/4」——前一个是"拿了几个/有几处"，后一个是"第几件/共几件"，
+    /// 听着分不出谁是谁），所以那种组翻条目只念「名字 + 值」。
+    /// 目前三个"概览"组都置真：「本章稀罕材料概览」（"三冬虫，0/2"）、「章节宝箱概览」
+    /// （"已开 46/49，还差 3 个"）、「打坐点概览」（只有一条，位置恒为 1/1 = 纯废字）。
+    /// 第 0 层组名、第 2 层明细、第 3 层动作不受它影响（明细里的数字是条目自己的编号，
+    /// 见 <see cref="SettingsMenu"/> 类注释）。</summary>
+    public bool HideItemIndex;
+
     /// <summary>本组当前的条目列表（静态组直接给 Items，动态组现算）。</summary>
     public List<SettingDef> ResolveItems() => ItemsProvider?.Invoke() ?? Items;
 }
@@ -275,6 +285,8 @@ public static class SettingsRegistry
             Name = "章节宝箱概览",
             ItemsProvider = BuildChestItems,
             EmptyHint = "现在列不出宝箱概览（不在游戏里，或者宝箱清单没装上）",
+            // 条目自带的值已经是"已开 46/49，还差 3 个"，后面再跟"1/3"就是两个分数连读。
+            HideItemIndex = true,
         };
         _groups.Add(ChestGroup);
 
@@ -286,6 +298,8 @@ public static class SettingsRegistry
             Name = "打坐点概览",
             ItemsProvider = BuildMeditationItems,
             EmptyHint = "现在列不出打坐点（不在游戏里，或者判不出第几回）",
+            // 只有一条，位置恒为"1/1"= 纯废字（同上，2026-10-04 用户要求）。
+            HideItemIndex = true,
         };
         _groups.Add(MeditationGroup);
 
@@ -298,6 +312,9 @@ public static class SettingsRegistry
             Name = "本章稀罕材料概览",
             ItemsProvider = BuildRareMaterialItems,
             EmptyHint = "现在列不出稀罕材料（不在游戏里，或者材料清单没装上）",
+            // 本组条目自带的值就是"分子/分母"（「三冬虫，0/2」= 本章拿了 0 处/共 2 处），
+            // 再补位置序号会变成两个分数连读，2026-10-04 用户要求这一组不要序号。
+            HideItemIndex = true,
         };
         _groups.Add(RareMaterialGroup);
 
