@@ -41,7 +41,7 @@ namespace WkAccess.A11yMod.Patches;
 /// 状态一翻就念"上云/落云"；2.5 秒没动静念一句"没上云/没下云"（禁飞区/冷却中）。
 /// 注意游戏机制：召唤/落云动画播完状态才翻，所以播报天然带一点延迟，不是 bug。
 ///
-/// 挂载方式与 StanceSwitchGate 相同：目标类是 internal，编译期拿不到 → 按名字找类型挂补丁；
+/// 挂载方式：目标类是 internal，编译期拿不到 → 按名字找类型挂补丁；
 /// 找不到就什么都不做（游戏里一切照旧），只写日志。
 /// </summary>
 static class CloudMoveGate
@@ -49,7 +49,7 @@ static class CloudMoveGate
     const string TargetTypeName = "b1.BUIAToggleCloudMove";
     const string TargetMethodName = "OnTriggerInputAction";
     const int MULTI_MS = 400;        // 连按窗口：相邻两下的间隔上限（与 mod 双击同档）
-    const int DEDUP_MS = 80;         // 同一下的重复调用去抖（对齐 StanceSwitchGate 的实测值）
+    const int DEDUP_MS = 80;         // 同一下的重复调用去抖（实测同一下会连调两声，间隔 15~47ms）
     const int PRESSES_NEEDED = 3;    // 连按几下才放行（用户定的三击手势）
     const int SKIP_SCAN_MS = 600;    // 放行后多久内、轮询线程该把这一下当"招云"而不是扫怪
     const int WATCH_MS = 2500;       // 放行后盯云状态多久（等召唤/落云动画播完）
