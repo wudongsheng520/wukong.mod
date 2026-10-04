@@ -9,14 +9,19 @@ using b1.Plugins.GSInput;                   // EGSInputType（读"现在用的�
 namespace WkAccess.A11yMod.Patches;
 
 /// <summary>棍式切换闸门（2026-10-04，用户需求）：手柄的**左/上/右 三个十字键**在**非战斗**时
-/// 要"连按两下"才切棍式，战斗中恢复游戏原样（短按一下就切）。**一句播报都不加**——
+/// 要"连续快速连按三下"才切棍式，战斗中恢复游戏原样（短按一下就切）。**一句播报都不加**——
 /// 切成功游戏自己有音效（<c>EVT_hud_player_gunshi_qiehuan</c>，mod 从 2026-09-27 起就不念它）。
 ///
 /// 由来：这三个键在 mod 里另有归属（右=交互物扫描、左=地标扫描、上=剧情导航菜单/长按退出），
 /// 跑图时按它们是为了扫描，可游戏那头同一个键就是"切棍式"——按一下扫一下就顺手换了棍式，
-/// 打架前才发现手里拿错了式子。用户 2026-10-04 的方案：非战斗要"刻意连按两下"，战斗里保持一手感。
+/// 打架前才发现手里拿错了式子。用户 2026-10-04 的方案：非战斗要"刻意连按"，战斗里保持一手感。
+/// <b>当天二改：两下 → 三下</b>。用户实机发现"连按两下"正好和 mod 的非战斗双击撞车——左/右十字
+/// 双击本来就是"对应锁定目标的传送询问"（<c>NavMenu.OnLandmarkTeleportRequest</c> /
+/// <c>OnInteractTeleportRequest</c>），于是切棍式的第二下会顺带弹出传送框。改成三下，
+/// 与下键的召唤筋斗云（<see cref="CloudMoveGate"/>）同一套手势口径；并且为了让第三下真的救得回来，
+/// 轮询线程那边把双击的传送询问**压后** <see cref="MultiPressInFlight"/> 落地再弹（见 XInputPoller）。
 ///
-/// 拦在哪（照抄筋斗云闸门 <see cref="CloudMoveGate"/> 那套）：游戏自己的输入动作
+/// 拦在哪（照抄筋斗云闸门那套）：游戏自己的输入动作
 /// <c>b1.BUIASwitchWeaponPoseBase.OnTriggerInputAction</c>——三个子类
 /// （<c>Heavy</c>/<c>Prop</c>/<c>Poke</c> = 劈棍/立棍/戳棍）**都不 override 它**，
 /// 只 override <c>GetStanceType()</c>，所以补丁挂在基类这一份上就正好覆盖这三键、
@@ -39,8 +44,12 @@ namespace WkAccess.A11yMod.Patches;
 ///   ③ 战斗中（<see cref="CombatGate"/>，脱战 1.5 秒粘滞）→ 放行，短按一下就切；
 ///   ④ 不是手柄（键盘 Z/X/C 等）→ 放行，键盘那三个键一个字不动；设备判定走
 ///      <c>BGW_EnhancedInputMgrV2.GetCurrentInputType()</c>（KeyFocusReclaim 同款读法）；
-///   ⑤ 400ms 内按了第二下 → 放行切棍式；只按了一下 → 拦下（等第二下）。
-///   超时没按第二下就作废：不会"攒着半截手势"下次按一下突然生效。
+///   ⑤ 400ms 内按到第三下 → 放行切棍式；只按到第二下 → 拦下（等第三下）。
+///   超时没按第三下就作废：不会"攒着半截手势"下次按一下突然生效。
+///
+/// 与轮询线程的握手（<see cref="GestureOpen"/> / <see cref="LastSwitchTick"/>）：手势进行中与刚切完的那一下，
+/// XInputPoller 都不扫、不弹框（与下键招云同一套规矩：只听第 1 下的扫描结果 + 最后一下的切棍式音效）；
+/// 非战斗双击左/右键本该立刻弹的"传送询问"则压后到手势落地再弹，第三下到了就整条作废。
 ///
 /// 挂载方式与 <see cref="CloudMoveGate"/> 相同：目标类是 internal 且按名字找（编译期拿不到）。
 /// 找不到目标类/方法/自己的 Prefix → 一条日志、什么都不挂，游戏里一切照旧。
@@ -56,12 +65,14 @@ static class StanceSwitchGate
 
     /// <summary>同一下的重复调用去抖（旧闸门实测同一下会有 15~47ms 的第二次调用，这里取 40ms 只兜同拍重复）。</summary>
     const int DEDUP_MS = 40;
-    /// <summary>连按窗口：两下之间超过这个间隔就不算"连按两下"（与 mod 手柄双击同档 400ms）。</summary>
-    const int DOUBLE_MS = 400;
+    /// <summary>连按窗口：相邻两下超过这个间隔就不算"连着按"（与 mod 手柄双击、筋斗云闸门同档 400ms）。</summary>
+    const int MULTI_MS = 400;
+    /// <summary>连按几下才放行（用户 2026-10-04 二改：三下，与召唤筋斗云同款手势）。</summary>
+    const int PRESSES_NEEDED = 3;
     /// <summary>松开沿还算"这一下"的最长时间：按着不放超过 3 秒再松，那下松开沿当新的一下处理（=拦下）。</summary>
     const int HOLD_MAX_MS = 3000;
 
-    /// <summary>一个键的记账（只在游戏线程读写）。</summary>
+    /// <summary>一个键的记账（只在游戏线程读写；轮询线程只读 Count/LastPressAt 判断手势在不在进行中）。</summary>
     sealed class KeyState
     {
         /// <summary>最近一次"按下沿"（或只见到松开沿时的那次调用）的时刻，0=没有。</summary>
@@ -81,6 +92,9 @@ static class StanceSwitchGate
     static Type? _tHeavy;
     static Type? _tProp;
     static Type? _tPoke;
+
+    /// <summary>最近一次"放行切棍式"的时刻（0=还没有）。轮询线程据此作废被压后的传送询问。</summary>
+    static volatile int _lastSwitchAt;
 
     /// <summary>挂补丁（ModMain.Init 在 PatchAll 之后调用）。</summary>
     public static void Apply(Harmony harmony)
@@ -114,7 +128,7 @@ static class StanceSwitchGate
                 return;
             }
             harmony.Patch(target, prefix: new HarmonyMethod(prefix));
-            A11yLog.Info($"[棍式闸门] ✅ 已挂载：{TargetMethodName}（非战斗连按两下才切棍式；战斗中短按即可；键盘那三个键不受影响）");
+            A11yLog.Info($"[棍式闸门] ✅ 已挂载：{TargetMethodName}（非战斗连按三下才切棍式；战斗中短按即可；键盘那三个键不受影响）");
         }
         catch (Exception ex)
         {
@@ -135,7 +149,8 @@ static class StanceSwitchGate
         catch { return null; }
     }
 
-    /// <summary>手势作废（守卫挡住 / 放行走原样时调）：别把半截手势带到下一次。</summary>
+    /// <summary>手势作废（守卫挡住 / 放行走原样时调）：别把半截手势带到下一次。
+    /// 注意不清 <see cref="_lastSwitchAt"/>：那是"确实切过一次"的历史事实，轮询线程还要用它。</summary>
     static void Reset()
     {
         foreach (var k in _keys)
@@ -178,7 +193,30 @@ static class StanceSwitchGate
         catch { return false; }
     }
 
-    /// <summary>棍式切换动作前置：非战斗只放行"连按两下的第二下"，其余拦掉（键还给 mod）。</summary>
+    /// <summary>最近一次"放行切棍式"的时刻（0=还没有；Environment.TickCount 口径）。轮询线程用。</summary>
+    public static int LastSwitchTick => _lastSwitchAt;
+
+    /// <summary>现在有没有"已经按到第 2 下、还在连按窗口内"的手势（=这一串很可能正按第三下切棍式）。
+    /// <para>轮询线程用两处：① 非战斗双击左/右键本该立刻弹的"传送询问"要压后到它落地才弹
+    /// （不然切棍式的第 2 下会顺带弹框——用户 2026-10-04 实测的冲突）；② 手势中间那一下不扫、不播报
+    /// （与下键招云"第 2 下起静默"同款，第 1 下照常）。</para>
+    /// <para>它只看"有没有"，不区分是哪把式子——哪个式子对应哪个十字方向，闸门这层看不出来（只认实例类型），
+    /// 但轮询线程要的也正是"这一串是不是在手势里"，不需要方向。</para></summary>
+    public static bool GestureOpen
+    {
+        get
+        {
+            int now = Environment.TickCount;
+            for (int i = 0; i < _keys.Length; i++)
+            {
+                var k = _keys[i];
+                if (k.Count >= 2 && k.LastPressAt != 0 && unchecked(now - k.LastPressAt) <= MULTI_MS) return true;
+            }
+            return false;
+        }
+    }
+
+    /// <summary>棍式切换动作前置：非战斗只放行"连按三下的第三下"，其余拦掉（键还给 mod）。</summary>
     static bool Prefix(object __instance, ETriggerEvent TriggerEvent, ref bool __result)
     {
         try
@@ -192,7 +230,7 @@ static class StanceSwitchGate
 
             // ① 松开沿：属于"进行中的那一下"→ 沿用它的判定。
             //    必须先于守卫看：免得"按下时拦、松开时放"，那一松手反而把式子切了。
-            if (isRelease && st.PressAt != 0 && now - st.PressAt <= HOLD_MAX_MS)
+            if (isRelease && st.PressAt != 0 && unchecked(now - st.PressAt) <= HOLD_MAX_MS)
             {
                 if (!st.Decision) { __result = false; return false; }
                 return true;
@@ -222,8 +260,9 @@ static class StanceSwitchGate
                 return true;
             }
 
-            // ⑤ 同一下的重复调用（按下沿的重复、或只有松开沿的口子连调两次）：沿用这一下的判定，不计数
-            if (st.LastPressAt != 0 && now - st.LastPressAt <= DEDUP_MS)
+            // ⑤ 同一下的重复调用（按下沿的重复、或只有松开沿的口子连调两次）：沿用这一下的判定，不计数。
+            //    注意不重置 Count：手势计数归第 ⑥ 步，重复调用掺进来会把三下数成四下。
+            if (st.LastPressAt != 0 && unchecked(now - st.LastPressAt) <= DEDUP_MS)
             {
                 if (!isRelease) st.PressAt = now;         // 同一下的按下沿：把"这一下"的起点往后捎一点
                 st.LastPressAt = now;
@@ -231,17 +270,19 @@ static class StanceSwitchGate
                 return true;
             }
 
-            // ⑥ 新的一下：窗口内的第二下 → 放行切棍式；只按一下 → 拦下等第二下
-            st.Count = (st.LastPressAt != 0 && now - st.LastPressAt <= DOUBLE_MS) ? st.Count + 1 : 1;
+            // ⑥ 新的一下：窗口内的第三下 → 放行切棍式；前两下 → 拦下（等第三下）
+            st.Count = (st.LastPressAt != 0 && unchecked(now - st.LastPressAt) <= MULTI_MS) ? st.Count + 1 : 1;
             st.LastPressAt = now;
             st.PressAt = isRelease ? 0 : now;
-            st.Decision = st.Count >= 2;
+            st.Decision = st.Count >= PRESSES_NEEDED;
             if (st.Decision)
             {
-                A11yLog.Info($"[棍式闸门] {_keyNames[key]}：第 {st.Count} 下，放行切棍式");
+                st.Count = 0;                        // 手势完成，重新起算
+                _lastSwitchAt = now;                 // 轮询线程据此静默这一下、并把压后的传送询问作废
+                A11yLog.Info($"[棍式闸门] {_keyNames[key]}：第 {PRESSES_NEEDED} 下，放行切棍式");
                 return true;
             }
-            if (!isRelease) A11yLog.Info($"[棍式闸门] {_keyNames[key]}：第 1 下，拦下（非战斗要连按两下）");
+            if (!isRelease) A11yLog.Info($"[棍式闸门] {_keyNames[key]}：第 {st.Count} 下，拦下（非战斗要连按三下）");
             __result = false;
             return false;
         }
