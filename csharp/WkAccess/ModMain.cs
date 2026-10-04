@@ -147,9 +147,12 @@ public sealed class WkAccess : ICSharpMod
         }
         catch (Exception ex) { A11yLog.Warning($"[生命周期] 清理热重载残留补丁失败（不影响启动）: {ex.Message}"); }
         _harmony.PatchAll();
-        // 棍式切换闸门已于 2026-09-20 按用户要求**整体删除**（StanceSwitchGate.cs 已从仓库移除）：
-        // 左/上/右 十字键的切棍式恢复游戏原样（按一下切一下），mod 不再拦、不再复核播报，
-        // 也不再向 XInputPoller 领"连按手势"的静默牌子。这里不留任何残留调用。
+        // 棍式切换闸门（2026-10-04 用户需求）：手柄左/上/右 三个十字键**非战斗要连按两下**才切棍式，
+        // 战斗中恢复游戏原样（短按一下就切），一句播报都不加（切成功游戏自己有音效）。
+        // 拦在游戏自己的输入动作 b1.BUIASwitchWeaponPoseBase.OnTriggerInputAction 上（三个式子类都不 override 它）。
+        // 2026-09-20 曾按用户要求把"非战斗连按三下才切 + 复核播报"那版整体删除，本次是重做的另一套规矩。
+        StanceSwitchGate.Apply(_harmony);
+
         // 筋斗云闸门（2026-09-19 用户方案 A，当日三改）：下键只认"连按三下=上云/落云"，
         // 单击扫怪、长按锁怪不受影响（第 2 下起静默，中间那下不掐第 1 下的播报）。
         // 目标同样是 internal 类（b1.BUIAToggleCloudMove），单独按名字挂。
