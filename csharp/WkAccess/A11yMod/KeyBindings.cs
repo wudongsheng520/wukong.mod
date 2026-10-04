@@ -49,8 +49,11 @@ namespace WkAccess.A11yMod;
 /// <b>注意这是"加回键盘"，不是"恢复旧键位"</b>：旧的那批 <c>Ctrl+字母</c> 一个都没回来，
 /// 战斗类开关（秒怪/无敌/隐身/无冷却/群殴/攻击预警/伤害播报/环境生物扫描）仍然只在设置菜单里。</para>
 ///
-/// <para>手柄那套一字未动：XInputPoller（右/下/左十字、上键长按、L3 双击、左摇杆双击）
-/// 与加载器手柄绑定 <c>Y</c>（读当前聚焦物品描述）。</para>
+/// <para>手柄那套基本没动：XInputPoller（右/下/左十字、上键长按、L3 双击、左摇杆双击）
+/// 与加载器手柄绑定 <c>Y</c>（读当前聚焦物品描述）。
+/// **唯一例外是下键长按锁怪**：2026-10-04 按用户要求与键盘同步（先试游戏原生锁定，
+/// 锁不上退 mod 自己的强行锁定；原生锁上时锁槽照样装，手柄那些功能都挂在锁槽上），
+/// 见 <see cref="GameTargetLock.LockScannedEnemy"/> 的 <c>alwaysForceSlot</c>。</para>
 /// </summary>
 internal static class KeyBindings
 {

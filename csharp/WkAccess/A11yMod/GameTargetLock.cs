@@ -5,9 +5,11 @@ using WkAccess.BM.Navigation;
 namespace WkAccess.A11yMod;
 
 /// <summary>
-/// 回车锁定里**怪物这一半**（2026-10-04 用户需求），走的是<b>游戏自己的锁定系统</b>。
-/// （回车的统一分发在 <see cref="KeyboardHotkeys.LockScannedTarget"/>：建筑/交互物那两类由
-/// <c>NavMenu.ToggleScannedBuilding/ToggleScannedInteract</c> 走 mod 自己的锁槽，不到这里来。）
+/// 锁怪的<b>唯一一支实现</b>（2026-10-04 用户需求），走的是<b>游戏自己的锁定系统</b>：
+/// 键盘回车（<b>怪物那一类</b>；建筑/交互物那两类由 <c>NavMenu.ToggleScannedBuilding/ToggleScannedInteract</c>
+/// 走 mod 自己的锁槽，不到这里来）与手柄下键长按（<c>NavMenu.OnDownLongPress</c>）共用。
+/// 两者的差别只有一个参数——手柄那条路原生锁上之后照样把 mod 锁槽装上（它手柄那些功能都挂在锁槽上），
+/// 见 <see cref="LockScannedEnemy"/> 的 <c>alwaysForceSlot</c>。
 ///
 /// <para><b>用户要的场景</b>：跑图时按 <c>I</c> 扫到一个怪 → 按回车 → 这个怪被锁上、攻击也对准它。
 /// （原先只有两条路：<c>Alt+I</c> 用 mod 自己的锁槽带路、<c>Alt+Shift+I</c> 传送过去
@@ -41,8 +43,10 @@ namespace WkAccess.A11yMod;
 /// 原生锁定成功，强行锁定成功"）：全过程就这两句结果，加解锁的"已解锁"和出错的短句，
 /// 中间过程（转镜头、清旧锁、游戏拒绝）只进日志。</para>
 ///
-/// <para><b>守卫</b>：入口在 <see cref="KeyboardHotkeys.LockScannedTarget"/>（非游戏内/教学图/输入型页面/
-/// mod 的门/CG/前台窗口）。这里只管"锁定这件事"本身。</para>
+/// <para><b>守卫</b>：键盘那条在 <see cref="KeyboardHotkeys.LockScannedTarget"/>（非游戏内/教学图/
+/// 输入型页面/mod 的门/CG/前台窗口）；手柄那条在 <c>XInputPoller</c> 的下键长按判定里
+/// （输入型页面/菜单/属性页/没按够时长）加 <c>NavMenu.OnDownLongPress</c> 自己的
+/// （教学序章地图、非 Idle 态、还没扫过怪）。这里只管"锁定这件事"本身。</para>
 /// </summary>
 internal static class GameTargetLock
 {
@@ -52,19 +56,25 @@ internal static class GameTargetLock
     /// 转向要花 1 秒左右、还会把玩家的镜头搅一遍，不值得为一个大概率锁不上的目标做。</summary>
     const double SeekMaxMeters = 60.0;
 
-    /// <summary>回车（世界里）锁怪的全部动作：能锁就锁，已锁着这只就解锁，锁不上就先转向再锁，
+    /// <summary>锁怪的全部动作：能锁就锁，已锁着这只就解锁，锁不上就先转向再锁，
     /// 还是不行退强行锁定。播报只有结果那一句（见类注释）。
-    /// 只有"最后扫到的是怪"时才会被调到（<see cref="EnvironmentScanner.LastSpokenKind"/>）。</summary>
-    public static void LockScannedEnemy()
+    /// <para><b>两个入口共用这一支</b>（2026-10-04 用户要求"手柄的怪物锁定逻辑和键盘同步"）：
+    /// 键盘回车（<see cref="KeyboardHotkeys.LockScannedTarget"/>，只有"最后扫到的是怪"才会调到）
+    /// 与手柄下键长按（<c>NavMenu.OnDownLongPress</c>）。</para>
+    /// <para><paramref name="alwaysForceSlot"/> = 手柄那条路专用：原生锁上之后**照样把 mod 锁槽装上**
+    /// （手柄的短按下键报实时方位、双击下键传送、战斗中每 3 秒雷达、带路导航全挂在锁槽上，
+    /// 原生锁只管镜头与攻击；不装的话手柄这些现有功能会一起丢）。键盘那条路保持"原生成了就不用兜底"，
+    /// 所以默认 false。</para></summary>
+    public static void LockScannedEnemy(bool alwaysForceSlot = false)
     {
         try
         {
             var enemy = EnvironmentScanner.LastSpokenEnemy;
             if (enemy == null)
             {
-                // 兜底（正常到不了这里）：分发已经按"最后扫到的是怪"过滤过一遍，只有
-                // EnvironmentScanner 的静态字段被换掉/复位时才会出现"说是怪、却取不到怪"。
-                A11yLog.Info("[锁定] 回车：还没扫过怪（先按 I）");
+                // 兜底（正常到不了这里）：分发已经按"最后扫到的是怪"过滤过一遍（键盘那条），
+                // 手柄那条在 NavMenu.OnDownLongPress 里先判过。
+                A11yLog.Info("[锁定] 锁怪：还没扫过怪（键盘先按 I / 手柄先短按下键）");
                 Speak("先按 I 扫一个怪");
                 return;
             }
@@ -73,14 +83,14 @@ internal static class GameTargetLock
             var pawn = WkUtils.GetControlledPawn();
             if (pawn == null)
             {
-                A11yLog.Info("[锁定] 回车：拿不到玩家角色");
+                A11yLog.Info("[锁定] 锁怪：拿不到玩家角色");
                 Speak("玩家还没就绪");
                 return;
             }
             var target = enemy.Actor;
             if (target == null || target.IsDestroyed)
             {
-                A11yLog.Info($"[锁定] 回车：{name} 已经消失（静态坐标目标也锁不了）");
+                A11yLog.Info($"[锁定] 锁怪：{name} 已经消失（静态坐标目标也锁不了）");
                 Speak($"{name}已经没了");
                 return;
             }
@@ -91,15 +101,15 @@ internal static class GameTargetLock
 
             if (nativeOnTarget || forcedOnTarget)
             {
-                // 已经在目标上：回车 = 解锁，两半一起解（游戏那一半的开关只对手动锁生效，
+                // 已经在目标上：再按一下 = 解锁，两半一起解（游戏那一半的开关只对手动锁生效，
                 // 自动锁/技能锁状态下再调它不会解锁、反而会锁一个它自己挑的目标，所以先判一下）。
                 bool manualNative = nativeOnTarget && HasManualLock(pawn);
                 if (manualNative) CallLock(pawn, null, $"解除对 {name} 的锁定");
-                else if (nativeOnTarget) A11yLog.Info($"[锁定] 回车：{name} 是游戏自己锁上的（自动锁/技能锁），游戏那一半不硬解");
+                else if (nativeOnTarget) A11yLog.Info($"[锁定] 解锁：{name} 是游戏自己锁上的（自动锁/技能锁），游戏那一半不硬解");
 
                 bool nativeStill = ReferenceEquals(LockedActor(pawn), target);
                 bool forcedStill = forcedOnTarget && !NavMenu.UnlockEnemy();
-                A11yLog.Info($"[锁定] 回车：解除 {name}｜游戏锁定还剩={nativeStill}、强行锁定还剩={forcedStill}");
+                A11yLog.Info($"[锁定] 解锁 {name}｜游戏锁定还剩={nativeStill}、强行锁定还剩={forcedStill}");
                 if (nativeStill && !manualNative) Speak("游戏自己锁的，解不掉");
                 else if (nativeStill || forcedStill) Speak("解不掉");
                 else Speak("已解锁");
@@ -109,15 +119,28 @@ internal static class GameTargetLock
             // 换成另一只：先把旧的手动锁摘掉（不摘的话下面那一下会被游戏当成"解锁"）
             ClearForeignLock(pawn, target);
 
-            if (TryLock(pawn, target, name)) { Speak("原生锁定成功"); return; }
+            double meters = DistanceMeters(pawn, target);
+            if (TryLock(pawn, target, name))
+            {
+                A11yLog.Info($"[锁定] 原生锁定成功：{name}（约 {meters:F0} 米）");
+                Speak("原生锁定成功");
+                // 手柄那条路：原生锁上之后再补装 mod 锁槽（带路导航/战斗雷达/短按下键报方位/双击传送
+                // 全挂在锁槽上）。装锁失败（例如转向那一秒玩家开了背包）只进日志——"原生锁定成功"
+                // 本身是真的，再补一句"锁不了"只会把人绕晕。导航起步播报由跟随线程稍后念（排队式），
+                // 不会被上面那句抢断。
+                if (alwaysForceSlot)
+                    A11yLog.Info($"[锁定] 手柄路：{name} 带路锁槽"
+                                  + (InstallForcedSlot(target, name, meters, "原生已锁上，补装带路锁槽", speak: false)
+                                     ? "已装（导航+雷达+短按方位+双击传送照旧）" : "没装上（原因见上一行）"));
+                return;
+            }
 
             // 游戏拒绝时**可能顺手锁上了另一只怪**（它的选目标函数在"优选目标不合格"时会退回
-            // 自己打分）：先把这种"不是目标的锁"清掉，免得用户按回车锁A却锁了B，
+            // 自己打分）：先把这种"不是目标的锁"清掉，免得用户锁A却锁了B，
             // 而且留着它下一次调用会变成"解锁"，越按越乱。
             ClearForeignLock(pawn, target);
 
             // 绝大多数是"怪不在镜头里"（盲人玩家扫到的怪常在身后/侧面），其次太远、被墙挡。
-            double meters = DistanceMeters(pawn, target);
             if (meters > SeekMaxMeters)
             {
                 A11yLog.Info($"[锁定] 游戏拒绝锁定 {name}：约 {meters:F0} 米，超出自动转向范围（{SeekMaxMeters:F0} 米）→ 直接退到强行锁定");
@@ -126,24 +149,33 @@ internal static class GameTargetLock
             }
 
             A11yLog.Info($"[锁定] 游戏拒绝锁定 {name}（约 {meters:F0} 米）：不在镜头里/太远/被挡 → 自动转向后重试");
-            CameraTurnKeys.SeekTo(target, () => RetryAfterSeek(pawn, target, name));
+            CameraTurnKeys.SeekTo(target, () => RetryAfterSeek(pawn, target, name, alwaysForceSlot));
         }
         catch (Exception ex)
         {
-            A11yLog.Warning($"[锁定] 回车锁定异常: {ex.Message}");
+            A11yLog.Warning($"[锁定] 锁怪异常: {ex.Message}");
         }
     }
 
     /// <summary>自动转向跑完之后的第二次尝试（回调在游戏线程，可以直接碰游戏接口）。</summary>
-    static void RetryAfterSeek(AActor pawn, AActor target, string name)
+    static void RetryAfterSeek(AActor pawn, AActor target, string name, bool alwaysForceSlot)
     {
         try
         {
             if (target == null || target.IsDestroyed) { Speak($"{name}已经没了"); return; }
             ClearForeignLock(pawn, target);      // 转向期间游戏可能又自己锁上了别的
-            if (TryLock(pawn, target, name)) { Speak("原生锁定成功"); return; }
-
             double meters = DistanceMeters(pawn, target);
+            if (TryLock(pawn, target, name))
+            {
+                A11yLog.Info($"[锁定] 转向后原生锁定成功：{name}（约 {meters:F0} 米）");
+                Speak("原生锁定成功");
+                if (alwaysForceSlot)
+                    A11yLog.Info($"[锁定] 手柄路：{name} 带路锁槽"
+                                  + (InstallForcedSlot(target, name, meters, "转向后原生锁上，补装带路锁槽", speak: false)
+                                     ? "已装（导航+雷达+短按方位+双击传送照旧）" : "没装上（原因见上一行）"));
+                return;
+            }
+
             A11yLog.Info($"[锁定] 转向后仍锁不上 {name}（约 {meters:F0} 米）→ 退到强行锁定");
             ForceLockFallback(target, name, meters, "转过去还是锁不上");
         }
@@ -151,6 +183,36 @@ internal static class GameTargetLock
         {
             A11yLog.Warning($"[锁定] 转向后重试异常: {ex.Message}");
         }
+    }
+
+    /// <summary>只装 mod 锁槽（不一定出声），返回是否装上。两处共用：
+    /// ① 原生锁不上时的兜底（<see cref="ForceLockFallback"/>，要出声）；
+    /// ② 手柄那条路"原生锁上了、但锁槽还要装上"（<paramref name="speak"/> = false，结果那句由主流程说）。
+    /// 守卫与手柄长按一致：教学序章地图 / mod 的门开着 → <see cref="NavMenu.ForceLockEnemy"/> 直接拒绝。</summary>
+    static bool InstallForcedSlot(AActor target, string name, double meters, string why, bool speak)
+    {
+        if (target == null || target.IsDestroyed) return false;
+
+        // 转向那一秒里玩家可能开了背包/商店：这时候装锁 + 起导航是"在菜单背后偷偷跑"，不能干。
+        if (EnvironmentScanSpeaker.IsInputPageBlocked())
+        {
+            A11yLog.Info($"[锁定] 装锁槽跳过 {name}（{why}，约 {meters:F0} 米）：现在开着界面");
+            if (speak) Speak("开着界面，锁不了");
+            return false;
+        }
+
+        bool ok = NavMenu.ForceLockEnemy();
+        bool held = NavMenu.IsEnemyLockedOn(target);
+        if (!ok || !held)
+        {
+            A11yLog.Warning($"[锁定] 锁槽没装上：{name}（{why}，约 {meters:F0} 米）"
+                            + $"｜现在强行锁的是 {ActorName(NavMenu.LockedEnemyActor)}");
+            if (speak) Speak("强行锁定失败");
+            return false;
+        }
+
+        A11yLog.Info($"[锁定] 锁槽已装：{name}（{why}，约 {meters:F0} 米）——带路导航已开工，战斗中每 3 秒报方位/血量");
+        return true;
     }
 
     /// <summary>原生锁定彻底没戏时的兜底（2026-10-04 用户想法）：改用 mod 自己的<b>强行锁定</b>——
@@ -162,31 +224,13 @@ internal static class GameTargetLock
     ///
     /// <para><b>播报只留结果</b>（2026-10-04 用户要求："不用搞那么多播报，太冗余了，直接就是：
     /// 原生锁定成功，强行锁定成功"）：中途那几句（"锁不上X，我先把镜头转过去"之类）全部删掉，
-    /// 只在最后说一句结果。所以这里是**先装锁、后出声**——装完知道结果才说话，
-    /// 不会出现"说了成功其实没装上"。导航的起步播报"前往X，全长N米"是排队式（<c>interrupt: false</c>），
-    /// 一般排在这句后面，两不相干。</para></summary>
+    /// 只在最后说一句结果。所以这里是**先装锁、后出声**（装锁那半在 <see cref="InstallForcedSlot"/>）——
+    /// 装完知道结果才说话，不会出现"说了成功其实没装上"。导航的起步播报"前往X，全长N米"是排队式
+    /// （<c>interrupt: false</c>），一般排在这句后面，两不相干。</para></summary>
     static bool ForceLockFallback(AActor target, string name, double meters, string why)
     {
         if (target == null || target.IsDestroyed) { Speak($"{name}已经没了"); return false; }
-
-        // 转向那一秒里玩家可能开了背包/商店：这时候装锁 + 起导航是"在菜单背后偷偷跑"，不能干。
-        if (EnvironmentScanSpeaker.IsInputPageBlocked())
-        {
-            A11yLog.Info($"[锁定] 原生锁不上 {name}（{why}，约 {meters:F0} 米），但现在开着界面，不装强行锁定");
-            Speak("开着界面，锁不了");
-            return false;
-        }
-
-        bool ok = NavMenu.ForceLockEnemy();
-        bool held = NavMenu.IsEnemyLockedOn(target);
-        if (!ok || !held)
-        {
-            A11yLog.Warning($"[锁定] 强行锁定没装上：{name}（{why}，约 {meters:F0} 米）"
-                            + $"｜现在强行锁的是 {ActorName(NavMenu.LockedEnemyActor)}");
-            Speak("强行锁定失败");
-            return false;
-        }
-
+        if (!InstallForcedSlot(target, name, meters, why, speak: true)) return false;
         A11yLog.Info($"[锁定] 强行锁定成功：{name}（{why}，约 {meters:F0} 米）——镜头与攻击不会跟着它，但导航带路已开工");
         Speak("强行锁定成功");
         return true;

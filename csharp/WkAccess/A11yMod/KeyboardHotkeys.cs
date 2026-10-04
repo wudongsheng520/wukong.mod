@@ -144,8 +144,9 @@ internal static class KeyboardHotkeys
     //   ② 当天再追加一句"那个 alt+u/i/o 不要了"→ **Alt+O/U/I 三个键连同回调一起删除**。
     // 于是键盘上锁/解锁只剩两个键：**回车**（锁/解"刚扫到的那个"，按最后一次扫描的类型分发）
     // 与 **Alt+回车**（一次全解开，见 UnlockAllLocks）。
-    // 手柄那套长按（左/下/右十字）一个字没动，回调仍在 NavMenu.OnLeftLongPress/OnDownLongPress/
-    // OnInteractLongPress；`Alt+O/U/I` 删的只是键盘这三个组合键。
+    // 手柄那套长按（左/下/右十字）里，左/右两个字没动（回调仍在 NavMenu.OnLeftLongPress/
+    // OnInteractLongPress）；**下键长按 2026-10-04 按用户要求与键盘回车同步**了——
+    // 它现在整段转给 GameTargetLock.LockScannedEnemy（原生优先、锁不上退强行锁定），见那个方法。
     // 想解某一个槽、又不是刚扫到的那个：先把那一类扫一下（U/O/I）再按回车，
     // 或者直接 Alt+回车 全解。
 

@@ -1207,22 +1207,33 @@ public static class NavMenu
         return true;
     }
 
-    /// <summary>长按下光标（只管怪物锁）：菜单/传送确认中→忽略；怪物已锁定→解锁（仅当导航由怪物锁发起才停）；
-    /// 否则锁定刚播报的怪物/Boss 并立即导航（2026-08-17 用户要求：怪物锁由仅追踪播报改为锁定即导航）。
-    /// <para>这一支是**开关**（再按=解锁），**只有手柄长按走这里**（键盘 <c>Alt+I</c> 2026-10-04 删除）；
-    /// 回车锁定在"原生锁定锁不上"时的兜底走 <see cref="ForceLockEnemy"/>（同一套动作但只会锁、不会解），
-    /// 解除也共用 <see cref="UnlockEnemy"/>。</para></summary>
+    /// <summary>长按下光标（只管怪物锁）：菜单/传送确认中→忽略；否则把"刚扫到的怪"锁上
+    /// （2026-08-17 用户要求：怪物锁由仅追踪播报改为锁定即导航）。
+    ///
+    /// <para><b>2026-10-04 用户要求"手柄的怪物锁定逻辑和键盘同步"</b>：这一支整段交给
+    /// <see cref="GameTargetLock.LockScannedEnemy"/> —— 就是键盘回车锁怪那一套：
+    /// **先试游戏自己的原生锁定**（镜头跟着怪、攻击/技能自动选它），锁不上先自动转镜头再试，
+    /// 还是不行才退到 mod 自己的强行锁定（带路导航）。已锁着这只时那套里就是解锁（见下一段）。</para>
+    ///
+    /// <para><b>手柄与键盘的唯一差别</b>：手柄这条路传 <c>alwaysForceSlot: true</c> ——
+    /// 原生锁上之后 mod 锁槽**照样装上**。理由：手柄的短按下键报实时方位/血量、双击下键传送、
+    /// 战斗中每 3 秒雷达、带路导航全都挂在锁槽上（<c>_enemyLock</c>），原生锁只管镜头与攻击；
+    /// 原生成功就不装锁槽的话，手柄这些现有功能会一起丢。键盘那条路没有这个顾虑，
+    /// 所以它是"原生成了就不用兜底"。</para>
+    ///
+    /// <para><b>再长按一次 = 解锁</b>（手柄的操作方式不变）：那套里已经锁着这只（原生或强行）时就解锁，
+    /// 两半一起解——手动原生锁会被放掉，自动锁/技能锁解不掉会直说"游戏自己锁的，解不掉"。</para></summary>
     public static void OnDownLongPress()
     {
         if (TutorialBlocked()) return;
         if (CurrentMode != Mode.Idle) return;   // 仅空闲态可锁定（Selecting/TeleportConfirm 装聋，2026-08-23 补防传送确认中误锁怪）
-        if (_enemyLock != null)
+        if (EnvironmentScanner.LastSpokenEnemy == null)
         {
-            UnlockEnemy();   // 解锁只停自己发起的导航（2026-08-17）；回车兜底共用这一支，见 UnlockEnemy
-            Speak("已解锁");
+            // 手柄这条路的说法（那套里那句"先按 I 扫一个怪"是键盘口径，不能照搬给手柄）
+            Speak("请先短按选择目标");
             return;
         }
-        LockEnemy();
+        GameTargetLock.LockScannedEnemy(alwaysForceSlot: true);
     }
 
     /// <summary>长按右十字（只管交互锁）：菜单/传送确认中→忽略；交互物已锁定→解锁（仅当导航由交互锁发起才停）；否则锁定刚播报的交互物。</summary>
