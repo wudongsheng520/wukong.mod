@@ -112,7 +112,8 @@ internal static class KeyBindings
         // 那一路的守卫（前台窗口/输入页面/mod 的门/非游戏内）写在 MouseHoldKeys.Allowed 里。
         // 方向键（游戏内转镜头，2026-10-04）同理由 A11yMod/CameraTurnKeys.cs 自己轮询：加载器键位
         // 只有按下沿、没有"按住多久"，而转镜头要的是按住连续转、松手就停。
-        // 那一路的守卫（战斗主界面/台上是否全是 HUD/mod 的门/CG/前台窗口）写在 CameraTurnKeys.Allowed 里。
+        // 那一路的守卫（非游戏内/游戏输入态/战斗主界面/输入型页面与额外页面/mod 的门/CG/前台窗口）
+        // 写在 CameraTurnKeys.Allowed 里。
 
         // 注册结果留一行日志：实机若按 F3 没反应，先看这里有没有注册上
         A11yLog.Info("[键位] 已注册: 设置菜单=" + menuKey.KeyString

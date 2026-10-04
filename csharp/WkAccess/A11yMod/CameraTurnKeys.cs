@@ -23,7 +23,7 @@ namespace WkAccess.A11yMod;
 /// 效果一样是"模拟镜头转动"，但不依赖任何外部 exe / 驱动，跟着 mod 一起热加载。</para>
 ///
 /// <para><b>键位</b>：← → 左右转（偏航），↑ ↓ 抬头低头（俯仰）。按住连续转，松手就停，
-/// 每 30ms 一拍 ≈ 33 步/秒（点一下 ≈ 3 度，够做"微调朝向"）。游戏本体的键盘方案里方向键
+/// 每 30ms 一拍 ≈ 33 拍/秒（点一下 ≈ 8 度：引擎还要再乘 <see cref="EngineInputScale"/>）。游戏本体的键盘方案里方向键
 /// **没有**任何绑定（用户 2026-09-21 实机确认），所以这一个键不会从游戏手里抢走什么；
 /// ← → ↑ 在 mod 里也只有"门开着"的时候有活（菜单翻项/传送确认选边），门都会被下面的守卫挡住。</para>
 ///
@@ -32,10 +32,10 @@ namespace WkAccess.A11yMod;
 /// <list type="number">
 /// <item>开关关着（F3 →「界面显示」→「方向键转镜头」，默认开）；</item>
 /// <item>非游戏内（主菜单/加载）；</item>
-/// <item><b>战斗主界面（<see cref="EnPageID.BattleMainCon"/>）不在台上</b> —— 这是"只能在战斗主界面生效"那一句的字面落点；</item>
 /// <item><b>游戏不在"游戏输入态"</b>（<c>Enhanced Input</c> 的 <c>InputModeTracker.InputMode != GameOnly</c>）
 /// —— 这条抄的是游戏自己的判据（<c>GSUIPage</c> 里判断"界面在吃输入"用的同一句），
 /// <c>UIOnly</c>/<c>UIAndGame</c> 就是"界面正在吃方向键"（浏览菜单、走焦点）。读不到这个值时不拿它当判据；</item>
+/// <item><b>战斗主界面（<see cref="EnPageID.BattleMainCon"/>）不在台上</b> —— 这是"只能在战斗主界面生效"那一句的字面落点；</item>
 /// <item><b>输入型页面开着</b>（背包/设置/修行/商店/土地庙/铸造/结算/影神图…）
 /// —— 直接用 mod 那份用了两个月的清单 <see cref="EnvironmentScanSpeaker.IsInputPageBlocked"/>，
 /// 不另起一份：方向键在那些页面里归游戏走焦点，"浏览菜单"就是被这一条挡住的；</item>
@@ -97,8 +97,8 @@ internal static class CameraTurnKeys
     /// 所以主路的俯仰符号是**反着写**的。</para>
     ///
     /// <para>兜底路 <c>SetControlRotation</c> 不过这一层缩放，所以要自己乘上这个数，
-    /// 两条路的手感才一致（顺带说明：这也是"游戏设置里的视角灵敏度调不到这个功能"的原因，
-    /// 详见 <see cref="Allowed"/> 上方的类注释末尾）。</para></summary>
+    /// 两条路的手感才一致（这也是"游戏设置里那条视角灵敏度调不到这个功能"的原因，
+    /// 详见类注释末尾那段「灵敏度」）。</para></summary>
     const float EngineInputScale = 2.5f;
 
     /// <summary>单拍最多算多少毫秒的位移：游戏线程卡一下（加载/GC）不许一次跳半圈。</summary>
@@ -116,7 +116,7 @@ internal static class CameraTurnKeys
     /// <summary>对账前至少已经加过这么多度（累计绝对量）——够大才敢说"引擎要是认，早该动了"。</summary>
     const float ProbeMinAppliedDeg = 15f;
 
-    /// <summary>加了那么多度、实际偏航却动不到这个数 → 判定 AddYawInput 被游戏绕过。</summary>
+    /// <summary>当前在按的那个轴、实际动不到这个度数 → 判定 AddYawInput 被游戏绕过。</summary>
     const float ProbeDeadDeg = 2f;
 
     /// <summary>自愈阀门：某一页累计挡住方向键转镜头这么久 → 判定它是常驻显示页误挡，
@@ -126,10 +126,12 @@ internal static class CameraTurnKeys
     /// 不用再等一轮实机改代码。</summary>
     const long PageGiveUpMs = 5000;
 
-    /// <summary>总开关（F3 →「界面显示」→「方向键转镜头」；默认开，2026-10-04）。</summary>
-    public static bool Enabled = true;
+    /// <summary>总开关（F3 →「界面显示」→「方向键转镜头」；默认开，2026-10-04）。
+    /// 只读 + 私有 setter：唯一入口是 <see cref="SetEnabled"/>（同 <c>KeyFocusReclaim.TwinEnabled</c> 的写法）。
+    /// 关掉 = 方向键立刻恢复"游戏里什么也不做"，与加这个功能之前完全一致。</summary>
+    public static bool Enabled { get; private set; } = true;
 
-    /// <summary>开关切换（设置菜单走这里）。关掉 = 方向键立刻恢复"游戏里什么也不做"。</summary>
+    /// <summary>开关切换（设置菜单走这里）。</summary>
     public static void SetEnabled(bool on)
     {
         Enabled = on;
@@ -190,8 +192,20 @@ internal static class CameraTurnKeys
     static long _blockedLogMs;     // 上一行"被闸挡住"日志的时刻
     static bool _noControllerWarned;
 
-    /// <summary>注入方式：0 = 还没定论（走 AddYawInput 并探针）；1 = AddYawInput 已确认生效；2 = 兜底走 SetControlRotation。</summary>
-    static int _inject;
+    /// <summary>往控制器里灌转动的两条路（互斥：走到 <see cref="SetRotation"/> 就不再调 AddYawInput，
+    /// 不存在"两边都加、转两倍"）。</summary>
+    enum InjectMode
+    {
+        /// <summary>还没定论：先走 <c>AddYawInput</c>，并用探针判引擎认不认账。</summary>
+        Probing,
+        /// <summary><c>AddYawInput</c> 已确认生效（探针实测角度在动）。</summary>
+        AddInput,
+        /// <summary><c>AddYawInput</c> 无效，改走 <c>SetControlRotation</c> 兜底。</summary>
+        SetRotation,
+    }
+
+    /// <summary>当前注入方式（每次热重载重新探一次）。</summary>
+    static InjectMode _inject = InjectMode.Probing;
     /// <summary>本轮从起手到现在往 AddYawInput 里加过的累计度数（探针的分子，偏航/俯仰分开算）。</summary>
     static float _probeYawDeg;
     static float _probePitchDeg;
@@ -209,7 +223,7 @@ internal static class CameraTurnKeys
         _running = true;
         _burst = false;
         _noControllerWarned = false;
-        _inject = 0;            // 每次热重载都重新探一次（游戏进程重启/重载后引擎行为可能不同）
+        _inject = InjectMode.Probing;   // 每次热重载都重新探一次（游戏进程重载后引擎行为可能不同）
         _probeYawDeg = 0f;
         _probePitchDeg = 0f;
         _blockedPageMs.Clear();
@@ -316,7 +330,7 @@ internal static class CameraTurnKeys
             float yawDelta = (right ? YawDegPerSec * k : 0f) - (left ? YawDegPerSec * k : 0f);
             float pitchDelta = (up ? PitchDegPerSec * k : 0f) - (down ? PitchDegPerSec * k : 0f);
 
-            if (_inject == 2)
+            if (_inject == InjectMode.SetRotation)
             {
                 // 兜底路：直接改控制器旋转（传送转向那条路，实机验证过）。
                 // 这条路引擎不再乘缩放，所以自己乘上 EngineInputScale，速度才跟主路一致。
@@ -329,7 +343,7 @@ internal static class CameraTurnKeys
                 if (up) pc.AddPitchInput(-PitchDegPerSec * k);   // 引擎乘 -2.5 之后 = 抬头
                 if (down) pc.AddPitchInput(PitchDegPerSec * k);  // 引擎乘 -2.5 之后 = 低头
 
-                if (_inject == 0)
+                if (_inject == InjectMode.Probing)
                 {
                     _probeYawDeg += Math.Abs(yawDelta);
                     _probePitchDeg += Math.Abs(pitchDelta);
@@ -344,14 +358,14 @@ internal static class CameraTurnKeys
                         {
                             if (moved < ProbeDeadDeg)
                             {
-                                _inject = 2;
+                                _inject = InjectMode.SetRotation;
                                 A11yLog.Warning($"[镜头键] AddYawInput 无效（{axis}已加 "
                                                 + $"{(judgeYaw ? _probeYawDeg : _probePitchDeg):F0}°，实际只动了 {moved:F1}°）"
                                                 + "→ 本轮起改用 SetControlRotation 兜底");
                             }
                             else
                             {
-                                _inject = 1;
+                                _inject = InjectMode.AddInput;
                                 NoteInjectWorking(axis, moved);
                             }
                         }
@@ -397,8 +411,8 @@ internal static class CameraTurnKeys
         }
     }
 
-    /// <summary>兜底注入（<see cref="_inject"/> == 2 时走这里）：把这一拍的位移直接加到控制器的
-    /// 控制旋转上。俯仰按 ±89° 夹住（引擎自己也有俯仰限位，这里只是别越界）。
+    /// <summary>兜底注入（<see cref="_inject"/> == <see cref="InjectMode.SetRotation"/> 时走这里）：
+    /// 把这一拍的位移直接加到控制器的控制旋转上。俯仰按 ±89° 夹住（引擎自己也有俯仰限位，这里只是别越界）。
     /// **每拍先读现值再加**，所以和鼠标/右摇杆输入是叠加关系，不会互相覆盖。</summary>
     static void ApplyDirect(APlayerController pc, float yawDelta, float pitchDelta)
     {
@@ -463,12 +477,13 @@ internal static class CameraTurnKeys
     /// <summary>日志里的注入方式名（排查时一眼看出走的是主路还是兜底）。</summary>
     static string InjectName()
     {
-        if (_inject == 1) return "AddYawInput（已确认生效）";
-        if (_inject == 2) return "SetControlRotation（兜底）";
+        if (_inject == InjectMode.AddInput) return "AddYawInput（已确认生效）";
+        if (_inject == InjectMode.SetRotation) return "SetControlRotation（兜底）";
         return "AddYawInput（探针未定论）";
     }
 
-    /// <summary>此刻能不能转（见类注释里那七条闸）。<paramref name="why"/> 是给日志用的中文理由。</summary>
+    /// <summary>此刻能不能转（闸表见类注释，顺序与那里一一对应）。
+    /// <paramref name="why"/> 是给日志用的中文理由。</summary>
     static bool Allowed(out string why)
     {
         why = "";
@@ -497,7 +512,7 @@ internal static class CameraTurnKeys
         // 不另起一份——方向键在那些页里归游戏走焦点，这正是用户说的"浏览菜单/跳焦点时别触发"。
         if (EnvironmentScanSpeaker.IsInputPageBlocked())
         {
-            why = $"输入型页面开着（可见页面：{PageList(GameState.VisiblePages)}）";
+            why = "输入型页面开着（背包/设置/修行/商店/土地庙那类）";
             return false;
         }
 
