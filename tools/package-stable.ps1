@@ -31,6 +31,10 @@
 #   操作键位说明.txt                        玩家随时查键位用（2026-10-04 起随包）；
 #                                          同样来自 release\，脚本只保证"有、原样进、进得对"，
 #                                          内容由玩家人工定稿，脚本不改一个字。
+#   卸载WkAccess-mod.exe                    卸载工具（★ 2026-10-04 起随包）。源码在 tools\uninstaller\，
+#                                          本脚本第 ⓪-1 步**现场编译**，不拿现成 exe——保证玩家手里的
+#                                          卸载器跟 Program.cs 同源（旧版是个游离在仓库外的 exe，
+#                                          名单里漏了 ZDSRAPI_x64.dll，卸载后会在 bin64 根残留）。
 #   文件校验.txt                            本脚本按打包内容生成的 MD5 清单（完整性核对用）
 #   licenses\                               第三方许可证 + 来源说明（2026-09-22 补）：
 #                                           Tolk=LGPLv3、nvdaControllerClient=LGPLv2.1。
@@ -89,6 +93,17 @@ Write-Host "[BUILD] 稳定版 DLL（-p:Stable=true，只是不部署进游戏目
 & $dotnet build $proj -c Debug -p:Stable=true -v minimal
 if ($LASTEXITCODE -ne 0) { throw "稳定版构建失败（exit code $LASTEXITCODE）" }
 if (-not (Test-Path $stableDll)) { throw "找不到构建产物: $stableDll" }
+
+# ⓪-1 构建卸载器（★ 2026-10-04 加）：随包的那个"卸载WkAccess-mod.exe"必须由 tools\uninstaller\Program.cs
+#      现场编译，不拿别处的现成 exe——历史上那个 exe 就是游离在仓库外的成品，名单里漏了 ZDSRAPI_x64.dll，
+#      玩家用完卸载器会残留一个 DLL（用户实机发现）。现在源码进仓库、每次打包重编，不会再走散。
+#      编译用 .NET Framework 自带的 csc，不依赖 dotnet SDK/NuGet（详见那个脚本的头注释）。
+$uninstBuild = Join-Path $repo 'tools\uninstaller\build-uninstaller.ps1'
+$uninstExe   = Join-Path $repo 'release\卸载WkAccess-mod.exe'
+if (-not (Test-Path $uninstBuild)) { throw "找不到卸载器编译脚本: $uninstBuild" }
+& powershell -NoProfile -ExecutionPolicy Bypass -File $uninstBuild
+if ($LASTEXITCODE -ne 0) { throw "卸载器编译失败（exit code $LASTEXITCODE）" }
+if (-not (Test-Path $uninstExe)) { throw "找不到卸载器产物: $uninstExe" }
 
 $loaderDst = Join-Path $stage 'b1\Binaries\Win64\CSharpLoader'
 $modDst    = Join-Path $loaderDst 'Mods\WkAccess'
@@ -220,6 +235,12 @@ $licenses = Join-Path $repo 'csharp\WkAccess\runtime\licenses'
 if (-not (Test-Path $licenses)) { throw "找不到许可证目录: $licenses（缺了它发布包不合规，不能打包）" }
 Copy-Item $licenses $stage -Recurse
 
+# ⑤.7 卸载器（★ 2026-10-04 起随包）：第 ⓪-1 步刚编译出来的那个 exe，放包根。
+#      玩家解压后游戏目录里就有一个"卸载WkAccess-mod.exe"，卸载不必回群里找工具；
+#      它自己认得游戏目录（工具所在目录往上找 / 注册表 Steam 库 / 常见位置），删完还会把自己也删掉。
+#      第 ⑨.5 步自检断言它在包里（第 ⑧ 步已逐个比过 MD5）。
+Copy-Item $uninstExe $stage -Force
+
 # ⑥ 生成 MD5 校验清单（跟着包一起发出去，谁都能核对文件完整性）
 $staged = Get-ChildItem $stage -Recurse -File | Sort-Object FullName
 $manifest = @(
@@ -318,6 +339,8 @@ foreach ($lf in Get-ChildItem $licenses -File -Recurse) {
 if (-not $present.ContainsKey('b1\Binaries\Win64\CSharpLoader\b1cs.ini')) { $missingData += 'CSharpLoader\b1cs.ini' }
 # 包根文档：键位说明表（2026-10-04 起必须随包；玩家查键位不依赖任何外部链接）
 if (-not $present.ContainsKey('操作键位说明.txt')) { $missingData += '操作键位说明.txt（包根）' }
+# 包根工具：卸载器（★ 2026-10-04 起必须随包；漏了它 = 玩家卸载时只能自己删文件夹，容易残留）
+if (-not $present.ContainsKey('卸载WkAccess-mod.exe')) { $missingData += '卸载WkAccess-mod.exe（包根）' }
 if ($missingData.Count -gt 0) {
     $missingData | ForEach-Object { Write-Host "  [X] 包内缺少运行时文件: $_（对应功能在玩家机器上会静默失效）" -ForegroundColor Red }
     throw "打包自检失败：缺 $($missingData.Count) 个运行时文件（见上方清单）"
@@ -332,3 +355,4 @@ Write-Host "打包完成: $($z.FullName)  $([math]::Round($z.Length/1KB,1)) KB" 
 Write-Host "  自检通过: 条目 $checked 个（逐个比对大小 + MD5）；无 CaptureProbe/CaptureLog/UnitTableDump/RouteRecorder/TrailRecorder/SkillTableSyncer" -ForegroundColor Green
 Write-Host "  DLL MD5 : $((Get-FileHash $stableDll -Algorithm MD5).Hash)" -ForegroundColor Green
 Write-Host "  包根文档: 安装说明.txt / 更新日志.txt / 操作键位说明.txt（键位表 MD5 $((Get-FileHash $keydoc -Algorithm MD5).Hash)）" -ForegroundColor Green
+Write-Host "  包根工具: 卸载WkAccess-mod.exe（$((Get-Item $uninstExe).Length) 字节，MD5 $((Get-FileHash $uninstExe -Algorithm MD5).Hash)）" -ForegroundColor Green
