@@ -12,7 +12,9 @@ namespace WkAccess.A11yMod;
 ///
 /// <para><b>2026-10-02 用户要求：Mod 的键盘绑定全部撤掉，键盘上只留设置菜单这一套。</b>
 /// 入口 <c>F3</c>（原 Ctrl+Z），门内 <c>↑↓</c> 选、<c>←→</c> 调数值或选「导航／传送」、
-/// <c>回车</c> 开关/进入/执行、<c>退格</c> 返回/退出；<b>复查门内</b> <c>Ctrl+回车</c> 清空记录（见下）。</para>
+/// <c>回车</c> 开关/进入/执行、<c>退格</c> 返回/退出；<b>复查门内</b> <c>Ctrl+回车</c> 清空记录（见下）。
+/// <b>2026-10-04 深夜追加</b>：<c>F3</c> 只在战斗主界面能呼出（与 <c>F2</c> 剧情菜单同口径，
+/// 主菜单/背包/各种非战斗主页面一律不响应），闸在 <see cref="SettingsMenu.CanOpenHere"/>。</para>
 ///
 /// <para>撤掉的键（不再注册，按了 mod 什么都不做）：
 /// <c>Ctrl+D</c> 秒怪 / <c>Ctrl+H</c> 无敌 / <c>Ctrl+I</c> 隐身 / <c>Ctrl+U</c> 技能无冷却 /
@@ -142,6 +144,10 @@ internal static class KeyBindings
     }
 
     /// <summary>F3：复查门开着 → 关复查门；否则 → 开/关设置菜单。
+    /// <para><b>2026-10-04 深夜用户要求：F3 与 F2 同口径，只在战斗主界面能开</b>
+    /// （刚进游戏的主菜单、背包、各种非战斗主页面一律不响应）——闸在
+    /// <see cref="SettingsMenu.CanOpenHere"/>（<see cref="SettingsMenu.Open"/> 里），
+    /// 这个回调本身不判，因为"关门"这一半必须畅通无阻。</para>
     /// <para>为什么这一个键要管复查门：2026-10-02 撤掉 Ctrl+L 之后，设置菜单首页那条「复查记录」
     /// （<see cref="SettingsRegistry"/> 里 EnterAction 调 ReviewMode.Toggle）是**唯一**的开门入口，
     /// 而菜单自己在复查门开着时是拒绝打开的（互斥，<see cref="SettingsMenu.Open"/>）。

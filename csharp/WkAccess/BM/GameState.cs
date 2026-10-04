@@ -47,6 +47,29 @@ public static class GameState
     /// <summary>当前是否在教学序章地图（进入正式章节后自动恢复全部功能）。</summary>
     public static bool IsTutorialMap => _currentMapName.IndexOf(TutorialMapToken, StringComparison.OrdinalIgnoreCase) >= 0;
 
+    /// <summary>战斗主界面（<see cref="EnPageID.BattleMainCon"/> 这页 HUD）此刻在不在台上。
+    /// 优先用本类那本由事件 + 3 秒轮询维护的可见页面账；账里查不到再问游戏一次
+    /// —— 热重载后 HUD 页可能没走过激活事件，只靠账本会把"人在战斗主界面"误判成"不在"。
+    ///
+    /// <para><b>为什么提到这里</b>：这句判据原先只是 <c>CameraTurnKeys.BattleMainShowing</c> 的私有方法
+    /// （2026-10-04 下午，方向键转镜头的闸）。2026-10-04 深夜 F3 设置菜单也要"只在战斗主界面能开"
+    /// （用户要求与 F2 剧情菜单同口径），两处必须逐字一致——分叉了就会出现"方向键能转但菜单打不开"
+    /// 这种谁也说不清的组合，所以由本类出这一份公共答案。</para></summary>
+    public static bool IsBattleMainShowing
+    {
+        get
+        {
+            if (IsPageOpen((int)EnPageID.BattleMainCon)) return true;
+            try
+            {
+                var pageOp = GSG.GSPageOP;
+                if (pageOp == null) return false;
+                return pageOp.PageGraphRawIsUiPageShowIng((int)EnPageID.BattleMainCon);
+            }
+            catch { return false; }
+        }
+    }
+
     // ── internal 写方法（由 SceneMonitor 调用） ──
 
     internal static void SetScene(GameScene newScene)

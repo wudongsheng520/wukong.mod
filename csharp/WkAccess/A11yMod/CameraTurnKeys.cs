@@ -504,9 +504,9 @@ internal static class CameraTurnKeys
             return false;
         }
 
-        // 战斗主界面在不在台上：优先用 mod 自己那本账（事件 + 3 秒轮询维护的可见页面），
-        // 查不到再问游戏一次（热重载后 HUD 页可能没走过激活事件，只靠账本会误判"不在台上"）。
-        if (!GameState.IsPageOpen((int)EnPageID.BattleMainCon) && !BattleMainShowing())
+        // 战斗主界面在不在台上：判据在 <see cref="GameState.IsBattleMainShowing"/>（账本 + 问游戏一次），
+        // F3 设置菜单的门用的是同一句（2026-10-04 深夜从本类提上去共用，免得两处判据分叉）。
+        if (!GameState.IsBattleMainShowing)
         {
             why = "战斗主界面不在台上";
             return false;
@@ -543,18 +543,6 @@ internal static class CameraTurnKeys
         if (CgSpeaker.IsInCg) { why = "剧情 CG 中"; return false; }
         if (!GameWindow.IsForeground()) { why = "游戏窗口不在前台"; return false; }
         return true;
-    }
-
-    /// <summary>问游戏一次"战斗主界面这一页现在显示着吗"（mod 账本查不到时的兜底）。</summary>
-    static bool BattleMainShowing()
-    {
-        try
-        {
-            var pageOp = GSG.GSPageOP;
-            if (pageOp == null) return false;
-            return pageOp.PageGraphRawIsUiPageShowIng((int)EnPageID.BattleMainCon);
-        }
-        catch { return false; }
     }
 
     /// <summary>游戏此刻的输入态（Enhanced Input 的 <c>InputModeTracker.InputMode</c>）。
