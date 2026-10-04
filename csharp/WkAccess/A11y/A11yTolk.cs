@@ -38,6 +38,15 @@ public static class A11yTolk
     [return: MarshalAs(UnmanagedType.I1)]
     private static extern bool Tolk_IsSpeaking();
 
+    // 2026-10-04 新增：让读屏"把嘴上/队里的话全停下"。Tolk 里它是转手给当前驱动的 Silence()：
+    //   保益 → BoyCtrlStopSpeaking(true)（Tolk 的 BOY 驱动源码 ScreenReaderDriverBOY.cpp:63，
+    //          参数 true = 独立通道，跟它说话时用的 withSlave=true 是同一条通道，对得上）
+    //   争渡 → StopSpeak()    NVDA → nvdaController_cancelSpeech()
+    // 用途只有一个：保益打断类播报前先清队（见 Speak 里的注释），不是全局静音手段。
+    [DllImport("Tolk.dll", CharSet = CharSet.Unicode, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    private static extern bool Tolk_Silence();
+
     static bool _loaded;
     static bool _failedOnce;                      // 是否加载失败过（节流前提，2026-08-11 修复）
     static long _lastFailTick;                    // 加载失败节流（10s 内不重试，防高频播报刷屏）
@@ -96,8 +105,11 @@ public static class A11yTolk
             _loaded = Tolk_IsLoaded();
             if (_loaded)
             {
-                string sr = Marshal.PtrToStringUni(Tolk_DetectScreenReader()) ?? "unknown";
-                A11yLog.Info($"{Prefix} Tolk loaded. ScreenReader={sr}");
+                _readerName = Marshal.PtrToStringUni(Tolk_DetectScreenReader()) ?? "unknown";
+                _readerIsBoy = IsBoyName(_readerName);
+                A11yLog.Info($"{Prefix} Tolk loaded. ScreenReader={_readerName}");
+                if (_readerIsBoy)
+                    A11yLog.Info($"{Prefix} 保益：打断类播报前先 Tolk_Silence 清空排队（2026-10-04）");
             }
             else
             {
@@ -111,6 +123,44 @@ public static class A11yTolk
             A11yLog.Warning($"{Prefix} Tolk load failed: {e.GetType().Name}: {e.Message} (Tolk.dll 未找到或版本不匹配)");
             _loaded = false;
         }
+    }
+
+    // ── 保益"清队"补丁（2026-10-04，用户实机反馈"排队朗读、跳焦点不跟手"）─────────────
+    // 问题链：mod 的跳焦点/抢断类播报走 Tolk_Speak(text, interrupt:true)。
+    //   · NVDA 的 Tolk 驱动：interrupt 时先 nvdaController_cancelSpeech()，队被清 → 跟手。
+    //   · 争渡自家 API 文档（zdsr.com/docs/api/zdsr-api）：Speak(text, TRUE) =「清空排队，立刻打断
+    //     朗读」→ 跟手。
+    //   · 保益的桥只有"排不排队"这一个开关：Tolk 传下去的是
+    //     BoyCtrlSpeak(text, true, !interrupt, ...)，interrupt:true 只等于 append=false（新句子不排队），
+    //     **队里已经积的话一句都不扔**；而 mod 从来没调过 Tolk_Silence（保益侧对应
+    //     BoyCtrlStopSpeaking）——于是越积越长、越念越晚，跳焦点就不跟手。
+    // 改法（最小）：interrupt 类播报开口之前，替保益补一次"停"。只对保益做——另两家自己会清，
+    // 给它们多插一次 Stop 反而多一次（可能乱序的）IPC，得不偿失。
+    static string _readerName = "";               // 认到的读屏名（懒重认，见 UseBoySilence）
+    static bool _readerIsBoy;                     // 认成保益后一直算保益（中途换读屏的代价只是多喊一声停）
+    static int _readerCheckTick;                  // 上次重认读屏名的 TickCount
+
+    static bool IsBoyName(string? name)
+        => name != null && name.IndexOf("boy", StringComparison.OrdinalIgnoreCase) >= 0;
+
+    /// <summary>这次打断式开口之前，要不要先替读屏"清队"——只有保益需要（原因见上面那段）。</summary>
+    static bool UseBoySilence()
+    {
+        if (_readerIsBoy) return true;
+        // 游戏启动那会儿读屏可能还没认出来（实机日志里出现过 ScreenReader=unknown）。
+        // 每 10 秒重认一次：认出保益就开补丁；认到 NVDA/争渡就一直是 false（"争渡别动手"）。
+        int now = Environment.TickCount;
+        if (_readerName.Length != 0 && _readerName != "unknown" && now - _readerCheckTick < 10000) return false;
+        _readerCheckTick = now;
+        try
+        {
+            _readerName = Marshal.PtrToStringUni(Tolk_DetectScreenReader()) ?? "";
+            _readerIsBoy = IsBoyName(_readerName);
+            if (_readerIsBoy)
+                A11yLog.Info($"{Prefix} 保益（{_readerName}）：打断类播报前先 Tolk_Silence 清空排队（2026-10-04）");
+        }
+        catch { }
+        return _readerIsBoy;
     }
 
     /// <summary>读屏当前是否在朗读（Tolk_IsSpeaking）。
@@ -171,6 +221,14 @@ public static class A11yTolk
             {
                 A11yLog.Debug($"{Prefix} ⚡抢断：上一句自估还剩 {(_busyUntilMs - now) / 1000.0:F1}s 没念完"
                                 + $"（\"{Head(_lastText)}\"）——这次开口会把它截断");
+            }
+
+            // 保益：开口之前先替它把嘴上和队里的话停掉（2026-10-04，见 UseBoySilence 的注释）。
+            // 清不成只是没清成，照样往下念，所以不看返回值；_lastText 此刻还是上一句。
+            if (interrupt && UseBoySilence())
+            {
+                bool stopped = Tolk_Silence();
+                A11yLog.Debug($"{Prefix} ⏹ 保益清队={stopped}，随后开口（上一句\"{Head(_lastText)}\"）");
             }
 
             _busyUntilMs = start + EstimateSpeechMs(text);
