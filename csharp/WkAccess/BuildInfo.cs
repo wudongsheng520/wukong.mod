@@ -12,8 +12,13 @@ internal static class BuildInfo
     /// （"战斗辅助 1/8"，用户要求：先听见名字），并随包附上更新过的卸载器。
     /// 同日的 .4：三个"概览"组（稀罕材料／宝箱／打坐点）取消位置序号——那些条目自带的值
     /// 本身就是"分子/分母"，再跟一个"1/4"就是两个分数连读（用户原话「三冬虫，0/2 1/4
-    /// 这个听着太奇怪了」）。</summary>
-    internal const string ModVersion = "26.10.4.4";
+    /// 这个听着太奇怪了」）。
+    /// 同日的 .5：三处行为改动（都不是新功能，全是"什么时候能按/什么时候出声"的规矩）——
+    /// ① F3 设置菜单**只在战斗主界面能呼出**（与 F2 剧情菜单同口径，用户要求）；
+    /// ② **ESC 直接关掉开着的 mod 门**（设置菜单 / 复查门，用户要求）；
+    /// ③ **保益朗读前先清空排队**（修用户反馈的"排队朗读、跳焦点不跟手"，实机确认修好；
+    ///    只对保益做，NVDA / 争渡一字未动，定性见 docs\读屏排队问题-20261004.md）。</summary>
+    internal const string ModVersion = "26.10.4.5";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
