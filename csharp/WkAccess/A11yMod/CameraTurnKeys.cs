@@ -47,7 +47,7 @@ namespace WkAccess.A11yMod;
 /// 详见 <see cref="ExtraMenuPages"/> 的注释；</item>
 /// <item><b>自愈阀门</b>：万一还有没见过的常驻页挡着，累计挡满 <see cref="PageGiveUpMs"/> 就自动
 /// 弃用那一页（见 <see cref="NoteBlockedPage"/>），不必再等一轮实机改代码；</item>
-/// <item>mod 自己的门开着（设置菜单/复查门/属性菜单/剧情菜单·传送确认框）——这些不是游戏页面，上面两条挡不住；</item>
+/// <item>mod 自己的门开着（设置菜单/复查门/属性菜单/剧情菜单·传送确认框/操作帮助菜单）——这些不是游戏页面，上面两条挡不住；</item>
 /// <item>剧情 CG 中（<see cref="CgSpeaker.IsInCg"/>）；</item>
 /// <item>游戏窗口不在前台（<see cref="GameWindow.IsForeground"/>，免得在别人窗口里乱转镜头）。</item>
 /// </list>
@@ -530,9 +530,9 @@ internal static class CameraTurnKeys
             return false;
         }
 
-        if (SettingsMenu.IsOpen || ReviewMode.IsOpen || PlayerAttrMenu.IsOpen)
+        if (SettingsMenu.IsOpen || ReviewMode.IsOpen || PlayerAttrMenu.IsOpen || HelpMenu.IsOpen)
         {
-            why = "mod 自己的门开着（设置菜单/复查/属性菜单）";
+            why = "mod 自己的门开着（设置菜单/复查/属性菜单/操作帮助）";
             return false;
         }
         if (NavMenu.CurrentMode != NavMenu.Mode.Idle)

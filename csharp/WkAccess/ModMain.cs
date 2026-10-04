@@ -72,6 +72,7 @@ public sealed class WkAccess : ICSharpMod
 
         KeyBindings.RegisterAll();
         SettingsMenu.Stop();          // 热重载复位菜单打开状态与静音闸
+        HelpMenu.Start();             // 操作帮助菜单（F1）热重载复位（2026-10-04）
         SettingsRegistry.Init();      // 建注册表 + 读 WkConfig.json + 应用持久化设置
         InvisibleMonitor.TryInit();   // 无限隐身轮询兜底（开关在 F3 设置菜单 → 战斗辅助，2026-08-16）
         SkillCdMonitor.TryInit();     // 技能无冷却轮询兜底（开关在设置菜单 → 战斗辅助，2026-09-24 用户需求）
@@ -365,6 +366,7 @@ public sealed class WkAccess : ICSharpMod
         ConfirmSpeaker.Stop();    // 通用确认弹窗朗读（2026-09-30）：停重试定时器
         ReviewMode.Stop();        // 复查播报记录：旧程序集不再响应按键回调（记录文件保留）
         SpeechHistory.Stop();     // 复查记录缓存清空（文件已在每条记录时逐条落盘，不会丢）
+        HelpMenu.Stop();          // 操作帮助菜单（F1）：复位层次并解除静音闸
         SettingsMenu.Stop();      // 设置菜单：复位打开状态 + 解除全局静音闸
 
         A11yLog.Deinit();

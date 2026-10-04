@@ -15,7 +15,7 @@ namespace WkAccess.A11yMod;
 /// <para><b>守卫口径与手柄那套一致</b>（用户听感上两套输入不该有两套规矩）：
 /// ①非游戏内（主菜单/加载）静默；②教学序章地图静默；③背包/设置/修行等输入型页面打开时静默
 /// （页面里方向键和字母键都可能属于游戏，扫描/播报插进去只会抢播报）；
-/// ④mod 自己的门（设置菜单/复查门/剧情菜单）开着时，除了门内那几个键一律静默
+/// ④mod 自己的门（设置菜单/复查门/剧情菜单/操作帮助菜单）开着时，除了门内那几个键一律静默
 /// —— 这条抄的是手柄的"菜单打开期间非菜单键全部忽略"。</para>
 ///
 /// <para><b>战斗中</b>（<see cref="global::WkAccess.BM.Battle.CombatGate.IsActive"/>）：
@@ -36,8 +36,10 @@ internal static class KeyboardHotkeys
     /// 扫描键不在这里留（那三条由 <c>EnvironmentScanSpeaker.ScanOnce</c> 统一留，还带"手柄/键盘"字样）。</summary>
     static void Fire(string what) => A11yLog.Info($"[键位] {what}");
 
-    /// <summary>mod 自己的门有没有开着（设置菜单 / 复查门 / 剧情菜单 / 传送确认框）。</summary>
-    static bool ModDoorOpen => SettingsMenu.IsOpen || ReviewMode.IsOpen || NavMenu.CurrentMode != NavMenu.Mode.Idle;
+    /// <summary>mod 自己的门有没有开着（设置菜单 / 复查门 / 剧情菜单 / 传送确认框 / 操作帮助菜单）。
+    /// 帮助菜单 2026-10-04 进这份清单：门里 ↑↓ 在翻手册，别的 mod 键不该插嘴。</summary>
+    static bool ModDoorOpen => SettingsMenu.IsOpen || ReviewMode.IsOpen || HelpMenu.IsOpen
+                               || NavMenu.CurrentMode != NavMenu.Mode.Idle;
 
     /// <summary>世界类按键的通用守卫（扫描/朝向/血量/状态一个口径）。
     /// 返回 false = 这次按键静默，交给游戏，mod 不出声。</summary>
