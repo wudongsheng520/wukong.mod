@@ -14,7 +14,9 @@ namespace WkAccess.A11yMod;
 /// 入口 <c>F3</c>（原 Ctrl+Z），门内 <c>↑↓</c> 选、<c>←→</c> 调数值或选「导航／传送」、
 /// <c>回车</c> 开关/进入/执行、<c>退格</c> 返回/退出；<b>复查门内</b> <c>Ctrl+回车</c> 清空记录（见下）。
 /// <b>2026-10-04 深夜追加</b>：<c>F3</c> 只在战斗主界面能呼出（与 <c>F2</c> 剧情菜单同口径，
-/// 主菜单/背包/各种非战斗主页面一律不响应），闸在 <see cref="SettingsMenu.CanOpenHere"/>。</para>
+/// 主菜单/背包/各种非战斗主页面一律不响应），闸在 <see cref="SettingsMenu.CanOpenHere"/>；
+/// 同夜再加 <c>ESC</c> = 直接关掉此刻开着的门（设置菜单/复查门），
+/// 用户明知会与游戏自己的 ESC 撞车也要求照做，见 <see cref="OnEscapeKey"/>。</para>
 ///
 /// <para>撤掉的键（不再注册，按了 mod 什么都不做）：
 /// <c>Ctrl+D</c> 秒怪 / <c>Ctrl+H</c> 无敌 / <c>Ctrl+I</c> 隐身 / <c>Ctrl+U</c> 技能无冷却 /
@@ -76,6 +78,9 @@ internal static class KeyBindings
         // 回车在复查门开着时改去"清空记录"（要按住 Ctrl，2026-10-02 用户指定），见 OnEnterOrClearReview
         Utils.RegisterKeyBind(Key.ENTER, OnEnterOrClearReview);
         Utils.RegisterKeyBind(Key.BACK, SettingsMenu.OnBack);
+        // ESC → 直接关掉此刻开着的 mod 门（设置菜单 / 复查门），2026-10-04 深夜用户追加，见 OnEscapeKey。
+        // 用户明确知道会与游戏自己的 ESC（返回/暂停）撞车，还是要这一条。
+        Utils.RegisterKeyBind(Key.ESCAPE, OnEscapeKey);
 
         // ── 2026-10-03 键盘适配（用户键位表）：游戏内环境 / 导航 / 状态 ──
         // 三类扫描正向键 O/U/I（反向 = 加 Shift，见下）；Alt+键 锁定/解锁；Shift+回车 传送到当前锁定目标。
@@ -127,6 +132,7 @@ internal static class KeyBindings
         // 注册结果留一行日志：实机若按 F3 没反应，先看这里有没有注册上
         A11yLog.Info("[键位] 已注册: 设置菜单=" + menuKey.KeyString
                      + " 上下=" + upKey.KeyString + "/" + downKey.KeyString + " 左右/回车/E=门内"
+                     + " ESC=关门（设置菜单/复查门）"
                      + " 剧情菜单=F2"
                      + " 环境=O/U/I(反向=Shift+O/U/I)"
                      + " Shift+回车=传送到锁定目标 Alt+Enter=解锁全部（锁定入口只有回车，Alt+O/U/I 已删）"
@@ -162,6 +168,31 @@ internal static class KeyBindings
             SettingsMenu.Toggle();
         }
         catch (Exception ex) { A11yLog.Error($"[键位] F3 处理异常: {ex.Message}"); }
+    }
+
+    /// <summary>ESC（2026-10-04 深夜用户追加）：直接关掉此刻开着的 mod 门——设置菜单 / 复查门。
+    ///
+    /// <para><b>用户原话</b>：「再加一个 esc 键也能直接退出 Mod 的设置页面，我知道会误触到背包页面里，
+    /// 但我是经过了考量的，你做就是」。所以这里**一道额外守卫都不加**（不看游戏内/不看页面/不看窗口）：
+    /// 门开着就关。这也是 F3 上了战斗主界面闸之后的必要配套——门开着时人可能已经走进背包/土地庙，
+    /// 那时 F3 被 <see cref="SettingsMenu.CanOpenHere"/> 挡着不开新门（关门那半仍然通），
+    /// ESC 就是那条"无论人在哪都能出来"的路。</para>
+    ///
+    /// <para><b>分发口径与 F3 逐字一致</b>（都走"复查门优先"）：复查门开着 → <see cref="ReviewMode.Toggle"/>
+    /// 关复查（念"复查关闭"）；设置菜单开着 → <see cref="SettingsMenu.Close"/>（念"设置菜单关闭"）；
+    /// <b>两扇门都不开 → 一个字节都不做</b>，绝不碰游戏自己的 ESC（暂停菜单/背包返回照旧原生行为）。</para>
+    ///
+    /// <para><b>已知副作用（用户点名接受）</b>：ESC 在游戏里是"返回/暂停"，所以背包里按 ESC 会
+    /// 一边关背包、一边关 mod 的门；两条路各干各的，不互相影响（mod 这边不吞按键，
+    /// 加载器那套 <c>RegisterKeyBind</c> 本来也只有"多一个回调"，没有"拦下"。</para></summary>
+    static void OnEscapeKey()
+    {
+        try
+        {
+            if (ReviewMode.IsOpen) { A11yLog.Info("[键位] ESC 关复查门"); ReviewMode.Toggle(); return; }
+            if (SettingsMenu.IsOpen) { A11yLog.Info("[键位] ESC 关设置菜单"); SettingsMenu.Close(); return; }
+        }
+        catch (Exception ex) { A11yLog.Error($"[键位] ESC 处理异常: {ex.Message}"); }
     }
 
     /// <summary>↑：四扇门按优先级分发 —— 复查门开着 → 复查上一条（与加设置菜单之前一致）；
