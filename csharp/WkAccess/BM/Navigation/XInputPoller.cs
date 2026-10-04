@@ -28,15 +28,9 @@ namespace WkAccess.BM.Navigation;
 /// 下键现在只认"连按三下=上云/落云"（游戏那个招云动作由 A11yMod.Patches.CloudMoveGate 拦着），
 /// 单击扫怪 / 长按锁怪 的手感一个字没动；锁着"还活着的怪"时双击仍是怪物传送询问
 /// （靠 NavMenu.EnemyLockUsable 分流：锁的目标死了就让位给招云，不然打完一只小怪就飞不起来）。
-/// 2026-09-20：左/上/右 的切棍式闸门**整体删除**（用户要求）——这三键恢复游戏原样，按一下切一下，
+/// 2026-09-20：左/上/右 的**切棍式闸门整体删除**（用户要求）——这三键恢复游戏原样，按一下切一下，
 /// mod 既不拦也不复核播报；"非战斗连按三下才切"那套（含第 2 下起静默、ConsumeStanceGesture 领牌子）
 /// 随之作废，左/上/右 的松开沿一律走原来的扫描/引导播报。
-/// 2026-10-04：切棍式闸门按用户新规矩**重做**（<see cref="A11yMod.Patches.StanceSwitchGate"/>）——
-/// 手柄这三键**非战斗要连按三下**才切（与下键招云同款手势）。当天先从"两下"改成了"三下"：
-/// 两下正好和 mod 非战斗双击的"对应锁的传送询问"撞车（用户实测切棍式会顺带弹出传送框）。
-/// 这一回轮询侧**不再是"一个字没改"**：手势进行中（已按到第 2 下）与刚切完那一瞬静默（不扫、不弹框，
-/// 第 1 下照常播报），左/右双击的传送询问**压后**到手势落地再弹，第三下到了就整条作废。
-/// 单击照常扫描、长按照常锁/呼菜单，战斗中恢复游戏原样（短按即切）。
 /// 下键招云闸门**不受影响**：仍然只认"连按三下=上云/落云"，牌子由 ConsumeCloudPress 领。
 /// LT 已无独立 mod 功能（2026-08-21 交互物扫描/导航迁至右十字，LT 留给战斗组合键），
 /// 只保留组合静默：LT+任意键两键组合（定身术 LT+X、法术/技能 LT+方向/A/B/Y 等）
@@ -76,18 +70,6 @@ public static class XInputPoller
     static bool _upLongFired;
     /// <summary>左摇杆（L3）第一次按下时刻（2026-09-16）：导航中用于双击判定，0=无待判定。</summary>
     static long _l3FirstPressAt;
-
-    // ── 棍式三连手势的轮询侧配合（2026-10-04，见 A11yMod.Patches.StanceSwitchGate）──
-    // 非战斗连按三下 左/上/右 = 切棍式。手势进行中与刚切完那一下：不扫、不播报；
-    // 左/右双击本该立刻弹的"对应锁的传送询问"压后到这里，第三下（切棍式）到了就作废。
-    /// <summary>被压后的"建筑传送询问"时刻（0=没有挂起）。</summary>
-    static int _leftInquiryPendingAt;
-    /// <summary>被压后的"交互锁传送询问"时刻（0=没有挂起）。</summary>
-    static int _rightInquiryPendingAt;
-    /// <summary>压后多久还不来第三下，就照旧弹询问（与闸门连按窗口同档）。</summary>
-    const int STANCE_DEFER_MS = 400;
-    /// <summary>刚切完棍式之后多久内，十字键那一下算"切棍式那下"（不扫、不播报）。</summary>
-    const int STANCE_SILENCE_MS = 200;
 
     // 战斗防误触（2026-09-01）：左/上/右三键战斗中第一次短按只"武装"（静默），
     // 第二次短按(双击)=扫描/方向，紧跟的长按(短+长)=锁定/呼菜单。
@@ -348,27 +330,11 @@ public static class XInputPoller
                             _leftReleasedAt = nowRelL;
                         if (!_ltCombo && !_leftLongFired && !inputBlocked && (!combatGate || combatConfirmOpen || NavMenu.CurrentMode == NavMenu.Mode.Selecting))
                         {
-                            int nowDecL = Environment.TickCount;
                             if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
                             {
                                 // 2026-09-19 二改（用户要求恢复）：十字键左=选"取消"
                                 A11yLog.Debug("[XInputPoller] 左十字短按（传送确认：取消）");
                                 FThreading.RunOnGameThread(() => NavMenu.OnTeleportChoiceSet(false));
-                            }
-                            else if (InStanceGesture(nowDecL))
-                            {
-                                // 2026-10-04：这一下属于"连按三下左键切棍式"手势 → 不扫建筑、不弹框。
-                                // 第 2 下原本会立刻弹"建筑传送询问"，改成压后 STANCE_DEFER_MS 等第三下：
-                                // 第三下到了（切棍式）→ 整条作废；没等到 → 照旧弹（见 Loop 里的到期判定）。
-                                if (leftDouble && A11yMod.Patches.StanceSwitchGate.GestureOpen)
-                                {
-                                    _leftInquiryPendingAt = nowDecL;
-                                    A11yLog.Info("[XInputPoller] 左十字双击（建筑传送询问）→ 压后等第三下");
-                                }
-                                else
-                                {
-                                    A11yLog.Debug("[XInputPoller] 左十字属于切棍式手势：跳过本次扫描");
-                                }
                             }
                             else if (leftDouble)
                             {
@@ -487,21 +453,6 @@ public static class XInputPoller
                                     A11yLog.Debug("[XInputPoller] 右十字短按（传送确认：确认）");
                                     FThreading.RunOnGameThread(() => NavMenu.OnTeleportChoiceSet(true));
                                 }
-                                else if (InStanceGesture(Environment.TickCount))
-                                {
-                                    // 2026-10-04：这一下属于"连按三下右键切棍式"手势 → 不扫、不弹框。
-                                    // 第 2 下原本会立刻弹"交互锁传送询问"，改成压后等第三下；
-                                    // 第三下到了（切棍式）→ 整条作废；没等到 → 照旧弹（见 Loop 里的到期判定）。
-                                    if (rightDouble && A11yMod.Patches.StanceSwitchGate.GestureOpen)
-                                    {
-                                        _rightInquiryPendingAt = Environment.TickCount;
-                                        A11yLog.Info("[XInputPoller] 右十字双击（交互锁传送询问）→ 压后等第三下");
-                                    }
-                                    else
-                                    {
-                                        A11yLog.Debug("[XInputPoller] 右十字属于切棍式手势：跳过本次扫描/复读");
-                                    }
-                                }
                                 else if (rightDouble)
                                 {
                                     A11yLog.Debug("[XInputPoller] 右十字双击（交互锁传送询问）");
@@ -617,19 +568,10 @@ public static class XInputPoller
                             }
                             else if (NavMenu.CurrentMode != NavMenu.Mode.TeleportConfirm)
                             {
-                                if (InStanceGesture(Environment.TickCount))
-                                {
-                                    // 2026-10-04：这一下属于"连按三下上键切棍式"手势 → 不播朝向/锁定信息
-                                    // （上键双击本来只是战斗里的方向引导，这里的冲突只有"扫描/朝向播报"这一面）
-                                    A11yLog.Debug("[XInputPoller] 上键属于切棍式手势：跳过本次朝向/锁定播报");
-                                }
-                                else
-                                {
-                                    // 导航中 → 路线朝向引导；没在导航（例：问不到路、接力也没落脚点）→
-                                    // 播报当前锁定目标的实时方位/距离（2026-09-19 用户要求）
-                                    A11yLog.Debug("[XInputPoller] 上键短按（导航朝向引导 / 锁定目标实时播报）");
-                                    FThreading.RunOnGameThread(NavMenu.OnUpShortPress);
-                                }
+                                // 导航中 → 路线朝向引导；没在导航（例：问不到路、接力也没落脚点）→
+                                // 播报当前锁定目标的实时方位/距离（2026-09-19 用户要求）
+                                A11yLog.Debug("[XInputPoller] 上键短按（导航朝向引导 / 锁定目标实时播报）");
+                                FThreading.RunOnGameThread(NavMenu.OnUpShortPress);
                             }
                         }
                         _upLongFired = false;
@@ -676,54 +618,6 @@ public static class XInputPoller
                         }
                     }
 
-                    // 棍式三连手势压后的传送询问（2026-10-04）：等够 STANCE_DEFER_MS 且手势落地，
-                    // 才照旧弹"传送到那个锁"的询问；这一串其实是切棍式（第三下到了）→ 直接作废。
-                    // 必须在游戏线程外判、在游戏线程弹（与原先"立刻弹"那条同样的调用方式）。
-                    if (_leftInquiryPendingAt != 0)
-                    {
-                        int stL = PendingInquiryState(_leftInquiryPendingAt, Environment.TickCount);
-                        if (stL != 0)
-                        {
-                            _leftInquiryPendingAt = 0;
-                            if (stL == 2 && !combatGate && NavMenu.CurrentMode == NavMenu.Mode.Idle
-                                && NavMenu.IsLandmarkLocked && !inputBlocked)
-                            {
-                                A11yLog.Info("[XInputPoller] 左十字双击（建筑传送询问：等过第三下后弹出）");
-                                FThreading.RunOnGameThread(() =>
-                                {
-                                    EnvironmentScanSpeaker.CancelCurrentScan();
-                                    NavMenu.OnLandmarkTeleportRequest();
-                                });
-                            }
-                            else if (stL == 1)
-                            {
-                                A11yLog.Info("[XInputPoller] 左十字双击的传送询问作废（这一串是切棍式手势）");
-                            }
-                        }
-                    }
-                    if (_rightInquiryPendingAt != 0)
-                    {
-                        int stR = PendingInquiryState(_rightInquiryPendingAt, Environment.TickCount);
-                        if (stR != 0)
-                        {
-                            _rightInquiryPendingAt = 0;
-                            if (stR == 2 && !combatGate && NavMenu.CurrentMode == NavMenu.Mode.Idle
-                                && NavMenu.IsInteractLocked && !inputBlocked && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen)
-                            {
-                                A11yLog.Info("[XInputPoller] 右十字双击（交互锁传送询问：等过第三下后弹出）");
-                                FThreading.RunOnGameThread(() =>
-                                {
-                                    EnvironmentScanSpeaker.CancelCurrentScan();
-                                    NavMenu.OnInteractTeleportRequest();
-                                });
-                            }
-                            else if (stR == 1)
-                            {
-                                A11yLog.Info("[XInputPoller] 右十字双击的传送询问作废（这一串是切棍式手势）");
-                            }
-                        }
-                    }
-
                     // 锁定目标主动巡检（消失/被交互自动解锁）：每 ~500ms
                     if (++_pollTick >= 15)
                     {
@@ -761,33 +655,6 @@ public static class XInputPoller
             }
             Thread.Sleep(33);
         }
-    }
-
-    /// <summary>这一下十字键（松开）是不是落在"连按三下切棍式"手势里 → 是就静默（不扫、不播报）。
-    /// 手势进行中（已按到第 2 下）与刚切完那一下都算；第 1 下不算——照常播报，
-    /// 与下键招云"只听第 1 下的扫怪结果 + 最后一下"同款口径。</summary>
-    static bool InStanceGesture(int now)
-    {
-        try
-        {
-            if (A11yMod.Patches.StanceSwitchGate.GestureOpen) return true;
-            int sw = A11yMod.Patches.StanceSwitchGate.LastSwitchTick;
-            return sw != 0 && unchecked(now - sw) <= STANCE_SILENCE_MS;
-        }
-        catch { return false; }   // 读不到闸门状态就当没手势（宁可照旧播报，也不静默用户的操作）
-    }
-
-    /// <summary>被压后的传送询问到期判定：0=再等等，1=作废（这一串其实是切棍式），2=可以弹了。</summary>
-    static int PendingInquiryState(int pendingAt, int now)
-    {
-        try
-        {
-            int sw = A11yMod.Patches.StanceSwitchGate.LastSwitchTick;
-            if (sw != 0 && unchecked(sw - pendingAt) > 0) return 1;   // 压下之后真切了棍式 → 这次询问作废
-            if (unchecked(now - pendingAt) >= STANCE_DEFER_MS && !A11yMod.Patches.StanceSwitchGate.GestureOpen) return 2;
-        }
-        catch { return 2; }   // 读不到闸门状态就当没手势，照旧弹（不吞用户的操作）
-        return 0;
     }
 
     [DllImport("xinput1_4.dll")]
