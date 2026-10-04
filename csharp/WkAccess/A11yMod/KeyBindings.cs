@@ -26,9 +26,7 @@ namespace WkAccess.A11yMod;
 /// 页面状态播报不准，不要了）：<c>A11yMod/PageSpeaker.cs</c> 与它专用的按键提示扫描器
 /// <c>BM/UI/B1InputTipsScanner.cs</c>（F1 顺手念页面底部那些"确认/返回"提示的半截）连同
 /// <c>ModMain</c> 里的初始化与事件订阅，已一并从主线删除，菜单里也不加入口。
-/// 想看回原实现：<c>git show bc9d45a:csharp/WkAccess/A11yMod/PageSpeaker.cs</c> 之类即可。
-/// <b>2026-10-04：F1 这个键重新用上了</b>——用户指定它呼出<b>操作帮助菜单</b>
-/// （<see cref="HelpMenu"/>：手柄操作/键盘操作/其他三项，↑↓ 逐条查阅）。跟原来那个功能没有关系。</para>
+/// 想看回原实现：<c>git show bc9d45a:csharp/WkAccess/A11yMod/PageSpeaker.cs</c> 之类即可。</para>
 ///
 /// <para>开发功能（战斗捕获 / 全量单位清单导出 / 路线录制 / 真实轨迹录制 / 技能表同步）已于同日
 /// **整块移出主线源码**——不再是"靠 -p:Stable=true 编译期排除"，而是文件与调用点都从主线删掉了，
@@ -75,13 +73,7 @@ internal static class KeyBindings
         Utils.RegisterKeyBind(Key.RIGHT, OnRightKey);
         // 回车在复查门开着时改去"清空记录"（要按住 Ctrl，2026-10-02 用户指定），见 OnEnterOrClearReview
         Utils.RegisterKeyBind(Key.ENTER, OnEnterOrClearReview);
-        Utils.RegisterKeyBind(Key.BACK, OnBackKey);
-
-        // F1 → 操作帮助菜单（2026-10-04 用户要求：呼出"手柄操作/键盘操作/其他"三项，
-        // 键盘上下光标逐条查阅，内容分模块，条目念「序号，正文」）。
-        // 这里是**最高优先级**的一扇门（门开着时 ↑↓←→/回车/退格 全归它），理由与开不了门的两种情况
-        // 都写在 HelpMenu 的类注释里；F1 是加载器的按键回调，游戏那边本来没绑它。
-        Utils.RegisterKeyBind(Key.F1, OnHelpKey);
+        Utils.RegisterKeyBind(Key.BACK, SettingsMenu.OnBack);
 
         // ── 2026-10-03 键盘适配（用户键位表）：游戏内环境 / 导航 / 状态 ──
         // 三类扫描正向键 O/U/I（反向 = 加 Shift，见下）；Alt+键 锁定/解锁；Shift+回车 传送到当前锁定目标。
@@ -133,7 +125,6 @@ internal static class KeyBindings
         // 注册结果留一行日志：实机若按 F3 没反应，先看这里有没有注册上
         A11yLog.Info("[键位] 已注册: 设置菜单=" + menuKey.KeyString
                      + " 上下=" + upKey.KeyString + "/" + downKey.KeyString + " 左右/回车/E=门内"
-                     + " 帮助菜单=F1（门内 ↑↓ 翻条、←→ 跳模块、回车复读、退格返回/退出）"
                      + " 剧情菜单=F2"
                      + " 环境=O/U/I(反向=Shift+O/U/I)"
                      + " Shift+回车=传送到锁定目标 Alt+Enter=解锁全部（锁定入口只有回车，Alt+O/U/I 已删）"
@@ -162,45 +153,18 @@ internal static class KeyBindings
         try
         {
             if (ReviewMode.IsOpen) { ReviewMode.Toggle(); return; }
-            // 帮助菜单开着时就地让位（2026-10-04）：F3 是"叫设置菜单"的意思，
-            // 而两扇门同时在门里 ↑↓ 会各认一半，玩家不知道在跟谁说话 → 先静默关掉帮助再开设置菜单。
-            if (HelpMenu.IsOpen) HelpMenu.Toggle();
             SettingsMenu.Toggle();
         }
         catch (Exception ex) { A11yLog.Error($"[键位] F3 处理异常: {ex.Message}"); }
     }
 
-    /// <summary>F1：操作帮助菜单开/关（<see cref="HelpMenu"/>）。开不了门的两种情况（输入型页面开着、
-    /// 别的 mod 门开着）由它自己说一句原因；这一层不记日志——HelpMenu 自己会写「打开/关闭/忽略」。</summary>
-    static void OnHelpKey()
-    {
-        try { HelpMenu.Toggle(); }
-        catch (Exception ex) { A11yLog.Error($"[键位] F1 处理异常: {ex.Message}"); }
-    }
-
-    /// <summary>退格：帮助菜单 > 设置菜单（返回上一层/退出）。
-    /// 帮助菜单排第一，因为它是最后打开的那扇门（F1 打开时别的门都进不来，所以不会打架）。</summary>
-    static void OnBackKey()
-    {
-        try
-        {
-            if (HelpMenu.IsOpen) { HelpMenu.OnBack(); return; }
-            SettingsMenu.OnBack();
-        }
-        catch (Exception ex) { A11yLog.Error($"[键位] 退格处理异常: {ex.Message}"); }
-    }
-
-    /// <summary>↑：五扇门按优先级分发 —— 帮助菜单开着 → 帮助上一项/上一条；
-    /// 复查门开着 → 复查上一条（与加设置菜单之前一致）；
+    /// <summary>↑：四扇门按优先级分发 —— 复查门开着 → 复查上一条（与加设置菜单之前一致）；
     /// 设置菜单开着 → 菜单上一项；披挂页属性菜单开着 → 属性菜单上一项（手柄左摇杆单击开的那扇）；
     /// 剧情菜单开着 → 上一站（线路表里就是上一条线路）。都不开 → 静默。
-    /// <para>帮助菜单排在复查前面（2026-10-04）：它是最上面那扇门，而且它开门时别的门都进不来
-    /// （<see cref="HelpMenu"/> 自己挡），所以这个顺序实际不会跟"复查优先"打架。</para>
     /// <para>日志（2026-10-03 诊断）：只在"真分发给某扇门"时留一行 Info
-    /// —— 设置菜单与帮助菜单那两支不记（它们自己的动作日志已经够用），免得方向键把日志刷满。</para></summary>
+    /// —— 设置菜单那一支不记（它自己的动作日志已经够用），免得方向键把日志刷满。</para></summary>
     static void OnUpKey()
     {
-        if (HelpMenu.IsOpen) { HelpMenu.OnUp(); return; }
         if (ReviewMode.IsOpen) { A11yLog.Info("[键位] ↑ 复查上一条"); ReviewMode.Prev(); return; }
         if (SettingsMenu.IsOpen) { SettingsMenu.OnUp(); return; }
         if (PlayerAttrMenu.IsOpen) { A11yLog.Info("[键位] ↑ 属性菜单上一项"); PlayerAttrMenu.OnUp(); return; }
@@ -208,10 +172,9 @@ internal static class KeyBindings
         NavMenu.OnUp();
     }
 
-    /// <summary>↓：同 ↑ 的五级分发（帮助下一条 / 复查下一条 / 菜单下一项 / 属性菜单下一项 / 剧情下一站）。</summary>
+    /// <summary>↓：同 ↑ 的四级分发（复查下一条 / 菜单下一项 / 属性菜单下一项 / 剧情下一站）。</summary>
     static void OnDownKey()
     {
-        if (HelpMenu.IsOpen) { HelpMenu.OnDown(); return; }
         if (ReviewMode.IsOpen) { A11yLog.Info("[键位] ↓ 复查下一条"); ReviewMode.Next(); return; }
         if (SettingsMenu.IsOpen) { SettingsMenu.OnDown(); return; }
         if (PlayerAttrMenu.IsOpen) { A11yLog.Info("[键位] ↓ 属性菜单下一项"); PlayerAttrMenu.OnDown(); return; }
@@ -219,11 +182,10 @@ internal static class KeyBindings
         NavMenu.OnDown();
     }
 
-    /// <summary>←：帮助菜单里跳上一个模块；设置菜单门内调数值；传送确认框里选"取消"（与手柄十字键左同款）。
+    /// <summary>←：设置菜单门内调数值；传送确认框里选"取消"（与手柄十字键左同款）。
     /// 复查门/剧情菜单里没有左键功能 → 静默。</summary>
     static void OnLeftKey()
     {
-        if (HelpMenu.IsOpen) { HelpMenu.OnLeft(); return; }
         if (SettingsMenu.IsOpen) { SettingsMenu.OnLeft(); return; }
         if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
         {
@@ -232,12 +194,10 @@ internal static class KeyBindings
         }
     }
 
-    /// <summary>→：帮助菜单里顶层=进入、列表里=跳下一个模块；设置菜单门内调数值；传送确认框里选"确认"；
-    /// 剧情菜单里对当前站发起传送询问。
+    /// <summary>→：设置菜单门内调数值；传送确认框里选"确认"；剧情菜单里对当前站发起传送询问。
     /// 2026-10-03 用户键位表：「→：剧情菜单内传送选中的站点」。</summary>
     static void OnRightKey()
     {
-        if (HelpMenu.IsOpen) { HelpMenu.OnRight(); return; }
         if (SettingsMenu.IsOpen) { SettingsMenu.OnRight(); return; }
         if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
         {
@@ -255,15 +215,13 @@ internal static class KeyBindings
     /// <summary>F2：剧情站点菜单开/关——就是把"手柄长按上键"那一下搬到键盘上，全部分支都归它：
     /// 门开着 → 返回线路表 / 退出；传送确认框 → 取消传送；Idle → 打开剧情菜单；
     /// 已经锁着剧情站 → 解锁。设置菜单开着时 <see cref="NavMenu.OnUpLongPress"/> 自己会装聋（两套菜单不能同时在门里），
-    /// 复查门开着时这里先挡一下（复查门吃 ↑↓，两个门同时在门里用户会不知道在跟谁说话）；
-    /// 帮助菜单开着时同样先挡（F1 那扇门在最上面，见 <see cref="HelpMenu"/>）。</summary>
+    /// 复查门开着时这里先挡一下（复查门吃 ↑↓，两个门同时在门里用户会不知道在跟谁说话）。</summary>
     static void OnStoryMenuKey()
     {
         try
         {
             A11yLog.Info("[键位] F2 剧情菜单开关");
             if (ReviewMode.IsOpen) return;
-            if (HelpMenu.IsOpen) { A11yLog.Info("[键位] F2 忽略: 帮助菜单开着"); return; }
             // 输入型页面（背包/商店/修行等）里不许开门：手柄那条路（长按上键）在 XInputPoller 里
             // 就被 inputBlocked 挡着，键盘这边少这一道的话，背包里按 F2 会把剧情菜单开在背包上面
             // （菜单约定是"只能在战斗主界面用"）。菜单已经开着时仍然允许 F2——它是退出键。
@@ -290,11 +248,10 @@ internal static class KeyBindings
         catch (Exception ex) { A11yLog.Error($"[键位] E 处理异常: {ex.Message}"); }
     }
 
-    /// <summary>回车：帮助菜单开着 → 帮助里"进入/复读"；
-    /// 复查门开着 → <b>Ctrl+回车</b> 清空记录（不按 Ctrl 则静默不动作）；
+    /// <summary>回车：复查门开着 → <b>Ctrl+回车</b> 清空记录（不按 Ctrl 则静默不动作）；
     /// 设置菜单开着 → 交给设置菜单（开关/进入/执行）；
     /// 剧情菜单/传送确认框 → 与 E 同款（确认当前项 / 执行传送）；
-    /// <b>五扇门都不开 → 世界里锁定"刚扫到的那个目标"</b>（2026-10-04 用户需求，
+    /// <b>四扇门都不开 → 世界里锁定"刚扫到的那个目标"</b>（2026-10-04 用户需求，
     /// <see cref="KeyboardHotkeys.LockScannedTarget"/>：按最后一次扫描的类型分发——
     /// 怪走游戏自己的锁定系统，建筑/交互物走 mod 自己的锁槽）。
     /// <para>为什么清空藏在"Ctrl+回车"里：清空不可逆，而回车是门内最顺手的键，单按回车就清太容易误清；
@@ -309,7 +266,6 @@ internal static class KeyBindings
     {
         try
         {
-            if (HelpMenu.IsOpen) { HelpMenu.OnEnter(); return; }
             if (ReviewMode.IsOpen)
             {
                 if (HeldCtrl()) ReviewMode.ClearAll();

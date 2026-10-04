@@ -135,7 +135,7 @@ internal static class MouseHoldKeys
     {
         if (!GameState.IsInGame) return false;
         if (EnvironmentScanSpeaker.IsInputPageBlocked()) return false;
-        if (SettingsMenu.IsOpen || ReviewMode.IsOpen || HelpMenu.IsOpen) return false;
+        if (SettingsMenu.IsOpen || ReviewMode.IsOpen) return false;
         if (NavMenu.CurrentMode != NavMenu.Mode.Idle) return false;
         return GameWindow.IsForeground();
     }

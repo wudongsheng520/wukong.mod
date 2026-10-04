@@ -235,8 +235,7 @@ public static class NavMenu
         // 设置菜单开着 → 不开这一套剧情菜单（2026-09-22）：两套菜单同时在门里会各认一半按键、
         // 玩家不知道自己在跟谁说话。设置菜单里的「剧情站点」是同一个 _storyLock 槽，
         // 关掉设置菜单再长按上键，看到的还是它锁的那个站（状态不分叉）。
-        // 操作帮助菜单（F1）开着时同理（2026-10-04）。
-        if (SettingsMenu.IsOpen || HelpMenu.IsOpen) return;
+        if (SettingsMenu.IsOpen) return;
         if (CurrentMode == Mode.TeleportConfirm)
         {
             A11yLog.Info("[NavMenu] 传送确认长按上键：回剧情菜单");

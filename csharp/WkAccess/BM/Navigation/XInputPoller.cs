@@ -127,10 +127,6 @@ public static class XInputPoller
                 {
                     // 输入型页面（菜单/背包/设置等）打开时：不拦截任何按键，全部透传给游戏
                     bool inputBlocked = EnvironmentScanSpeaker.IsInputPageBlocked();
-                    // 操作帮助菜单（F1，2026-10-04）开着时 mod 侧一概装聋（游戏本身照旧收手柄键）：
-                    // 门里正在用键盘翻手册，手柄这边再插一脚（扫怪/锁怪/报方位）会把念到一半的条目掐断。
-                    // 按"输入型页面"同一口径处理，省得在每个分支里各写一遍。
-                    if (HelpMenu.IsOpen) inputBlocked = true;
 
                     // 剧情菜单只能在战斗主界面使用：输入型页面打开（背包/修行/设置等）→ 自动退出菜单（2026-08-11）
                     if (NavMenu.CurrentMode == NavMenu.Mode.Selecting && inputBlocked)
