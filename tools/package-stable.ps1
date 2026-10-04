@@ -24,6 +24,9 @@
 #   b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\  mod 本体（DLL + 依赖 DLL + 数据文件 + hrtf + sounds\ 音效，
 #                                          具体清单从 WkAccess.csproj 解析，不手写；不含玩家日志/坐标缓存/复查记录）
 #   安装说明.txt / 更新日志.txt             来自 release\（打包前请先写好）
+#   操作键位说明.txt                        玩家随时查键位用（2026-10-04 起随包）；
+#                                          同样来自 release\，脚本只保证"有、原样进、进得对"，
+#                                          内容由玩家人工定稿，脚本不改一个字。
 #   文件校验.txt                            本脚本按打包内容生成的 MD5 清单（完整性核对用）
 #   licenses\                               第三方许可证 + 来源说明（2026-09-22 补）：
 #                                           Tolk=LGPLv3、nvdaControllerClient=LGPLv2.1。
@@ -37,6 +40,9 @@
 #     脚本没加"这一类静默失效——此前已栽过两次：2026-09-28 漏 3 个 tsv/json（宝箱一览/稀罕材料/
 #     过桥提示整组消失）、2026-10-02 漏 meditation-coords.bundled.json（打坐点概览退化成"不在这片区域"），
 #     两次都是"开发机上文件一直在，本机永远测不出来"。要加文件只改 csproj 一处即可。
+#   ★ 2026-10-04 同批：包根新增「操作键位说明.txt」（玩家提的：解压就能查键位，不必回群里问）。
+#     脚本对它的规矩：release\ 下必须存在（缺了中止打包）、原样拷进包根、自检里断言在包里；
+#     内容归玩家定稿，脚本不改一个字——玩家人工改完直接重新打包即可。
 # 注意: 本文件必须保存为带 BOM 的 UTF-8（PowerShell 5.1 对无 BOM 的 UTF-8 按 GBK 解码，中文会把代码行吃掉）。
 
 param(
@@ -194,6 +200,15 @@ if ($soundFiles.Count -gt 0) {
 # ⑤ 玩家文档（release\ 下，打包前写好）
 Copy-Item (Join-Path $repo 'release\安装说明.txt'), (Join-Path $repo 'release\更新日志.txt') $stage
 
+# ⑤.2 操作键位说明.txt（2026-10-04 用户要求：玩家解压就能查键位，不用回群里问）
+#      放包根、跟在安装说明旁边。这份文档是玩家自己人工审核定稿的，脚本**只做三件事**：
+#      ① 必须存在，缺了直接中止（宁可打不出包，也不发一个没有键位表的新包）；
+#      ② 原样拷进包（不转码、不改行尾、不动内容）；
+#      ③ 第 ⑨.5 步自检断言它确实在包里（并逐个条目比 MD5，第 ⑧ 步已覆盖）。
+$keydoc = Join-Path $repo 'release\操作键位说明.txt'
+if (-not (Test-Path $keydoc)) { throw "找不到键位说明文档: $keydoc（放 release\ 下，打包前确认是玩家定稿的那份）" }
+Copy-Item $keydoc $stage -Force
+
 # ⑤.5 第三方许可证 + 来源说明（2026-09-22 补）：Tolk 是 LGPLv3、nvdaControllerClient 是
 #     LGPLv2.1，随包分发二进制必须附许可证全文；放包根 licenses\，玩家解压就能看到。
 #     不放 bin64（那是游戏目录，不塞杂文件）。源在 csharp\WkAccess\runtime\licenses\。
@@ -297,6 +312,8 @@ foreach ($lf in Get-ChildItem $licenses -File -Recurse) {
     if (-not $present.ContainsKey($rel)) { $missingData += $rel }
 }
 if (-not $present.ContainsKey('b1\Binaries\Win64\CSharpLoader\b1cs.ini')) { $missingData += 'CSharpLoader\b1cs.ini' }
+# 包根文档：键位说明表（2026-10-04 起必须随包；玩家查键位不依赖任何外部链接）
+if (-not $present.ContainsKey('操作键位说明.txt')) { $missingData += '操作键位说明.txt（包根）' }
 if ($missingData.Count -gt 0) {
     $missingData | ForEach-Object { Write-Host "  [X] 包内缺少运行时文件: $_（对应功能在玩家机器上会静默失效）" -ForegroundColor Red }
     throw "打包自检失败：缺 $($missingData.Count) 个运行时文件（见上方清单）"
@@ -310,3 +327,4 @@ $z = Get-Item $zip
 Write-Host "打包完成: $($z.FullName)  $([math]::Round($z.Length/1KB,1)) KB" -ForegroundColor Green
 Write-Host "  自检通过: 条目 $checked 个（逐个比对大小 + MD5）；无 CaptureProbe/CaptureLog/UnitTableDump/RouteRecorder/TrailRecorder/SkillTableSyncer" -ForegroundColor Green
 Write-Host "  DLL MD5 : $((Get-FileHash $stableDll -Algorithm MD5).Hash)" -ForegroundColor Green
+Write-Host "  包根文档: 安装说明.txt / 更新日志.txt / 操作键位说明.txt（键位表 MD5 $((Get-FileHash $keydoc -Algorithm MD5).Hash)）" -ForegroundColor Green
