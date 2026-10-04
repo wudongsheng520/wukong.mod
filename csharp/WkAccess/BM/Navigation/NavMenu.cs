@@ -165,6 +165,14 @@ public static class NavMenu
 
     public static bool IsEnemyLocked => _enemyLock != null;
 
+    /// <summary>怪物锁此刻锁着谁（null = 没锁）。回车锁定（<c>A11yMod/GameTargetLock</c>）用它判断
+    /// "强行锁定这一半是不是已经在目标上"——原生锁定与强行锁定是两套独立的东西（2026-10-04）。</summary>
+    public static AActor? LockedEnemyActor => _enemyLock?.Actor;
+
+    /// <summary>这个目标是不是正被强行锁定（2026-10-04 回车兜底用）。</summary>
+    public static bool IsEnemyLockedOn(AActor? actor)
+        => actor != null && _enemyLock != null && ReferenceEquals(_enemyLock.Actor, actor);
+
     /// <summary>怪物锁"还活着、还能用"吗（2026-09-19 招云手势分流用）：锁在 + 目标没消失没判死 = true。
     /// 只在游戏线程刷新（PollLockedTarget 每 ~500ms 一次），其它线程只读这个结果
     /// —— UE 接口不能从轮询线程摸（同款教训见 InvisibleMonitor/RouteFollower）。</summary>
@@ -1052,15 +1060,16 @@ public static class NavMenu
     }
 
     /// <summary>长按下光标（只管怪物锁）：菜单/传送确认中→忽略；怪物已锁定→解锁（仅当导航由怪物锁发起才停）；
-    /// 否则锁定刚播报的怪物/Boss 并立即导航（2026-08-17 用户要求：怪物锁由仅追踪播报改为锁定即导航）。</summary>
+    /// 否则锁定刚播报的怪物/Boss 并立即导航（2026-08-17 用户要求：怪物锁由仅追踪播报改为锁定即导航）。
+    /// <para>这一支是**开关**（再按=解锁）。键盘 <c>Alt+I</c> 走这里；回车锁定在"原生锁定锁不上"时的兜底
+    /// 走 <see cref="ForceLockEnemy"/>（同一套动作但只会锁、不会解），解除也共用 <see cref="UnlockEnemy"/>。</para></summary>
     public static void OnDownLongPress()
     {
         if (TutorialBlocked()) return;
         if (CurrentMode != Mode.Idle) return;   // 仅空闲态可锁定（Selecting/TeleportConfirm 装聋，2026-08-23 补防传送确认中误锁怪）
         if (_enemyLock != null)
         {
-            RouteFollower.StopIfOwner(_enemyLock);   // 解锁只停自己发起的导航（2026-08-17）
-            _enemyLock = null;
+            UnlockEnemy();   // 解锁只停自己发起的导航（2026-08-17）；回车兜底共用这一支，见 UnlockEnemy
             Speak("已解锁");
             return;
         }
@@ -1082,22 +1091,25 @@ public static class NavMenu
         LockInteract();
     }
 
-    /// <summary>锁定刚播报的怪物/Boss（长按下十字），2026-08-17 起锁定即导航：
+    /// <summary>锁定刚播报的怪物/Boss（长按下键 + 回车兜底都走这里），2026-08-17 起锁定即导航：
     /// 怪物是动态目标，导航到锁定时刻的位置（同剧情 Boss 行为——Boss 拉怪后会冲向玩家，
-    /// 8m 到达判定在接敌时自然触发）；怪移动/死亡导致的偏差由巡检自动解锁兜底。</summary>
-    static void LockEnemy()
+    /// 8m 到达判定在接敌时自然触发）；怪移动/死亡导致的偏差由巡检自动解锁兜底。
+    /// <paramref name="speak"/> = false 时由调用方负责出声（回车兜底要一句话把
+    /// "原生锁不上 → 已改成强行锁定带路"说完，再让起步播报排在后面，见 <see cref="ForceLockEnemy"/>）。
+    /// 返回 true = 锁装上了。</summary>
+    static bool LockEnemy(bool speak = true)
     {
         var t = EnvironmentScanner.LastSpokenEnemy;
         if (t == null)
         {
-            Speak("请先短按选择目标");
-            return;
+            if (speak) Speak("请先短按选择目标");
+            return false;
         }
         var actor = t.Actor;
         if (actor != null && actor.IsDestroyed)
         {
-            Speak("目标已消失");
-            return;
+            if (speak) Speak("目标已消失");
+            return false;
         }
         _enemyLock = new NavPoint
         {
@@ -1107,12 +1119,38 @@ public static class NavMenu
         };
         _lastLockSlot = _enemyLock;
         A11yLog.Debug($"[NavMenu] 锁定怪物: {_enemyLock.Name}");
-        Speak("已锁定");
+        if (speak) Speak("已锁定");
         _lastEnemyTrackMs = Environment.TickCount;   // 雷达节拍从锁定时刻起算：3 秒后念第一句实时位置
         // 2026-08-17 用户要求：怪物锁改为锁定即导航（原仅追踪播报）。
         // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长），owner=怪物锁（只有下键长按能停）
         StealNavigation(_enemyLock);   // 导航归别人 → 撕旧票（锁与导航一一对应）
         RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, _enemyLock);
+        return true;
+    }
+
+    /// <summary>强行锁定"刚扫到的怪"（2026-10-04 用户想法：回车锁怪的第二半）。
+    /// 动作与长按下键**完全同一套**（装怪物槽 + 立刻发起 AI 完整跟随导航 + 战斗中每 3 秒报实时方位/血量），
+    /// 唯一的区别是**不做开关语义**：已经锁着这只也照样重装，不会变成"解锁"
+    /// ——长按下键那套是开关（<see cref="OnDownLongPress"/>），回车兜底要的是"无论如何给老子锁上"。
+    /// 守卫与手柄一致：教学序章地图、mod 的门开着 → 直接拒绝（返回 false）。
+    /// <para><paramref name="speak"/> 默认 false：调用方（<c>GameTargetLock</c>）要先说
+    /// "原生锁不上（太远），已改成强行锁定带路"，装完锁后导航的起步播报是**排队式**
+    /// （<c>interrupt: false</c>），正好排在那句话后面，不互相掐。</para></summary>
+    public static bool ForceLockEnemy(bool speak = false)
+    {
+        if (TutorialBlocked()) return false;
+        if (CurrentMode != Mode.Idle) return false;
+        return LockEnemy(speak);
+    }
+
+    /// <summary>解除怪物锁（长按下键与回车兜底共用一支；只停"怪物锁自己发起的导航"——不误伤别的槽，
+    /// 这条规矩是 2026-08-17 定的）。返回 true = 原本确实锁着（调用方据此决定播报）。</summary>
+    public static bool UnlockEnemy()
+    {
+        if (_enemyLock == null) return false;
+        RouteFollower.StopIfOwner(_enemyLock);
+        _enemyLock = null;
+        return true;
     }
 
     /// <summary>锁定刚播报的交互物（长按右十字）。</summary>

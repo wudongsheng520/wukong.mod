@@ -25,14 +25,23 @@ namespace WkAccess.A11yMod;
 /// 而且<b>必须投影在屏幕里（看得见）</b>、视线不被墙挡。盲人玩家没法自己把镜头转过去，
 /// 所以被拒绝时用 <see cref="CameraTurnKeys.SeekTo"/> 把镜头自动转过去再锁一次。</para>
 ///
+/// <para><b>锁不上怎么补救</b>（分两级，2026-10-04 第二级是用户追加的想法）：
+/// ①游戏挑目标有个硬条件：怪必须投影在屏幕里（看得见）且视线不被墙挡。盲人玩家扫到的怪常在身后，
+/// 所以被拒绝时先用 <see cref="CameraTurnKeys.SeekTo"/> 把镜头自动转到这个怪身上，再锁一次。
+/// ②还是锁不上就退到 mod 自己的<b>强行锁定</b>兜底（<see cref="ForceLockFallback"/>）——
+/// 那半套就是 <c>Alt+I</c> 的怪物锁：装槽 + 自动带路导航 + 战斗中每 3 秒报实时方位/血量。
+/// 两半的差别要跟用户说清楚：原生锁定能让镜头跟着怪、攻击/技能自动选它；强行锁定只能"知道它在哪、
+/// 怎么走过去"，**攻击不会自动对着它**——所以只有原生确实不干了才退这一手。</para>
+///
 /// <para><b>守卫</b>：入口在 <see cref="KeyboardHotkeys.LockScannedEnemy"/>（非游戏内/教学图/输入型页面/
 /// mod 的门/CG/前台窗口）。这里只管"锁定这件事"本身。</para>
 /// </summary>
 internal static class GameTargetLock
 {
     /// <summary>超过这个距离（米）就不自动转向了：怪物扫描半径 60 米，比这更远的怪
-    /// 转过去也锁不上（每个怪自己的 <c>CameraLockDist</c> 更小），直接告诉用户"太远，靠近点"。
-    /// 转向要花 1 秒左右、还会把玩家的镜头搅一遍，不值得为一个锁不上的目标做。</summary>
+    /// 转过去也锁不上（每个怪自己的 <c>CameraLockDist</c> 更小），直接退到强行锁定兜底
+    /// （带路导航在远距离照样有用，这是兜底比"直接放弃"多出来的那一半价值）。
+    /// 转向要花 1 秒左右、还会把玩家的镜头搅一遍，不值得为一个大概率锁不上的目标做。</summary>
     const double SeekMaxMeters = 60.0;
 
     /// <summary>回车（世界里）的全部动作：能锁就锁，已锁着这只就解锁，锁不上就先转向再锁。</summary>
@@ -65,14 +74,24 @@ internal static class GameTargetLock
             }
 
             var cur = LockedActor(pawn);
-            if (ReferenceEquals(cur, target))
+            bool nativeOnTarget = ReferenceEquals(cur, target);
+            bool forcedOnTarget = NavMenu.IsEnemyLockedOn(target);
+
+            if (nativeOnTarget || forcedOnTarget)
             {
-                // 已经锁着这只：按游戏自己的开关口径，再按一次 = 解锁（自动锁那类不能这么解，只播报）
-                if (!HasManualLock(pawn)) { A11yLog.Info($"[锁定] 回车：{name} 已在目标位上（非手动锁），不动"); Speak($"{name}已经在锁定里了"); return; }
-                CallLock(pawn, null, $"解除对 {name} 的锁定");
-                bool stillLocked = ReferenceEquals(LockedActor(pawn), target);
-                A11yLog.Info($"[锁定] 回车：{name} 解锁{(stillLocked ? "没成" : "成功")}");
-                Speak(stillLocked ? $"{name}还在锁定里" : $"已解除对{name}的锁定");
+                // 已经在目标上：回车 = 解锁，两半一起解（游戏那一半的开关只对手动锁生效，
+                // 自动锁/技能锁状态下再调它不会解锁、反而会锁一个它自己挑的目标，所以先判一下）。
+                bool manualNative = nativeOnTarget && HasManualLock(pawn);
+                if (manualNative) CallLock(pawn, null, $"解除对 {name} 的锁定");
+                else if (nativeOnTarget) A11yLog.Info($"[锁定] 回车：{name} 是游戏自己锁上的（自动锁/技能锁），游戏那一半不硬解");
+
+                bool nativeStill = ReferenceEquals(LockedActor(pawn), target);
+                bool forcedStill = forcedOnTarget && !NavMenu.UnlockEnemy();
+                A11yLog.Info($"[锁定] 回车：解除 {name}｜游戏锁定还剩={nativeStill}、强行锁定还剩={forcedStill}");
+                if (nativeStill && !manualNative) Speak($"{name}还锁在游戏里（游戏自己锁的，按回车解不掉）");
+                else if (nativeStill) Speak($"{name}还在锁定里，解不掉");
+                else if (forcedStill) Speak($"{name}还在强行锁定里，解不掉");
+                else Speak($"已解除对{name}的锁定");
                 return;
             }
 
@@ -90,8 +109,8 @@ internal static class GameTargetLock
             double meters = DistanceMeters(pawn, target);
             if (meters > SeekMaxMeters)
             {
-                A11yLog.Info($"[锁定] 游戏拒绝锁定 {name}：约 {meters:F0} 米，超出自动转向范围（{SeekMaxMeters:F0} 米）");
-                Speak($"{name}太远了，约{FmtMeters(meters)}米，靠近点再按回车");
+                A11yLog.Info($"[锁定] 游戏拒绝锁定 {name}：约 {meters:F0} 米，超出自动转向范围（{SeekMaxMeters:F0} 米）→ 直接退到强行锁定");
+                ForceLockFallback(target, name, meters, "太远");
                 return;
             }
 
@@ -115,13 +134,50 @@ internal static class GameTargetLock
             if (TryLock(pawn, target, name)) { Speak($"已锁定{name}，镜头已对准"); return; }
 
             double meters = DistanceMeters(pawn, target);
-            A11yLog.Info($"[锁定] 转向后仍锁不上 {name}（约 {meters:F0} 米）");
-            Speak($"还是锁不上{name}：约{FmtMeters(meters)}米，可能太远、被挡住，或者这一刻不能锁定");
+            A11yLog.Info($"[锁定] 转向后仍锁不上 {name}（约 {meters:F0} 米）→ 退到强行锁定");
+            ForceLockFallback(target, name, meters, "转过去还是锁不上");
         }
         catch (Exception ex)
         {
             A11yLog.Warning($"[锁定] 转向后重试异常: {ex.Message}");
         }
+    }
+
+    /// <summary>原生锁定彻底没戏时的兜底（2026-10-04 用户想法）：改用 mod 自己的<b>强行锁定</b>——
+    /// 就是 <c>Alt+I</c> 那套（<see cref="NavMenu.ForceLockEnemy"/>：装怪物槽 + 立刻发起自动带路导航
+    /// + 战斗中每 3 秒报实时方位/血量）。
+    ///
+    /// <para><b>为什么放在原生之后</b>：两半能给的差得远——原生锁定镜头跟着怪、攻击/技能自动选它；
+    /// 强行锁定只有"它在哪个方向、多少米、怎么走过去"。有原生就绝不用兜底。</para>
+    ///
+    /// <para><b>播报顺序是刻意的</b>：先说自己这句话（<c>interrupt: true</c>），再装锁——
+    /// 装锁会顺手发起导航，导航的起步播报"前往X，全长N米"是**排队式**（<c>interrupt: false</c>），
+    /// 正好排在这句话后面。反过来先装锁再说话，那句话就会把起步播报掐掉。</para></summary>
+    static bool ForceLockFallback(AActor target, string name, double meters, string why)
+    {
+        if (target == null || target.IsDestroyed) { Speak($"{name}已经没了"); return false; }
+
+        // 转向那一秒里玩家可能开了背包/商店：这时候装锁 + 起导航是"在菜单背后偷偷跑"，不能干。
+        if (EnvironmentScanSpeaker.IsInputPageBlocked())
+        {
+            A11yLog.Info($"[锁定] 原生锁不上 {name}（{why}，约 {meters:F0} 米），但现在开着界面，不装强行锁定");
+            Speak($"锁不上{name}，现在开着界面，等关掉再按回车");
+            return false;
+        }
+
+        Speak($"原生锁不上（{why}），已改成强行锁定带路");
+        bool ok = NavMenu.ForceLockEnemy();
+        bool held = NavMenu.IsEnemyLockedOn(target);
+        if (!ok || !held)
+        {
+            A11yLog.Warning($"[锁定] 强行锁定没装上：{name}（{why}，约 {meters:F0} 米）"
+                            + $"｜现在强行锁的是 {ActorName(NavMenu.LockedEnemyActor)}");
+            Speak($"强行锁定也没装上，{name}可能已经没了");
+            return false;
+        }
+
+        A11yLog.Info($"[锁定] 强行锁定成功：{name}（{why}，约 {meters:F0} 米）——镜头与攻击不会跟着它，但导航带路已开工");
+        return true;
     }
 
     /// <summary>把"不是要锁的那个目标"的手动锁清掉：游戏那个入口是开关，留着旧锁会让下一次调用
@@ -196,7 +252,8 @@ internal static class GameTargetLock
         catch { return -1; }
     }
 
-    static string FmtMeters(double m) => m < 0 ? "?" : (m >= 10 ? m.ToString("F0") : m.ToString("F1"));
+    // FmtMeters 已删（2026-10-04）：唯一的用处是"太远了，约X米"那句，现在那种情况直接退到强行锁定，
+    // 距离由导航的起步播报"前往X，全长N米"给，播报里不再需要自己格式化米数。
 
     static string DisplayName(string name) => string.IsNullOrWhiteSpace(name) ? "这个怪" : name;
 
