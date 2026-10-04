@@ -6,10 +6,11 @@ namespace WkAccess.A11y;
 
 /// <summary>
 /// Tolk 屏幕朗读封装（P/Invoke 调用 Tolk.dll，桥接 NVDA/争渡/保益等读屏）。
-/// 2026-09-22：发布包只随 NVDA 那条桥（nvdaControllerClient64.dll）——保益的
-/// BoyCtrl-x64.dll 已按用户要求移出（上游没声明许可证，合规上不干净）。Tolk 加载不到
-/// 某家的桥 DLL 就跳过那家读屏（驱动里每步都判空，不会报错也不会崩），要恢复就补回 DLL，
-/// 详见 csharp\WkAccess\runtime\licenses\来源说明.txt。
+/// 2026-10-04：发布包随三家读屏的桥——NVDA（nvdaControllerClient64.dll）、争渡
+/// （ZDSRAPI_x64.dll）、保益（BoyCtrl-x64.dll）。保益那份 2026-09-22 曾因上游没声明许可证
+/// 移出发布包，2026-10-04 用户要求适配保益与争渡后重新随包（详见 licenses\来源说明.txt）。
+/// Tolk 加载不到某家的桥 DLL 就跳过那家读屏（驱动里每步都判空，不会报错也不会崩）。
+/// 桥 DLL 必须放在游戏主程序同级目录，Tolk 是按纯文件名加载的。
 /// 参考 sig-a11y/tolk 官方 .NET 封装签名：全部接口使用宽字符 (wchar_t*)。
 /// 若 Tolk.dll 加载失败，自动回退为日志输出，不影响 mod 其他功能。
 /// </summary>
