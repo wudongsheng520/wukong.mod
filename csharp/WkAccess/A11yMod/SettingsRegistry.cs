@@ -129,6 +129,10 @@ public static class SettingsRegistry
     /// <summary>「修行页键盘焦点」子开关（默认开；见 <see cref="KeyFocusReclaim"/> 的 TwinEnabled）。</summary>
     public static SettingDef TalentTwinSetting = null!;
 
+    /// <summary>「方向键转镜头」开关（<b>默认开</b>，2026-10-04 用户需求；见 <see cref="CameraTurnKeys"/>）。
+    /// 关掉 = 游戏里方向键恢复"什么也不做"，与加这个功能之前完全一致。</summary>
+    public static SettingDef ArrowCameraSetting = null!;
+
     public static void Init()
     {
         Build();
@@ -314,6 +318,12 @@ public static class SettingsRegistry
         // 单独一条是为了万一这页还有怪状态，能在设置菜单里一句话关掉这一页的处理，别的页面不受影响。
         TalentTwinSetting = Bool(UiGroup, "ui.talentTwin", "修行页键盘焦点", true,
             () => KeyFocusReclaim.TwinEnabled, KeyFocusReclaim.SetTwinEnabled);
+        // 「方向键转镜头」（2026-10-04 用户需求）：游戏内战斗主界面里 ←→ = 左右转镜头、↑↓ = 抬头低头，
+        // 按住连续转、松手就停（机制、守卫、排查判据见 A11yMod/CameraTurnKeys.cs 的类注释）。
+        // 单开一条是为了万一它在某个页面里乱转，能在菜单里一句话关掉（关掉即"方向键在游戏里什么也不做"，
+        // 与加这个功能之前完全一致）。放在「界面显示」这一组（该组里两条也都是键盘/输入相关的）。
+        ArrowCameraSetting = Bool(UiGroup, "ui.arrowCamera", "方向键转镜头", true,
+            () => CameraTurnKeys.Enabled, CameraTurnKeys.SetEnabled);
         _groups.Add(UiGroup);
     }
 

@@ -110,6 +110,9 @@ internal static class KeyBindings
         // J / K 不在这里注册：它们是"按住/松开"而不是"按一下"，加载器键位只有按下沿、没有松开回调，
         // 所以 J/K 由 A11yMod/MouseHoldKeys.cs 自己 10ms 轮询（读 GetAsyncKeyState → 注入鼠标消息）。
         // 那一路的守卫（前台窗口/输入页面/mod 的门/非游戏内）写在 MouseHoldKeys.Allowed 里。
+        // 方向键（游戏内转镜头，2026-10-04）同理由 A11yMod/CameraTurnKeys.cs 自己轮询：加载器键位
+        // 只有按下沿、没有"按住多久"，而转镜头要的是按住连续转、松手就停。
+        // 那一路的守卫（战斗主界面/台上是否全是 HUD/mod 的门/CG/前台窗口）写在 CameraTurnKeys.Allowed 里。
 
         // 注册结果留一行日志：实机若按 F3 没反应，先看这里有没有注册上
         A11yLog.Info("[键位] 已注册: 设置菜单=" + menuKey.KeyString
@@ -117,7 +120,8 @@ internal static class KeyBindings
                      + " 剧情菜单=F2"
                      + " 环境=O/U/I(反向=Shift+O/U/I)"
                      + " Alt+O/U/I=锁定 Alt+Shift+O/U/I=传送 Alt+Enter=解锁全部"
-                     + " \\=朝向 G=血量 H=状态 Alt+\\=信标 Shift+\\=坐标 N=物品描述 J/K=鼠标左/右键按住松开 Tab=重询路线 L=属性菜单");
+                     + " \\=朝向 G=血量 H=状态 Alt+\\=信标 Shift+\\=坐标 N=物品描述 J/K=鼠标左/右键按住松开 Tab=重询路线 L=属性菜单"
+                     + " 方向键=游戏内转镜头（同 J/K 走轮询，不在本表注册）");
 
         // Y（手柄）→ 朗读当前聚焦背包物品的描述（2026-08-14 实测：RegisterGamePadBind 有效，
         // 保持加载器绑定通道；勿改 XInputPoller 双通道——会双播报）

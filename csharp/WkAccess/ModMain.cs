@@ -90,6 +90,7 @@ public sealed class WkAccess : ICSharpMod
         TalentOverviewSpeaker.SetAlive();    // 灵光点修正任务存活标志（热重载复位，2026-08-11）
         XInputPoller.Start();
         MouseHoldKeys.Start();   // 键盘 J/K = 鼠标左/右键按住松开（2026-10-03 用户键位表）
+        CameraTurnKeys.Start();  // 方向键 = 转镜头（只在游戏内战斗主界面生效，2026-10-04 用户需求）
 
         // 剧情导航数据（story.json 剧情表；进度记录已按用户要求移除，2026-08-10）
         StoryData.TryLoad();
@@ -339,6 +340,7 @@ public sealed class WkAccess : ICSharpMod
         SceneMonitor.Stop();
         XInputPoller.Stop();
         MouseHoldKeys.Stop();   // 鼠标键注入轮询停（停时会把按着的左/右键松开，2026-10-03）
+        CameraTurnKeys.Stop();  // 方向键转镜头轮询停（镜头输入是每拍现加的，无需补松开，2026-10-04）
         SpatialBeep.Stop();
         EnvironmentScanSpeaker.Stop();   // 扫描后台任务（叮声循环/延迟播报）存活标志关闭（2026-08-11）
         TalentOverviewSpeaker.Stop();    // 灵光点修正任务存活标志关闭（2026-08-11）
