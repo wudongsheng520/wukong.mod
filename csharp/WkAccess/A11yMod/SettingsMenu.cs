@@ -25,6 +25,11 @@ namespace WkAccess.A11yMod;
 /// 2026-09-25 通用化：第 2/3 层原来硬编码成"剧情站点列表"，加「章节宝箱概览」时会变成两套
 /// 翻项/进入/返回的按键代码（= 早晚分叉）。现在统一由 <see cref="SettingDef.DetailProvider"/>
 /// 提供 <see cref="MenuList"/>：剧情站点、宝箱列表、打坐点列表走同一段按键逻辑，行为天然一致。
+///
+/// 2026-10-04 晚间用户要求：**序号一律挪到最后一声**（"战斗辅助 1/8"，不再念"1/8，战斗辅助"），
+/// 名字与序号之间用空格连读。理由 = 浏览效率：翻条目时头一声必须是名字，位置压尾当附注。
+/// 覆盖第 0/1/3 层（组名、条目、动作）；**第 2 层明细不动**——那里的数字是条目自己的编号/计数
+/// （"6、浮屠界-下层"、"已开 46/49"），由各列表的 Text() 定稿，不是"第几/共几"的位置提示。
 /// </summary>
 public static class SettingsMenu
 {
@@ -433,16 +438,22 @@ public static class SettingsMenu
         }
     }
 
-    /// <summary>只拼"当前选中项"的文本，不发声（开门时的"设置菜单，X/Y，组名"用）。</summary>
+    /// <summary>只拼"当前选中项"的文本，不发声（开门时的"设置菜单，组名 序号"用）。
+    /// <para><b>2026-10-04 晚间用户要求：序号一律挪到最后一声念（"战斗辅助 1/8"，不是"1/8，战斗辅助"）。</b>
+    /// 理由 = 浏览效率：翻条目时先听见的必须是名字，位置信息压尾（听着像"还有几个"的附注，
+    /// 不占头一声）。名字与序号之间**用空格**，不加逗号——用户指定"连读"。
+    /// 第 2 层（明细列表）不动：那里的数字是条目自己的编号/计数（"6、浮屠界-下层"），
+    /// 不是"第几/共几"的位置提示，由各列表的 Text() 自己定稿。</para></summary>
     static string CurrentText()
     {
         switch (_level)
         {
             case 0:
                 var g = SettingsRegistry.Groups[_groupIdx];
-                // 入口型组（复查记录）明确告诉用户"回车打开"，否则盲人不知道这一条要不要进去
+                // 入口型组（复查记录）明确告诉用户"回车打开"，否则盲人不知道这一条要不要进去。
+                // 提示句压在序号后面：序号仍是"最后一声"之前的那个数字，提示句只是补一句怎么用。
                 var hint = g.EnterAction != null ? "，回车打开" : "";
-                return $"{_groupIdx + 1}/{SettingsRegistry.Groups.Count}，{g.Name}{hint}";
+                return $"{g.Name} {_groupIdx + 1}/{SettingsRegistry.Groups.Count}{hint}";
             case 1:
             {
                 var d = CurrentItem;
@@ -452,7 +463,7 @@ public static class SettingsMenu
                 string v = "";
                 if (d.ValueProvider != null) v = "，" + d.ValueProvider();
                 else if (d.Kind != SettingKind.Action) v = "，" + SettingsRegistry.ValueText(d);
-                return $"{_itemIdx + 1}/{CurrentItems.Count}，{d.Name}{v}";
+                return $"{d.Name}{v} {_itemIdx + 1}/{CurrentItems.Count}";
             }
             case 2:
             {
@@ -471,7 +482,7 @@ public static class SettingsMenu
                 // 只有一个动作时不念"1/1"（没得选就别让人以为要左右翻）
                 return item.Actions.Count == 1
                     ? item.Actions[0].Name
-                    : $"{k + 1}/{item.Actions.Count}，{item.Actions[k].Name}";
+                    : $"{item.Actions[k].Name} {k + 1}/{item.Actions.Count}";
             }
         }
     }
