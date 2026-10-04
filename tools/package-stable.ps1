@@ -7,8 +7,10 @@
 #     真实轨迹录制（原 Ctrl+Y）/ 技能表同步（原 Ctrl+S）的文件与调用点已整块移出主线源码
 #     （归档在分支 archive/dev-features-20261002），普通构建也不带；
 #     -p:Stable=true 现在只剩一个作用——**不把这份 DLL 部署进游戏目录**（开发机的 mod 目录留着调试版）。
-# 其余文件（加载器框架 / NAudio / json 数据 / hrtf / ypdh.wav）仍从游戏目录镜像：
-# 游戏目录里的 attack-movesets.bundled.json 等是玩家实机跑出来的最新学习数据，比仓库副本新。
+# 其余文件：加载器框架从游戏目录镜像（那是上游发过来的东西，仓库里没有）；
+# NAudio 那 4 个 DLL 与 hrtf 数据从**仓库/本次构建输出**取（不再依赖游戏目录）；
+# json/tsv/wav 数据文件从游戏目录取——游戏目录里的 attack-movesets.bundled.json 等
+# 是玩家实机跑出来的最新学习数据，比仓库副本新。
 #
 # 产物: release\WkAccess-deploy-<Version>-stable.zip
 # 结构（开箱即用，缺一不可）:
@@ -19,8 +21,8 @@
 #                                          BoyCtrl-x64.dll（上游未声明许可证；用 NVDA 时也不会加载）
 #   b1\Binaries\Win64\CSharpLoader\...      加载器框架（0Harmony/CSharpManager.bin/CSharpModBase.dll/Mono.Cecil x4/SharpDX x2）
 #   b1\Binaries\Win64\CSharpLoader\b1cs.ini 玩家配置：Console=0（不弹黑窗口；仅控制台显示开关，不影响加载）
-#   b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\  mod 本体（DLL+NAudio4+json+hrtf+ypdh.wav+3 个 tsv/json
-#                                          数据文件+sounds\音效，不含玩家日志/坐标数据）
+#   b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\  mod 本体（DLL + 依赖 DLL + 数据文件 + hrtf + sounds\ 音效，
+#                                          具体清单从 WkAccess.csproj 解析，不手写；不含玩家日志/坐标缓存/复查记录）
 #   安装说明.txt / 更新日志.txt             来自 release\（打包前请先写好）
 #   文件校验.txt                            本脚本按打包内容生成的 MD5 清单（完整性核对用）
 #   licenses\                               第三方许可证 + 来源说明（2026-09-22 补）：
@@ -30,6 +32,11 @@
 # 打完包自检（2026-09-21 加）：重新打开 zip 逐条目比大小 + MD5，再断言包里没有 5 个开发功能的类型名。
 #   2026-09-28 加第三道：断言运行时数据文件一个不少（防"新加数据文件忘了补打包清单"）；
 #   名单含 ypdh.wav 与 sounds\ 下随包的 wav（后者有才拷、才验）。
+#   ★ 2026-10-04 重构：**清单不再手写**。随包的 mod 数据文件、依赖 DLL、bin64 挂钩、hrtf 数据源
+#     一律现场从 WkAccess.csproj 解析出来（拷贝与自检用同一份派生结果），杜绝"csproj 加了、
+#     脚本没加"这一类静默失效——此前已栽过两次：2026-09-28 漏 3 个 tsv/json（宝箱一览/稀罕材料/
+#     过桥提示整组消失）、2026-10-02 漏 meditation-coords.bundled.json（打坐点概览退化成"不在这片区域"），
+#     两次都是"开发机上文件一直在，本机永远测不出来"。要加文件只改 csproj 一处即可。
 # 注意: 本文件必须保存为带 BOM 的 UTF-8（PowerShell 5.1 对无 BOM 的 UTF-8 按 GBK 解码，中文会把代码行吃掉）。
 
 param(
@@ -79,10 +86,16 @@ $modDst    = Join-Path $loaderDst 'Mods\WkAccess'
 Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $modDst | Out-Null
 
-# ① bin64 根: 注入钩子 + 语音三件套（本机由 csproj 构建目标从 runtime\ 补齐，这里直接镜像）
-#    2026-09-22 去掉了保益的 BoyCtrl-x64.dll（用户要求）：上游仓库没声明许可证，随包分发不合规；
-#    玩家用 NVDA 时 Tolk 也不会加载它。要恢复保益支持，把该 DLL 放回 bin64 根即可。
-Copy-Item "$bin64\version.dll", "$bin64\Tolk.dll", "$bin64\nvdaControllerClient64.dll", "$bin64\SAAPI64.dll" "$stage\b1\Binaries\Win64"
+# ① bin64 根: 注入钩子 + 语音三件套（version.dll + Tolk/nvdaControllerClient64/SAAPI64）
+#    2026-10-04 起不写死文件名：枚举仓库 csharp\WkAccess\runtime\*.dll（csproj 的 CopyToModsFolder
+#    目标写的就是这一份），源头随仓库走，不依赖游戏目录里还剩什么。
+$runtimeDir = Join-Path $repo 'csharp\WkAccess\runtime'
+if (-not (Test-Path $runtimeDir)) { throw "找不到运行时挂钩目录: $runtimeDir" }
+$runtimeHooks = @(Get-ChildItem $runtimeDir -File -Filter *.dll | Sort-Object Name)
+if ($runtimeHooks.Count -eq 0) { throw "runtime\ 下一个 DLL 都没有（应有 version.dll + Tolk 三件套）: $runtimeDir" }
+New-Item -ItemType Directory -Force -Path "$stage\b1\Binaries\Win64" | Out-Null
+Copy-Item $runtimeHooks.FullName "$stage\b1\Binaries\Win64" -Force
+Write-Host "  [i] bin64 根随包: $($runtimeHooks.Name -join ', ')" -ForegroundColor DarkGray
 
 # ② 加载器框架
 $loader = Join-Path $bin64 'CSharpLoader'
@@ -100,24 +113,70 @@ Console=0
 EnableJit=1
 "@ | Set-Content -Path "$loaderDst\b1cs.ini" -Encoding ASCII
 
-# ④ mod 本体（DLL 取刚构建的稳定版；数据文件取游戏目录最新镜像；剔除玩家数据: 日志/坐标缓存）
+# ④ mod 本体（DLL 取刚构建的稳定版；清单从 csproj 派生；剔除玩家数据: 日志/坐标缓存/复查记录）
 $mod = Join-Path $loader 'Mods\WkAccess'
-Copy-Item $stableDll "$modDst\WkAccess.dll"
-# 2026-10-02 补齐：meditation-coords.bundled.json（2026-10-01 新增的"打坐点坐标兜底表"）。
-# 它跟下面那 3 个 tsv 是同一类隐患——csproj 的 CopyToModsFolder 有、打包清单没有，
-# 结果是稳定包里"本章打坐点概览"在枚举不到活体 actor 时又退化成"不在这片区域"，
-# 而开发机上文件一直在，本机永远测不出来。加文件时两处（拷贝 + 下面第 ⑨.5 节的自检名单）都要补。
-Copy-Item "$mod\NAudio.Core.dll", "$mod\NAudio.Wasapi.dll", "$mod\NAudio.WinMM.dll", `
-          "$mod\NAudio.dll", "$mod\areas.json", "$mod\meditation-coords.bundled.json", "$mod\story.json", "$mod\bundled-paths.json", "$mod\bundled-marks.json", `
-          "$mod\attack-movesets.bundled.json", "$mod\attack-skeletons.bundled.json", `
-          "$mod\attack-warnings.bundled.json", "$mod\shrine-coords.bundled.json", `
-          "$mod\ypdh.wav" $modDst
-# 2026-09-28 补齐：下列 3 个运行时数据文件此前漏拷，导致稳定包里"宝箱一览 / 稀罕材料一览 /
-# 过桥提示"三个功能在玩家机器上静默失效（文件读不到 → 菜单整组不见）。开发机上这三个文件
-# 一直存在，所以本机测试永远发现不了。改动本清单时请对照 WkAccess.csproj 的
-# CopyToModsFolder 目标，两处必须一致（csproj 那份才是权威清单）。
-Copy-Item "$mod\chest-overview.tsv", "$mod\rare-materials.tsv", "$mod\bundled-narrow.json" $modDst
-Copy-Item "$mod\hrtf" "$modDst\hrtf" -Recurse
+
+# ── ④.0 从 WkAccess.csproj 解析"必须随包的东西"（唯一权威来源，改文件只改 csproj）──────────
+$projPath = Join-Path $repo 'csharp\WkAccess\WkAccess.csproj'
+if (-not (Test-Path $projPath)) { throw "找不到工程文件: $projPath" }
+$projDir = Split-Path -Parent $projPath
+$csprojText = [System.IO.File]::ReadAllText($projPath, [System.Text.Encoding]::UTF8)
+
+# ④.0-a mod 目录数据文件：<None Include="X"> 里非通配、非仓库外相对路径的那些
+$dataFiles = New-Object System.Collections.ArrayList
+foreach ($m in [regex]::Matches($csprojText, '<None\s+Include="([^"]+)"')) {
+    $inc = $m.Groups[1].Value
+    if ($inc -match '[*?]') { continue }     # sounds\*.wav 这类通配（玩家可选音效）单独处理
+    if ($inc -match '^\.\.') { continue }    # HRTF 源在 tools\ 下，单独处理
+    [void]$dataFiles.Add($inc)
+}
+if ($dataFiles.Count -eq 0) { throw "没能从 csproj 解析出任何数据文件（脚本与工程结构脱节了）: $projPath" }
+
+# ④.0-b 依赖 DLL：csproj 的 CopyToModsFolder 里写死的 $(OutputPath)\xxx.dll
+$depDlls = @()
+foreach ($m in [regex]::Matches($csprojText, '\$\(OutputPath\)\\([A-Za-z0-9_.]+\.dll)')) {
+    $n = $m.Groups[1].Value
+    if ($depDlls -notcontains $n) { $depDlls += $n }
+}
+if ($depDlls.Count -eq 0) { throw "没能从 csproj 解析出依赖 DLL 清单（NAudio 那 4 个）: $projPath" }
+
+# ④.0-c HRTF 数据源：csproj 里 <None Include="..\..\tools\...\*.wav" Link="hrtf\...">
+$hrtfGlob = $null
+foreach ($m in [regex]::Matches($csprojText, '<None\s+Include="((?:\.\.\\)+[^"]*\.wav)"')) { $hrtfGlob = $m.Groups[1].Value }
+if (-not $hrtfGlob) { throw "没能从 csproj 解析出 HRTF 数据源（hrtf\ 那条 None Include）: $projPath" }
+$hrtfSrcDir = Split-Path -Parent (Join-Path $projDir $hrtfGlob)
+if (-not (Test-Path $hrtfSrcDir)) { throw "HRTF 数据源目录不存在: $hrtfSrcDir" }
+$hrtfFiles = @(Get-ChildItem $hrtfSrcDir -File -Filter *.wav | Sort-Object Name)
+if ($hrtfFiles.Count -eq 0) { throw "HRTF 数据源里没有 wav: $hrtfSrcDir" }
+
+Copy-Item $stableDll "$modDst\WkAccess.dll" -Force
+
+# ④-a 数据文件：从游戏目录取（attack-movesets.bundled.json 是玩家实机跑出来的最新学习数据，比仓库副本新）
+$missingSrc = New-Object System.Collections.ArrayList
+foreach ($f in $dataFiles) {
+    $src = Join-Path $mod $f
+    if (-not (Test-Path $src)) { [void]$missingSrc.Add($f); continue }
+    Copy-Item $src $modDst -Force
+}
+if ($missingSrc.Count -gt 0) {
+    throw ("游戏目录里缺这些运行时数据文件（先构建一次让 csproj 把它们部署到游戏目录，再打包）：`n  " +
+           ($missingSrc -join "`n  "))
+}
+
+# ④-b 依赖 DLL：从本次构建输出取（与 WkAccess.dll 同一批构建，不依赖游戏目录里那份是不是旧版）
+$outDir = Join-Path $repo 'csharp\WkAccess\bin\Debug\net472'
+foreach ($n in $depDlls) {
+    $src = Join-Path $outDir $n
+    if (-not (Test-Path $src)) { throw "构建输出里没有依赖 DLL: $src（csproj 的 PackageReference 改了？）" }
+    Copy-Item $src $modDst -Force
+}
+
+# ④-c HRTF：从仓库数据源（与 csproj 同源）整份拷，数量留给自检核对
+New-Item -ItemType Directory -Force -Path "$modDst\hrtf" | Out-Null
+Copy-Item $hrtfFiles.FullName "$modDst\hrtf" -Force
+
+Write-Host ("  [i] mod 目录随包: 依赖 DLL {0} 个 + 数据文件 {1} 个 + hrtf {2} 个" -f `
+            $depDlls.Count, $dataFiles.Count, $hrtfFiles.Count) -ForegroundColor DarkGray
 
 # 2026-09-28 补齐（同类隐患）：sounds\ 是"玩家可自行丢 wav 覆盖三类扫描音"的目录，由 mod 运行时
 # 自动建立，所以它可能是个空目录（正常，本机现在就是空的）。此前打包脚本完全不看这个目录——
@@ -204,38 +263,43 @@ if ($bad.Count -gt 0) {
     throw "打包自检失败（$($bad.Count) 项）"
 }
 
-# ⑨.5 自检三：运行时数据文件一个都不能少（2026-09-28 加）─────────────────────────
-# 教训：chest-overview.tsv / rare-materials.tsv / bundled-narrow.json 是 09-25~09-28 陆续
-# 加进 mod 的，当初打包脚本的清单没跟着补 → 发出去的包缺这 3 个文件，对应功能在玩家机器上
-# 静默失效（读不到文件 → 菜单整组不见，不报错不闪退），开发机上文件齐全所以本机永远测不出来。
-# 下面这份名单是"玩家必须有、缺了就是功能缺失"的数据文件；每加一个新数据文件，
-# 这里和 WkAccess.csproj 的 CopyToModsFolder 目标都要各补一行。
+# ⑨.5 自检三：必需的运行时文件一个都不能少（2026-09-28 加；2026-10-04 起名单从 csproj 派生）──
+# 教训：chest-overview.tsv / rare-materials.tsv / bundled-narrow.json（09-28）、
+# meditation-coords.bundled.json（10-02）都曾"csproj 加了、打包清单没加" → 发出去的包缺文件，
+# 对应功能在玩家机器上静默失效（读不到文件不报错不闪退），而开发机文件齐全，本机永远测不出来。
+# 现在这份名单与第 ④ 步拷贝用的是同一份派生结果（$dataFiles / $runtimeHooks / $hrtfFiles），
+# 结构上不可能再对不上；真要漏只可能是 csproj 自己漏（那就该在 csproj 里补）。
 $missingData = New-Object System.Collections.ArrayList
-$requiredData = @(
-    'areas.json', 'story.json',
-    'meditation-coords.bundled.json',           # 2026-10-02 补：打坐点坐标兜底表（同一天新加）
-    'bundled-paths.json', 'bundled-marks.json', 'bundled-narrow.json',
-    'attack-movesets.bundled.json', 'attack-skeletons.bundled.json', 'attack-warnings.bundled.json',
-    'shrine-coords.bundled.json',
-    'chest-overview.tsv', 'rare-materials.tsv',
-    'ypdh.wav'                                  # 2026-09-28 补：导航自定义"叮"音效，此前会拷但不验
-)
 $za2 = [System.IO.Compression.ZipFile]::OpenRead($zip)
 $present = @{}
 foreach ($e in $za2.Entries) { $present[$e.FullName -replace '/', '\'] = $true }
 $za2.Dispose()
-foreach ($f in $requiredData) {
+foreach ($f in $dataFiles) {
     $rel = "b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\$f"
     if (-not $present.ContainsKey($rel)) { $missingData += $f }
+}
+foreach ($rf in $runtimeHooks) {
+    $rel = "b1\Binaries\Win64\$($rf.Name)"
+    if (-not $present.ContainsKey($rel)) { $missingData += "bin64\$($rf.Name)" }
+}
+$hrtfInZip = @($present.Keys | Where-Object { $_ -like 'b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\hrtf\*.wav' })
+if ($hrtfInZip.Count -ne $hrtfFiles.Count) {
+    $missingData += "hrtf\ 数量不对（包内 $($hrtfInZip.Count) / 数据源 $($hrtfFiles.Count)）"
 }
 # sounds\ 下随包的 wav 也要逐个验（列在 $soundFiles 里的就是打算发出去的，少一个就是漏）
 foreach ($sf in $soundFiles) {
     $rel = "b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\sounds\$($sf.Name)"
     if (-not $present.ContainsKey($rel)) { $missingData += "sounds\$($sf.Name)" }
 }
+# 第三方许可证（LGPL 随包分发必须附全文）与玩家配置
+foreach ($lf in Get-ChildItem $licenses -File -Recurse) {
+    $rel = 'licenses\' + $lf.FullName.Substring($licenses.Length + 1)
+    if (-not $present.ContainsKey($rel)) { $missingData += $rel }
+}
+if (-not $present.ContainsKey('b1\Binaries\Win64\CSharpLoader\b1cs.ini')) { $missingData += 'CSharpLoader\b1cs.ini' }
 if ($missingData.Count -gt 0) {
-    $missingData | ForEach-Object { Write-Host "  [X] 包内缺少运行时数据文件: $_（对应功能在玩家机器上会静默失效）" -ForegroundColor Red }
-    throw "打包自检失败：缺 $($missingData.Count) 个运行时数据文件（见上方清单）"
+    $missingData | ForEach-Object { Write-Host "  [X] 包内缺少运行时文件: $_（对应功能在玩家机器上会静默失效）" -ForegroundColor Red }
+    throw "打包自检失败：缺 $($missingData.Count) 个运行时文件（见上方清单）"
 }
 if ($present.ContainsKey('b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\WkAccess.log')) {
     Write-Host "  [!] 包内含 WkAccess.log（玩家日志不该随包发出，请检查 staging 来源）" -ForegroundColor DarkYellow
