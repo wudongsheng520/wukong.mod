@@ -40,8 +40,10 @@ namespace WkAccess.A11yMod;
 /// <c>F2</c> 退出、<c>J</c>/<c>K</c> 鼠标左/右键按住松开、<c>N</c> 朗读当前物品描述。
 /// （物品描述键原本按用户表写成 <c>V</c>，实机核对游戏键位后换成 <c>N</c>：游戏里 <c>V</c> 是棍花与排序，
 /// 详见 <c>docs/键盘键位表-20261003.md</c> §七。）
-/// <b>2026-10-04 追加</b>：世界里 <c>回车</c> = 锁定刚扫到的怪（走游戏自己的锁定系统，见
-/// <see cref="GameTargetLock"/>）；战斗主界面里 <c>方向键</c> = 转镜头（<see cref="CameraTurnKeys"/>）。
+/// <b>2026-10-04 追加</b>：世界里 <c>回车</c> = 锁定"刚扫到的那个目标"（按最后一次扫描的类型分发：
+/// 怪走游戏自己的锁定系统 <see cref="GameTargetLock"/>，建筑/交互物走 mod 自己的锁槽；
+/// 二次追加把三个 <c>Alt+Shift+O/U/I</c> 传送键**统一成 <c>Shift+回车</c>**，随当前锁定的目标走，
+/// 见 <c>docs/键盘键位表-20261003.md</c> §十二）；战斗主界面里 <c>方向键</c> = 转镜头（<see cref="CameraTurnKeys"/>）。
 /// 实现体在 <see cref="KeyboardHotkeys"/>（本文件只管注册与"谁的门归谁"的分发）。
 /// <b>注意这是"加回键盘"，不是"恢复旧键位"</b>：旧的那批 <c>Ctrl+字母</c> 一个都没回来，
 /// 战斗类开关（秒怪/无敌/隐身/无冷却/群殴/攻击预警/伤害播报/环境生物扫描）仍然只在设置菜单里。</para>
@@ -70,7 +72,7 @@ internal static class KeyBindings
         Utils.RegisterKeyBind(Key.BACK, SettingsMenu.OnBack);
 
         // ── 2026-10-03 键盘适配（用户键位表）：游戏内环境 / 导航 / 状态 ──
-        // 三类扫描正向键 O/U/I（反向 = 加 Shift，见下）；Alt+键 锁定/解锁；Alt+Shift+键 传送。
+        // 三类扫描正向键 O/U/I（反向 = 加 Shift，见下）；Alt+键 锁定/解锁；Shift+回车 传送到当前锁定目标。
         // 全部走 KeyboardHotkeys：守卫口径与手柄那套一致（非游戏内/教学/输入页面/mod 的门开着 → 静默）。
         Utils.RegisterKeyBind(Key.O, KeyboardHotkeys.InteractScan);
         Utils.RegisterKeyBind(Key.U, KeyboardHotkeys.BuildingScan);
@@ -85,9 +87,9 @@ internal static class KeyBindings
         Utils.RegisterKeyBind(ModifierKeys.Alt, Key.I, KeyboardHotkeys.AltI);   // 锁怪（界面里不再做任何事，2026-10-04 用户要求删掉激活焦点项）
         Utils.RegisterKeyBind(ModifierKeys.Alt, Key.U, KeyboardHotkeys.ToggleBuildingLock);
         Utils.RegisterKeyBind(ModifierKeys.Alt, Key.O, KeyboardHotkeys.ToggleInteractLock);
-        Utils.RegisterKeyBind(ModifierKeys.Alt | ModifierKeys.Shift, Key.I, KeyboardHotkeys.TeleportToEnemyLock);
-        Utils.RegisterKeyBind(ModifierKeys.Alt | ModifierKeys.Shift, Key.U, KeyboardHotkeys.TeleportToBuildingLock);
-        Utils.RegisterKeyBind(ModifierKeys.Alt | ModifierKeys.Shift, Key.O, KeyboardHotkeys.TeleportToInteractLock);
+        // 2026-10-04 用户要求统一入口：传送从 Alt+Shift+U/I/O 三键改成 Shift+回车一键
+        // （按"当前锁定的那个目标"分发，见 KeyboardHotkeys.TeleportToLockedTarget）。
+        Utils.RegisterKeyBind(ModifierKeys.Shift, Key.ENTER, KeyboardHotkeys.TeleportToLockedTarget);
         Utils.RegisterKeyBind(ModifierKeys.Alt, Key.OEM_5, KeyboardHotkeys.ToggleBeacon);   // Alt+\ 声呐信标
         Utils.RegisterKeyBind(ModifierKeys.Shift, Key.OEM_5, KeyboardHotkeys.SpeakCoords);  // Shift+\ 当前坐标
         // Alt+Enter 解锁全部锁定目标（等价"每个锁各按一次解锁"；导航只停这些锁自己发起的那条）
@@ -122,9 +124,9 @@ internal static class KeyBindings
                      + " 上下=" + upKey.KeyString + "/" + downKey.KeyString + " 左右/回车/E=门内"
                      + " 剧情菜单=F2"
                      + " 环境=O/U/I(反向=Shift+O/U/I)"
-                     + " Alt+O/U/I=锁定 Alt+Shift+O/U/I=传送 Alt+Enter=解锁全部"
+                     + " Alt+O/U/I=锁定 Shift+回车=传送到锁定目标 Alt+Enter=解锁全部"
                      + " \\=朝向 G=血量 H=状态 Alt+\\=信标 Shift+\\=坐标 N=物品描述 J/K=鼠标左/右键按住松开 Tab=重询路线 L=属性菜单"
-                     + " 回车=锁定刚扫到的怪（世界里）"
+                     + " 回车=锁定刚扫到的目标（世界里，按最后一次扫描的类型分发：怪=原生优先/建筑与交互物=强行锁定）"
                      + " 方向键=游戏内转镜头（同 J/K 走轮询，不在本表注册）");
 
         // Y（手柄）→ 朗读当前聚焦背包物品的描述（2026-08-14 实测：RegisterGamePadBind 有效，
@@ -246,14 +248,17 @@ internal static class KeyBindings
     /// <summary>回车：复查门开着 → <b>Ctrl+回车</b> 清空记录（不按 Ctrl 则静默不动作）；
     /// 设置菜单开着 → 交给设置菜单（开关/进入/执行）；
     /// 剧情菜单/传送确认框 → 与 E 同款（确认当前项 / 执行传送）；
-    /// <b>四扇门都不开 → 世界里锁定"刚扫到的怪"</b>（2026-10-04 用户需求，
-    /// <see cref="KeyboardHotkeys.LockScannedEnemy"/>，走游戏自己的锁定系统）。
+    /// <b>四扇门都不开 → 世界里锁定"刚扫到的那个目标"</b>（2026-10-04 用户需求，
+    /// <see cref="KeyboardHotkeys.LockScannedTarget"/>：按最后一次扫描的类型分发——
+    /// 怪走游戏自己的锁定系统，建筑/交互物走 mod 自己的锁槽）。
     /// <para>为什么清空藏在"Ctrl+回车"里：清空不可逆，而回车是门内最顺手的键，单按回车就清太容易误清；
     /// 加一个 Ctrl 等于"两道手"，且只在复查门内有效（<see cref="ReviewMode.ClearAll"/> 自己还会再核一遍门开着没有）。</para>
     /// <para>为什么不在 <see cref="ReviewMode"/> 里判断 Ctrl：那层只管"门"的状态，组合键归键位层管
     /// （2026-10-02 撤 Ctrl+L 时把原来藏在 ReviewMode 里的 Shift 判断移到了这里）。</para>
-    /// <para>锁怪那一条的守卫在 <see cref="KeyboardHotkeys.LockScannedEnemy"/> 里（非游戏内/教学图/
-    /// 输入型页面/mod 的门/CG/前台窗口）——游戏在菜单里本来就用回车当确认，那些场合一律不碰。</para></summary>
+    /// <para>锁目标那一条的守卫在 <see cref="KeyboardHotkeys.LockScannedTarget"/> 里（非游戏内/教学图/
+    /// 输入型页面/mod 的门/CG/前台窗口）——游戏在菜单里本来就用回车当确认，那些场合一律不碰。
+    /// <b>Shift+回车</b>（传送到锁定目标）不在这一支里：它自己注册、走自己那道守卫
+    /// （四扇门开着时由 <c>WorldKeyOk</c> 挡掉），门内不会抢"确认"。</para></summary>
     static void OnEnterOrClearReview()
     {
         try
@@ -266,8 +271,8 @@ internal static class KeyBindings
             if (SettingsMenu.IsOpen) { SettingsMenu.OnEnter(); return; }
             if (NavMenu.CurrentMode == NavMenu.Mode.Selecting) { NavMenu.OnConfirm(); return; }
             if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm) { NavMenu.OnTeleportConfirm(); return; }
-            // 四扇门都不开：世界里回车 = 锁定刚扫到的怪（走游戏自己的锁定，见 GameTargetLock）
-            KeyboardHotkeys.LockScannedEnemy();
+            // 四扇门都不开：世界里回车 = 锁定刚扫到的目标（见 KeyboardHotkeys.LockScannedTarget）
+            KeyboardHotkeys.LockScannedTarget();
         }
         catch (Exception ex) { A11yLog.Error($"[键位] 回车处理异常: {ex.Message}"); }
     }

@@ -5,7 +5,9 @@ using WkAccess.BM.Navigation;
 namespace WkAccess.A11yMod;
 
 /// <summary>
-/// 键盘回车 = 锁定"刚扫到的那个怪"（2026-10-04 用户需求），走的是<b>游戏自己的锁定系统</b>。
+/// 回车锁定里**怪物这一半**（2026-10-04 用户需求），走的是<b>游戏自己的锁定系统</b>。
+/// （回车的统一分发在 <see cref="KeyboardHotkeys.LockScannedTarget"/>：建筑/交互物那两类由
+/// <c>NavMenu.ToggleScannedBuilding/ToggleScannedInteract</c> 走 mod 自己的锁槽，不到这里来。）
 ///
 /// <para><b>用户要的场景</b>：跑图时按 <c>I</c> 扫到一个怪 → 按回车 → 这个怪被锁上、攻击也对准它。
 /// （原先只有两条路：<c>Alt+I</c> 用 mod 自己的锁槽带路、<c>Alt+Shift+I</c> 传送过去。）</para>
@@ -37,7 +39,7 @@ namespace WkAccess.A11yMod;
 /// 原生锁定成功，强行锁定成功"）：全过程就这两句结果，加解锁的"已解锁"和出错的短句，
 /// 中间过程（转镜头、清旧锁、游戏拒绝）只进日志。</para>
 ///
-/// <para><b>守卫</b>：入口在 <see cref="KeyboardHotkeys.LockScannedEnemy"/>（非游戏内/教学图/输入型页面/
+/// <para><b>守卫</b>：入口在 <see cref="KeyboardHotkeys.LockScannedTarget"/>（非游戏内/教学图/输入型页面/
 /// mod 的门/CG/前台窗口）。这里只管"锁定这件事"本身。</para>
 /// </summary>
 internal static class GameTargetLock
@@ -48,15 +50,18 @@ internal static class GameTargetLock
     /// 转向要花 1 秒左右、还会把玩家的镜头搅一遍，不值得为一个大概率锁不上的目标做。</summary>
     const double SeekMaxMeters = 60.0;
 
-    /// <summary>回车（世界里）的全部动作：能锁就锁，已锁着这只就解锁，锁不上就先转向再锁，
-    /// 还是不行退强行锁定。播报只有结果那一句（见类注释）。</summary>
-    public static void OnEnterKey()
+    /// <summary>回车（世界里）锁怪的全部动作：能锁就锁，已锁着这只就解锁，锁不上就先转向再锁，
+    /// 还是不行退强行锁定。播报只有结果那一句（见类注释）。
+    /// 只有"最后扫到的是怪"时才会被调到（<see cref="EnvironmentScanner.LastSpokenKind"/>）。</summary>
+    public static void LockScannedEnemy()
     {
         try
         {
             var enemy = EnvironmentScanner.LastSpokenEnemy;
             if (enemy == null)
             {
+                // 兜底（正常到不了这里）：分发已经按"最后扫到的是怪"过滤过一遍，只有
+                // EnvironmentScanner 的静态字段被换掉/复位时才会出现"说是怪、却取不到怪"。
                 A11yLog.Info("[锁定] 回车：还没扫过怪（先按 I）");
                 Speak("先按 I 扫一个怪");
                 return;

@@ -790,7 +790,8 @@ public static class NavMenu
     }
 
     /// <summary>锁定点传送执行体（2026-10-03 从 <see cref="OnTeleportConfirm"/> 抽出，供两处调用：
-    /// ① 手柄询问后确认（原来的唯一调用点）；② 键盘 Alt+Shift+I/U/O 免询问直传，见 <see cref="RequestLockTeleport"/>）。
+    /// ① 手柄询问后确认（原来的唯一调用点）；② 键盘免询问直传（<see cref="OnCurrentLockTeleportRequest"/>，
+    /// 2026-10-03 是 Alt+Shift+I/U/O，2026-10-04 统一成 Shift+回车，见 <see cref="RequestLockTeleport"/>）。
     /// 校验已在调用方做完（存活/同图），这里只管落点与发动：
     /// <para>落点偏移（2026-09-19 改）：**只在拿不到交互锚点时生效**的兜底值——
     /// 活体敌人（怪物/Boss）退 5 米，其余（交互物/NPC/建筑）保持 2 米。
@@ -835,9 +836,11 @@ public static class NavMenu
     /// 进入传送确认态后左右切确认/取消、A键定、长按上键退出（与剧情菜单传送同款）。
     /// 守护：仅 Idle 态可进入；动态目标已死/已消失不给传；
     /// 坐标必须同图（MapBoundsProvider.IsSameMap，跨图不瞬移）。
-    /// instant=true（键盘 Alt+Shift+U）：免询问直传，不进入确认态，上面的校验照做。
+    /// <para>键盘那条免询问直传 2026-10-04 起不再走这里（改成 <see cref="OnCurrentLockTeleportRequest"/>）：
+    /// 这条回到"只有手柄双击"一个入口，`instant` 形参随之删掉（原来只为键盘那三键存在），
+    /// 锁空时也就回到"静默不打扰"——手柄双击锁空 = 两次扫描。</para>
     /// </summary>
-    public static void OnLandmarkTeleportRequest(bool instant = false)
+    public static void OnLandmarkTeleportRequest()
     {
         if (TutorialBlocked()) return;
         if (CurrentMode != Mode.Idle)   // 菜单/传送确认中装聋
@@ -848,11 +851,10 @@ public static class NavMenu
         if (_landmarkLock == null)
         {
             A11yLog.Debug("[NavMenu] 双击左键：建筑锁已空，忽略（当两次扫描）");
-            if (instant) Speak("没有锁定的建筑，先按 Alt+U 锁定");
             return;
         }
         A11yLog.Debug("[NavMenu] 建筑锁传送询问");
-        RequestLockTeleport(_landmarkLock, instant: instant);
+        RequestLockTeleport(_landmarkLock);
     }
 
     /// <summary>
@@ -861,9 +863,9 @@ public static class NavMenu
     /// 进入传送确认态后左右切确认/取消、A键定、长按上键退出（与剧情菜单传送同款）。
     /// 守护：仅 Idle 态可进入；动态目标已死/已消失不给传；
     /// 坐标必须同图（MapBoundsProvider.IsSameMap，跨图不瞬移）。
-    /// instant=true（键盘 Alt+Shift+O）：免询问直传，不进入确认态，上面的校验照做。
+    /// （键盘那条免询问直传 2026-10-04 起走 <see cref="OnCurrentLockTeleportRequest"/>，同建筑锁那条。）
     /// </summary>
-    public static void OnInteractTeleportRequest(bool instant = false)
+    public static void OnInteractTeleportRequest()
     {
         if (TutorialBlocked()) return;
         if (CurrentMode != Mode.Idle)   // 菜单/传送确认中装聋
@@ -874,11 +876,10 @@ public static class NavMenu
         if (_interactLock == null)
         {
             A11yLog.Debug("[NavMenu] 双击右键：交互物锁已空，忽略（当两次扫描）");
-            if (instant) Speak("没有锁定的可交互物，先按 Alt+O 锁定");
             return;
         }
         A11yLog.Debug("[NavMenu] 交互物锁传送询问");
-        RequestLockTeleport(_interactLock, instant: instant);
+        RequestLockTeleport(_interactLock);
     }
 
     /// <summary>
@@ -886,9 +887,9 @@ public static class NavMenu
     /// 原 08.22.4"战斗窄例外"右十字入口已删除——战斗中下键本就活着，统一用双击下键）。
     /// 只认怪物锁（_enemyLock）；锁空/非空闲态忽略（锁空时双击=两次扫描，静默不打扰）。
     /// 传送目标取怪物实时位置；确认后直接闪现到怪身边继续战斗。
-    /// instant=true（键盘 Alt+Shift+I）：免询问直传，不进入确认态，存活/同图校验照做。
+    /// （键盘那条免询问直传 2026-10-04 起走 <see cref="OnCurrentLockTeleportRequest"/>，同建筑锁那条。）
     /// </summary>
-    public static void OnEnemyTeleportRequest(bool instant = false)
+    public static void OnEnemyTeleportRequest()
     {
         if (TutorialBlocked()) return;
         if (CurrentMode != Mode.Idle)
@@ -899,18 +900,60 @@ public static class NavMenu
         if (_enemyLock == null)
         {
             A11yLog.Debug("[NavMenu] 双击下键：怪物锁已空，忽略（当两次扫描）");
-            if (instant) Speak("没有锁定的怪物，先按 Alt+I 锁定");
             return;
         }
         A11yLog.Debug("[NavMenu] 怪物传送询问");
         // 落点按"大个子活体"退 5 米（2026-09-19 用户要求）：怪的身体中心 + 它所在高度，
         // 2 米落点会直接落在怪身上卡住（凤翅将军实测）。
-        RequestLockTeleport(_enemyLock, farLanding: true, instant: instant);
+        RequestLockTeleport(_enemyLock, farLanding: true);
+    }
+
+    /// <summary>
+    /// 键盘 <c>Shift+回车</c>：传送到"我现在锁着的那个目标"（2026-10-04 用户要求：
+    /// "原本的传送统一改到 shift+回车，传送本身就是再锁定的状态下才生效的"）。
+    ///
+    /// <para><b>取哪个锁</b>：<see cref="CurrentLock"/> = **最近锁定的那个槽**（同时锁着好几个时，
+    /// 就是刚锁的那个——用户刚按完回车锁上什么，Shift+回车就去那儿）。
+    /// 一个锁都没有 → 明确出声"没有锁定的目标，先按回车锁定"（用户要的"只在锁定状态下生效"）。</para>
+    ///
+    /// <para><b>免询问直传</b>：与原 Alt+Shift+I/U/O 同款（<c>instant: true</c>），
+    /// 校验一条不少（已消失/已击败/跨图 → 出声拦下）。怪物槽落点仍退 5 米。</para>
+    ///
+    /// <para><b>剧情站不一样</b>：锁的是剧情站（<c>_storyLock</c>）时走 <see cref="TryTeleportStation"/>
+    /// ——那条路会**重新解析站点**（Boss 出生后能拿到真身坐标）并按 <c>st.Pos</c> 的可信度做同图判定，
+    /// 比锁定时刻那份快照准。剧情站点菜单里那条 <c>→</c> 传送路径**一字未动**，也不要求任何锁定状态
+    /// （用户原话："剧情站点的传送不受锁定状态影响"）；这里只是把"已经锁着的剧情站"也接上同一个键。</para>
+    /// </summary>
+    public static void OnCurrentLockTeleportRequest()
+    {
+        if (TutorialBlocked()) return;
+        if (CurrentMode != Mode.Idle)   // 菜单/传送确认中装聋（同三个旧入口）
+        {
+            A11yLog.Info($"[NavMenu] Shift+回车 传送忽略：当前非空闲态（{CurrentMode}）");
+            return;
+        }
+        var t = CurrentLock();
+        if (t == null)
+        {
+            A11yLog.Info("[NavMenu] Shift+回车 传送：一个锁都没有");
+            Speak("没有锁定的目标，先按回车锁定");
+            return;
+        }
+        if (ReferenceEquals(t, _storyLock) && t.Station != null)
+        {
+            A11yLog.Info($"[NavMenu] Shift+回车 传送（剧情站）: {t.Name}");
+            TryTeleportStation(t.Station);
+            return;
+        }
+        A11yLog.Info($"[NavMenu] Shift+回车 传送: {t.Name}"
+                     + $"（{(ReferenceEquals(t, _enemyLock) ? "怪物锁" : ReferenceEquals(t, _landmarkLock) ? "建筑锁" : "交互物锁")}）");
+        RequestLockTeleport(t, farLanding: ReferenceEquals(t, _enemyLock), instant: true);
     }
 
     /// <summary>传送询问共用逻辑（2026-08-23 初版，08.22.4 抽取复用）：存活校验 → 实时坐标 → 同图判定 → 进入传送确认态。
     /// farLanding（2026-09-19）= 落点退 5 米（怪物锁），否则按目标类型自动判（见 LockedTargetOffsetCm）。
-    /// instant（2026-10-03）= 免询问直传（键盘 Alt+Shift+I/U/O 专用）：同样的校验照做，过了就直接
+    /// instant（2026-10-03）= 免询问直传（键盘专用，原 Alt+Shift+I/U/O，2026-10-04 起统一为 Shift+回车
+    /// 走 <see cref="OnCurrentLockTeleportRequest"/>）：同样的校验照做，过了就直接
     /// <see cref="StartLockTeleport"/>，不进入 <see cref="Mode.TeleportConfirm"/>——组合键本身就是"想清楚了"的动作，
     /// 不必再学手柄那样选一轮确认。手柄路径（instant=false）行为完全不变。</summary>
     static void RequestLockTeleport(NavPoint? target, bool farLanding = false, bool instant = false)
@@ -1034,14 +1077,116 @@ public static class NavMenu
         }
     }
 
-    /// <summary>锁定刚播报的建筑（长按左十字）。</summary>
-    static void LockBuilding()
+    // ── 回车统一入口（2026-10-04 用户要求：锁定都放到回车上）────────────────
+    //
+    // 用户原话："alt+u/i/o 是锁定建筑/怪物/交互物，我现在想直接统一入口，都放到回车上。比如我在跑图的时候，
+    // 按 u 键扫到一个建筑，直接按回车就能锁定上，用的是强行锁定的模块；如果是按 i 键扫到一个怪物，
+    // 那就是优先原生锁定，不行就强行锁定；如果是 o 键扫到的交互物，也是强行锁定模块。"
+    //
+    // 所以回车按"最后扫到的是哪一类"分发（EnvironmentScanner.LastSpokenKind，分发在
+    // KeyboardHotkeys.LockScannedTarget）：怪物那一半在 A11yMod/GameTargetLock.cs（原生优先 + 强行兜底），
+    // 建筑/交互物这两半就是这里 —— 它们本来就只有"强行锁定"一种，用的还是 Alt+U / Alt+O 那同一套锁槽。
+    //
+    // 与长按那一套的两点差别（有意）：
+    //   ①语义是"锁的是刚扫到的那个"：已经锁着它才解锁，锁着别的就**直接换成它**
+    //     （长按那套是纯开关：有锁就解，不看锁的是谁）；
+    //   ②播报只留结果（"强行锁定成功"/"已解锁"，与回车锁怪那一套一个口径），
+    //     不像长按那样念"已锁定，XX"——名字刚扫描时已经念过了。
+
+    /// <summary>回车：锁定/解锁"刚扫到的建筑"（<see cref="EnvironmentScanner.LastSpokenBuilding"/>）。
+    /// 守卫与长按一致：教学序章地图、菜单/传送确认中（非 Idle）→ 装聋。</summary>
+    public static void ToggleScannedBuilding()
+    {
+        if (TutorialBlocked()) return;
+        if (CurrentMode != Mode.Idle)
+        {
+            A11yLog.Info($"[NavMenu] 回车锁建筑忽略：当前非空闲态（{CurrentMode}）");
+            return;
+        }
+        var t = EnvironmentScanner.LastSpokenBuilding;
+        if (t == null)
+        {
+            Speak("先按 U 扫一个建筑");
+            return;
+        }
+        if (IsLockedOn(_landmarkLock, t))
+        {
+            RouteFollower.StopIfOwner(_landmarkLock);
+            _landmarkLock = null;
+            A11yLog.Info($"[NavMenu] 回车解锁建筑: {t.Name}");
+            Speak("已解锁");
+            return;
+        }
+        if (LockBuilding(speak: false))
+        {
+            // 留一行 Info：回车那条路的"锁上了哪座建筑"在日志里必须查得到
+            // （共享的 LockBuilding 只留 Debug，文件里最低级别是 Info）
+            A11yLog.Info($"[NavMenu] 回车锁定建筑: {t.Name}（强行锁定：装槽 + 带路导航）");
+            Speak("强行锁定成功");
+        }
+    }
+
+    /// <summary>回车：锁定/解锁"刚扫到的可交互物"（<see cref="EnvironmentScanner.LastSpokenInteract"/>）。
+    /// 与 <see cref="ToggleScannedBuilding"/> 同款（含"锁着别的就换成它"与只报结果）。</summary>
+    public static void ToggleScannedInteract()
+    {
+        if (TutorialBlocked()) return;
+        if (CurrentMode != Mode.Idle)
+        {
+            A11yLog.Info($"[NavMenu] 回车锁交互物忽略：当前非空闲态（{CurrentMode}）");
+            return;
+        }
+        var t = EnvironmentScanner.LastSpokenInteract;
+        if (t == null)
+        {
+            Speak("先按 O 扫一个可交互物");
+            return;
+        }
+        if (IsLockedOn(_interactLock, t))
+        {
+            RouteFollower.StopIfOwner(_interactLock);
+            _interactLock = null;
+            A11yLog.Info($"[NavMenu] 回车解锁交互物: {t.Name}");
+            Speak("已解锁");
+            return;
+        }
+        if (LockInteract(speak: false))
+        {
+            A11yLog.Info($"[NavMenu] 回车锁定交互物: {t.Name}（强行锁定：装槽 + 带路导航）");
+            Speak("强行锁定成功");
+        }
+        else
+        {
+            // 到这里的失败只有一种：扫描到的那一刻还在、装锁那一刻已经消失了（LockInteract 里判的）
+            A11yLog.Info($"[NavMenu] 回车锁交互物失败: {t.Name} 已消失");
+            Speak("目标已消失");
+        }
+    }
+
+    /// <summary>锁槽是不是正锁着这个扫描目标（回车"再按一次 = 解锁"判断用）。
+    /// <para>扫描每次都新建 <see cref="ScanTarget"/> 对象，所以不能比对象：有活体就比 Actor 引用
+    /// （与 <see cref="IsEnemyLockedOn"/> 同一口径）；静态坐标目标（Actor 为空）比名字 + 坐标
+    /// （1 米内算同一个点——同名土地庙在扫描半径里可能出现两座）。</para></summary>
+    static bool IsLockedOn(NavPoint? slot, ScanTarget t)
+    {
+        if (slot == null) return false;
+        if (t.Actor != null) return ReferenceEquals(slot.Actor, t.Actor);
+        if (slot.Actor != null) return false;
+        if (slot.Name != t.Name) return false;
+        float dx = slot.X - t.Position.X, dy = slot.Y - t.Position.Y, dz = slot.Z - t.Position.Z;
+        return dx * dx + dy * dy + dz * dz <= 100f * 100f;
+    }
+
+    /// <summary>锁定刚播报的建筑（长按左十字 / 回车共用）。<paramref name="speak"/> = false 时由调用方出声
+    /// （回车那边要的是"先装锁、后出声"，且只说一句结果）。
+    /// 返回 true = 锁装上了。</summary>
+    static bool LockBuilding(bool speak = true)
     {
         var t = EnvironmentScanner.LastSpokenBuilding;
         if (t == null)
         {
-            Speak("没有可锁定的建筑");
-            return;
+            if (speak) Speak("没有可锁定的建筑");
+            return false;
         }
         _landmarkLock = new NavPoint
         {
@@ -1053,10 +1198,11 @@ public static class NavMenu
         };
         _lastLockSlot = _landmarkLock;
         A11yLog.Debug($"[NavMenu] 锁定建筑: {t.Name}");
-        Speak($"已锁定，{t.Name}");
+        if (speak) Speak($"已锁定，{t.Name}");
         // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长），owner=建筑锁（只有左键长按能停）
         StealNavigation(_landmarkLock);   // 导航归别人 → 撕旧票（锁与导航一一对应）
         RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, _landmarkLock);
+        return true;
     }
 
     /// <summary>长按下光标（只管怪物锁）：菜单/传送确认中→忽略；怪物已锁定→解锁（仅当导航由怪物锁发起才停）；
@@ -1153,20 +1299,21 @@ public static class NavMenu
         return true;
     }
 
-    /// <summary>锁定刚播报的交互物（长按右十字）。</summary>
-    static void LockInteract()
+    /// <summary>锁定刚播报的交互物（长按右十字 / 回车共用）。<paramref name="speak"/> = false 时由调用方出声
+    /// （回车那边只要一句结果）。返回 true = 锁装上了。</summary>
+    static bool LockInteract(bool speak = true)
     {
         var t = EnvironmentScanner.LastSpokenInteract;
         if (t == null)
         {
-            Speak("请先短按选择目标");
-            return;
+            if (speak) Speak("请先短按选择目标");
+            return false;
         }
         var actor = t.Actor;
         if (actor != null && actor.IsDestroyed)
         {
-            Speak("目标已消失");
-            return;
+            if (speak) Speak("目标已消失");
+            return false;
         }
         var lockPoint = new NavPoint
         {
@@ -1179,10 +1326,11 @@ public static class NavMenu
         // 2026-09-25：装槽这段与「章节宝箱概览」面板路径共用 ApplyInteractLock，两套入口行为必须一字不差。
         ApplyInteractLock(lockPoint, actor);
         A11yLog.Debug($"[NavMenu] 锁定交互物: {lockPoint.Name} (InteractCounter={lockPoint.InteractCounterAtLock} 状态={lockPoint.InteractStateAtLock?.ToString() ?? "null"})");
-        Speak("已锁定");
+        if (speak) Speak("已锁定");
         // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长），owner=交互锁（只有右键长按能停）
         StealNavigation(lockPoint);   // 导航归别人 → 撕旧票（锁与导航一一对应）
         RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, lockPoint);
+        return true;
     }
 
     public static void PollLockedTarget()

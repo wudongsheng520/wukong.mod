@@ -139,6 +139,11 @@ internal static class KeyboardHotkeys
     }
 
     // ── 锁定 / 解锁（Alt + 键，等价手柄长按）────────────────
+    // 2026-10-04 起**回车是统一入口**（按最后扫到哪一类分发，见 LockScannedTarget）；
+    // 下面这三个 Alt 键**保留**：它们管的是"我就是要锁/解某一个槽"，
+    // 不看最后一次扫的是什么（例如刚扫完怪、想解掉之前锁的建筑）。
+    // 两条路的差别：回车是"锁的是刚扫到的那个"（锁着别的就换成它）且只报结果；
+    // Alt+U/Alt+O 是纯开关（有锁就解）且念"已锁定，XX"。
 
     /// <summary>Alt+I：锁定/解锁怪物并语音带路（等价手柄长按下键），守卫与 <see cref="ToggleBuildingLock"/>
     /// 同款（<see cref="WorldKeyOk"/>）。
@@ -171,23 +176,46 @@ internal static class KeyboardHotkeys
         NavMenu.OnInteractLongPress();
     }
 
-    /// <summary>回车（世界里）：锁定"刚扫到的那个怪"——走<b>游戏自己的锁定</b>
-    /// （镜头锁定 + 攻击/技能跟着这个目标），等价玩家按一下"锁定视角"键，只是指定了目标。
-    /// 实现在 <see cref="GameTargetLock"/>（含"已锁着这只 → 解锁"、"锁不上 → 自动转向再锁一次"）。
-    /// <para><b>2026-10-04 用户追加想法</b>：原生锁定分两级兜底——自动转向之后还是锁不上，
-    /// 就退到 mod 自己的<b>强行锁定</b>（<c>Alt+I</c> 那套：锁槽 + 自动带路导航 + 战斗中每 3 秒报方位血量）。
-    /// 两半差别：原生锁定镜头跟人、攻击自动选它；强行锁定只能带路，攻击不会对着它。</para>
+    /// <summary>回车（世界里）：锁定"刚扫到的那个目标"——**按最后扫到的是哪一类分发**
+    /// （2026-10-04 用户要求把锁定统一到回车上，原话见 <c>docs/键盘键位表-20261003.md</c> §十二）：
+    /// <list type="bullet">
+    /// <item>最后扫到的是<b>怪</b>（<c>I</c>）→ <see cref="GameTargetLock.LockScannedEnemy"/>：
+    /// 优先走<b>游戏自己的锁定</b>（镜头锁定 + 攻击/技能跟着这个目标），锁不上自动转镜头再锁，
+    /// 还是不行退到 mod 自己的<b>强行锁定</b>兜底；</item>
+    /// <item>最后扫到的是<b>建筑</b>（<c>U</c>）→ <c>NavMenu.ToggleScannedBuilding</c>（强行锁定）；</item>
+    /// <item>最后扫到的是<b>交互物</b>（<c>O</c>）→ <c>NavMenu.ToggleScannedInteract</c>（强行锁定）；</item>
+    /// <item>这一次会话还没扫过任何东西 → 一句提示（"先按 U、I、O 扫一个目标"）。</item>
+    /// </list>
+    /// 分发依据是 <see cref="EnvironmentScanner.LastSpokenKind"/>（三个扫描指针步进时各自记的）。
+    /// 建筑/交互物那两半的差别（"锁的是刚扫到的那个"而不是纯开关、播报只报结果）写在
+    /// <c>NavMenu</c> 那一节注释里，与 <c>Alt+U</c>/<c>Alt+O</c>（纯开关、念"已锁定，XX"）共存不冲突。
     ///
     /// <para>守卫：与其它世界键同一套（非游戏内/教学图/输入型页面/mod 的门），另加两条——
     /// CG 中不响应；游戏窗口不在前台不响应（回车在别的窗口里是常用键，绝不能在那边"顺手锁个怪"）。
     /// mod 自己的门里回车仍是"确认"，分发在 <see cref="KeyBindings.OnEnterOrClearReview"/> 里排在前面。</para></summary>
-    public static void LockScannedEnemy()
+    public static void LockScannedTarget()
     {
-        Fire("回车 锁定刚扫到的怪");
-        if (!WorldKeyOk("回车 锁定刚扫到的怪")) return;
+        Fire("回车 锁定刚扫到的目标");
+        if (!WorldKeyOk("回车 锁定刚扫到的目标")) return;
         if (CgSpeaker.IsInCg) { A11yLog.Info("[键位] 回车 忽略: 剧情 CG 中"); return; }
         if (!GameWindow.IsForeground()) { A11yLog.Info("[键位] 回车 忽略: 游戏窗口不在前台"); return; }
-        GameTargetLock.OnEnterKey();
+
+        switch (EnvironmentScanner.LastSpokenKind)
+        {
+            case ScanKind.Enemy:
+                GameTargetLock.LockScannedEnemy();
+                return;
+            case ScanKind.Building:
+                NavMenu.ToggleScannedBuilding();
+                return;
+            case ScanKind.Interact:
+                NavMenu.ToggleScannedInteract();
+                return;
+            default:
+                A11yLog.Info("[键位] 回车 锁定: 这次会话还没扫过任何目标");
+                A11yTolk.Speak("先按 U、I、O 扫一个目标", interrupt: true);
+                return;
+        }
     }
 
     /// <summary>Alt+Enter：解锁全部锁定目标（2026-10-03 用户键位表）。
@@ -200,34 +228,26 @@ internal static class KeyboardHotkeys
         NavMenu.UnlockAll();
     }
 
-    // ── 传送到已锁定的目标（Alt+Shift + 键，等价手柄双击，但**免询问直传**）──
+    // ── 传送到已锁定的目标（Shift+回车，等价手柄双击，但**免询问直传**）──
     // 2026-10-03 用户要求：组合键本身就是"想清楚了"的动作，不必再学手柄那样弹一轮
-    // "是否传送至XX？十字键左右选确认或取消，按A键确定"。三键组合键盘这边不会误触，
-    // 而手柄双击容易手滑，所以手柄路径保持原样（询问 + A 键确认），键盘传 instant: true。
-    // 存活校验（已死/已消失）、同图校验一条不少，拦下来照样出声。
+    // "是否传送至XX？十字键左右选确认或取消，按A键确定"，所以键盘传 instant: true。
+    // 2026-10-04 用户要求**统一入口**："原本的传送统一改到 shift+回车，传送本身就是再锁定的状态下
+    // 才生效的"——原来的 Alt+Shift+I/U/O 三个键随之删掉，Shift+回车按"当前锁定的那个目标"分发
+    // （取最近锁定的槽，见 NavMenu.OnCurrentLockTeleportRequest）。
+    // 存活校验（已死/已消失）、同图校验一条不少，拦下来照样出声；一个锁都没有就直说。
 
-    /// <summary>Alt+Shift+I：直接传送到当前锁定的怪物（不弹询问）。</summary>
-    public static void TeleportToEnemyLock()
+    /// <summary>Shift+回车：传送到"我现在锁着的那个目标"（不弹询问）。
+    /// <para>守卫与回车锁定同款（世界键 + CG + 前台窗口）：传送是不可撤销的动作，
+    /// 在别的窗口里误按 Shift+回车 不能被当成"传一下"。</para>
+    /// <para>守门那几条与"世界键"一致：非游戏内/教学图/输入型页面/mod 的门开着 → 静默；
+    /// 一个锁都没有、目标已死/已消失、跨图 → 出声拒绝（<c>NavMenu.OnCurrentLockTeleportRequest</c>）。</para></summary>
+    public static void TeleportToLockedTarget()
     {
-        Fire("Alt+Shift+I 传送到怪物");
-        if (!WorldKeyOk("Alt+Shift+I 传送到怪物")) return;
-        NavMenu.OnEnemyTeleportRequest(instant: true);
-    }
-
-    /// <summary>Alt+Shift+U：直接传送到当前锁定的建筑（不弹询问）。</summary>
-    public static void TeleportToBuildingLock()
-    {
-        Fire("Alt+Shift+U 传送到建筑");
-        if (!WorldKeyOk("Alt+Shift+U 传送到建筑")) return;
-        NavMenu.OnLandmarkTeleportRequest(instant: true);
-    }
-
-    /// <summary>Alt+Shift+O：直接传送到当前锁定的可交互物（不弹询问）。</summary>
-    public static void TeleportToInteractLock()
-    {
-        Fire("Alt+Shift+O 传送到可交互物");
-        if (!WorldKeyOk("Alt+Shift+O 传送到可交互物")) return;
-        NavMenu.OnInteractTeleportRequest(instant: true);
+        Fire("Shift+回车 传送到锁定目标");
+        if (!WorldKeyOk("Shift+回车 传送到锁定目标")) return;
+        if (CgSpeaker.IsInCg) { A11yLog.Info("[键位] Shift+回车 忽略: 剧情 CG 中"); return; }
+        if (!GameWindow.IsForeground()) { A11yLog.Info("[键位] Shift+回车 忽略: 游戏窗口不在前台"); return; }
+        NavMenu.OnCurrentLockTeleportRequest();
     }
 
     // ── 手柄独有功能的对等键（用户 2026-10-03 指定：Tab 重询路线、L 披挂页属性菜单）──

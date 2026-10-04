@@ -53,6 +53,14 @@ public static class EnvironmentScanner
     /// <summary>最近一次下十字短按播报的怪物/Boss 目标（长按下十字锁定用）。</summary>
     public static ScanTarget? LastSpokenEnemy { get; private set; }
 
+    /// <summary>最近一次**真的念出来**的扫描类型（2026-10-04 用户要求"锁定统一到回车"后的分发依据）：
+    /// 回车按这个判断该锁哪一套 —— <see cref="ScanKind.Enemy"/> 走游戏原生锁定（锁不上退强行锁定）、
+    /// <see cref="ScanKind.Building"/><see cref="ScanKind.Interact"/> 直接走 mod 自己的锁槽（强行锁定）。
+    /// <para>只在"指针步进真的念出一个目标"时更新（三个 <c>NextXxxTarget</c> 里）：
+    /// 空扫描（"附近没有建筑"）不动它，否则用户刚扫到怪、又对着空地按了一下 <c>U</c>，
+    /// 回车就会不认那只怪。类型为 null = 这一次会话还没扫过任何东西。</para></summary>
+    public static ScanKind? LastSpokenKind { get; private set; }
+
     /// <summary>交互类型 → 中文名（与 InteractMonitor 一致）。</summary>
     static readonly Dictionary<EInteractType, string> InteractTypeNames = new()
     {
@@ -674,6 +682,7 @@ public static class EnvironmentScanner
         var t = _lastInteract[_interactPtr];
         _interactPtr = (_interactPtr + 1) % _lastInteract.Count;
         LastSpokenInteract = t;   // 记录本次播报目标（长按右键锁定用）
+        LastSpokenKind = ScanKind.Interact;   // 回车统一锁定的分发依据（2026-10-04）
         return t;
     }
 
@@ -691,6 +700,7 @@ public static class EnvironmentScanner
         var t = _lastEnemies[_enemyPtr];
         _enemyPtr = (_enemyPtr + 1) % _lastEnemies.Count;
         LastSpokenEnemy = t;   // 记录本次播报目标（长按下十字锁定用）
+        LastSpokenKind = ScanKind.Enemy;   // 回车统一锁定的分发依据（2026-10-04）
         return t;
     }
 
@@ -1020,6 +1030,7 @@ public static class EnvironmentScanner
         var t = _lastBuildings[_buildingPtr];
         _buildingPtr = (_buildingPtr + 1) % _lastBuildings.Count;
         LastSpokenBuilding = t;   // 记录本次播报目标（长按左十字锁定用）
+        LastSpokenKind = ScanKind.Building;   // 回车统一锁定的分发依据（2026-10-04）
         return t;
     }
 
