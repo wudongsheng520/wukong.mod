@@ -61,6 +61,14 @@ namespace WkAccess.A11yMod;
 /// 之后每拍改用 <c>AController.SetControlRotation</c>（<see cref="TeleportHelper"/> 已实机验证过
 /// 这条路能把镜头/角色转过去）。两种方式**互斥**：走到兜底就不再调 AddYawInput，
 /// 不存在"两边都加、转两倍"。判定结果两个方向都写日志，见 <see cref="NoteInjectWorking"/>。</para>
+///
+/// <para><b>灵敏度是 mod 写死的，与游戏设置里那条"视角灵敏度"无关（2026-10-04 用户问）</b>：
+/// 游戏那条灵敏度调的是**鼠标/右摇杆轴值的大小**，作用点在玩家输入映射那一层（轴值 × 灵敏度），
+/// 而我们是**从 <c>RotationInput</c> 那一层往里灌角度**，已经在它下游了——灵敏度、上下反转
+/// 这些开关都碰不到我们。我们这一路只有引擎给 <c>AddYawInput/AddPitchInput</c> 乘的那一遍
+/// <see cref="EngineInputScale"/>（偏航 2.5／俯仰 -2.5，实测坐实），所以：
+/// 实际角速度 = <see cref="YawDegPerSec"/>/<see cref="PitchDegPerSec"/> × 2.5，两个常数就是唯一的调速旋钮。
+/// 想让游戏那条灵敏度也管到键盘，得另外去读它的设置值再乘进来（用户要的话再加）。</para>
 /// </summary>
 internal static class CameraTurnKeys
 {
@@ -72,11 +80,26 @@ internal static class CameraTurnKeys
     /// <summary>轮询周期：30ms ≈ 33 步/秒。再密也只是把同一段位移切得更碎（镜头本身按帧平滑）。</summary>
     const int PollMs = 30;
 
-    /// <summary>左右转的快慢（度/秒）：按住 1 秒 ≈ 转 1/3 圈，瞄一个方向的量级。</summary>
+    /// <summary>左右转的快慢：<b>这是喂给引擎的输入值</b>，不是屏幕上的角速度——引擎自己还会乘一遍
+    /// <see cref="EngineInputScale"/>（实测约 2.5 倍，即实际约 275°/s）。</summary>
     const float YawDegPerSec = 110f;
 
-    /// <summary>抬头低头快慢（度/秒）：比偏航慢一点，免得一按就顶到天/踩到地（引擎自己还有俯仰限位）。</summary>
+    /// <summary>抬头低头快慢：同上，是引擎输入值（实测约 ×2.5，即实际约 162°/s）。
+    /// 注意引擎的俯仰缩放是**负**的（-2.5），所以下面 AddPitchInput 的符号要反着写。</summary>
     const float PitchDegPerSec = 65f;
+
+    /// <summary>引擎自己给 <c>AddYawInput/AddPitchInput</c> 乘的那一遍缩放（UE 遗留默认值：
+    /// 偏航 <c>InputYawScale = 2.5</c>、俯仰 <c>InputPitchScale = -2.5</c>）。
+    ///
+    /// <para><b>2026-10-04 三测实测坐实</b>：喂 110°/s，日志里实际转出 242–275°/s（0.5 秒走 119°、
+    /// 0.4 秒走 110°）≈ 2.2–2.5 倍；而且 ↑ 被那个 -2.5 翻了号 —— 用户报的"上下键的转动搞反了"
+    /// 就是这一层干的（不是我把符号写错了：按 UE 口径"正=抬头"写，被引擎乘 -2.5 就变成了低头）。
+    /// 所以主路的俯仰符号是**反着写**的。</para>
+    ///
+    /// <para>兜底路 <c>SetControlRotation</c> 不过这一层缩放，所以要自己乘上这个数，
+    /// 两条路的手感才一致（顺带说明：这也是"游戏设置里的视角灵敏度调不到这个功能"的原因，
+    /// 详见 <see cref="Allowed"/> 上方的类注释末尾）。</para></summary>
+    const float EngineInputScale = 2.5f;
 
     /// <summary>单拍最多算多少毫秒的位移：游戏线程卡一下（加载/GC）不许一次跳半圈。</summary>
     const float MaxStepMs = 150f;
@@ -287,21 +310,24 @@ internal static class CameraTurnKeys
             if (dtMs > MaxStepMs) dtMs = MaxStepMs;
             float k = dtMs / 1000f;
 
-            // 正负号：Yaw 正 = 往右转，Pitch 正 = 抬头（UE 口径；鼠标右移/上移同向）。
+            // 正负号：偏航正 = 往右转（UE 口径，主路/兜底路同向）。
+            // 俯仰在主路里**反着写**：引擎的 InputPitchScale = -2.5 会把符号翻过来，
+            // 所以"按 ↑ 抬头"要写成 AddPitchInput(-…)。兜底路不过这层缩放，按 UE 口径给正值。
             float yawDelta = (right ? YawDegPerSec * k : 0f) - (left ? YawDegPerSec * k : 0f);
             float pitchDelta = (up ? PitchDegPerSec * k : 0f) - (down ? PitchDegPerSec * k : 0f);
 
             if (_inject == 2)
             {
                 // 兜底路：直接改控制器旋转（传送转向那条路，实机验证过）。
-                ApplyDirect(pc, yawDelta, pitchDelta);
+                // 这条路引擎不再乘缩放，所以自己乘上 EngineInputScale，速度才跟主路一致。
+                ApplyDirect(pc, yawDelta * EngineInputScale, pitchDelta * EngineInputScale);
             }
             else
             {
                 if (left) pc.AddYawInput(-YawDegPerSec * k);
                 if (right) pc.AddYawInput(YawDegPerSec * k);
-                if (up) pc.AddPitchInput(PitchDegPerSec * k);
-                if (down) pc.AddPitchInput(-PitchDegPerSec * k);
+                if (up) pc.AddPitchInput(-PitchDegPerSec * k);   // 引擎乘 -2.5 之后 = 抬头
+                if (down) pc.AddPitchInput(PitchDegPerSec * k);  // 引擎乘 -2.5 之后 = 低头
 
                 if (_inject == 0)
                 {
