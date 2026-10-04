@@ -39,10 +39,14 @@ namespace WkAccess.A11yMod;
 /// <item><b>输入型页面开着</b>（背包/设置/修行/商店/土地庙/铸造/结算/影神图…）
 /// —— 直接用 mod 那份用了两个月的清单 <see cref="EnvironmentScanSpeaker.IsInputPageBlocked"/>，
 /// 不另起一份：方向键在那些页面里归游戏走焦点，"浏览菜单"就是被这一条挡住的；</item>
-/// <item><b>另外几页也一并不转</b>（<see cref="ExtraMenuPages"/>）：确认框/三选一、剧情对话、
-/// 死亡与跌落、大地图、拍照模式、QTE、章节影片 —— 这些页面上方向键也各有各的用处，或者镜头归演出。
-/// （掉落/获得/动画遮挡那几页是常驻显示列表页，**不能**进这份清单，原因见
-/// <see cref="ExtraMenuPages"/> 的注释——2026-10-04 实机就是被它们全灭的。）</item>
+/// <item><b>另外几页也一并不转</b>（<see cref="ExtraMenuPages"/>）：确认框/三选一/GM 确认、
+/// 着色器编译确认、拍照模式、QTE、大地图 —— 这些页上方向键另有正经用处。
+/// **演出与流程页（剧情/跌落/死亡/章节影片/演出播放器/片尾）刻意不在这里**：它们真吃输入时
+/// 游戏自己的 <c>InputMode</c> 会变成 <c>UIOnly</c>（背包实测值），CG 另有 <see cref="CgSpeaker.IsInCg"/>；
+/// 而它们**能常驻可见列表**——2026-10-04 首测被动画遮挡(49)、二测被剧情(3) 各焊死一次闸，
+/// 详见 <see cref="ExtraMenuPages"/> 的注释；</item>
+/// <item><b>自愈阀门</b>：万一还有没见过的常驻页挡着，累计挡满 <see cref="PageGiveUpMs"/> 就自动
+/// 弃用那一页（见 <see cref="NoteBlockedPage"/>），不必再等一轮实机改代码；</item>
 /// <item>mod 自己的门开着（设置菜单/复查门/属性菜单/剧情菜单·传送确认框）——这些不是游戏页面，上面两条挡不住；</item>
 /// <item>剧情 CG 中（<see cref="CgSpeaker.IsInCg"/>）；</item>
 /// <item>游戏窗口不在前台（跟 <see cref="MouseHoldKeys"/> 同款，免得在别人窗口里乱转镜头）。</item>
@@ -92,6 +96,13 @@ internal static class CameraTurnKeys
     /// <summary>加了那么多度、实际偏航却动不到这个数 → 判定 AddYawInput 被游戏绕过。</summary>
     const float ProbeDeadDeg = 2f;
 
+    /// <summary>自愈阀门：某一页累计挡住方向键转镜头这么久 → 判定它是常驻显示页误挡，
+    /// 本次运行不再拿它当闸。<b>为什么敢这么判</b>：真弹窗（确认框那类）不会有人按着方向键较劲 5 秒，
+    /// 而常驻页会把闸一直焊死——2026-10-04 首测被「动画遮挡(49)」、二测被「剧情(3)」各焊死一次，
+    /// 代价都是"整个功能不存在"。有了这道阀门，再遇到没见过的常驻页最多挡 5 秒就自己让开，
+    /// 不用再等一轮实机改代码。</summary>
+    const long PageGiveUpMs = 5000;
+
     /// <summary>总开关（F3 →「界面显示」→「方向键转镜头」；默认开，2026-10-04）。</summary>
     public static bool Enabled = true;
 
@@ -102,35 +113,44 @@ internal static class CameraTurnKeys
         A11yLog.Info($"[镜头键] 方向键转镜头：{(on ? "开" : "关")}");
     }
 
-    /// <summary>mod 那份"输入型页面"清单（<see cref="EnvironmentScanSpeaker.IsInputPageBlocked"/>）之外的、
-    /// 也一律不转的页面。两类：①方向键在这些页里有别的用处（确认框选按钮、大地图、拍照模式）；
-    /// ②镜头归演出/流程（剧情对话、死亡跌落、QTE、章节影片）。
-    /// 为什么用"黑名单 + 游戏自己的输入态"而不是"台上只许有 HUD"的白名单：白名单漏掉一个常驻 HUD
-    /// （名字条、提示条那类）就是**整个功能在游戏里失效**，而黑名单漏掉一个弹窗，最坏也只是
-    /// 在那一页里多转两下镜头（mod 吃不掉方向键，菜单操作本身不受影响）——两者代价不对称。
+    /// <summary>mod 那份"输入型页面"清单（<see cref="EnvironmentScanSpeaker.IsInputPageBlocked"/>，两个月实机养出来的）
+    /// 之外的、也一律不转的页面。**只放两类**：①方向键在那页里真要用来选东西的弹窗（确认框那类）；
+    /// ②玩家自己进、自己退的模式页（拍照、大地图、QTE）。语法上多写一页很容易，但**多写一页的代价
+    /// 不是"多挡一下"，而是"这个功能整个不存在"**——见下面两条实机实录。
     ///
-    /// <para><b>2026-10-04 实机教训（踩出来的，别再加回去）</b>：这份清单原先还列着
-    /// 掉落主界面(16)、获得展示(42)、<b>动画遮挡(49)</b>。实机日志一行行全是
-    /// 「台上有不该转镜头的页面：动画遮挡(ID=49)」——这三页是<b>常驻显示页，恒在可见列表里</b>
-    /// （<c>PopupSpeaker</c> 2026-08-12 就记过：<c>_residentPages = MDropMain/Award</c>；
-    /// <c>AnimShowBlock</c> 是"激活后长时间留在显示列表且树内无文本"的掉落/获得动画容器），
-    /// 于是闸永远关着，整个功能在游戏里等于不存在。它们不是真弹窗、不吃方向键，
-    /// 掉落展示时镜头本来就该归玩家，所以从清单里去掉。</para></summary>
+    /// <para><b>2026-10-04 首测：被「动画遮挡(49)」全灭。</b>这份清单原先还列着掉落主界面(16)、
+    /// 获得展示(42)、动画遮挡(49)。日志一行行全是「台上有不该转镜头的页面：动画遮挡(ID=49)」——
+    /// 它们是<b>常驻显示页，恒在可见列表里</b>（<c>PopupSpeaker</c> 2026-08-12 就记过：
+    /// <c>_residentPages = MDropMain/Award</c>；<c>AnimShowBlock</c> 是"激活后长时间留在显示列表
+    /// 且树内无文本"的掉落/获得动画容器），闸恒关 = 功能等于不存在。</para>
+    ///
+    /// <para><b>2026-10-04 二测：被「剧情(3)」全灭。</b>去掉那三页后进游戏第一次按方向键就转起来了，
+    /// 但**开一次背包再回战斗界面就又不动了**：日志是
+    /// 「台上有不该转镜头的页面：剧情(ID=3)｜台上：[交互提示(6),剧情(3),血条列表(5),战斗主界面(2),Name(11)]」
+    /// —— 剧情(3) 也是<b>激活后常驻可见列表</b>的页（正常走路时它就在台上，游戏自己都没把它当输入页，
+    /// 所以它不在 <c>BlockingPages</c> 里）。剧情/跌落/死亡/章节影片/演出播放器/片尾这一串
+    /// <b>演出与流程页从清单里全部删掉</b>：它们真吃输入时游戏自己的 <c>InputMode</c> 会变成
+    /// <c>UIOnly</c>（背包实测就是这个值，见下），CG 另有 <see cref="CgSpeaker.IsInCg"/> 兜着，
+    /// 而它们一旦常驻，留在这里就是功能的全灭开关。</para>
+    ///
+    /// <para>另外加了自愈阀门 <see cref="NoteBlockedPage"/>：万一还有没见过的常驻页，
+    /// 最多挡 5 秒就自动弃用该页，不必再等一轮实机改代码。</para>
+    ///
+    /// <para>为什么用"黑名单 + 游戏自己的输入态"而不是"台上只许有 HUD"的白名单：白名单漏掉一个常驻 HUD
+    /// （名字条、提示条那类）同样是**整个功能在游戏里失效**，而黑名单漏掉一个弹窗，最坏也只是
+    /// 在那一页里多转两下镜头（mod 吃不掉方向键，菜单操作本身不受影响）——两者代价不对称。</para></summary>
     static readonly HashSet<int> ExtraMenuPages = new()
     {
         (int)EnPageID.Confirm,                 // 27 确认弹窗（方向键选按钮）
         (int)EnPageID.ConfirmThree,            // 28 三选一
         (int)EnPageID.GMConfirm,               // 97 GM 确认
         (int)EnPageID.ShaderCompilingConfirm,  // 86 着色器编译确认
-        (int)EnPageID.Story,                   // 3  剧情对话（镜头归演出）
-        (int)EnPageID.FallDying,               // 8  跌落中
-        (int)EnPageID.Death,                   // 9  死亡界面
-        (int)EnPageID.ChapterMovie,            // 54 章节影片
-        (int)EnPageID.SeqMediaPlayer,          // 58 演出播放器
         (int)EnPageID.TakePhoto,               // 68 拍照模式（方向键归拍照相机）
         (int)EnPageID.QTEInteract,             // 70 QTE 按键提示
-        (int)EnPageID.EndCredits,              // 71 片尾
         (int)EnPageID.Map,                     // 87 大地图
+        // 已删（都是"能常驻可见列表"的演出/流程页，或已在 BlockingPages 里）：
+        //   Story(3) 剧情对话、FallDying(8) 跌落、Death(9) 死亡（BlockingPages 已有）、
+        //   ChapterMovie(54) 章节影片、SeqMediaPlayer(58) 演出播放器、EndCredits(71) 片尾。
     };
 
     static volatile Thread? _thread;
@@ -155,6 +175,11 @@ internal static class CameraTurnKeys
     /// <summary>本轮起手时的俯仰（探针只在按 ↑↓ 时拿它当基准）。</summary>
     static float _burstPitch0;
 
+    /// <summary>额外页面各自累计挡了多少毫秒（自愈阀门的用量表，见 <see cref="PageGiveUpMs"/>）。</summary>
+    static readonly Dictionary<int, long> _blockedPageMs = new();
+    /// <summary>已被阀门判定为"常驻页误挡"、本次运行不再当闸的页面（<see cref="Start"/> 时清空）。</summary>
+    static readonly HashSet<int> _autoUnblocked = new();
+
     public static void Start()
     {
         if (_running) return;
@@ -164,6 +189,8 @@ internal static class CameraTurnKeys
         _inject = 0;            // 每次热重载都重新探一次（游戏进程重启/重载后引擎行为可能不同）
         _probeYawDeg = 0f;
         _probePitchDeg = 0f;
+        _blockedPageMs.Clear();
+        _autoUnblocked.Clear();
         try { _pid = Process.GetCurrentProcess().Id; } catch { _pid = 0; }
         _thread = new Thread(Loop) { IsBackground = true, Name = "CameraTurnKeys" };
         _thread.Start();
@@ -311,7 +338,7 @@ internal static class CameraTurnKeys
                 _lastLogMs = nowMs;
                 float yawNow = YawOf(pc);
                 A11yLog.Info($"[镜头键] 已转 {(nowMs - _burstStartMs) / 1000f:F1} 秒："
-                             + $"偏航 {_burstYaw0:F1}° → {yawNow:F1}°（{AngleDiff(yawNow, _burstYaw0):F1}°）");
+                             + $"偏航 {Wrap180(_burstYaw0):F1}° → {Wrap180(yawNow):F1}°（{AngleDiff(yawNow, _burstYaw0):F1}°）");
             }
         }
         catch (Exception ex)
@@ -335,8 +362,8 @@ internal static class CameraTurnKeys
             float yawNow = YawOf(pc);
             float pitchNow = PitchOf(pc);
             A11yLog.Info($"[镜头键] 本轮结束：转 {sec:F1} 秒（{InjectName()}），"
-                         + $"偏航 {_burstYaw0:F1}° → {yawNow:F1}°（{AngleDiff(yawNow, _burstYaw0):F1}°）、"
-                         + $"俯仰 {_burstPitch0:F1}° → {pitchNow:F1}°（{pitchNow - _burstPitch0:F1}°）");
+                         + $"偏航 {Wrap180(_burstYaw0):F1}° → {Wrap180(yawNow):F1}°（{AngleDiff(yawNow, _burstYaw0):F1}°）、"
+                         + $"俯仰 {Wrap180(_burstPitch0):F1}° → {Wrap180(pitchNow):F1}°（{Wrap180(pitchNow - _burstPitch0):F1}°）");
         }
         catch (Exception ex)
         {
@@ -377,13 +404,34 @@ internal static class CameraTurnKeys
         catch { return false; }
     }
 
-    /// <summary>两个偏航角之间的最短夹角（处理 179° ↔ -179° 那种绕圈）。</summary>
-    static float AngleDiff(float a, float b)
+    /// <summary>额外页面挡住一拍时的记账（<b>自愈阀门</b>）：同一页累计挡住
+    /// <see cref="PageGiveUpMs"/> 毫秒就判定"这不是弹窗，是常驻显示页"，本次运行不再拿它当闸
+    /// （只在那一页上失效，别的页照挡）。返回 true = 刚弃用这一页（调用方这一拍就放行）；
+    /// 返回 false = 还没攒够，继续挡。</summary>
+    static bool NoteBlockedPage(int pageId)
     {
-        float d = (a - b) % 360f;
-        if (d > 180f) d -= 360f;
-        if (d < -180f) d += 360f;
-        return d;
+        long acc;
+        _blockedPageMs.TryGetValue(pageId, out acc);
+        acc += PollMs;                       // 轮询只在按着键时走这一拍，按一拍 30ms 记
+        _blockedPageMs[pageId] = acc;
+        if (acc < PageGiveUpMs) return false;
+        _autoUnblocked.Add(pageId);
+        A11yLog.Warning($"[镜头键] {PageName(pageId)}(ID={pageId}) 累计挡住方向键 {acc / 1000.0:F0} 秒"
+                        + " → 判定为常驻显示页误挡：本次运行不再拿它当闸（热重载或重启后重新试）");
+        return true;
+    }
+
+    /// <summary>两个偏航角之间的最短夹角（处理 179° ↔ -179° 那种绕圈）。</summary>
+    static float AngleDiff(float a, float b) => Wrap180(a - b);
+
+    /// <summary>把角度折到 (-180,180]，只为日志好读（引擎的偏航/俯仰读数会绕圈，
+    /// 二测日志里那个"俯仰 45.0° → 340.0°"就是绕圈读数，不是真转了一圈）。</summary>
+    static float Wrap180(float deg)
+    {
+        deg %= 360f;
+        if (deg > 180f) deg -= 360f;
+        if (deg <= -180f) deg += 360f;
+        return deg;
     }
 
     /// <summary>日志里的注入方式名（排查时一眼看出走的是主路还是兜底）。</summary>
@@ -427,14 +475,14 @@ internal static class CameraTurnKeys
             return false;
         }
 
-        // 另外几页也一并不转（确认框/剧情对话/大地图/拍照/演出/掉落奖励…，见 ExtraMenuPages）
+        // 另外几页也一并不转（确认框/大地图/拍照/QTE…，见 ExtraMenuPages）
         foreach (var p in GameState.VisiblePages)
         {
-            if (ExtraMenuPages.Contains(p))
-            {
-                why = $"台上有不该转镜头的页面：{PageName(p)}(ID={p})";
-                return false;
-            }
+            if (!ExtraMenuPages.Contains(p)) continue;
+            if (_autoUnblocked.Contains(p)) continue;   // 阀门已弃用这一页：本次运行不再当闸
+            if (NoteBlockedPage(p)) continue;           // 刚攒够：判定常驻页误挡，这一拍起放行
+            why = $"台上有不该转镜头的页面：{PageName(p)}(ID={p})";
+            return false;
         }
 
         if (SettingsMenu.IsOpen || ReviewMode.IsOpen || PlayerAttrMenu.IsOpen)
