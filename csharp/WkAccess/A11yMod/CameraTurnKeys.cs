@@ -23,7 +23,7 @@ namespace WkAccess.A11yMod;
 /// 效果一样是"模拟镜头转动"，但不依赖任何外部 exe / 驱动，跟着 mod 一起热加载。</para>
 ///
 /// <para><b>键位</b>：← → 左右转（偏航），↑ ↓ 抬头低头（俯仰）。按住连续转，松手就停，
-/// 每 30ms 一拍 ≈ 33 拍/秒（点一下 ≈ 8 度：引擎还要再乘 <see cref="EngineInputScale"/>）。游戏本体的键盘方案里方向键
+/// 每 30ms 一拍 ≈ 33 拍/秒（点一下 ≈ 8 度：引擎还要再乘 2.5，见下面两个常数）。游戏本体的键盘方案里方向键
 /// **没有**任何绑定（用户 2026-09-21 实机确认），所以这一个键不会从游戏手里抢走什么；
 /// ← → ↑ 在 mod 里也只有"门开着"的时候有活（菜单翻项/传送确认选边），门都会被下面的守卫挡住。</para>
 ///
@@ -53,20 +53,19 @@ namespace WkAccess.A11yMod;
 /// </list>
 /// 闸关掉时不留任何状态：不像鼠标键那样需要"补松开"，镜头输入本来就是每拍现加的。</para>
 ///
-/// <para><b>注入方式与自动兜底（2026-10-04）</b>：主路是 <c>AddYawInput / AddPitchInput</c>
+/// <para><b>注入方式只有一条路</b>：<c>APlayerController.AddYawInput / AddPitchInput</c>
 /// （UE 的正路：写 <c>RotationInput</c>，由 <c>APlayerController::UpdateRotation</c> 每帧吃进去，
-/// 鼠标与右摇杆走的就是这条路）。万一这游戏把它绕过去了，**不用再等一轮实机测试**：
-/// 本轮起手满 <see cref="ProbeMs"/> 且已加过 ≥<see cref="ProbeMinAppliedDeg"/>° 时对一次账，
-/// 实际偏航动不到 <see cref="ProbeDeadDeg"/>° 就当场判定"AddYawInput 无效"，
-/// 之后每拍改用 <c>AController.SetControlRotation</c>（<see cref="TeleportHelper"/> 已实机验证过
-/// 这条路能把镜头/角色转过去）。两种方式**互斥**：走到兜底就不再调 AddYawInput，
-/// 不存在"两边都加、转两倍"。判定结果两个方向都写日志，见 <see cref="NoteInjectWorking"/>。</para>
+/// 鼠标与右摇杆走的就是这条路）。2026-10-04 二测实机确认它认账（按住时日志里偏航度数跟着走）。
+/// 原先这里还挂过一套"探针 + 自动切 <c>SetControlRotation</c> 兜底"，**同日用户要求去掉**——
+/// 主路既然实测生效，那套探针就是多余的机关。判断"还灵不灵"回到日志本身：
+/// 按住方向键时 `已转 X 秒：偏航 A° → B°` 那几行度数在动就是好的，一直不动才需要再想办法
+/// （那时再上 <c>SetControlRotation</c>，<see cref="TeleportHelper"/> 已实机验证过它能把镜头转过去）。</para>
 ///
 /// <para><b>灵敏度是 mod 写死的，与游戏设置里那条"视角灵敏度"无关（2026-10-04 用户问）</b>：
 /// 游戏那条灵敏度调的是**鼠标/右摇杆轴值的大小**，作用点在玩家输入映射那一层（轴值 × 灵敏度），
 /// 而我们是**从 <c>RotationInput</c> 那一层往里灌角度**，已经在它下游了——灵敏度、上下反转
 /// 这些开关都碰不到我们。我们这一路只有引擎给 <c>AddYawInput/AddPitchInput</c> 乘的那一遍
-/// <see cref="EngineInputScale"/>（偏航 2.5／俯仰 -2.5，实测坐实），所以：
+/// 遗留缩放（偏航 <c>InputYawScale = 2.5</c>／俯仰 <c>InputPitchScale = -2.5</c>，实测坐实），所以：
 /// 实际角速度 = <see cref="YawDegPerSec"/>/<see cref="PitchDegPerSec"/> × 2.5，两个常数就是唯一的调速旋钮。
 /// 想让游戏那条灵敏度也管到键盘，得另外去读它的设置值再乘进来（用户要的话再加）。</para>
 /// </summary>
@@ -81,25 +80,14 @@ internal static class CameraTurnKeys
     const int PollMs = 30;
 
     /// <summary>左右转的快慢：<b>这是喂给引擎的输入值</b>，不是屏幕上的角速度——引擎自己还会乘一遍
-    /// <see cref="EngineInputScale"/>（实测约 2.5 倍，即实际约 275°/s）。</summary>
+    /// 遗留缩放 <c>InputYawScale = 2.5</c>，所以实际约 110 × 2.5 ≈ 275°/s
+    /// （2026-10-04 二测日志实测：0.5 秒走 119°、0.4 秒走 110°）。想改快慢就改这个数。</summary>
     const float YawDegPerSec = 110f;
 
-    /// <summary>抬头低头快慢：同上，是引擎输入值（实测约 ×2.5，即实际约 162°/s）。
-    /// 注意引擎的俯仰缩放是**负**的（-2.5），所以下面 AddPitchInput 的符号要反着写。</summary>
+    /// <summary>抬头低头快慢：同上，是引擎输入值（实际约 65 × 2.5 ≈ 162°/s）。
+    /// 注意引擎的俯仰遗留缩放是**负**的（<c>InputPitchScale = -2.5</c>），
+    /// 所以下面 <c>AddPitchInput</c> 的符号要**反着写**（写负值才是抬头，2026-10-04 三测修正）。</summary>
     const float PitchDegPerSec = 65f;
-
-    /// <summary>引擎自己给 <c>AddYawInput/AddPitchInput</c> 乘的那一遍缩放（UE 遗留默认值：
-    /// 偏航 <c>InputYawScale = 2.5</c>、俯仰 <c>InputPitchScale = -2.5</c>）。
-    ///
-    /// <para><b>2026-10-04 三测实测坐实</b>：喂 110°/s，日志里实际转出 242–275°/s（0.5 秒走 119°、
-    /// 0.4 秒走 110°）≈ 2.2–2.5 倍；而且 ↑ 被那个 -2.5 翻了号 —— 用户报的"上下键的转动搞反了"
-    /// 就是这一层干的（不是我把符号写错了：按 UE 口径"正=抬头"写，被引擎乘 -2.5 就变成了低头）。
-    /// 所以主路的俯仰符号是**反着写**的。</para>
-    ///
-    /// <para>兜底路 <c>SetControlRotation</c> 不过这一层缩放，所以要自己乘上这个数，
-    /// 两条路的手感才一致（这也是"游戏设置里那条视角灵敏度调不到这个功能"的原因，
-    /// 详见类注释末尾那段「灵敏度」）。</para></summary>
-    const float EngineInputScale = 2.5f;
 
     /// <summary>单拍最多算多少毫秒的位移：游戏线程卡一下（加载/GC）不许一次跳半圈。</summary>
     const float MaxStepMs = 150f;
@@ -109,15 +97,6 @@ internal static class CameraTurnKeys
 
     /// <summary>闸挡住的日志节流（按着键一直挡着时别刷屏）。</summary>
     const long BlockedLogMs = 2000;
-
-    /// <summary>注入探针：本轮起手满这么多毫秒就开始对账（短按不算，免得手抖一下被误判成"没生效"）。</summary>
-    const long ProbeMs = 350;
-
-    /// <summary>对账前至少已经加过这么多度（累计绝对量）——够大才敢说"引擎要是认，早该动了"。</summary>
-    const float ProbeMinAppliedDeg = 15f;
-
-    /// <summary>当前在按的那个轴、实际动不到这个度数 → 判定 AddYawInput 被游戏绕过。</summary>
-    const float ProbeDeadDeg = 2f;
 
     /// <summary>自愈阀门：某一页累计挡住方向键转镜头这么久 → 判定它是常驻显示页误挡，
     /// 本次运行不再拿它当闸。<b>为什么敢这么判</b>：真弹窗（确认框那类）不会有人按着方向键较劲 5 秒，
@@ -192,24 +171,7 @@ internal static class CameraTurnKeys
     static long _blockedLogMs;     // 上一行"被闸挡住"日志的时刻
     static bool _noControllerWarned;
 
-    /// <summary>往控制器里灌转动的两条路（互斥：走到 <see cref="SetRotation"/> 就不再调 AddYawInput，
-    /// 不存在"两边都加、转两倍"）。</summary>
-    enum InjectMode
-    {
-        /// <summary>还没定论：先走 <c>AddYawInput</c>，并用探针判引擎认不认账。</summary>
-        Probing,
-        /// <summary><c>AddYawInput</c> 已确认生效（探针实测角度在动）。</summary>
-        AddInput,
-        /// <summary><c>AddYawInput</c> 无效，改走 <c>SetControlRotation</c> 兜底。</summary>
-        SetRotation,
-    }
-
-    /// <summary>当前注入方式（每次热重载重新探一次）。</summary>
-    static InjectMode _inject = InjectMode.Probing;
-    /// <summary>本轮从起手到现在往 AddYawInput 里加过的累计度数（探针的分子，偏航/俯仰分开算）。</summary>
-    static float _probeYawDeg;
-    static float _probePitchDeg;
-    /// <summary>本轮起手时的俯仰（探针只在按 ↑↓ 时拿它当基准）。</summary>
+    /// <summary>本轮起手时的俯仰（收尾对账日志用）。</summary>
     static float _burstPitch0;
 
     /// <summary>额外页面各自累计挡了多少毫秒（自愈阀门的用量表，见 <see cref="PageGiveUpMs"/>）。</summary>
@@ -223,9 +185,6 @@ internal static class CameraTurnKeys
         _running = true;
         _burst = false;
         _noControllerWarned = false;
-        _inject = InjectMode.Probing;   // 每次热重载都重新探一次（游戏进程重载后引擎行为可能不同）
-        _probeYawDeg = 0f;
-        _probePitchDeg = 0f;
         _blockedPageMs.Clear();
         _autoUnblocked.Clear();
         try { _pid = Process.GetCurrentProcess().Id; } catch { _pid = 0; }
@@ -311,10 +270,7 @@ internal static class CameraTurnKeys
                 _lastApplyMs = nowMs;          // 起手这拍 dt=0：不许把"上一轮结束到现在"的空白算进来
                 _burstYaw0 = YawOf(pc);
                 _burstPitch0 = PitchOf(pc);
-                _probeYawDeg = 0f;
-                _probePitchDeg = 0f;
                 A11yLog.Info($"[镜头键] 开始转镜头（{KeyText(left, right, up, down)}）基准偏航={_burstYaw0:F1}°"
-                             + $"｜注入={InjectName()}"
                              + $"｜台上：[{PageList(GameState.VisiblePages)}]");
             }
 
@@ -324,54 +280,12 @@ internal static class CameraTurnKeys
             if (dtMs > MaxStepMs) dtMs = MaxStepMs;
             float k = dtMs / 1000f;
 
-            // 正负号：偏航正 = 往右转（UE 口径，主路/兜底路同向）。
-            // 俯仰在主路里**反着写**：引擎的 InputPitchScale = -2.5 会把符号翻过来，
-            // 所以"按 ↑ 抬头"要写成 AddPitchInput(-…)。兜底路不过这层缩放，按 UE 口径给正值。
-            float yawDelta = (right ? YawDegPerSec * k : 0f) - (left ? YawDegPerSec * k : 0f);
-            float pitchDelta = (up ? PitchDegPerSec * k : 0f) - (down ? PitchDegPerSec * k : 0f);
-
-            if (_inject == InjectMode.SetRotation)
-            {
-                // 兜底路：直接改控制器旋转（传送转向那条路，实机验证过）。
-                // 这条路引擎不再乘缩放，所以自己乘上 EngineInputScale，速度才跟主路一致。
-                ApplyDirect(pc, yawDelta * EngineInputScale, pitchDelta * EngineInputScale);
-            }
-            else
-            {
-                if (left) pc.AddYawInput(-YawDegPerSec * k);
-                if (right) pc.AddYawInput(YawDegPerSec * k);
-                if (up) pc.AddPitchInput(-PitchDegPerSec * k);   // 引擎乘 -2.5 之后 = 抬头
-                if (down) pc.AddPitchInput(PitchDegPerSec * k);  // 引擎乘 -2.5 之后 = 低头
-
-                if (_inject == InjectMode.Probing)
-                {
-                    _probeYawDeg += Math.Abs(yawDelta);
-                    _probePitchDeg += Math.Abs(pitchDelta);
-                    // 探针：时间够长、且某个轴已经加得够多了，就看那个轴到底动没动
-                    // （只按 ↑↓ 的时候偏航本来就不会动，所以按轴分别判，不能拿偏航当唯一判据）。
-                    if (nowMs - _burstStartMs >= ProbeMs)
-                    {
-                        bool judgeYaw = _probeYawDeg >= ProbeMinAppliedDeg;
-                        bool judgePitch = !judgeYaw && _probePitchDeg >= ProbeMinAppliedDeg;
-                        if ((judgeYaw || judgePitch)
-                            && TryMoved(pc, judgeYaw, out float moved, out string axis))
-                        {
-                            if (moved < ProbeDeadDeg)
-                            {
-                                _inject = InjectMode.SetRotation;
-                                A11yLog.Warning($"[镜头键] AddYawInput 无效（{axis}已加 "
-                                                + $"{(judgeYaw ? _probeYawDeg : _probePitchDeg):F0}°，实际只动了 {moved:F1}°）"
-                                                + "→ 本轮起改用 SetControlRotation 兜底");
-                            }
-                            else
-                            {
-                                _inject = InjectMode.AddInput;
-                                NoteInjectWorking(axis, moved);
-                            }
-                        }
-                    }
-                }
-            }
+            // 正负号：偏航正 = 往右转（UE 口径）。俯仰**反着写**：引擎的 InputPitchScale = -2.5
+            // 会把符号翻过来，所以"按 ↑ 抬头"要写成 AddPitchInput(-…)（2026-10-04 三测修正）。
+            if (left) pc.AddYawInput(-YawDegPerSec * k);
+            if (right) pc.AddYawInput(YawDegPerSec * k);
+            if (up) pc.AddPitchInput(-PitchDegPerSec * k);   // 引擎乘 -2.5 之后 = 抬头
+            if (down) pc.AddPitchInput(PitchDegPerSec * k);  // 引擎乘 -2.5 之后 = 低头
 
             if (nowMs - _lastLogMs >= BurstLogMs)
             {
@@ -388,8 +302,8 @@ internal static class CameraTurnKeys
     }
 
     /// <summary>一轮收尾（松手，或中途被闸拦下）：把这一轮"到底转了多少度"记一行。
-    /// 这一行是**实机排查的判据**：度数在动 = 注入生效；一直是 0 = 连兜底路也没转动，
-    /// 那就不是注入方式的问题，得往"镜头被演出/锁定接管"那边查。</summary>
+    /// 这一行是**实机排查的判据**：度数在动 = 注入生效；一直是 0 = 得往
+    /// "镜头被演出/锁定接管"或"引擎不吃 AddYawInput"那边查。</summary>
     static void EndBurst()
     {
         if (!_burst) return;
@@ -401,7 +315,7 @@ internal static class CameraTurnKeys
             float sec = (Clock.ElapsedMilliseconds - _burstStartMs) / 1000f;
             float yawNow = YawOf(pc);
             float pitchNow = PitchOf(pc);
-            A11yLog.Info($"[镜头键] 本轮结束：转 {sec:F1} 秒（{InjectName()}），"
+            A11yLog.Info($"[镜头键] 本轮结束：转 {sec:F1} 秒，"
                          + $"偏航 {Wrap180(_burstYaw0):F1}° → {Wrap180(yawNow):F1}°（{AngleDiff(yawNow, _burstYaw0):F1}°）、"
                          + $"俯仰 {Wrap180(_burstPitch0):F1}° → {Wrap180(pitchNow):F1}°（{Wrap180(pitchNow - _burstPitch0):F1}°）");
         }
@@ -409,39 +323,6 @@ internal static class CameraTurnKeys
         {
             A11yLog.Debug($"[镜头键] 收尾对账失败: {ex.Message}");
         }
-    }
-
-    /// <summary>兜底注入（<see cref="_inject"/> == <see cref="InjectMode.SetRotation"/> 时走这里）：
-    /// 把这一拍的位移直接加到控制器的控制旋转上。俯仰按 ±89° 夹住（引擎自己也有俯仰限位，这里只是别越界）。
-    /// **每拍先读现值再加**，所以和鼠标/右摇杆输入是叠加关系，不会互相覆盖。</summary>
-    static void ApplyDirect(APlayerController pc, float yawDelta, float pitchDelta)
-    {
-        var cur = pc.GetControlRotation();
-        float yaw = cur.Yaw + yawDelta;
-        float pitch = cur.Pitch + pitchDelta;
-        if (pitch > 89f) pitch = 89f;
-        if (pitch < -89f) pitch = -89f;
-        pc.SetControlRotation(new FRotator(pitch, yaw, cur.Roll));
-    }
-
-    /// <summary>探针判定"AddYawInput 生效"时的日志：只报一次事实，之后就闭嘴（每轮都刷没意义）。</summary>
-    static void NoteInjectWorking(string axis, float moved)
-        => A11yLog.Info($"[镜头键] AddYawInput 生效（{axis}已动 {moved:F1}°），后续一直走这条路");
-
-    /// <summary>探针读数：<paramref name="yawAxis"/> 为真看偏航、否则看俯仰，
-    /// 返回"从起手到现在实际动了多少度"。读不到控制旋转时返回 false —— 探针不判（留给下一轮），
-    /// 免得读失败被当成"没生效"白切兜底。</summary>
-    static bool TryMoved(APlayerController pc, bool yawAxis, out float moved, out string axis)
-    {
-        moved = 0f;
-        axis = yawAxis ? "偏航" : "俯仰";
-        try
-        {
-            var rot = pc.GetControlRotation();
-            moved = yawAxis ? Math.Abs(AngleDiff(rot.Yaw, _burstYaw0)) : Math.Abs(rot.Pitch - _burstPitch0);
-            return true;
-        }
-        catch { return false; }
     }
 
     /// <summary>额外页面挡住一拍时的记账（<b>自愈阀门</b>）：同一页累计挡住
@@ -472,14 +353,6 @@ internal static class CameraTurnKeys
         if (deg > 180f) deg -= 360f;
         if (deg <= -180f) deg += 360f;
         return deg;
-    }
-
-    /// <summary>日志里的注入方式名（排查时一眼看出走的是主路还是兜底）。</summary>
-    static string InjectName()
-    {
-        if (_inject == InjectMode.AddInput) return "AddYawInput（已确认生效）";
-        if (_inject == InjectMode.SetRotation) return "SetControlRotation（兜底）";
-        return "AddYawInput（探针未定论）";
     }
 
     /// <summary>此刻能不能转（闸表见类注释，顺序与那里一一对应）。
