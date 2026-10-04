@@ -34,7 +34,8 @@ namespace WkAccess.A11yMod;
 ///
 /// <para><b>2026-10-03 键盘适配（用户键位表）：导航/扫描/锁定/传送/状态这一整套搬回键盘</b>，
 /// 一字一句都对着用户给的表：<c>O</c> 可交互物扫描、<c>U</c> 建筑扫描、<c>I</c> 怪物扫描（反向都加 Shift）、
-/// <c>\</c> 锁定目标朝向、<c>G</c> 锁定目标血量、<c>H</c> 自身状态、<c>Alt+O/U/I</c> 锁定/解锁、
+/// <c>\</c> 锁定目标朝向、<c>G</c> 锁定目标血量、<c>H</c> 自身状态、<c>Alt+O/U/I</c> 锁定/解锁（**2026-10-04 删除**，
+/// 锁定统一到 <c>回车</c>）、
 /// <c>Alt+Shift+O/U/I</c> 传送到那个锁、<c>Alt+Enter</c> 解锁全部、<c>Alt+\</c> 声呐信标、
 /// <c>Shift+\</c> 当前坐标、<c>F2</c> 剧情站点菜单、门内 <c>↑↓</c> 翻站 / <c>→</c> 传送询问 / <c>E</c> 确认 /
 /// <c>F2</c> 退出、<c>J</c>/<c>K</c> 鼠标左/右键按住松开、<c>N</c> 朗读当前物品描述。
@@ -84,9 +85,8 @@ internal static class KeyBindings
         Utils.RegisterKeyBind(Key.OEM_5, KeyboardHotkeys.SpeakLockHeading);     // \ 锁定目标朝向
         Utils.RegisterKeyBind(Key.G, KeyboardHotkeys.SpeakLockVitals);          // G 锁定目标血量
         Utils.RegisterKeyBind(Key.H, KeyboardHotkeys.SpeakSelfStatus);          // H 自身状态（=手柄 X 键）
-        Utils.RegisterKeyBind(ModifierKeys.Alt, Key.I, KeyboardHotkeys.AltI);   // 锁怪（界面里不再做任何事，2026-10-04 用户要求删掉激活焦点项）
-        Utils.RegisterKeyBind(ModifierKeys.Alt, Key.U, KeyboardHotkeys.ToggleBuildingLock);
-        Utils.RegisterKeyBind(ModifierKeys.Alt, Key.O, KeyboardHotkeys.ToggleInteractLock);
+        // 2026-10-04 用户要求统一入口：锁定全部收到回车（按最后一次扫描的类型分发，见
+        // KeyboardHotkeys.LockScannedTarget），**Alt+O/U/I 三个锁定键随之删除**（当天二次追加）。
         // 2026-10-04 用户要求统一入口：传送从 Alt+Shift+U/I/O 三键改成 Shift+回车一键
         // （按"当前锁定的那个目标"分发，见 KeyboardHotkeys.TeleportToLockedTarget）。
         Utils.RegisterKeyBind(ModifierKeys.Shift, Key.ENTER, KeyboardHotkeys.TeleportToLockedTarget);
@@ -124,7 +124,7 @@ internal static class KeyBindings
                      + " 上下=" + upKey.KeyString + "/" + downKey.KeyString + " 左右/回车/E=门内"
                      + " 剧情菜单=F2"
                      + " 环境=O/U/I(反向=Shift+O/U/I)"
-                     + " Alt+O/U/I=锁定 Shift+回车=传送到锁定目标 Alt+Enter=解锁全部"
+                     + " Shift+回车=传送到锁定目标 Alt+Enter=解锁全部（锁定入口只有回车，Alt+O/U/I 已删）"
                      + " \\=朝向 G=血量 H=状态 Alt+\\=信标 Shift+\\=坐标 N=物品描述 J/K=鼠标左/右键按住松开 Tab=重询路线 L=属性菜单"
                      + " 回车=锁定刚扫到的目标（世界里，按最后一次扫描的类型分发：怪=原生优先/建筑与交互物=强行锁定）"
                      + " 方向键=游戏内转镜头（同 J/K 走轮询，不在本表注册）");

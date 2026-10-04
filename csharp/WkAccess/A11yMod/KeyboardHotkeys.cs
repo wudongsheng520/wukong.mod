@@ -138,43 +138,16 @@ internal static class KeyboardHotkeys
         BattleSpeaker.OnXKeyShortPress();
     }
 
-    // ── 锁定 / 解锁（Alt + 键，等价手柄长按）────────────────
-    // 2026-10-04 起**回车是统一入口**（按最后扫到哪一类分发，见 LockScannedTarget）；
-    // 下面这三个 Alt 键**保留**：它们管的是"我就是要锁/解某一个槽"，
-    // 不看最后一次扫的是什么（例如刚扫完怪、想解掉之前锁的建筑）。
-    // 两条路的差别：回车是"锁的是刚扫到的那个"（锁着别的就换成它）且只报结果；
-    // Alt+U/Alt+O 是纯开关（有锁就解）且念"已锁定，XX"。
-
-    /// <summary>Alt+I：锁定/解锁怪物并语音带路（等价手柄长按下键），守卫与 <see cref="ToggleBuildingLock"/>
-    /// 同款（<see cref="WorldKeyOk"/>）。
-    /// <para><b>2026-10-04 用户要求砍掉"界面里激活当前焦点项"那一支</b>：这个键在界面里不再做任何事。
-    /// 那一支（`ActivateFocusedItem`，`GetFocusWidgetBtn` + `TriggerGSClicked`）是照 2026-10-03 键位表
-    /// 里"界面内激活当前焦点项"一句写的，用户实际用下来判定为没必要，已整体删除；
-    /// 界面里的确认本来就归回车/<c>E</c> 与页面自己的焦点键，这个键插一脚只会抢键。</para></summary>
-    public static void AltI()
-    {
-        Fire("Alt+I 锁定/解锁怪物");
-        if (!WorldKeyOk("Alt+I 锁定/解锁怪物")) return;
-        NavMenu.OnDownLongPress();
-    }
-
-    /// <summary>Alt+U：锁定/解锁建筑并语音带路（等价手柄长按左键）。
-    /// 守卫与手柄长按一致：输入型页面开着时不响应（手柄那条路在 XInputPoller 里就是先看 inputBlocked，
-    /// 键盘这边少了这一道，在背包里按 Alt+U 会拿"上次扫到的建筑"去锁，用户根本不知道锁了哪座）。</summary>
-    public static void ToggleBuildingLock()
-    {
-        Fire("Alt+U 锁定/解锁建筑");
-        if (!WorldKeyOk("Alt+U 锁定/解锁建筑")) return;
-        NavMenu.OnLeftLongPress();
-    }
-
-    /// <summary>Alt+O：锁定/解锁可交互物并语音带路（等价手柄长按右键，守卫同 Alt+U）。</summary>
-    public static void ToggleInteractLock()
-    {
-        Fire("Alt+O 锁定/解锁可交互物");
-        if (!WorldKeyOk("Alt+O 锁定/解锁可交互物")) return;
-        NavMenu.OnInteractLongPress();
-    }
+    // ── 锁定 / 解锁（只有一个入口：回车）──────────────────────
+    // 2026-10-04 用户要求统一入口，分两步走完：
+    //   ① 先加回车的三类分发（见 LockScannedTarget）；
+    //   ② 当天再追加一句"那个 alt+u/i/o 不要了"→ **Alt+O/U/I 三个键连同回调一起删除**。
+    // 于是键盘上锁/解锁只剩两个键：**回车**（锁/解"刚扫到的那个"，按最后一次扫描的类型分发）
+    // 与 **Alt+回车**（一次全解开，见 UnlockAllLocks）。
+    // 手柄那套长按（左/下/右十字）一个字没动，回调仍在 NavMenu.OnLeftLongPress/OnDownLongPress/
+    // OnInteractLongPress；`Alt+O/U/I` 删的只是键盘这三个组合键。
+    // 想解某一个槽、又不是刚扫到的那个：先把那一类扫一下（U/O/I）再按回车，
+    // 或者直接 Alt+回车 全解。
 
     /// <summary>回车（世界里）：锁定"刚扫到的那个目标"——**按最后扫到的是哪一类分发**
     /// （2026-10-04 用户要求把锁定统一到回车上，原话见 <c>docs/键盘键位表-20261003.md</c> §十二）：
@@ -187,8 +160,9 @@ internal static class KeyboardHotkeys
     /// <item>这一次会话还没扫过任何东西 → 一句提示（"先按 U、I、O 扫一个目标"）。</item>
     /// </list>
     /// 分发依据是 <see cref="EnvironmentScanner.LastSpokenKind"/>（三个扫描指针步进时各自记的）。
-    /// 建筑/交互物那两半的差别（"锁的是刚扫到的那个"而不是纯开关、播报只报结果）写在
-    /// <c>NavMenu</c> 那一节注释里，与 <c>Alt+U</c>/<c>Alt+O</c>（纯开关、念"已锁定，XX"）共存不冲突。
+    /// 建筑/交互物那两半的细节（"锁的是刚扫到的那个"、播报只报结果、装锁后留一行 Info）写在
+    /// <c>NavMenu</c> 那一节注释里。**这是键盘上唯一的锁定键**（`Alt+O/U/I` 2026-10-04 已删，
+    /// 见上面那段注释）。
     ///
     /// <para>守卫：与其它世界键同一套（非游戏内/教学图/输入型页面/mod 的门），另加两条——
     /// CG 中不响应；游戏窗口不在前台不响应（回车在别的窗口里是常用键，绝不能在那边"顺手锁个怪"）。

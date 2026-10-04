@@ -1085,9 +1085,11 @@ public static class NavMenu
     //
     // 所以回车按"最后扫到的是哪一类"分发（EnvironmentScanner.LastSpokenKind，分发在
     // KeyboardHotkeys.LockScannedTarget）：怪物那一半在 A11yMod/GameTargetLock.cs（原生优先 + 强行兜底），
-    // 建筑/交互物这两半就是这里 —— 它们本来就只有"强行锁定"一种，用的还是 Alt+U / Alt+O 那同一套锁槽。
+    // 建筑/交互物这两半就是这里 —— 它们本来就只有"强行锁定"一种，用的还是左/右十字长按那同一套锁槽。
+    // （用户当天二次追加："那个 alt+u/i/o 不要了"→ 键盘上那三个 Alt 锁定键当晚删除，
+    //  NavMenu 这边只有手柄长按还在调 OnLeftLongPress/OnInteractLongPress，本节的入口就只剩回车。）
     //
-    // 与长按那一套的两点差别（有意）：
+    // 与手柄长按那一套的两点差别（有意）：
     //   ①语义是"锁的是刚扫到的那个"：已经锁着它才解锁，锁着别的就**直接换成它**
     //     （长按那套是纯开关：有锁就解，不看锁的是谁）；
     //   ②播报只留结果（"强行锁定成功"/"已解锁"，与回车锁怪那一套一个口径），
@@ -1207,8 +1209,9 @@ public static class NavMenu
 
     /// <summary>长按下光标（只管怪物锁）：菜单/传送确认中→忽略；怪物已锁定→解锁（仅当导航由怪物锁发起才停）；
     /// 否则锁定刚播报的怪物/Boss 并立即导航（2026-08-17 用户要求：怪物锁由仅追踪播报改为锁定即导航）。
-    /// <para>这一支是**开关**（再按=解锁）。键盘 <c>Alt+I</c> 走这里；回车锁定在"原生锁定锁不上"时的兜底
-    /// 走 <see cref="ForceLockEnemy"/>（同一套动作但只会锁、不会解），解除也共用 <see cref="UnlockEnemy"/>。</para></summary>
+    /// <para>这一支是**开关**（再按=解锁），**只有手柄长按走这里**（键盘 <c>Alt+I</c> 2026-10-04 删除）；
+    /// 回车锁定在"原生锁定锁不上"时的兜底走 <see cref="ForceLockEnemy"/>（同一套动作但只会锁、不会解），
+    /// 解除也共用 <see cref="UnlockEnemy"/>。</para></summary>
     public static void OnDownLongPress()
     {
         if (TutorialBlocked()) return;
