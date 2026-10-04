@@ -1094,8 +1094,8 @@ public static class NavMenu
     /// <summary>锁定刚播报的怪物/Boss（长按下键 + 回车兜底都走这里），2026-08-17 起锁定即导航：
     /// 怪物是动态目标，导航到锁定时刻的位置（同剧情 Boss 行为——Boss 拉怪后会冲向玩家，
     /// 8m 到达判定在接敌时自然触发）；怪移动/死亡导致的偏差由巡检自动解锁兜底。
-    /// <paramref name="speak"/> = false 时由调用方负责出声（回车兜底要一句话把
-    /// "原生锁不上 → 已改成强行锁定带路"说完，再让起步播报排在后面，见 <see cref="ForceLockEnemy"/>）。
+    /// <paramref name="speak"/> = false 时由调用方负责出声（回车兜底只要一句结果"强行锁定成功"，
+    /// 过程不啰嗦，见 <see cref="ForceLockEnemy"/>）。
     /// 返回 true = 锁装上了。</summary>
     static bool LockEnemy(bool speak = true)
     {
@@ -1133,9 +1133,9 @@ public static class NavMenu
     /// 唯一的区别是**不做开关语义**：已经锁着这只也照样重装，不会变成"解锁"
     /// ——长按下键那套是开关（<see cref="OnDownLongPress"/>），回车兜底要的是"无论如何给老子锁上"。
     /// 守卫与手柄一致：教学序章地图、mod 的门开着 → 直接拒绝（返回 false）。
-    /// <para><paramref name="speak"/> 默认 false：调用方（<c>GameTargetLock</c>）要先说
-    /// "原生锁不上（太远），已改成强行锁定带路"，装完锁后导航的起步播报是**排队式**
-    /// （<c>interrupt: false</c>），正好排在那句话后面，不互相掐。</para></summary>
+    /// <para><paramref name="speak"/> 默认 false：调用方（<c>GameTargetLock</c>）自己说结果那一句
+    /// （2026-10-04 用户要求播报只留"原生锁定成功/强行锁定成功"，过程全进日志）。
+    /// 装完锁后导航的起步播报是**排队式**（<c>interrupt: false</c>），不会掐掉结果那一句。</para></summary>
     public static bool ForceLockEnemy(bool speak = false)
     {
         if (TutorialBlocked()) return false;

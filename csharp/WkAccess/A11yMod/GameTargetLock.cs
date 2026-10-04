@@ -30,8 +30,12 @@ namespace WkAccess.A11yMod;
 /// 所以被拒绝时先用 <see cref="CameraTurnKeys.SeekTo"/> 把镜头自动转到这个怪身上，再锁一次。
 /// ②还是锁不上就退到 mod 自己的<b>强行锁定</b>兜底（<see cref="ForceLockFallback"/>）——
 /// 那半套就是 <c>Alt+I</c> 的怪物锁：装槽 + 自动带路导航 + 战斗中每 3 秒报实时方位/血量。
-/// 两半的差别要跟用户说清楚：原生锁定能让镜头跟着怪、攻击/技能自动选它；强行锁定只能"知道它在哪、
-/// 怎么走过去"，**攻击不会自动对着它**——所以只有原生确实不干了才退这一手。</para>
+/// 两半的差别（原生锁定镜头跟着怪、攻击/技能自动选它；强行锁定只能"知道它在哪、怎么走过去"、
+/// **攻击不会自动对着它**）写在文档和安装说明里，播报里不啰嗦——只有原生确实不干了才退这一手。</para>
+///
+/// <para><b>播报只留结果</b>（2026-10-04 用户要求："不用搞那么多播报，太冗余了，直接就是：
+/// 原生锁定成功，强行锁定成功"）：全过程就这两句结果，加解锁的"已解锁"和出错的短句，
+/// 中间过程（转镜头、清旧锁、游戏拒绝）只进日志。</para>
 ///
 /// <para><b>守卫</b>：入口在 <see cref="KeyboardHotkeys.LockScannedEnemy"/>（非游戏内/教学图/输入型页面/
 /// mod 的门/CG/前台窗口）。这里只管"锁定这件事"本身。</para>
@@ -44,7 +48,8 @@ internal static class GameTargetLock
     /// 转向要花 1 秒左右、还会把玩家的镜头搅一遍，不值得为一个大概率锁不上的目标做。</summary>
     const double SeekMaxMeters = 60.0;
 
-    /// <summary>回车（世界里）的全部动作：能锁就锁，已锁着这只就解锁，锁不上就先转向再锁。</summary>
+    /// <summary>回车（世界里）的全部动作：能锁就锁，已锁着这只就解锁，锁不上就先转向再锁，
+    /// 还是不行退强行锁定。播报只有结果那一句（见类注释）。</summary>
     public static void OnEnterKey()
     {
         try
@@ -69,7 +74,7 @@ internal static class GameTargetLock
             if (target == null || target.IsDestroyed)
             {
                 A11yLog.Info($"[锁定] 回车：{name} 已经消失（静态坐标目标也锁不了）");
-                Speak($"{name}已经没了，重新按 I 扫一下");
+                Speak($"{name}已经没了");
                 return;
             }
 
@@ -88,17 +93,16 @@ internal static class GameTargetLock
                 bool nativeStill = ReferenceEquals(LockedActor(pawn), target);
                 bool forcedStill = forcedOnTarget && !NavMenu.UnlockEnemy();
                 A11yLog.Info($"[锁定] 回车：解除 {name}｜游戏锁定还剩={nativeStill}、强行锁定还剩={forcedStill}");
-                if (nativeStill && !manualNative) Speak($"{name}还锁在游戏里（游戏自己锁的，按回车解不掉）");
-                else if (nativeStill) Speak($"{name}还在锁定里，解不掉");
-                else if (forcedStill) Speak($"{name}还在强行锁定里，解不掉");
-                else Speak($"已解除对{name}的锁定");
+                if (nativeStill && !manualNative) Speak("游戏自己锁的，解不掉");
+                else if (nativeStill || forcedStill) Speak("解不掉");
+                else Speak("已解锁");
                 return;
             }
 
             // 换成另一只：先把旧的手动锁摘掉（不摘的话下面那一下会被游戏当成"解锁"）
             ClearForeignLock(pawn, target);
 
-            if (TryLock(pawn, target, name)) { Speak($"已锁定{name}，镜头已对准"); return; }
+            if (TryLock(pawn, target, name)) { Speak("原生锁定成功"); return; }
 
             // 游戏拒绝时**可能顺手锁上了另一只怪**（它的选目标函数在"优选目标不合格"时会退回
             // 自己打分）：先把这种"不是目标的锁"清掉，免得用户按回车锁A却锁了B，
@@ -115,7 +119,6 @@ internal static class GameTargetLock
             }
 
             A11yLog.Info($"[锁定] 游戏拒绝锁定 {name}（约 {meters:F0} 米）：不在镜头里/太远/被挡 → 自动转向后重试");
-            Speak($"锁不上{name}，我先把镜头转过去");
             CameraTurnKeys.SeekTo(target, () => RetryAfterSeek(pawn, target, name));
         }
         catch (Exception ex)
@@ -131,7 +134,7 @@ internal static class GameTargetLock
         {
             if (target == null || target.IsDestroyed) { Speak($"{name}已经没了"); return; }
             ClearForeignLock(pawn, target);      // 转向期间游戏可能又自己锁上了别的
-            if (TryLock(pawn, target, name)) { Speak($"已锁定{name}，镜头已对准"); return; }
+            if (TryLock(pawn, target, name)) { Speak("原生锁定成功"); return; }
 
             double meters = DistanceMeters(pawn, target);
             A11yLog.Info($"[锁定] 转向后仍锁不上 {name}（约 {meters:F0} 米）→ 退到强行锁定");
@@ -150,9 +153,11 @@ internal static class GameTargetLock
     /// <para><b>为什么放在原生之后</b>：两半能给的差得远——原生锁定镜头跟着怪、攻击/技能自动选它；
     /// 强行锁定只有"它在哪个方向、多少米、怎么走过去"。有原生就绝不用兜底。</para>
     ///
-    /// <para><b>播报顺序是刻意的</b>：先说自己这句话（<c>interrupt: true</c>），再装锁——
-    /// 装锁会顺手发起导航，导航的起步播报"前往X，全长N米"是**排队式**（<c>interrupt: false</c>），
-    /// 正好排在这句话后面。反过来先装锁再说话，那句话就会把起步播报掐掉。</para></summary>
+    /// <para><b>播报只留结果</b>（2026-10-04 用户要求："不用搞那么多播报，太冗余了，直接就是：
+    /// 原生锁定成功，强行锁定成功"）：中途那几句（"锁不上X，我先把镜头转过去"之类）全部删掉，
+    /// 只在最后说一句结果。所以这里是**先装锁、后出声**——装完知道结果才说话，
+    /// 不会出现"说了成功其实没装上"。导航的起步播报"前往X，全长N米"是排队式（<c>interrupt: false</c>），
+    /// 一般排在这句后面，两不相干。</para></summary>
     static bool ForceLockFallback(AActor target, string name, double meters, string why)
     {
         if (target == null || target.IsDestroyed) { Speak($"{name}已经没了"); return false; }
@@ -161,22 +166,22 @@ internal static class GameTargetLock
         if (EnvironmentScanSpeaker.IsInputPageBlocked())
         {
             A11yLog.Info($"[锁定] 原生锁不上 {name}（{why}，约 {meters:F0} 米），但现在开着界面，不装强行锁定");
-            Speak($"锁不上{name}，现在开着界面，等关掉再按回车");
+            Speak("开着界面，锁不了");
             return false;
         }
 
-        Speak($"原生锁不上（{why}），已改成强行锁定带路");
         bool ok = NavMenu.ForceLockEnemy();
         bool held = NavMenu.IsEnemyLockedOn(target);
         if (!ok || !held)
         {
             A11yLog.Warning($"[锁定] 强行锁定没装上：{name}（{why}，约 {meters:F0} 米）"
                             + $"｜现在强行锁的是 {ActorName(NavMenu.LockedEnemyActor)}");
-            Speak($"强行锁定也没装上，{name}可能已经没了");
+            Speak("强行锁定失败");
             return false;
         }
 
         A11yLog.Info($"[锁定] 强行锁定成功：{name}（{why}，约 {meters:F0} 米）——镜头与攻击不会跟着它，但导航带路已开工");
+        Speak("强行锁定成功");
         return true;
     }
 
