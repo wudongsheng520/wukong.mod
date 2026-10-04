@@ -40,6 +40,8 @@ namespace WkAccess.A11yMod;
 /// <c>F2</c> 退出、<c>J</c>/<c>K</c> 鼠标左/右键按住松开、<c>N</c> 朗读当前物品描述。
 /// （物品描述键原本按用户表写成 <c>V</c>，实机核对游戏键位后换成 <c>N</c>：游戏里 <c>V</c> 是棍花与排序，
 /// 详见 <c>docs/键盘键位表-20261003.md</c> §七。）
+/// <b>2026-10-04 追加</b>：世界里 <c>回车</c> = 锁定刚扫到的怪（走游戏自己的锁定系统，见
+/// <see cref="GameTargetLock"/>）；战斗主界面里 <c>方向键</c> = 转镜头（<see cref="CameraTurnKeys"/>）。
 /// 实现体在 <see cref="KeyboardHotkeys"/>（本文件只管注册与"谁的门归谁"的分发）。
 /// <b>注意这是"加回键盘"，不是"恢复旧键位"</b>：旧的那批 <c>Ctrl+字母</c> 一个都没回来，
 /// 战斗类开关（秒怪/无敌/隐身/无冷却/群殴/攻击预警/伤害播报/环境生物扫描）仍然只在设置菜单里。</para>
@@ -122,6 +124,7 @@ internal static class KeyBindings
                      + " 环境=O/U/I(反向=Shift+O/U/I)"
                      + " Alt+O/U/I=锁定 Alt+Shift+O/U/I=传送 Alt+Enter=解锁全部"
                      + " \\=朝向 G=血量 H=状态 Alt+\\=信标 Shift+\\=坐标 N=物品描述 J/K=鼠标左/右键按住松开 Tab=重询路线 L=属性菜单"
+                     + " 回车=锁定刚扫到的怪（世界里）"
                      + " 方向键=游戏内转镜头（同 J/K 走轮询，不在本表注册）");
 
         // Y（手柄）→ 朗读当前聚焦背包物品的描述（2026-08-14 实测：RegisterGamePadBind 有效，
@@ -242,11 +245,15 @@ internal static class KeyBindings
 
     /// <summary>回车：复查门开着 → <b>Ctrl+回车</b> 清空记录（不按 Ctrl 则静默不动作）；
     /// 设置菜单开着 → 交给设置菜单（开关/进入/执行）；
-    /// 剧情菜单/传送确认框 → 与 E 同款（确认当前项 / 执行传送）。
+    /// 剧情菜单/传送确认框 → 与 E 同款（确认当前项 / 执行传送）；
+    /// <b>四扇门都不开 → 世界里锁定"刚扫到的怪"</b>（2026-10-04 用户需求，
+    /// <see cref="KeyboardHotkeys.LockScannedEnemy"/>，走游戏自己的锁定系统）。
     /// <para>为什么清空藏在"Ctrl+回车"里：清空不可逆，而回车是门内最顺手的键，单按回车就清太容易误清；
     /// 加一个 Ctrl 等于"两道手"，且只在复查门内有效（<see cref="ReviewMode.ClearAll"/> 自己还会再核一遍门开着没有）。</para>
     /// <para>为什么不在 <see cref="ReviewMode"/> 里判断 Ctrl：那层只管"门"的状态，组合键归键位层管
-    /// （2026-10-02 撤 Ctrl+L 时把原来藏在 ReviewMode 里的 Shift 判断移到了这里）。</para></summary>
+    /// （2026-10-02 撤 Ctrl+L 时把原来藏在 ReviewMode 里的 Shift 判断移到了这里）。</para>
+    /// <para>锁怪那一条的守卫在 <see cref="KeyboardHotkeys.LockScannedEnemy"/> 里（非游戏内/教学图/
+    /// 输入型页面/mod 的门/CG/前台窗口）——游戏在菜单里本来就用回车当确认，那些场合一律不碰。</para></summary>
     static void OnEnterOrClearReview()
     {
         try
@@ -258,7 +265,9 @@ internal static class KeyBindings
             }
             if (SettingsMenu.IsOpen) { SettingsMenu.OnEnter(); return; }
             if (NavMenu.CurrentMode == NavMenu.Mode.Selecting) { NavMenu.OnConfirm(); return; }
-            if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm) NavMenu.OnTeleportConfirm();
+            if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm) { NavMenu.OnTeleportConfirm(); return; }
+            // 四扇门都不开：世界里回车 = 锁定刚扫到的怪（走游戏自己的锁定，见 GameTargetLock）
+            KeyboardHotkeys.LockScannedEnemy();
         }
         catch (Exception ex) { A11yLog.Error($"[键位] 回车处理异常: {ex.Message}"); }
     }

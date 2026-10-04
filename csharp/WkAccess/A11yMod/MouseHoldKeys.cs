@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 using WkAccess.A11y;
@@ -20,7 +19,7 @@ namespace WkAccess.A11yMod;
 /// 键盘那边读的是 <c>GetAsyncKeyState</c>（全局状态，与加载器 KeyUtils 的 GetKeyState 各自独立、互不影响）。</para>
 ///
 /// <para><b>注入闸（少了这个会出事）</b>：
-/// ①游戏窗口必须是前台窗口（<see cref="GameForeground"/>）——否则 J 会点到别人的窗口上去；
+/// ①游戏窗口必须是前台窗口（<see cref="GameWindow.IsForeground"/>）——否则 J 会点到别人的窗口上去；
 /// ②非游戏内（主菜单/加载）不注入；
 /// ③背包/商店/修行/土地庙等输入型页面打开时不注入（那种页面里左键是"点界面"，会被误当成攻击）；
 /// ④mod 自己的门（设置菜单/复查门/剧情菜单/传送确认框）开着时不注入；
@@ -46,16 +45,12 @@ internal static class MouseHoldKeys
     static bool _kKey;
     static bool _jDown;     // mod 已经替玩家按下了左键、还没松开
     static bool _kDown;
-    /// <summary>本进程 pid（游戏进程 = 本进程，mod 是进程内的）。启动时取一次：
-    /// <c>Process.GetCurrentProcess()</c> 每次都新建对象，10ms 一拍地调太浪费。</summary>
-    static int _pid;
 
     public static void Start()
     {
         if (_running) return;
         _running = true;
         _jKey = _kKey = _jDown = _kDown = false;
-        try { _pid = Process.GetCurrentProcess().Id; } catch { _pid = 0; }
         _thread = new Thread(Loop) { IsBackground = true, Name = "MouseHoldKeys" };
         _thread.Start();
         A11yLog.Info("[鼠标键] ✅ 启动（J=鼠标左键、K=鼠标右键，按住/松开）");
@@ -142,20 +137,7 @@ internal static class MouseHoldKeys
         if (EnvironmentScanSpeaker.IsInputPageBlocked()) return false;
         if (SettingsMenu.IsOpen || ReviewMode.IsOpen) return false;
         if (NavMenu.CurrentMode != NavMenu.Mode.Idle) return false;
-        return GameForeground();
-    }
-
-    /// <summary>游戏窗口（UnrealWindow，属于本进程）是不是前台窗口。不是 → 一下都不注入。</summary>
-    static bool GameForeground()
-    {
-        try
-        {
-            var h = GetForegroundWindow();
-            if (h == IntPtr.Zero) return false;
-            GetWindowThreadProcessId(h, out uint pid);
-            return _pid != 0 && pid == (uint)_pid;
-        }
-        catch { return false; }
+        return GameWindow.IsForeground();
     }
 
     static bool KeyDown(int vk)
@@ -181,10 +163,4 @@ internal static class MouseHoldKeys
 
     [DllImport("user32.dll")]
     static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
-
-    [DllImport("user32.dll")]
-    static extern IntPtr GetForegroundWindow();
-
-    [DllImport("user32.dll")]
-    static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 }

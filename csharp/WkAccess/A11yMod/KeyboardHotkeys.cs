@@ -171,6 +171,22 @@ internal static class KeyboardHotkeys
         NavMenu.OnInteractLongPress();
     }
 
+    /// <summary>回车（世界里）：锁定"刚扫到的那个怪"——走<b>游戏自己的锁定</b>
+    /// （镜头锁定 + 攻击/技能跟着这个目标），等价玩家按一下"锁定视角"键，只是指定了目标。
+    /// 实现在 <see cref="GameTargetLock"/>（含"已锁着这只 → 解锁"、"锁不上 → 自动转向再锁一次"）。
+    ///
+    /// <para>守卫：与其它世界键同一套（非游戏内/教学图/输入型页面/mod 的门），另加两条——
+    /// CG 中不响应；游戏窗口不在前台不响应（回车在别的窗口里是常用键，绝不能在那边"顺手锁个怪"）。
+    /// mod 自己的门里回车仍是"确认"，分发在 <see cref="KeyBindings.OnEnterOrClearReview"/> 里排在前面。</para></summary>
+    public static void LockScannedEnemy()
+    {
+        Fire("回车 锁定刚扫到的怪");
+        if (!WorldKeyOk("回车 锁定刚扫到的怪")) return;
+        if (CgSpeaker.IsInCg) { A11yLog.Info("[键位] 回车 忽略: 剧情 CG 中"); return; }
+        if (!GameWindow.IsForeground()) { A11yLog.Info("[键位] 回车 忽略: 游戏窗口不在前台"); return; }
+        GameTargetLock.OnEnterKey();
+    }
+
     /// <summary>Alt+Enter：解锁全部锁定目标（2026-10-03 用户键位表）。
     /// 实现在 <see cref="NavMenu.UnlockAll"/>（四个槽 + 导航归属判定都在那边，键位层不碰状态）。
     /// 这一条**不**加输入型页面守卫：解锁是"收拾局面"，在哪个页面按都应该管用

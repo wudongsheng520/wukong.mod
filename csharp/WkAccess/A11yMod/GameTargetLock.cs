@@ -1,0 +1,214 @@
+using WkAccess.A11y;
+using WkAccess.A11y.UE;
+using WkAccess.BM.Navigation;
+
+namespace WkAccess.A11yMod;
+
+/// <summary>
+/// 键盘回车 = 锁定"刚扫到的那个怪"（2026-10-04 用户需求），走的是<b>游戏自己的锁定系统</b>。
+///
+/// <para><b>用户要的场景</b>：跑图时按 <c>I</c> 扫到一个怪 → 按回车 → 这个怪被锁上、攻击也对准它。
+/// （原先只有两条路：<c>Alt+I</c> 用 mod 自己的锁槽带路、<c>Alt+Shift+I</c> 传送过去。）</para>
+///
+/// <para><b>为什么走游戏那条路</b>：游戏里"锁定视角"这个键（默认鼠标中键）走的是
+/// <c>BUIACameraLock</c> → <c>BGUFuncLibInput.BGUInputCameraLockTarget(玩家, 优选目标)</c>，
+/// 它内部拿游戏自己的选目标函数挑一个怪，然后：写锁定目标、写"带镜头锁定"的目标、
+/// 按游戏的 <c>CamLockTurnSpeed</c> 把角色转向怪、最后让镜头组件真的锁住它。
+/// 锁上之后镜头跟随、攻击/技能选目标全都读这个锁定目标——**全免费，且和玩家手动锁的手感完全一致**。
+/// 参考包（<c>E:\mod\黑神话悟空模组…最终版</c>）里那套是自己每拍往右推鼠标硬掰镜头
+/// （<c>TryGetEnemyAimDelta</c> + <c>mouse_event</c>），只有半个功能，而且方位角取模写错、
+/// 永远只往一个方向推，所以这里不照抄。</para>
+///
+/// <para><b>游戏这个函数的两个脾气</b>（都已在代码里处理）：
+/// ①它是<b>开关</b>：当前锁着一个手动锁时再调它 = <b>解锁</b>，不是换目标；所以"换成另一只怪"要先摘旧锁；
+/// ②选目标有硬条件：怪得是敌人、没死、没挂"不可锁定"、在它自己的 <c>CameraLockDist</c> 内、
+/// 而且<b>必须投影在屏幕里（看得见）</b>、视线不被墙挡。盲人玩家没法自己把镜头转过去，
+/// 所以被拒绝时用 <see cref="CameraTurnKeys.SeekTo"/> 把镜头自动转过去再锁一次。</para>
+///
+/// <para><b>守卫</b>：入口在 <see cref="KeyboardHotkeys.LockScannedEnemy"/>（非游戏内/教学图/输入型页面/
+/// mod 的门/CG/前台窗口）。这里只管"锁定这件事"本身。</para>
+/// </summary>
+internal static class GameTargetLock
+{
+    /// <summary>超过这个距离（米）就不自动转向了：怪物扫描半径 60 米，比这更远的怪
+    /// 转过去也锁不上（每个怪自己的 <c>CameraLockDist</c> 更小），直接告诉用户"太远，靠近点"。
+    /// 转向要花 1 秒左右、还会把玩家的镜头搅一遍，不值得为一个锁不上的目标做。</summary>
+    const double SeekMaxMeters = 60.0;
+
+    /// <summary>回车（世界里）的全部动作：能锁就锁，已锁着这只就解锁，锁不上就先转向再锁。</summary>
+    public static void OnEnterKey()
+    {
+        try
+        {
+            var enemy = EnvironmentScanner.LastSpokenEnemy;
+            if (enemy == null)
+            {
+                A11yLog.Info("[锁定] 回车：还没扫过怪（先按 I）");
+                Speak("先按 I 扫一个怪");
+                return;
+            }
+            string name = DisplayName(enemy.Name);
+
+            var pawn = WkUtils.GetControlledPawn();
+            if (pawn == null)
+            {
+                A11yLog.Info("[锁定] 回车：拿不到玩家角色");
+                Speak("玩家还没就绪");
+                return;
+            }
+            var target = enemy.Actor;
+            if (target == null || target.IsDestroyed)
+            {
+                A11yLog.Info($"[锁定] 回车：{name} 已经消失（静态坐标目标也锁不了）");
+                Speak($"{name}已经没了，重新按 I 扫一下");
+                return;
+            }
+
+            var cur = LockedActor(pawn);
+            if (ReferenceEquals(cur, target))
+            {
+                // 已经锁着这只：按游戏自己的开关口径，再按一次 = 解锁（自动锁那类不能这么解，只播报）
+                if (!HasManualLock(pawn)) { A11yLog.Info($"[锁定] 回车：{name} 已在目标位上（非手动锁），不动"); Speak($"{name}已经在锁定里了"); return; }
+                CallLock(pawn, null, $"解除对 {name} 的锁定");
+                bool stillLocked = ReferenceEquals(LockedActor(pawn), target);
+                A11yLog.Info($"[锁定] 回车：{name} 解锁{(stillLocked ? "没成" : "成功")}");
+                Speak(stillLocked ? $"{name}还在锁定里" : $"已解除对{name}的锁定");
+                return;
+            }
+
+            // 换成另一只：先把旧的手动锁摘掉（不摘的话下面那一下会被游戏当成"解锁"）
+            ClearForeignLock(pawn, target);
+
+            if (TryLock(pawn, target, name)) { Speak($"已锁定{name}，镜头已对准"); return; }
+
+            // 游戏拒绝时**可能顺手锁上了另一只怪**（它的选目标函数在"优选目标不合格"时会退回
+            // 自己打分）：先把这种"不是目标的锁"清掉，免得用户按回车锁A却锁了B，
+            // 而且留着它下一次调用会变成"解锁"，越按越乱。
+            ClearForeignLock(pawn, target);
+
+            // 绝大多数是"怪不在镜头里"（盲人玩家扫到的怪常在身后/侧面），其次太远、被墙挡。
+            double meters = DistanceMeters(pawn, target);
+            if (meters > SeekMaxMeters)
+            {
+                A11yLog.Info($"[锁定] 游戏拒绝锁定 {name}：约 {meters:F0} 米，超出自动转向范围（{SeekMaxMeters:F0} 米）");
+                Speak($"{name}太远了，约{FmtMeters(meters)}米，靠近点再按回车");
+                return;
+            }
+
+            A11yLog.Info($"[锁定] 游戏拒绝锁定 {name}（约 {meters:F0} 米）：不在镜头里/太远/被挡 → 自动转向后重试");
+            Speak($"锁不上{name}，我先把镜头转过去");
+            CameraTurnKeys.SeekTo(target, () => RetryAfterSeek(pawn, target, name));
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[锁定] 回车锁定异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>自动转向跑完之后的第二次尝试（回调在游戏线程，可以直接碰游戏接口）。</summary>
+    static void RetryAfterSeek(AActor pawn, AActor target, string name)
+    {
+        try
+        {
+            if (target == null || target.IsDestroyed) { Speak($"{name}已经没了"); return; }
+            ClearForeignLock(pawn, target);      // 转向期间游戏可能又自己锁上了别的
+            if (TryLock(pawn, target, name)) { Speak($"已锁定{name}，镜头已对准"); return; }
+
+            double meters = DistanceMeters(pawn, target);
+            A11yLog.Info($"[锁定] 转向后仍锁不上 {name}（约 {meters:F0} 米）");
+            Speak($"还是锁不上{name}：约{FmtMeters(meters)}米，可能太远、被挡住，或者这一刻不能锁定");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[锁定] 转向后重试异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>把"不是要锁的那个目标"的手动锁清掉：游戏那个入口是开关，留着旧锁会让下一次调用
+    /// 变成"解锁"。只清手动锁——自动锁/技能锁硬清会变成"另锁一个"，反而更乱（那种锁本来也会自己走）。
+    /// 返回 true = 清掉了。</summary>
+    static bool ClearForeignLock(AActor pawn, AActor target)
+    {
+        var cur = LockedActor(pawn);
+        if (cur == null || ReferenceEquals(cur, target)) return false;
+        if (!HasManualLock(pawn))
+        {
+            A11yLog.Info($"[锁定] 现在锁着 {ActorName(cur)}，但那是自动锁/技能锁，不硬清");
+            return false;
+        }
+        A11yLog.Info($"[锁定] 清掉不是目标的锁定：{ActorName(cur)}");
+        CallLock(pawn, null, "清掉不对的锁定");
+        return !ReferenceEquals(LockedActor(pawn), cur);
+    }
+
+    /// <summary>调游戏锁定并核对结果（等价玩家按"锁定视角"那一下，只是指定了优选目标）。</summary>
+    static bool TryLock(AActor pawn, AActor target, string name)
+    {
+        CallLock(pawn, target, $"锁定 {name}");
+        bool ok = ReferenceEquals(LockedActor(pawn), target);
+        if (!ok) A11yLog.Info($"[锁定] 游戏没锁 {name}（现在锁的是 {ActorName(LockedActor(pawn))}）");
+        return ok;
+    }
+
+    /// <summary>调游戏那一个入口：<paramref name="target"/> 为 null = 不带优选目标
+    /// （游戏自己的开关口径：当前是手动锁就解锁，否则锁一个它自己挑的最优目标）。</summary>
+    static void CallLock(AActor pawn, AActor? target, string what)
+    {
+        try
+        {
+            BGUFuncLibInput.BGUInputCameraLockTarget(pawn, target);
+            A11yLog.Info($"[锁定] 调游戏锁定：{what}｜现在锁的是 {ActorName(LockedActor(pawn))}");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[锁定] 调游戏锁定异常（{what}）: {ex.Message}");
+        }
+    }
+
+    /// <summary>游戏此刻锁着谁（<c>GetUnitLockTargetActor</c> = <c>BGUGetTargetInfo</c> 的目标 Actor）。</summary>
+    static AActor? LockedActor(AActor pawn)
+    {
+        try { return BGUFunctionLibraryCS.GetUnitLockTargetActor(pawn); } catch { return null; }
+    }
+
+    /// <summary>当前的锁定是不是"手动锁"（玩家/我们锁的）。游戏那个开关只对手动锁生效——
+    /// 自动锁/技能锁状态下再调它不会解锁，而是会锁一个它自己挑的目标，所以先判一下再决定怎么说。</summary>
+    static bool HasManualLock(AActor pawn)
+    {
+        try
+        {
+            var info = BGUFunctionLibraryCS.BGUGetTargetInfo(pawn);
+            return info != null && info.LockTargetActor != null && info.LockTargetWayType == ELockTargetWayType.Manual;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>玩家到目标的水平距离（米）。</summary>
+    static double DistanceMeters(AActor pawn, AActor target)
+    {
+        try
+        {
+            var a = pawn.GetActorLocation();
+            var b = target.GetActorLocation();
+            double dx = b.X - a.X, dy = b.Y - a.Y;
+            return Math.Sqrt(dx * dx + dy * dy) / 100.0;
+        }
+        catch { return -1; }
+    }
+
+    static string FmtMeters(double m) => m < 0 ? "?" : (m >= 10 ? m.ToString("F0") : m.ToString("F1"));
+
+    static string DisplayName(string name) => string.IsNullOrWhiteSpace(name) ? "这个怪" : name;
+
+    static string ActorName(AActor? actor)
+    {
+        if (actor == null) return "无";
+        try { return actor.GetName() ?? "?"; } catch { return "?"; }
+    }
+
+    static void Speak(string text)
+    {
+        try { A11yTolk.Speak(text, interrupt: true); }
+        catch (Exception ex) { A11yLog.Warning($"[锁定] 播报异常: {ex.Message}"); }
+    }
+}
