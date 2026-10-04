@@ -4,7 +4,8 @@ namespace WkAccess.BM.UI;
 /// 披挂页（EquipMain）槽位布局 — 槽位索引 → 「槽位名 + 第几行第几格 + 该行格子数」。
 /// 布局是固定 UI 设计（2026-08-27 用户肉眼确认 + EEquipSlotType 枚举实锤）：
 ///   第一行 武器/法宝/精魄（3 格）；第二行 头冠/衣甲/臂甲/腿甲（4 格）；
-///   第三行 珍玩（槽 9~12，随进度解锁显示，当前 2 格）；第四行 葫芦+随身之物（5 格）。
+///   第三行 珍玩（槽 9~13，共 5 格；UI 里随进度解锁显示，锁着的格子不存在）；
+///   第四行 葫芦+随身之物（5 格）。
 /// 播报格式（用户定稿）："武器：柳木棍，一行一格，共三格"。
 /// </summary>
 public static class EquipLayout
@@ -15,12 +16,15 @@ public static class EquipLayout
         new[] { (int)EEquipSlotType.EquipWeapon, (int)EEquipSlotType.EquipFabao, (int)EEquipSlotType.SoulSkill }, // 行1
         new[] { (int)EEquipSlotType.EquipHead, (int)EEquipSlotType.EquipUpwear,
                 (int)EEquipSlotType.EquipArm, (int)EEquipSlotType.EquipFoot },                                   // 行2
-        new[] { 9, 10, 11, 12 },                                                                                // 行3 珍玩
+        new[] { 9, 10, 11, 12, 13 },                                                                            // 行3 珍玩
         new[] { (int)EEquipSlotType.EquipHulu, 14, 15, 16, 17 },                                                // 行4 葫芦+随身
     };
 
-    /// <summary>每行实际格子数（行3 珍玩按当前解锁显示 2 格，其余固定）</summary>
-    static readonly int[] RowCounts = { 3, 4, 2, 5 };
+    /// <summary>每行格子数（珍玩行 2026-10-04 由 2 改 5：原来按"当时只解锁了 2 格"写成 2，
+    /// 实际 UI 的 JewelrySlotCon 有 5 个槽 BI_EquipSlotItem_9~13——见
+    /// docs/archive-ue4ss/BUI.WidgetTree/BUI_EquipMain_C.txt:1400-1420，EEquipSlotType 里
+    /// EquipAccessory=9、QuickItem=14 也正好圈出 9~13，游戏 UI 词表另有「珍玩·一~五」五条）</summary>
+    static readonly int[] RowCounts = { 3, 4, 5, 5 };
 
     /// <summary>槽位名（游戏 UI 标题习惯：珍玩/随身物品）</summary>
     public static string SlotName(int idx) => idx switch
@@ -33,7 +37,7 @@ public static class EquipLayout
         (int)EEquipSlotType.EquipFabao => "法宝",
         (int)EEquipSlotType.SoulSkill => "精魄",
         (int)EEquipSlotType.EquipHulu => "葫芦",
-        >= 9 and <= 12 => "珍玩",
+        >= 9 and <= 13 => "珍玩",
         >= 14 and <= 17 => "随身物品",
         _ => "装备",
     };
