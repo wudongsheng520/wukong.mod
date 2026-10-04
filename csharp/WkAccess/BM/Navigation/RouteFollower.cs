@@ -22,7 +22,7 @@ namespace WkAccess.BM.Navigation;
 ///   取"玩家前方"段的走向（不再用最近顶点，弯心不再横跳）。
 /// 流程：玩家位置 → 锁定目标 → 实时路径 → 跟随播报：
 ///   起步播报目标名+全长+方位；每 50m 播报"剩余N米，方位"；
-///   偏离路线 >40m 自动重规划；到达 <8m 播报完成。轮询 600ms。
+///   偏离路线 >40m 自动重规划；到达 <3m 播报完成（2026-10-04：原 8m）。轮询 600ms。
 /// 2026-10-03（用户两轮要求，最终定稿）：**只去掉"转向指令"，方位词一律保留**。
 ///   第一轮原话「导航时的左转右转之类的播报去掉，短按上键那句和"剩余X米"留着」，
 ///   第二轮补充「左前方xx米那个还是要留着的」——于是"前方X米左转/右转"与到点"左转/右转"
@@ -72,11 +72,17 @@ internal static class RouteFollower
     const float OffRouteCm = 1800f;                 // 偏离 18m 触发（2026-09-03 接大佬，原 40m）
     const int OffRouteConfirmMs = 3500;             // 偏离持续 3.5 秒才重规划（确认窗口，防误触发）
     const float OffRouteProgressGraceCm = 900f;     // 偏离期间路径进度前进 ≥9m 视为赶路，不算偏离
-    const float ArriveCm = 800f;        // 到达 8m
+    /// <summary>到达判定半径（2026-10-04 用户要求：原来 8 米就算到、太松，改成 3 米才算到）。
+    /// 只认"玩家到目标坐标"的距离（2D 平面），不看剩余路径长度。
+    /// 3 米这个数的意义：土地庙/宝箱一类的交互距离约 6 米，落进 3 米之内 = 报"已到达"时人
+    /// 已经在能交互的范围里（8 米的年代会有"报到达了却够不着"的毛病，2026-09-27 若仙庵就是这个症状）。
+    /// 不放宽的两处：接力点链的途中共 15m（<see cref="RelayArriveCm"/>）、
+    /// 剧情站可用 story.json 的 arriveRadius 单独覆盖（<see cref="_arriveOverrideCm"/>）。</summary>
+    const float ArriveCm = 300f;        // 到达 3m（2026-10-04：原 800f/8 米）
     /// <summary>本站到达半径覆盖（厘米，0=用默认 ArriveCm）：站点坐标压在过场触发盒正中时，默认的
-    /// "平面 8 米"会把人留在盒外（2026-09-29 铁球路：盒半长只有 3.93 米，到达时停在盒子前脸外 1.7 米，
-    /// 听见"已到达"却触发不了剧情）。由 story.json 的 arriveRadius 字段（米）换算，只在 NavMenu
-    /// 锁剧情站时传进来；别的站一律 0 = 行为一字不变。</summary>
+    /// "平面"半径会把人留在盒外（2026-09-29 铁球路：盒半长只有 3.93 米，当时的 8 米判定让人停在
+    /// 盒子前脸外 1.7 米，听见"已到达"却触发不了剧情）。由 story.json 的 arriveRadius 字段（米）换算，
+    /// 只在 NavMenu 锁剧情站时传进来；别的站一律 0 = 用默认值（现在是 3 米）。</summary>
     static float _arriveOverrideCm;
     const int ProgressStepM = 50;       // 每 50m 播报进度
     const int MaxEndReplans = 3;        // 截断续航最多重规划次数（2026-08-15）
@@ -87,7 +93,7 @@ internal static class RouteFollower
     // 一次问路必然失败，导航根本起不来（只有一句"没有可走路径"）。改为：沿"目标方位"
     // 二分试探"最远能问通的网格点"，先带玩家走到那儿；到了自动把目标换回真目标再问一次，
     // 一段段接力——每段都是实打实问出路径的，玩家始终走在可走的网格上，直到问通全程。
-    const float InterimMinHopCm = 1500f;     // 落脚点至少离玩家 15m（比"到达判定 8m"大一截，
+    const float InterimMinHopCm = 1500f;     // 落脚点至少离玩家 15m（比"到达判定 3m"大一截，
                                              // 否则落脚点一到就又触发再问，原地空转）
     const float InterimProgressCm = 300f;    // 每段必须比上一段更靠近真目标 ≥3m，否则收工（防原地打转）
     const int MaxInterimHops = 12;           // 接力段数上限
@@ -114,7 +120,7 @@ internal static class RouteFollower
     static int _relayIndex;                   // 下一个要去的接力点下标
     static string _relayNote = "";            // 数据条目备注（日志对账用）
     static float _relayFinalX, _relayFinalY, _relayFinalZ;   // 接力点链的真目标（天真顶）
-    const float RelayArriveCm = 1500f;        // 接力点到点判定 15m（比"到达 8m"宽：点是怪物站位，不必踩正）
+    const float RelayArriveCm = 1500f;        // 接力点到点判定 15m（比"到达 3m"宽：点是怪物站位，不必踩正）
     const int RelaySkipTries = 3;             // 一个点问不通就顺延，最多连着试 3 个
     const float RelayProjectMaxCm = 4000f;    // 目标被网格吸附超过 40m = 这个点不在网格上（水池/半空锚点）→ 顺延
     static int _relayLastIndex = -1;          // 上一次规划的是哪一段（卡死保护用）
@@ -243,7 +249,7 @@ internal static class RouteFollower
     /// <summary>以指定目标启动路线跟随（左键/右键/剧情锁定调用）：完整跟随循环（弯道/进度/偏离/到达）。
     /// owner = 导航发起者（锁槽引用），解锁对应锁槽时只有 owner 匹配才会停导航（互不误伤）。
     /// backup = 备用坐标（可选）：主坐标（Boss 实测活动区，水面/崖下）NavMesh 不可达时重试用（2026-08-14）。
-    /// arriveRadiusM = 本站到达半径覆盖（米，0=默认 8 米）：剧情站的坐标压在过场触发盒正中时收紧它，
+    /// arriveRadiusM = 本站到达半径覆盖（米，0=默认 ArriveCm 的 3 米）：剧情站的坐标压在过场触发盒正中时收紧它，
     /// 免得"已到达"落在盒子外面、人停下却触发不了剧情（2026-09-29 铁球路，见 _arriveOverrideCm）。
     /// 导航进行中再次调用 = 切换目标（2026-08-09 修复"只停不启"：写入新坐标+插重规划旗子，
     /// 跟随线程下一轮检测到即重新寻路，不断线不重启线程）。</summary>
@@ -547,8 +553,9 @@ internal static class RouteFollower
                 }
 
                 // 到达判断（2026-08-09 用户要求：精确走到目标坐标才算到）：
-                // 只认"玩家到目标坐标（2D）<8m"——不再看剩余路径长度/路径尾部，
+                // 只认"玩家到目标坐标（2D）<ArriveCm"——不再看剩余路径长度/路径尾部，
                 // 截断路径（瓦片未加载）不再导致提前报"已到达"。
+                // 2026-10-04 用户把 ArriveCm 从 8 米收紧到 3 米（见常量注释）。
                 float goalDist = DistanceCm(pos, new FVector(_goalX, _goalY, _goalZ));
                 // 接力落脚点到达（2026-09-19）：走到落脚点不算到达——把目标换回真目标再问一次路；
                 // 问通了就接着走全程，问不通就再接力一段；连续没进展/到上限就收工（播"没有可走路径"）。
@@ -588,12 +595,12 @@ internal static class RouteFollower
                     ? DistanceCm(pos, new FVector(_finalX, _finalY, _finalZ))
                     : goalDist;
                 // 到达判断：接力点链放宽到 15m（接力点是怪物站位，不必踩正——踩正反而常常够不着）；
-                // 剧情站可用 story.json 的 arriveRadius 覆盖默认 8m（坐标压在过场触发盒正中时收紧，2026-09-29）
+                // 剧情站可用 story.json 的 arriveRadius 覆盖默认半径（坐标压在过场触发盒正中时收紧，2026-09-29）
                 float arriveCm = (_relayActive && !_interimMode)
                     ? RelayArriveCm
                     : (_arriveOverrideCm > 0f ? _arriveOverrideCm : ArriveCm);
                 // 内置折线到达闸门（2026-09-27 若仙庵实测，详见 CacheArriveEndCm 注释）：本次导航用过内置折线、
-                // 且折线末点就在目标 8m 内（这条路真走到目标脚下）→ 必须真的走到折线末点跟前才算到。
+                // 且折线末点就在目标 ArriveCm 内（这条路真走到目标脚下）→ 必须真的走到折线末点跟前才算到。
                 // 注意盯的是 _cacheEndPt（折线末点），不是当前路径末点——末尾"截断续航"会把路径换成一小段
                 // NavMesh 腿（终点=目标），盯当前路径末点等于只要求走到目标附近 4m，实测就会停在庙外 5~7m。
                 bool cacheEndGate = _cacheRouteNarrow
@@ -889,15 +896,16 @@ internal static class RouteFollower
     /// 1.1 米，所以 5 米闸门放行全部真命中、挡掉这种几十米的假命中（判定见 EndpointHit）。</summary>
     const float CacheMatchZCm = 500f; // 端点高度容差 5m（配合上面 50m 平面半径）
     /// <summary>内置折线"走到才算到"闸门（2026-09-27 若仙庵实测）：折线是真人走通的一条路、末点就在目标脚下，
-    /// 而"到目标平面 8m 就报到达"在盘丝洞这种上下叠层的图上会提前收工——实测：播报「已到达」时人还在若仙庵北
+    /// 而当时"到目标平面 8m 就报到达"在盘丝洞这种上下叠层的图上会提前收工——实测：播报「已到达」时人还在若仙庵北
     /// 9.6m，够不着土地庙的交互距离（6.0m）→ 没有上香提示，用户报"播报我到达了，但周围没有土地庙"。
-    /// 改为：本次导航用过内置折线、且折线末点确实落在目标 8m 内（=这条路真走到目标脚下）时，
+    /// 改为：本次导航用过内置折线、且折线末点确实落在目标 ArriveCm 内（=这条路真走到目标脚下）时，
     /// 到达判定改成**盯着折线末点**（记在 _cacheEndPt，不受后续截断续航换路径影响）：
-    /// 离末点平面 ≤5m、高差 ≤4m 才算到（高差闸门专治"同一平面位置的上下层"假到达）。
-    /// 折线末点离目标很远的老路线（如录到半路的）不受影响，照旧走 8m 判定。</summary>
-    const float CacheArriveEndCm = 500f;   // 内置折线：离折线末点 5m 以内才算到
+    /// 离末点平面 ≤3m、高差 ≤4m 才算到（高差闸门专治"同一平面位置的上下层"假到达）。
+    /// 折线末点离目标很远的老路线（如录到半路的）不受影响，照旧走 ArriveCm 判定。
+    /// 2026-10-04：ArriveCm 由 8 米收紧到 3 米，本闸门的平面阈值同步 5m → 3m（否则它会比主判定更松、形同虚设）。</summary>
+    const float CacheArriveEndCm = 300f;   // 内置折线：离折线末点 3m 以内才算到
     const float CacheArriveZCm = 400f;     // 且高差 ≤4m（防上下层同平面位置的假到达）
-    const float CacheArriveGoalCm = 200f;  // 兜底：已贴到目标 2m 内也算到
+    const float CacheArriveGoalCm = 200f;  // 兜底：已贴到目标 2m 内也算到（比主判定更紧，不冲突）
     static bool _cacheRouteNarrow;         // 本次导航用过内置折线（用过就整段收紧到达判定）
     /// <summary>内置路线续接的"走到头了"门槛（2026-09-29）：玩家离折线末点 15m 以内就判折线走完，
     /// 续接让位给正常收尾（末端闸门 / 截断续航换 NavMesh 小腿）。</summary>
