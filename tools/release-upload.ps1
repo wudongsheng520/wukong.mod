@@ -6,6 +6,10 @@
 #   同一个版本号要重发（2026-10-04 加，例如包内文档改了、zip 重打过）：加 -Replace，
 #   脚本先删掉该 tag 上的旧 release（连同它的附件），再按同一流程重建——tag 本身不动，
 #   所以下载链接不变。不写 -Replace 就直接新建，撞上已有 release 会被 GitHub 拒（422）。
+#   除 zip 外还想单独挂别的文件（2026-10-04 加，玩家不用下整包就能看）：
+#   -ExtraFile 'release\操作键位说明.txt=WkAccess-keybindings.txt'
+#   ★ 远端名只能纯 ASCII（GitHub 会把中文名悄悄改成 default.txt），所以写法是 '本地路径=远端名'；
+#     不给 '=远端名' 就用本地文件名，本地名是中文会直接报错。
 # Prereq: tag v<Version> pushed (release is created on that tag), zip built by tools\package-stable.ps1.
 param(
     [Parameter(Mandatory=$true)][string]$Version,
@@ -14,6 +18,7 @@ param(
     [string]$NameFile = '',
     [string]$BodyFile = '',
     [string]$Proxy = '',
+    [string[]]$ExtraFile = @(),
     [switch]$Replace
 )
 $ErrorActionPreference = 'Stop'
@@ -90,3 +95,28 @@ $bytes = [System.IO.File]::ReadAllBytes($file.FullName)
 $uh = @{ Authorization = 'token ' + $token; Accept = 'application/vnd.github+json'; 'Content-Type' = 'application/zip' }
 $asset = Invoke-RestMethod -Uri $url -Method Post -Headers $uh -Body $bytes @extra -TimeoutSec 300
 Write-Output ('ASSET=' + $asset.name + ' size=' + $asset.size + ' url=' + $asset.browser_download_url)
+
+# 4) 额外附件（2026-10-04 加）：zip 之外的零散文件单独挂一份，玩家不下载整包也能看。
+#    用途：包内「操作键位说明.txt」在附件区也挂一份，键位随时查。
+#    ★ 实测坑（2026-10-04）：GitHub 的资产名**不收非 ASCII**。中文名传上去不会报错，
+#      但会被它悄悄改成 default.txt（?name= 和事后 PATCH 两条路都这样），玩家看到的附件名
+#      就废了。所以这里要求远端名必须是纯 ASCII，非 ASCII 直接 throw —— 宁可上传失败，
+#      也不要挂一个叫 default.txt 的东西让人猜。写法：'本地路径=远端ASCII名'。
+foreach ($x in $ExtraFile) {
+    $parts  = $x -split '=', 2
+    $xf     = Get-Item ((Resolve-Path $parts[0]).Path)
+    $remote = if ($parts.Count -gt 1 -and $parts[1]) { $parts[1].Trim() } else { $xf.Name }
+    if ($remote -notmatch '^[\x20-\x7E]+$') {
+        throw ("附件远端名必须是纯 ASCII，'$remote' 不行。GitHub 会把非 ASCII 名改成 default.txt；" +
+               "请写成：-ExtraFile '<本地路径>=WkAccess-keybindings.txt'")
+    }
+    $ct   = if ($xf.Extension -ieq '.txt') { 'text/plain; charset=utf-8' } else { 'application/octet-stream' }
+    $xurl = 'https://uploads.github.com/repos/wuyu890chat/wukong.mod/releases/' + $r.id + '/assets?name=' + $remote
+    $xb   = [System.IO.File]::ReadAllBytes($xf.FullName)
+    $xh   = @{ Authorization = 'token ' + $token; Accept = 'application/vnd.github+json'; 'Content-Type' = $ct }
+    $xa   = Invoke-RestMethod -Uri $xurl -Method Post -Headers $xh -Body $xb @extra -TimeoutSec 300
+    if ($xa.name -ne $remote) {
+        Write-Output ('  [!] 附件名被 GitHub 改成了 ' + $xa.name + '（请求的是 ' + $remote + '）')
+    }
+    Write-Output ('EXTRA=' + $xa.name + ' size=' + $xa.size + ' url=' + $xa.browser_download_url)
+}
