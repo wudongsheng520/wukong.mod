@@ -40,20 +40,23 @@ namespace WkAccess.A11yMod;
 /// —— 直接用 mod 那份用了两个月的清单 <see cref="EnvironmentScanSpeaker.IsInputPageBlocked"/>，
 /// 不另起一份：方向键在那些页面里归游戏走焦点，"浏览菜单"就是被这一条挡住的；</item>
 /// <item><b>另外几页也一并不转</b>（<see cref="ExtraMenuPages"/>）：确认框/三选一、剧情对话、
-/// 死亡与跌落、大地图、拍照模式、QTE、章节影片、掉落与奖励弹窗 —— 这些页面上方向键也各有各的用处，
-/// 或者镜头归演出；</item>
+/// 死亡与跌落、大地图、拍照模式、QTE、章节影片 —— 这些页面上方向键也各有各的用处，或者镜头归演出。
+/// （掉落/获得/动画遮挡那几页是常驻显示列表页，**不能**进这份清单，原因见
+/// <see cref="ExtraMenuPages"/> 的注释——2026-10-04 实机就是被它们全灭的。）</item>
 /// <item>mod 自己的门开着（设置菜单/复查门/属性菜单/剧情菜单·传送确认框）——这些不是游戏页面，上面两条挡不住；</item>
 /// <item>剧情 CG 中（<see cref="CgSpeaker.IsInCg"/>）；</item>
 /// <item>游戏窗口不在前台（跟 <see cref="MouseHoldKeys"/> 同款，免得在别人窗口里乱转镜头）。</item>
 /// </list>
 /// 闸关掉时不留任何状态：不像鼠标键那样需要"补松开"，镜头输入本来就是每拍现加的。</para>
 ///
-/// <para><b>转不动的备选方案（留给实机排查）</b>：<c>AddYawInput</c> 是 UE 的正路
-/// （写 <c>RotationInput</c>，由 <c>APlayerController::UpdateRotation</c> 每帧吃进去），
-/// 万一这游戏的关卡/控制器把它绕过去了（实机表现为"按着方向键，日志里偏航度数一动不动"），
-/// 就改用 <c>AController.SetControlRotation</c>（<see cref="TeleportHelper"/> 已实机验证过这条路
-/// 能转镜头/角色）。判断依据是下面那两行对账日志：每 0.5 秒一次"偏航 X° → Y°"，
-/// 松手时再总结一次；**度数在动 = 注入生效**，不动就是这条路被游戏绕过了，换 SetControlRotation。</para>
+/// <para><b>注入方式与自动兜底（2026-10-04）</b>：主路是 <c>AddYawInput / AddPitchInput</c>
+/// （UE 的正路：写 <c>RotationInput</c>，由 <c>APlayerController::UpdateRotation</c> 每帧吃进去，
+/// 鼠标与右摇杆走的就是这条路）。万一这游戏把它绕过去了，**不用再等一轮实机测试**：
+/// 本轮起手满 <see cref="ProbeMs"/> 且已加过 ≥<see cref="ProbeMinAppliedDeg"/>° 时对一次账，
+/// 实际偏航动不到 <see cref="ProbeDeadDeg"/>° 就当场判定"AddYawInput 无效"，
+/// 之后每拍改用 <c>AController.SetControlRotation</c>（<see cref="TeleportHelper"/> 已实机验证过
+/// 这条路能把镜头/角色转过去）。两种方式**互斥**：走到兜底就不再调 AddYawInput，
+/// 不存在"两边都加、转两倍"。判定结果两个方向都写日志，见 <see cref="NoteInjectWorking"/>。</para>
 /// </summary>
 internal static class CameraTurnKeys
 {
@@ -80,6 +83,15 @@ internal static class CameraTurnKeys
     /// <summary>闸挡住的日志节流（按着键一直挡着时别刷屏）。</summary>
     const long BlockedLogMs = 2000;
 
+    /// <summary>注入探针：本轮起手满这么多毫秒就开始对账（短按不算，免得手抖一下被误判成"没生效"）。</summary>
+    const long ProbeMs = 350;
+
+    /// <summary>对账前至少已经加过这么多度（累计绝对量）——够大才敢说"引擎要是认，早该动了"。</summary>
+    const float ProbeMinAppliedDeg = 15f;
+
+    /// <summary>加了那么多度、实际偏航却动不到这个数 → 判定 AddYawInput 被游戏绕过。</summary>
+    const float ProbeDeadDeg = 2f;
+
     /// <summary>总开关（F3 →「界面显示」→「方向键转镜头」；默认开，2026-10-04）。</summary>
     public static bool Enabled = true;
 
@@ -92,10 +104,18 @@ internal static class CameraTurnKeys
 
     /// <summary>mod 那份"输入型页面"清单（<see cref="EnvironmentScanSpeaker.IsInputPageBlocked"/>）之外的、
     /// 也一律不转的页面。两类：①方向键在这些页里有别的用处（确认框选按钮、大地图、拍照模式）；
-    /// ②镜头归演出/流程（剧情对话、死亡跌落、QTE、章节影片、掉落与奖励展示）。
+    /// ②镜头归演出/流程（剧情对话、死亡跌落、QTE、章节影片）。
     /// 为什么用"黑名单 + 游戏自己的输入态"而不是"台上只许有 HUD"的白名单：白名单漏掉一个常驻 HUD
     /// （名字条、提示条那类）就是**整个功能在游戏里失效**，而黑名单漏掉一个弹窗，最坏也只是
-    /// 在那一页里多转两下镜头（mod 吃不掉方向键，菜单操作本身不受影响）——两者代价不对称。</summary>
+    /// 在那一页里多转两下镜头（mod 吃不掉方向键，菜单操作本身不受影响）——两者代价不对称。
+    ///
+    /// <para><b>2026-10-04 实机教训（踩出来的，别再加回去）</b>：这份清单原先还列着
+    /// 掉落主界面(16)、获得展示(42)、<b>动画遮挡(49)</b>。实机日志一行行全是
+    /// 「台上有不该转镜头的页面：动画遮挡(ID=49)」——这三页是<b>常驻显示页，恒在可见列表里</b>
+    /// （<c>PopupSpeaker</c> 2026-08-12 就记过：<c>_residentPages = MDropMain/Award</c>；
+    /// <c>AnimShowBlock</c> 是"激活后长时间留在显示列表且树内无文本"的掉落/获得动画容器），
+    /// 于是闸永远关着，整个功能在游戏里等于不存在。它们不是真弹窗、不吃方向键，
+    /// 掉落展示时镜头本来就该归玩家，所以从清单里去掉。</para></summary>
     static readonly HashSet<int> ExtraMenuPages = new()
     {
         (int)EnPageID.Confirm,                 // 27 确认弹窗（方向键选按钮）
@@ -105,9 +125,6 @@ internal static class CameraTurnKeys
         (int)EnPageID.Story,                   // 3  剧情对话（镜头归演出）
         (int)EnPageID.FallDying,               // 8  跌落中
         (int)EnPageID.Death,                   // 9  死亡界面
-        (int)EnPageID.MDropMain,               // 16 掉落/奖励弹窗
-        (int)EnPageID.Award,                   // 42 奖励展示
-        (int)EnPageID.AnimShowBlock,           // 49 演出遮挡（CG 期间出现）
         (int)EnPageID.ChapterMovie,            // 54 章节影片
         (int)EnPageID.SeqMediaPlayer,          // 58 演出播放器
         (int)EnPageID.TakePhoto,               // 68 拍照模式（方向键归拍照相机）
@@ -130,12 +147,23 @@ internal static class CameraTurnKeys
     static long _blockedLogMs;     // 上一行"被闸挡住"日志的时刻
     static bool _noControllerWarned;
 
+    /// <summary>注入方式：0 = 还没定论（走 AddYawInput 并探针）；1 = AddYawInput 已确认生效；2 = 兜底走 SetControlRotation。</summary>
+    static int _inject;
+    /// <summary>本轮从起手到现在往 AddYawInput 里加过的累计度数（探针的分子，偏航/俯仰分开算）。</summary>
+    static float _probeYawDeg;
+    static float _probePitchDeg;
+    /// <summary>本轮起手时的俯仰（探针只在按 ↑↓ 时拿它当基准）。</summary>
+    static float _burstPitch0;
+
     public static void Start()
     {
         if (_running) return;
         _running = true;
         _burst = false;
         _noControllerWarned = false;
+        _inject = 0;            // 每次热重载都重新探一次（游戏进程重启/重载后引擎行为可能不同）
+        _probeYawDeg = 0f;
+        _probePitchDeg = 0f;
         try { _pid = Process.GetCurrentProcess().Id; } catch { _pid = 0; }
         _thread = new Thread(Loop) { IsBackground = true, Name = "CameraTurnKeys" };
         _thread.Start();
@@ -191,7 +219,8 @@ internal static class CameraTurnKeys
                 if (nowBlocked - _blockedLogMs >= BlockedLogMs)
                 {
                     _blockedLogMs = nowBlocked;
-                    A11yLog.Info($"[镜头键] 方向键按着但这一拍不转：{why}");
+                    A11yLog.Info($"[镜头键] 方向键按着但这一拍不转：{why}"
+                                 + $"｜台上：[{PageList(GameState.VisiblePages)}]");
                 }
                 return;
             }
@@ -217,7 +246,12 @@ internal static class CameraTurnKeys
                 _lastLogMs = nowMs;
                 _lastApplyMs = nowMs;          // 起手这拍 dt=0：不许把"上一轮结束到现在"的空白算进来
                 _burstYaw0 = YawOf(pc);
-                A11yLog.Info($"[镜头键] 开始转镜头（{KeyText(left, right, up, down)}）基准偏航={_burstYaw0:F1}°");
+                _burstPitch0 = PitchOf(pc);
+                _probeYawDeg = 0f;
+                _probePitchDeg = 0f;
+                A11yLog.Info($"[镜头键] 开始转镜头（{KeyText(left, right, up, down)}）基准偏航={_burstYaw0:F1}°"
+                             + $"｜注入={InjectName()}"
+                             + $"｜台上：[{PageList(GameState.VisiblePages)}]");
             }
 
             float dtMs = nowMs - _lastApplyMs;
@@ -227,17 +261,57 @@ internal static class CameraTurnKeys
             float k = dtMs / 1000f;
 
             // 正负号：Yaw 正 = 往右转，Pitch 正 = 抬头（UE 口径；鼠标右移/上移同向）。
-            if (left) pc.AddYawInput(-YawDegPerSec * k);
-            if (right) pc.AddYawInput(YawDegPerSec * k);
-            if (up) pc.AddPitchInput(PitchDegPerSec * k);
-            if (down) pc.AddPitchInput(-PitchDegPerSec * k);
+            float yawDelta = (right ? YawDegPerSec * k : 0f) - (left ? YawDegPerSec * k : 0f);
+            float pitchDelta = (up ? PitchDegPerSec * k : 0f) - (down ? PitchDegPerSec * k : 0f);
+
+            if (_inject == 2)
+            {
+                // 兜底路：直接改控制器旋转（传送转向那条路，实机验证过）。
+                ApplyDirect(pc, yawDelta, pitchDelta);
+            }
+            else
+            {
+                if (left) pc.AddYawInput(-YawDegPerSec * k);
+                if (right) pc.AddYawInput(YawDegPerSec * k);
+                if (up) pc.AddPitchInput(PitchDegPerSec * k);
+                if (down) pc.AddPitchInput(-PitchDegPerSec * k);
+
+                if (_inject == 0)
+                {
+                    _probeYawDeg += Math.Abs(yawDelta);
+                    _probePitchDeg += Math.Abs(pitchDelta);
+                    // 探针：时间够长、且某个轴已经加得够多了，就看那个轴到底动没动
+                    // （只按 ↑↓ 的时候偏航本来就不会动，所以按轴分别判，不能拿偏航当唯一判据）。
+                    if (nowMs - _burstStartMs >= ProbeMs)
+                    {
+                        bool judgeYaw = _probeYawDeg >= ProbeMinAppliedDeg;
+                        bool judgePitch = !judgeYaw && _probePitchDeg >= ProbeMinAppliedDeg;
+                        if ((judgeYaw || judgePitch)
+                            && TryMoved(pc, judgeYaw, out float moved, out string axis))
+                        {
+                            if (moved < ProbeDeadDeg)
+                            {
+                                _inject = 2;
+                                A11yLog.Warning($"[镜头键] AddYawInput 无效（{axis}已加 "
+                                                + $"{(judgeYaw ? _probeYawDeg : _probePitchDeg):F0}°，实际只动了 {moved:F1}°）"
+                                                + "→ 本轮起改用 SetControlRotation 兜底");
+                            }
+                            else
+                            {
+                                _inject = 1;
+                                NoteInjectWorking(axis, moved);
+                            }
+                        }
+                    }
+                }
+            }
 
             if (nowMs - _lastLogMs >= BurstLogMs)
             {
                 _lastLogMs = nowMs;
                 float yawNow = YawOf(pc);
                 A11yLog.Info($"[镜头键] 已转 {(nowMs - _burstStartMs) / 1000f:F1} 秒："
-                             + $"偏航 {_burstYaw0:F1}° → {yawNow:F1}°（{yawNow - _burstYaw0:F1}°）");
+                             + $"偏航 {_burstYaw0:F1}° → {yawNow:F1}°（{AngleDiff(yawNow, _burstYaw0):F1}°）");
             }
         }
         catch (Exception ex)
@@ -247,8 +321,8 @@ internal static class CameraTurnKeys
     }
 
     /// <summary>一轮收尾（松手，或中途被闸拦下）：把这一轮"到底转了多少度"记一行。
-    /// 这一行是**实机排查的判据**：度数在动 = <c>AddYawInput</c> 生效；
-    /// 一直是 0 = 这条路被游戏绕过了，改 SetControlRotation（见类注释末尾）。</summary>
+    /// 这一行是**实机排查的判据**：度数在动 = 注入生效；一直是 0 = 连兜底路也没转动，
+    /// 那就不是注入方式的问题，得往"镜头被演出/锁定接管"那边查。</summary>
     static void EndBurst()
     {
         if (!_burst) return;
@@ -259,12 +333,65 @@ internal static class CameraTurnKeys
             if (pc == null) return;
             float sec = (Clock.ElapsedMilliseconds - _burstStartMs) / 1000f;
             float yawNow = YawOf(pc);
-            A11yLog.Info($"[镜头键] 本轮结束：转 {sec:F1} 秒，偏航 {_burstYaw0:F1}° → {yawNow:F1}°（共 {yawNow - _burstYaw0:F1}°）");
+            float pitchNow = PitchOf(pc);
+            A11yLog.Info($"[镜头键] 本轮结束：转 {sec:F1} 秒（{InjectName()}），"
+                         + $"偏航 {_burstYaw0:F1}° → {yawNow:F1}°（{AngleDiff(yawNow, _burstYaw0):F1}°）、"
+                         + $"俯仰 {_burstPitch0:F1}° → {pitchNow:F1}°（{pitchNow - _burstPitch0:F1}°）");
         }
         catch (Exception ex)
         {
             A11yLog.Debug($"[镜头键] 收尾对账失败: {ex.Message}");
         }
+    }
+
+    /// <summary>兜底注入（<see cref="_inject"/> == 2 时走这里）：把这一拍的位移直接加到控制器的
+    /// 控制旋转上。俯仰按 ±89° 夹住（引擎自己也有俯仰限位，这里只是别越界）。
+    /// **每拍先读现值再加**，所以和鼠标/右摇杆输入是叠加关系，不会互相覆盖。</summary>
+    static void ApplyDirect(APlayerController pc, float yawDelta, float pitchDelta)
+    {
+        var cur = pc.GetControlRotation();
+        float yaw = cur.Yaw + yawDelta;
+        float pitch = cur.Pitch + pitchDelta;
+        if (pitch > 89f) pitch = 89f;
+        if (pitch < -89f) pitch = -89f;
+        pc.SetControlRotation(new FRotator(pitch, yaw, cur.Roll));
+    }
+
+    /// <summary>探针判定"AddYawInput 生效"时的日志：只报一次事实，之后就闭嘴（每轮都刷没意义）。</summary>
+    static void NoteInjectWorking(string axis, float moved)
+        => A11yLog.Info($"[镜头键] AddYawInput 生效（{axis}已动 {moved:F1}°），后续一直走这条路");
+
+    /// <summary>探针读数：<paramref name="yawAxis"/> 为真看偏航、否则看俯仰，
+    /// 返回"从起手到现在实际动了多少度"。读不到控制旋转时返回 false —— 探针不判（留给下一轮），
+    /// 免得读失败被当成"没生效"白切兜底。</summary>
+    static bool TryMoved(APlayerController pc, bool yawAxis, out float moved, out string axis)
+    {
+        moved = 0f;
+        axis = yawAxis ? "偏航" : "俯仰";
+        try
+        {
+            var rot = pc.GetControlRotation();
+            moved = yawAxis ? Math.Abs(AngleDiff(rot.Yaw, _burstYaw0)) : Math.Abs(rot.Pitch - _burstPitch0);
+            return true;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>两个偏航角之间的最短夹角（处理 179° ↔ -179° 那种绕圈）。</summary>
+    static float AngleDiff(float a, float b)
+    {
+        float d = (a - b) % 360f;
+        if (d > 180f) d -= 360f;
+        if (d < -180f) d += 360f;
+        return d;
+    }
+
+    /// <summary>日志里的注入方式名（排查时一眼看出走的是主路还是兜底）。</summary>
+    static string InjectName()
+    {
+        if (_inject == 1) return "AddYawInput（已确认生效）";
+        if (_inject == 2) return "SetControlRotation（兜底）";
+        return "AddYawInput（探针未定论）";
     }
 
     /// <summary>此刻能不能转（见类注释里那七条闸）。<paramref name="why"/> 是给日志用的中文理由。</summary>
@@ -376,6 +503,11 @@ internal static class CameraTurnKeys
     static float YawOf(APlayerController pc)
     {
         try { return pc.GetControlRotation().Yaw; } catch { return 0f; }
+    }
+
+    static float PitchOf(APlayerController pc)
+    {
+        try { return pc.GetControlRotation().Pitch; } catch { return 0f; }
     }
 
     static string KeyText(bool left, bool right, bool up, bool down)
