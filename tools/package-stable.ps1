@@ -16,9 +16,13 @@
 # 结构（开箱即用，缺一不可）:
 #   b1\Binaries\Win64\version.dll           加载器注入钩子（游戏更新可能清掉，必须随包）
 #   b1\Binaries\Win64\Tolk.dll              语音引擎（同随包；Tolk 按进程目录搜索依赖）
-#   b1\Binaries\Win64\nvdaControllerClient64.dll / SAAPI64.dll
-#                                          各家读屏的桥。2026-09-22 起不再随包保益的
-#                                          BoyCtrl-x64.dll（上游未声明许可证；用 NVDA 时也不会加载）
+#   b1\Binaries\Win64\nvdaControllerClient64.dll / SAAPI64.dll / ZDSRAPI_x64.dll / BoyCtrl-x64.dll
+#                                          各家读屏的桥。2026-09-22 曾按用户要求把保益的
+#                                          BoyCtrl-x64.dll 移出发布包（上游未声明许可证）；
+#                                          2026-10-04 用户要求适配保益与争渡，保益那份连同争渡的
+#                                          ZDSRAPI_x64.dll 一起重新随包（两份都是各家读屏自己的组件，
+#                                          原样带上、不做修改；来源与许可证口径见 licenses\来源说明.txt）。
+#                                          桥 DLL 必须落在 bin64 根：Tolk 按**纯文件名** LoadLibrary。
 #   b1\Binaries\Win64\CSharpLoader\...      加载器框架（0Harmony/CSharpManager.bin/CSharpModBase.dll/Mono.Cecil x4/SharpDX x2）
 #   b1\Binaries\Win64\CSharpLoader\b1cs.ini 玩家配置：Console=0（不弹黑窗口；仅控制台显示开关，不影响加载）
 #   b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\  mod 本体（DLL + 依赖 DLL + 数据文件 + hrtf + sounds\ 音效，
@@ -92,8 +96,8 @@ $modDst    = Join-Path $loaderDst 'Mods\WkAccess'
 Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $modDst | Out-Null
 
-# ① bin64 根: 注入钩子 + 语音三件套（version.dll + Tolk/nvdaControllerClient64/SAAPI64）
-#    2026-10-04 起不写死文件名：枚举仓库 csharp\WkAccess\runtime\*.dll（csproj 的 CopyToModsFolder
+# ① bin64 根: 注入钩子 + 语音桥（version.dll + Tolk + 各家读屏桥，2026-10-04 起四家）
+#    不写死文件名：枚举仓库 csharp\WkAccess\runtime\*.dll（csproj 的 CopyToModsFolder
 #    目标写的就是这一份），源头随仓库走，不依赖游戏目录里还剩什么。
 $runtimeDir = Join-Path $repo 'csharp\WkAccess\runtime'
 if (-not (Test-Path $runtimeDir)) { throw "找不到运行时挂钩目录: $runtimeDir" }
