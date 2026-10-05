@@ -130,12 +130,13 @@ internal static class KeyboardHotkeys
         NavMenu.SpeakLockVitals();
     }
 
-    /// <summary>H：播报玩家自身状态（血量/蓝量/棍势/葫芦剩余，与手柄 X 键同一段实现与守卫）。</summary>
+    /// <summary>H：播报玩家自身状态（血量/蓝量/棍势/葫芦剩余，与手柄那一下同一段实现与守卫：
+    /// 类型二手柄是 X（交互键）、类型一手柄是 RB（疾奔键短按），2026-10-06 起）。</summary>
     public static void SpeakSelfStatus()
     {
         Fire("H 自身状态");
         if (!WorldKeyOk("H 自身状态")) return;
-        BattleSpeaker.OnXKeyShortPress();
+        BattleSpeaker.OnStatusKeyShortPress();
     }
 
     // ── 锁定 / 解锁（只有一个入口：回车）──────────────────────

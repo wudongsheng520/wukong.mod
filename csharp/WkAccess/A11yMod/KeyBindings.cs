@@ -94,7 +94,7 @@ internal static class KeyBindings
         Utils.RegisterKeyBind(ModifierKeys.Shift, Key.I, KeyboardHotkeys.EnemyScanBack);
         Utils.RegisterKeyBind(Key.OEM_5, KeyboardHotkeys.SpeakLockHeading);     // \ 锁定目标朝向
         Utils.RegisterKeyBind(Key.G, KeyboardHotkeys.SpeakLockVitals);          // G 锁定目标血量
-        Utils.RegisterKeyBind(Key.H, KeyboardHotkeys.SpeakSelfStatus);          // H 自身状态（=手柄 X 键）
+        Utils.RegisterKeyBind(Key.H, KeyboardHotkeys.SpeakSelfStatus);          // H 自身状态（=手柄那一下：类型二 X / 类型一 RB）
         // 2026-10-04 用户要求统一入口：锁定全部收到回车（按最后一次扫描的类型分发，见
         // KeyboardHotkeys.LockScannedTarget），**Alt+O/U/I 三个锁定键随之删除**（当天二次追加）。
         // 2026-10-04 用户要求统一入口：传送从 Alt+Shift+U/I/O 三键改成 Shift+回车一键

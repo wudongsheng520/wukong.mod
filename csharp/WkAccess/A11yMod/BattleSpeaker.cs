@@ -339,15 +339,21 @@ public static class BattleSpeaker
             ReportSummary(total);   // ← 锁外（2026-09-28 修死锁：持锁 Speak 会与游戏线程互等）
         }
     }
-    /// <summary>X 键单击（已在游戏线程）：自己状态播报。面前有交互物时静默（视为交互）。</summary>
-    public static void OnXKeyShortPress()
+    /// <summary>手柄"播报玩家状态"那一下的单击（已在游戏线程）：自己状态播报，面前有交互物时静默。
+    /// <para>2026-10-06 按输入类型定键：类型二 = X（就是类型二的交互键，原口径）、
+    /// 类型一 = RB（疾奔键，且只在短按时进来）；键盘 H 键一直共用这一段
+    /// （当日先把方法名从 <c>OnXKeyShortPress</c> 改成 <c>OnInteractShortPress</c>，
+    /// 用户把类型一的键从 RT 定到 RB 之后再改成现在这个）。</para></summary>
+    public static void OnStatusKeyShortPress()
     {
         try
         {
-            // 交互守卫：按 X 时面前有可交互物 → 静默透传（拾取/对话零干扰）
+            // 交互守卫：面前有可交互物 → 静默透传（拾取/对话零干扰）。
+            // 类型二是因为 X 本身就是交互键才需要它；类型一的 RB（疾奔键）照走同一条路
+            // ——用户 2026-10-06 要求"参照类型二，靠近交互物不播报玩家状态"。
             if (BattleStatusReader.HasInteractableNearby())
             {
-                A11yLog.Debug("[BattleSpeaker] 守卫：附近有交互物，X 键透传");
+                A11yLog.Debug("[BattleSpeaker] 守卫：附近有交互物，状态键透传");
                 return;
             }
 
