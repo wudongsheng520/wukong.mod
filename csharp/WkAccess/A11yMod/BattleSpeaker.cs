@@ -339,21 +339,23 @@ public static class BattleSpeaker
             ReportSummary(total);   // ← 锁外（2026-09-28 修死锁：持锁 Speak 会与游戏线程互等）
         }
     }
-    /// <summary>手柄"播报玩家状态"那一下的单击（已在游戏线程）：自己状态播报，面前有交互物时静默。
+    /// <summary>手柄"播报玩家状态"那一下的单击（已在游戏线程）：自己状态播报。
     /// <para>2026-10-06 按输入类型定键：类型二 = X（就是类型二的交互键，原口径）、
-    /// 类型一 = RB（疾奔键，且只在短按时进来）；键盘 H 键一直共用这一段
+    /// 类型一 = RB（疾奔键，且只在短按时进来）；键盘 H 键共用这一段
     /// （当日先把方法名从 <c>OnXKeyShortPress</c> 改成 <c>OnInteractShortPress</c>，
-    /// 用户把类型一的键从 RT 定到 RB 之后再改成现在这个）。</para></summary>
-    public static void OnStatusKeyShortPress()
+    /// 用户把类型一的键从 RT 定到 RB 之后再改成现在这个）。</para>
+    /// <para><paramref name="isInteractKey"/>：这一下按的是不是"游戏当前类型的交互键"。
+    /// 是（类型二的 X / 键盘不算）→ 面前有可交互物就静默透传；不是（类型一的 RB）→ 照念。
+    /// 用户 2026-10-06 口径：交互静默是交互键（类型一 RT）的事，跟 RB 没关系。</para></summary>
+    public static void OnStatusKeyShortPress(bool isInteractKey)
     {
         try
         {
-            // 交互守卫：面前有可交互物 → 静默透传（拾取/对话零干扰）。
-            // 类型二是因为 X 本身就是交互键才需要它；类型一的 RB（疾奔键）照走同一条路
-            // ——用户 2026-10-06 要求"参照类型二，靠近交互物不播报玩家状态"。
-            if (BattleStatusReader.HasInteractableNearby())
+            // 交互守卫：按的就是交互键、且面前有可交互物 → 静默透传（拾取/对话零干扰）。
+            // 类型二的状态键 X 本身就是交互键，所以只有它走这条；类型一的 RB 是疾奔键，不走。
+            if (isInteractKey && BattleStatusReader.HasInteractableNearby())
             {
-                A11yLog.Debug("[BattleSpeaker] 守卫：附近有交互物，状态键透传");
+                A11yLog.Debug("[BattleSpeaker] 守卫：附近有交互物，交互键透传（状态查询静默）");
                 return;
             }
 

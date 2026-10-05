@@ -109,7 +109,7 @@ public static class XInputPoller
     /// 类型一=RT；类型一的 LT 是棍花/技能直按键，不当闸门。</summary>
     static bool _chordGate;
     /// <summary>上一帧组合键位掩码（dpUp=1/dpDown=2/dpLeft=4/dpRight=8/A=0x10/B=0x20/X=0x40/Y=0x80；
-    /// 类型一另加 Start=0x100/Back=0x200/RB=0x400，见轮询里那段注释——类型二一个位都没动）。</summary>
+    /// 类型一另加 Start=0x100/Back=0x200，见轮询里那段注释——类型二一个位都没动）。</summary>
     static ushort _comboPrevMask;
     /// <summary>输入类型巡检节拍（每 30 帧 ≈1s 在游戏线程读一次权威档位，见 <see cref="GamepadScheme.Poll"/>）。</summary>
     static int _schemeTick;
@@ -200,16 +200,15 @@ public static class XInputPoller
                     ushort comboMask = (ushort)((dpUp ? 1 : 0) | (dpDown ? 2 : 0) | (dpLeft ? 4 : 0) |
                                                 (dpRight ? 8 : 0) | (btnA ? 0x10 : 0) | (btnB ? 0x20 : 0) |
                                                 (btnX ? 0x40 : 0) | (btnY ? 0x80 : 0));
-                    // 类型一额外算进组合集合的三个键（类型二一个位都没动）：
-                    //  Start/Back —— 类型一的拍照是 RT+Start，不认它俩的话"按 RT 拍照、松手"会被
-                    //                当成"干净地按了一下"而误念状态；
-                    //  RB        —— 类型一的播报状态键，算进来是为了"先按着 RB 再按 RT"这种顺序
-                    //                不至于在松 RB 那一下念一句（RT 是组合键，按着 RT 的全算组合）。
+                    // 类型一额外算进组合集合的两个键（类型二一个位都没动）：
+                    //  类型一的拍照是 RT+Start，不认它俩的话"按 RT 拍照、松手"会被当成
+                    //  "干净地按了一下"而误念状态。
+                    //  RB（类型一的播报状态键）**不**算进来——用户 2026-10-06 口径：
+                    //  跟"交互/组合静默"沾边的只有 RT（类型一的交互键），RB 只管播报，不参与静默。
                     if (typeA)
                     {
                         if ((st.Gamepad.wButtons & BTN_START) != 0) comboMask |= 0x100;
                         if ((st.Gamepad.wButtons & BTN_BACK) != 0) comboMask |= 0x200;
-                        if (btnRB) comboMask |= 0x400;
                     }
                     bool comboRising = hasPrev && (comboMask & ~_comboPrevMask) != 0;
 
@@ -688,8 +687,13 @@ public static class XInputPoller
                         }
                         else
                         {
-                            A11yLog.Debug($"[XInputPoller] {statusKey} 键单击（玩家状态查询，输入类型{(typeA ? "一" : "二")}）");
-                            FThreading.RunOnGameThread(BattleSpeaker.OnStatusKeyShortPress);
+                            // 交互守卫只跟"交互键"走（用户 2026-10-06 口径）：类型二的状态键 X 就是
+                            // 交互键 → 套守卫（靠近交互物静默透传）；类型一的状态键是 RB（疾奔键），
+                            // 跟交互没关系 → 不套守卫，站宝箱跟前按也照念。
+                            bool isInteractKey = !typeA;
+                            A11yLog.Debug($"[XInputPoller] {statusKey} 键单击（玩家状态查询，输入类型{(typeA ? "一" : "二")}，"
+                                          + $"{(isInteractKey ? "走交互守卫" : "不套交互守卫")}）");
+                            FThreading.RunOnGameThread(() => BattleSpeaker.OnStatusKeyShortPress(isInteractKey));
                         }
                     }
                     else if (typeA && rbReleased)

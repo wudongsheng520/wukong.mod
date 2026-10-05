@@ -131,12 +131,15 @@ internal static class KeyboardHotkeys
     }
 
     /// <summary>H：播报玩家自身状态（血量/蓝量/棍势/葫芦剩余，与手柄那一下同一段实现与守卫：
-    /// 类型二手柄是 X（交互键）、类型一手柄是 RB（疾奔键短按），2026-10-06 起）。</summary>
+    /// 类型二手柄是 X（交互键）、类型一手柄是 RB（疾奔键短按），2026-10-06 起）。
+    /// <para>交互守卫不套：H 不是游戏的交互键（键盘交互是 E）。原来套着是当初它跟手柄 X 共用
+    /// 那一段时留下的；用户 2026-10-06 定口径"交互静默只跟交互键走"，键盘这边随之松开
+    /// ——站在宝箱跟前按 H 现在也念状态。</para></summary>
     public static void SpeakSelfStatus()
     {
         Fire("H 自身状态");
         if (!WorldKeyOk("H 自身状态")) return;
-        BattleSpeaker.OnStatusKeyShortPress();
+        BattleSpeaker.OnStatusKeyShortPress(isInteractKey: false);
     }
 
     // ── 锁定 / 解锁（只有一个入口：回车）──────────────────────
