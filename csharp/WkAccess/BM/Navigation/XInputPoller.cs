@@ -327,7 +327,10 @@ public static class XInputPoller
                                 if (isCloudFire)
                                     FThreading.RunOnGameThread(EnvironmentScanSpeaker.CancelCurrentScan);
                             }
-                            else if (NavMenu.CurrentMode != NavMenu.Mode.TeleportConfirm && NavMenu.IsEnemyLocked && !inputBlocked)
+                            // 2026-10-05：槽空但**游戏手动原生锁**着时也走播报（HasEnemyLockOrNative）——
+                            // 原生锁（键盘回车那条路）不装槽，以前这里会掉到下面"再扫一遍怪"；
+                            // 游戏自己挂的自动锁/技能锁不算（那会把扫怪键长期顶掉，见 NavMenu 那个标志的注释）
+                            else if (NavMenu.CurrentMode != NavMenu.Mode.TeleportConfirm && NavMenu.HasEnemyLockOrNative && !inputBlocked)
                             {
                                 FThreading.RunOnGameThread(NavMenu.SpeakEnemyLocked);
                             }

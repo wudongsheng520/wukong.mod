@@ -194,6 +194,60 @@ public static class NavMenu
         catch { EnemyLockUsable = true; }
     }
 
+    // ── 游戏原生锁的读口（2026-10-05）──────────────────────────
+    // 起因（用户实测）：键盘回车锁怪时，原生锁成功之后 mod 这边**故意不装锁槽**
+    // （GameTargetLock.LockScannedEnemy 的 alwaysForceSlot，键盘那条路传的是 false），
+    // 而 G（血量）、\（朝向）、手柄短按下键这几个"查锁定目标"的入口以前**只看四个锁槽**，
+    // 于是原生锁成功那一刻它们全报"没有锁定目标"/"未在导航中"——用户听到的就是这句假话。
+    // 改法：这些只读入口改成"锁槽优先，四个槽都空就认游戏此刻锁着的那只"（NativeLockPoint）。
+    // 只读、不装槽、不起导航：原生锁自己解了或目标没了，下一拍现读就是 null，不用记账。
+
+    /// <summary>游戏自己（原生锁定）此刻锁着谁（null = 没锁）。UE 接口，只能在游戏线程调。</summary>
+    public static AActor? NativeLockedActor()
+    {
+        try
+        {
+            var pawn = WkUtils.GetControlledPawn();
+            return pawn == null ? null : BGUFunctionLibraryCS.GetUnitLockTargetActor(pawn);
+        }
+        catch (Exception ex) { A11yLog.Warning($"[NavMenu] 读游戏原生锁异常: {ex.Message}"); return null; }
+    }
+
+    /// <summary>游戏原生锁此刻锁着"玩家自己手动锁的那只"吗（游戏线程刷新，其它线程只读；下键短按分流用）。
+    /// <para>为什么只认手动锁（<c>ELockTargetWayType.Manual</c>）：下键短按是手柄扫怪的主力键，
+    /// 游戏自己挂的自动锁/技能锁要是也算数，那玩家在战斗里想扫怪时会一直被"报那只怪的方位"顶掉
+    /// ——那是功能倒退。G / \ 那两个键盘键不做这个限制（都是玩家主动按的，报镜头锁着谁都有用）。</para></summary>
+    public static volatile bool NativeManualLockPresent;
+
+    /// <summary>刷新 NativeManualLockPresent（游戏线程，跟锁定巡检 ~500ms 一拍）。</summary>
+    static void RefreshNativeLockPresence()
+    {
+        try
+        {
+            var a = NativeLockedActor();
+            NativeManualLockPresent = a != null && !a.IsDestroyed && IsNativeLockManual();
+        }
+        catch { NativeManualLockPresent = false; }
+    }
+
+    /// <summary>游戏那把锁是不是"手动锁"（玩家/我们锁的），与 <c>GameTargetLock.HasManualLock</c> 同口径。
+    /// 自动锁/技能锁状态下游戏那个锁定开关不好惹（再调一下会去锁它自己挑的目标），所以只读它的类型。</summary>
+    static bool IsNativeLockManual()
+    {
+        try
+        {
+            var pawn = WkUtils.GetControlledPawn();
+            var info = pawn == null ? null : BGUFunctionLibraryCS.BGUGetTargetInfo(pawn);
+            return info != null && info.LockTargetActor != null && info.LockTargetWayType == ELockTargetWayType.Manual;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>下键短按该走"播报锁定目标"还是"扫怪"：怪物槽锁着 → 播报；
+    /// 槽空但游戏**手动原生锁**着 → 也播报（2026-10-05 用户要求"手柄也这么改"）。
+    /// 读的是游戏线程刷好的标志，轮询线程上不碰 UE 接口。</summary>
+    public static bool HasEnemyLockOrNative => _enemyLock != null || NativeManualLockPresent;
+
     /// <summary>是否已锁定建筑（左键双击传送询问入口判断用，08.22.5）。</summary>
     public static bool IsLandmarkLocked => _landmarkLock != null;
 
@@ -1352,6 +1406,7 @@ public static class NavMenu
         try
         {
             RefreshEnemyLockUsable();   // 招云手势分流用（2026-09-19）：怪物锁是否还活着可用
+            RefreshNativeLockPresence(); // 原生锁标志（2026-10-05）：下键短按分流用
             PollSlot(_landmarkLock, kind: "坐标");
             PollSlot(_enemyLock, kind: "怪物");
             PollSlot(_interactLock, kind: "交互物");
@@ -1642,13 +1697,17 @@ public static class NavMenu
     }
 
     /// <summary>锁定中短按下键（2026-08-17 怪物锁改导航后，与交互锁同款）：
-    /// 导航由怪物锁发起 → 路线方向引导；否则（锁在但导航被切走/无导航）→ 播报锁定目标方位血量。</summary>
+    /// 导航由怪物锁发起 → 路线方向引导；否则（锁在但导航被切走/无导航）→ 播报锁定目标方位血量。
+    /// <para>2026-10-05：槽空但游戏原生锁着时也走播报（<see cref="NativeLockPoint"/>）——
+    /// 以前那种情况直接掉到"扫怪"，用户按一下想听这只怪在哪、结果又扫了一遍。</para></summary>
     public static void SpeakEnemyLocked()
     {
         if (_enemyLock != null && RouteFollower.CurrentOwner == _enemyLock)
+        {
             RouteFollower.SpeakHeadingGuide();
-        else
-            SpeakTarget(_enemyLock);
+            return;
+        }
+        SpeakTarget(_enemyLock ?? NativeLockPoint("手柄短按下键"));
     }
 
     /// <summary>锁定中短按右键（2026-08-30 方案二）：导航中→方向引导；到达/无导航→播报锁定交互物实时方位距离。</summary>
@@ -1668,13 +1727,16 @@ public static class NavMenu
     /// 第六章花果山那类没点亮的走属性 Hp/HpMax）；锁的是静态目标（土地庙/剧情站）没有活体就直说
     /// "没有血量"，读不到就直说"读不到"——按了键必须有回音，静默会被当成键坏了。
     /// 一个锁都没有时那句由 <see cref="Speak"/> 出声。
+    /// <para>2026-10-05 修：四个锁槽都空时改认**游戏原生锁**（<see cref="NativeLockPoint"/>）——
+    /// 键盘回车锁怪原生成功时 mod 不装槽，以前这里会报"没有锁定目标"，用户实测就是这个问题。
+    /// 口径上"你自己装的槽"优先于"游戏锁的那只"：两个都锁着且不是同一只时，报你要求装的那只。</para>
     /// <para>为什么和"\"（短按上键那套）分开：上键那套是方位+距离为主（导航中还是路线引导），
     /// G 只管血条这一个数，打 Boss 时要的是"还剩多少"，不该夹带方位词。</para></summary>
     public static void SpeakLockVitals()
     {
         try
         {
-            var t = CurrentLock();
+            var t = CurrentLock() ?? NativeLockPoint("G 键血量");
             if (t == null) { Speak("没有锁定的目标", true); return; }
             var actor = t.Actor;
             if (actor == null || actor.IsDestroyed) { Speak($"{t.Name}，没有血量", true); return; }
@@ -1703,10 +1765,12 @@ public static class NavMenu
 
     /// <summary>播报当前锁定目标"此刻"的方位/距离（复用各锁定槽短按时的同款播报）。
     /// 剧情站先重新解析一次：Boss 出生/挪窝后能拿到真身坐标，顺手把锁更新成实时目标，
-    /// 之后锁定巡检也能接管（消失即自动解锁）。没有锁定目标才说"未在导航中"。</summary>
+    /// 之后锁定巡检也能接管（消失即自动解锁）。没有锁定目标才说"未在导航中"。
+    /// <para>2026-10-05：锁槽全空时认游戏原生锁（<see cref="NativeLockPoint"/>）——
+    /// 键盘回车的原生锁以前在这里也会被念成"未在导航中"。</para></summary>
     public static void SpeakCurrentLockLive()
     {
-        var t = CurrentLock();
+        var t = CurrentLock() ?? NativeLockPoint("\\ 锁定目标朝向");
         if (t == null)
         {
             Speak("未在导航中", true);
@@ -1755,6 +1819,53 @@ public static class NavMenu
              ReferenceEquals(_lastLockSlot, _landmarkLock) || ReferenceEquals(_lastLockSlot, _interactLock)))
             return _lastLockSlot;
         return _storyLock ?? _enemyLock ?? _landmarkLock ?? _interactLock;
+    }
+
+    /// <summary>游戏原生锁那只怪，临时包成一个 NavPoint 给"只读播报"用（2026-10-05）。
+    /// <para><b>什么时候用</b>：四个锁槽全空、但游戏自己锁着人（键盘回车原生锁成功时就是这种局面，
+    /// 见 <see cref="NativeLockedActor"/> 那段注释）。G（血量）、\（朝向）、手柄短按下键都走它。</para>
+    /// <para><b>它不是什么</b>：不装槽、不起导航、不进巡检、不参与"再按一次=解锁"——
+    /// 是个一次性的只读快照（名字 + Actor，坐标由 <see cref="SpeakTarget"/> 现取）。所以原生锁
+    /// 被游戏自己放掉、怪死了、换锁了，下一次按键现读就是 null 或新目标，**没有状态要维护**。</para>
+    /// <para><paramref name="why"/> = 哪个入口来的，只进日志：日志里那句带上"锁定方式"
+    /// （Manual/自动锁/技能锁），排查"G 报的到底是不是我锁的那只"时一眼能看出来。
+    /// 游戏没锁人 / 锁的那只已经没了 → null（调用方照旧报"没有锁定目标"）。</para></summary>
+    static NavPoint? NativeLockPoint(string why)
+    {
+        try
+        {
+            var actor = NativeLockedActor();
+            if (actor == null || actor.IsDestroyed) return null;
+            string name = NameOfNativeTarget(actor);
+            string way = "?";
+            try
+            {
+                var pawn = WkUtils.GetControlledPawn();
+                var info = pawn == null ? null : BGUFunctionLibraryCS.BGUGetTargetInfo(pawn);
+                if (info != null) way = info.LockTargetWayType.ToString();
+            }
+            catch { }
+            var p = actor.GetActorLocation();
+            A11yLog.Info($"[NavMenu] {why}：mod 锁槽空着，改认游戏原生锁（{name}，锁定方式={way}）");
+            return new NavPoint { Name = name, Actor = actor, X = p.X, Y = p.Y, Z = p.Z };
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[NavMenu] {why}：读游戏原生锁异常: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>原生锁那一只念什么名字：正好是刚扫到的那只 → 直接用扫描时定好的名字（最准、也最省）；
+    /// 否则现查（与扫描同一口径：影神图卡表 → 交互真名 → 地图登记点兜底，见
+    /// <see cref="EnvironmentScanner.ResolveUnitName"/>）。查不出来照实念"目标"。</summary>
+    static string NameOfNativeTarget(AActor actor)
+    {
+        var scanned = EnvironmentScanner.LastSpokenEnemy;
+        if (scanned?.Actor != null && ReferenceEquals(scanned.Actor, actor) && !string.IsNullOrWhiteSpace(scanned.Name))
+            return scanned.Name;
+        try { return EnvironmentScanner.ResolveUnitName(actor, out _); }
+        catch { return "目标"; }
     }
 
     /// <summary>导航播报：锁定目标的方向/距离/血量（近距 HRTF 叮）。各锁定槽短按各自键调用。</summary>
