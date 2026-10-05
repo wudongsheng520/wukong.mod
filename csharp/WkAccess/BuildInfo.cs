@@ -21,8 +21,12 @@ internal static class BuildInfo
     /// 2026-10-05 的 v26.10.5：**除 NVDA 外所有读屏桥（保益 BoyCtrl-x64.dll、争渡 ZDSRAPI_x64.dll、
     /// System Access SAAPI64.dll）整体移出发布包**，桥接改由玩家按需自备（用户要求）。mod 代码一行未动，
     /// 只动随包 DLL、卸载器与文档；玩家自备方法与取名规则见 runtime\licenses\来源说明.txt 的「自助桥接」。
-    /// 同版随包的卸载器另修了一个一直存在的漏删（更新日志.txt 从没被删掉过，见 tools\uninstaller\Program.cs）。</summary>
-    internal const string ModVersion = "26.10.5";
+    /// 同版随包的卸载器另修了一个一直存在的漏删（更新日志.txt 从没被删掉过，见 tools\uninstaller\Program.cs）。
+    /// 同日的 v26.10.5.1：**手柄支持「输入类型一」**——游戏那两档「输入类型」改由 mod 自动识别
+    /// （BM\Navigation\GamepadScheme.cs：游戏对象 BGW_SettingMgrV2.EnhancedInput.CustomizedInputType 为权威值、
+    /// 存档 GameUserSettings.ini 兜底）；类型一的播报状态键是 RB（短按）、组合静默闸门是 RT、
+    /// L3 在 RT 按着时让给法宝（RT+L3），类型二那一套一字未动，见 XInputPoller.cs 顶部注释。</summary>
+    internal const string ModVersion = "26.10.5.1";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
