@@ -70,6 +70,27 @@ public static class GameState
         }
     }
 
+    /// <summary>披挂（装备）页此刻在不在台上（<see cref="EnPageID.EquipMain"/>）。
+    /// 与 <see cref="IsBattleMainShowing"/> 同一套双判：先看本类那本账，账里查不到再直接问游戏一次。
+    ///
+    /// <para><b>为什么提到这里</b>：玩家属性菜单（<c>PlayerAttrMenu</c>）"只在披挂页活着"这条，
+    /// 原先只用 <c>BagTabAnnouncer.CurrentTabType</c>（分类账）一半判据，2026-10-05 实机踩到
+    /// 切到根器页菜单不自动关（账里的披挂页已摘、但那本分类账没来得及更新）。两处口径统一到这一句。</para></summary>
+    public static bool IsEquipPageShowing
+    {
+        get
+        {
+            if (IsPageOpen((int)EnPageID.EquipMain)) return true;
+            try
+            {
+                var pageOp = GSG.GSPageOP;
+                if (pageOp == null) return false;
+                return pageOp.PageGraphRawIsUiPageShowIng((int)EnPageID.EquipMain);
+            }
+            catch { return false; }
+        }
+    }
+
     // ── internal 写方法（由 SceneMonitor 调用） ──
 
     internal static void SetScene(GameScene newScene)

@@ -115,6 +115,9 @@ public static class XInputPoller
     static int _schemeTick;
     /// <summary>锁定目标巡检节拍（每 15 帧 ≈500ms 查四个锁定槽：死亡/被交互自动解锁）。</summary>
     static int _pollTick;
+    /// <summary>手柄在位状态（-1=还没看过，0=没接，1=在位），只在变化那拍留一行 Info（2026-10-05）。
+    /// 没手柄时上半段按键逻辑整个跳过、下半段记账/巡检照跑；这一行是"那场到底有没有手柄"的唯一证据。</summary>
+    static int _padState = -1;
 
     public static void Start()
     {
@@ -152,12 +155,29 @@ public static class XInputPoller
             {
                 Thread.Sleep(300);
                 hasPrev = false;
+                // 2026-10-05：出游戏内（加载/主菜单/回标题）时把属性菜单收掉——
+                // 那一拍下面的"离开披挂页自动关闭"也不会跑，不收就会把菜单状态带过场景。
+                if (PlayerAttrMenu.IsOpen) PlayerAttrMenu.Close();
                 continue;
             }
 
             try
             {
-                if (XInputGetState(0, out var st) == 0)
+                // 2026-10-05 修复（用户实机：不接手柄时键盘 L 呼不出属性菜单＋切到根器页菜单不关）：
+                // 这一段原来整个包在"XInput 读到了手柄"里面，于是**没手柄时下半段那些与手柄无关的
+                // 每拍活计全都停摆**——一级页签/分类记账（L 键守卫靠它）、属性菜单自动关闭、
+                // 锁定目标巡检、输入类型巡检一个都不跑；键盘侧功能于是"有时灵有时不灵"。
+                // 现在只有"读手柄按键"关在 hasPad 里，下半段每拍照跑。
+                bool hasPad = XInputGetState(0, out var st) == 0;
+                int padState = hasPad ? 1 : 0;
+                if (padState != _padState)
+                {
+                    _padState = padState;
+                    A11yLog.Info(hasPad
+                        ? "[XInputPoller] 手柄已连接：手柄按键轮询生效"
+                        : "[XInputPoller] 未检测到手柄：手柄按键跳过，键盘侧功能与页面/分类轮询照常");
+                }
+                if (hasPad)
                 {
                     // 输入型页面（菜单/背包/设置等）打开时：不拦截任何按键，全部透传给游戏
                     bool inputBlocked = EnvironmentScanSpeaker.IsInputPageBlocked();
@@ -703,37 +723,6 @@ public static class XInputPoller
                                       + $" 超过短按上限 {RB_TAP_MS}ms（在疾奔，松手不念状态）");
                     }
 
-                    // 输入类型巡检（2026-10-06）：每 ~1s 在游戏线程读一次权威档位
-                    // （用户在设置里"输入类型"切一档，最迟一秒后 mod 换口径）
-                    if (++_schemeTick >= 30)
-                    {
-                        _schemeTick = 0;
-                        FThreading.RunOnGameThread(GamepadScheme.Poll);
-                    }
-
-                    // 锁定目标主动巡检（消失/被交互自动解锁）：每 ~500ms
-                    if (++_pollTick >= 15)
-                    {
-                        _pollTick = 0;
-                        FThreading.RunOnGameThread(NavMenu.PollLockedTarget);
-                    }
-
-                    // 属性菜单自动关闭：离开披挂分类（切页签）或披挂页不在可见页面（关背包）→ 菜单关闭。
-                    // 双保险（2026-08-11 修复）：关背包回战斗主界面时焦点事件可能不触发（分类不更新），
-                    // 用 EquipMain 页面可见性兜底——任一条件成立即关。
-                    if (PlayerAttrMenu.IsOpen &&
-                        (BagTabAnnouncer.CurrentTabType != ERoleUIType.Equip || !GameState.IsPageOpen((int)EnPageID.EquipMain)))
-                        PlayerAttrMenu.Close();
-                    // 一级页签轮询播报（2026-08-29 方案 B）：CheckLeaved 已并入 Poll。
-                    // 必须无条件调用（不加"背包页打开才调"的守卫）——关背包后的基线复位靠 Poll
-                    // 第一段兜底，加守卫则基线不复位，再开背包同分类不播报（老师方案验证清单第 4 条）。
-                    FThreading.RunOnGameThread(BagTabAnnouncer.Poll);
-
-                    // 行囊二级分类播报（2026-08-29 提速）：33ms 高频轮询切分类立即报。
-                    // 原挂 SceneMonitor.OnTick（1~2s 周期），实测切页后约 1s 才报——搬到这里，
-                    // 有 UE 互操作必须 RunOnGameThread 包住（与上方 NavMenu/PlayerAttrMenu 同款）。
-                    FThreading.RunOnGameThread(BagSubTabAnnouncer.Poll);
-
                     // 组合解除判定：闸门键与全部组合键都松开才清除（事件判定之后执行，保证依次松手不误触发）
                     if (!chordDown && comboMask == 0) _chordGate = false;
                     _comboPrevMask = comboMask;
@@ -741,6 +730,50 @@ public static class XInputPoller
                     prev = st;
                     hasPrev = true;
                 }
+                else if (hasPrev || _chordGate)
+                {
+                    // 手柄掉了（拔线/休眠/换档位）：边沿基线作废，免得重连后第一拍把
+                    // "上次的按键"当成一直按着（会把长按判定直接点着）；组合闸门一并作废。
+                    hasPrev = false;
+                    _chordGate = false;
+                    _comboPrevMask = 0;
+                }
+
+                // ── 以下每拍都跑（与有没有手柄无关）──────────────────────────────
+                // 2026-10-05 从上面"有手柄"那一段里搬出来：这些是 mod 自己的记账/巡检，
+                // 手柄只是它们的另一个输入源；跟着手柄一起停摆，键盘玩家就整个功能失灵。
+
+                // 输入类型巡检（2026-10-06）：每 ~1s 在游戏线程读一次权威档位
+                // （用户在设置里"输入类型"切一档，最迟一秒后 mod 换口径）
+                if (++_schemeTick >= 30)
+                {
+                    _schemeTick = 0;
+                    FThreading.RunOnGameThread(GamepadScheme.Poll);
+                }
+
+                // 锁定目标主动巡检（消失/被交互自动解锁）：每 ~500ms
+                if (++_pollTick >= 15)
+                {
+                    _pollTick = 0;
+                    FThreading.RunOnGameThread(NavMenu.PollLockedTarget);
+                }
+
+                // 属性菜单自动关闭：离开披挂分类（切页签）或披挂页不在台上（关背包/换页）→ 菜单关闭。
+                // 双保险（2026-08-11 修复）：关背包回战斗主界面时焦点事件可能不触发（分类不更新），
+                // 用页面可见性兜底——任一条件成立即关。
+                // 2026-10-05：判据并成 PlayerAttrMenu.IsEquipContext()（与开关守卫同一句），
+                // 且这一拍现在没手柄也跑——用户实机就是"手柄掉线后切到根器页，菜单再没人关"。
+                if (PlayerAttrMenu.IsOpen && !PlayerAttrMenu.IsEquipContext())
+                    PlayerAttrMenu.Close();
+                // 一级页签轮询播报（2026-08-29 方案 B）：CheckLeaved 已并入 Poll。
+                // 必须无条件调用（不加"背包页打开才调"的守卫）——关背包后的基线复位靠 Poll
+                // 第一段兜底，加守卫则基线不复位，再开背包同分类不播报（老师方案验证清单第 4 条）。
+                FThreading.RunOnGameThread(BagTabAnnouncer.Poll);
+
+                // 行囊二级分类播报（2026-08-29 提速）：33ms 高频轮询切分类立即报。
+                // 原挂 SceneMonitor.OnTick（1~2s 周期），实测切页后约 1s 才报——搬到这里，
+                // 有 UE 互操作必须 RunOnGameThread 包住（与上方 NavMenu/PlayerAttrMenu 同款）。
+                FThreading.RunOnGameThread(BagSubTabAnnouncer.Poll);
             }
             catch (Exception ex)
             {

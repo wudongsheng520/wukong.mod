@@ -49,6 +49,17 @@ public static class PlayerAttrMenu
         new() { Name = "伤害减免", Key = EBGUAttrFloat.DmgDef },
     };
 
+    /// <summary>此刻在不在"披挂"这个上下文里（一级分类=披挂 <b>且</b> 披挂页在台上）。
+    /// 开关守卫与"离开披挂页自动关闭"共用这一句，口径只有一份。
+    ///
+    /// <para><b>2026-10-05 实机修复</b>（用户报"键盘 L 在披挂页呼不出菜单"＋"切到根器页菜单不关"）：
+    /// ① 分类账 <see cref="BagTabAnnouncer.CurrentTabType"/> 只有 <c>XInputPoller</c> 在轮询；
+    /// ② 页面账原来只看 <c>GameState.IsPageOpen(EquipMain)</c>，而**关页/换页那一拍账本可能还没更新**。
+    /// 现在 ① 的轮询改成与手柄无关（没接手柄也跑，见 XInputPoller），② 换成
+    /// <see cref="GameState.IsEquipPageShowing"/>（账本 + 直接问游戏一次）。</para></summary>
+    public static bool IsEquipContext()
+        => BagTabAnnouncer.CurrentTabType == ERoleUIType.Equip && GameState.IsEquipPageShowing;
+
     /// <summary>短按 L3（XInputPoller 调用，游戏线程）：仅披挂分类下开/关菜单，其余情况静默。</summary>
     public static void Toggle()
     {
@@ -62,9 +73,12 @@ public static class PlayerAttrMenu
             // 2026-08-12 修复：加 EquipMain 页面可见性双判定——关背包后 CurrentTabType 可能残留 Equip
             // （清空依赖轮询，战斗主界面无聚焦事件不触发），战斗主界面按 L3 会误开菜单播"无法读取"
             // 2026-08-29 方案 B：字符串"披挂"改枚举 ERoleUIType.Equip（语言无关）
-            if (BagTabAnnouncer.CurrentTabType != ERoleUIType.Equip || !GameState.IsPageOpen((int)EnPageID.EquipMain))
+            // 2026-10-05：两句并成 IsEquipContext()，并把拒绝原因记成 Info——原先记 Debug，
+            //   文件日志只收 Info 以上，实机上"按了没反应"在日志里一点痕迹都没有，白排查一轮。
+            if (!IsEquipContext())
             {
-                A11yLog.Debug("[PlayerAttrMenu] 守卫: 非披挂页，L3 静默");
+                A11yLog.Info($"[PlayerAttrMenu] 守卫: 不在披挂页，忽略（分类={BagTabAnnouncer.CurrentTabType}，"
+                             + $"披挂页在台上={GameState.IsEquipPageShowing}）");
                 return;
             }
 
@@ -103,12 +117,14 @@ public static class PlayerAttrMenu
         SpeakCurrent();
     }
 
-    /// <summary>离开披挂分类/关背包时自动关闭（XInputPoller 轮询调用）。</summary>
+    /// <summary>离开披挂分类/关背包时自动关闭（XInputPoller 轮询调用）。
+    /// 2026-10-05：日志提到 Info——"菜单自己关了没"是排查这类"菜单卡住"的第一现场。</summary>
     public static void Close()
     {
         if (!IsOpen) return;
         IsOpen = false;
-        A11yLog.Debug("[PlayerAttrMenu] 离开披挂分类，菜单自动关闭");
+        A11yLog.Info($"[PlayerAttrMenu] 离开披挂页，菜单自动关闭（分类={BagTabAnnouncer.CurrentTabType}，"
+                     + $"披挂页在台上={GameState.IsEquipPageShowing}）");
     }
 
     /// <summary>拼装当前属性项文本（名字 + 实时数值，读不到提示"无法读取"）。</summary>
