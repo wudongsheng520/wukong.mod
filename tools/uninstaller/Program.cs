@@ -24,6 +24,12 @@
 //          --yes                跳过确认弹窗
 //          --quiet              全程不弹窗，靠退出码汇报（0=删干净 1=有残留 2=没找到/取消 3=游戏在跑）
 //          --selfdelete         强制把自己也删掉（默认只在"工具就在游戏目录里"时才自杀）
+//   2026-10-05（随 26.10.5 稳定版）：
+//     ① **修一个一直存在的漏删**：LooksLikeOurs 原来只读文档开头 512 个字符找 "WkAccess"，
+//        而 更新日志.txt 里第一次出现它是在第 2458 个字符（"卸载WkAccess-mod.exe"那行），
+//        所以卸载完游戏根目录会剩下一个 更新日志.txt。现在改成读整份文件（上限 256KB）。
+//     ② 本版起发布包**不再随带**保益／争渡／System Access 三家的桥 DLL（只留 NVDA），
+//        但 RootDlls 名单**一个都没减**——旧包装过它们，卸载必须照清（原因见 RootDlls 注释）。
 //
 // 退出码：0 删干净 / 1 有残留 / 2 没找到游戏目录或用户取消 / 3 游戏正在运行
 //
@@ -414,20 +420,23 @@ namespace WkAccessUninstaller
             }
         }
 
-        /// <summary>是不是本 mod 发出去的那份文档：只看开头一小段里有没有 "WkAccess"
-        /// （同名文档理论上不可能出现在别的游戏目录里，但还是按内容认，宁可少删不可错删）。</summary>
+        /// <summary>是不是本 mod 发出去的那份文档：看文件里有没有 "WkAccess" 这个记号
+        /// （同名文档理论上不可能出现在别的游戏目录里，但还是按内容认，宁可少删不可错删）。
+        /// ★ 2026-10-05 修漏删：原来只读**开头 512 个字符**，而 更新日志.txt 里第一次出现
+        /// "WkAccess" 是在第 2458 个字符（"+ 随包附上**卸载工具**「卸载WkAccess-mod.exe」"那行），
+        /// 于是这份文档**从来没被删掉过**——旧包里就是这样，卸载完游戏根目录会剩一个
+        /// 更新日志.txt。现在改成读整份文件（上限 256KB），本 mod 的文档最大的也就 60KB 上下；
+        /// 超过上限的直接判定"不是我们的"，宁可少删。</summary>
         private static bool LooksLikeOurs(string path)
         {
             try
             {
-                using (StreamReader r = new StreamReader(path, Encoding.UTF8, true))
-                {
-                    char[] buf = new char[512];
-                    int n = r.Read(buf, 0, buf.Length);
-                    if (n <= 0) return false;
-                    string head = new string(buf, 0, n);
-                    return head.IndexOf("WkAccess", StringComparison.OrdinalIgnoreCase) >= 0;
-                }
+                FileInfo fi = new FileInfo(path);
+                if (!fi.Exists || fi.Length > 256 * 1024) return false;
+                // File.ReadAllText 内部就是 StreamReader(UTF8, detectEncodingFromByteOrderMarks: true)，
+                // 与旧实现的解码口径一致（无 BOM 的 UTF-8 也照样读）。
+                string text = File.ReadAllText(path, Encoding.UTF8);
+                return text.IndexOf("WkAccess", StringComparison.OrdinalIgnoreCase) >= 0;
             }
             catch
             {
