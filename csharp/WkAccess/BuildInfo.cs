@@ -17,8 +17,11 @@ internal static class BuildInfo
     /// ① F3 设置菜单**只在战斗主界面能呼出**（与 F2 剧情菜单同口径，用户要求）；
     /// ② **ESC 直接关掉开着的 mod 门**（设置菜单 / 复查门，用户要求）；
     /// ③ **保益朗读前先清空排队**（修用户反馈的"排队朗读、跳焦点不跟手"，实机确认修好；
-    ///    只对保益做，NVDA / 争渡一字未动，定性见 docs\读屏排队问题-20261004.md）。</summary>
-    internal const string ModVersion = "26.10.4.5";
+    ///    只对保益做，NVDA / 争渡一字未动，定性见 docs\读屏排队问题-20261004.md）。
+    /// 2026-10-05 的 v26.10.5：**除 NVDA 外所有读屏桥（保益 BoyCtrl-x64.dll、争渡 ZDSRAPI_x64.dll、
+    /// System Access SAAPI64.dll）整体移出发布包**，桥接改由玩家按需自备（用户要求）。代码一行未动，
+    /// 只动随包 DLL 与文档；玩家自备方法与取名规则见 runtime\licenses\来源说明.txt 的「自助桥接」。</summary>
+    internal const string ModVersion = "26.10.5";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
