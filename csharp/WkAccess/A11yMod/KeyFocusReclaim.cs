@@ -67,6 +67,15 @@ namespace WkAccess.A11yMod;
 /// 不影响别的页面。触发点见 <c>A11yMod/Patches/GSUIPage.cs</c>（页面回栈顶、输入触发）、
 /// <c>A11yMod/Patches/BUI_Button.cs</c>（焦点进入）与 <c>A11yMod/Patches/TalentNavBridge.cs</c>
 /// （方向键落点桥接）——三个入口共用这两个开关。</para>
+///
+/// <para><b>第四层：法术整备页的"下一层"（2026-10-05 加）</b>：同一页的**法术整备**视图里，
+/// 四个大类格子下面还有一层法术小图标（挑一个穿上），而游戏只给手柄那棵树做了"进列表"和"列表里互跳"
+/// —— 本类的孪生字典只装四个大格子，翻译不了小图标。那一步交给
+/// <see cref="TalentSpellLayout"/>（照抄游戏手柄那三句：`SetFocusOn` 已装备那格、
+/// `NavigationCS.UpdateWidgetList` 填账、`GetCustomWidgetNav` 换基准点问落点）。
+/// 本类只让两处：<see cref="KbNavSource.Nav"/> 在游戏算不出落点时问一次键盘树
+/// （<see cref="TranslateNavTarget"/> 之外的第二条路），以及 <see cref="TranslateNavTarget"/>
+/// 里那句"落点本来就在看得见的树上 → 不用翻译"的早退（避免给小图标白写一行"未改"日志）。</para>
 /// </summary>
 public static class KeyFocusReclaim
 {
@@ -210,6 +219,15 @@ public static class KeyFocusReclaim
             var kb = Dict(page, "KBItemDic");
             if (kb == null || kb.Count == 0) { why = "页面键盘字典是空的"; return null; }
             if (!InDict(kb, source)) { why = "出发点不在页面键盘字典里"; return null; }
+
+            // 落点本来就在**看得见**的树上 → 不用翻译（2026-10-05 加，法术整备那一层）：
+            // 那一页的法术小图标现在由 TalentSpellLayout 直接用键盘树的基准点算落点，
+            // 算出来的落点本身就是看得见的键盘侧控件；再往下走只会白写一行
+            // "未改：键盘字典里没有同格的项"（那本字典只装四个大格子，装不下小图标）。
+            // 位置放在"出发点必须在键盘字典里"之后：手柄那棵树当出发点时仍旧走上面那句原话，
+            // 手柄侧日志口径一个字不变。
+            if (Shown(target) && !HiddenInTree(target)) { why = "落点本来就在看得见的树上"; return null; }
+
             if (InDict(kb, target)) { why = "落点本来就在键盘那棵上"; return null; }
 
             var twin = StrictTwin(page, target);
@@ -344,7 +362,22 @@ public static class KeyFocusReclaim
 
         public UWidget? Nav(EUINavigation navigation, bool repeated)
         {
-            try { return _navOf.Invoke(_page, new[] { _spellType, (object)navigation }) as UWidget; }
+            try
+            {
+                var r = _navOf.Invoke(_page, new[] { _spellType, (object)navigation }) as UWidget;
+                if (r == null)
+                {
+                    // 游戏自己算不出落点（2026-10-05 补，法术整备的四个"外侧"方向就是这种）：
+                    // 键盘模式下它拿的是**已折叠的手柄树**当基准点，而且那本导航账只有手柄模式会填
+                    // （见 TalentSpellLayout 类注释）。这里**不把落点交回 Slate** ——
+                    // 实机日志证明交回去焦点也不会动（键盘 19:49:48、手柄 19:33:48 两场都一样），
+                    // 改成像手柄按确定键那样程序化送焦点（SetFocusOn），由 TalentSpellLayout 负责。
+                    // 非"法术整备"视图 / 手柄在用 / 开关关着时，它自己会空转。
+                    TalentSpellLayout.EnterByDirection(_page, _spellType, navigation, "方向键进法术列表");
+                    return null;
+                }
+                return r;
+            }
             catch (Exception ex)
             {
                 A11yLog.Debug($"[导航桥接] 键盘侧导航委托异常: {ex.Message}");
@@ -641,24 +674,40 @@ public static class KeyFocusReclaim
     static bool Usable(BUI_Button? btn)
         => btn != null && Shown(btn) && !HiddenInTree(btn) && CanFocus(btn);
 
+    /// <summary>能不能当**落点**（2026-10-05 加，法术整备的法术小图标用）：口径比 <see cref="Usable"/>
+    /// 松一档 —— **只要求看得见**（整条父链没被折叠），与游戏自己的口径一致
+    /// （<c>BI_NavigationCS.GetCustomWidgetNav</c> 只挡 <c>ButtonUIStat.Disable</c>/<c>Hide</c> 两种状态，
+    /// 从不看 <c>IsCanFocus</c>）。理由：这一页的格子是**程序化聚焦**的（手柄那句
+    /// <c>SetFocusOn()</c> 直接点名），<c>IsCanFocus</c> 这个读数在这里不一定代表真闸，
+    /// 用它当硬闸可能把本来能落的格子挡掉；所以那个读数只写进日志当参考。</summary>
+    internal static bool Landable(BUI_Button? btn, out string detail)
+    {
+        if (btn == null) { detail = "控件为空"; return false; }
+        bool shown = Shown(btn), hidden = HiddenInTree(btn), canFocus = CanFocus(btn);
+        detail = $"可见={shown}，被藏={hidden}，可聚焦={canFocus}";
+        return shown && !hidden;
+    }
+
     static int SafeGsid(BUI_Button btn)
     {
         try { return btn.GetGSID(); } catch { return -1; }
     }
 
-    static IDictionary? Dict(GSUIPage page, string field)
+    /// <summary>页面字段里那本字典（键＝法术类型等游戏内部 enum；调用方按 object 传键）。
+    /// <c>internal</c>：法术整备那一层（<see cref="TalentSpellLayout"/>）共用同一套读写。</summary>
+    internal static IDictionary? Dict(GSUIPage page, string field)
     {
         try { return ReflectCache.FieldValue(page, field) as IDictionary; } catch { return null; }
     }
 
-    static object? SafeIndex(IDictionary dict, object? key)
+    internal static object? SafeIndex(IDictionary? dict, object? key)
     {
-        if (key == null) return null;
+        if (dict == null || key == null) return null;
         try { return dict.Contains(key) ? dict[key] : null; } catch { return null; }
     }
 
-    /// <summary>字典里的"项"（VISpellItemV2 这类包装）→ 它包着的按钮。</summary>
-    static BUI_Button? ButtonOf(object? item)
+    /// <summary>字典里的"项"（VISpellItemV2/VISpellChild 这类包装）→ 它包着的按钮。</summary>
+    internal static BUI_Button? ButtonOf(object? item)
     {
         if (item == null) return null;
         try

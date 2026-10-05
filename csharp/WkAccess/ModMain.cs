@@ -190,6 +190,15 @@ public sealed class WkAccess : ICSharpMod
         // 闸与由来见 TalentNavBridge / KeyFocusReclaim.TranslateNavTarget 的类注释。
         TalentNavBridge.Apply(_harmony);
 
+        // 法术整备页"键盘进不去法术列表"（2026-10-05 用户实机反馈后补）：
+        // 土地庙 → 修行 → 法术整备这一页，游戏给手柄和键盘各准备了一棵平行的控件树，
+        // 而"进列表"（手柄按面键）和"列表里互跳"（导航组件 BI_NavigationCS）只给手柄那棵树做了
+        // —— ActiveButton 里键盘直接 return，那本导航账（UpdateWidgetList）也只在手柄分支被调用。
+        // 这里只挂一个后置补丁：大格子被"确定"时照手柄那一句把焦点送进法术列表；
+        // 列表里互跳 / 外侧方向进列表由 KeyFocusReclaim 的键盘侧导航委托 + TalentSpellLayout
+        // 按游戏同一套 API 补上（不模拟手柄、不注入按键）。机制、闸、日志见 TalentSpellLayout 类注释。
+        TalentSpellLayoutBridge.Apply(_harmony);
+
         // 物品到手播报（2026-09-28 用户拍板"换回第一个最原始的那个"）：回退到最原始的面板朗读——
         // 读 UIMDropMain 的 DropItemList/DropMiddleItem/SpiritItem，挂在 PopupSpeaker 的轮询里
         // （DropPoll，不用单独接线）。横幅在屏上时把话攒着，等横幅消失再念。

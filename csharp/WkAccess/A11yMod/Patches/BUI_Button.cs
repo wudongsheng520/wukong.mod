@@ -23,6 +23,10 @@ static class H_FocusEnter
             // 判据、闸、开关见 KeyFocusReclaim 类注释。
             KeyFocusReclaim.OnFocusEnter(__instance);
 
+            // 法术整备页"进列表"的只读留痕（2026-10-05）：法术小格子拿到引擎焦点时留一行，
+            // 用来分辨"焦点没进去"和"进去了但没朗读"（判据/闸见 TalentSpellLayout 类注释）。
+            TalentSpellLayout.NoteFocusEnter(__instance);
+
             var gsid = __instance.GetGSID();
             if (gsid < 0) return;
             var cn = WkUtils.GetClassName(__instance);
