@@ -14,7 +14,8 @@ namespace WkAccess.A11yMod;
 /// 入口 <c>F3</c>（原 Ctrl+Z），门内 <c>↑↓</c> 选、<c>←→</c> 调数值或选「导航／传送」、
 /// <c>回车</c> 开关/进入/执行、<c>退格</c> 返回/退出；<b>复查门内</b> <c>Ctrl+回车</c> 清空记录（见下）。
 /// <b>2026-10-04 深夜追加</b>：<c>F3</c> 只在战斗主界面能呼出（与 <c>F2</c> 剧情菜单同口径，
-/// 主菜单/背包/各种非战斗主页面一律不响应），闸在 <see cref="SettingsMenu.CanOpenHere"/>；
+/// 主菜单/背包/各种非战斗主页面一律不响应），闸在 <see cref="MenuGate.CanOpenInBattle"/>
+/// （2026-10-05 起 F2 与手柄长按上键也走同一道闸，<b>两扇门一份判据</b>）；
 /// 同夜再加 <c>ESC</c> = 直接关掉此刻开着的门（设置菜单/复查门），
 /// 用户明知会与游戏自己的 ESC 撞车也要求照做，见 <see cref="OnEscapeKey"/>。</para>
 ///
@@ -152,7 +153,7 @@ internal static class KeyBindings
     /// <summary>F3：复查门开着 → 关复查门；否则 → 开/关设置菜单。
     /// <para><b>2026-10-04 深夜用户要求：F3 与 F2 同口径，只在战斗主界面能开</b>
     /// （刚进游戏的主菜单、背包、各种非战斗主页面一律不响应）——闸在
-    /// <see cref="SettingsMenu.CanOpenHere"/>（<see cref="SettingsMenu.Open"/> 里），
+    /// <see cref="MenuGate.CanOpenInBattle"/>（<see cref="SettingsMenu.Open"/> 里），
     /// 这个回调本身不判，因为"关门"这一半必须畅通无阻。</para>
     /// <para>为什么这一个键要管复查门：2026-10-02 撤掉 Ctrl+L 之后，设置菜单首页那条「复查记录」
     /// （<see cref="SettingsRegistry"/> 里 EnterAction 调 ReviewMode.Toggle）是**唯一**的开门入口，
@@ -175,7 +176,7 @@ internal static class KeyBindings
     /// <para><b>用户原话</b>：「再加一个 esc 键也能直接退出 Mod 的设置页面，我知道会误触到背包页面里，
     /// 但我是经过了考量的，你做就是」。所以这里**一道额外守卫都不加**（不看游戏内/不看页面/不看窗口）：
     /// 门开着就关。这也是 F3 上了战斗主界面闸之后的必要配套——门开着时人可能已经走进背包/土地庙，
-    /// 那时 F3 被 <see cref="SettingsMenu.CanOpenHere"/> 挡着不开新门（关门那半仍然通），
+    /// 那时 F3 被 <see cref="MenuGate.CanOpenInBattle"/> 挡着不开新门（关门那半仍然通），
     /// ESC 就是那条"无论人在哪都能出来"的路。</para>
     ///
     /// <para><b>分发口径与 F3 逐字一致</b>（都走"复查门优先"）：复查门开着 → <see cref="ReviewMode.Toggle"/>
@@ -252,19 +253,24 @@ internal static class KeyBindings
     /// <summary>F2：剧情站点菜单开/关——就是把"手柄长按上键"那一下搬到键盘上，全部分支都归它：
     /// 门开着 → 返回线路表 / 退出；传送确认框 → 取消传送；Idle → 打开剧情菜单；
     /// 已经锁着剧情站 → 解锁。设置菜单开着时 <see cref="NavMenu.OnUpLongPress"/> 自己会装聋（两套菜单不能同时在门里），
-    /// 复查门开着时这里先挡一下（复查门吃 ↑↓，两个门同时在门里用户会不知道在跟谁说话）。</summary>
+    /// 复查门开着时这里先挡一下（复查门吃 ↑↓，两个门同时在门里用户会不知道在跟谁说话）。
+    /// <para><b>呼出闸</b>（2026-10-05 用户要求："把 f2 和长按上键的那个主/支线站点菜单设定为只有在战斗主界面中
+    /// 才能被呼出，其他页面一律不允许"）：<b>只有"要开门"那一下</b>（<see cref="NavMenu.Mode.Idle"/>）
+    /// 走 <see cref="MenuGate.CanOpenInBattle"/>，与 F3 设置菜单同一份判据；门开着时 F2 仍是退出键
+    /// （2026-10-04 深夜那条口径不动）。原来这里只有"输入型页面"一道弱闸，
+    /// 大地图/拍照/炼丹那类没被 mod 清单收录的页面照样开得出来，这一天补齐。</para></summary>
     static void OnStoryMenuKey()
     {
         try
         {
             A11yLog.Info("[键位] F2 剧情菜单开关");
             if (ReviewMode.IsOpen) return;
-            // 输入型页面（背包/商店/修行等）里不许开门：手柄那条路（长按上键）在 XInputPoller 里
-            // 就被 inputBlocked 挡着，键盘这边少这一道的话，背包里按 F2 会把剧情菜单开在背包上面
-            // （菜单约定是"只能在战斗主界面用"）。菜单已经开着时仍然允许 F2——它是退出键。
-            if (NavMenu.CurrentMode == NavMenu.Mode.Idle && EnvironmentScanSpeaker.IsInputPageBlocked())
+            // 输入型页面/非战斗页面里不许开门：手柄那条路（长按上键）在 XInputPoller 里就被 inputBlocked 挡着，
+            // 键盘这边少这一道的话，背包里按 F2 会把剧情菜单开在背包上面（菜单约定是"只能在战斗主界面用"）。
+            // 菜单已经开着时仍然允许 F2——它是退出键。
+            if (NavMenu.CurrentMode == NavMenu.Mode.Idle && !MenuGate.CanOpenInBattle(out string why))
             {
-                A11yLog.Info("[键位] F2 忽略: 输入型页面（剧情菜单只能在战斗主界面开）");
+                A11yLog.Info($"[键位] F2 忽略：剧情菜单只在战斗主界面能呼出（{why}）");
                 return;
             }
             NavMenu.OnUpLongPress();

@@ -318,6 +318,17 @@ public static class NavMenu
             Speak("已解锁");
             return;
         }
+        // 呼出闸（2026-10-05 用户要求）：主/支线站点菜单**只在战斗主界面能呼出，其他页面一律不允许**
+        // （与 F3 设置菜单同一道闸，判据在 MenuGate 里）。放在最后这一行之前 = 只拦"要开门"那一下；
+        // 上面那些分支（回线路表/退出菜单/取消传送/解剧情锁）一个字都不受影响——
+        // 门开着时人可能已经走进背包/土地庙，那时候长按上键必须还能退出（2026-08-11 那条口径不变）。
+        // 手柄那条路以前只被 XInputPoller 的 inputBlocked 挡着，mod 清单没收录的页面（大地图/拍照/炼丹）
+        // 照样开得出来；键盘走 KeyBindings.OnStoryMenuKey 也是同一个洞。这一天两处一起堵上。
+        if (!MenuGate.CanOpenInBattle(out string menuWhy))
+        {
+            A11yLog.Info($"[NavMenu] 长按上键：不开剧情站点菜单（只在战斗主界面能呼出，{menuWhy}）");
+            return;
+        }
         OpenStoryMenu();
     }
 
@@ -1095,19 +1106,23 @@ public static class NavMenu
         }
     }
 
-    /// <summary>输入型页面打开时自动退出剧情菜单（剧情菜单只能在战斗主界面使用，2026-08-11）。
+    /// <summary>页面切换后自动退出剧情菜单（原"输入型页面打开时自动退出"，2026-08-11）。
     /// 场景：呼出菜单后开背包/修行页，菜单若不退出，摇杆会继续翻站。
-    /// 2026-08-18：传送确认态同样退出（确认状态回到空闲，防误触发）。</summary>
-    public static void ExitMenuOnUiOpen()
+    /// 2026-08-18：传送确认态同样退出（确认状态回到空闲，防误触发）。
+    /// <para>2026-10-05 判据放宽：从"mod 那份输入页面清单"扩到"任何非战斗主页面"
+    /// （入口在 <see cref="A11yMod.MenuGate.PollAutoExit"/>，用的就是那道呼出闸的反面——
+    /// 大地图/拍照/炼丹那类清单外的页面从此也会让菜单自动退出）。
+    /// <paramref name="why"/> 只进日志，默认值保持手柄那一拍原来那句说法。</para></summary>
+    public static void ExitMenuOnUiOpen(string why = "输入型页面打开")
     {
         if (CurrentMode == Mode.Selecting)
         {
-            A11yLog.Info("[NavMenu] 输入型页面打开，剧情菜单自动退出");
+            A11yLog.Info($"[NavMenu] {why}，剧情菜单自动退出");
             Exit("");
         }
         else if (CurrentMode == Mode.TeleportConfirm)
         {
-            A11yLog.Info("[NavMenu] 输入型页面打开，传送确认自动退出");
+            A11yLog.Info($"[NavMenu] {why}，传送确认自动退出");
             Exit("已取消");
         }
     }
