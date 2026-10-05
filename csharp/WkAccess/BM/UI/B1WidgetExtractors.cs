@@ -153,7 +153,15 @@ public static class B1WidgetExtractors
     static string? Extract_SettingMainBtn(UUserWidget w)
     {
         var label = B1WidgetResolvers.FindTextByName(w, "TxtName");
-        if (!string.IsNullOrEmpty(label)) return label;
+        if (!string.IsNullOrEmpty(label))
+        {
+            // 按键配置行的焦点有时落在"行里的内层按钮"上（不是行根），名字从这里出、
+            // 键位得回到行根去读（2026-10-05）。其它设置行的行根没有 ImgKeyIcon，
+            // 一路查不到就直接返回名字——行为与改动前完全一致。
+            var key = TryReadBoundKeyFromOwnerRow(w, label!);
+            if (!string.IsNullOrEmpty(key)) return $"{label} - {key}";
+            return label;
+        }
         return UIScreenTextProvider.FindAnyText(w);
     }
 
@@ -173,8 +181,126 @@ public static class B1WidgetExtractors
         var label = B1WidgetResolvers.FindTextByName(biBtn, "TxtName");
         if (string.IsNullOrEmpty(label)) return UIScreenTextProvider.FindAnyText(w);
 
-        var keyName = ReadKeyFromIconWidget(w);
-        return $"{label} - {keyName}";
+        var key = TryReadKeyNameFromKeyIcon(w, out var diag, out var hasIcon);
+        if (string.IsNullOrEmpty(key)) key = ReadKeyFallback(w);
+        if (hasIcon)
+            A11yLog.Info($"[设置按键] {label} → {(string.IsNullOrEmpty(key) ? "读不到键位" : key)}（{diag}）");
+        return string.IsNullOrEmpty(key) ? label : $"{label} - {key}";
+    }
+
+    /// <summary>
+    /// 读"当前这一行绑的是哪个键"（2026-10-05 新增，按键配置行专用）。
+    ///
+    /// <para><b>为什么必须这么读：</b>这一页的键位<b>不是文本，也不是 Brush 上的贴图</b>。
+    /// 游戏自己的视图 <c>VISettingKeyConfigItem.OnChangeKey</c> 是这么干的——
+    /// <c>ImgKeyIcon.GetDynamicMaterial().SetTextureParameterValue("MainTex", 键帽贴图)</c>
+    /// （实锤：B1UI.GSUI.GSUIView.MatParaNameMainTex = new FName("MainTex")）。
+    /// 也就是说"现在绑的是哪个键"只存在于那个<b>动态材质的贴图参数</b>里：
+    /// <c>Brush.ResourceObject</c> 拿到的是材质本身（所以旧代码读出英文材质名或读空，
+    /// 最后退回 <c>[??]</c>），行里那个文本控件 <c>TxtKeyName</c> 是蓝图设计期占位符
+    /// （Lua 年代读到的固定 "W" 就是它，故本条路彻底不用）。</para>
+    ///
+    /// <para>贴图资源名形如 <c>Icon_Keyboard_W</c>，翻中文交给
+    /// <see cref="GSInputKeyReader"/>（表在 <c>KeyNameLocale.KeyNameMap</c>，键盘/鼠标/手柄都齐）。</para>
+    /// </summary>
+    /// <param name="rowWidget">按键配置行的行根控件（键帽图是它自己 WidgetTree 里的孩子）</param>
+    /// <param name="diag">诊断串：写进 Info 日志，实机一眼看出卡在哪一步</param>
+    /// <param name="hasIcon">这一行到底有没有 ImgKeyIcon（没有=不是按键配置行）</param>
+    static string? TryReadKeyNameFromKeyIcon(UUserWidget rowWidget, out string diag, out bool hasIcon)
+    {
+        hasIcon = false;
+        diag = "没有 ImgKeyIcon";
+        try
+        {
+            // 注：GSUIUtil.FindChildWidget 就是 UGSE_UMGFuncLib.GetWidgetFromName，只在
+            // 该控件自己的 WidgetTree 里找（不穿透嵌套的 UUserWidget），所以这里只会命中
+            // 本行的键帽图，不会串到别的行去。
+            var icon = GSUIUtil.FindChildWidget(rowWidget, "ImgKeyIcon");
+            if (icon == null) return null;
+            hasIcon = true;
+
+            if (icon is not UImage img)
+            {
+                diag = $"ImgKeyIcon 不是 UImage（{WkUtils.GetClassName(icon)}）";
+                return null;
+            }
+
+            var mat = img.GetDynamicMaterial();
+            if (mat == null) { diag = "ImgKeyIcon 没有动态材质"; return null; }
+
+            string? raw = null, other = null;
+            foreach (var tex in mat.TextureParameterValues)
+            {
+                if (tex.ParameterValue == null) continue;
+                var pname = tex.ParameterInfo.Name.ToString();
+                var tname = tex.ParameterValue.GetName();
+                if (other == null) other = $"{pname}={tname}";
+                if (pname == "MainTex") { raw = tname; break; }
+            }
+
+            if (string.IsNullOrEmpty(raw))
+            {
+                diag = other == null ? "动态材质里没有贴图参数" : $"动态材质里没有 MainTex（只有 {other}）";
+                return null;
+            }
+
+            var cn = GSInputKeyReader.TranslateKeyName(raw);
+            if (string.IsNullOrEmpty(cn)) { diag = $"MainTex={raw}（翻不成中文）"; return null; }
+            diag = $"MainTex={raw} → {cn}";
+            return cn;
+        }
+        catch (Exception ex) { diag = "读键帽贴图异常: " + ex.Message; return null; }
+    }
+
+    /// <summary>
+    /// 焦点落在"按键配置行里的内层按钮"上时，回到行根读键位（2026-10-05）。
+    /// 只认<b>同一行</b>：行根里那个 BI_Btn 的 TxtName 必须跟当前念的名字一致，
+    /// 否则宁可不念（防串到隔壁行）。读不到键位就返回 null，调用方退回只念名字。
+    /// </summary>
+    static string? TryReadBoundKeyFromOwnerRow(UUserWidget innerBtn, string label)
+    {
+        try
+        {
+            if (innerBtn.GetOuter() is not UUserWidget row) return null;
+
+            var biBtn = GSUIUtil.FindChildWidget(row, "BI_Btn") as UUserWidget;
+            var rowLabel = biBtn != null ? B1WidgetResolvers.FindTextByName(biBtn, "TxtName") : null;
+            if (string.IsNullOrEmpty(rowLabel) || rowLabel != label) return null;
+
+            var key = TryReadKeyNameFromKeyIcon(row, out var diag, out var hasIcon);
+            if (!hasIcon) return null;   // 不是按键配置行：一声不吭，保持原行为
+            A11yLog.Info($"[设置按键] {label} → {(string.IsNullOrEmpty(key) ? "读不到键位" : key)}"
+                       + $"（焦点在内层按钮，已回行根读；{diag}）");
+            return key;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Info($"[设置按键] 回行根读键位异常: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>老路兜底（Brush / 控件名 / TxtKeyName 文本）。只认"看着像中文键名"的结果：
+    /// 材质名一类的英文垃圾不念（原先会念出英文材质名或 <c>[??]</c>）。</summary>
+    static string? ReadKeyFallback(UUserWidget w)
+    {
+        try
+        {
+            var old = ReadKeyFromIconWidget(w);
+            if (!string.IsNullOrEmpty(old) && old != "[??]" && old.Any(ch => ch >= '\u2e80'))
+                return old;
+        }
+        catch { }
+
+        try
+        {
+            var txt = B1WidgetResolvers.FindTextByName(w, "TxtKeyName");
+            // "W" 是蓝图设计期占位符（见 TryReadKeyNameFromKeyIcon 注释），当没有
+            if (!string.IsNullOrEmpty(txt) && txt != "W") return txt;
+        }
+        catch { }
+
+        return null;
     }
 
     /// <summary>从控件树中查找 UGSInputActionIcon 并读取按键名</summary>
