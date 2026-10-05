@@ -253,6 +253,83 @@ internal static class GameTargetLock
         return !ReferenceEquals(LockedActor(pawn), cur);
     }
 
+    /// <summary>解游戏那把原生锁的结果（调用方据此决定播报，见 <see cref="ReleaseNativeManualLock"/>）。</summary>
+    public enum NativeUnlock
+    {
+        /// <summary>游戏没锁着活体目标（根本没锁 / 锁的是静态点）——无事可做。</summary>
+        Nothing,
+        /// <summary>确实解开了。</summary>
+        Released,
+        /// <summary>锁着，但那是游戏自己挂的自动锁/技能锁，不硬解（口径见 <see cref="HasManualLock"/>）。</summary>
+        NotManual,
+        /// <summary>是手动锁，但这一下没解掉（拿不到玩家的解锁事件等）。</summary>
+        Failed,
+    }
+
+    /// <summary>解开游戏的原生锁定（2026-10-05 用户需求：Alt+回车 要能解除所有锁定目标，
+    /// 包括游戏的原生锁定）。
+    ///
+    /// <para><b>为什么不用 <see cref="CallLock"/></b>（玩家按锁定键那一下的同一个开关）：那个函数在
+    /// 当前不是手动锁时会<b>主动锁一只它自己挑的怪</b>——撤销键变成锁定键，这个后门不能留。
+    /// 这里照抄的是那个开关里<b>解锁那一支</b>干的事：<c>BGUFuncLibInput.BGUInputCameraLockTarget</c>
+    /// 一旦判到手动锁，唯一动作就是发 <c>Evt_ClearCameraLock</c>（<c>BGUFuncLibInput.cs:293-297</c>）；
+    /// 这个信号由玩家的 <c>BUS_PlayerInputActionComp.OnClearCameraLock</c> 接手，做三件事：
+    /// 清目标信息（<c>Evt_ClearTargetInfo</c> → <c>BUS_BattleStateComp</c> 把锁定数据置空）、
+    /// 清镜头锁、广播锁已解。而且<b>当前没锁时发它也是安全空操作</b>，
+    /// 所以不用像那个开关一样先赌一把"现在到底锁没锁"。</para>
+    ///
+    /// <para>只解手动锁：自动锁/技能锁是游戏按战斗逻辑挂的（定身/变身那类目标跟踪），硬清会打断它；
+    /// 播报上也复用既有那句实情「游戏自己锁的，解不掉」（见 <see cref="LockScannedEnemy"/> 解锁分支）。</para>
+    ///
+    /// <para>只认「锁着活体」（<see cref="LockedActor"/> 非空）——与 <c>NavMenu.NativeLockPoint</c>
+    /// 的只读口径一致：G / \ 那几个键也只认这种锁，静态点锁在 mod 这边从来不算数。</para>
+    ///
+    /// <para>不自己出声：Alt+回车 那边要把 mod 四个锁槽和这把锁合起来数一个总数，所以说什么是它的事。
+    /// 返回值只是实情（<see cref="NativeUnlock"/>），每次都在日志里留一行。</para></summary>
+    public static NativeUnlock ReleaseNativeManualLock(string why)
+    {
+        try
+        {
+            var pawn = WkUtils.GetControlledPawn();
+            if (pawn == null) return NativeUnlock.Nothing;
+
+            var cur = LockedActor(pawn);
+            if (cur == null || cur.IsDestroyed)
+            {
+                A11yLog.Info($"[锁定] {why}：游戏那把原生锁没锁着活体（没锁 / 锁的是静态点）");
+                return NativeUnlock.Nothing;
+            }
+
+            if (!HasManualLock(pawn))
+            {
+                A11yLog.Info($"[锁定] {why}：游戏锁着 {ActorName(cur)}，但锁定方式不是手动锁（自动锁/技能锁），不硬解");
+                return NativeUnlock.NotManual;
+            }
+
+            var clear = BUS_EventCollectionCS.Get(pawn)?.Evt_ClearCameraLock;
+            if (clear == null)
+            {
+                A11yLog.Warning($"[锁定] {why}：拿不到玩家的解锁事件（Evt_ClearCameraLock 为空），游戏那把锁解不掉");
+                return NativeUnlock.Failed;
+            }
+            clear.Invoke();
+
+            if (ReferenceEquals(LockedActor(pawn), cur))
+            {
+                A11yLog.Warning($"[锁定] {why}：游戏解锁信号已发出，但 {ActorName(cur)} 还锁着");
+                return NativeUnlock.Failed;
+            }
+
+            A11yLog.Info($"[锁定] {why}：已解开游戏原生锁 {ActorName(cur)}（手动锁）");
+            return NativeUnlock.Released;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[锁定] {why}：解游戏原生锁异常: {ex.Message}");
+            return NativeUnlock.Failed;
+        }
+    }
+
     /// <summary>调游戏锁定并核对结果（等价玩家按"锁定视角"那一下，只是指定了优选目标）。</summary>
     static bool TryLock(AActor pawn, AActor target, string name)
     {

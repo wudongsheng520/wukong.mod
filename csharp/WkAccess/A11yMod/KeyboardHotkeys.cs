@@ -199,8 +199,12 @@ internal static class KeyboardHotkeys
 
     /// <summary>Alt+Enter：解锁全部锁定目标（2026-10-03 用户键位表）。
     /// 实现在 <see cref="NavMenu.UnlockAll"/>（四个槽 + 导航归属判定都在那边，键位层不碰状态）。
-    /// 这一条**不**加输入型页面守卫：解锁是"收拾局面"，在哪个页面按都应该管用
-    /// （用户锁了一堆目标后进了背包，出来前想清干净，这时候按不动才奇怪）。</summary>
+    /// <para>2026-10-05 追加：<b>游戏的原生锁定也算一个</b>（用户要求"Alt+回车能解除所有的锁定目标，
+    /// 包括游戏的原生锁定"）——他按回车用游戏原生锁定锁上怪之后，以前这里只数 mod 四个槽，
+    /// 数出 0 就报"没有锁定的目标"，锁明明还在。解那把锁的实现在
+    /// <see cref="GameTargetLock.ReleaseNativeManualLock"/>。</para>
+    /// <para>这一条**不**加输入型页面守卫：解锁是"收拾局面"，在哪个页面按都应该管用
+    /// （用户锁了一堆目标后进了背包，出来前想清干净，这时候按不动才奇怪）。</para></summary>
     public static void UnlockAllLocks()
     {
         Fire("Alt+Enter 解锁全部");

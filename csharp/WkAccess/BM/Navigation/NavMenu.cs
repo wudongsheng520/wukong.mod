@@ -1638,12 +1638,18 @@ public static class NavMenu
         if (_storyLock == t) _storyLock = null;
     }
 
-    /// <summary>键盘 Alt+Enter：把四个锁定槽一次性全解开（2026-10-03 用户键位表）。
+    /// <summary>键盘 Alt+Enter：把四个锁定槽 + 游戏的原生锁定一次性全解开
+    /// （2026-10-03 用户键位表；2026-10-05 追加后半——用户实测"用游戏原生锁定锁上的怪，
+    /// 按 Alt+回车 却报没有锁定目标"，要求"Alt+回车能解除所有的锁定目标，包括游戏的原生锁定"）。
     /// <para>与单键解锁同一套规矩：先 <see cref="RouteFollower.StopIfOwner"/>——只停"这个锁自己发起的导航"，
     /// 不误伤别人（这条规则是 2026-08-17 定的，Alt+Enter 不该破例）。最后兜一道
     /// "导航还在跑但已经没有任何锁持有它" → 也停掉，免得留下一个谁都关不掉的导航。</para>
-    /// <para>播报解开了几个；一个都没有就直说"没有锁定的目标"——按了键必须有回音。
-    /// 传送确认框开着时顺手把框关掉（锁都没了，确认下去会往一个已经解锁的目标跳）。</para></summary>
+    /// <para>游戏那把原生锁交给 <see cref="GameTargetLock.ReleaseNativeManualLock"/>（为什么不是顺手再调
+    /// 一次玩家那个锁定开关，见那边的注释）：解掉了就算一个名额，和四个锁槽一起数进"共N个"。</para>
+    /// <para>播报：mod 四个槽一个都没锁、游戏那边也没锁着 → 直说"没有锁定的目标"——按了键必须有回音；
+    /// 游戏那把锁解不掉的两种情况（自动锁/技能锁、信号没生效）单独补一句实情
+    /// ——不补的话"已全部解锁"就是句假话，跟这次要修的病一个性质。</para>
+    /// <para>传送确认框开着时顺手把框关掉（锁都没了，确认下去会往一个已经解锁的目标跳）。</para></summary>
     public static void UnlockAll()
     {
         if (TutorialBlocked()) return;
@@ -1668,8 +1674,23 @@ public static class NavMenu
                 A11yLog.Info("[NavMenu] Alt+Enter 解锁全部：导航还在跑但已无锁持有，一并停掉");
             }
             if (CurrentMode == Mode.TeleportConfirm) ExitTeleportConfirm();
-            A11yLog.Info($"[NavMenu] Alt+Enter 解锁全部：解开 {n} 个锁");
-            Speak(n == 0 ? "没有锁定的目标" : $"已全部解锁，共{n}个", true);
+
+            // 游戏那把原生锁（2026-10-05）：键盘回车原生锁怪时 mod 故意不装槽（见上面"游戏原生锁的读口"那一节），
+            // 以前这里只数四个槽、数出 0 就报"没有锁定的目标"——锁明明还在，用户听到的是句假话。
+            var native = GameTargetLock.ReleaseNativeManualLock("Alt+Enter 解锁全部");
+            if (native == GameTargetLock.NativeUnlock.Released)
+                NativeManualLockPresent = false;   // 手柄下键短按的分流标志，不用等下一拍巡检
+
+            int total = n + (native == GameTargetLock.NativeUnlock.Released ? 1 : 0);
+            string? extra =
+                native == GameTargetLock.NativeUnlock.NotManual ? "游戏自己锁的，解不掉"
+                : native == GameTargetLock.NativeUnlock.Failed ? "游戏那把锁没解开"
+                : null;
+            A11yLog.Info($"[NavMenu] Alt+Enter 解锁全部：mod 锁槽 {n} 个，游戏原生锁={native}，合计 {total} 个");
+            if (total > 0)
+                Speak(extra == null ? $"已全部解锁，共{total}个" : $"已全部解锁，共{total}个，{extra}", true);
+            else
+                Speak(extra ?? "没有锁定的目标", true);
         }
         catch (Exception ex) { A11yLog.Warning($"[NavMenu] Alt+Enter 解锁全部异常: {ex.Message}"); }
     }
