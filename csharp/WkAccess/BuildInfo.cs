@@ -35,8 +35,20 @@ internal static class BuildInfo
     ///    排查 ① 时踩到的，见 A11yLog.cs）；
     /// ③ 游戏「设置→键盘与鼠标→自定义按键」页**念出每行当前绑的是哪个键**（以前只有功能名）——
     ///    键位在键帽图的**动态材质** MainTex 参数里，既不在文本控件也不在 Brush 上，
-    ///    见 B1WidgetExtractors.cs 的 TryReadKeyNameFromKeyIcon。</summary>
-    internal const string ModVersion = "26.10.5.2";
+    ///    见 B1WidgetExtractors.cs 的 TryReadKeyNameFromKeyIcon。
+    /// 同日的 v26.10.5.6：五处改动（没有新功能开关，全是"什么时候能按 / 能听见什么"与一条站点数据）——
+    /// ① **键盘回车锁怪之后，G（血量）／\（朝向）／手柄短按下键不再报"没有锁定目标"**
+    ///    （三个入口改成"锁槽优先，四个槽都空就认游戏此刻锁着的那只"，原生锁只读不装槽）；
+    /// ② **法术整备页：键盘能进法术列表了，列表里每一格播报的名字也不再是同一个**
+    ///    （照抄手柄那套送焦点＋补调"显示详情"，见 A11yMod\TalentSpellLayout.cs 与
+    ///    docs\键盘焦点框实验-20261002.md 第十三节）；
+    /// ③ **Alt+回车 连游戏的原生锁一起解**（GameTargetLock.ReleaseNativeManualLock）；
+    /// ④ **F2 与手柄长按上键的剧情站点菜单收进 F3 那道呼出闸**（判据从 SettingsMenu 搬到新的
+    ///    A11yMod\MenuGate.cs，两扇门的"呼出"共用一份判据），并新增 **MenuGate.PollAutoExit**
+    ///    ——切到非战斗主页面后，设置菜单与剧情站点菜单都自动退出；
+    /// ⑤ **第二章主线新增「须弥之间入口（砸开拿飞龙鳞片）」站**（story.json，坐标取自
+    ///    2026-10-05 实机传送到黄风庙通用石缝的日志）。</summary>
+    internal const string ModVersion = "26.10.5.6";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
