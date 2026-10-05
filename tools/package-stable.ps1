@@ -16,12 +16,13 @@
 # 结构（开箱即用，缺一不可）:
 #   b1\Binaries\Win64\version.dll           加载器注入钩子（游戏更新可能清掉，必须随包）
 #   b1\Binaries\Win64\Tolk.dll              语音引擎（同随包；Tolk 按进程目录搜索依赖）
-#   b1\Binaries\Win64\nvdaControllerClient64.dll / SAAPI64.dll / ZDSRAPI_x64.dll / BoyCtrl-x64.dll
-#                                          各家读屏的桥。2026-09-22 曾按用户要求把保益的
-#                                          BoyCtrl-x64.dll 移出发布包（上游未声明许可证）；
-#                                          2026-10-04 用户要求适配保益与争渡，保益那份连同争渡的
-#                                          ZDSRAPI_x64.dll 一起重新随包（两份都是各家读屏自己的组件，
-#                                          原样带上、不做修改；来源与许可证口径见 licenses\来源说明.txt）。
+#   b1\Binaries\Win64\nvdaControllerClient64.dll
+#                                          读屏的桥——★ 2026-10-05 起**只随带 NVDA 这一份**。
+#                                          保益（BoyCtrl-x64.dll）、争渡（ZDSRAPI_x64.dll）、
+#                                          System Access（SAAPI64.dll）三份已整体移出发布包，
+#                                          改由玩家按需自备（上游均未声明许可证；争渡官方也建议
+#                                          第三方直接读它安装目录里那份；且保益那份实测在游戏
+#                                          进程里崩过）。自备方法与取名规则见 licenses\来源说明.txt。
 #                                          桥 DLL 必须落在 bin64 根：Tolk 按**纯文件名** LoadLibrary。
 #   b1\Binaries\Win64\CSharpLoader\...      加载器框架（0Harmony/CSharpManager.bin/CSharpModBase.dll/Mono.Cecil x4/SharpDX x2）
 #   b1\Binaries\Win64\CSharpLoader\b1cs.ini 玩家配置：Console=0（不弹黑窗口；仅控制台显示开关，不影响加载）
@@ -111,13 +112,13 @@ $modDst    = Join-Path $loaderDst 'Mods\WkAccess'
 Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $modDst | Out-Null
 
-# ① bin64 根: 注入钩子 + 语音桥（version.dll + Tolk + 各家读屏桥，2026-10-04 起四家）
+# ① bin64 根: 注入钩子 + 语音引擎 + NVDA 的桥（2026-10-05 起只随带 NVDA 这一份读屏桥）
 #    不写死文件名：枚举仓库 csharp\WkAccess\runtime\*.dll（csproj 的 CopyToModsFolder
 #    目标写的就是这一份），源头随仓库走，不依赖游戏目录里还剩什么。
 $runtimeDir = Join-Path $repo 'csharp\WkAccess\runtime'
 if (-not (Test-Path $runtimeDir)) { throw "找不到运行时挂钩目录: $runtimeDir" }
 $runtimeHooks = @(Get-ChildItem $runtimeDir -File -Filter *.dll | Sort-Object Name)
-if ($runtimeHooks.Count -eq 0) { throw "runtime\ 下一个 DLL 都没有（应有 version.dll + Tolk 三件套）: $runtimeDir" }
+if ($runtimeHooks.Count -eq 0) { throw "runtime\ 下一个 DLL 都没有（应有 version.dll + Tolk.dll + nvdaControllerClient64.dll）: $runtimeDir" }
 New-Item -ItemType Directory -Force -Path "$stage\b1\Binaries\Win64" | Out-Null
 Copy-Item $runtimeHooks.FullName "$stage\b1\Binaries\Win64" -Force
 Write-Host "  [i] bin64 根随包: $($runtimeHooks.Name -join ', ')" -ForegroundColor DarkGray

@@ -138,10 +138,13 @@
         <MakeDir Directories="$(ModFolder)" Condition="!Exists('$(ModFolder)')" />
         <!-- 游戏 bin64 根目录运行时挂钩（2026-08-22 修复"开箱即用"）： -->
         <!-- version.dll = 加载器注入钩子（游戏更新会清空 bin64 非游戏文件，丢了它 mod 根本不加载）； -->
-        <!-- Tolk 三件套 = 语音引擎（Tolk 内部 LoadLibrary 按进程目录搜索，必须放 bin64 根；缺了没声音）；
-             2026-10-04 起再加两家国内读屏的桥：ZDSRAPI_x64.dll（争渡）、BoyCtrl-x64.dll（保益悦听）。
-             保益那份 2026-09-22 曾因上游未声明许可证移出发布包，2026-10-04 用户要求适配保益与争渡后
-             重新随包；来源与许可证口径见 runtime\licenses\来源说明.txt。 -->
+        <!-- 语音引擎 = Tolk.dll + nvdaControllerClient64.dll（NVDA 的桥）。
+             Tolk 内部按**纯文件名** LoadLibrary，所以必须落在 bin64 根，缺了没声音。
+             ★ 2026-10-05：除 NVDA 外所有读屏桥（保益 BoyCtrl-x64.dll、争渡 ZDSRAPI_x64.dll、
+             System Access SAAPI64.dll）**已整体移出发布包**，桥接改由玩家按需自备——
+             上游均未声明许可证；争渡官方也建议第三方直接读它安装目录里那份（它会自更新）；
+             且保益那份实测在游戏进程里崩过。玩家自备方法与取名规则见
+             runtime\licenses\来源说明.txt 的「自助桥接」一节。 -->
         <!-- 源头在 runtime\ 目录（已随仓库存档），每次构建自动补齐。 -->
         <ItemGroup>
             <RuntimeHooks Include="runtime\*.dll" />
