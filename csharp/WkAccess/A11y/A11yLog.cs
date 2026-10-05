@@ -73,11 +73,25 @@ public class A11yLog
 
         lock (_fileLock)
         {
-            _fileWriter = new StreamWriter(filePath, append: true, Encoding.UTF8)
+            _fileWriter = TryOpenWriter(filePath);
+            if (_fileWriter == null)
             {
-                AutoFlush = false   // 2026-08-27：关自动刷，改 500ms 定时批量落盘（Error 立即刷）
-            };
-            _fileWriter.WriteLine($"--- Session start @ {DateTime.Now:yyyy-MM-dd HH:mm:ss} ---");
+                // 2026-10-05：热重载残留的上一份程序集还占着 WkAccess.log（Mono 卸载不掉程序集、
+                // 它的 StreamWriter 句柄没关，实机撞到过：整场一条文件日志都没有），换文件名写。
+                var alt = Path.Combine(fileLogDir, $"WkAccess-{DateTime.Now:yyyyMMdd-HHmmss}.log");
+                _fileWriter = TryOpenWriter(alt);
+                if (_fileWriter != null)
+                {
+                    _filePath = alt;
+                    if (_hasConsole) Console.WriteLine($"[A11y] 主日志被占用，本场改写: {alt}");
+                    _fileWriter.WriteLine($"--- Session start @ {DateTime.Now:yyyy-MM-dd HH:mm:ss} ---"
+                                          + $"（主日志被上一份实例占用，本场写 {Path.GetFileName(alt)}）");
+                }
+            }
+            else
+            {
+                _fileWriter.WriteLine($"--- Session start @ {DateTime.Now:yyyy-MM-dd HH:mm:ss} ---");
+            }
         }
 
         _flushTimer = new System.Threading.Timer(_ =>
@@ -95,6 +109,19 @@ public class A11yLog
             return h != IntPtr.Zero && h != new IntPtr(-1);
         }
         catch { return true; }   // 检测失败保守按有控制台处理
+    }
+
+    /// <summary>开一个日志写入器；开不了（路径被上一份程序集占着/无权限）返回 null（2026-10-05）。</summary>
+    static StreamWriter? TryOpenWriter(string path)
+    {
+        try
+        {
+            return new StreamWriter(path, append: true, Encoding.UTF8)
+            {
+                AutoFlush = false   // 2026-08-27：关自动刷，改 500ms 定时批量落盘（Error 立即刷）
+            };
+        }
+        catch { return null; }
     }
 
     /// <summary>立即冲刷文件缓冲（定时器/Deinit/Error 路径调用）。</summary>
