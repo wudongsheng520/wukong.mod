@@ -29,8 +29,9 @@ namespace WkAccess.BM.Navigation;
 ///   （原 AnnounceTurn 两级播报）连同 _startTick 抑制窗、_lastAnnouncedTurn/Now 去重位、
 ///   TurnAheadCm/TurnNowCm 阈值一起删除；而起步句与每 50m 进度句里的**方位词**
 ///   （前方/左前方/右前方…，来自 SegWord→AzimuthToWord）原样保留。
-///   随时想问方向仍可短按上键 <see cref="SpeakHeadingGuide"/>（偏左/偏右/走反/方向正确 + 空间叮），
-///   声呐 NavigationBeacon 的"叮"照旧指路。
+///   随时想问方向仍可短按上键 / 反斜杠 <see cref="SpeakHeadingGuide"/>——**2026-10-05 起口径照抄参考包**：
+///   念「8 方位词 + 距离约N米」（如「右前，距离约123米」），原「偏左/偏右/走反/方向正确 + 空间叮」
+///   按用户要求整体撤掉；声呐 NavigationBeacon 的"叮"照旧指路。
 ///   窄桥 <see cref="NarrowCenterline"/> 的桥面转折提醒与横向纠偏**不在其列**——那是"不掉桥"的
 ///   保命提示（2026-09-26 用户点名要的），只有人真的站在窄桥上才出声，原样保留。
 /// 2026-08-22：战斗闸门——跟随循环看到 CombatGate.IsActive 即整轮静默（线程保活不杀），
@@ -149,12 +150,29 @@ internal static class RouteFollower
     /// <summary>当前导航发起者（NavMenu 锁槽引用；系统导航已移除 2026-08-11）。</summary>
     public static object? CurrentOwner => _owner;
 
+    /// <summary>朝向引导的"路线截断"判定门槛（照抄参考包的同名常量 TruncatedCm）：路线末点离目标超过
+    /// 25m，而人已经走到末点 8m 以内（下面的 800f）时，算这条路线被 NavMesh 截断——
+    /// 短按上键改报"到真目标的直线方位+直线距离"，不按截断段的走向报。</summary>
+    const float TruncatedCm = 2500f;
+
     /// <summary>
-    /// 短按上键（跟随中）：以相机朝向为基准，对比当前路线段方向，播报偏左/偏右/走反/方向正确。
-    /// 相机朝向 = GetPlayerYaw；路线方向 = 路径最近点所在段的方向角。
-    /// 2026-08-10：探墙/绕行提示已按用户要求移除（GSPathFind 在 X>-2000 区域原生崩溃）。
-    /// 2026-08-29：念词前先响一声空间"叮"（信标），指向路线前方下一个路径点。
-    /// 2026-09-03：曾按用户要求移除短按叮声（提交 4144449），因声呐信标仍在开发中，本提交恢复原版。
+    /// 短按上键 / 反斜杠（跟随中）：朝向引导——**口径照抄参考包**。
+    /// <para>由来（2026-10-05）：用户原话「把这个 Mod 里面的那个短按手柄上键和键盘反斜杠键的那个
+    /// 导航播报替换掉我现在游戏 Mod 用的那个导航播报，只替代这一个就可以」；追问"那声叮怎么办"时
+    /// 用户选**「一起去掉，完全照抄参考包」**。参考包 =
+    /// <c>E:\mod\黑神话悟空模组，增加修改器，全量接入更准确地图数据最终版</c> 里那份 WkAccess.dll
+    /// （内部叫 forkA，解包源码见 <c>E:\mod\_decomp-forkA</c>）。它这一下念的是
+    /// 「8 方位词 + 距离约N米」，例如「右前，距离约123米」：方位以相机朝向为基准
+    /// （0=正前，顺时针每 45° 一档，见 <see cref="HeadingToWord"/>），
+    /// 距离 = 沿当前路线还要走的米数。</para>
+    /// <para>三条例外也照抄它：① 没在导航中 →「未在导航中」；② 已到路线尽头（跟随循环连着几次
+    /// 续航都没问通路、置位 <see cref="_endReachedSpoken"/>）→ <see cref="SpeakNoPath"/>
+    /// 「到XX没有可走路径，目标大致在…N米」；③ 路线被截断（路线末点离目标 &gt;25m、而人已走到末点
+    /// 8m 以内，见 <see cref="TruncatedCm"/>）→ 改报"到真目标的直线方位 + 直线距离"。</para>
+    /// <para>旧口径（2026-08-06 定稿，用到 2026-10-05）：念「偏左/偏右/左转/右转/走反了，回头/
+    /// 方向正确，直行」，2026-08-29 起念词前再响一声空间"叮"（指向路线前方下一个路径点）。
+    /// 用户 2026-10-05 要求换成参考包那套，**词和叮一起撤掉**——声呐信标（NavigationBeacon）
+    /// 那边的"叮"不受影响，照旧指路。</para>
     /// </summary>
     public static void SpeakHeadingGuide()
     {
@@ -177,39 +195,50 @@ internal static class RouteFollower
                 }
             });
             int near = NearestIndex(pos);
-            // 2026-08-12（实测日志定位）：按路径进度取"玩家前方"的第一段——急弯/回头弯处
-            // 去/回两段重叠，最近顶点会随玩家一两步走动在段间翻转（方向正确→走反了→循环）。
-            // 以"已走过的路径长度"为准：最近顶点已走过的段不算数，取还没走到的下一段方向。
-            float walkedEst = _cumCm[near];
-            int seg = near;
-            while (seg < _path.Count - 2 && _cumCm[seg + 1] < walkedEst + 50f) seg++;
-            double segAng = SegAngle(seg);
-            double rel = NormalizeDeg(segAng - yaw);   // 路线相对相机：正=路线在相机顺时针方向（右侧），应向右转
+            var goal = new FVector(_goalX, _goalY, _goalZ);
 
-            // ── 信标"叮"（2026-08-30 修正）：叮和词共用同一个基准（路线段方向 rel）。
-            // 旧版 TryBeacon 指向顶点，和词的"段方向"不是一回事——玩家偏离路径中线时两者打架
-            // （词说"方向正确直行"、叮却偏左/偏右）。改成和词同源的 rel，两者永远一致。
-            // 2026-09-03：本段曾按用户要求移除（提交 4144449），因声呐信标仍在开发中，本提交恢复。
-            double az = ((rel % 360) + 360) % 360;   // rel(-180..180) → 0..360 顺时针（0=正前）
-            if (SpatialBeep.IsReady)
-                SpatialBeep.Play(az, 3.0);           // 固定近距 3m：音量饱满、纯指方向
-
-            string word = HeadingToWord(rel);
-            A11yLog.Info($"[路线跟随] 朝向引导: 路线角={segAng:F0}° 相机={yaw:F0}° 相对={rel:F0}° 信标方位={az:F0}° -> {word}");
-
-            // 叮约 0.4 秒，等 0.3 秒再念词，避免两者同时出声互相盖掉（写法参考 NavMenu.SpeakTarget）。
-            // 捕获代际：双击会递增 SpeechGen 作废（防与传送询问打架，2026-08-30）
-            int gen = EnvironmentScanSpeaker.SpeechGen;
-            System.Threading.Tasks.Task.Run(async () =>
+            // ① 已到路线尽头（跟随循环连着 MaxEndReplans 次截断续航都没问通路，已播过"已到路线尽头"）：
+            //    参考包这一下的口径是直接报"目标大致在哪、多远"（直线），不报路线段方向。
+            if (_endReachedSpoken)
             {
-                try
-                {
-                    await System.Threading.Tasks.Task.Delay(300);
-                    if (gen != EnvironmentScanSpeaker.SpeechGen) return;
-                    FThreading.RunOnGameThread(() => A11yTolk.Speak(word, true));
-                }
-                catch { }
-            });
+                SpeakNoPath(pos, goal);
+                return;
+            }
+
+            // ② 截断路线判定（照抄参考包的 2500cm / 800cm 两个数）：路线末点离目标 >25m，说明这条
+            //    路线根本没通到目标；人又已经走到末点 8m 以内时，"当前路线段"指的是那条截断路的走向，
+            //    报它会把人往错方向带——改报"到真目标的直线方位 + 直线距离"。
+            float tailGap = DistanceCm(_path[_path.Count - 1], goal);
+            bool atTail = DistanceCm(pos, _path[_path.Count - 1]) <= 800f;
+            bool truncated = tailGap > TruncatedCm && atTail;
+
+            double rel;      // 相对相机（顺时针 0..360，0=正前）
+            double distM;    // 还要走多远（米）
+            if (truncated)
+            {
+                double ang = Math.Atan2(goal.Y - pos.Y, goal.X - pos.X) * 180.0 / Math.PI;
+                rel = NormalizeDeg(ang - yaw);
+                distM = DistanceCm(pos, goal) / 100.0;
+                A11yLog.Info($"[路线跟随] 截断路线朝向引导改用目标: 终点距目标={tailGap / 100f:F0}m，目标剩余={distM:F0}m");
+            }
+            else
+            {
+                // 2026-08-12（实测日志定位）：按路径进度取"玩家前方"的第一段——急弯/回头弯处
+                // 去/回两段重叠，最近顶点会随玩家一两步走动在段间翻转（方向正确→走反了→循环）。
+                // 以"已走过的路径长度"为准：最近顶点已走过的段不算数，取还没走到的下一段方向。
+                float walkedEst = _cumCm[near];
+                int seg = near;
+                while (seg < _path.Count - 2 && _cumCm[seg + 1] < walkedEst + 50f) seg++;
+                double segAng = SegAngle(seg);
+                rel = NormalizeDeg(segAng - yaw);
+                distM = Math.Max(0.0, (_totalCm - _cumCm[near]) / 100.0);
+            }
+
+            double az = ((rel % 360) + 360) % 360;   // rel(-180..180) → 0..360 顺时针（0=正前）
+            string word = HeadingToWord(az);
+            string text = $"{word}，距离约{distM:F0}米";
+            A11yLog.Info($"[路线跟随] 朝向引导: 相机={yaw:F0}° 相对={az:F0}° -> {text}");
+            A11yTolk.Speak(text, true);
         }
         catch (Exception ex)
         {
@@ -217,30 +246,22 @@ internal static class RouteFollower
         }
     }
 
-    /// <summary>
-    /// 相对角 → 方向词（UE yaw 顺时针为正：rel&gt;0 = 路线在相机顺时针方向 = 右侧）。
-    /// 语义（用户实测定稿，2026-08-06）：
-    ///   "偏左/偏右" = 描述玩家偏离方向（你往左偏了 = 路线在右，需向右回正）——rel&gt;0 报"偏左"；
-    ///   "左转/右转" = 行动指令（路线在右就"右转"对准）——rel&gt;0 报"右转"。
-    /// 两个词的基准相反，不可统一对调。
-    /// &lt;25° 方向正确；25-65° 偏；65-115° 转；&gt;115° 走反。
-    /// </summary>
+    /// <summary>方位角（0=正前，顺时针为正）→ 8 方位词。**词表照抄参考包的 HeadingToWord**：
+    /// 前 / 右前 / 右 / 右后 / 后 / 左后 / 左 / 左前——每档 45°、以 22.5° 为界起算。
+    /// <para>注：本 mod 别处（每 50m 进度句、三类扫描）用的是
+    /// <see cref="EnvironmentScanner.AzimuthToWord"/>，分档与这里**完全一致**，只是措辞多一个"方"字
+    /// （"右前方"）。两套并存、互不影响；这里按用户"照抄参考包"的要求用短词。</para></summary>
     static string HeadingToWord(double rel)
     {
-        double a = Math.Abs(rel);
-        if (a < 25) return "方向正确，直行";
-        if (rel > 0)
-        {
-            if (a < 65) return "偏左";
-            if (a < 115) return "右转";
-            return "走反了，回头";
-        }
-        else
-        {
-            if (a < 65) return "偏右";
-            if (a < 115) return "左转";
-            return "走反了，回头";
-        }
+        double a = ((rel % 360) + 360) % 360;
+        if (a >= 337.5 || a < 22.5) return "前";
+        if (a < 67.5) return "右前";
+        if (a < 112.5) return "右";
+        if (a < 157.5) return "右后";
+        if (a < 202.5) return "后";
+        if (a < 247.5) return "左后";
+        if (a < 292.5) return "左";
+        return "左前";
     }
 
     /// <summary>到达目标时触发（跟随线程，参数=目标名）。NavMenu 订阅后自动解锁锁定槽。</summary>
