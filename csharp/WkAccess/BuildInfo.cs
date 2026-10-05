@@ -25,8 +25,18 @@ internal static class BuildInfo
     /// 同日的 v26.10.5.1：**手柄支持「输入类型一」**——游戏那两档「输入类型」改由 mod 自动识别
     /// （BM\Navigation\GamepadScheme.cs：游戏对象 BGW_SettingMgrV2.EnhancedInput.CustomizedInputType 为权威值、
     /// 存档 GameUserSettings.ini 兜底）；类型一的播报状态键是 RB（短按）、组合静默闸门是 RT、
-    /// L3 在 RT 按着时让给法宝（RT+L3），类型二那一套一字未动，见 XInputPoller.cs 顶部注释。</summary>
-    internal const string ModVersion = "26.10.5.1";
+    /// L3 在 RT 按着时让给法宝（RT+L3），类型二那一套一字未动，见 XInputPoller.cs 顶部注释。
+    /// 同日的 v26.10.5.2：三处修复（都不是新功能）——
+    /// ① **属性菜单与页面记账不再跟手柄绑在一起**（用户实机反馈：不插手柄时披挂页按 L 出不来，
+    ///    插着手柄又拔掉/休眠后菜单还赖在根器页不走。根因：手柄轮询里"有没有手柄"那句把
+    ///    一级页签记账、属性菜单自动关闭、锁定巡检、输入类型巡检**整段包住了**，现在只有
+    ///    "读手柄按键"还看有没有手柄，见 XInputPoller.cs / PlayerAttrMenu.cs）；
+    /// ② 主日志被上一份残留实例占用时**改写带时间戳的新文件**（热重载后整场没有文件日志，
+    ///    排查 ① 时踩到的，见 A11yLog.cs）；
+    /// ③ 游戏「设置→键盘与鼠标→自定义按键」页**念出每行当前绑的是哪个键**（以前只有功能名）——
+    ///    键位在键帽图的**动态材质** MainTex 参数里，既不在文本控件也不在 Brush 上，
+    ///    见 B1WidgetExtractors.cs 的 TryReadKeyNameFromKeyIcon。</summary>
+    internal const string ModVersion = "26.10.5.2";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
