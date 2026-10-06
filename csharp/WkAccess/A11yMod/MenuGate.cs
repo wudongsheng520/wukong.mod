@@ -51,8 +51,10 @@ internal static class MenuGate
     /// <summary>此刻游戏是不是"界面在吃输入"（<c>UIOnly</c> / <c>UIAndGame</c>）。
     /// 与 <c>KeyFocusReclaim.IsUiInputMode</c>、<see cref="CameraTurnKeys"/> 里那句同源
     /// （游戏自己的写法：<c>GSUIPage.cs:199</c> 的 <c>InputMgr.InputModeTracker.InputMode != EGSInputMode.GameOnly</c>）。
-    /// <b>取不到（还没初始化/没有世界上下文）一律返回 false</b> = "不拿它当判据"，让别的判据去决定。</summary>
-    static bool UiInputMode()
+    /// <b>取不到（还没初始化/没有世界上下文）一律返回 false</b> = "不拿它当判据"，让别的判据去决定。
+    /// <para>2026-10-05 由 private 改 public：退格"返回上一层"（<see cref="UIActionBack"/>）拿它当主判据
+    /// ——"游戏界面在吃输入"就是"这会儿点鼠标右键会走到 <c>IA_GSUIBack</c>"的同义词。</para></summary>
+    public static bool UiInputMode()
     {
         try
         {

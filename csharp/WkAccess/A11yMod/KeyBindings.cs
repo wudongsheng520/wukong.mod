@@ -78,7 +78,12 @@ internal static class KeyBindings
         Utils.RegisterKeyBind(Key.RIGHT, OnRightKey);
         // 回车在复查门开着时改去"清空记录"（要按住 Ctrl，2026-10-02 用户指定），见 OnEnterOrClearReview
         Utils.RegisterKeyBind(Key.ENTER, OnEnterOrClearReview);
-        Utils.RegisterKeyBind(Key.BACK, SettingsMenu.OnBack);
+        // 退格（Backspace）：mod 的门开着 → 老行为（设置菜单逐层退 / 关复查门）；
+        // 门没开而在游戏界面里 → 当手柄 B 用：先试"子菜单退一层"（土地庙/申猴/复战结算那三处页面的菜单树，
+        // 键盘版 FMenuHelper.TryBack，见 MenuTreeBack），退不动再注入一下鼠标右键
+        // （= 游戏自己的 IA_GSUIBack = 返回上一层/关页面，2026-10-05 用户要求；
+        // 2026-10-06 用户选"方案A"补上退一层，见 UIActionBack 与 docs/键盘键位表-20261003.md §十九）。
+        Utils.RegisterKeyBind(Key.BACK, UIActionBack.OnBackspace);
         // ESC → 直接关掉此刻开着的 mod 门（设置菜单 / 复查门），2026-10-04 深夜用户追加，见 OnEscapeKey。
         // 用户明确知道会与游戏自己的 ESC（返回/暂停）撞车，还是要这一条。
         Utils.RegisterKeyBind(Key.ESCAPE, OnEscapeKey);
@@ -134,6 +139,7 @@ internal static class KeyBindings
         A11yLog.Info("[键位] 已注册: 设置菜单=" + menuKey.KeyString
                      + " 上下=" + upKey.KeyString + "/" + downKey.KeyString + " 左右/回车/E=门内"
                      + " ESC=关门（设置菜单/复查门）"
+                     + " 退格=返回（mod 的门里逐层退／游戏界面里=手柄B：有子菜单先退一层，退不动再发右键）"
                      + " 剧情菜单=F2"
                      + " 环境=O/U/I(反向=Shift+O/U/I)"
                      + " Shift+回车=传送到锁定目标 Alt+Enter=解锁全部（锁定入口只有回车，Alt+O/U/I 已删）"
