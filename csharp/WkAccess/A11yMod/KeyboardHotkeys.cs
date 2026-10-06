@@ -18,10 +18,11 @@ namespace WkAccess.A11yMod;
 /// ④mod 自己的门（设置菜单/复查门/剧情菜单）开着时，除了门内那几个键一律静默
 /// —— 这条抄的是手柄的"菜单打开期间非菜单键全部忽略"。</para>
 ///
-/// <para><b>战斗中</b>（<see cref="global::WkAccess.BM.Battle.CombatGate.IsActive"/>）：
-/// 与手柄同款 —— 建筑扫描（U）与交互物扫描（O）静默、怪物扫描（I）照常。
-/// 理由：手柄那三键战斗静默是为了不让 mod 抢战斗键/抢喇叭，键盘上同样的"战斗中别扫建筑与宝箱"口径
-/// 更能对齐用户已有的肌肉记忆；扫怪在战斗里是刚需，所以照手柄下键一样放行。</para>
+/// <para><b>战斗中不再静默</b>（2026-10-07 盲人玩家反馈："移除战斗状态对……扫描建筑和交互物的限制"）：
+/// 原先这里照手柄口径把建筑扫描（U）与交互物扫描（O）在战斗中挡掉（<c>CombatSilent</c>），
+/// 现在整条删除——战斗里 O/U 与 I 一样照扫，与手柄"短按即扫"新口径对齐。
+/// 战斗状态本身（<see cref="global::WkAccess.BM.Battle.CombatGate"/>）仍在跑，它只用来认 Boss 等，
+/// 不再用来挡按键。</para>
 /// </summary>
 internal static class KeyboardHotkeys
 {
@@ -54,21 +55,14 @@ internal static class KeyboardHotkeys
         return true;
     }
 
-    /// <summary>战斗中"只扫怪"的那道闸（O/U 静默，I 照常）。</summary>
-    static bool CombatSilent(string tag)
-    {
-        if (!global::WkAccess.BM.Battle.CombatGate.IsActive) return false;
-        A11yLog.Info($"[键位] {tag} 忽略: 战斗中（扫怪 I 不受影响）");
-        return true;
-    }
-
     // ── 三类扫描（正向；反向由 Shift + 同一个键进来）────────────
+    // 2026-10-07：原先 O/U 各有一道 CombatSilent（战斗中静默）闸，按盲人玩家反馈整条删除；
+    // 想恢复就照 git 历史里这一版的前一版把那两行加回来（方法名 CombatSilent）。
 
     /// <summary>O：可交互物正向扫描（宝箱/采集物/NPC，近→远循环）。</summary>
     public static void InteractScan()
     {
         if (!WorldKeyOk("O 交互物扫描")) return;
-        if (CombatSilent("O 交互物扫描")) return;
         EnvironmentScanSpeaker.OnInteractScanKey(fromKeyboard: true);
     }
 
@@ -76,7 +70,6 @@ internal static class KeyboardHotkeys
     public static void BuildingScan()
     {
         if (!WorldKeyOk("U 建筑扫描")) return;
-        if (CombatSilent("U 建筑扫描")) return;
         EnvironmentScanSpeaker.OnBuildingScanKey(fromKeyboard: true);
     }
 
@@ -93,7 +86,6 @@ internal static class KeyboardHotkeys
     public static void InteractScanBack()
     {
         if (!WorldKeyOk("Shift+O 交互物反向扫描")) return;
-        if (CombatSilent("Shift+O 交互物反向扫描")) return;
         EnvironmentScanSpeaker.OnInteractScanKeyBack(fromKeyboard: true);
     }
 
@@ -101,7 +93,6 @@ internal static class KeyboardHotkeys
     public static void BuildingScanBack()
     {
         if (!WorldKeyOk("Shift+U 建筑反向扫描")) return;
-        if (CombatSilent("Shift+U 建筑反向扫描")) return;
         EnvironmentScanSpeaker.OnBuildingScanKeyBack(fromKeyboard: true);
     }
 
