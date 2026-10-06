@@ -127,6 +127,13 @@ internal static class KeyBindings
         Utils.RegisterKeyBind(Key.TAB, KeyboardHotkeys.RepathRoute);
         Utils.RegisterKeyBind(Key.L, KeyboardHotkeys.TogglePlayerAttrMenu);
 
+        // PageUp / PageDown = 鼠标滚轮上 / 下（战斗中换丹药格，2026-10-06 用户要求）。
+        // 游戏里这两个键一个都没绑（同一份 IMC dump 核过），走的是与 J/K 同一条"注入鼠标消息"通道
+        // （Key.PRIOR/Key.NEXT 就是 Win32 的 PageUp/PageDown）；注入之后由挂在
+        // BI_ShortcutItemCS.UpdateGrid 上的补丁念出选中格，见 MouseHoldKeys/QuickItemSelectPatch。
+        Utils.RegisterKeyBind(Key.PRIOR, MouseHoldKeys.WheelUp);
+        Utils.RegisterKeyBind(Key.NEXT, MouseHoldKeys.WheelDown);
+
         // J / K 不在这里注册：它们是"按住/松开"而不是"按一下"，加载器键位只有按下沿、没有松开回调，
         // 所以 J/K 由 A11yMod/MouseHoldKeys.cs 自己 10ms 轮询（读 GetAsyncKeyState → 注入鼠标消息）。
         // 那一路的守卫（前台窗口/输入页面/mod 的门/非游戏内）写在 MouseHoldKeys.Allowed 里。
@@ -144,6 +151,7 @@ internal static class KeyBindings
                      + " 环境=O/U/I(反向=Shift+O/U/I)"
                      + " Shift+回车=传送到锁定目标 Alt+Enter=解锁全部（锁定入口只有回车，Alt+O/U/I 已删）"
                      + " \\=朝向 G=血量 H=状态 Alt+\\=信标 Shift+\\=坐标 N=物品描述 J/K=鼠标左/右键按住松开 Tab=重询路线 L=属性菜单"
+                     + " PageUp/PageDown=鼠标滚轮上/下（战斗里换丹药格，注入后由补丁念选中格）"
                      + " 回车=锁定刚扫到的目标（世界里，按最后一次扫描的类型分发：怪=原生优先/建筑与交互物=强行锁定）"
                      + " 方向键=游戏内转镜头（同 J/K 走轮询，不在本表注册）");
 
