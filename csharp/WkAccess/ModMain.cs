@@ -94,6 +94,7 @@ public sealed class WkAccess : ICSharpMod
         XInputPoller.Start();
         MouseHoldKeys.Start();   // 键盘 J/K = 鼠标左/右键按住松开（2026-10-03 用户键位表）
         CameraTurnKeys.Start();  // 方向键 = 转镜头（只在游戏内战斗主界面生效，2026-10-04 用户需求）
+        KeyboardPoller.Start();  // 键盘所有"按一下"类键位（GetAsyncKeyState 轮询，与 J/K 同一条路子，2026-10-06 用户要求）
 
         // 剧情导航数据（story.json 剧情表；进度记录已按用户要求移除，2026-08-10）
         StoryData.TryLoad();
@@ -360,6 +361,7 @@ public sealed class WkAccess : ICSharpMod
         XInputPoller.Stop();
         MouseHoldKeys.Stop();   // 鼠标键注入轮询停（停时会把按着的左/右键松开，2026-10-03）
         CameraTurnKeys.Stop();  // 方向键转镜头轮询停（镜头输入是每拍现加的，无需补松开，2026-10-04）
+        KeyboardPoller.Stop();   // 键盘键位轮询停（2026-10-06；这一路只认按下沿，不需要补松开）
         SpatialBeep.Stop();
         EnvironmentScanSpeaker.Stop();   // 扫描后台任务（叮声循环/延迟播报）存活标志关闭（2026-08-11）
         TalentOverviewSpeaker.Stop();    // 灵光点修正任务存活标志关闭（2026-08-11）
