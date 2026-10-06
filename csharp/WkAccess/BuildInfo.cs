@@ -72,7 +72,20 @@ internal static class BuildInfo
     /// 现在全部改由 A11yMod\KeyboardPoller.cs 轮询 GetAsyncKeyState 并自己认按下沿（与 J/K 同一条路子），
     /// 裸键不再看修饰键，动作仍然排队到游戏线程；键位一个没改，另外顺手修好了复查门内 Ctrl+回车 清空
     /// （老那套下它从来没生效过）。缘由、做法与实机读数见 docs\键盘键位表-20261003.md §二十一。
-    internal const string ModVersion = "26.10.6.2";
+    /// 同日的 v26.10.6.3：**战斗闸门整段撤掉**（盲人玩家反馈原话「我们需要移除战斗状态对声呐信标的
+    /// 限制和对扫描建筑和交互物的限制，扫描不需要多按一次按键」，追问答"全都恢复，不需要战斗闸门了"）——
+    /// ① 键盘 `O`/`U` 的战斗静默（`KeyboardHotkeys.CombatSilent`）整条删除；
+    /// ② 手柄左/右/上十字"战斗中第一次短按只武装、第二下才扫"的防误触（`XInputPoller` 里
+    ///    `ARM_WINDOW_MS` 与五个武装时刻字段）整套删除，战斗中短按即扫、长按即锁、双击即问传送；
+    /// ③ `RouteFollower` 跟随循环的战斗整轮静默删除——战斗中声呐照叮、进度与到点播报照念；
+    /// ④ `NavMenu.OnCombatStarted()`（开战替玩家退菜单）删除。
+    /// ⑤ 第二章支线1「虎伥」站补关卡真身坐标 (-94231,11504,3184)：原第三方头目点 (-94528,15470,2699)
+    ///    偏 40.1 米、正指着这段桥的北端入口（离"桥入口空气墙"12.4 米），远距锁站/传送会把玩家丢在桥口；
+    ///    真身取自 HFM02_SandSkiing_Monster 的 TAMER_hfm_shawuliang_01a_C_0（官方 ResId=2005＝影神图「虎伥」，
+    ///    连战 actor BRT_hfm02_huchang_C_0 同坐标），同款修法见 story.json 里「双头鼠」「辰龙」两站。
+    /// `CombatGate` 类本身保留并继续跑：它仍是"这算不算一场战斗"的唯一判据（锁怪雷达、筋斗云闸门、
+    /// 进/出战斗日志三处在用）。口径与回退见 docs\键盘键位表-20261003.md §二十二。
+    internal const string ModVersion = "26.10.6.3";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
