@@ -176,6 +176,11 @@ public sealed class WkAccess : ICSharpMod
         // 文案就是参数里那个 FText（游戏已本地化的原话），一个字不用猜。
         CommTipsSpeaker.Apply(_harmony);
 
+        // 战斗里"当前选中哪一格丹药"播报（2026-10-06 用户需求 J）：挂 HUD 挪选中框的那一下
+        // （BI_ShortcutItemCS.UpdateGrid），滚轮换格即念，不轮询。同样按名字挂：
+        // 挂不上只写一行警告，游戏照旧（见 QuickItemSelectPatch 类注释）。
+        QuickItemSelectPatch.Apply(_harmony);
+
         // 键盘引擎焦点回推（实验"键盘焦点框"的第二半，2026-10-02 用户实机反馈后补）：
         // 用键盘点进设置再返回时，游戏框架的 SetFocusOn() 会被"账上已聚焦"挡回来，引擎焦点停在空中
         // ——手柄有游戏自己那句只对手柄生效的补写，键盘没有，于是"必须碰一下手柄才能接着走"。
