@@ -65,7 +65,14 @@ internal static class BuildInfo
     ///    （23 点／平面 257m）、沙门村-村外→沙门村-村口（41 点／平面 329m，第二章起点那条断口路的固化）；
     /// ③ **剧情站点补上第二、三章的章节起点招魂幡**：沙门村-村外（官方 ID=2001）、雪山径-列仙窟（ID=3001）。
     /// 玩家版照旧不含 Ctrl+E 路线录制与 Ctrl+Y 真实轨迹录制（两道闸都在 WkAccess.csproj 的 WKA_STABLE）。
-    internal const string ModVersion = "26.10.6.1";
+    /// 同日的 v26.10.6.2：**键盘的"读键方式"整块换掉了**（用户报"按第一下没反应、要按第二次"，
+    /// 随后拍板"算了，直接把键盘所有的键位都和那个 jk 一样吧"）——原先那 30 个键盘键位挂在加载器的
+    /// `Utils.RegisterKeyBind` 上，那套是"加载器自己线程 10ms 读一次 GetKeyState ＋ 修饰键要求精确相等"，
+    /// 只要 Shift（游戏里是疾跑）在那一拍被读成"还按着"，单键那一条就整条不匹配、静默丢掉、一行日志都不留；
+    /// 现在全部改由 A11yMod\KeyboardPoller.cs 轮询 GetAsyncKeyState 并自己认按下沿（与 J/K 同一条路子），
+    /// 裸键不再看修饰键，动作仍然排队到游戏线程；键位一个没改，另外顺手修好了复查门内 Ctrl+回车 清空
+    /// （老那套下它从来没生效过）。缘由、做法与实机读数见 docs\键盘键位表-20261003.md §二十一。
+    internal const string ModVersion = "26.10.6.2";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
