@@ -34,6 +34,11 @@ namespace WkAccess.BM.Navigation;
 ///   按用户要求整体撤掉；声呐 NavigationBeacon 的"叮"照旧指路。
 ///   窄桥 <see cref="NarrowCenterline"/> 的桥面转折提醒与横向纠偏**不在其列**——那是"不掉桥"的
 ///   保命提示（2026-09-26 用户点名要的），只有人真的站在窄桥上才出声，原样保留。
+/// 2026-10-05（用户需求，同一轮追加）：**到点自动播报**——导航中每跨过一个路径点（路线拐点）
+///   自动念一次「方位，距离约N米」，口径与上面短按上键/反斜杠那句**完全同一段代码**
+///   （<see cref="ComputeHeading"/>），词一模一样，不需要玩家按键。见 <see cref="AnnounceNodeArrival"/>：
+///   ① 替掉当时那一档"剩余N米"进度句（同一轮只出一声，不重复报同一个数）；
+///   ② 顶点过密（沿线不足 10m）不念，防连珠炮；③ 窄桥上不念，让位给纠偏滴答。
 /// 2026-08-22：战斗闸门——跟随循环看到 CombatGate.IsActive 即整轮静默（线程保活不杀），
 ///   脱战自动续上；进战斗不再解锁/停导航（NavMenu.OnCombatStarted 只退菜单）。
 /// </summary>
@@ -51,6 +56,22 @@ internal static class RouteFollower
     static string _targetName = "";
     // 弯道去重位 _lastAnnouncedTurn / _lastAnnouncedTurnNow 已于 2026-10-03 随转弯播报一起删除
     static float _lastProgressM = 9999;
+
+    // ── 到点自动播报（2026-10-05 用户需求）──
+    /// <summary>最后一个"已经跨过"的路径点下标（沿线累计距离口径）。每跨过一个新的就自动念一次
+    /// 方位+剩余距离（<see cref="AnnounceNodeArrival"/>）。每次重新寻路（<see cref="ComputeRoute"/>）
+    /// 都按玩家当前位置重算——新路线的第 0 点是玩家脚下，不清零会立刻多念一句。</summary>
+    static int _lastNodeIdx;
+    /// <summary>上一次**出过声**那个点的沿线累计距离（cm）：只用来判"新点离上次出声的点够不够远"
+    /// （不足 <see cref="NodeMinGapCm"/> 就不念，防顶点过密的路线连珠炮）。</summary>
+    static float _lastNodeCm;
+    /// <summary>到点播报的最小间隔（毫秒）：筋斗云那种高速移动时，"每 10 米一声"仍可能一秒三声、
+    /// 互相掐断成结巴——间隔不够就跳过这一声（日志照记，见 AnnounceNodeArrival）。</summary>
+    const int NodeMinIntervalMs = 1200;
+    static long _lastNodeTick;
+    /// <summary>到点播报两点之间的最小沿线距离（10 米）。NavMesh 拐点一般在几十米以上，
+    /// 但急弯/窄路会连着给出两三个很近的点，这条兜住"一个转弯念三遍"。</summary>
+    const float NodeMinGapCm = 1000f;
     static float _goalX, _goalY, _goalZ;
     /// <summary>备用目标坐标（2026-08-14）：主坐标（Boss 实测活动区，水面/崖下）NavMesh 不可达时，
     /// 用备用坐标（areas.json 岸边点）重试寻路。一次性，用完即清。</summary>
@@ -205,36 +226,15 @@ internal static class RouteFollower
                 return;
             }
 
-            // ② 截断路线判定（照抄参考包的 2500cm / 800cm 两个数）：路线末点离目标 >25m，说明这条
-            //    路线根本没通到目标；人又已经走到末点 8m 以内时，"当前路线段"指的是那条截断路的走向，
-            //    报它会把人往错方向带——改报"到真目标的直线方位 + 直线距离"。
-            float tailGap = DistanceCm(_path[_path.Count - 1], goal);
-            bool atTail = DistanceCm(pos, _path[_path.Count - 1]) <= 800f;
-            bool truncated = tailGap > TruncatedCm && atTail;
-
-            double rel;      // 相对相机（顺时针 0..360，0=正前）
-            double distM;    // 还要走多远（米）
+            // ② 口径与"到点自动播报"共用 ComputeHeading（2026-10-05 抽出，两条路念的词一模一样）
+            if (!ComputeHeading(pos, yaw, near, out double az, out double distM, out bool truncated, out float tailGap))
+            {
+                SpeakNoPath(pos, goal);
+                return;
+            }
             if (truncated)
-            {
-                double ang = Math.Atan2(goal.Y - pos.Y, goal.X - pos.X) * 180.0 / Math.PI;
-                rel = NormalizeDeg(ang - yaw);
-                distM = DistanceCm(pos, goal) / 100.0;
                 A11yLog.Info($"[路线跟随] 截断路线朝向引导改用目标: 终点距目标={tailGap / 100f:F0}m，目标剩余={distM:F0}m");
-            }
-            else
-            {
-                // 2026-08-12（实测日志定位）：按路径进度取"玩家前方"的第一段——急弯/回头弯处
-                // 去/回两段重叠，最近顶点会随玩家一两步走动在段间翻转（方向正确→走反了→循环）。
-                // 以"已走过的路径长度"为准：最近顶点已走过的段不算数，取还没走到的下一段方向。
-                float walkedEst = _cumCm[near];
-                int seg = near;
-                while (seg < _path.Count - 2 && _cumCm[seg + 1] < walkedEst + 50f) seg++;
-                double segAng = SegAngle(seg);
-                rel = NormalizeDeg(segAng - yaw);
-                distM = Math.Max(0.0, (_totalCm - _cumCm[near]) / 100.0);
-            }
 
-            double az = ((rel % 360) + 360) % 360;   // rel(-180..180) → 0..360 顺时针（0=正前）
             string word = HeadingToWord(az);
             string text = $"{word}，距离约{distM:F0}米";
             A11yLog.Info($"[路线跟随] 朝向引导: 相机={yaw:F0}° 相对={az:F0}° -> {text}");
@@ -244,6 +244,108 @@ internal static class RouteFollower
         {
             A11yLog.Warning($"[路线跟随] 朝向引导异常: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// 「方位 + 剩余距离」的**唯一口径**（2026-10-05 从 <see cref="SpeakHeadingGuide"/> 里抽出来）：
+    /// 短按上键/反斜杠问方向、导航中到点自动播报（<see cref="AnnounceNodeArrival"/>）两条路都走这里，
+    /// 保证用户听到的词完全一致。
+    /// <para>返回 false = 这次该走"没有可走路径"那条口径（已到路线尽头 <see cref="_endReachedSpoken"/>，
+    /// 或路径不够两个点），由调用方自己决定说不说。</para>
+    /// <para><paramref name="az"/> = 相对相机的方位角（0=正前，顺时针 0..360，喂 <see cref="HeadingToWord"/>）；
+    /// <paramref name="distM"/> = 还要走的米数（沿路剩余；截断路线时=到真目标的直线距离）；
+    /// <paramref name="truncated"/>/<paramref name="tailGap"/> = 是否走了截断口径与路线末点离目标多远，只给日志用。</para>
+    /// </summary>
+    static bool ComputeHeading(FVector pos, double yaw, int near, out double az, out double distM, out bool truncated, out float tailGap)
+    {
+        az = 0; distM = 0; truncated = false; tailGap = 0f;
+        if (_path.Count < 2 || _cumCm.Count < 2) return false;
+        if (_endReachedSpoken) return false;
+        var goal = new FVector(_goalX, _goalY, _goalZ);
+
+        // 截断路线判定（照抄参考包的 2500cm / 800cm 两个数）：路线末点离目标 >25m，说明这条
+        // 路线根本没通到目标；人又已经走到末点 8m 以内时，"当前路线段"指的是那条截断路的走向，
+        // 报它会把人往错方向带——改报"到真目标的直线方位 + 直线距离"。
+        tailGap = DistanceCm(_path[_path.Count - 1], goal);
+        bool atTail = DistanceCm(pos, _path[_path.Count - 1]) <= 800f;
+        truncated = tailGap > TruncatedCm && atTail;
+
+        double rel;      // 相对相机（顺时针 0..360，0=正前）
+        if (truncated)
+        {
+            double ang = Math.Atan2(goal.Y - pos.Y, goal.X - pos.X) * 180.0 / Math.PI;
+            rel = NormalizeDeg(ang - yaw);
+            distM = DistanceCm(pos, goal) / 100.0;
+        }
+        else
+        {
+            // 2026-08-12（实测日志定位）：按路径进度取"玩家前方"的第一段——急弯/回头弯处
+            // 去/回两段重叠，最近顶点会随玩家一两步走动在段间翻转（方向正确→走反了→循环）。
+            // 以"已走过的路径长度"为准：最近顶点已走过的段不算数，取还没走到的下一段方向。
+            if (near < 0) near = 0;
+            if (near > _path.Count - 1) near = _path.Count - 1;
+            float walkedEst = _cumCm[near];
+            int seg = near;
+            while (seg < _path.Count - 2 && _cumCm[seg + 1] < walkedEst + 50f) seg++;
+            double segAng = SegAngle(seg);
+            rel = NormalizeDeg(segAng - yaw);
+            distM = Math.Max(0.0, (_totalCm - _cumCm[near]) / 100.0);
+        }
+        az = ((rel % 360) + 360) % 360;   // rel(-180..180) → 0..360 顺时针（0=正前）
+        return true;
+    }
+
+    /// <summary>
+    /// 到点自动播报（2026-10-05 用户需求）：用户原话「在导航的过程中，我每到达一个节点后，
+    /// 能自动播报一次方向距离的功能，播报就和短按手柄上键和键盘反斜杠键那个一样」。
+    /// <para>口径：跨过一个路径点（NavMesh 拐点／内置折线的中间点）就自动念一次
+    /// 「方位，距离约N米」——走的是和短按上键/反斜杠**同一段代码**（<see cref="ComputeHeading"/>），
+    /// 词一模一样，玩家一个字都不用按。</para>
+    /// <para>四种情况不出声：① 没跨过新点（<paramref name="projWalked"/> 没越过下一个点的累计距离）；
+    /// ② 新点离上次出声的点不足 <see cref="NodeMinGapCm"/>（顶点过密防连珠炮）；③ 距上次出声不足
+    /// <see cref="NodeMinIntervalMs"/>（高速移动防互相掐断成结巴）；④ 剩下的路已不足到达半径
+    /// （最后那一下由"已到达X"负责）。窄桥上由调用方整体让位给纠偏滴答。</para>
+    /// <para>返回 true = 这一轮出过声，调用方据此跳过同一轮的"剩余N米"进度句（同一个数不念两遍）。</para>
+    /// </summary>
+    static bool AnnounceNodeArrival(float projWalked, FVector pos, double yaw)
+    {
+        try
+        {
+            if (_cumCm.Count < 2) return false;
+            int passed = PassedNodeIndex(projWalked);
+            if (passed <= _lastNodeIdx) return false;
+            _lastNodeIdx = passed;                       // 记账先走：跳过的点下次不再重算
+            if (_cumCm[passed] - _lastNodeCm < NodeMinGapCm) return false;
+            float remaining = _totalCm - _cumCm[passed];
+            if (remaining < ArriveCm) return false;      // 最后一下由"已到达X"说
+            long now = Environment.TickCount;
+            if (_lastNodeTick != 0L && now - _lastNodeTick < NodeMinIntervalMs) return false;
+            int near = Math.Min(passed, _path.Count - 1);
+            if (!ComputeHeading(pos, yaw, near, out double az, out double distM, out bool truncated, out float tailGap))
+                return false;                            // 已到路线尽头：自动播报不吭声（想问就短按上键）
+            string text = $"{HeadingToWord(az)}，距离约{distM:F0}米";
+            _lastNodeCm = _cumCm[passed];
+            _lastNodeTick = now;
+            A11yLog.Info($"[路线跟随] 到点播报（第 {passed + 1}/{_path.Count} 点，沿线 {_cumCm[passed] / 100f:F0}m"
+                         + $"{(truncated ? $"，截断路线改用目标直线（末点距目标 {tailGap / 100f:F0}m）" : "")}）: {text}");
+            A11yTolk.Speak(text, interrupt: true);   // 与短按上键/进度句同一个抢话口径：位置信息要最新的
+            return true;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[路线跟随] 到点播报异常: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>沿线进度（累计距离 cm）→ "已经跨过"的最后一个路径点下标：取最后一个累计距离不超过
+    /// <paramref name="projWalked"/> 的点。用投影进度而不是"离谁最近"，是因为急弯/回头弯处最近顶点
+    /// 会随一两步走动在去/回两段之间翻转（同 <see cref="NearestIndex"/> 注释里那套老毛病）。</summary>
+    static int PassedNodeIndex(float projWalked)
+    {
+        int passed = 0;
+        while (passed + 1 < _cumCm.Count && _cumCm[passed + 1] <= projWalked) passed++;
+        return passed;
     }
 
     /// <summary>方位角（0=正前，顺时针为正）→ 8 方位词。**词表照抄参考包的 HeadingToWord**：
@@ -847,7 +949,17 @@ internal static class RouteFollower
                 // 它播了就跳过进度——用户要求导航时不出转向指令，AnnounceTurn 及其同轮互掐逻辑一并删除；
                 // 进度句本身不变，仍是"剩余N米，方位"（方位词按用户要求保留）。
                 // 2026-09-26：窄桥上不播里程——纠偏滴答优先级最高，抢话会让人抓不住中线
-                if (!inNarrow) AnnounceProgress(remaining, yaw, near);
+                // 2026-10-05（用户需求）：到点自动播报插在进度句前面，同一轮只出一声——跨过路径点时念
+                // "方位，距离约N米"（口径同短按上键），这一档的"剩余N米"就不念了（同一个数不报两遍）。
+                if (!inNarrow)
+                {
+                    // 本轮刚重新寻过路（接力换段/接力落脚点到/截断续航）→ projWalked 还是旧路线上的数，
+                    // 拿它去比新路线的累计距离会凭空跨过好几个点：这一轮不问，下一轮按新路线重算
+                    // （ComputeRoute 已把记账压在玩家所在的点上，那一句不会丢）。
+                    bool nodeSpoke = !replanned && AnnounceNodeArrival(projWalked, pos, yaw);
+                    if (nodeSpoke) _lastProgressM = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
+                    else AnnounceProgress(remaining, yaw, near);
+                }
 
                 // 声呐信标（NavigationBeacon，接自大佬版）：导航中每 0.5 秒一声空间"叮"指向路线前方拐点
                 // （2026-09-14 用户要求半秒一次）。响铃节流在 NavigationBeacon 内部（BeaconPingIntervalMs=500），
@@ -1677,6 +1789,16 @@ internal static class RouteFollower
         }
         _totalCm = total;
         _lastProgressM = 9999;
+        // 到点自动播报的记账（2026-10-05）：起点记在玩家"已经跨过"的那个路径点上（沿线投影口径，
+        // 不是离得最近的那个——玩家正站在两点之间时，最近点可能是身后那个，一进循环就白念一句）。
+        try
+        {
+            ProjectPolyline(_path, origin, out float initWalked, out _);
+            _lastNodeIdx = PassedNodeIndex(initWalked);
+            _lastNodeCm = _cumCm[_lastNodeIdx];
+            _lastNodeTick = 0L;   // 新路线不继承上一条的最小间隔计时
+        }
+        catch { _lastNodeIdx = 0; _lastNodeCm = 0f; _lastNodeTick = 0L; }
         A11yLog.Warning($"[路线跟随] 寻路模式={mode} 全长={total / 100f:F0}m 路径点={_path.Count}");
         return true;
     }
