@@ -128,7 +128,8 @@ public static partial class SceneMonitor
             A11yLog.Warning($"[SceneMonitor] AttackAlertMonitor 初始化失败: {ex.Message}");
         }
 
-        // 战斗闸门轮询（2026-08-21）：内部 1 秒节流，战斗（Boss/头目/小怪）中禁用 左/上/右 辅助键
+        // 战斗状态轮询（2026-08-21；2026-10-07 起**不再挡任何按键**，只维护"现在算不算一场战斗"）：
+        // 内部 1 秒节流，结果供锁怪雷达（NavMenu）、筋斗云闸门（CloudMoveGate）与进/出战斗日志用
         CombatGate.Poll();
 
         // 提示音播报（2026-09-27 捞回，原本 2026-09-21）：内部 1 秒节流，只做"维持经验绑定订阅"一件事

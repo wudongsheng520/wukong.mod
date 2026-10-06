@@ -1127,24 +1127,9 @@ public static class NavMenu
         }
     }
 
-    /// <summary>战斗开始（CombatGate 调用；2026-08-21 初版会解锁+停导航，2026-08-22 改版）：
-    /// 只退出剧情菜单/传送确认——战斗中左/上/右 已静默，菜单留着也无法操作，不退出会卡在菜单里。
-    /// 四个锁定槽及其发起的导航全部保留：导航由 RouteFollower 看到 CombatGate 自行暂停静音（保活），
-    /// 脱战（3 秒粘滞）后自动续上，无需重新呼菜单（2026-08-22 用户需求：
-    /// 跑图导航遇到小怪，打完还要重新呼菜单导航，太降效率）。下键怪物锁本就全程可用，不受影响。</summary>
-    public static void OnCombatStarted()
-    {
-        if (CurrentMode != Mode.Idle)
-        {
-            A11yLog.Info("[NavMenu] 战斗开始：剧情菜单/传送确认自动退出（导航保留）");
-            CurrentMode = Mode.Idle;
-            _menuCount = 0;
-            _menuChapter = null;
-            _lines = null;
-            _inStations = false;
-            _teleportPending = null;   // 2026-08-23：锁定点传送目标一并清空
-        }
-    }
+    // 2026-10-07：原 <c>OnCombatStarted()</c>（战斗一开始就退掉剧情菜单/传送确认）**已删除**——
+    // 盲人玩家反馈"不要战斗闸门"，战斗中四个十字键都能按了，菜单留着也能操作，没人再需要替玩家退菜单。
+    // 想恢复旧行为：照 git 历史里 2026-10-07 之前那版把那个方法加回来，并在 CombatGate.SetActive 里调用。
 
     // ── 回车统一入口（2026-10-04 用户要求：锁定都放到回车上）────────────────
     //

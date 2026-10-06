@@ -16,8 +16,12 @@ namespace WkAccess.BM.Navigation;
 /// 解锁只停自己发起的导航（owner 判定，见 NavMenu/RouteFollower）；菜单打开期间非菜单键全部忽略（NavMenu 守卫）。
 /// 双击传送定稿（08.22.5，用户"每键只管自己的传送"）：左/右/下三键松开沿判定双击（两次松开间隔 ≤400ms），
 /// 双击对应键只弹"自己锁定的目标"的传送询问（左=建筑锁/右=交互锁/下=怪物锁，NavMenu.OnXxxTeleportRequest）；
-/// 无对应锁时双击=两次扫描，静默不打扰。短按一律=扫描（08-21 原契约，锁定/导航中照常扫）；
-/// 战斗中左/上/右全部静默透传（08.22.4 战斗窄例外已删除），下键战斗全家桶照常（扫描/锁定/双击传送）。
+/// 无对应锁时双击=两次扫描，静默不打扰。短按一律=扫描（08-21 原契约，锁定/导航中照常扫）。
+/// <para><b>2026-10-07（盲人玩家反馈）：战斗中左/上/右的"先按一下武装"整段撤掉</b>——原先是
+/// 战斗中第一次短按只武装（没声）、第二下才真扫/真引导，长按还得先武装一次；玩家反馈"扫描不用多按
+/// 一次"。现在战斗里四个十字键与战斗外同款：短按即扫、长按即锁、双击即问传送、上键短按即方位引导。
+/// 组合静默闸门（法术/技能组合键按住时 mod 全静默）保留——那是玩家的手指告诉 mod"这键归游戏"，
+/// 与战斗闸门不是一回事。</para>
 /// 右十字分模式：Selecting=剧情站传送询问；TeleportConfirm=切选项；Idle 短按=交互物扫描/双击=交互锁传送询问。
 /// 2026-09-19 菜单按键（用户方案，含当日二改恢复并清理）：剧情菜单翻站=十字键上/下，
 /// 传送询问=十字键右，重播当前项=十字键左，确认框选项=十字键左/右，长按上键=退出/返回。
@@ -72,7 +76,6 @@ public static class XInputPoller
     const byte TRIGGER_THRESHOLD = 40;   // 0-255，扳机（LT/RT）轻按即触发（仅组合静默闸门判定用）
     const long LONG_PRESS_MS = 500;   // 长按阈值（打开/退出导航菜单、锁定）
     const long DOUBLE_PRESS_MS = 400;   // 双击阈值（两次松开间隔 ≤400ms=双击：对应锁的传送询问，08.22.5）
-    const long ARM_WINDOW_MS = 900;   // 战斗防误触：武装有效窗口（2026-09-01）
     const long L3_DOUBLE_MS = 500;   // 左摇杆双击窗口（2026-09-16：导航中双击=主动重询路线）
     const long RB_TAP_MS = 400;   // 类型一：RB（疾奔键）算"短按"的上限——按住超过它=在疾奔，松手不念状态
 
@@ -95,13 +98,10 @@ public static class XInputPoller
     /// "短按=我要听状态"与"长按=在疾奔"，0=这一轮没记到按下沿（当长按处理，不念）。</summary>
     static long _rbDownAt;
 
-    // 战斗防误触（2026-09-01）：左/上/右三键战斗中第一次短按只"武装"（静默），
-    // 第二次短按(双击)=扫描/方向，紧跟的长按(短+长)=锁定/呼菜单。
-    static long _leftArmedAt;   // 左键武装时刻（0=未武装）
-    static long _rightArmedAt;  // 右键武装时刻
-    static long _upArmedAt;     // 上键武装时刻
-    static long _leftDoubleAt;   // 左键双击时刻（供三击判定，0=未双击）
-    static long _rightDoubleAt;  // 右键双击时刻
+    // 战斗防误触（2026-09-01 加，2026-10-07 按盲人玩家反馈撤掉）：原先左/上/右三键在战斗中
+    // 第一次短按只"武装"（静默）、第二下才真的扫/引导，长按也得先武装一次。玩家反馈"扫描不用多按一次"
+    // → 整套武装判定与它的几个时刻字段（_leftArmedAt/_rightArmedAt/_upArmedAt/_leftDoubleAt/
+    // _rightDoubleAt）一并删除，战斗里四个十字键与战斗外完全同款。
     /// <summary>组合静默闸门：<b>当前类型的法术/技能组合键</b>与任一组合键同时按住期间，mod 全部静默透传，
     /// 避免播报干扰战斗（长按/短按/扫描/菜单/状态查询都不触发）。
     /// 2026-08-21：LT 本身的 mod 功能（交互物扫描/锁定导航）已迁到右十字，LT 只保留这个静默判定。
@@ -253,21 +253,13 @@ public static class XInputPoller
                         if (dpUp) _upDownAt = Environment.TickCount;
                     }
 
-                    // ── 战斗闸门（2026-08-21，同日扩展覆盖小怪战）：战斗中（Boss/头目/小怪）
-                    // 左/上/右 全部静默透传（右键的交互物扫描/锁定与传送菜单同门禁），
-                    // 只保留下键（怪物扫描 + 锁定导航 + 双击传送）与 X 键（战斗状态查询）。
-                    // 进入时 NavMenu.OnCombatStarted 只退菜单；锁与导航保留，由 RouteFollower
-                    // 看到本闸自行暂停静音，脱战自动续上（2026-08-22 用户需求）。
-                    // 08.22.5：08.22.4 战斗窄例外（战中锁怪→右键短按=怪物传送询问）已删除——
-                    // 战斗中下键本就不静默，锁怪后直接双击下键弹怪物传送询问，战里战外同一套规矩。
-                    // 08.22.6（用户实测修正）：战斗中传送询问框打开时，长按上键（退出）临时解禁，
-                    // mod 自己的菜单键归 mod；框一关（确认/取消/退出任一）立即恢复战斗静默。
-                    // 2026-09-19 二改：框里的确认/取消选项归十字键左/右（当日早些时候曾改左摇杆，已清理）；
-                    // 十字键左/右在框里不看战斗闸门——只要确认框开着就能选，战斗中同理
-                    // （右十字的传送询问入口下面带 combatConfirmOpen 例外，左十字同理）。
-                    bool combatGate = CombatGate.IsActive;
-                    bool combatConfirmOpen = combatGate && NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm;
-
+                    // ── 战斗闸门（2026-08-21 加，2026-10-07 按盲人玩家反馈**整段撤掉**）──
+                    // 原先战斗中（Boss/头目/小怪）左/上/右 全部静默透传，只有下键（扫描/锁定/双击传送）
+                    // 与状态查询键能出声；左/右/上还得先短按一次"武装"才放行。盲人玩家反馈
+                    // "扫描建筑和交互物不要多按一次、不要战斗限制" → 现在战斗里与战斗外一套规矩：
+                    // 左=建筑扫描/锁定、右=交互物扫描/锁定、上=方位引导/剧情菜单、下=怪物扫描/锁定，
+                    // 长按、双击、三击一个不落。CombatGate 本身继续跑（它只负责"这算不算一场战斗"，
+                    // 供击败播报认 Boss、伤害播报等用），只是不再用来挡按键了。
                     // 下十字：长按锁定怪物并导航（2026-08-17 起，原仅追踪播报），短按怪物扫描
                     // （菜单里=下一站，2026-09-19 二改恢复；招云已由筋斗云闸门接管，菜单里不会误触）
                     bool dpDownWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_DOWN) != 0;
@@ -355,66 +347,32 @@ public static class XInputPoller
                         _leftDownAt = Environment.TickCount;
                         _leftLongFired = false;
                     }
-                    // 战斗防误触：战斗中长按需先"武装"（前面刚短按过一次）
-                    bool leftCombatArmed = combatGate && _leftArmedAt != 0 && Environment.TickCount - _leftArmedAt <= ARM_WINDOW_MS;
-                    if (dpLeft && !_leftLongFired && !_chordGate && !inputBlocked && (!combatGate || leftCombatArmed) && NavMenu.CurrentMode != NavMenu.Mode.Selecting
+                    // 2026-10-07：原先这里有"战斗中长按需先短按一次武装"的门（ARM_WINDOW_MS），
+                    // 按盲人玩家反馈删除——战斗中长按左键直接锁建筑。
+                    if (dpLeft && !_leftLongFired && !_chordGate && !inputBlocked && NavMenu.CurrentMode != NavMenu.Mode.Selecting
                         && NavMenu.CurrentMode != NavMenu.Mode.TeleportConfirm && Environment.TickCount - _leftDownAt >= LONG_PRESS_MS)
                     {
                         _leftLongFired = true;
-                        _leftArmedAt = 0;   // 武装已消费
                         A11yLog.Debug("[XInputPoller] 左十字长按（建筑锁定）");
                         FThreading.RunOnGameThread(NavMenu.OnLeftLongPress);
                     }
                     if (!dpLeft && dpLeftWas)
                     {
-                        // ── 战斗防误触拦截（2026-09-01）：Idle+战斗中+非传送确认框 ──
-                        // 第一次短按=武装（静默），第二次短按(双击)=建筑扫描
-                        bool leftCombatIdle = combatGate && !combatConfirmOpen && NavMenu.CurrentMode == NavMenu.Mode.Idle
-                                              && !inputBlocked && !_chordGate && !_leftLongFired;
-                        if (leftCombatIdle)
-                        {
-                            long nowCombatL = Environment.TickCount;
-                            // 三击：已锁建筑 → 传送询问（先取消双击触发的扫描）
-                            if (_leftDoubleAt != 0 && nowCombatL - _leftDoubleAt <= DOUBLE_PRESS_MS && NavMenu.IsLandmarkLocked)
-                            {
-                                _leftDoubleAt = 0;
-                                _leftArmedAt = 0;
-                                A11yLog.Debug("[XInputPoller] 左十字三击（战斗建筑锁传送询问）");
-                                FThreading.RunOnGameThread(() =>
-                                {
-                                    EnvironmentScanSpeaker.CancelCurrentScan();
-                                    NavMenu.OnLandmarkTeleportRequest();
-                                });
-                            }
-                            // 双击：建筑扫描（记录双击时刻，供三击判定）
-                            else if (_leftArmedAt != 0 && nowCombatL - _leftArmedAt <= ARM_WINDOW_MS)
-                            {
-                                _leftArmedAt = 0;
-                                _leftDoubleAt = nowCombatL;
-                                A11yLog.Debug("[XInputPoller] 左十字双击（战斗建筑扫描）");
-                                FThreading.RunOnGameThread(NavMenu.OnShortPress);
-                            }
-                            // 第一次短按：只武装
-                            else
-                            {
-                                _leftArmedAt = nowCombatL;
-                                _leftDoubleAt = 0;
-                                A11yLog.Debug("[XInputPoller] 左十字武装（战斗）");
-                            }
-                        }
                         // 左键松开沿分发（08.22.5 增双击）：Idle+已锁建筑+两次松开间隔≤400ms → 建筑传送询问；
                         // 否则单击：传送确认中左短按=切"取消"；Selecting=重播当前站；其余=建筑扫描（锁定与否都可扫）
                         // 08.22.6：战斗中传送询问框打开时左键解禁（只切选项，框关闭即恢复静默）
+                        // 2026-10-07（盲人玩家反馈）：战斗中"先短按一次武装、第二下才扫"那段删除 ——
+                        // 战斗中短按左键＝立即扫建筑，与战斗外一个手感。
                         long nowRelL = Environment.TickCount;
-                        bool leftDouble = !_chordGate && !_leftLongFired && !inputBlocked && !combatGate
+                        bool leftDouble = !_chordGate && !_leftLongFired && !inputBlocked
                                           && NavMenu.CurrentMode == NavMenu.Mode.Idle && NavMenu.IsLandmarkLocked
                                           && _leftReleasedAt != 0 && nowRelL - _leftReleasedAt <= DOUBLE_PRESS_MS;
-                        // 长按/组合/输入页/战斗/菜单里的松开不参与双击计时（防跨场景误判：长按锁定后紧接单击）
-                        if (_leftLongFired || _chordGate || inputBlocked || combatGate || NavMenu.CurrentMode != NavMenu.Mode.Idle)
+                        // 长按/组合/输入页/菜单里的松开不参与双击计时（防跨场景误判：长按锁定后紧接单击）
+                        if (_leftLongFired || _chordGate || inputBlocked || NavMenu.CurrentMode != NavMenu.Mode.Idle)
                             _leftReleasedAt = 0;
                         else
                             _leftReleasedAt = nowRelL;
-                        if (!_chordGate && !_leftLongFired && !inputBlocked && (!combatGate || combatConfirmOpen || NavMenu.CurrentMode == NavMenu.Mode.Selecting))
+                        if (!_chordGate && !_leftLongFired && !inputBlocked)
                         {
                             if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
                             {
@@ -448,8 +406,7 @@ public static class XInputPoller
                     //   ② Selecting（剧情菜单）：单击选中当前站并询问是否传送（2026-08-18 定稿：原双击上键改单击右键）；
                     //   ③ TeleportConfirm：单击切"确认/取消"。
                     // 长按只在 Idle 生效（菜单/传送确认中不触发锁定）——模块间按 NavMenu 模式分流，互不冲突。
-                    // 守卫：输入型页面/教学/Boss 战/属性菜单忽略；战斗中右键全静默
-                    // （08.22.4 战斗窄例外已删，传送怪物走双击下键，下键战斗本就不静默）。
+                    // 守卫：输入型页面/教学/属性菜单忽略；**战斗里照常**（2026-10-07 按盲人玩家反馈撤掉战斗闸门）。
                     {
                         bool dpRightWas = hasPrev && (prev.Gamepad.wButtons & BTN_DPAD_RIGHT) != 0;
                         if (dpRight && !dpRightWas)
@@ -457,74 +414,37 @@ public static class XInputPoller
                             _rightDownAt = Environment.TickCount;
                             _rightLongFired = false;
                         }
-                        // 战斗防误触：战斗中长按需先"武装"（前面刚短按过一次）
-                        bool rightCombatArmed = combatGate && _rightArmedAt != 0 && Environment.TickCount - _rightArmedAt <= ARM_WINDOW_MS;
-                        if (dpRight && !_rightLongFired && !_chordGate && !inputBlocked && (!combatGate || rightCombatArmed) && !GameState.IsTutorialMap
+                        // 2026-10-07：原先这里有"战斗中长按需先短按一次武装"的门（ARM_WINDOW_MS），
+                        // 按盲人玩家反馈删除——战斗中长按右键直接锁交互物。
+                        if (dpRight && !_rightLongFired && !_chordGate && !inputBlocked && !GameState.IsTutorialMap
                             && !PlayerAttrMenu.IsOpen && NavMenu.CurrentMode == NavMenu.Mode.Idle
                             && Environment.TickCount - _rightDownAt >= LONG_PRESS_MS)
                         {
                             _rightLongFired = true;
-                            _rightArmedAt = 0;   // 武装已消费
                             A11yLog.Debug("[XInputPoller] 右十字长按（交互物锁定/解锁）");
                             FThreading.RunOnGameThread(NavMenu.OnInteractLongPress);
                         }
                         if (!dpRight && dpRightWas)
                         {
-                            // ── 战斗防误触拦截（2026-09-01）：Idle+战斗中+非传送确认框 ──
-                            // 第一次短按=武装（静默），第二次短按(双击)=交互物扫描
-                            bool rightCombatIdle = combatGate && !combatConfirmOpen && NavMenu.CurrentMode == NavMenu.Mode.Idle
-                                                   && !inputBlocked && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen
-                                                   && !_chordGate && !_rightLongFired;
-                            if (rightCombatIdle)
-                            {
-                                long nowCombatR = Environment.TickCount;
-                                // 三击：已锁交互物 → 传送询问（先取消双击触发的扫描）
-                                if (_rightDoubleAt != 0 && nowCombatR - _rightDoubleAt <= DOUBLE_PRESS_MS && NavMenu.IsInteractLocked)
-                                {
-                                    _rightDoubleAt = 0;
-                                    _rightArmedAt = 0;
-                                    A11yLog.Debug("[XInputPoller] 右十字三击（战斗交互锁传送询问）");
-                                    FThreading.RunOnGameThread(() =>
-                                    {
-                                        EnvironmentScanSpeaker.CancelCurrentScan();
-                                        NavMenu.OnInteractTeleportRequest();
-                                    });
-                                }
-                                // 双击：交互物扫描（记录双击时刻，供三击判定）
-                                else if (_rightArmedAt != 0 && nowCombatR - _rightArmedAt <= ARM_WINDOW_MS)
-                                {
-                                    _rightArmedAt = 0;
-                                    _rightDoubleAt = nowCombatR;
-                                    A11yLog.Debug("[XInputPoller] 右十字双击（战斗交互物扫描）");
-                                    FThreading.RunOnGameThread(() => EnvironmentScanSpeaker.OnInteractScanKey());
-                                }
-                                // 第一次短按：只武装
-                                else
-                                {
-                                    _rightArmedAt = nowCombatR;
-                                    _rightDoubleAt = 0;
-                                    A11yLog.Debug("[XInputPoller] 右十字武装（战斗）");
-                                }
-                            }
                             // 右键松开沿分发（08.22.5 用户定稿"每键只管自己的传送"）：
-                            // 战斗/输入型页面/教学/属性菜单全静默（08.22.4 战斗窄例外已删除——战斗中
-                            // 右键不再有任何口子，传送怪物走双击下键，下键战斗本就不静默）；
-                            // 08.22.6：战斗中传送询问框打开时右键解禁（只切选项，框关闭即恢复静默）；
+                            // 输入型页面/教学/属性菜单静默；**战斗中不再静默**（2026-10-07 撤闸）；
                             // Selecting=剧情站传送确认入口；TeleportConfirm=切"确认/取消"；
                             // Idle 单击=交互物扫描（08-21 原契约恢复，锁定/导航中照扫）；
                             // Idle 双击+已锁交互物=交互锁传送询问（锁空时双击=两次扫描，静默不打扰）。
+                            // 2026-10-07（盲人玩家反馈）：战斗中"先短按一次武装、第二下才扫"那段删除 ——
+                            // 战斗中短按右键＝立即扫交互物，与战斗外一个手感。
                             long nowRelR = Environment.TickCount;
-                            bool rightDouble = !_chordGate && !_rightLongFired && !inputBlocked && !combatGate
+                            bool rightDouble = !_chordGate && !_rightLongFired && !inputBlocked
                                                && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen
                                                && NavMenu.CurrentMode == NavMenu.Mode.Idle && NavMenu.IsInteractLocked
                                                && _rightReleasedAt != 0 && nowRelR - _rightReleasedAt <= DOUBLE_PRESS_MS;
-                            // 长按/组合/输入页/战斗/教学/属性/菜单里的松开不参与双击计时（防跨场景误判）
-                            if (_rightLongFired || _chordGate || inputBlocked || combatGate || GameState.IsTutorialMap
+                            // 长按/组合/输入页/教学/属性/菜单里的松开不参与双击计时（防跨场景误判）
+                            if (_rightLongFired || _chordGate || inputBlocked || GameState.IsTutorialMap
                                 || PlayerAttrMenu.IsOpen || NavMenu.CurrentMode != NavMenu.Mode.Idle)
                                 _rightReleasedAt = 0;
                             else
                                 _rightReleasedAt = nowRelR;
-                            if (!_chordGate && !_rightLongFired && !inputBlocked && (!combatGate || combatConfirmOpen || NavMenu.CurrentMode == NavMenu.Mode.Selecting)
+                            if (!_chordGate && !_rightLongFired && !inputBlocked
                                 && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen)
                             {
                                 if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
@@ -612,44 +532,22 @@ public static class XInputPoller
                         _upDownAt = Environment.TickCount;
                         _upLongFired = false;
                     }
-                    // 上键长按（2026-08-22 起带战斗守卫：战斗中静默；08.22.6：传送询问框打开时解禁=退出确认框）
-                    // 战斗防误触：战斗中呼菜单需先"武装"（短按+长按）
-                    bool upCombatArmed = combatGate && _upArmedAt != 0 && Environment.TickCount - _upArmedAt <= ARM_WINDOW_MS;
-                    if (dpUp && !_upLongFired && !_chordGate && !inputBlocked && (!combatGate || combatConfirmOpen || upCombatArmed || NavMenu.CurrentMode == NavMenu.Mode.Selecting)
+                    // 上键长按：呼剧情站点菜单（2026-08-22 起曾带战斗守卫"战斗中静默"，
+                    // 2026-10-07 按盲人玩家反馈撤掉）。原先这里还有"战斗中呼菜单需先短按一次武装"。
+                    if (dpUp && !_upLongFired && !_chordGate && !inputBlocked
                         && !PlayerAttrMenu.IsOpen && Environment.TickCount - _upDownAt >= LONG_PRESS_MS)
                     {
                         _upLongFired = true;
-                        _upArmedAt = 0;   // 武装已消费
                         A11yLog.Debug("[XInputPoller] 上键长按（剧情导航）");
                         FThreading.RunOnGameThread(NavMenu.OnUpLongPress);
                     }
                     if (!dpUp && dpUpWas)
                     {
-                        // ── 战斗防误触拦截（2026-09-01）：Idle+战斗中+非传送确认框 ──
-                        // 第一次短按=武装（静默），第二次短按(双击)=方向引导
-                        bool upCombatIdle = combatGate && !combatConfirmOpen && NavMenu.CurrentMode == NavMenu.Mode.Idle
-                                            && !inputBlocked && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen
-                                            && !_chordGate && !_upLongFired;
-                        if (upCombatIdle)
-                        {
-                            if (_upArmedAt != 0 && Environment.TickCount - _upArmedAt <= ARM_WINDOW_MS)
-                            {
-                                _upArmedAt = 0;
-                                if (RouteFollower.IsFollowing)
-                                {
-                                    A11yLog.Debug("[XInputPoller] 上键双击（战斗导航朝向引导）");
-                                    FThreading.RunOnGameThread(RouteFollower.SpeakHeadingGuide);
-                                }
-                            }
-                            else
-                            {
-                                _upArmedAt = Environment.TickCount;   // 第一次短按：只武装
-                                A11yLog.Debug("[XInputPoller] 上键武装（战斗）");
-                            }
-                        }
                         // 上键短按分发：剧情菜单 → 上一站；传送确认中 → 忽略（防翻站干扰确认）；导航中 → 方向引导；无导航静默
                         // （探墙已按用户要求移除，2026-08-10；属性菜单打开时上键只属于属性菜单）
-                        if (!_chordGate && !_upLongFired && !inputBlocked && (!combatGate || NavMenu.CurrentMode == NavMenu.Mode.Selecting) && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen)
+                        // 2026-10-07（盲人玩家反馈）：战斗中"先短按一次武装、第二下才给方向引导"那段删除 ——
+                        // 战斗中短按上键＝立即播方位引导，与战斗外一个手感。
+                        if (!_chordGate && !_upLongFired && !inputBlocked && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen)
                         {
                             if (NavMenu.CurrentMode == NavMenu.Mode.Selecting)
                             {

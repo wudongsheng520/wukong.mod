@@ -40,7 +40,9 @@ namespace WkAccess.BM.Navigation;
 ///   ① 替掉当时那一档"剩余N米"进度句（同一轮只出一声，不重复报同一个数）；
 ///   ② 顶点过密（沿线不足 10m）不念，防连珠炮；③ 窄桥上不念，让位给纠偏滴答。
 /// 2026-08-22：战斗闸门——跟随循环看到 CombatGate.IsActive 即整轮静默（线程保活不杀），
-///   脱战自动续上；进战斗不再解锁/停导航（NavMenu.OnCombatStarted 只退菜单）。
+///   脱战自动续上；进战斗不再解锁/停导航（当时 NavMenu.OnCombatStarted 只退菜单）。
+/// <b>2026-10-07（盲人玩家反馈）：这一整套撤掉</b>——战斗中跟随循环与战斗外完全一样，
+///   声呐照叮、进度与到点播报照念；NavMenu.OnCombatStarted 那个方法也已删除。
 /// </summary>
 internal static class RouteFollower
 {
@@ -555,6 +557,7 @@ internal static class RouteFollower
                 // CG 结束即恢复；若 CG 里玩家已被演出送到目的地，恢复后第一轮就走原有的到达逻辑收尾结束导航
                 // （用户要求：恢复的前提是"确实还没到目的地"——到了就让它正常报到达）。
                 // 放在战斗闸门之前：两个闸门同时开着时先进 CG 分支，挂起/恢复的记账不会错位。
+                // （战斗闸门 2026-10-07 已整段撤掉，这里只剩 CG 这一道。）
                 if (CgSpeaker.IsInCg)
                 {
                     if (!cgPaused)
@@ -592,16 +595,11 @@ internal static class RouteFollower
                     A11yLog.Info("[路线跟随] 剧情CG结束：导航恢复（自动重询路线，不播报）");
                 }
 
-                // 战斗闸门（2026-08-22 用户需求）：战斗中导航保持存活但整轮静默——
-                // 不读坐标、不播报（弯道/进度/标记/偏离全静音）、不重规划、不判到达，
-                // 线程纯睡眠等脱战（CombatGate 3 秒粘滞）；脱战后下一轮按正常逻辑原样恢复，
-                // 无需重新呼菜单。由来：原进战斗即解锁+停导航，打完小怪要重新导航，跑图效率低。
-                // 同时也防战斗闪避乱跑被连判 3 次"离路线太远"误停（偏离计数随轮次一起暂停）。
-                if (CombatGate.IsActive)
-                {
-                    Thread.Sleep(600);
-                    continue;
-                }
+                // 战斗闸门：**2026-10-07 按盲人玩家反馈整段撤掉**。原先（2026-08-22 起）战斗中
+                // 导航保持存活但整轮静默——不读坐标、不播报、不重规划、不判到达，声呐也一起停；
+                // 现在战斗里与战斗外一模一样：声呐照叮、进度照念、偏离照判。玩家原话是
+                // "移除战斗状态对声呐信标的限制"，所以这里不再看 CombatGate。
+                // （CombatGate 本身仍在跑：它只负责"这算不算一场战斗"，供击败播报认 Boss 等用。）
                 FVector pos = default;
                 double yaw = 0;
                 bool hasPos = false;
@@ -965,7 +963,7 @@ internal static class RouteFollower
                 // （2026-09-14 用户要求半秒一次）。响铃节流在 NavigationBeacon 内部（BeaconPingIntervalMs=500），
                 // 这里每轮都喂一次；循环周期 600→200ms 也是本次改的——原来一轮 600ms，
                 // 内部就算设 500ms 也只能 600ms 才轮到一次，半秒节奏出不来。
-                // 战斗期间循环已整轮静默（CombatGate 闸门），叮自动让位。独立声道，不与扫描/预警叮抢。
+                // 战斗期间**照常响**（2026-10-07 撤掉战斗闸门后：战斗中与战斗外一样）。独立声道，不与扫描/预警叮抢。
                 if (hasPos)
                 {
                     NavigationBeacon.Update(_path, _cumCm, walked, pos, yaw, new FVector(_goalX, _goalY, _goalZ));
