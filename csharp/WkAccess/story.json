@@ -42,6 +42,7 @@
       {
         "name": "主线",
         "route": [
+          { "name": "沙门村-村外", "kind": "shrine", "x": -47769, "y": -51791, "z": -174, "note": "2026-10-06 新增：第二章的章节开场招魂幡，对应第一章的桃儿坡。官方土地庙表 ID=2001 Name=村外 GroupMapID=20 GroupAreaID=2001 SortID=1 IsDefault=Yes IsActive=Yes IsZhaoHunFan=Yes，开场音频 ENV_HFM_Start_Base_Valley（桃儿坡那条是 ENV_HFS_Start_Base_Wind_Tree），一套标记一字不差，所以第二章的起点就是它。坐标取庙本体：x/y=官方 2D 表逆变换 (-47769.34,-51790.93)（csharp/WkAccess/shrine-world-coords.txt 第39行），z=关卡解包 actor BP_RebirthPointZhaoHunFanBase_C_1 @(-47769.3,-51790.9,-173.8)（paknav/out/hfm02-guids.jsonl:393）——两套 x/y 一厘米不差，z 只有关卡解包有。为什么要把 x/y/z 写进站点：招魂幡（IsZhaoHunFan=Yes）在 mod 里被排除在土地庙活体匹配之外（见 docs/导航方案-剧情导航.md 里梅见峰那条），站里不写坐标就只能吃原生坐标库的兜底值，而 game-coords.json 里那条「村外」是复活站立点、离庙本体 4.03 米、高 1 米（2026-10-06 全量核对：52 条非 Boss 条目全部落在离最近关卡 actor 2.40~2.41 米（普通土地庙）或 4.03~4.04 米（招魂幡）两档，高差一律 +1.00 米，零例外）。排序：官方 SortID=1，排在「沙门村-村口」(ID=2002，本章第2座庙，SortID=2) 前面，离下一站约 182 米。验证状态：坐标来自官方表＋关卡解包，尚未实机传送过；首次选本站应落在土地庙旁，落地即可上香。" },
           { "name": "沙门村-村口", "kind": "shrine" },
           { "name": "戌狗", "kind": "npc", "note": "村口小桥下，炼丹NPC；随剧情搬家（村口→地窖→六六村），选中导到当前所在处" },
           { "name": "浪里个波", "kind": "boss", "optional": true, "note": "村口大坑，掉丹方给戌狗" },
@@ -135,6 +136,7 @@
       {
         "name": "主线",
         "route": [
+          { "name": "雪山径-列仙窟", "kind": "shrine", "x": 388931, "y": -612621, "z": -26570, "note": "2026-10-06 新增：第三章的章节开场招魂幡，对应第一章的桃儿坡、第二章的沙门村-村外。官方土地庙表 ID=3001 Name=列仙窟 GroupMapID=30 GroupAreaID=3001 SortID=1 IsDefault=Yes IsActive=Yes IsZhaoHunFan=Yes（同一套开场标记）。坐标取庙本体：x/y=官方 2D 表逆变换 (388931.15,-612621.32)（csharp/WkAccess/shrine-world-coords.txt），z=关卡解包 actor BP_RebirthPointZhaoHunFanBase_C_1 @(388931.2,-612621.3,-26570.1)（paknav/out/lys-guids.jsonl），两套 x/y 一厘米不差、z 只有关卡解包有。写死 x/y/z 的理由同第二章那条：招魂幡被排除在土地庙活体匹配之外，站里不写坐标就只能吃原生坐标库的兜底值（game-coords.json 里「列仙窟」那条是复活站立点，离庙本体 4.04 米、高 1 米）。排序：官方 SortID=1，排在「雪山径-披霜道」(ID=3002，本章第2座庙) 前面，离下一站约 236 米。验证状态：坐标来自官方表＋关卡解包，尚未实机传送过。" },
           { "name": "雪山径-披霜道", "kind": "shrine" },
           { "name": "赤尻马猴", "kind": "boss", "note": "第1次，半血逃跑" },
           { "name": "小西天土地", "kind": "npc", "note": "开场对话" },
