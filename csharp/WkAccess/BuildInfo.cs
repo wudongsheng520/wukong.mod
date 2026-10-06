@@ -57,7 +57,15 @@ internal static class BuildInfo
     /// ③ **土地庙 / 申猴 / 复战结算的子菜单，键盘也能像手柄 B 那样一层层退**（用户实机报"键鼠
     ///    只能退出整个菜单"，根因是 FMenuHelper.TryBack 开头那句手柄专属早退；改法见
     ///    A11yMod\MenuTreeBack.cs 与 docs\键盘键位表-20261003.md §十九.5；手柄那条路一字未动）。</summary>
-    internal const string ModVersion = "26.10.6";
+    /// 同日的 v26.10.6.1：一条键路由 + 三份游戏数据（代码只多了"键盘换丹药格"）——
+    /// ① **PageUp/PageDown 在战斗主界面换丹药格**（注入鼠标滚轮上/下各一格，键盘原本没有这个能力；
+    ///    游戏自己拉出丹药栏、挪高亮、播切换音，换完由补丁念"第N格，名字"，见 A11yMod\MouseHoldKeys.cs
+    ///    与 docs\键盘键位表-20261003.md §二十）；
+    /// ② **内置路线第 20／21／22 条**：翠竹林-蛇径→广谋（49 点／平面 440m）、翠竹林-白雾泽→白衣秀士
+    ///    （23 点／平面 257m）、沙门村-村外→沙门村-村口（41 点／平面 329m，第二章起点那条断口路的固化）；
+    /// ③ **剧情站点补上第二、三章的章节起点招魂幡**：沙门村-村外（官方 ID=2001）、雪山径-列仙窟（ID=3001）。
+    /// 玩家版照旧不含 Ctrl+E 路线录制与 Ctrl+Y 真实轨迹录制（两道闸都在 WkAccess.csproj 的 WKA_STABLE）。
+    internal const string ModVersion = "26.10.6.1";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
