@@ -5,6 +5,9 @@ using WkAccess.A11yMod;
 using WkAccess.A11yMod.Patches;
 using WkAccess.BM;
 using WkAccess.BM.Battle;
+#if !WKA_STABLE
+using WkAccess.BM.Diag;   // 真实轨迹录制（Ctrl+Y，开发功能，稳定版整块不编译）
+#endif
 using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
 
@@ -375,6 +378,9 @@ public sealed class WkAccess : ICSharpMod
         TeleportHelper.Stop();  // 传送延迟任务存活标志关闭（2026-08-18）
         TeleportPreloader.Abort("mod 卸载");   // 预加载挂着的流送源撤掉（2026-10-03）
         RebirthPointLibrary.Save(force: true);   // 原生坐标库落盘（2026-08-13）
+#if !WKA_STABLE
+        TrailRecorder.Stop(speak: false);   // 真实轨迹录制（Ctrl+Y，2026-10-06 从归档分支捞回）：卸载/热重载时把缓冲落盘
+#endif
         GuideTipSpeaker.Stop();   // 教学提示条朗读（ID=65）：卸载后旧代码不再开口（2026-09-21）
         SoundHintSpeaker.Stop();  // 提示音播报（经验/游记/棍势，2026-09-27 捞回）：退订经验绑定 + 作废在途攒稿
         CommTipsSpeaker.Stop();   // 界面提示朗读（2026-09-27）：旧程序集不再开口

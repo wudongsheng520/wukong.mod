@@ -1800,6 +1800,13 @@ internal static class RouteFollower
         }
         catch { _lastNodeIdx = 0; _lastNodeCm = 0f; _lastNodeTick = 0L; }
         A11yLog.Warning($"[路线跟随] 寻路模式={mode} 全长={total / 100f:F0}m 路径点={_path.Count}");
+#if !WKA_STABLE
+        // 开发版路线录制（Ctrl+E 开/关，2026-09-21 用户方案；2026-10-06 从归档分支捞回）：
+        // 把这一次问出来并采纳的路线整条落盘，供事后固化成 bundled-paths.json 内置路线
+        // （NavMesh 断口处靠"从通的那一侧"录一条反向复用）。只在调试版编译，稳定版没有这个键。
+        Diag.RouteRecorder.Record(reason, _targetName, mode, origin,
+            new FVector(_goalX, _goalY, _goalZ), _path);
+#endif
         return true;
     }
 

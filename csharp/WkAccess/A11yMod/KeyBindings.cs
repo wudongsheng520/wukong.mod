@@ -1,6 +1,9 @@
 using CSharpModBase.Input;
 using WkAccess.A11y;
 using WkAccess.BM;
+#if !WKA_STABLE
+using WkAccess.BM.Diag;   // 路线录制 / 真实轨迹录制（Ctrl+E / Ctrl+Y，开发功能，稳定版整块不编译）
+#endif
 using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
 
@@ -134,6 +137,28 @@ internal static class KeyBindings
         Utils.RegisterKeyBind(Key.PRIOR, MouseHoldKeys.WheelUp);
         Utils.RegisterKeyBind(Key.NEXT, MouseHoldKeys.WheelDown);
 
+        // ── 开发功能：路线录制 / 真实轨迹录制（2026-10-06 用户要求，从归档分支捞回）──
+        // 这两条键 2026-09-21 起就在用（route-record.jsonl / trail-record.jsonl 里的实录都是它们录的），
+        // 2026-10-02 随"五个开发功能整块移出主线"一起消失（归档在分支 archive/dev-features-20261002）；
+        // 这次**只捞这两个**，战斗捕获 / 全量单位清单导出 / 技能表同步仍留在归档分支。
+        //   Ctrl+E        = 路线录制开/关：mod 每次问出并采纳的导航路线（发起导航/切换目标/玩家重询/
+        //                   CG 恢复重询/接力换段/截断续航/偏离重规划）整条落 route-record.jsonl
+        //   Ctrl+Shift+E  = 清空 route-record.jsonl（计数归零 + 删文件）
+        //   Ctrl+Y        = 真实轨迹录制开/关：20Hz 录玩家**真实走过**的坐标+朝向 → trail-record.jsonl
+        //   Ctrl+Shift+Y  = 删掉"刚才那一段"轨迹（正在录就先停再删；连按可把文件删空）
+        // 组合键用"按没按着 Shift"互相区分，两条各管一件事（加载器键位按修饰键精确匹配，与当年一致）。
+        // 游戏自己的 IMC 里没有 Ctrl+E / Ctrl+Y（只有裸 LeftControl），不会抢游戏功能。
+        // **只在调试版存在**：稳定版（-p:Stable=true）定义 WKA_STABLE，本块整个不编译，
+        // 玩家包里没有这两个键，tools\package-stable.ps1 的第 ⑨ 道自检也按类型名断言它们不在包里。
+        string devKeyLog = "";
+#if !WKA_STABLE
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.E, RouteRecorder.Toggle);
+        Utils.RegisterKeyBind(ModifierKeys.Control | ModifierKeys.Shift, Key.E, RouteRecorder.Clear);
+        Utils.RegisterKeyBind(ModifierKeys.Control, Key.Y, TrailRecorder.Toggle);
+        Utils.RegisterKeyBind(ModifierKeys.Control | ModifierKeys.Shift, Key.Y, TrailRecorder.DeleteLast);
+        devKeyLog = " Ctrl+E/Ctrl+Shift+E=路线录制开|清空 Ctrl+Y/Ctrl+Shift+Y=轨迹录制开|删刚才一段（开发功能，仅调试版）";
+#endif
+
         // J / K 不在这里注册：它们是"按住/松开"而不是"按一下"，加载器键位只有按下沿、没有松开回调，
         // 所以 J/K 由 A11yMod/MouseHoldKeys.cs 自己 10ms 轮询（读 GetAsyncKeyState → 注入鼠标消息）。
         // 那一路的守卫（前台窗口/输入页面/mod 的门/非游戏内）写在 MouseHoldKeys.Allowed 里。
@@ -153,7 +178,8 @@ internal static class KeyBindings
                      + " \\=朝向 G=血量 H=状态 Alt+\\=信标 Shift+\\=坐标 N=物品描述 J/K=鼠标左/右键按住松开 Tab=重询路线 L=属性菜单"
                      + " PageUp/PageDown=鼠标滚轮上/下（战斗里换丹药格，注入后由补丁念选中格）"
                      + " 回车=锁定刚扫到的目标（世界里，按最后一次扫描的类型分发：怪=原生优先/建筑与交互物=强行锁定）"
-                     + " 方向键=游戏内转镜头（同 J/K 走轮询，不在本表注册）");
+                     + " 方向键=游戏内转镜头（同 J/K 走轮询，不在本表注册）"
+                     + devKeyLog);
 
         // Y（手柄）→ 朗读当前聚焦背包物品的描述（2026-08-14 实测：RegisterGamePadBind 有效，
         // 保持加载器绑定通道；勿改 XInputPoller 双通道——会双播报）
