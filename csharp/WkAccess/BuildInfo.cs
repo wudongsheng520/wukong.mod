@@ -47,8 +47,17 @@ internal static class BuildInfo
     ///    A11yMod\MenuGate.cs，两扇门的"呼出"共用一份判据），并新增 **MenuGate.PollAutoExit**
     ///    ——切到非战斗主页面后，设置菜单与剧情站点菜单都自动退出；
     /// ⑤ **第二章主线新增「须弥之间入口（砸开拿飞龙鳞片）」站**（story.json，坐标取自
-    ///    2026-10-05 实机传送到黄风庙通用石缝的日志）。</summary>
-    internal const string ModVersion = "26.10.5.6";
+    ///    2026-10-05 实机传送到黄风庙通用石缝的日志）。
+    /// 2026-10-06 的 v26.10.6：三处新东西（都是用户点名要的，没有新开关、没有新设置项）——
+    /// ① **导航中每走到一个路径点，自动播报一次方位和距离**（用户要求"就和短按手柄上键和键盘
+    ///    反斜杠键那个一样"；口径从 SpeakHeadingGuide 抽出共用，见 BM\Navigation\RouteFollower.cs
+    ///    的 ComputeHeading / AnnounceNodeArrival 与 docs\导航方案-剧情导航.md §十五）；
+    /// ② **键盘退格 = 返回上一层**（键位用户定；游戏自己的界面输入里这个动作只绑了手柄 B 与鼠标右键，
+    ///    所以键盘这一下是"先退子菜单、退不动再发一次右键"，见 A11yMod\UIActionBack.cs）；
+    /// ③ **土地庙 / 申猴 / 复战结算的子菜单，键盘也能像手柄 B 那样一层层退**（用户实机报"键鼠
+    ///    只能退出整个菜单"，根因是 FMenuHelper.TryBack 开头那句手柄专属早退；改法见
+    ///    A11yMod\MenuTreeBack.cs 与 docs\键盘键位表-20261003.md §十九.5；手柄那条路一字未动）。</summary>
+    internal const string ModVersion = "26.10.6";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
