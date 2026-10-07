@@ -46,6 +46,14 @@ namespace WkAccess.BM.UI;
 /// ④ **兜底**：本类读不到数据时把 <c>_handling</c> 放下，恢复"焦点链路报按钮名"（题面这次听不到）。
 /// 注意"念没念出去"只能由 <see cref="A11yMod.UIFocusSpeaker"/> 判定：
 /// 提取器跑在 <see cref="A11yMod.UIFocusBuffer"/> 过滤**之前**，它拿到的文本有可能随后被去重吃掉。
+///
+/// ⚠ 2026-10-07 试过"同一页面实例换了题面也重念"（删存档二次确认），**两轮实机全败，已整体回滚**
+/// （提交 <c>f9df4e6</c> + 一轮未提交的补丁，一并归档在分支 <c>keep/pre-rollback-20261007</c>）。
+/// 根因不在本类：**任何选项播报都是抢断式**（<c>Speak(..., interrupt: true)</c> 对 NVDA = 先
+/// cancelSpeech 再开口），而第二问题面刚出来时**游戏自己**会把焦点从玩家上一问按过的选项挪回它
+/// 声明的默认项 —— 那一声就把题面掐了（实测题面开口后 33ms / 298ms / 1466ms / 1499ms）。
+/// 要重做先读 <c>docs/LESSONS-确认弹窗题面抢断.md</c>：口径（题面期间选项播报要不要压后）
+/// 得先定，光在这个类里加判据堵不住。
 /// </summary>
 public static class ConfirmSpeaker
 {
