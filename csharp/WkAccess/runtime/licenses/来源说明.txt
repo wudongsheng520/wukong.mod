@@ -21,9 +21,20 @@
              游戏主程序同级目录（b1\Binaries\Win64），放进 mod 子目录是找不到的。
 
 2) nvdaControllerClient64.dll —— NVDA 对外客户端接口（NVDA 的桥）
-   来源    ：随 sig-a11y/tolk 发布包分发（libs/x64/）
+   来源    ：NVDA 官方 3.0 版客户端包（2026-10-07 由 v1.0 换成这份）
+              取自 https://download.nvaccess.org/releases/2026.3beta4/nvda_2026.3beta4_controllerClient.zip
+              包内 x64\nvdaControllerClient.dll，随包改名为 nvdaControllerClient64.dll
+              （改名是因为 Tolk 源码里写死了这个名字：LoadLibrary(L"nvdaControllerClient64.dll")）
+              263,832 字节，SHA256 = 766209B0DB112CE3577E8B1346775A172DE6F30B96E1EDEB663D6E96E6F03BE0
+              数字签名 CN=NV Access Limited，Windows 验证通过
    上游    ：https://github.com/nvaccess/nvda （extras/controllerClient）
    许可证  ：GNU LGPL v2.1 —— 全文见本目录 nvdaControllerClient-LGPLv2.1.txt
+   为什么换：3.0 版多了 nvdaController_speakSsml 与 nvdaController_setOnSsmlMarkReachedCallback
+              （NVDA 2024.1 起支持），本补丁用这两个做"这句到底念完没有"的句尾哨子；
+              另有 nvdaController_isSpeaking（NVDA 2026.3 起）。
+              v1.0 的 4 个老函数（speakText/brailleMessage/cancelSpeech/testIfRunning）在 3.0 里
+              一个不少（已按 PE 导出表核过），所以 Tolk 照旧能用；比 2024.1 还老的 NVDA 上调新函数
+              只会回 1717（RPC_S_UNKNOWN_IF），旧功能不受影响——本补丁据此自动退回老路。
 
 3) version.dll —— B1CSharpLoader 加载器的注入钩子（不是读屏组件）
    来源    ：加载器上游随包分发；游戏更新会清空 bin64 里的非游戏文件，丢了它 mod 根本不加载。
