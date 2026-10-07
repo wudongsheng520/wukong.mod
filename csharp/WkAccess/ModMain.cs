@@ -128,7 +128,9 @@ public sealed class WkAccess : ICSharpMod
         SoulSkillStrengthAnnouncer.OnAnnounce += _onSoulSkillStrengthAnnounce;
         _onAlchemyAnnounce = (text) => A11yTolk.Speak(text, true);
         AlchemyAnnouncer.OnAnnounce += _onAlchemyAnnounce;
-        _onChapterAwardAnnounce = (text) => A11yTolk.Speak(text, true);
+        // 通关结算摘要/奖励物品/结束提示：2026-10-07 改走被动播报通道（摘要念得快被奖励格子抢断，
+        // 老写法只能按字数估 4~30 秒；走哨子后"念完没有"是问出来的真话）
+        _onChapterAwardAnnounce = (text) => PassiveSpeech.Announce(text);
         ChapterAwardAnnouncer.OnAnnounce += _onChapterAwardAnnounce;
         _onLearnLegacyAnnounce = (text) => A11yTolk.Speak(text, true);
         LearnLegacyTalentAnnouncer.OnAnnounce += _onLearnLegacyAnnounce;
@@ -388,6 +390,9 @@ public sealed class WkAccess : ICSharpMod
         CommTipsSpeaker.Stop();   // 界面提示朗读（2026-09-27）：旧程序集不再开口
         ConfirmSpeaker.Stop();    // 通用确认弹窗朗读（2026-09-30）：停重试定时器
         ReviewMode.Stop();        // 复查播报记录：旧程序集不再响应按键回调（记录文件保留）
+        // 被动播报通道（2026-10-07）：停后台说话线程 + 看门狗，并把原生哨子回调槽清空；
+        // 压着没念的那几条一并丢掉（旧程序集不该在新程序集起来之后还开口）。
+        PassiveSpeech.Stop();
         SpeechHistory.Stop();     // 复查记录缓存清空（文件已在每条记录时逐条落盘，不会丢）
         SettingsMenu.Stop();      // 设置菜单：复位打开状态 + 解除全局静音闸
 

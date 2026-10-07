@@ -1456,7 +1456,11 @@ public static class NavMenu
         // 开着背包/设置等输入型页面、或正在弹传送询问 → 让位（别跟菜单朗读抢喇叭）。
         // 放在节拍判断之后：这几种状态下不消耗节拍，关掉页面后最多半秒就接着念。
         if (CurrentMode != Mode.Idle || EnvironmentScanSpeaker.IsInputPageBlocked()) return;
-        if (A11yTolk.IsSpeaking() || now < _enemyTrackBusyUntilMs) return;   // 让位，不打断也不排队
+        // 让位，不打断也不排队。2026-10-07 补 PassiveSpeech：原来那个 A11yTolk.IsSpeaking()
+        // 在 NVDA 下**恒为 false**（Tolk 的 NVDA 驱动没实现，见 A11yTolk.IsSpeaking 注释），
+        // 于是雷达每 3 秒一次照样抢断——掉落/「已击败」正好都在战斗里念，"念一半就没了"这条
+        // 路它是有份的。现在被动播报的"在念"是哨子给的准信，愿意让位了。
+        if (A11yTolk.IsSpeaking() || PassiveSpeech.IsSpeaking || now < _enemyTrackBusyUntilMs) return;
         _lastEnemyTrackMs = now;
         AnnounceEnemyLive(t);
     }

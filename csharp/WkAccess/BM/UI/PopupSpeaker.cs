@@ -276,7 +276,9 @@ public static class PopupSpeaker
             var text = string.Join("，", parts);
             A11yLog.Info($"[Meditation] 打坐奖励: {text}");
             SpeechHistory.Add(text);   // 复查记录（Ctrl+L）：打坐奖励属于"获得"
-            A11yTolk.Speak(text, interrupt: true);
+            // 2026-10-07 改走被动播报通道：这是"游戏给的东西"，被抢断就没了，交给哨子保护
+            // （非 NVDA 读屏 / 老 NVDA 自动照旧走 Tolk，见 PassiveSpeech 类注释）
+            PassiveSpeech.Announce(text);
         }
         catch { }
     }
@@ -317,7 +319,8 @@ public static class PopupSpeaker
         // 2026-09-23 曾改走排队线；2026-10-01 用户拍板「不排队了」→ 回到抢断式直接开口。
         // 原因：排队线的"被抢断就整句补念一次"会把同一句念两遍（实机见 BM\Battle\DefeatSpeaker.cs
         // 的说明），而升级/灵光点在本 mod 里是"获得"类播报，重复听感比偶尔被掐更烦。
-        A11yTolk.Speak(text, interrupt: true);
+        // 2026-10-07 改走被动播报通道：还是"一次就是一次"，只是改由哨子说什么时候轮下一条。
+        PassiveSpeech.Announce(text);
     }
 
     /// <summary>场景切换/换玩家角色时作废葫芦基线（SceneMonitor 调用，2026-09-09）：
@@ -609,7 +612,8 @@ public static class PopupSpeaker
         // 复查记录（Ctrl+L）：只记"游戏自己冒出来的弹窗"（掉落面板/奖励/特殊掉落/教学弹窗等）。
         // 页面名、按键触发的详情朗读、喝葫芦回复都不走这里，按用户要求一律不记。
         SpeechHistory.Add(text);
-        A11yTolk.Speak(text, interrupt: true);
+        // 2026-10-07 改走被动播报通道：游戏自己弹出来的东西＝被抢断就再也听不到的"被动播报"
+        PassiveSpeech.Announce(text);
     }
 
     // ─────────────── 掉落面板朗读（2026-08-12 建 → 2026-09-21 停用 → 2026-09-28 回退重启）───────────────
@@ -692,7 +696,9 @@ public static class PopupSpeaker
         _pendingSince = 0;
         A11yLog.Info($"[Popup] 朗读: {text}");
         SpeechHistory.Add(text);
-        A11yTolk.Speak(text, interrupt: true);
+        // 2026-10-07 改走被动播报通道：掉落整段攒在这儿一起念，最怕的就是刚开口被别的播报抢断
+        // （2026-09-23 实机：开口 23 毫秒后被「已击败」掐掉）。走哨子后它念完才轮到下一条被动播报。
+        PassiveSpeech.Announce(text);
     }
 
     /// <summary>面板抓取（原 HandleDropAnnounce，2026-09-28 回退时拆成"抓"与"念"两步）：

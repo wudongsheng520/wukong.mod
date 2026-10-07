@@ -166,6 +166,19 @@ public static class A11yTolk
         return _readerIsBoy;
     }
 
+    /// <summary>当前读屏是不是 NVDA（2026-10-07 加，给 <see cref="PassiveSpeech"/> 那条直连腿判门）。
+    ///
+    /// 为什么只对 NVDA 判：直连要的两个接口（说 SSML + 哨子回调）只有 NVDA 的桥有，
+    /// 保益/争渡/JAWS/System Access/SAPI 都没有——那几家继续一个字不改地走 Tolk。
+    /// 名字来自 Tolk 的 NVDA 驱动构造参数 <c>ScreenReaderDriver(L"NVDA", ...)</c>
+    /// （sig-a11y/tolk 的 ScreenReaderDriverNVDA.cpp，2026-10-07 核），认不出来时是 "unknown"。
+    /// 顺带触发一次 Tolk 懒加载（和 Speak 里那条同一个 EnsureLoaded，不会重复动手）。</summary>
+    public static bool IsNvdaReader()
+    {
+        EnsureLoaded();
+        return _loaded && _readerName.StartsWith("NVDA", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>读屏当前是否在朗读（Tolk_IsSpeaking）。
     ///
     /// 用途：长播报（通关结算摘要等）被后续 interrupt:true 播报抢断的防护，见 ChapterAwardAnnouncer。
@@ -237,7 +250,15 @@ public static class A11yTolk
             _busyUntilMs = start + EstimateSpeechMs(text);
             _spokenOnce = true;
             _lastText = text;
-            if (interrupt) Interlocked.Increment(ref _interruptSeq);
+            if (interrupt)
+            {
+                Interlocked.Increment(ref _interruptSeq);
+                // 2026-10-07：告诉被动播报通道"这一下会把正在念的那句掐掉"——哨子因此不响属于
+                // 预期内（归因见 PassiveSpeech.SpeakOne），不能记成"哨子通道不灵"。
+                // 必须记在下面 Tolk_Speak 之前：NVDA 驱动是"先 cancelSpeech 再开口"，
+                // 开口那一刻账就要已经记好（否则归因会慢一拍、漏掉这一次）。
+                PassiveSpeech.NotifyActiveInterrupt();
+            }
 
             if (!Tolk_Speak(text, interrupt))
             {

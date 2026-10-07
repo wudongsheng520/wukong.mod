@@ -280,6 +280,13 @@ public static class ChapterAwardAnnouncer
     /// NVDA 下 IsSpeaking 恒 false（Tolk 的 NVDA 驱动没实现），所以实际就是按估时窗放行。</summary>
     static bool SummaryStillSpeaking()
     {
+        // 2026-10-07：摘要已改走被动播报通道（ModMain 里 OnAnnounce → PassiveSpeech.Announce），
+        // 所以这里能问到**真话**了——哨子响之前它就是"还在念"，响了立刻就 false。
+        if (PassiveSpeech.IsSpeaking) return true;
+        // 直连那条腿开着（NVDA + 客户端 2024.1 以上）就到这儿为止：上面那句已经是准的，
+        // 不该再叠一层按字数的窗口（那正是本次要替掉的东西）。
+        if (NvdaDirect.DirectOn) return false;
+        // 回退口径（保益/争渡/老 NVDA）：一个字没改，还是老的自估窗口 + Tolk_IsSpeaking 延长。
         int elapsed = Environment.TickCount - _summaryTick;
         if (elapsed < 0) return false;                 // TickCount 回绕保护
         if (elapsed < _summaryMinHoldMs) return true;

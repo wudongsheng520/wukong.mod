@@ -93,7 +93,9 @@ public static class DefeatSpeaker
                 {
                     await System.Threading.Tasks.Task.Delay(3500);
                     if (gen != _speechGen || !_alive) return;   // 被新播报顶替 / mod 卸载 → 放弃
-                    FThreading.RunOnGameThread(() => A11yTolk.Speak(speakText, interrupt: true));
+                    // 2026-10-07 改走被动播报通道：这句正是"掉落被念一半"的元凶（延迟 3.5 秒开口，
+                    // 抢断后永不重念）。走哨子后它和掉落会**排队**念，不再互相掐。
+                    FThreading.RunOnGameThread(() => PassiveSpeech.Announce(speakText));
                 }
                 catch { }
             });
