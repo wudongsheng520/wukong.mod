@@ -103,6 +103,7 @@ public static class SettingsRegistry
     public static SettingDef AttackAlert = null!;
     public static SettingDef DamageSpeech = null!;
     public static SettingDef ScanAmbient = null!;
+    public static SettingDef CombatTracker = null!;
     public static SettingDef Beacon = null!;
     public static SettingDef BeaconInterval = null!;
     // 三类扫描音量（2026-09-23 M2）
@@ -222,6 +223,17 @@ public static class SettingsRegistry
             () => BattleSpeaker.Enabled, BattleSpeaker.SetEnabled);
         ScanAmbient = Bool(battle, "battle.scanAmbient", "环境生物扫描", false,
             () => EnvironmentScanner.ScanAmbientCreatures, EnvironmentScanner.SetScanAmbient);
+        // 战斗追踪（2026-10-08 用户需求）：**加在最后（第 11 条）**，前面十条的位置一个不动
+        // ——盲人靠"第几条"记路径，插队等于把肌肉记忆全打乱。
+        // 开着 = 进战斗且战场上找得到 Boss 时，每 3 秒报一次 Boss 的方位和距离（「灵虚子，右前方，12米」）。
+        // 它替代的是 NavMenu 原来那条"锁怪雷达"（2026-10-08 撤）：那条想报方位就必须先锁一只怪，
+        // 而一锁怪 mod 就连带起导航；用户要的只是"打 Boss 时自己知道 Boss 在哪"。
+        // 本开关只读扫战场，不装锁槽、不起导航、不动锁定状态（"\"/G 那两条按键播报也没碰）。
+        // 没做快捷键：不跟"\"、G 抢键，也免得战斗中误触。实现见 BM\Battle\CombatTracker.cs。
+        // 注意：这里的字段名与本类同名的类会冲突，所以下面的回调写全名 global::WkAccess.BM.Battle.CombatTracker。
+        CombatTracker = Bool(battle, "battle.combatTracker", "战斗追踪", false,
+            () => global::WkAccess.BM.Battle.CombatTracker.Enabled,
+            global::WkAccess.BM.Battle.CombatTracker.SetEnabled);
         // 复查播报记录**不进面板**（2026-09-23 用户明确要求）：它继续只用 Ctrl+L 一条路，
         // 面板与复查不共享任何状态。原来这里挂过一个"复查播报记录"动作条目，已按用户要求撤掉。
 

@@ -80,6 +80,7 @@ public sealed class WkAccess : ICSharpMod
         InvisibleMonitor.TryInit();   // 无限隐身轮询兜底（开关在 F3 设置菜单 → 战斗辅助，2026-08-16）
         SkillCdMonitor.TryInit();     // 技能无冷却轮询兜底（开关在设置菜单 → 战斗辅助，2026-09-24 用户需求）
         SummonKeeper.TryInit();       // 群殴模式轮询（开关在设置菜单 → 战斗辅助，2026-09-24 用户需求 A 方案：毛猴常驻）
+        CombatTracker.TryInit();      // 战斗追踪定时器（开关在设置菜单 → 战斗辅助，2026-10-08 用户需求：战斗中每 3 秒报 Boss 方位距离）
         B1WidgetExtractors.RegisterAll(UIScreenTextProvider.Register);
 
         // 空间音效引擎（HRTF 数据在 mod 目录 hrtf/ 下）
@@ -364,6 +365,7 @@ public sealed class WkAccess : ICSharpMod
         SkillCdMonitor.Stop();     // 技能无冷却轮询（设置菜单 → 战斗辅助，2026-09-24）：停轮询并摘掉 33 号状态
         SummonKeeper.Stop();       // 群殴模式轮询（设置菜单 → 战斗辅助，2026-09-24）：只停轮询，不放开已按住的毛猴寿命
                                    // （热重载后新实例会立刻重新接管；放开反而会让毛猴当场消失）
+        CombatTracker.Stop();      // 战斗追踪定时器（设置菜单 → 战斗辅助，2026-10-08）：停定时器，旧程序集不再开口
         BattleSpeaker.Stop();
         SceneMonitor.Stop();
         XInputPoller.Stop();
