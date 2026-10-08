@@ -1271,7 +1271,7 @@ public static class NavMenu
     ///
     /// <para><b>手柄与键盘的唯一差别</b>：手柄这条路传 <c>alwaysForceSlot: true</c> ——
     /// 原生锁上之后 mod 锁槽**照样装上**。理由：手柄的短按下键报实时方位/血量、双击下键传送、
-    /// 战斗中每 3 秒雷达、带路导航全都挂在锁槽上（<c>_enemyLock</c>），原生锁只管镜头与攻击；
+    /// 带路导航全都挂在锁槽上（<c>_enemyLock</c>），原生锁只管镜头与攻击；
     /// 原生成功就不装锁槽的话，手柄这些现有功能会一起丢。键盘那条路没有这个顾虑，
     /// 所以它是"原生成了就不用兜底"。</para>
     ///
@@ -1334,7 +1334,6 @@ public static class NavMenu
         _lastLockSlot = _enemyLock;
         A11yLog.Debug($"[NavMenu] 锁定怪物: {_enemyLock.Name}");
         if (speak) Speak("已锁定");
-        _lastEnemyTrackMs = Environment.TickCount;   // 雷达节拍从锁定时刻起算：3 秒后念第一句实时位置
         // 2026-08-17 用户要求：怪物锁改为锁定即导航（原仅追踪播报）。
         // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长），owner=怪物锁（只有下键长按能停）
         StealNavigation(_enemyLock);   // 导航归别人 → 撕旧票（锁与导航一一对应）
@@ -1343,7 +1342,7 @@ public static class NavMenu
     }
 
     /// <summary>强行锁定"刚扫到的怪"（2026-10-04 用户想法：回车锁怪的第二半）。
-    /// 动作与长按下键**完全同一套**（装怪物槽 + 立刻发起 AI 完整跟随导航 + 战斗中每 3 秒报实时方位/血量），
+    /// 动作与长按下键**完全同一套**（装怪物槽 + 立刻发起 AI 完整跟随导航），
     /// 唯一的区别是**不做开关语义**：已经锁着这只也照样重装，不会变成"解锁"
     /// ——长按下键那套是开关（<see cref="OnDownLongPress"/>），回车兜底要的是"无论如何给老子锁上"。
     /// 守卫与手柄一致：教学序章地图、mod 的门开着 → 直接拒绝（返回 false）。
@@ -1411,7 +1410,6 @@ public static class NavMenu
             PollSlot(_enemyLock, kind: "怪物");
             PollSlot(_interactLock, kind: "交互物");
             PollSlot(_storyLock, kind: "剧情");
-            TickEnemyTracker();   // 战斗中锁定怪：每 3 秒念一次实时方位/距离（2026-09-22）
         }
         catch (Exception ex)
         {
@@ -1419,86 +1417,18 @@ public static class NavMenu
         }
     }
 
-    // ── 锁定怪实时位置雷达（战斗中每 3 秒一次，2026-09-22 用户需求）────────────
-
-    /// <summary>雷达播报间隔（毫秒）："锁定怪物时每 3 秒播报一次实时位置"。</summary>
-    const int EnemyTrackIntervalMs = 3000;
-
-    /// <summary>上次雷达播报时刻（0=还没播过，会立刻补一次）。只在游戏线程读写
-    /// （PollLockedTarget 全程 RunOnGameThread；LockEnemy 也在游戏线程）。</summary>
-    static long _lastEnemyTrackMs;
-
-    /// <summary>上一句雷达"自估还没念完"的截止时刻（毫秒）。Tolk 的 IsSpeaking 在 NVDA 下恒为 false
-    /// （见 A11yTolk 注释），所以按字数自估兜底：上一句没念完就跳过本轮、不排队——
-    /// 排队会让念出来的位置越来越旧，还会堵住别的播报。</summary>
-    static long _enemyTrackBusyUntilMs;
-
-    /// <summary>按字数估一句中文播报占喇叭多久（毫秒）：默认语速约 5~6 字/秒，
-    /// 取 170ms/字 + 300ms 起播余量（只用来"别挤掉上一句"，宁可估长一点）。</summary>
-    static int EstimateSpeechMs(string text) => 300 + text.Length * 170;
-
-    /// <summary>战斗中锁着怪 → 每 3 秒念一次它"此刻"的方位/距离。跟着 <see cref="PollLockedTarget"/>
-    /// 的 ~500ms 巡检节拍走（节拍够密，3 秒误差最多半秒）。
-    /// 只在战斗中生效的理由：脱战时"锁定即导航"，RouteFollower 全程在报路线（弯道/进度/偏离/到达），
-    /// 再插一路 3 秒播报只会互相打断；战斗中导航整轮静默（RouteFollower 看 CombatGate），
-    /// 声道正好空出来给它。念不完/正在念别的 → 本轮跳过，下个 500ms 巡检再试。</summary>
-    static void TickEnemyTracker()
-    {
-        var t = _enemyLock;
-        if (t == null || !Battle.CombatGate.IsActive)
-        {
-            _lastEnemyTrackMs = 0;   // 解锁/脱战清零 → 下次锁上（或再进战斗）立刻恢复节拍
-            _enemyTrackBusyUntilMs = 0;
-            return;
-        }
-        long now = Environment.TickCount;
-        if (_lastEnemyTrackMs != 0 && now - _lastEnemyTrackMs < EnemyTrackIntervalMs) return;
-        // 开着背包/设置等输入型页面、或正在弹传送询问 → 让位（别跟菜单朗读抢喇叭）。
-        // 放在节拍判断之后：这几种状态下不消耗节拍，关掉页面后最多半秒就接着念。
-        if (CurrentMode != Mode.Idle || EnvironmentScanSpeaker.IsInputPageBlocked()) return;
-        // 让位，不打断也不排队。2026-10-07 补 PassiveSpeech：原来那个 A11yTolk.IsSpeaking()
-        // 在 NVDA 下**恒为 false**（Tolk 的 NVDA 驱动没实现，见 A11yTolk.IsSpeaking 注释），
-        // 于是雷达每 3 秒一次照样抢断——掉落/「已击败」正好都在战斗里念，"念一半就没了"这条
-        // 路它是有份的。现在被动播报的"在念"是哨子给的准信，愿意让位了。
-        if (A11yTolk.IsSpeaking() || PassiveSpeech.IsSpeaking || now < _enemyTrackBusyUntilMs) return;
-        _lastEnemyTrackMs = now;
-        AnnounceEnemyLive(t);
-    }
-
-    /// <summary>念一次锁定怪此刻的血量/方位/距离（雷达用；血量口径与扫怪完全一致，2026-09-22 用户要求带上血量）。
-    /// 目标消失/读不到玩家位置 → 静默返回，解锁交给锁定巡检（TryReacquireEnemy/AutoUnlock）。
-    /// 这里**不看** bar.IsDead（那个标志不可靠，见 PollSlot 里 2026-08-10 的教训：战前就会标死，
-    /// 照它闭嘴会让雷达整场不响）；真死了血量念成 0%，巡检该解锁照旧解锁。</summary>
-    static void AnnounceEnemyLive(NavPoint t)
-    {
-        try
-        {
-            if (t.Actor == null || t.Actor.IsDestroyed) return;
-            var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
-            if (playerPos == null) return;
-            var p = t.Actor.GetActorLocation();
-            double dx = p.X - playerPos.Value.X, dy = p.Y - playerPos.Value.Y;
-            double dist = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
-            var dir = EnvironmentScanner.AzimuthToWord(CalcAzimuth(playerPos.Value, p.X, p.Y));
-            // 血量：血条被游戏点亮时用血条字段；第六章花果山那类"没点亮"的单位（BarType=None）
-            // 血条字段恒为 0，照念会念成 0%——改用游戏属性口径 Hp/HpMax（读不到给 -1，播报自动省略血量段）。
-            // 与 EnvironmentScanner.CollectEnemies 同款口径（2026-09-20 修）。
-            var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(t.Actor);
-            float hpPct = bar != null ? bar.BloodBarPercent * 100f : -1f;
-            if (bar == null || bar.BarType == BtlShare.EBGUBloodBarType.None)
-                hpPct = WorldEntityScanner.ReadHpPercent(t.Actor);
-
-            var text = EnvironmentScanner.FormatAliveTarget(t.Name, hpPct, dir, dist);
-            _enemyTrackBusyUntilMs = (long)Environment.TickCount + EstimateSpeechMs(text);
-            // 日志留实时坐标：排查"报的位置不对"时能跟玩家朝向对账（用户听不到坐标，纯给开发看）
-            A11yLog.Debug($"[NavMenu] 锁定怪雷达: {text} (坐标 {p.X:F0},{p.Y:F0},{p.Z:F0})");
-            Speak(text, interrupt: false);
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[NavMenu] 锁定怪雷达异常: {ex.Message}");
-        }
-    }
+    // ── 锁定怪实时位置雷达：2026-09-22 加，2026-10-08 撤 ────────────────────
+    // 撤掉的是"战斗中每 3 秒自动念一次锁定目标"这一路（TickEnemyTracker + AnnounceEnemyLive
+    // + 两个字段和一个间隔常量 + 本地估时函数 EstimateSpeechMs），以及 LockEnemy 里给它起拍的那一行。
+    // 为什么撤（用户 2026-10-08 需求）：它绑在 <c>_enemyLock</c> 锁槽上，而锁槽就是"锁定即导航"
+    // 那一套的门票——只想听方位/距离也得先锁一只怪，一锁上 RouteFollower 立刻开始带路导航，
+    // 不值当；怪被销毁重建时锁还会断，雷达跟着哑。
+    // **按键那一路一行没动**：\（<see cref="OnUpShortPress"/>）、G（<see cref="SpeakLockVitals"/>）、
+    // 手柄短按上键/下键（<see cref="SpeakCurrentLockLive"/> / <see cref="SpeakEnemyLocked"/>）
+    // 照旧按需念方位/距离/血量；<see cref="SpeakTarget"/> 与 <see cref="PollLockedTarget"/> 的
+    // 巡检/自动解锁也原样保留。
+    // 那个需求改由「战斗追踪」承担（设置菜单 → 战斗辅助 → 战斗追踪，2026-10-08 当天做好，
+    // 见 BM\Battle\CombatTracker.cs）：只读扫战场、不装锁槽、不起导航。
 
     static void PollSlot(NavPoint? t, string kind)
     {
@@ -1748,7 +1678,7 @@ public static class NavMenu
     // 不再走扫描循环（XInputPoller 锁定时分流到本方法）。
 
     /// <summary>键盘 G：只念锁定目标的血量（2026-10-03 用户键位表）。
-    /// 血量口径与锁定怪雷达 <see cref="AnnounceEnemyLive"/> 一字不差（血条被游戏点亮时用血条字段，
+    /// 血量口径与 <see cref="SpeakTarget"/> 那条实时播报路一字不差（血条被游戏点亮时用血条字段，
     /// 第六章花果山那类没点亮的走属性 Hp/HpMax）；锁的是静态目标（土地庙/剧情站）没有活体就直说
     /// "没有血量"，读不到就直说"读不到"——按了键必须有回音，静默会被当成键坏了。
     /// 一个锁都没有时那句由 <see cref="Speak"/> 出声。
@@ -1964,7 +1894,9 @@ public static class NavMenu
 
     /// <summary>近距 HRTF 方位"叮"：900ms 内跟随目标方位刷新（<100m 听声辩位用）。
     /// 2026-09-23 M2（计划 §5.4）：音色改用**尖嘀**（与"扫怪"同一个音），牵动下面四处一起变——
-    /// 锁定剧情站 / 播报锁定目标(锁怪雷达) / 接近目标 / 传送落点（用户已确认可接受）。</summary>
+    /// 锁定剧情站 / 按键播报锁定目标（\ / 手柄短按那两条路） / 接近目标 / 传送落点（用户已确认可接受）。
+    /// <para>2026-10-08：原来这里还兼着"锁怪雷达"那一声，雷达撤掉后这条注释跟着改口径
+    /// ——四个场景一个没变，只是"播报锁定目标"指的是按键那一路。</para></summary>
     internal static void PlayNearBeep(FVector targetPos, double az, double dist)
     {
         int gen = EnvironmentScanSpeaker.SpeechGen;   // 捕获代际（2026-08-30：双击取消后旧循环不再盘方向）

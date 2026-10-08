@@ -189,10 +189,12 @@ public static class SpatialBeep
         return PlayCore(tone, azimuthDeg, distMeters, 0.15, vol / 100.0);
     }
 
-    /// <summary>锁怪雷达那一声（计划 §5.4）：改用**尖嘀**（与"扫怪"同音色）。
-    /// 走这里的是 4 个场景：锁定剧情站 / 播报锁定目标(雷达) / 接近目标 / 传送落点
+    /// <summary>近距方位"叮"那一声（计划 §5.4）：**尖嘀**（与"扫怪"同音色）。
+    /// 走这里的是 4 个场景：锁定剧情站 / 按键播报锁定目标 / 接近目标 / 传送落点
     /// （都经 NavMenu.PlayNearBeep）。**音量不受三类扫描音量影响**（§7 M4 才做那一项），
-    /// 仍然只有距离衰减。</summary>
+    /// 仍然只有距离衰减。
+    /// <para>2026-10-08：原来这里写的是"锁怪雷达那一声"——雷达（战斗中每 3 秒自动念一路）
+    /// 当天撤掉，它从来没走过这个叮；这四个场景一个没变。</para></summary>
     public static void PlayRadar(double azimuthDeg, double distMeters)
     {
         PlayCore(_pingSharp, azimuthDeg, distMeters, 0.15);

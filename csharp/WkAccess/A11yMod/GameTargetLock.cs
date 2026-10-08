@@ -35,7 +35,8 @@ namespace WkAccess.A11yMod;
 /// 所以被拒绝时先用 <see cref="CameraTurnKeys.SeekTo"/> 把镜头自动转到这个怪身上，再锁一次。
 /// ②还是锁不上就退到 mod 自己的<b>强行锁定</b>兜底（<see cref="ForceLockFallback"/>）——
 /// 那半套就是手柄长按下键那套怪物锁（键盘上原来挂在 <c>Alt+I</c>，该键已于 2026-10-04 删除）：
-/// 装怪物槽 + 自动带路导航 + 战斗中每 3 秒报实时方位/血量。
+/// 装怪物槽 + 自动带路导航。
+/// （原文还写着"战斗中每 3 秒报实时方位/血量"——那条雷达 2026-10-08 撤掉，见 NavMenu 墓碑注释。）
 /// 两半的差别（原生锁定镜头跟着怪、攻击/技能自动选它；强行锁定只能"知道它在哪、怎么走过去"、
 /// **攻击不会自动对着它**）写在文档和安装说明里，播报里不啰嗦——只有原生确实不干了才退这一手。</para>
 ///
@@ -62,9 +63,11 @@ internal static class GameTargetLock
     /// 键盘回车（<see cref="KeyboardHotkeys.LockScannedTarget"/>，只有"最后扫到的是怪"才会调到）
     /// 与手柄下键长按（<c>NavMenu.OnDownLongPress</c>）。</para>
     /// <para><paramref name="alwaysForceSlot"/> = 手柄那条路专用：原生锁上之后**照样把 mod 锁槽装上**
-    /// （手柄的短按下键报实时方位、双击下键传送、战斗中每 3 秒雷达、带路导航全挂在锁槽上，
+    /// （手柄的短按下键报实时方位、双击下键传送、带路导航全挂在锁槽上，
     /// 原生锁只管镜头与攻击；不装的话手柄这些现有功能会一起丢）。键盘那条路保持"原生成了就不用兜底"，
-    /// 所以默认 false。</para></summary>
+    /// 所以默认 false。
+    /// （2026-10-08：原来这里还列着"战斗中每 3 秒雷达"——那条雷达当天撤掉，它挂在锁槽上是用户
+    /// 要撤它的直接原因，见 <c>NavMenu</c> 里那段墓碑注释。）</para></summary>
     public static void LockScannedEnemy(bool alwaysForceSlot = false)
     {
         try
@@ -124,14 +127,14 @@ internal static class GameTargetLock
             {
                 A11yLog.Info($"[锁定] 原生锁定成功：{name}（约 {meters:F0} 米）");
                 Speak("原生锁定成功");
-                // 手柄那条路：原生锁上之后再补装 mod 锁槽（带路导航/战斗雷达/短按下键报方位/双击传送
+                // 手柄那条路：原生锁上之后再补装 mod 锁槽（带路导航/短按下键报方位/双击传送
                 // 全挂在锁槽上）。装锁失败（例如转向那一秒玩家开了背包）只进日志——"原生锁定成功"
                 // 本身是真的，再补一句"锁不了"只会把人绕晕。导航起步播报由跟随线程稍后念（排队式），
                 // 不会被上面那句抢断。
                 if (alwaysForceSlot)
                     A11yLog.Info($"[锁定] 手柄路：{name} 带路锁槽"
                                   + (InstallForcedSlot(target, name, meters, "原生已锁上，补装带路锁槽", speak: false)
-                                     ? "已装（导航+雷达+短按方位+双击传送照旧）" : "没装上（原因见上一行）"));
+                                     ? "已装（导航+短按方位+双击传送照旧）" : "没装上（原因见上一行）"));
                 return;
             }
 
@@ -172,7 +175,7 @@ internal static class GameTargetLock
                 if (alwaysForceSlot)
                     A11yLog.Info($"[锁定] 手柄路：{name} 带路锁槽"
                                   + (InstallForcedSlot(target, name, meters, "转向后原生锁上，补装带路锁槽", speak: false)
-                                     ? "已装（导航+雷达+短按方位+双击传送照旧）" : "没装上（原因见上一行）"));
+                                     ? "已装（导航+短按方位+双击传送照旧）" : "没装上（原因见上一行）"));
                 return;
             }
 
@@ -211,13 +214,13 @@ internal static class GameTargetLock
             return false;
         }
 
-        A11yLog.Info($"[锁定] 锁槽已装：{name}（{why}，约 {meters:F0} 米）——带路导航已开工，战斗中每 3 秒报方位/血量");
+        A11yLog.Info($"[锁定] 锁槽已装：{name}（{why}，约 {meters:F0} 米）——带路导航已开工");
         return true;
     }
 
     /// <summary>原生锁定彻底没戏时的兜底（2026-10-04 用户想法）：改用 mod 自己的<b>强行锁定</b>——
-    /// 就是手柄长按下键那套（<see cref="NavMenu.ForceLockEnemy"/>：装怪物槽 + 立刻发起自动带路导航
-    /// + 战斗中每 3 秒报实时方位/血量；键盘上原挂在 <c>Alt+I</c>，该键 2026-10-04 删除）。
+    /// 就是手柄长按下键那套（<see cref="NavMenu.ForceLockEnemy"/>：装怪物槽 + 立刻发起自动带路导航；
+    /// 键盘上原挂在 <c>Alt+I</c>，该键 2026-10-04 删除）。
     ///
     /// <para><b>为什么放在原生之后</b>：两半能给的差得远——原生锁定镜头跟着怪、攻击/技能自动选它；
     /// 强行锁定只有"它在哪个方向、多少米、怎么走过去"。有原生就绝不用兜底。</para>

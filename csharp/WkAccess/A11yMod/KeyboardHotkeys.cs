@@ -113,7 +113,7 @@ internal static class KeyboardHotkeys
         NavMenu.OnUpShortPress();
     }
 
-    /// <summary>G：播报锁定目标的血量（与锁定怪雷达同一口径）。</summary>
+    /// <summary>G：播报锁定目标的血量（口径与 <c>NavMenu.SpeakTarget</c> 那条实时播报一字不差）。</summary>
     public static void SpeakLockVitals()
     {
         Fire("G 锁定目标血量");

@@ -56,10 +56,12 @@ public static class A11yTolk
     // ── 自估"这句还要念到什么时候"（2026-09-22，排队播报用）──────────────────────
     // 由来：NVDA 下 Tolk_IsSpeaking 恒 false（见 IsSpeaking 注释），"念完没有"根本问不到；
     // 排队播报（SpeechQueue）必须知道什么时候轮到它，只能按字数估一个截止时刻。
-    // 经验值与 NavMenu 雷达同一套（300ms 基准 + 170ms/字），再加 250ms 余量——估短了会
+    // 经验值与 NavMenu 那条 3 秒雷达同一套（300ms 基准 + 170ms/字），再加 250ms 余量——估短了会
     // 提前插嘴把上一句尾巴切掉，估长了只是多等一会儿，所以宁松不紧。
-    // 2026-10-01：排队线（A11y/SpeechQueue.cs）已按用户要求整体下线，本自估机制**目前没有使用者**；
-    // 留着给以后升级 NVDA 读屏后用真实的"是否正在念"重做播报协调时用（到那时按字数估时即可退场）。
+    // （2026-10-08：雷达连同它自己那份同款估时一起撤了，这里就是全项目唯一一份。）
+    // 2026-10-01：排队线（A11y/SpeechQueue.cs）已按用户要求整体下线，本自估机制一度没有使用者；
+    // 2026-10-08 起由「战斗追踪」（BM/Battle/CombatTracker.cs）通过 IsLikelySpeaking 读它——
+    // 那条 3 秒定时播报开口前要问一句"现在有没有人在念"，NVDA 下只有这个自估值问得到。
     const int EST_BASE_MS = 300;
     const int EST_CHAR_MS = 170;
     const int EST_PAD_MS = 250;
@@ -194,8 +196,9 @@ public static class A11yTolk
     /// <summary>自估"读屏大概还占着嗓子"（离上次开口还没到自估截止时刻）。
     ///
     /// 为什么不用 <see cref="IsSpeaking"/>：NVDA 驱动没实现它，恒 false，问了等于没问。
-    /// 用途：判断"上一句念完没有"。排队线 2026-10-01 已下线，暂无使用者，留给以后用真实
-    /// IsSpeaking 重做播报协调时用。
+    /// 用途：判断"上一句念完没有"。排队线 2026-10-01 已下线；2026-10-08 起的使用者是
+    /// <c>BM/Battle/CombatTracker</c>（「战斗追踪」每 3 秒开口前问一句，有人在念就跳过这一跳、不抢断）；
+    /// 以后升级到"问得到真话"的 NVDA 时，这里可以退场。
     /// 注意：只统计走本类的播报，读屏自己去念别的东西（浏览网页等）不在内。</summary>
     public static bool IsLikelySpeaking
         => _spokenOnce && Environment.TickCount - _busyUntilMs < 0;
