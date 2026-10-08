@@ -70,7 +70,9 @@ public static class DefeatSpeaker
                 bar.BarType != BtlShare.EBGUBloodBarType.EliteBar) return;
 
             string name = EnvironmentScanner.ResolveUnitName(victim, out _);
-            if (name == "怪物" || name == "NPC") name = "头目";   // 名字都没解析出来，退而求其次
+            // 2026-10-08：名字链不再返回「怪物」，没真名时给的是等级兜底词（妖王/头目/小妖）——
+            // 那就照念等级词（跟下键扫怪同一口径），只有 NPC 路径（任务人物没查出来）才退回「头目」。
+            if (name == "NPC") name = "头目";
             string speakText = $"已击败 {name}";
             A11yLog.Info($"[DefeatSpeaker] 已击败 {name}");
             // 复查记录 Ctrl+L（2026-10-01）：排队线下线后这句再没有"被掐自动补念"兜底，

@@ -14,7 +14,8 @@ namespace WkAccess.BM.Navigation;
 /// 3) 单位战斗信息扩展表（BGW_GameDB.GetUnitBattleInfoExtendDesc(GetFinalBattleInfoExtendID(单位)).UnitName，
 ///    2026-09-20 加）——2.0 新内容（神之猎场/试炼）单位没有影神图卡，名字在这张表里；
 /// 4) 手工 resId 兜底表 _resIdFallback；
-/// 5) 兜底"怪物"。
+/// 5) 兜底「妖王／头目／小妖」——按血条等级取游戏自己的词（<see cref="UnnamedWord"/>，
+///    2026-10-08 用户要求：扫怪**不再念**「怪物/Boss」这种没有任何信息的兜底词）。
 /// Boss 判定不在此处：统一走 BUC_UnitBarInfoData.BarType（EnvironmentScanner/RouteFollower/StoryData 同源，
 /// 2026-08-09 移除血条池备用通道——GetEnemies 无消费方，且事件订阅可能不触发）。
 /// </summary>
@@ -101,7 +102,7 @@ public static class EnemyTracker
         // 于是改成「青蛙」。与 4180~4185 六只猎物同源（SZLC 补充表 UnitName 为空、zh locres 没有对应
         // 词条、影神图无卡），只能按资产名+游戏用词念。**同批还有 UNIT_szlc_Wa_01 / hema_01 /
         // xishuai_01 / tanglang_01 / WildBoar / Hedgehog / Scorpion / mouse 等**：中文名定不下来或
-        // 游戏文本里没有对应词的（鼠奴守 0 次、鹰嘴鹭 0 次）一律不写，宁可不写、让它照实念「怪物」，
+        // 游戏文本里没有对应词的（鼠奴守 0 次、鹰嘴鹭 0 次）一律不写，宁可不写、让它走等级兜底词，
         // 也不写错名。以后遇到就按日志里的 `(res=xxxx 类名)` 逐条补。
         { 4718, "青蛙" },          // UNIT_szlc_Bullfrog_02_C（SZLC_Frog/AmericanBullfrog）
         // ── 2026-09-20 五次补充：官方「单位战斗信息扩展（SZ 补充表）」里有名字、影神图卡表里没有的条目 ──
@@ -181,6 +182,21 @@ public static class EnemyTracker
         // 2026-09-29 用户要求补这个名字。影响面：下键扫怪（Ctrl+Q 含环境单位时）/ 受击播报 /
         //   锁定与传送的目标名都会跟着念。以后想改口语名只动这一行。
         { 4499, "大铁球" },        // TAMER Hys Ballforround（Unit_HYS_BallForRound_C；HYS_Ball_01）
+        // ── 2026-10-08 补充：复战/连战与日常扫怪里「五级名字源全空」的 boss 级单位 ────────────────
+        // 起因（用户要求）：「把名字补全，我不希望扫到怪物和boss」。做法：拿游戏自己的三张表反查身份——
+        //   ① 死亡表现表 `FUStUnitDeadDesc` 的 DeathDispConfigPath（单位自己的资产路径）；
+        //   ② 受击配置表 `FUStUnitBeAttackedInfoDesc` 的 UnitBeAttackedConfigPath；
+        //   ③ 官方 GM 摆位表的 CategoryName；中文名一律取 **zh locres 里真有的词**（逐字查过）。
+        // 纪律不变：**认不出身份的一律不写**（宁可念等级兜底词「妖王/头目/小妖」，也不编名字）。
+        // 这几条的 resId 依据、以及「查不出来」的那批，见 docs/LESSONS-新内容单位名字.md 第八节。
+        { 7402, "石卵" },          // 死亡配置 = Enemy/MGD/MGD_ftxd/UDDC_mgd_yuan_egg（石猿的蛋）；locres「石卵」7 次
+        { 4441, "阴阳鱼" },        // 死亡+受击配置都在 Enemy/HYS/HYS_TuDi_01（火焰山土地公）；locres「阴阳鱼」3 次
+        { 4442, "阴阳鱼" },        // 同上（土地公那一对阴阳鱼，30 万血；2026-09-20 曾被坐标兜底借成「火焰山土地」）
+        { 7002, "大圣残躯" },      // 受击配置 = Enemy/MGD/MGD_JSDS（＝7001 大圣残躯同族），阶段体照念本体名
+        { 1000, "空单位" },        // GM 表 CategoryName = Gycy Emptyunit（占位空单位，游戏没给它名字）
+        { 4191, "空单位" },        // 同上：Tamer_gycy_emptyunit（实机日志 2026-10-08 07:04 `Unit_emptyunit_C`）
+        { 3500, "弥勒" },          // GM 表 CategoryName = Lys Mile；locres「弥勒」12 次
+        { 3999, "土地公" },        // GM 表 CategoryName = Lys Tudi；locres「土地公」15 次
     };
 
     /// <summary>2.0「神之猎场(SZLC)」环境生物（2026-09-20 用户实测，2026-09-21 补青蛙）：有血条数据组件、
@@ -257,9 +273,9 @@ public static class EnemyTracker
     /// <summary>物种词表：认 actor 类名 / 资产路径里的**整段单词**（`UNIT_szlc_Bullfrog_02_C` → Bullfrog → 牛蛙；
     /// `.../SZLC_rabbit/UDDC_szlc_rabbit` → rabbit → 兔子），不做模糊猜词。
     /// 用途：游戏自己的名字表里**压根没有**这只单位时（2.0 环境生物那批：SZ 补充表 UnitName 为空、
-    /// zh locres 没词条、影神图没卡、手工表也没有）至少念出"是什么东西"，而不是「怪物」。
+    /// zh locres 没词条、影神图没卡、手工表也没有）至少念出"是什么东西"，而不是没信息量的等级词。
     /// 纪律：每个词都要有出处（注释里写明资产路径或实机日志）；**中文定不下来的一律不收**——
-    /// 宁可念「怪物」也不写错名（docs/LESSONS-新内容单位名字.md）。</summary>
+    /// 宁可念等级兜底词「妖王/头目/小妖」也不写错名（docs/LESSONS-新内容单位名字.md）。</summary>
     static readonly Dictionary<string, string> _assetWords = new(StringComparer.OrdinalIgnoreCase)
     {
         // 2.0「神之猎场(SZLC)」野生动物：六只猎物的中文名本来也是按资产名念的
@@ -294,7 +310,8 @@ public static class EnemyTracker
         { "daoshi",     "道士" },   // UNIT_szlc_daoshi_01/03/04（「道士」113 次；具体是哪位道人认不出时才用这个通用词）
         // ── 2026-09-21 三次补充：拿"判决段"（unit-names-dump.txt 的 D 段）剩下的 41 个**有资产路径**
         //    却仍念「怪物」的单位，按资产物种词逐个核（游戏文本计数见行尾）。剩下 101 个连资产路径
-        //    都没有（游戏数据里没有死亡配置，基本是内部/未启用单位），认不出物种 → 继续念「怪物」。
+        //    都没有（游戏数据里没有死亡配置，基本是内部/未启用单位），认不出物种 → 走等级兜底词
+        //    （2026-10-08 起：妖王/头目/小妖，不再念「怪物」）。
         { "Lang",       "狼" },     // GYCY_Lang_01A/03/04/05/06/08（「狼」165 次；第一章那群狼的未收录变体）
         { "Xiong",      "熊" },     // GYCY_Xiong_02（「熊」46 次）
         { "Seng",       "僧" },     // GYCY_Seng_01/03（「僧」137 次）
@@ -305,11 +322,24 @@ public static class EnemyTracker
         { "xiezijing",  "蝎子精" }, // PSD_xiezijing_01（「蝎子精」3 次）
         { "chongluan",  "虫卵" },   // PSD_chongluan_01（「虫卵」5 次）
         { "princexiaozhang", "小张太子" }, // LYS_princexiaozhang（「小张太子」6 次）
+        // ── 2026-10-08 四次补充：复战/连战里「没名字的 boss 级单位」按资产物种词补 ────────────────
+        // 这四条都是**按类名整词命中**（不是 resId），所以同族的所有变体一起有名字——比一条条写 resId 更耐新内容。
+        // 中文名照样取游戏自己的词（zh locres 计数见行尾；查法：UTF-16LE 双对齐逐字搜，见 LESSONS 第八节）。
+        { "hawk",   "鹰" },   // Unit_mgd_hawk_01_C（隐梅山·二郎神那场的鹰；实机日志 2026-10-08 07:23 「怪物」）
+                              //   ——「鹰」11 次
+        { "tiger",  "虎" },   // Tamer Mgd Tiger（与上面的鹰**共用一个 resId 8002**，只能靠类名分开念）；
+                              //   「虎」477 次。5 个字母 < 6，只走整词匹配，不会误命中别的词
+        { "wolf",   "狼" },   // HYS_wolf_test（4099，火焰山的测试狼）；「狼」178 次
+        { "fox",    "狐狸" }, // HYS_fox_01（4024）；「狐狸」11 次
         // 以下是**故意不收**的（要么中文定不下来，要么游戏文本里没这个词）：
         //   HFM_ShuNuShou（鼠奴守 0 次，也可能是"鼠弩手"）、HFM_RouBianFu（蝙蝠 0 次）、
-        //   LYS_yaoseng（妖僧 0 次）、LYS_KJL_Patrol（缩写 KJL，不猜）、LYS_RuYiLong（如意龙 0 次）、
-        //   HYS_TuDi_01（4441/4442 那两个没名字的连战变体，见 LESSONS 文档"没敢乱起名"）、
-        //   HYS_JJShou / PSD_YouYan / GYCY_YanJianXi / HFM_ShiTongLing / HFM_ShanZhen(山魈 0 次)。
+        //   LYS_yaoseng（「妖僧」在 locres 里只出现在「变身化作妖僧」这种变身词条里，不是怪的名字）、
+        //   LYS_KJL_Patrol（缩写 KJL，不猜）、LYS_RuYiLong（如意龙 0 次）、HYS_YuMian（玉面只出现在
+        //   「玉面公主/玉面狸精」的人物词条里，跟 4021 这只对不上）、
+        //   HYS_JJShou（4004，金睛兽有词但它和 4110 璧水金睛兽是不是同一只没证据）、
+        //   PSD_YouYan（幽眼 0 次）、GYCY_YanJianXi（6006，只有资产名）、HFM_ShiTongLing（石统领/童铃 0 次）、
+        //   HFM_ShanZhen 与 HYS_Shanzhen（山魈 0 次、山神 37 次但 ShanZhen 对不上）。
+        //   —— 这些一律走等级兜底词（妖王/头目/小妖），**不编名字**。
     };
 
     /// <summary>按物种词表翻译一段资产名/类名文本（整词匹配，长词优先）。认不出返回 null。
@@ -373,7 +403,7 @@ public static class EnemyTracker
             lock (_assetNameCache) _assetNameCache[cls] = hit;
             // 只记一行/类名：认出来了记"翻译成啥"，认不出记"下次照这个类名补词表"
             if (hit != null) A11yLog.Info($"[EnemyTracker] 资产名认物种: {cls} → {hit}");
-            else A11yLog.Info($"[EnemyTracker] 资产名认不出（念「怪物」）: {cls}");
+            else A11yLog.Info($"[EnemyTracker] 资产名认不出（走等级兜底词）: {cls}");
             return hit;
         }
         catch { return null; }
@@ -394,7 +424,7 @@ public static class EnemyTracker
 
     /// <summary>进游戏时主动加载名字表（避免首次扫描才加载导致第一只怪没名字）。
     /// 2026-08-11 修复：只有成功解析出文件才置位——原"先置位后加载"在文件系统未就绪
-    /// （加载早期调用）时首次失败后名字表永久缺失，所有怪回退"怪物"/"Boss"。</summary>
+    /// （加载早期调用）时首次失败后名字表永久缺失，所有怪只能走等级兜底词。</summary>
     public static void EnsureNameTables()
     {
         if (_cardLoaded) return;
@@ -468,7 +498,56 @@ public static class EnemyTracker
         catch { }
     }
 
-    /// <summary>敌人名字（AActor 入口）：BGUCharacterCS → 反射 ResID → 缓存/表 → "怪物"。</summary>
+    /// <summary>无名单位的兜底词（2026-10-08 用户要求「我不希望扫到怪物和boss」）：
+    /// 五级名字源全空时**不再念「怪物／Boss」**，改念游戏自己的等级词——
+    /// Boss 血条（或品质档 FinalBoss/NormalBoss，血条没点亮时用）=「妖王」、
+    /// 精英血条（或 CoreElite/NormalElite）=「头目」、其余 =「小妖」。
+    /// 三个词都是游戏文本里真有的（zh locres：「妖王」46 次、「头目」7 次、「小妖」88 次），
+    /// 也是游戏击败条/影神图用的口径（`FUStBossRushConfigDesc.UnitDefeatType` = "妖王 ·"/"头目 ·"）；
+    /// 玩家听到「妖王」至少知道"这是妖王级的东西"，听「怪物」什么信息都没有。
+    /// **纪律不变**：这只是兜底词，不是名字——真名一律走上面五级链；日志会把
+    /// resId + 类名记下来（见 EnvironmentScanner.DescribeEnemy），以后照着补 <see cref="_resIdFallback"/>。</summary>
+    public static string UnnamedWord(AActor? unit)
+    {
+        bool boss = false, elite = false;
+        try
+        {
+            var bar = unit == null ? null : BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(unit);
+            if (bar != null)
+            {
+                boss = bar.BarType == BtlShare.EBGUBloodBarType.BossBar;
+                elite = bar.BarType == BtlShare.EBGUBloodBarType.EliteBar;
+            }
+            // 血条没点亮（BarType=None）的单位（第六章花果山/连战阶段体那类）血条判不出来，
+            // 再看游戏自己的品质档（`FUStUnitBattleInfoExtendDesc.QualityType`，就是影神图那套妖王/头目分档）。
+            if (!boss && !elite && unit is BGUCharacterCS u)
+            {
+                int id = BGU_DataUtil.GetFinalBattleInfoExtendID(u);
+                var desc = id > 0 ? BGW_GameDB.GetUnitBattleInfoExtendDesc(id) : null;
+                if (desc != null)
+                {
+                    switch (desc.QualityType.ToString())
+                    {
+                        case "FinalBoss":
+                        case "NormalBoss": boss = true; break;
+                        case "CoreElite":
+                        case "NormalElite": elite = true; break;
+                    }
+                }
+            }
+        }
+        catch { }
+        return boss ? "妖王" : elite ? "头目" : "小妖";
+    }
+
+    /// <summary>是不是「没解析出真名、只拿到兜底词」——扫描日志靠它决定要不要补 resId+类名
+    /// （<see cref="EnvironmentScanner.DescribeEnemy"/>），坐标兜底也靠它判"这个名字是不是空的"
+    /// （<see cref="EnvironmentScanner.ResolveUnitName"/> ③）。「怪物／Boss」是 2026-10-08 之前的旧兜底词，
+    /// 留在这里只为兼容旧调用点/旧日志。</summary>
+    public static bool IsUnnamedFallback(string? name)
+        => name == "妖王" || name == "头目" || name == "小妖" || name == "怪物" || name == "Boss";
+
+    /// <summary>敌人名字（AActor 入口）：BGUCharacterCS → 反射 ResID → 缓存/表 → 等级兜底词。</summary>
     public static string ResolveEnemyName(AActor actor)
     {
         try
@@ -493,7 +572,7 @@ public static class EnemyTracker
             if (byAsset0 != null) return byAsset0;
         }
         catch { }
-        return "怪物";
+        return UnnamedWord(actor);
     }
 
     /// <summary>反射读取 actor 上的 ResID（属性优先，字段兜底，遍历继承链）。</summary>
@@ -523,12 +602,12 @@ public static class EnemyTracker
         return 0;
     }
 
-    /// <summary>敌人名字（单位入口）：缓存 → B2D → "怪物"。</summary>
+    /// <summary>敌人名字（单位入口）：缓存 → B2D → 影神图卡 → 手工表 → 资产名 → 等级兜底词。</summary>
     public static string ResolveEnemyName(BGUCharacterCS? unit)
     {
         try
         {
-            if (unit == null) return "怪物";
+            if (unit == null) return UnnamedWord(null);
             int resId = unit.GetResID();
 
             // 1) CardDesc 映射（全怪含小怪）
@@ -581,7 +660,8 @@ public static class EnemyTracker
             if (byAsset != null) return byAsset;
         }
         catch { }
-        return "怪物";
+        // 7) 等级兜底词（2026-10-08）：不再念「怪物/Boss」，按血条等级念「妖王/头目/小妖」
+        return UnnamedWord(unit);
     }
 }
 

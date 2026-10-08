@@ -571,8 +571,6 @@ public static class EnvironmentScanner
                     }
 
                     var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(unit);
-                    bool isBoss = bar != null && (bar.BarType == BtlShare.EBGUBloodBarType.BossBar ||
-                                                  bar.BarType == BtlShare.EBGUBloodBarType.EliteBar);
                     // 血量：血条数据被游戏点亮时用血条字段；第六章花果山那类"没点亮"的单位
                     // （BarType=None）血条字段恒为 0，照念会念成"0%"——改用游戏属性口径 Hp/HpMax
                     // （读不到给 -1，播报自动省略血量段）。2026-09-20 修。
@@ -584,9 +582,10 @@ public static class EnvironmentScanner
                     // 实测坐标偏差可达 40+ 米（广智 areas.json 记录 vs story-coords 实测 ≈ 45 米），
                     // 且 Z 数据不一致，50 米 3D 上限会漏匹配回退"Boss"——改用 100 米水平距离，
                     // 与扫描半径（60m 水平）口径一致，覆盖偏差 + Boss 80m 活动范围）
-                    string name = ResolveUnitName(unit, out bool isBossLike);   // 内部已含"限当前地图"坐标兜底（2026-09-03）
-                    isBoss = isBoss || isBossLike;   // 坐标兜底命中 boss 分类点 → 提升为 Boss（2026-09-03 抽公共函数保留原行为）
-                    if (isBoss && name == "怪物") name = "Boss";
+                    // 2026-10-08 用户要求「不希望扫到怪物和boss」：没真名的单位由 ResolveUnitName 直接给
+                    // 游戏自己的等级兜底词（妖王/头目/小妖，见 EnemyTracker.UnnamedWord），
+                    // 所以这里**不再**把「怪物」改写成「Boss」（isBoss 那套提升逻辑一并删掉）。
+                    string name = ResolveUnitName(unit, out _);   // 内部已含"限当前地图"坐标兜底（2026-09-03）
 
                     result.Add(new ScanTarget
                     {
@@ -648,13 +647,13 @@ public static class EnvironmentScanner
         catch { return false; }
     }
 
-    /// <summary>扫描日志里单个怪物目标的描述。名字落到通用词（怪物/Boss/头目）时补上单位ID与类名——
-    /// 2026-09-20：新内容单位没有影神图卡时只念「怪物」，事后日志里什么线索都没有（那次神之猎场兔子
-    /// 只能靠攻击技能号 418355 反推 resId=4183）。正常解析出名字的目标不加后缀，日志不啰嗦。</summary>
+    /// <summary>扫描日志里单个怪物目标的描述。名字落到兜底词（妖王/头目/小妖，2026-10-08 前是"怪物/Boss/头目"）
+    /// 时补上单位ID与类名——2026-09-20：新内容单位没有影神图卡时只念「怪物」，事后日志里什么线索都没有
+    /// （那次神之猎场兔子只能靠攻击技能号 418355 反推 resId=4183）。正常解析出名字的目标不加后缀，日志不啰嗦。</summary>
     static string DescribeEnemy(ScanTarget t)
     {
         var s = $"{t.Name}@{t.Distance:F0}m{(t.HealthPercent >= 0 ? $"({t.HealthPercent:F0}%)" : "")}";
-        if (t.Name == "怪物" || t.Name == "Boss" || t.Name == "头目")
+        if (EnemyTracker.IsUnnamedFallback(t.Name))
         {
             int resId = 0;
             string cls = "";
@@ -875,7 +874,9 @@ public static class EnvironmentScanner
     /// 2026-09-17：③分两轮——先在"同层"（高度差 ≤ 25 米）登记点里找两类，找不到再整轮退回
     /// "只比平面距离"的老逻辑（老逻辑永远兜得住，只是会被上下层的点抢名字）。
     /// 2026-09-21：③**只对 Boss/精英级单位（BossBar/EliteBar）生效**，小怪与环境生物一律不借名字
-    /// ——认不出就照实念「怪物」（详见 ③ 处注释与 docs/LESSONS-新内容单位名字.md 第五节）。</summary>
+    /// ——认不出就不借（详见 ③ 处注释与 docs/LESSONS-新内容单位名字.md 第五节）。
+    /// 2026-10-08：没真名时**不再返回「怪物」**，而是 <see cref="EnemyTracker.UnnamedWord"/> 的等级兜底词
+    /// （妖王/头目/小妖）；第②步的"是不是没解析出真名"改用 <see cref="EnemyTracker.IsUnnamedFallback"/> 判。</summary>
     public static string ResolveUnitName(AActor unit, out bool isBossLike)
     {
         isBossLike = false;
@@ -886,9 +887,9 @@ public static class EnvironmentScanner
             var npc = ResolveNpcName(unit);
             if (npc != "NPC") return npc;
         }
-        // ② 怪物名字表
+        // ② 怪物名字表（没真名时返回等级兜底词：妖王/头目/小妖，2026-10-08 起不再是「怪物」）
         var name = EnemyTracker.ResolveEnemyName(unit);
-        if (name != "怪物") return name;
+        if (!EnemyTracker.IsUnnamedFallback(name)) return name;
         // ③ 坐标兜底（限当前地图 100m 水平匹配，2026-09-03 修跨地图误匹配）
         //    2026-09-17 分两轮："同层优先" → 再退回"只比平面距离"的老逻辑。
         //    起因（用户实测）：八戒二战时下键扫怪把满血在打的猪八戒念成"琴螂仙"——
@@ -899,8 +900,9 @@ public static class EnvironmentScanner
         //    游戏自己的名字表里没有它）蹲在广智/赤髯龙登记点 74~99 米外，被借成了「广智」「赤髯龙」
         //    ——用户下键听到「广智，100%，左方，19米」，可广智早打死了、坐标也对不上（同一轮 5 只
         //    青蛙全被借名：1 只广智 + 4 只赤髯龙；名字按用户要求用游戏自己的词「青蛙」）。同一批踩坑还有
-        //    4441/4442：在 1000 米高度差外被借成「火焰山土地/阴阳鱼」。小怪没有名字源就该念「怪物」；
-        //    借 80~100 米外的 Boss 名是**编造**，比没名字更糟。（LESSONS-新内容单位名字.md 第五节「遗留」的根治做法。）
+        //    4441/4442：在 1000 米高度差外被借成「火焰山土地/阴阳鱼」。小怪没有名字源就不借名字
+        //    （2026-10-08 起小怪念等级兜底词「小妖」，这两个 unit 也已在手工表里定名「阴阳鱼」）；
+        //    借 80~100 米外的 Boss 名是**编造**，比等级兜底词更糟。（LESSONS-新内容单位名字.md 第五节「遗留」的根治做法。）
         var pos = unit.GetActorLocation();
         var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(unit);
         bool isBig = bar != null && (bar.BarType == BtlShare.EBGUBloodBarType.BossBar ||
@@ -931,7 +933,7 @@ public static class EnvironmentScanner
         }
         // 兜底也失败：Boss/精英级单位把单位ID+坐标记进日志（手工补"单位ID→名字"表的原始素材）
         LogFallbackOnce(resId, $"[Scan] 名字解析失败(Boss/精英): resId={resId} 位置=({pos.X:F0},{pos.Y:F0},{pos.Z:F0})");
-        return name;   // 兜底失败："怪物"（调用方决定显示什么）
+        return name;   // 兜底失败：等级兜底词（妖王/头目/小妖，2026-10-08 起不再返回「怪物」）
     }
 
     /// <summary>"同层"高度容差（米，2026-09-17）：坐标兜底第一轮只收高度差不超过它的登记点。
