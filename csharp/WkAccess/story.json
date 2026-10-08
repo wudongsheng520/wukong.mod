@@ -240,7 +240,7 @@
         ]
       },
       {
-        "name": "支线6·小雷音寺清理",
+        "name": "支线6·小雷音寺清理（雷音寺还未连通，传送就完事了）",
         "route": [
           { "name": "小雷音寺-寺门", "kind": "shrine" },
           { "name": "海上僧", "kind": "boss", "optional": true, "note": "东面" },
