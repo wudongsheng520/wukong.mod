@@ -10,7 +10,8 @@ namespace WkAccess.BM.Battle;
 /// <summary>
 /// 战斗追踪（2026-10-08 用户需求；设置菜单 → 战斗辅助 → 战斗追踪，**默认关**）：
 /// 开着的时候跑图，只要 ①<see cref="CombatGate.IsActive"/> 说"现在算一场战斗"、
-/// ②战场上找得到 Boss，就每 3 秒安静地报一句 Boss 的方位和距离（「灵虚子，右前方，12米」）。
+/// ②战场上找得到 Boss，就每 3 秒安静地报一句 Boss 的血量、方位和距离
+/// （「灵虚子，100%，右前方，12米」；血量是 2026-10-08 三改按用户要求加的，见下面那段）。
 ///
 /// <para><b>为什么要单独开一个开关（用户原话的意思）</b>：原来是拿 <c>NavMenu</c> 那条"锁定怪雷达"
 /// 顶这件事的——想让它报方位，就得先用按键锁一只怪，而 mod 的机制是**一锁怪就连带起导航**；
@@ -51,8 +52,20 @@ namespace WkAccess.BM.Battle;
 /// <b>坑记在这儿</b>：那条枚举声明成 <c>None, BossBar, EnemyBar, EliteBar, PlayerBar</c>，
 /// 数值上头目(3)反而比妖王(1)大——必须自己写档次表（<see cref="BarRank"/>），别拿数值排大小。</para>
 ///
-/// <para>不设距离门槛：血条亮着就是它在场上（大血条/精英条）。也不念血量百分比、不响"叮"
-/// （见下面"刻意不做的"）。</para>
+/// <para><b>2026-10-08 三改：加念血量百分比（用户原话）</b>：*"现在是播报：白衣秀士前方xx米，
+/// 我需要加上血量，具体就是：白衣秀士56% 前方xx米"*。血量不是新读的——本跳 <see cref="Best"/>
+/// 为了判等阶／交战状态本来就把那只单位的血条数据读了一遍，顺手把同一个结构里的
+/// <c>BUC_UnitBarInfoData.BloodBarPercent</c> 也带走（<see cref="Pick.HpPercent"/>），
+/// **不额外读第二次、不多一次枚举**。播报从此与按键那两处完全同模板——
+/// <see cref="EnvironmentScanner.FormatAliveTarget"/> 本来就是「名字，血量百分比，方位，距离米」
+/// （<c>G</c> 键问血量、<c>\</c> 键问方位走的都是它），这次只是把原先写死的 <c>-1f</c>
+/// （＝"血量未知，这一段省略"）换成真实读数；**读不到就仍旧传 -1f**，退回改前那句
+/// 「名字，方位，N米」，绝不编数字——"读不到"包括三种：血条数据为 null、读字段抛异常、
+/// 以及**整条血条数据没被游戏点亮**（<c>BarType=None</c> 那类单位连血量也是 0 占位，
+/// 照读会把一只正在打你的天兵念成"0%"，见 <see cref="BloodPercent"/>）。
+/// 百分比口径与屏幕上那条血条同源（大血条/精英条都是它）。</para>
+///
+/// <para>不设距离门槛：血条亮着就是它在场上（大血条/精英条）。响不响"叮"见下面"刻意不做的"。</para>
 ///
 /// <para><b>同一档里只报最近的那只</b>（连战里两个妖王一起上台）：人一次只能听一句，
 /// 两只都念等于把 3 秒钟塞满，还分不出该往哪转。</para>
@@ -82,9 +95,10 @@ namespace WkAccess.BM.Battle;
 /// mod 自己的剧情站点/传送确认菜单开着、或背包/商店这类输入型页面在台上时也不念
 /// （照抄撤掉那条雷达的让位规矩，见 <see cref="Poll"/> 里那段）。</para>
 ///
-/// <para><b>刻意不做的</b>：不念血量百分比（那是 <c>G</c> 键的事，3 秒念一次太吵，打 Boss 想知道
-/// 剩多少随时按 G）；不响"叮"（那声是近距 HRTF 听声辩位，跟这条定时播报不是一回事）；
-/// 不做快捷键（跟 <c>\</c>／<c>G</c> 不抢键，也免得战斗中误触）。</para>
+/// <para><b>刻意不做的</b>：不响"叮"（那声是近距 HRTF 听声辩位，跟这条定时播报不是一回事）；
+/// 不做快捷键（跟 <c>\</c>／<c>G</c> 不抢键，也免得战斗中误触）。
+/// （原来这里还写着"不念血量百分比，那是 <c>G</c> 键的事"——2026-10-08 三改按用户要求改成念了，
+/// 见上面那段；念法不是自己编的，就是 <c>G</c> 键同一个模板。）</para>
 /// </summary>
 public static class CombatTracker
 {
@@ -207,7 +221,7 @@ public static class CombatTracker
             try { bossPos = boss.GetActorLocation(); } catch { return; }
             double dx = bossPos.X - playerPos.X, dy = bossPos.Y - playerPos.Y;
             double dist = Math.Sqrt(dx * dx + dy * dy) / 100.0;
-            var text = EnvironmentScanner.FormatAliveTarget(_bossName, -1f,
+            var text = EnvironmentScanner.FormatAliveTarget(_bossName, pick.HpPercent,
                 EnvironmentScanner.AzimuthToWord(EnvironmentScanner.RecalcAzimuth(bossPos)), dist);
             double dzM = (bossPos.Z - playerPos.Z) / 100.0;
             if (Math.Abs(dzM) >= VERTICAL_HINT_M)
@@ -246,6 +260,8 @@ public static class CombatTracker
         public int Tier;
         /// <summary>它的血条条型是不是没被游戏点亮（<c>None</c>）——这种按头目档收下，日志里要分得清。</summary>
         public bool Unlit;
+        /// <summary>它的血量百分比（0~100；读不到时 -1＝播报里省略这一段，不编数字）。</summary>
+        public float HpPercent;
         /// <summary>它带没带 Boss 战标志（<c>PlayerInBossBattle</c>；只给日志用）。</summary>
         public bool ByFlag;
         /// <summary>这一场够格的妖王/终王几只（只给日志用）。</summary>
@@ -329,6 +345,7 @@ public static class CombatTracker
                 best.Tier = tier;
                 best.Unlit = unlit;
                 best.ByFlag = flag;
+                best.HpPercent = BloodPercent(bar);
                 bestDist = d;
             }
         }
@@ -356,6 +373,26 @@ public static class CombatTracker
             }
         }
         catch { return 0; }
+    }
+
+    /// <summary>血量百分比（0~100；读不出来时回 -1＝播报里省略这一段，不编数字）。
+    /// 与 <c>NavMenu.SpeakTarget</c>（<c>G</c> 键／<c>\</c> 键那两处）同一个字段、同一个换算
+    /// （<c>BloodBarPercent * 100f</c>）。只是把已经读出来的那份额血条数据里再取一个字段，
+    /// 不产生任何额外开销。
+    /// <para><b>为什么非正值一律当"读不到"</b>：血条数据整条没被游戏点亮的单位（<c>BarType=None</c>，
+    /// 第六章花果山天兵那类，本模块按头目档收下）**血量和条型是一起没点亮的**——
+    /// <c>WorldEntityScanner</c> 里记着实测（resId 1888 犬天兵：<c>BarType=None</c>、
+    /// <c>BloodBarPercent=0</c>、<c>IsInBattle=False</c>、<c>IsDead=False</c>）。照读就会把一只
+    /// 正在打你的活单位念成"0%"——那是编数字；真 0%（正好这一跳死掉的）省掉这一段也不损失什么，
+    /// 下一秒它就从敌人列表里没了。所以要的是"读到的正数才念"。</para></summary>
+    static float BloodPercent(BUC_UnitBarInfoData bar)
+    {
+        try
+        {
+            float v = bar.BloodBarPercent * 100f;
+            return v > 0f ? v : -1f;
+        }
+        catch { return -1f; }
     }
 
     /// <summary>日志里那一小句"凭什么念它"：档次词 + 带没带 Boss 战标志（只给日志用）。</summary>
