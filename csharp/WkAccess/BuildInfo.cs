@@ -104,7 +104,19 @@ internal static class BuildInfo
     ///    播报的 cancelSpeech 抢断，两轮都没解，这一版没带。
     /// 口径同步：`CombatGate` / `SceneMonitor.Polling` / `NavMenu` / `GameTargetLock` / `SpatialBeep` /
     /// `KeyboardHotkeys` / `A11yTolk` / `PassiveSpeech` 里所有"雷达"字样都改成"战斗追踪"，一处不留。
-    internal const string ModVersion = "26.10.8";
+    /// 同日的 v26.10.8.1：两处小改动（用户点名，都是"听到什么"的变化，没有新开关、没有新按键）——
+    /// ① **「战斗追踪」加念血量百分比**（用户原话「现在是播报：白衣秀士前方xx米，我需要加上血量，
+    ///    具体就是：白衣秀士56% 前方xx米」）：血量取自那一跳为判等阶／交战状态**已经读过**的
+    ///    `BUC_UnitBarInfoData.BloodBarPercent`（`CombatTracker.BloodPercent`），不额外读、不多一次枚举；
+    ///    播报模板与 G 键／`\` 键共用 `EnvironmentScanner.FormatAliveTarget`（「名字，血量百分比，方位，距离米」），
+    ///    只是把原先写死的 -1f 换成真实读数。读不到就照旧省略那一段——**包括整条血条没被点亮的
+    ///    `BarType=None` 单位**（它们的血量字段是 0 占位，照念会报"0%"），绝不编数字。
+    /// ② **第 3 章支线6 的线路名补括号提示**（用户原话照抄，一字未改）：story.json 里
+    ///    「支线6·小雷音寺清理」→「支线6·小雷音寺清理（雷音寺还未连通，传送就完事了）」。
+    ///    线路名（`StoryData.StoryLine.Name`）只用于显示与朗读（面板标题、线路行"1、主线"、
+    ///    进线路那句"进入支线6…，共3站"、两行日志），**不参与名字匹配、不查 NormalizeName**，
+    ///    带括号零风险；这条惯例已补进 docs\章节站点制作工作流.md §5.7。
+    internal const string ModVersion = "26.10.8.1";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
