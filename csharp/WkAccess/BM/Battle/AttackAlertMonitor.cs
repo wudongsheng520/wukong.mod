@@ -2184,15 +2184,9 @@ public static class AttackAlertMonitor
         SaveSegments(asyncWrite: true);
     }
 
-    /// <summary>立即把内存学习成果落盘（游戏线程调用，2026-08-29 老师核对后新增）。
-    /// 战斗期间写盘被节流成"最多每 5 秒一次"，战斗结束没人触发写盘——最后 ≤5 秒学到的段
-    /// 一直留在内存（脏标记），崩溃/强退会真丢，Ctrl+S 同步到的也是缺最后几招的旧文件。
-    /// 同步前调用：先落盘，盘上文件才代表"此刻全部学习成果"。不脏时 Save 内部直接跳过，零开销。
-    /// 2026-09-28：随"起手→命中"学习库一并删掉了 SaveTimingsNow 那一半，现只剩招式表。</summary>
-    public static void FlushLearned()
-    {
-        try { SaveSegmentsNow(); } catch { }
-    }
+    // 2026-10-08 清理：FlushLearned（"Ctrl+S 技能表同步前先落盘再同步"那一半）随键盘绑定全撤
+    // （2026-08-30 commit 9a0cfb8）失去唯一调用者，已删；落盘主路 SaveSegmentsSoon／
+    // SaveSegmentsNow 与节流那套不变。
 
     // ════════════════ 工具 ════════════════
 

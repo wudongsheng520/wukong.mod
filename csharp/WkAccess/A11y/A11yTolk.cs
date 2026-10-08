@@ -1,6 +1,5 @@
 using System;
 using System.Runtime.InteropServices;
-using System.Threading;
 
 namespace WkAccess.A11y;
 
@@ -79,14 +78,10 @@ public static class A11yTolk
     // （掉落被念一半就没了）已由 SpeechQueue 的补念机制修掉，这条无差别大喇叭就只剩刷屏，
     // 还会让 5MB 截断提前冲掉真问题的证据。故降为 Debug（fileMinLevel=Info，文件日志不再收录，
     // 需要时把门槛调回 Debug 即可全看见）。
-    // ⚠️ 只降级了日志文字：下面那个抢断代际计数器必须保留，SpeechQueue 的"被掐断自动补念"在读它。
-    static int _interruptSeq;                     // 抢断代际：每有一次抢断式开口 +1（排队线据此判"我被掐了"）
+    // 2026-10-08 清账：排队线那会儿给外部读的两个口随排队线下线了——抢断代际
+    // （InterruptSeq）与自估结束时刻（EstimatedEndMs）全仓再无人读，已删；那个代际计数器
+    // 也没有读者，连自增一起去掉（日志文字照旧，只是不再记账）。
     static volatile string _lastText = "";        // 上一句文本（只为日志取前 20 字）
-    /// <summary>抢断代际（原子读）。排队线开口时读一次，之后变了就说明有人插嘴
-    /// （排队线 2026-10-01 已下线，暂无人读）。</summary>
-    public static int InterruptSeq => Interlocked.CompareExchange(ref _interruptSeq, 0, 0);
-    /// <summary>上一句自估念完的时刻（TickCount）。排队线用它算"还剩多少没念完"（同上，已下线）。</summary>
-    public static int EstimatedEndMs => _busyUntilMs;
 
     /// <summary>日志里只留开头，免得一条抢断日志把整句长文本抄一遍。</summary>
     static string Head(string? t, int n = 20)
@@ -232,7 +227,7 @@ public static class A11yTolk
             int start = interrupt ? now : Math.Max(now, _busyUntilMs);
 
             // 抢断留痕（2026-09-23）：抢断式开口时上一句自估还没念完 → 这次的开口就是"截断源"，记名字。
-            // 2026-09-28 降为 Debug（详见字段区注释）。整块只有这一行日志；代际计数器在块外，不受影响。
+            // 2026-09-28 降为 Debug（详见字段区注释）。整块只有这一行日志。
             if (interrupt && _spokenOnce && now - _busyUntilMs < 0)
             {
                 A11yLog.Debug($"{Prefix} ⚡抢断：上一句自估还剩 {(_busyUntilMs - now) / 1000.0:F1}s 没念完"
@@ -252,7 +247,6 @@ public static class A11yTolk
             _lastText = text;
             if (interrupt)
             {
-                Interlocked.Increment(ref _interruptSeq);
                 // 2026-10-07：告诉被动播报通道"这一下会把正在念的那句掐掉"——哨子因此不响属于
                 // 预期内（归因见 PassiveSpeech.SpeakOne），不能记成"哨子通道不灵"。
                 // 必须记在下面 Tolk_Speak 之前：NVDA 驱动是"先 cancelSpeech 再开口"，

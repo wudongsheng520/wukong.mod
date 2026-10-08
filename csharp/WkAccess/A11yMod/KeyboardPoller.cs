@@ -176,14 +176,10 @@ internal static class KeyboardPoller
         try { t?.Join(50); } catch { }
     }
 
-    /// <summary>此刻物理按住的 Ctrl（复查门内"Ctrl+回车=清空"要问的就是这一下）。</summary>
+    /// <summary>此刻物理按住的 Ctrl（复查门内"Ctrl+回车=清空"要问的就是这一下）。
+    /// <para>2026-10-08 清理：同款的 ShiftHeld／AltHeld 两个只读口全仓无人调，已删；
+    /// 轮询自己那份修饰键判定直接读 <c>KeyDown(VK_SHIFT/VK_MENU)</c>，不走这里。</para></summary>
     public static bool CtrlHeld() => KeyDown(VK_CONTROL);
-
-    /// <summary>此刻物理按住的 Shift。</summary>
-    public static bool ShiftHeld() => KeyDown(VK_SHIFT);
-
-    /// <summary>此刻物理按住的 Alt。</summary>
-    public static bool AltHeld() => KeyDown(VK_MENU);
 
     static void Loop()
     {

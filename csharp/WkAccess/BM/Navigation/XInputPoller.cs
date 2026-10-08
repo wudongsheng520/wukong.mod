@@ -701,6 +701,10 @@ public static class XInputPoller
     [DllImport("xinput1_4.dll")]
     static extern int XInputGetState(int dwUserIndex, out XINPUT_STATE pState);
 
+    // ⚠️ 这是 XInputGetState 的原生结构（XINPUT_GAMEPAD = 12 字节，XINPUT_STATE = 16 字节），
+    // 字段一个都不能删：mod 只读 wButtons／两根扳机，但少一个字段后面所有字段的偏移就全错，
+    // 而原生那边照旧写满 16 字节（托管结构装不下 = 越界写）。摇杆四项因此保留
+    // ——2026-10-08 清理时看着"没人读"，但那不是冗余。
     [StructLayout(LayoutKind.Sequential)]
     struct XINPUT_GAMEPAD
     {

@@ -101,8 +101,9 @@ public static class ConfirmSpeaker
     static int _fwLast = -1;            // 框架账上一次读数（变化才打日志，防每 200ms 刷屏）
     static bool _bookLogged;            // "弹窗刚开"那行账本对照只打一次
 
-    /// <summary>有确认弹窗、本类正在管（<see cref="A11yMod.UIFocusBuffer"/> 留痕用）。</summary>
-    public static bool IsDialogOpen => _handling;
+    // 2026-10-08 清理：IsDialogOpen 只读口（UIFocusBuffer 留痕用）随删存档弹窗那轮回滚
+    // （f9df4e6 归档在 keep/pre-rollback-20261007）失去唯一调用者，已删；
+    // _handling 仍是本类"我正在管这个弹窗"的真值。
 
     /// <summary>焦点链路看到确认弹窗按钮了（<see cref="A11yMod.UIFocusSpeaker"/> 调用）。
     /// 返回 true = 这一声该由焦点链路出；false = 让路。

@@ -62,8 +62,7 @@ internal static class NarrowCenterline
     /// <summary>沿线里程（cm）：0 = 中线首端（上桥那侧）。</summary>
     public static float AlongCm => _alongCm;
 
-    /// <summary>已登记的中线条数。</summary>
-    public static int LineCount => _lines.Count;
+    // 2026-10-08 清理：LineCount（已登记中线条数）全仓无人调，已删。
 
     /// <summary>登记窄桥中线（bundled-narrow.json，每座桥一条：map + line）。</summary>
     public static void SetLines(List<(string map, List<FVector> pts)>? lines)

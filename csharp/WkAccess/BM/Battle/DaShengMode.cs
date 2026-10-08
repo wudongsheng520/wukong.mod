@@ -44,8 +44,8 @@ public static class DaShengMode
     /// <summary>开关真值（只读）。默认关：重启后不接管任何东西。</summary>
     public static bool Enabled => _enabled;
 
-    /// <summary>补丁活没活（给测试/降级提示用）。</summary>
-    public static bool PatchHit => _patchHit;
+    // 2026-10-08 清理：PatchHit 只读口全仓无人调（"补丁活没活"的校验在 VerifyAfterEnable 里
+    // 直接读 _patchHit），已删；NotePatchHit 与 _patchHit 照旧。
 
     /// <summary>开关入口（设置菜单共用；落盘与「大圣模式：开启／关闭」那句播报由
     /// <c>SettingsRegistry.SetBool</c> 统一负责，这里不再重复念）。

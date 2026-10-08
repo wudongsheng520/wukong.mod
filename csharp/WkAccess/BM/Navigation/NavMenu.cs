@@ -163,7 +163,7 @@ public static class NavMenu
     static NavPoint? _interactLock;   // 右键：交互物（原 LT，2026-08-21 迁移）
     static NavPoint? _storyLock;      // 上键：剧情菜单 A 确认的剧情站（2026-08-10 独立槽，不再复用建筑槽）
 
-    public static bool IsEnemyLocked => _enemyLock != null;
+    // 2026-10-08 清理：IsEnemyLocked（只问"锁了没有"）全仓无人调，判定一律走 IsEnemyLockedOn；已删。
 
     /// <summary>怪物锁此刻锁着谁（null = 没锁）。回车锁定（<c>A11yMod/GameTargetLock</c>）用它判断
     /// "强行锁定这一半是不是已经在目标上"——原生锁定与强行锁定是两套独立的东西（2026-10-04）。</summary>

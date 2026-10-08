@@ -409,18 +409,9 @@ public static class EnemyTracker
         catch { return null; }
     }
 
-    /// <summary>手工兜底表里的名字（清单导出/排查用；没有返回 null）。不参与运行期名字链。</summary>
-    public static string? PeekManualName(int resId)
-        => _resIdFallback.TryGetValue(resId, out var n) && !string.IsNullOrEmpty(n) ? n : null;
-
-    /// <summary>影神图卡表里的名字（清单导出/排查用；没有返回 null）。不参与运行期名字链。</summary>
-    public static string? PeekCardName(int resId)
-    {
-        lock (_resIdToName)
-        {
-            return _resIdToName.TryGetValue(resId, out var n) && !string.IsNullOrEmpty(n) ? n : null;
-        }
-    }
+    // 2026-10-08 清理：PeekManualName／PeekCardName 两个"清单导出/排查"读口，随开发功能整块
+    // 移出主线（2026-08-30 commit 5ee8511）失去唯一调用者，已删；将来导出清单要用，
+    // 从归档分支 archive/dev-features-20261002 拿回来。运行期名字链不碰这两张表。
 
     /// <summary>进游戏时主动加载名字表（避免首次扫描才加载导致第一只怪没名字）。
     /// 2026-08-11 修复：只有成功解析出文件才置位——原"先置位后加载"在文件系统未就绪

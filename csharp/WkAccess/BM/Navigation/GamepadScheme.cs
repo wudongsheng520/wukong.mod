@@ -35,11 +35,8 @@ public static class GamepadScheme
     /// <summary>当前是不是类型一（MH 那套：RT 交互 + RT 是法术/技能组合键）。</summary>
     public static bool IsTypeA => Kind() == 1;
 
-    /// <summary>当前是不是类型二（DS 那套：X 交互 + LT 是法术/技能组合键）——mod 原来的口径。</summary>
-    public static bool IsTypeB => Kind() == 2;
-
-    /// <summary>当前档位编号（1=类型一 / 2=类型二），日志与播报用。</summary>
-    public static int CurrentKind => Kind();
+    // 2026-10-08 清理：IsTypeB／CurrentKind 两个只读口全仓无人调（判定一律走 IsTypeA 与
+    // Describe(kind)），已删；Kind() 仍是唯一档位来源。
 
     static int Kind()
     {

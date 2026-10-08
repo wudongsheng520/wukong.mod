@@ -29,7 +29,8 @@ public static class GameState
 
     // ── 公开只读属性 ──
 
-    public static GameScene CurrentScene => _currentScene;
+    // 2026-10-08 清理：CurrentScene 这个只读口随 F1 场景播报下线后无人读（判定一律走
+    // IsInGame / SceneChanged 事件），已删；场景枚举本身照旧。
     public static string CurrentMapName => _currentMapName;
     public static int CurrentLevelId => _currentLevelId;
     public static int CurrentChapter => _currentChapter;
