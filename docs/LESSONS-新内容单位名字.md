@@ -188,4 +188,61 @@ if (extend != null && !string.IsNullOrEmpty(extend.UnitName)) return extend.Unit
 > 等哪天再遇到一只印证的（日志里同一 resId 换一只单位、或 dump 里 4715 挂上资产路径），
 > 再挪进 ID 表并删掉词表条目。
 
+## 八、2026-10-08：兜底词从「怪物/Boss」改成等级词「妖王/头目/小妖」+ 补 8 个 resId / 4 个资产词
+
+用户原话：「**把名字补全，我不希望扫到怪物和boss**」。
+
+### 8.1 先查清楚"复战/连战里到底有没有没名字的 boss"
+
+掏游戏自己的名单表（`PakPeek.exe --pb <表名> --pbMax 300`，抽出的 .data 落在 `csharp/WkAccess/_extract/`）：
+
+| 表 | 内容 | 条数 |
+|---|---|---|
+| `BossReChallengeDesc` | 复战可选对手（`ConfigId` = `FUStBossRushConfigDesc.ID` = 单位 resId） | 87 |
+| `BossIterationsDesc` | 连战 9 组（`BossSuccessiveInfo` = 各场的"战斗信息扩展 ID"） | 9 组 / 40 场 |
+| `FUStBossRushConfigDesc` | 每场的关卡名 / TamerPath / ExtendID | — |
+
+**结论：名单里的对手本体 88 个 resId 全都能念出名字**（影神图卡 91 条命中、单位战斗信息扩展表 36 条命中，两条互补）。
+复核实锤（用户 2026-10-08 早晨那趟连战·梅山故人的实机日志）：白衣秀士 → 黄袍员外 → 翠笠武师（+火轮）→
+黑手道人 → 牛大哥 → 二郎显圣真君（+哮天犬）——六场全有名字。
+
+**真正扫不出名字的是"陪打的"**：阶段体 / 分身 / 陪打小怪 / 占位单位。最典型三个（都在复战·连战里能撞上）：
+`8002`（梅山·二郎神那场的**鹰与虎共用一个 resId**，实机日志 07:23:57 `Unit_mgd_hawk_01_C` →「怪物」）、
+`7402`（连战·心猿里石猿的蛋）、`4441/4442`（火焰山土地那场的一对 30 万血分身）。
+
+### 8.2 补进去的名字（每条都写清依据；**认不出的一律不写**）
+
+`EnemyTracker._resIdFallback` 新增 8 条（依据 = 死亡表现表 `FUStUnitDeadDesc` 的 `DeathDispConfigPath`、
+受击配置表 `FUStUnitBeAttackedInfoDesc` 的 `UnitBeAttackedConfigPath`、官方 GM 摆位表的 `CategoryName`；
+中文名一律取 zh locres 里**真有的词**）：
+
+* `7402 石卵`（死亡配置 `Enemy/MGD/MGD_ftxd/UDDC_mgd_yuan_egg`；locres「石卵」7 次）
+* `4441 / 4442 阴阳鱼`（两份配置都指向 `Enemy/HYS/HYS_TuDi_01`；locres「阴阳鱼」3 次，含独立条目）
+* `7002 大圣残躯`（受击配置 `Enemy/MGD/MGD_JSDS`，与 7001 同族）
+* `1000 / 4191 空单位`（GM 表 CategoryName = `Gycy/Tamer Emptyunit` 占位单位）
+* `3500 弥勒`、`3999 土地公`（GM 表 `Lys Mile` / `Lys Tudi`；locres 各 12 / 15 次）
+
+`EnemyTracker._assetWords` 新增 4 条（按**类名整词**命中，同族变体一起有名字）：
+`hawk→鹰`、`tiger→虎`（8002 那一对靠这个分开念）、`wolf→狼`、`fox→狐狸`。
+
+### 8.3 兜底词换成等级词（**这条是"再也不念怪物/Boss"的关键**）
+
+* `EnemyTracker.UnnamedWord(unit)`：Boss 血条 =「**妖王**」、精英血条 =「**头目**」、其余 =「**小妖**」。
+  三个词都是游戏自己的（zh locres：「妖王」46、「头目」7、「小妖」88 次；也是击败条
+  `FUStBossRushConfigDesc.UnitDefeatType` = "妖王 ·"/"头目 ·" 的口径）。
+* `EnemyTracker.IsUnnamedFallback(name)`：判"这个名字是不是兜底词"，坐标兜底（`ResolveUnitName` ③）
+  与扫描日志 `DescribeEnemy` 都改用它——**兜底词照样会把 resId + 类名写进日志**，以后照着补名字的工作流不变。
+* `EnvironmentScanner`：删掉 `if (isBoss && name == "怪物") name = "Boss";`（连同 `isBoss` 提升逻辑）；
+  返回点不再有「怪物」。`DefeatSpeaker` 只保留 `NPC → 头目` 那条，等级词原样念。
+* 词源查法（**别用普通 `Contains`**）：locres 是 UTF-16LE 且**不保证双字节对齐**——
+  要么按字节模式搜，要么把整个文件按偶/奇两种对齐各解一遍再数字符串。
+  用偶数对齐单解一遍会漏词（实测「妖僧」偶数对齐 0 次、双对齐 2 次）。
+
+### 8.4 仍然"没名字"的（走等级词，绝不编）
+
+官方表里连身份都查不到的 76 个 resId（内部/未启用单位为主；另有一批 `Player`/`PlayerSummon` 根本不会进扫描列表）
+——它们没有死亡配置、没有受击配置、GM 表也没有摆位。**这些念「妖王/头目/小妖」，不再念「怪物/Boss」。**
+判断方法：跑 `unit-names-dump.txt` 的 D 段（进游戏按一次下键导出），看"最终会念"那一列。
+
+
 
