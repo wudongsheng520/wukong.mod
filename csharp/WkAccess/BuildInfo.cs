@@ -83,9 +83,28 @@ internal static class BuildInfo
     ///    偏 40.1 米、正指着这段桥的北端入口（离"桥入口空气墙"12.4 米），远距锁站/传送会把玩家丢在桥口；
     ///    真身取自 HFM02_SandSkiing_Monster 的 TAMER_hfm_shawuliang_01a_C_0（官方 ResId=2005＝影神图「虎伥」，
     ///    连战 actor BRT_hfm02_huchang_C_0 同坐标），同款修法见 story.json 里「双头鼠」「辰龙」两站。
-    /// `CombatGate` 类本身保留并继续跑：它仍是"这算不算一场战斗"的唯一判据（锁怪雷达、筋斗云闸门、
-    /// 进/出战斗日志三处在用）。口径与回退见 docs\键盘键位表-20261003.md §二十二。
-    internal const string ModVersion = "26.10.6.3";
+    /// `CombatGate` 类本身保留并继续跑：它仍是"这算不算一场战斗"的唯一判据（筋斗云闸门、
+    /// 进/出战斗日志、战斗追踪三处在用；2026-10-08 前锁怪雷达也读它，那条雷达当天撤掉）。
+    /// 口径与回退见 docs\键盘键位表-20261003.md §二十二。
+    /// 2026-10-08 的 v26.10.8：两条新东西、两条数据、一处回滚（没有新按键）——
+    /// ① **新增「战斗追踪」，同时撤掉老的"锁定怪雷达"**（用户需求）：老雷达绑在锁槽上，而锁槽＝
+    ///    "锁定即导航"，只想听个方位也得先锁一只怪、一锁上就自动带路，怪被销毁重建时锁还会断；
+    ///    当天整条删除（`NavMenu` 里留墓碑注释），接替它的是设置菜单 → 战斗辅助 → 第 11 条
+    ///    「战斗追踪」（`battle.combatTracker`，默认关，实现见 `BM\Battle\CombatTracker.cs`）：
+    ///    进战斗且场上找得到 Boss 就每 3 秒报一次方位/距离，只读扫战场、不装锁槽、不起导航。
+    ///    **念谁**按血条等阶优先——妖王/终王（`BossBar`）> 头目/精英（`EliteBar`），同档取平面最近；
+    ///    小妖（`EnemyBar`）不念；开口前先问 `A11yTolk.IsLikelySpeaking` / `PassiveSpeech.IsSpeaking`，
+    ///    有人念就跳过这一跳（不抢断）。按键那几条（`\` / G / 手柄短按上下键）一字未动。
+    /// ② **第一章第 24 条内置折线**「翠竹林-蛇径（蛇径土地庙）→ 打坐点（旁边找马哥）」
+    ///    （42 点／平面 400.7m，bundled-paths.json，当天实录并实机验证通过——走的是反向）；
+    ///    同批还有 2026-10-07 的第 23 条「黄风怪 → 斯哈里国-沙门界」进包（那版的 zip 里没有它）。
+    /// ③ **两个站名补括号提示**（用户点名、原话照抄）：翠竹林-蛇径「从打坐点处导航可达，中途注意
+    ///    多用二段跳」、翠竹林-白雾泽「从广谋处沿内置路线可到达」（story.json）。
+    /// ④ **上一版那条"删存档第二问念出来了"已回滚**（`keep/pre-rollback-20261007`）：题面必被选项
+    ///    播报的 cancelSpeech 抢断，两轮都没解，这一版没带。
+    /// 口径同步：`CombatGate` / `SceneMonitor.Polling` / `NavMenu` / `GameTargetLock` / `SpatialBeep` /
+    /// `KeyboardHotkeys` / `A11yTolk` / `PassiveSpeech` 里所有"雷达"字样都改成"战斗追踪"，一处不留。
+    internal const string ModVersion = "26.10.8";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
