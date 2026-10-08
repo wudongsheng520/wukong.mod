@@ -40,6 +40,7 @@ public sealed class WkAccess : ICSharpMod
     static Action<string>? _onSoulSkillStrengthAnnounce;
     static Action<string>? _onAlchemyAnnounce;
     static Action<string>? _onChapterAwardAnnounce;
+    static Action<string>? _onBossRushSettleAnnounce;
     static Action<string>? _onLearnLegacyAnnounce;
     static Action<string>? _onBagSubTabAnnounce;
 
@@ -132,6 +133,10 @@ public sealed class WkAccess : ICSharpMod
         // 老写法只能按字数估 4~30 秒；走哨子后"念完没有"是问出来的真话）
         _onChapterAwardAnnounce = (text) => PassiveSpeech.Announce(text);
         ChapterAwardAnnouncer.OnAnnounce += _onChapterAwardAnnounce;
+        // Boss 挑战结算（复战/连战，2026-10-08 用户报「连战打完停在结算页一声不吭」）：同走被动播报
+        // ——摘要是长句，读屏念到一半被主动播报抢断是常态，走哨子后"念完没有"能问得准。
+        _onBossRushSettleAnnounce = (text) => PassiveSpeech.Announce(text);
+        BossRushSettlementAnnouncer.OnAnnounce += _onBossRushSettleAnnounce;
         _onLearnLegacyAnnounce = (text) => A11yTolk.Speak(text, true);
         LearnLegacyTalentAnnouncer.OnAnnounce += _onLearnLegacyAnnounce;
         _onBagSubTabAnnounce = (text) => A11yTolk.Speak(text, true);
@@ -338,6 +343,7 @@ public sealed class WkAccess : ICSharpMod
         if (_onSoulSkillStrengthAnnounce != null) SoulSkillStrengthAnnouncer.OnAnnounce -= _onSoulSkillStrengthAnnounce;
         if (_onAlchemyAnnounce != null) AlchemyAnnouncer.OnAnnounce -= _onAlchemyAnnounce;
         if (_onChapterAwardAnnounce != null) ChapterAwardAnnouncer.OnAnnounce -= _onChapterAwardAnnounce;
+        if (_onBossRushSettleAnnounce != null) BossRushSettlementAnnouncer.OnAnnounce -= _onBossRushSettleAnnounce;
         if (_onLearnLegacyAnnounce != null) LearnLegacyTalentAnnouncer.OnAnnounce -= _onLearnLegacyAnnounce;
         if (_onBagSubTabAnnounce != null) BagSubTabAnnouncer.OnAnnounce -= _onBagSubTabAnnounce;
 
@@ -376,6 +382,7 @@ public sealed class WkAccess : ICSharpMod
         SoulSkillStrengthAnnouncer.Stop();   // 土地庙炼精=精魂强化页播报（2026-08-16）
         AlchemyAnnouncer.Stop();   // 炼丹-药方/炼丹主页播报（2026-08-18）
         ChapterAwardAnnouncer.Stop();   // 通关结算/章节奖励页播报（2026-08-14）
+        BossRushSettlementAnnouncer.Stop();   // Boss挑战结算（复战/连战）播报（2026-10-08）
         LearnLegacyTalentAnnouncer.Stop();   // 根器页播报（2026-08-15）
         RouteFollower.Stop();   // 关键：mod 重载时必须停路线跟随线程，否则残留线程继续播报偏离循环
         NavigationBeacon.Stop();   // 声呐信标停（2026-09-03）

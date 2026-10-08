@@ -579,6 +579,19 @@ internal static class KeyBindings
                 return;
             }
 
+            // Boss 挑战结算页（UIBossRushSettlement，复战/连战，2026-10-08 用户报"连战打完一声不吭"）：
+            // Y 键按当前阶段读——奖励阶段=当前奖励物品名/品质/数量/描述，战绩阶段=完整战绩，
+            // 其余阶段=结算摘要。同 ChapterAward，用页面类型判断（不依赖 Evt_UIActived 的开关状态）。
+            if (BossRushSettlementAnnouncer.IsCurrentPage())
+            {
+                var settleDesc = BossRushSettlementAnnouncer.GetCurrentDetail();
+                if (!string.IsNullOrEmpty(settleDesc))
+                    A11yTolk.Speak(settleDesc!, interrupt: true);
+                else
+                    A11yTolk.Speak("当前没有可读的结算内容", interrupt: true);
+                return;
+            }
+
             // 根器页（LearnLegacyTalent）：Y 键读当前强化选项的"名字。描述"（2026-08-15）
             if (GameState.IsPageOpen((int)EnPageID.LearnLegacyTalent))
             {

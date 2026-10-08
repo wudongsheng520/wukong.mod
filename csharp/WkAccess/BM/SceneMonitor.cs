@@ -312,6 +312,7 @@ public static partial class SceneMonitor
             SoulSkillStrengthAnnouncer.NotifyPageActivated((EnPageID)pageId); // 土地庙炼精=精魂强化朗读（2026-08-16）
             AlchemyAnnouncer.NotifyPageActivated((EnPageID)pageId); // 炼丹-药方/炼丹主页朗读（2026-08-18）
             ChapterAwardAnnouncer.NotifyPageActivated((EnPageID)pageId); // 通关结算/章节奖励朗读（2026-08-14）
+            BossRushSettlementAnnouncer.NotifyPageActivated((EnPageID)pageId); // Boss挑战结算（复战/连战，2026-10-08）
             LearnLegacyTalentAnnouncer.NotifyPageActivated((EnPageID)pageId); // 根器朗读（2026-08-15）
             ConfirmSpeaker.NotifyPageActivated((EnPageID)pageId);       // 通用确认弹窗朗读（2026-09-30）
             if ((EnPageID)pageId == EnPageID.TravelNotesMain)

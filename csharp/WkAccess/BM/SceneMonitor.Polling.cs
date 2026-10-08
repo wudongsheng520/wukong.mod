@@ -84,6 +84,9 @@ public static partial class SceneMonitor
         // 通关结算/章节奖励页朗读（热重载兜底，2026-08-14）
         ChapterAwardAnnouncer.Poll();
 
+        // Boss 挑战结算页（复战/连战，2026-10-08 用户报「连战打完停在结算页一声不吭」）
+        BossRushSettlementAnnouncer.Poll();
+
         // 根器页朗读（热重载兜底，2026-08-15）
         LearnLegacyTalentAnnouncer.Poll();
 
