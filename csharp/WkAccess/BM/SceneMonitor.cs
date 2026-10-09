@@ -327,6 +327,7 @@ public static partial class SceneMonitor
             // 100/200ms 表发现"顶页不是本页"再收摊，那几支表已删，关闭通知必须走这条路。
             ShopAnnouncer.NotifyPageClosed((EnPageID)pageId);
             FarmAnnouncer.NotifyPageClosed((EnPageID)pageId);
+            AlchemyAnnouncer.NotifyPageClosed((EnPageID)pageId);
         }
         GameState.SetPageActive(pageId, active);
     }

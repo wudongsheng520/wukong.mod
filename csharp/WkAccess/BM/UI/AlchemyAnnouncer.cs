@@ -35,13 +35,21 @@ public static class AlchemyAnnouncer
     static int _lastRecipeId = -1;    // 当前药方 ID（-1=未初始化）
     static int _lastConfirmItemId;    // 确认子页当前物品 ID（0=子页未开）
     static int _lastConfirmNum;       // 确认子页当前数量（0=未就绪）
-    static int _confirmNotReady;      // 子页数据未就绪连续计数（防无限等待）
-    static int _pollTick;
-    static System.Threading.Timer? _timer;
-    // 2026-08-27 性能优化（老师方案）：原 50ms 是全代码库最快的轮询，20 次/秒投递游戏线程
-    // 做无缓存反射链；数量变化播报延迟 200ms 无感，降到 200ms 并对列表态提前短路。
-    const int PollIntervalMs = 200;
-    const int ConfirmReadyMaxTicks = 3;   // 子页数据就绪等待上限（3×200ms=600ms，超时即播当前值）
+    static bool _readyWaitedOnce;     // 子页刚打开时"等数量就绪"的一次性延时是否已挂过（每次打开只等一次）
+    static System.Threading.Timer? _readyTimer;   // 一次性：子页数量未就绪时 600ms 后按当时的值念
+    // 2026-08-27 性能优化（老师方案）：原 50ms 是全代码库最快的轮询 → 降到 200ms。
+    // 2026-10-10 性能改造（§四.8）：那支 200ms 读值表整支删除，改订 prop + 钩 UpdateContent。
+    const int ConfirmReadyWaitMs = 600;   // 子页刚打开时等"数量"就绪的上限（原 3×200ms）
+
+    // ── prop 订阅句柄（2026-10-10：替掉 200ms 读值表）──
+    static object? _ds;                          // 当前炼丹页 DataStore（页面级，关页即销毁）
+    static object? _confirm;                     // DataStore.TargetRecipeItem（DSMedicineSecConfirm）
+    static GSUIBiProp<bool>? _canInputProp;      // TargetRecipeItem.CanInput（子页开/关信号）
+    static GSUIBiProp<int>? _itemIdProp;         // TargetRecipeItem.ItemId（药方更换）
+    static GSUIBiProp<int>? _confirmNumProp;     // TargetRecipeItem.QuantitySelector.Num（数量）
+    static GSUIBiProp<bool>.ValueChangedHandler? _hCanInput;
+    static GSUIBiProp<int>.ValueChangedHandler? _hItemId;
+    static GSUIBiProp<int>.ValueChangedHandler? _hConfirmNum;
 
     /// <summary>页面激活通知（SceneMonitor.OnEvtUIActived 调用）。</summary>
     public static void NotifyPageActivated(EnPageID pageId)
@@ -50,45 +58,125 @@ public static class AlchemyAnnouncer
         else if (_active) StopListening();
     }
 
-    /// <summary>停止监听并释放定时器（mod 重载/卸载时调用）。</summary>
+    /// <summary>页面关闭通知（SceneMonitor.OnEvtUIActived 的 active=false 分支调用）：
+    /// 2026-10-10 起 200ms 表已删，退订与停表必须靠这个事件。</summary>
+    public static void NotifyPageClosed(EnPageID pageId)
+    {
+        if (pageId == EnPageID.MedicineRecipe || pageId == EnPageID.Alchemy) StopListening();
+    }
+
+    /// <summary>停止监听、退订并释放定时器（mod 重载/卸载时调用）。</summary>
     public static void Stop()
     {
         _active = false;
-        try { _timer?.Dispose(); } catch { }
-        _timer = null;
+        try { _readyTimer?.Dispose(); } catch { }
+        _readyTimer = null;
+        UnsubscribeProps();
     }
 
     static void StopListening()
     {
         _active = false;
-        try { _timer?.Dispose(); } catch { }
-        _timer = null;
+        try { _readyTimer?.Dispose(); } catch { }
+        _readyTimer = null;
+        UnsubscribeProps();
     }
 
-    /// <summary>外部轮询（SceneMonitor.OnTick 兜底调用，热重载后事件通道缺失时补启动）。</summary>
-    public static void Poll()
+    // ─────────────── 游戏通知订阅（2026-10-10 性能改造：替掉 200ms 读值表） ───────────────
+    // 游戏自己把这四条全订了（_decomp-b1ui\B1UI.GSUI\DSSecConfirm.cs:52-57，UIMedicineRecipe.cs:44-48）。
+    // 一律 prop.OnValueChanged += handler：BindValueToCustom 是 protected，Mod 从外部调不到。
+
+    /// <summary>订这一页自己的 prop（页面激活时调一次；DS 随页面销毁，关页即退订）。</summary>
+    static void SubscribeProps(GSUIPage topPage)
     {
         try
         {
-            var topPage = GSG.UIMgr?.GetStackTopUIPage();
-            if (topPage == null)
+            var ds = ReflectCache.FieldValue(topPage, "DataStore");
+            if (ds == null) { A11yLog.Warning("[Alchemy] 订 prop 失败: 拿不到 DataStore"); return; }
+            UnsubscribeProps();
+            _ds = ds;
+            _confirm = ReflectCache.FieldValue(ds, "TargetRecipeItem");
+
+            _canInputProp = ReadField(_confirm, "CanInput") as GSUIBiProp<bool>;
+            if (_canInputProp != null)
             {
-                if (_active) StopListening();
-                return;
+                _hCanInput ??= OnConfirmCanInputChanged;
+                _canInputProp.OnValueChanged += _hCanInput;
+            }
+            _itemIdProp = ReadField(_confirm, "ItemId") as GSUIBiProp<int>;
+            if (_itemIdProp != null)
+            {
+                _hItemId ??= OnConfirmItemIdChanged;
+                _itemIdProp.OnValueChanged += _hItemId;
+            }
+            var qs = ReadField(_confirm, "QuantitySelector");
+            _confirmNumProp = ReadField(qs, "Num") as GSUIBiProp<int>;
+            if (_confirmNumProp != null)
+            {
+                _hConfirmNum ??= OnConfirmNumChanged;
+                _confirmNumProp.OnValueChanged += _hConfirmNum;
             }
 
-            bool isAlchemy = topPage.GetType().Name == "UIMedicineRecipe"
-                          || topPage.GetType().Name == "UIAlchemy";
-            if (!_active && isAlchemy) TryStart();
+            // 订阅时按当前值对账一次（值相等不发，不对账会漏掉"热重载时子页已开着"）
+            _lastConfirmItemId = 0;
+            _lastConfirmNum = 0;
+            _readyWaitedOnce = false;
+            A11yLog.Info($"[Alchemy] 已订 prop: CanInput={_canInputProp != null} " +
+                $"ItemId={_itemIdProp != null} 数量={_confirmNumProp != null}");
+            if (ReadBoolProp(ReadField(_confirm, "CanInput"))) AnnounceConfirm();
+        }
+        catch (Exception ex) { A11yLog.Warning($"[Alchemy] 订 prop 异常: {ex.GetType().Name}: {ex.Message}"); }
+    }
+
+    static void UnsubscribeProps()
+    {
+        try { if (_canInputProp != null && _hCanInput != null) _canInputProp.OnValueChanged -= _hCanInput; } catch { }
+        try { if (_itemIdProp != null && _hItemId != null) _itemIdProp.OnValueChanged -= _hItemId; } catch { }
+        try { if (_confirmNumProp != null && _hConfirmNum != null) _confirmNumProp.OnValueChanged -= _hConfirmNum; } catch { }
+        _canInputProp = null;
+        _itemIdProp = null;
+        _confirmNumProp = null;
+        _confirm = null;
+        _ds = null;
+    }
+
+    /// <summary>子页开（CanInput=true）→ 念一次；关（false）→ 复位确认页账。</summary>
+    static void OnConfirmCanInputChanged(ChangeReason reason, bool oldValue, bool newValue)
+    {
+        try
+        {
             if (!_active) return;
-
-            if (!isAlchemy)
+            _readyWaitedOnce = false;
+            if (!newValue)
             {
-                StopListening();
+                _lastConfirmItemId = 0;
+                _lastConfirmNum = 0;
                 return;
             }
+            AnnounceConfirm();
+        }
+        catch { }
+    }
 
-            PollOnce(topPage);
+    /// <summary>药方更换（ItemId）→ 子页开着就重念一次。</summary>
+    static void OnConfirmItemIdChanged(ChangeReason reason, int oldValue, int newValue)
+    {
+        try
+        {
+            if (!_active) return;
+            _readyWaitedOnce = false;
+            if (ReadBoolProp(ReadField(_confirm, "CanInput"))) AnnounceConfirm();
+        }
+        catch { }
+    }
+
+    /// <summary>数量变化（QuantitySelector.Num）→ 子页开着就重念一次。</summary>
+    static void OnConfirmNumChanged(ChangeReason reason, int oldValue, int newValue)
+    {
+        try
+        {
+            if (!_active) return;
+            if (ReadBoolProp(ReadField(_confirm, "CanInput"))) AnnounceConfirm();
         }
         catch { }
     }
@@ -101,36 +189,22 @@ public static class AlchemyAnnouncer
         _lastRecipeId = -1;
         _lastConfirmItemId = 0;
         _lastConfirmNum = 0;
-        _confirmNotReady = 0;
+        _readyWaitedOnce = false;
         A11yLog.Info("[Alchemy] 炼丹页监听启动");
         // 属性提升刚播过（3 秒内），跳过"炼丹"——防止掉落展示短暂顶掉炼丹页后，
         // 重激活时的"炼丹"（interrupt:true）打断正在念的属性提升文本（2026-09-04）。
         if (Environment.TickCount - _lastAttrAnnounceTick >= 3000)
             OnAnnounce?.Invoke("炼丹");
 
-        // 高频轮询 Timer（2026-08-18 修复）：此前漏建 Timer，仅靠 SceneMonitor 的
-        // 2 秒兜底 Poll —— 用户调数量后播报延迟 2 秒（日志 08:33:15→19→21 间隔实锤）。
-        // 对齐 ShopAnnouncer 确认子页模式：数量变化即时播报。
-        // 2026-08-27：轮询间隔 50ms → 200ms（仅确认子页在用，200ms 无感）。
-        if (_timer == null)
+        // 2026-10-10 性能改造（§四.8）：这里原来是 200ms 周期表（2026-08-18 为"调数量后播报
+        // 延迟 2 秒"而建）——现在改订 TargetRecipeItem 的 prop，数量变化当拍播报，表已删。
+        var topPage = GSG.UIMgr?.GetStackTopUIPage();
+        if (topPage == null)
         {
-            _timer = new System.Threading.Timer(_ =>
-            {
-                try
-                {
-                    FThreading.RunOnGameThread(() =>
-                    {
-                        if (!_active) return;
-                        var topPage = GSG.UIMgr?.GetStackTopUIPage();
-                        if (topPage == null) { StopListening(); return; }
-                        var cn = topPage.GetType().Name;
-                        if (cn != "UIMedicineRecipe" && cn != "UIAlchemy") { StopListening(); return; }
-                        PollOnce(topPage);
-                    });
-                }
-                catch { }
-            }, null, PollIntervalMs, PollIntervalMs);
+            A11yLog.Warning("[Alchemy] 启动时拿不到炼丹页实例，本次订不上 prop");
+            return;
         }
+        SubscribeProps(topPage);
     }
 
     /// <summary>打开后首个格子聚焦是否吞掉（true=吞）：页面名"炼丹"播报期间，
@@ -143,49 +217,13 @@ public static class AlchemyAnnouncer
         return true;
     }
 
-    /// <summary>独立高频轮询体（定时器线程 → 游戏线程）。</summary>
-    static void PollOnce(GSUIPage topPage)
-    {
-        try
-        {
-            if (Environment.TickCount - _pollTick < PollIntervalMs) return;
-            _pollTick = Environment.TickCount;
-
-            var ds = ReflectCache.FieldValue(topPage, "DataStore");
-            if (ds == null) return;
-
-            PollAlchemyAttrShow(topPage);   // 新增：炼丹成功后属性提升展示（2026-09-04）
-
-            // ── 确认子页（选中药方后点进：数量+材料+灵蕴）──
-            // 子页打开信号 = TargetRecipeItem.CanInput==true（DSSecConfirm.CanInput；
-            // 反编译实锤：UIMedicineRecipe.OnChangeIsPrescriptionPage 切到制作形态时
-            // 调 SetCanInput；列表态 false）。
-            // 2026-08-18 误判修复：曾用 BIMedicineSecConfirm 控件可见性——该面板列表态
-            // 也渲染（常驻，仅动画切换形态），导致列表态跳格子误播"炼制X.数量1…"完整
-            // 详情、Y 键全被吞进子页分支（用户实测日志实锤：跳格子播详情、Y 键无功效）。
-            // ItemId 选中即设（DoASetTargetRecipe → SetItemId），仅作内容标识。
-            var confirm = ReflectCache.FieldValue(ds, "TargetRecipeItem");
-            bool confirmOpen = confirm != null && ReadBoolProp(ReadField(confirm, "CanInput"));
-            int confirmItemId = confirm == null ? 0 : (ReadBiPropInt(ReadField(confirm, "ItemId")) ?? 0);
-
-            if (confirmOpen && confirmItemId > 0 && confirm != null)
-            {
-                PollConfirmOnce(confirm, confirmItemId);
-                return;
-            }
-            // 子页关闭：复位
-            if (_lastConfirmItemId > 0)
-            {
-                _lastConfirmItemId = 0;
-                _lastConfirmNum = 0;
-                return;
-            }
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[Alchemy] 轮询异常: {ex.GetType().Name}: {ex.Message}");
-        }
-    }
+    /// <remarks>原 200ms 轮询体（2026-10-10 删除）里的两条历史结论仍然成立，子页判据沿用：
+    /// ① 子页打开信号 = <c>TargetRecipeItem.CanInput == true</c>（DSSecConfirm.CanInput；
+    /// 反编译实锤：UIMedicineRecipe.OnChangeIsPrescriptionPage 切到制作形态时调 SetCanInput，
+    /// 列表态 false）；
+    /// ② 2026-08-18 误判修复：不能用 BIMedicineSecConfirm 控件可见性——该面板列表态也渲染
+    /// （常驻，仅动画切换形态），会把跳格子误播成"炼制X.数量1…"完整详情、Y 键全被吞进子页分支。
+    /// ItemId 选中即设（DoASetTargetRecipe → SetItemId），仅作内容标识。</remarks>
 
     /// <summary>炼丹格子聚焦入口（2026-08-30 从轮询改聚焦事件驱动，消除 200ms 延迟）。
     /// 43 药方页从格子条目拿药方 ID；44 炼丹主页固定按钮无条目，读页面级 RecipeDetail.RecipeId。</summary>
@@ -266,34 +304,35 @@ public static class AlchemyAnnouncer
 
     /// <summary>炼丹成功后的"生命上限+30点"展示：读炼丹页内部 VIDropSpecial 视图的 AlchemyTxt。
     /// 该视图是炼丹页(44)内部展示态（EnDropSpecailShowType.Alchemy），不走 Evt_UIActived，
-    /// PopupSpeaker 遍历不到——此前一直漏播（2026-09-04 排查实锤）。</summary>
-    static void PollAlchemyAttrShow(GSUIPage topPage)
+    /// PopupSpeaker 遍历不到——此前一直漏播（2026-09-04 排查实锤）。
+    ///
+    /// 2026-10-10 性能改造：原来靠 200ms 轮询读 <c>IsShow</c>（一个 private bool 字段，
+    /// 没有 prop 也没有事件）。改成钩 <c>VIDropSpecial.UpdateContent()</c> 后置——
+    /// 正文正是在那里写进 <c>AlchemyTxt</c>（_decomp-b1ui\B1UI.GSUI\VIDropSpecial.cs:549/619，
+    /// 调用者 DoAlchemyShowIn :317 / DoRefreshContent :453），所以"内容刚写完"就是通知时刻。
+    /// 轮询里那两句历史结论照留：不能用 ItemDataList.Count&gt;0 当信号（UpdateContent 末尾
+    /// 立刻 RemoveAt(0)，那一两帧抓不到）；防重也不能只比文本（同一炉连做两次同样加成要各念一遍）。</summary>
+    public static void NotifyDropSpecialContent(object? view)
     {
         try
         {
-            // 炼丹页(44)内部字段 DropSpecial（VIDropSpecial，ShowType=Alchemy）
-            var dropSpecial = ReflectCache.FieldValue(topPage, "DropSpecial");
-            if (dropSpecial == null) return;
+            if (view == null || !_active) return;
 
-            // 展示中信号：IsShow（TickShow 置 true，玩家确认/超时 DoShowOut 置 false）。
-            // 不能用 ItemDataList.Count>0 —— UpdateContent 末尾 RemoveAt(0) 立即清空它，
-            // Count>0 只存在于 AddItem→UpdateContent 之间的一两帧，200ms 轮询永远抓不到。
-            var isShowVal = ReflectCache.FieldValue(dropSpecial, "IsShow");
-            if (!(isShowVal is bool isShow && isShow))
-            {
-                _lastAlchemyAttrText = null;   // 展示结束复位，下次炼丹重新播报
-                return;
-            }
+            // 展示中信号：IsShow（TickShow 置 true，玩家确认/超时 DoShowOut 置 false）
+            var isShowVal = ReflectCache.FieldValue(view, "IsShow");
+            if (!(isShowVal is bool isShow && isShow)) return;
 
             // 读 AlchemyTxt（URichTextBlock，GetText 返回富文本，含 <Alchemy_Desc_KW> 标签）
-            var txt = ReflectCache.FieldValue(dropSpecial, "AlchemyTxt");
+            var txt = ReflectCache.FieldValue(view, "AlchemyTxt");
             if (txt == null) return;
             var raw = ReadRichTextReflect(txt);   // 直接反射读，不判类型不判 IsValidLowLevel
             if (string.IsNullOrEmpty(raw)) return;
 
             var text = B1WidgetResolvers.CleanRichText(raw);   // 剥标签 → "生命上限+30点"
             if (string.IsNullOrEmpty(text)) return;
-            if (text == _lastAlchemyAttrText) return;          // 内容防重
+            // 防重：同一次展示里 UpdateContent 可能被调两次（首次展示 + 队列刷新）→ 1.5 秒内同文本只念一遍；
+            // 隔久了出现同样文本（又炼了一炉）必须再念。
+            if (text == _lastAlchemyAttrText && Environment.TickCount - _lastAttrAnnounceTick < 1500) return;
             _lastAlchemyAttrText = text;
             _lastAttrAnnounceTick = Environment.TickCount;   // 记录，供 TryStart 判断
 
@@ -329,11 +368,16 @@ public static class AlchemyAnnouncer
         return null;
     }
 
-    /// <summary>确认子页播报：进入子页 / 数量变化 / 药方变化 时读 数量+上限+材料+灵蕴。</summary>
-    static void PollConfirmOnce(object confirm, int itemId)
+    /// <summary>确认子页播报：数量+上限+材料+灵蕴。触发 = CanInput / ItemId / Num 三支 prop 通知
+    /// （2026-10-10 起，不再是每 200ms 读一次）。</summary>
+    static void AnnounceConfirm()
     {
         try
         {
+            var confirm = _confirm;
+            if (confirm == null) return;
+
+            int itemId = ReadBiPropInt(ReadField(confirm, "ItemId")) ?? 0;
             // 数量选择器：DSQuanController（Num=当前数量 / MaxNum=上限）
             var qs = ReadField(confirm, "QuantitySelector");
             int num = ReadBiPropInt(ReadField(qs, "Num")) ?? 0;
@@ -341,18 +385,19 @@ public static class AlchemyAnnouncer
 
             bool opened = _lastConfirmItemId <= 0;
             bool changed = itemId != _lastConfirmItemId || num != _lastConfirmNum;
-            _lastConfirmItemId = itemId;
-            _lastConfirmNum = num;
 
             if (!opened && !changed) return;
-            // 打开瞬间数据可能未就绪（数量尚未初始化）：等数据齐再播，
-            // 但限定帧数（2026-08-18：无限等会吃掉跳格子后的即时播报，拖动延迟体感）
-            if (opened && num <= 0 && itemId > 0 && _confirmNotReady < ConfirmReadyMaxTicks)
+            // 打开瞬间数量可能还没初始化：挂一支<b>一次性</b> 600ms 延时（原为 3×200ms 等 3 拍），
+            // 到点按当时的值念。每次打开只等一次——无限等会吃掉跳格子后的即时播报（2026-08-18）。
+            if (opened && num <= 0 && itemId > 0 && !_readyWaitedOnce)
             {
-                _confirmNotReady++;
+                _readyWaitedOnce = true;
+                ScheduleReadyAnnounce();
                 return;
             }
-            _confirmNotReady = 0;
+            _readyWaitedOnce = false;
+            _lastConfirmItemId = itemId;
+            _lastConfirmNum = num;
 
             var name = ResolveMedicineName(itemId);
             if (string.IsNullOrEmpty(name)) return;
@@ -379,6 +424,24 @@ public static class AlchemyAnnouncer
         {
             A11yLog.Warning($"[Alchemy] 确认子页读取异常: {ex.GetType().Name}: {ex.Message}");
         }
+    }
+
+    /// <summary>子页刚打开、数量还没就绪时的一次性延时（不是周期表）：到点按当时的值念一次。</summary>
+    static void ScheduleReadyAnnounce()
+    {
+        try { _readyTimer?.Dispose(); } catch { }
+        _readyTimer = new System.Threading.Timer(_ =>
+        {
+            try
+            {
+                FThreading.RunOnGameThread(() =>
+                {
+                    if (!_active) return;
+                    AnnounceConfirm();
+                });
+            }
+            catch { }
+        }, null, ConfirmReadyWaitMs, System.Threading.Timeout.Infinite);
     }
 
     /// <summary>Y 键：当前选中药方/炼丹综合描述（成品名/品质/描述/材料/灵蕴/成功率）。</summary>

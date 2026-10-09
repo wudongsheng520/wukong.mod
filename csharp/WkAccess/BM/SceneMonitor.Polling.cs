@@ -78,8 +78,9 @@ public static partial class SceneMonitor
         // 土地庙炼精=精魂强化页朗读（热重载兜底，2026-08-16）
         SoulSkillStrengthAnnouncer.Poll();
 
-        // 炼丹-药方/炼丹主页朗读（热重载兜底，2026-08-18）
-        AlchemyAnnouncer.Poll();
+        // 炼丹-药方/炼丹主页朗读（2026-08-18）：2026-10-10 性能改造删掉这里的 Poll——
+        // 那支 200ms 表改成订 TargetRecipeItem 的 prop（CanInput/ItemId/Num），
+        // "属性提升"展示改钩 VIDropSpecial.UpdateContent，见 §四.8
 
         // 通关结算/章节奖励页朗读（热重载兜底，2026-08-14）
         ChapterAwardAnnouncer.Poll();

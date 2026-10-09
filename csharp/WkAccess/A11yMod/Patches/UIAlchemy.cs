@@ -26,3 +26,26 @@ static class H_AlchemyElixirFocus
         }
     }
 }
+
+/// <summary>
+/// 炼丹成功后的"生命上限+30点"展示（2026-10-10 性能改造）：原来靠 200ms 轮询读
+/// VIDropSpecial.IsShow/AlchemyTxt —— 那是个 private bool 字段，没有 prop 也没有事件。
+/// 改钩 <c>VIDropSpecial.UpdateContent()</c> 后置：正文正是在那里写进 AlchemyTxt
+/// （_decomp-b1ui\B1UI.GSUI\VIDropSpecial.cs:549/619，调用者 DoAlchemyShowIn :317、
+/// DoRefreshContent :453），所以"内容刚写完"就是我们要的通知时刻，零轮询零延迟。
+/// </summary>
+[HarmonyPatch(typeof(VIDropSpecial), "UpdateContent")]
+static class H_AlchemyAttrShow
+{
+    static void Postfix(VIDropSpecial __instance)
+    {
+        try
+        {
+            AlchemyAnnouncer.NotifyDropSpecialContent(__instance);
+        }
+        catch (System.Exception ex)
+        {
+            A11yLog.Error($"[H_AlchemyAttrShow] {ex.Message}");
+        }
+    }
+}
