@@ -60,8 +60,8 @@ public static partial class SceneMonitor
         // 教学/技能习得弹窗朗读（热重载兜底，2026-08-10）
         PopupSpeaker.Poll();
 
-        // 土地庙商店页朗读（热重载兜底，2026-08-11）
-        ShopAnnouncer.Poll();
+        // 土地庙商店页朗读（2026-08-11）：2026-10-10 性能改造删掉这里的 Poll——
+        // 那支 200ms 表改成订 prop（ShopType/SecTabIdx/确认页 Goods|Num），见 §四.8
 
         // 土地庙拾遗=精魂收集页朗读（热重载兜底，2026-08-13；2026-10-08 六改后只补登记、收摊，不读字段不播报）
         SoulCollectAnnouncer.Poll();

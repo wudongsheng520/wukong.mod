@@ -59,6 +59,14 @@ public static class FarmAnnouncer
         else if (_active) StopListening();
     }
 
+    /// <summary>页面关闭通知（SceneMonitor.OnEvtUIActived 的 active=false 分支调用）。
+    /// 2026-10-10 起 Poll 已删，停表必须靠这个事件——否则关页后再进页时 <c>TryStart</c>
+    /// 会被还挂着的 <c>_active</c> 提前拦下，页名补播与结构自检都不再发生。</summary>
+    public static void NotifyPageClosed(EnPageID pageId)
+    {
+        if (pageId == EnPageID.Farm) StopListening();
+    }
+
     /// <summary>停止监听并释放定时器（mod 重载/卸载时调用）。</summary>
     public static void Stop()
     {

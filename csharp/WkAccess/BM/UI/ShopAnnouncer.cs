@@ -14,8 +14,9 @@ namespace WkAccess.BM.UI;
 ///   （ItemId/StoreNum 为 GSUIBiProp 包装；OriginData.mData.itemId_/storeNum_ 为裸 Int32）
 /// - 价格：聚焦格子的商品配置表（买入=ShopItemDesc.SellMoneyConfigValue，卖出=ItemDesc.SellPrice，
 ///   静态配置、聚焦事件同步可读；不再读 SecConfirm.MoneyCostItem.CostNum——运行时异步更新会串价）
-/// - 商品格子 = BI_InventoryItem_Shop_C（TileView 动态条目）：无聚焦事件、无 WidgetTree 根
-///   （GetRootWidget null），只能走数据轮询，不能靠焦点链路。
+/// - 商品格子 = BI_InventoryItem_Shop_C（TileView 动态条目）：无 WidgetTree 根
+///   （GetRootWidget null）→ 早期只能走数据轮询；2026-08-27 起商品格改聚焦事件驱动、
+///   2026-10-10 起确认子页/页签/打开播报改订 prop（见 §四.8），本文件已无周期表。
 /// </summary>
 public static class ShopAnnouncer
 {
@@ -35,12 +36,21 @@ public static class ShopAnnouncer
     static object? _focusedGoods;      // 最近聚焦的格子商品数据对象（DSGoodsItem，ReadBuyHint 用）
     static bool _tabConfirmed;     // 打开/重开后的页签是否已确认（防重开瞬间 ActiveIdx 仍为买入）
     static int _tabConfirmAt;      // 页签确认窗口起点
-    const int ConfirmPollMs = 200;   // 确认子页面检测轮询间隔（2026-08-27 改造：商品朗读改聚焦
-                                     // 事件驱动后，仅确认页数量/货币仍需低频轮询）
     const int TabSettleMs = 200;     // 页签稳定窗口：切页签=商店页关闭重开，重开瞬间 ActiveIdx
                                      // 先初始化为买入再切目标页签，等窗口结束再播（防"卖出"被吞，2026-08-11）
-    static int _pollTick;
-    static System.Threading.Timer? _timer;
+    static System.Threading.Timer? _openTimer;   // 一次性：进店 200ms 后播"商店，灵蕴N"（不是周期表）
+    static bool _confirmIsBuy;       // 确认子页是买入(3)还是卖出(4)：由 ShopType 回调写
+
+    // ── prop 订阅句柄（2026-10-10 性能改造：替掉 200ms 读值表，改订游戏的通知）──
+    static object? _ds;                                  // 当前商店 DataStore（页面级，关页即销毁）
+    static GSUIBiProp<EShopType>? _shopTypeProp;
+    static GSUIBiProp<int>? _secTabIdxProp;
+    static GSUIBiProp<DSGoodsItem>? _confirmGoodsProp;
+    static GSUIBiProp<int>? _confirmNumProp;
+    static GSUIBiProp<EShopType>.ValueChangedHandler? _hShopType;
+    static GSUIBiProp<int>.ValueChangedHandler? _hSecTabIdx;
+    static GSUIBiProp<DSGoodsItem>.ValueChangedHandler? _hConfirmGoods;
+    static GSUIBiProp<int>.ValueChangedHandler? _hConfirmNum;
 
     // 确认子页面（点进商品格子后）状态（2026-08-14 适配买入/卖出数量+总货币）
     static bool _inConfirm;         // 当前是否在确认子页面（ShopType=BuyConfirm/SellConfirm）
@@ -57,118 +67,133 @@ public static class ShopAnnouncer
         else if (_active) StopListening();
     }
 
-    /// <summary>停止监听并释放定时器（mod 重载/卸载时调用）。</summary>
+    /// <summary>页面关闭通知（SceneMonitor.OnEvtUIActived 的 active=false 分支调用）。
+    /// 2026-10-10 事件化改造后必须靠它退订：原来靠 200ms 表发现"顶页不是商店"再收摊，那支表已删。</summary>
+    public static void NotifyPageClosed(EnPageID pageId)
+    {
+        if (pageId == EnPageID.Shop || pageId == EnPageID.EquipShop) StopListening();
+    }
+
+    /// <summary>停止监听、退订并释放定时器（mod 重载/卸载时调用）。</summary>
     public static void Stop()
     {
         _active = false;
-        try { _timer?.Dispose(); } catch { }
-        _timer = null;
+        try { _openTimer?.Dispose(); } catch { }
+        _openTimer = null;
+        UnsubscribeProps();
     }
 
-    /// <summary>页面关闭 → 停监听并销毁定时器（2026-08-11：原实现只置 _active=false，
+    /// <summary>页面关闭 → 停监听 + 退订 + 销毁定时器（2026-08-11：原实现只置 _active=false，
     /// 定时器每 100ms 继续向游戏线程投空任务整局空转；关闭即销毁，下次打开重建）。</summary>
     static void StopListening()
     {
         _active = false;
         _focusedItemId = -1;
         _focusedGoods = null;
-        try { _timer?.Dispose(); } catch { }
-        _timer = null;
+        try { _openTimer?.Dispose(); } catch { }
+        _openTimer = null;
+        UnsubscribeProps();
     }
 
-    /// <summary>外部轮询（SceneMonitor.OnTick 兜底调用，热重载后事件通道缺失时补启动）。</summary>
-    public static void Poll()
+    // ─────────────── 游戏通知订阅（2026-10-10 性能改造 §四.8：200ms 读值表整支删除） ───────────────
+    // 反编译实锤（_decomp-b1ui\B1UI.GSUI\UIShop.cs:102-112）：游戏自己订的就是这一批 prop。
+    // 一律 prop.OnValueChanged += handler——BindValueToCustom 是 protected，Mod 从外部调不到；
+    // 值相等不发（GSUIBiProp.SetValue），所以订完必须按当前值对账一次当基线。
+
+    /// <summary>订这一页自己的 prop（页面激活时调一次；DS 与页面同生共死，关页即退订）。</summary>
+    static void SubscribeProps(GSUIPage topPage)
     {
         try
         {
-            var topPage = GSG.UIMgr?.GetStackTopUIPage();
-            if (topPage == null)
-            {
-                if (_active) StopListening();
-                return;
-            }
-
-            bool isShop = topPage.GetType().Name == "UIShop" || topPage.GetType().Name == "UIEquipShop";
-            if (!_active && isShop) TryStart();
-            if (!_active) return;
-
-            if (!isShop)
-            {
-                StopListening();   // 页面已关闭：停止监听
-                return;
-            }
-
-            PollOnce(topPage);
-        }
-        catch { }
-    }
-
-    /// <summary>低频轮询（2026-08-27 改造：商品朗读改聚焦事件驱动后，
-    /// 轮询仅保留确认子页面数量/货币检测——点进商品格子后的 ShopType=BuyConfirm/SellConfirm 无聚焦语义）。
-    /// 2026-08-29：商店打开确认播报也从聚焦事件挪到轮询——进店不按键自动播"商店，灵蕴余额"。</summary>
-    static void PollOnce(GSUIPage topPage)
-    {
-        try
-        {
-            if (Environment.TickCount - _pollTick < ConfirmPollMs) return;
-            _pollTick = Environment.TickCount;
-
             var ds = topPage.GetType().GetField("DataStore", _flags)?.GetValue(topPage);
-            if (ds == null) return;
+            if (ds == null) { A11yLog.Warning("[ShopAnnouncer] 订 prop 失败: 拿不到 DataStore"); return; }
+            UnsubscribeProps();
+            _ds = ds;
+
+            _shopTypeProp = ds.GetType().GetField("ShopType", _flags)?.GetValue(ds) as GSUIBiProp<EShopType>;
+            if (_shopTypeProp != null)
+            {
+                _hShopType ??= OnShopTypeChanged;
+                _shopTypeProp.OnValueChanged += _hShopType;
+            }
+
+            var secTabList = ds.GetType().GetField("SecTabList", _flags)?.GetValue(ds);
+            _secTabIdxProp = secTabList?.GetType().GetField("ActiveIdx", _flags)?.GetValue(secTabList) as GSUIBiProp<int>;
+            if (_secTabIdxProp != null)
+            {
+                _hSecTabIdx ??= OnSecTabIdxChanged;
+                _secTabIdxProp.OnValueChanged += _hSecTabIdx;
+            }
+
+            var sec = ds.GetType().GetField("SecConfirm", _flags)?.GetValue(ds);
+            _confirmGoodsProp = sec?.GetType().GetField("Goods", _flags)?.GetValue(sec) as GSUIBiProp<DSGoodsItem>;
+            if (_confirmGoodsProp != null)
+            {
+                _hConfirmGoods ??= OnConfirmGoodsChanged;
+                _confirmGoodsProp.OnValueChanged += _hConfirmGoods;
+            }
+            var qs = sec?.GetType().GetField("QuantitySelector", _flags)?.GetValue(sec);
+            _confirmNumProp = qs?.GetType().GetField("Num", _flags)?.GetValue(qs) as GSUIBiProp<int>;
+            if (_confirmNumProp != null)
+            {
+                _hConfirmNum ??= OnConfirmNumChanged;
+                _confirmNumProp.OnValueChanged += _hConfirmNum;
+            }
+
+            // 订阅时按当前值对账（基线；错开这一步会漏判"进店后的第一次变化"）
+            _lastTabIdx = ReadSecTabIdx(ds);
+            _lastShopType = -1;
+            int shopType = ReadShopType(ds);
+            if (shopType == 1 || shopType == 2) _lastShopType = shopType;  // 进店已播"商店，灵蕴N"，不重播
+            RememberCell(-1, -1, -1, -1);
+            A11yLog.Info($"[ShopAnnouncer] 已订 prop: ShopType={_shopTypeProp != null} " +
+                $"SecTabIdx={_secTabIdxProp != null} 确认商品={_confirmGoodsProp != null} 确认数量={_confirmNumProp != null}");
+        }
+        catch (Exception ex) { A11yLog.Warning($"[ShopAnnouncer] 订 prop 异常: {ex.GetType().Name}: {ex.Message}"); }
+    }
+
+    static void UnsubscribeProps()
+    {
+        try { if (_shopTypeProp != null && _hShopType != null) _shopTypeProp.OnValueChanged -= _hShopType; } catch { }
+        try { if (_secTabIdxProp != null && _hSecTabIdx != null) _secTabIdxProp.OnValueChanged -= _hSecTabIdx; } catch { }
+        try { if (_confirmGoodsProp != null && _hConfirmGoods != null) _confirmGoodsProp.OnValueChanged -= _hConfirmGoods; } catch { }
+        try { if (_confirmNumProp != null && _hConfirmNum != null) _confirmNumProp.OnValueChanged -= _hConfirmNum; } catch { }
+        _shopTypeProp = null;
+        _secTabIdxProp = null;
+        _confirmGoodsProp = null;
+        _confirmNumProp = null;
+        _ds = null;
+    }
+
+    /// <summary>ShopType 变化：进/出确认子页 + 顶页签（买入/卖出）切换。判据逐字照抄原 200ms 轮询体。</summary>
+    static void OnShopTypeChanged(ChangeReason reason, EShopType oldValue, EShopType newValue)
+    {
+        try
+        {
+            if (!_active) return;
+            int shopType = Convert.ToInt32(newValue);
 
             // 2026-08-14 反编译实锤：买入/卖出由 DataStore.ShopType(EShopType) 区分
             // （None=0/Buy=1/Sell=2/BuyConfirm=3/SellConfirm=4），非 SecTabList.ActiveIdx（那是分类）。
-            int shopType = ReadShopType(ds);
             if (shopType == 3 || shopType == 4)
             {
-                PollConfirmOnce(ds, shopType == 3);
+                _confirmIsBuy = shopType == 3;
+                _inConfirm = true;
+                _confirmItemId = -1;   // 进确认页必念一次（原轮询每拍回到列表页时把这两项重置为 -1）
+                _confirmNum = -1;
+                AnnounceConfirm();
                 return;
             }
+
             // 回到列表页：复位确认页状态
             _inConfirm = false;
             _confirmItemId = -1;
             _confirmNum = -1;
 
-            // ── 商店打开确认自动播报（2026-08-29）──
-            // 进店不按键也播"商店，灵蕴余额"：初始记录页签并开稳定窗口（防重开瞬间
-            // ActiveIdx 仍为买入误吞"卖出"，2026-08-11），窗口到期后播一次；
-            // 聚焦事件的同款分支保留作手快兜底（先到先播，_tabConfirmed 防双播）。
-            if (!_tabConfirmed)
-            {
-                if (_lastTabIdx < 0)
-                {
-                    _lastTabIdx = ReadSecTabIdx(ds);
-                    _tabConfirmAt = Environment.TickCount;
-                    return;
-                }
-                if (Environment.TickCount - _tabConfirmAt < TabSettleMs) return;
-                _tabConfirmed = true;
-                _lastTabIdx = ReadSecTabIdx(ds);
-                var activeGoods = ReadActiveGoods(topPage);
-                // 当前格商品做基线（位置未知：位置项不参与判重）
-                RememberCell(ReadGoodsItemId(activeGoods) ?? 0, ReadGoodsId(activeGoods), -1, -1);
-                var own = ReadOwnNum(ds);
-                var openText = own > 0 ? $"商店，灵蕴{own}" : "商店";
-                A11yLog.Info($"[ShopAnnouncer] 商店打开(自动): 商品={_lastItemId} 灵蕴={own}");
-                OnAnnounce?.Invoke(openText);
-                return;
-            }
-
-            // ── 分类切换检测（2026-08-29 从聚焦事件挪进轮询）──
-            // 切分类后 ≤200ms 内即时更新基线（静默，分类名不可靠不播），用户第一下按键
-            // 即正常播格子；聚焦事件的同款分支保留作手快兜底（轮询未跑到时先到先静默）。
-            int curTab = ReadSecTabIdx(ds);
-            if (curTab != _lastTabIdx)
-            {
-                _lastTabIdx = curTab;
-                ForgetCell();
-                A11yLog.Info($"[ShopAnnouncer] 分类切换(轮询): idx={curTab}（静默）");
-            }
-
             // ── 顶页签（买入/卖出）切换播报 ──
             // ShopType 只在切页签动画结束后由 ChangeWorkingTabTrue 同步 SetValue（Buy↔Sell），
             // 无中间值闪烁，无需稳定窗口；进店基线 _lastShopType<0 静默（进店已播"商店，灵蕴N"）。
-            // 只在 shopType 为 1/2 时参与，None(0)/读取失败(-1) 一律忽略——进出确认页（1↔3、2↔4）
+            // 只在 shopType 为 1/2 时参与，None(0)/读取失败一律忽略——进出确认页（1↔3、2↔4）
             // 期间不更新基线，退回列表页值与基线相等，不误报。
             if (shopType == 1 || shopType == 2)
             {
@@ -183,9 +208,66 @@ public static class ShopAnnouncer
                 }
             }
         }
+        catch (Exception ex) { A11yLog.Warning($"[ShopAnnouncer] ShopType 回调异常: {ex.GetType().Name}: {ex.Message}"); }
+    }
+
+    /// <summary>分类页签（SecTabList.ActiveIdx）变化：静默更新基线 + 清格子判重基准
+    /// （名称不可靠不播，2026-08-11；进店已由订阅时对账建好基线）。</summary>
+    static void OnSecTabIdxChanged(ChangeReason reason, int oldValue, int newValue)
+    {
+        try
+        {
+            if (!_active || _inConfirm) return;
+            _lastTabIdx = newValue;
+            ForgetCell();
+            A11yLog.Info($"[ShopAnnouncer] 分类切换(订阅): idx={newValue}（静默）");
+        }
         catch { }
     }
 
+    /// <summary>确认页商品变化（SecConfirm.Goods）：换了商品重念一次。</summary>
+    static void OnConfirmGoodsChanged(ChangeReason reason, DSGoodsItem oldValue, DSGoodsItem newValue)
+    {
+        try { if (_active && _inConfirm) AnnounceConfirm(); } catch { }
+    }
+
+    /// <summary>确认页数量变化（SecConfirm.QuantitySelector.Num）：数量变了重念一次。</summary>
+    static void OnConfirmNumChanged(ChangeReason reason, int oldValue, int newValue)
+    {
+        try { if (_active && _inConfirm) AnnounceConfirm(); } catch { }
+    }
+
+    /// <summary>进店播报（<b>一次性</b> 200ms 延时，替掉原 200ms 表里的"打开商店"分支）：
+    /// 等过页签稳定窗口（切页签=商店页关闭重开，重开瞬间 ActiveIdx 还是买入）再播
+    /// "商店，灵蕴N"，并把当前格设成静默基线。聚焦事件那两条同款分支保留（先到先播）。</summary>
+    static void ScheduleOpenAnnounce()
+    {
+        try { _openTimer?.Dispose(); } catch { }
+        _openTimer = new System.Threading.Timer(_ =>
+        {
+            try
+            {
+                FThreading.RunOnGameThread(() =>
+                {
+                    if (!_active || _tabConfirmed) return;
+                    var topPage = GSG.UIMgr?.GetStackTopUIPage();
+                    if (topPage == null) return;
+                    var ds = topPage.GetType().GetField("DataStore", _flags)?.GetValue(topPage);
+                    if (ds == null) return;
+                    _tabConfirmed = true;
+                    _lastTabIdx = ReadSecTabIdx(ds);
+                    var activeGoods = ReadActiveGoods(topPage);
+                    // 当前格商品做基线（位置未知：位置项不参与判重）
+                    RememberCell(ReadGoodsItemId(activeGoods) ?? 0, ReadGoodsId(activeGoods), -1, -1);
+                    var own = ReadOwnNum(ds);
+                    var openText = own > 0 ? $"商店，灵蕴{own}" : "商店";
+                    A11yLog.Info($"[ShopAnnouncer] 商店打开(延时): 商品={_lastItemId} 灵蕴={own}");
+                    OnAnnounce?.Invoke(openText);
+                });
+            }
+            catch { }
+        }, null, TabSettleMs, System.Threading.Timeout.Infinite);
+    }
     /// <summary>
     /// 商店商品格子聚焦入口（BUI_Button.OnAddedToFocusPath patch 调用，2026-08-27 改造：
     /// 商品朗读从 30ms 轮询改为聚焦事件驱动——反编译实锤：商店格子是 VIItemPanel 管理的
@@ -236,8 +318,8 @@ public static class ShopAnnouncer
             }
 
             // ── 打开商店：等页签稳定窗口后一次性播报"商店，灵蕴余额" ──
-            // 正常由轮询自动播（2026-08-29，进店不按键也报）；这里保留为手快兜底：
-            // 轮询 tick 未到而用户已按键时先到先播，_tabConfirmed 保证只播一次。
+            // 正常由 TryStart 那支一次性延时播（2026-08-29，进店不按键也报）；这里保留
+            // 作手快兜底：延时未到而用户已按键时先到先播，_tabConfirmed 保证只播一次。
             if (_lastTabIdx < 0)
             {
                 _lastTabIdx = tabIdx;
@@ -263,8 +345,8 @@ public static class ShopAnnouncer
             }
 
             // ── 分类切换：静默（名称不可靠，误报"买入/卖出"误导，2026-08-11），仅重置商品状态 ──
-            // 轮询每 200ms 检测并更新基线（2026-08-29）；这里保留作手快兜底——
-            // 切分类后轮询未跑到而用户已按键时，首格静默在这里消费
+            // 主路径是 ActiveIdx 订阅（2026-10-10）；这里保留兜住订阅回调未跑到的时刻——
+            // 切分类后用户已按键时，首格静默在这里消费
             if (tabIdx != _lastTabIdx)
             {
                 _lastTabIdx = tabIdx;
@@ -361,6 +443,7 @@ public static class ShopAnnouncer
         _lastTabIdx = -1;
         ForgetCell();
         _tabConfirmed = false;
+        _tabConfirmAt = Environment.TickCount;   // 稳定窗口锚在"页面激活"这一刻（原由首个轮询拍设）
         _inConfirm = false;         // 确认页状态复位（商店重开必为列表页）
         _confirmItemId = -1;
         _confirmNum = -1;
@@ -368,25 +451,14 @@ public static class ShopAnnouncer
         _focusedItemId = -1;
         _focusedGoods = null;
         A11yLog.Info("[ShopAnnouncer] 商店页监听启动");
-        if (_timer == null)
+        var topPage = GSG.UIMgr?.GetStackTopUIPage();
+        if (topPage == null)
         {
-            _timer = new System.Threading.Timer(_ =>
-            {
-                try
-                {
-                    FThreading.RunOnGameThread(() =>
-                    {
-                        if (!_active) return;
-                        var topPage = GSG.UIMgr?.GetStackTopUIPage();
-                        if (topPage == null) { StopListening(); return; }
-                        bool isShop = topPage.GetType().Name == "UIShop" || topPage.GetType().Name == "UIEquipShop";
-                        if (!isShop) { StopListening(); return; }
-                        PollOnce(topPage);
-                    });
-                }
-                catch { }
-            }, null, ConfirmPollMs, ConfirmPollMs);
+            A11yLog.Warning("[ShopAnnouncer] 启动时拿不到商店页实例，本次订不上 prop");
+            return;
         }
+        SubscribeProps(topPage);     // 订 prop + 按当前值对账（替掉原来的 200ms 读值表）
+        ScheduleOpenAnnounce();      // 一次性 200ms 后播"商店，灵蕴N"
     }
 
     /// <summary>当前聚焦格子行列：TileView.GetIndexForItem(条目对象) 权威索引（2026-08-27
@@ -584,13 +656,14 @@ public static class ShopAnnouncer
     /// 2026-08-14 反编译实锤：SecConfirm(DSShopSecConfirm).Goods = 当前商品，QuantitySelector.Num
     /// = 当前数量，MoneyCostItem.RealCostNum = 总货币（=RateNum×CostNum，RateNum 恒 1）——
     /// 数量/成本由 OnChangeQuantitySelectorNum→UpdateCost 同步更新，无需价格稳定窗口。
-    /// 触发：进入确认页 / 数量变化 / 商品变化（与列表页 100ms 轮询同一通道）。
+    /// 触发：进入确认页（ShopType 回调）/ 数量变化（QuantitySelector.Num 订阅）/
+    /// 商品变化（Goods 订阅）——2026-10-10 起由 prop 通知驱动，不再是每 200ms 读一次。
     /// </summary>
-    static void PollConfirmOnce(object ds, bool isBuy)
+    static void AnnounceConfirm()
     {
         try
         {
-            var sec = ds.GetType().GetField("SecConfirm", _flags)?.GetValue(ds);
+            var sec = _ds?.GetType().GetField("SecConfirm", _flags)?.GetValue(_ds);
             if (sec == null) return;
 
             // 商品（SecConfirm.Goods 是 GSUIBiProp<DSGoodsItem> 包装）
@@ -601,6 +674,7 @@ public static class ShopAnnouncer
             int num = ReadConfirmNum(sec);
             int total = ReadConfirmTotalMoney(sec);
             int own = ReadConfirmOwnMoney(sec);
+            bool isBuy = _confirmIsBuy;
 
             bool changed = !_inConfirm || _confirmItemId != itemId || _confirmNum != num;
             _inConfirm = true;

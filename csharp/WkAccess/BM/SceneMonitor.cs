@@ -321,6 +321,13 @@ public static partial class SceneMonitor
                 EnemyTracker.CaptureB2DFromUI();
             }
         }
+        else
+        {
+            // 关页（2026-10-10 事件化改造）：订阅型播报器在这里退订/停表——原来靠各自的
+            // 100/200ms 表发现"顶页不是本页"再收摊，那几支表已删，关闭通知必须走这条路。
+            ShopAnnouncer.NotifyPageClosed((EnPageID)pageId);
+            FarmAnnouncer.NotifyPageClosed((EnPageID)pageId);
+        }
         GameState.SetPageActive(pageId, active);
     }
 
