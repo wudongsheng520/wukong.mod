@@ -125,9 +125,6 @@ public static class XInputPoller
     static ushort _comboPrevMask;
     /// <summary>锁定目标巡检节拍（每 15 帧 ≈500ms 查四个锁定槽：死亡/被交互自动解锁）。</summary>
     static int _pollTick;
-    /// <summary>门自动退出巡检节拍（每 3 帧 ≈100ms；2026-10-05：切到非战斗主页面 →
-    /// 设置菜单与主/支线站点菜单自动退出，见 <see cref="MenuGate.PollAutoExit"/>）。</summary>
-    static int _menuGateTick;
     /// <summary>手柄在位状态（-1=还没看过，0=没接，1=在位），只在变化那拍留一行 Info（2026-10-05）。
     /// 没手柄时上半段按键逻辑整个跳过、下半段记账/巡检照跑；这一行是"那场到底有没有手柄"的唯一证据。</summary>
     static int _padState = -1;
@@ -198,7 +195,8 @@ public static class XInputPoller
                     bool inputBlocked = EnvironmentScanSpeaker.IsInputPageBlocked();
 
                     // 剧情菜单只能在战斗主界面使用：输入型页面打开（背包/修行/设置等）→ 自动退出菜单（2026-08-11）。
-                    // 2026-10-05 起这条判据的"大网"在 MenuGate.PollAutoExit（每 ~100ms，任何非战斗主页面都算），
+                    // 2026-10-05 起这条判据的"大网"在 MenuGate（2026-10-10 起由 Evt_SetInputMode / Evt_UIActived
+                    // 触发 MenuGate.OnGateMaybeChanged，事件之后一次性 200ms 确认），
                     // 这里留着的是手柄这一拍的即时反应（更早一点点，两者重复调用是空操作）。
                     if (NavMenu.CurrentMode == NavMenu.Mode.Selecting && inputBlocked)
                         FThreading.RunOnGameThread(() => NavMenu.ExitMenuOnUiOpen());
@@ -704,14 +702,10 @@ public static class XInputPoller
                     FThreading.RunOnGameThread(NavMenu.PollLockedTarget);
                 }
 
-                // 门自动退出巡检（2026-10-05 用户要求：切到非战斗主页面 → 设置菜单与主/支线站点菜单自动退出）。
-                // 33ms 一拍对"该不该关"太密（判据要碰 UE 接口），每 3 拍 ≈100ms 一次；
-                // 里面还要求连续两拍都不在战斗主界面才动手（防瞬时抖动把用户正在听的菜单抢走）。
-                if (++_menuGateTick >= 3)
-                {
-                    _menuGateTick = 0;
-                    FThreading.RunOnGameThread(MenuGate.PollAutoExit);
-                }
+                // 门自动退出（2026-10-05 用户要求）：2026-10-10 性能改造 §四.5·5.4 起**不再巡检**——
+                // 改由游戏自己的 Evt_SetInputMode / Evt_ResetInputMode 与 Evt_UIActived 触发
+                // MenuGate.OnGateMaybeChanged()（事件之后一次性 200ms 再确认，判据一个字没改）。
+                // 这里那一趟每 3 拍 ≈100ms 的阻塞投递因此整支删掉。
 
                 // 属性菜单自动关闭：离开披挂分类（切页签）或披挂页不在台上（关背包/换页）→ 菜单关闭。
                 // 双保险（2026-08-11 修复）：关背包回战斗主界面时焦点事件可能不触发（分类不更新），

@@ -144,9 +144,75 @@ public static class ConfirmSpeaker
         catch { }
     }
 
+    // ── 题面订阅（2026-10-10 性能改造 §四.6·6.6：题面从"每 200ms 读一次"改成"游戏发通知"）──
+    // 反编译实锤：DSConfirm.Title/Info 是 GSUIBiProp<FText>（B1UI.GSUI\DSConfirm.cs:175/177），
+    // 写点 :248/249（AShowConfirm）与 :281/282（AShowConfirmThree），另有 UIConfirm.cs:120 直写 Info。
+    // 一律 OnValueChanged += —— BindValueToCustom 是 protected，Mod 从外部调不到。
+    // ⚠ 选项探针**保留**：DSConfirm 里没有"当前选中项"这个 prop（只有 :189 DefaultBtnId），
+    // 那 200ms 表缩到"念完题面之后的探针期"，判据一个字不改。
+
+    static readonly System.Reflection.BindingFlags _flags =
+        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+        | System.Reflection.BindingFlags.Instance;
+
+    static object? _dlgPage;                                   // 当前订着的弹窗页实例
+    static GSUIBiProp<FText>? _titleProp;
+    static GSUIBiProp<FText>? _infoProp;
+    static GSUIBiProp<FText>.ValueChangedHandler? _hDialogText;
+
+    /// <summary>页面构造钩子调用（<c>A11yMod\Patches\UIConfirm.cs</c> 挂 UIConfirm.OnUIPageConstructImpl）：
+    /// 订这一页的题面 prop，并按当前值对账一次（值相等不发，不对账会漏"题面早就绑好了"那种）。</summary>
+    public static void NotifyPageBuilt(GSUIPage? page)
+    {
+        try
+        {
+            if (page == null) return;
+            var ds = ReflectCache.FieldValue(page, "DataStore");
+            var title = ds?.GetType().GetField("Title", _flags)?.GetValue(ds) as GSUIBiProp<FText>;
+            var info = ds?.GetType().GetField("Info", _flags)?.GetValue(ds) as GSUIBiProp<FText>;
+
+            UnbindDialogProps();
+            _dlgPage = page;
+            _titleProp = title;
+            _infoProp = info;
+            _hDialogText ??= OnDialogTextChanged;
+            if (title != null) title.OnValueChanged += _hDialogText;
+            if (info != null) info.OnValueChanged += _hDialogText;
+            A11yLog.Info($"[Confirm] 已订题面: Title={title != null} Info={info != null}");
+            MaybeWatch();   // 订阅那一刻对账一次（题面已经写好的情况）
+        }
+        catch (Exception ex) { A11yLog.Warning($"[Confirm] 订题面失败: {ex.GetType().Name}: {ex.Message}"); }
+    }
+
+    /// <summary>页面关闭（SceneMonitor.OnEvtUIActived 的 active=false 分支调用）：退订题面。
+    /// 原来"弹窗关掉了要复位"靠 2 秒 Poll 兜，现在关页那一刻就退订（Poll 仍留着管热重载那一条）。</summary>
+    public static void NotifyPageClosed(EnPageID pageId)
+    {
+        if (!IsConfirmPage((int)pageId)) return;
+        UnbindDialogProps();
+    }
+
+    static void UnbindDialogProps()
+    {
+        try { if (_titleProp != null && _hDialogText != null) _titleProp.OnValueChanged -= _hDialogText; } catch { }
+        try { if (_infoProp != null && _hDialogText != null) _infoProp.OnValueChanged -= _hDialogText; } catch { }
+        _titleProp = null;
+        _infoProp = null;
+        _dlgPage = null;
+    }
+
+    /// <summary>题面/正文刚变（游戏 SetValue 里回调）→ 走原来那套"读一次、拼句、念"。
+    /// 整体 try/catch：它跑在游戏的 SetValue 里，抛出去会把游戏 UI 更新带崩。</summary>
+    static void OnDialogTextChanged(ChangeReason reason, FText oldValue, FText newValue)
+    {
+        try { MaybeWatch(); }
+        catch (Exception ex) { A11yLog.Warning($"[Confirm] 题面回调异常: {ex.Message}"); }
+    }
+
     /// <summary>热重载/卸载：停轮询并让旧程序集闭嘴。</summary>
     public static void Stop()
     {
+        UnbindDialogProps();
         try { _timer?.Dispose(); } catch { }
         _timer = null;
         _dialog = null;

@@ -151,6 +151,10 @@ public static partial class SceneMonitor
 
         _events.Evt_UIActived += OnEvtUIActived;
 
+        // 输入态变化（2026-10-10 §四.5·5.4）：门自动退出的判据第 4 条就是它 → 拿来当触发点
+        _events.Evt_SetInputMode += OnEvtSetInputMode;
+        _events.Evt_ResetInputMode += OnEvtResetInputMode;
+
         _events.Evt_SetGamePause += OnEvtSetGamePause;
 
         // 订阅类播报器的"订游戏 prop"（服务级单例；换实例时 TryInit 内部自会重订）
@@ -179,6 +183,8 @@ public static partial class SceneMonitor
         _events.Evt_NextChapterTravelBegin -= OnEvtNextChapterTravelBegin;
         _events.Evt_RefreshLevelInfo -= OnEvtRefreshLevelInfo;
         _events.Evt_UIActived -= OnEvtUIActived;
+        _events.Evt_SetInputMode -= OnEvtSetInputMode;
+        _events.Evt_ResetInputMode -= OnEvtResetInputMode;
         _events.Evt_SetGamePause -= OnEvtSetGamePause;
     }
 
@@ -342,6 +348,23 @@ public static partial class SceneMonitor
         BagTabAnnouncer.OnAnyPageActivityChanged();
         BagSubTabAnnouncer.OnAnyPageActivityChanged();
         MouseHoldKeys.RecheckGates();   // 输入型页面开/关 → J/K 按着的那一下立刻补松开（§四.7·7.2）
+        ConfirmSpeaker.NotifyPageClosed((EnPageID)pageId);   // 确认弹窗题面退订（§四.6·6.6）
+        MenuGate.OnGateMaybeChanged();   // 页面开/关 → 门该不该自动退（§四.5·5.4）
+    }
+
+    /// <summary>输入态变化（2026-10-10 §四.5·5.4）：门自动退出的第 4 条判据就是它，
+    /// 拿它当触发点——原来这件事每 100ms 巡检一次，现在一次投递都不产生。</summary>
+    static void OnEvtSetInputMode(EGSInputMode mode, EGSInputModeChangeReason reason)
+    {
+        A11yLog.Debug($"[SceneMonitor] 🎮 SetInputMode: {mode}（{reason}）");
+        MenuGate.OnGateMaybeChanged();
+    }
+
+    /// <summary>输入态被重置（同上）。</summary>
+    static void OnEvtResetInputMode(EGSInputMode mode)
+    {
+        A11yLog.Debug($"[SceneMonitor] 🎮 ResetInputMode: {mode}");
+        MenuGate.OnGateMaybeChanged();
     }
 
     static void OnEvtSetGamePause(EPauseEvent pauseEvent, bool isPaused)

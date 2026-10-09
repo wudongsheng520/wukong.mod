@@ -66,41 +66,68 @@ internal static class MenuGate
         catch { return false; }
     }
 
-    // ── 门自动退出（2026-10-05）────────────────────────────────
+    // ── 门自动退出（2026-10-05；2026-10-10 性能改造 §四.5·5.4 改成事件触发）────────────────
 
-    /// <summary>连续"不在战斗主界面"的节拍数（见 <see cref="PollAutoExit"/>，连续两拍才动手）。</summary>
-    static int _outTicks;
+    /// <summary>触发后隔多久再确认一次（毫秒）：替掉原来"连续两拍 ≈200ms"的去抖。</summary>
+    const int ExitConfirmMs = 200;
 
-    /// <summary>每 ~100ms 一拍的门自动退出巡检（2026-10-05 用户要求：<b>玩家切换页面、mod 识别到切到了
-    /// 非战斗主页面之后，设置菜单与主/支线站点菜单都自动退出</b>。用户原话："直接改成玩家在切换页面后，
-    /// 也就是 Mod 识别到玩家切换到了非战斗主页面后，设置菜单和主/支线站点菜单都会自动退出就好"）。
+    /// <summary>一次性确认延时（不是周期表；门没开着时根本不会挂）。</summary>
+    static System.Threading.Timer? _exitTimer;
+
+    /// <summary>闸门可能刚变了（<b>事件入口</b>）：玩家切换页面之后，mod 识别到切到了非战斗主页面，
+    /// 设置菜单与主/支线站点菜单都要自动退出（2026-10-05 用户原话，见类注释）。
     ///
-    /// <para><b>为什么拿 <see cref="CanOpenInBattle"/> 的反面当判据</b>：那句就是"此刻算不算在战斗主界面"
-    /// 的同一份答案（不在游戏内 / 战斗主界面不在台上 / 输入型页面 / 游戏说界面在吃输入）。
-    /// 分叉成两套判据就会出现"能开的地方自己关、不能开的地方赖着不走"这种谁也说不清的组合——
-    /// 而且 mod 那份"输入型页面"清单只认背包/土地庙/修行那一串，大地图/拍照/炼丹页它根本不认，
-    /// 所以要靠第 4 条（游戏自己的输入态）兜住。</para>
+    /// <para><b>2026-10-10 性能改造</b>：原来这件事挂在 <c>XInputPoller</c> 的 33 ms 循环上
+    /// （每 3 拍 ≈100ms 一趟**跨线程阻塞投递**）。现在改由游戏自己的通知触发：
+    /// <c>Evt_SetInputMode</c> / <c>Evt_ResetInputMode</c>（输入态变了，判据第 4 条就是它）
+    /// 与 <c>Evt_UIActived</c>（页面开/关，判据第 1/2/3 条靠它）——都在
+    /// <c>SceneMonitor</c> 那批订阅里，一次投递都不产生。</para>
     ///
-    /// <para><b>连续两拍才动手</b>：判据里有两条读的是实时状态（页面查询、输入态），瞬时抖一下就把
-    /// 用户正在听的菜单抢走是最难受的失败方式；两拍 ≈200ms，这点延迟换稳当值得。</para>
-    ///
-    /// <para><b>门没开着时一拍都不碰</b>（常态就是一个 bool 判断）：本方法挂在 <c>XInputPoller</c>
-    /// 那段"与有没有手柄无关"的记账里（每 3 拍 ≈100ms），键盘玩家也照跑。</para>
+    /// <para><b>去抖照旧</b>：判据里有两条读实时状态（页面查询、输入态），瞬时抖一下就把用户
+    /// 正在听的菜单抢走最难受 → 改成"事件之后挂一支<b>一次性</b> 200 ms 延时，到点再确认一次"，
+    /// 语义与原来的"连续两拍 ≈200ms"一致，但不再需要"每 100 ms 问一次"。
+    /// <b>门没开着时零开销</b>：第一句就返回，连延时都不挂。</para>
     ///
     /// <para>退出怎么说由各门自己定：设置菜单走 <see cref="SettingsMenu.Close"/>（念"设置菜单关闭"，
-    /// 顺手解除静音闸）；剧情菜单/传送确认走 <c>NavMenu.ExitMenuOnUiOpen</c>
-    /// ——与 2026-08-11 那条"输入页面打开就自动退"共用同一支，这里只是把判据放宽了一个数量级。</para></summary>
-    public static void PollAutoExit()
+    /// 顺手解除静音闸）；剧情菜单/传送确认走 <c>NavMenu.ExitMenuOnUiOpen</c>。</para></summary>
+    public static void OnGateMaybeChanged()
     {
         try
         {
             bool settings = SettingsMenu.IsOpen;
             bool story = NavMenu.CurrentMode != NavMenu.Mode.Idle;
-            if (!settings && !story) { _outTicks = 0; return; }
+            if (!settings && !story) return;
+            if (CanOpenInBattle(out _)) return;
+            ScheduleExitCheck();
+        }
+        catch (Exception ex) { A11yLog.Warning($"[MenuGate] 门自动退出事件处理异常: {ex.Message}"); }
+    }
 
-            if (CanOpenInBattle(out string why)) { _outTicks = 0; return; }
-            if (++_outTicks < 2) return;      // 连续两拍都不在战斗主界面才动手（≈200ms）
-            _outTicks = 0;
+    /// <summary>挂一支一次性 200 ms 延时（已在跑的就重置相位）。</summary>
+    static void ScheduleExitCheck()
+    {
+        try
+        {
+            if (_exitTimer == null)
+                _exitTimer = new System.Threading.Timer(_ =>
+                {
+                    try { FThreading.RunOnGameThread(ConfirmAutoExit); } catch { }
+                }, null, ExitConfirmMs, System.Threading.Timeout.Infinite);
+            else
+                _exitTimer.Change(ExitConfirmMs, System.Threading.Timeout.Infinite);
+        }
+        catch (Exception ex) { A11yLog.Warning($"[MenuGate] 挂退出确认延时失败: {ex.Message}"); }
+    }
+
+    /// <summary>到点确认：还是不在战斗主界面就真的退（判据一个字没改）。</summary>
+    static void ConfirmAutoExit()
+    {
+        try
+        {
+            bool settings = SettingsMenu.IsOpen;
+            bool story = NavMenu.CurrentMode != NavMenu.Mode.Idle;
+            if (!settings && !story) return;
+            if (CanOpenInBattle(out string why)) return;
 
             if (settings)
             {
@@ -113,6 +140,13 @@ internal static class MenuGate
                 NavMenu.ExitMenuOnUiOpen("切到非战斗主页面");
             }
         }
-        catch (Exception ex) { A11yLog.Warning($"[MenuGate] 门自动退出巡检异常: {ex.Message}"); }
+        catch (Exception ex) { A11yLog.Warning($"[MenuGate] 门自动退出确认异常: {ex.Message}"); }
+    }
+
+    /// <summary>卸载/热重载：把待跑的确认延时放掉。</summary>
+    public static void Stop()
+    {
+        try { _exitTimer?.Dispose(); } catch { }
+        _exitTimer = null;
     }
 }

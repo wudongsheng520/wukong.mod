@@ -254,6 +254,11 @@ public sealed class WkAccess : ICSharpMod
         // 那支巡检已删，改挂基类私有的 GSUIPage.OnUIPageConstruct（每个页面构造必过）。
         GSUIPageConstructPatch.Apply(_harmony);
 
+        // 通用确认弹窗题面（2026-10-10 性能改造 §四.6·6.6）：挂 internal 的 UIConfirm 页面构造后置，
+        // 订 DSConfirm.Title / Info 两个 prop——题面一写进来就念，不再每 200ms 反射读一次。
+        // 选项探针照旧保留（DSConfirm 里没有"当前选中项"这个 prop）。
+        UIConfirmPatch.Apply(_harmony);
+
         // 根器页（页 31）六改（2026-10-08）：原来 200ms 轮询"选中根器/参悟选项光标变了没"，
         // 改挂游戏自己的回调（SelectedLegacyItemIdx / IsActiveDisplayMode / VILegacyDetail.CustomWidgetNav）。
         // 这两个页面类型是游戏程序集里的 internal 类，补丁按全名在运行期找（见补丁类注释）。
@@ -440,6 +445,7 @@ public sealed class WkAccess : ICSharpMod
         MouseHoldKeys.Stop();   // 鼠标键注入轮询停（停时会把按着的左/右键松开，2026-10-03）
         CameraTurnKeys.Stop();  // 方向键转镜头轮询停（镜头输入是每拍现加的，无需补松开，2026-10-04）
         KeyboardPoller.Stop();   // 键盘键位轮询停（2026-10-06；这一路只认按下沿，不需要补松开）
+        MenuGate.Stop();         // 门自动退出的一次性确认延时放掉（2026-10-10 改事件触发后新增）
         SpatialBeep.Stop();
         EnvironmentScanSpeaker.Stop();   // 扫描后台任务（叮声循环/延迟播报）存活标志关闭（2026-08-11）
         TalentOverviewSpeaker.Stop();    // 灵光点修正任务存活标志关闭（2026-08-11）
