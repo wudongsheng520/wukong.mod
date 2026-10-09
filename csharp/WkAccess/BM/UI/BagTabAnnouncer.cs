@@ -3,14 +3,22 @@ using WkAccess.A11y;
 namespace WkAccess.BM.UI;
 
 /// <summary>
-/// 背包一级页签播报（2026-08-29 重构为轮询驱动，老师方案）。
-/// 触发：轮询 DSRoleMain.WorkingTab（ERoleUIType），变化即播报——去掉"等焦点"的延迟；
+/// 背包一级页签播报（2026-08-29 重构为轮询驱动，老师方案；<b>2026-10-10 再改为游戏通知驱动</b>）。
+/// 触发：订 <c>DSRoleMain.WorkingTab</c>（ERoleUIType）的 OnValueChanged，变化即播报——去掉"等焦点"的延迟；
 /// 名字：从 DSRoleMain.TabData 读游戏本地化 FText，读不到兜底词条 ID（735/736/737/739/1639/1138，
 /// 1138=根器，2026-08-29 纳入）。
-/// 吞格子：轮询播报后置单次标记（600ms 超时），NotifyFocusEnter 保留为"吞首格子"钩子——
-/// 播报全部由 Poll 负责，聚焦入口只吞不播。
+/// 吞格子：播报后置单次标记（600ms 超时），NotifyFocusEnter 保留为"吞首格子"钩子——只吞不播。
 /// 时序安全：切页签是 WorkingTab 先变 → 播放切换动画（约 300ms）→ 动画结束才聚焦新页签首格子，
-/// 轮询 33ms 在 WorkingTab 变后几个 tick 内就报完并置标记，首格子聚焦永远晚于标记。
+/// 回调在 WorkingTab 变的那一刻就报完并置标记，首格子聚焦永远晚于标记。
+///
+/// <para><b>为什么订一次就够</b>：DSRoleMain 是<b>服务级单例</b>（<c>GSG.DStoreSvc.GetDSRoleMain()</c>；
+/// 页面 BUI_RoleMain 本身不是常驻页）→ 订在 DS 上，不必跟页面开关走；换 GameInstance / 读档后
+/// DS 换实例，靠 <see cref="TryInit"/> 的引用比对（同 <c>CgSpeaker.TryInit</c> 那套）重订。</para>
+///
+/// <para><b>两条不能省的补偿</b>（都源于 <c>GSUIBiProp.SetValue</c> 值相等不发）：
+/// ① 离开全部背包页 → 复位基线（否则关背包再开同分类永远不报）；
+/// ② 再进背包时若页签值没变，SetValue 根本不发通知 → 靠页面开/关事件里"背包态由假变真"
+/// 主动对账播一次（等价于原来的"基线 -1 必报"，老师方案验证清单第 4 条）。</para>
 /// </summary>
 public static class BagTabAnnouncer
 {
@@ -25,22 +33,57 @@ public static class BagTabAnnouncer
     static bool _eatNextFocus;               // 吞首个格子标记
     static DateTime _eatSetAt;               // 标记置位时刻
     static ERoleUIType _eatTabType;          // 标记对应的分类（限定吞的范围）
+    static bool _bagWasOpen;                 // 上一次页面活动时"是否有背包页开着"（跳变检测）
+
+    // ── 订阅句柄（2026-10-10：替掉 XInputPoller 33ms 那一趟投递）──
+    static DSRoleMain? _ds;
+    static GSUIBiProp<ERoleUIType>.ValueChangedHandler? _hWorkingTab;
 
     /// <summary>当前一级页签类型（ERoleUIType；不在背包界面时为 None）。
     /// 替代原字符串 CurrentTab，供 PlayerAttrMenu / XInputPoller 判定"披挂"——
     /// 枚举比较语言无关，英文版不失效（2026-08-29 方案 B）。</summary>
     public static ERoleUIType CurrentTabType => _currentTab;
 
-    /// <summary>轮询入口（游戏线程调用，XInputPoller 33ms 循环）。</summary>
-    public static void Poll()
+    /// <summary>订/重订 WorkingTab（SceneMonitor 订阅批次与 ModMain.Init 调用；幂等）。
+    /// 换 DS 实例时先退旧的再订新的：旧实例上的委托可能指向已卸载的程序集
+    /// （热重载在 Mono 下卸不掉旧程序集，见计划 §二·4）。</summary>
+    public static void TryInit()
     {
         try
         {
-            // 1) 离开全部背包页 → 复位基线（下次进入必报）+ 清当前分类 + 作废吞标记。
-            //    注意：这步要求轮询在背包关闭时也执行——XInputPoller 侧不能加
-            //    "仅页面打开才调用"的守卫，否则关背包后基线不复位，再开背包同分类不播报
-            //    （老师方案点 6 的守卫与验证清单第 4 条的衔接，2026-08-29 实现时修正）。
-            if (!IsAnyBagPageOpen())
+            var ds = GSG.DStoreSvc?.GetDSRoleMain();
+            if (ds == null) return;
+            if (ReferenceEquals(ds, _ds)) return;
+            Unbind();
+            _ds = ds;
+            _hWorkingTab ??= OnWorkingTabChanged;
+            ds.WorkingTab.OnValueChanged += _hWorkingTab;
+            _lastWorkingTab = -1;   // 换实例 → 基线作废，下一次变化必报
+            A11yLog.Info($"[BagTabAnnouncer] 已订 WorkingTab（当前 {ds.WorkingTab.Value}）");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[BagTabAnnouncer] 订 WorkingTab 失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>退订（卸载 / 换实例前）。</summary>
+    public static void Unbind()
+    {
+        try { if (_ds != null && _hWorkingTab != null) _ds.WorkingTab.OnValueChanged -= _hWorkingTab; } catch { }
+        _ds = null;
+    }
+
+    /// <summary>页面开/关通知（SceneMonitor.OnEvtUIActived 调用，<b>必须放在
+    /// <c>GameState.SetPageActive</c> 之后</b>，否则关闭那一拍页面账还认为开着）。
+    /// 关：离开全部背包页 → 复位基线 + 清分类 + 作废吞标记；
+    /// 开：背包态"由假变真" → 主动对账播一次（值没变时 SetValue 不发通知，只能这样补）。</summary>
+    public static void OnAnyPageActivityChanged()
+    {
+        try
+        {
+            bool open = IsAnyBagPageOpen();
+            if (!open)
             {
                 if (_lastWorkingTab != -1 || _currentTab != ERoleUIType.None)
                 {
@@ -49,23 +92,56 @@ public static class BagTabAnnouncer
                     BagItemTracker.Clear();
                 }
                 _eatNextFocus = false;
+                _bagWasOpen = false;
                 return;
             }
 
-            var ds = GSG.DStoreSvc?.GetDSRoleMain();
-            if (ds == null) return;
+            TryInit();                 // 换 DS 实例后补订（引用比对，幂等）
+            if (_bagWasOpen) return;
+            _bagWasOpen = true;
+            _lastWorkingTab = -1;      // 进背包必报一次（等价于原来的基线 -1）
+            HandleTab(ReadWorkingTab());
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[BagTabAnnouncer] 页面活动处理异常: {ex.Message}");
+        }
+    }
 
-            int tab = Convert.ToInt32(ds.WorkingTab.Value);   // 装箱枚举必须 Convert
-            if (tab <= 0) return;                             // ERoleUIType.None
+    static int ReadWorkingTab()
+    {
+        try
+        {
+            var ds = _ds ?? GSG.DStoreSvc?.GetDSRoleMain();
+            return ds == null ? -1 : Convert.ToInt32(ds.WorkingTab.Value);
+        }
+        catch { return -1; }
+    }
 
-            // 2) 变化检测（基线 -1 保证每次进入必报一次）
+    /// <summary>WorkingTab 变化回调（游戏线程：跑在 game 的 SetValue 里，必须整体 try/catch）。</summary>
+    static void OnWorkingTabChanged(ChangeReason reason, ERoleUIType oldValue, ERoleUIType newValue)
+    {
+        try { HandleTab(Convert.ToInt32(newValue)); }
+        catch (Exception ex) { A11yLog.Warning($"[BagTabAnnouncer] WorkingTab 回调异常: {ex.Message}"); }
+    }
+
+    /// <summary>值变化与进页对账共用的处理体（原轮询体第 2~6 步，逐字保留）。</summary>
+    static void HandleTab(int tab)
+    {
+        try
+        {
+            // 不在背包界面（例如在主菜单层切页签）：不播、不动基线
+            if (!IsAnyBagPageOpen()) return;
+            if (tab <= 0) return;                              // ERoleUIType.None
+
+            // 变化检测（基线 -1 保证每次进入必报一次）
             if (tab == _lastWorkingTab) return;
             _lastWorkingTab = tab;
 
-            // 3) 只对顶层 6 页签播报；子页签（奇术/身法/炼丹/商店…）静默，交给各自 Announcer
+            // 只对顶层 6 页签播报；子页签（奇术/身法/炼丹/商店…）静默，交给各自 Announcer
             if (!IsTopLevelTab((ERoleUIType)tab)) return;
 
-            // 4) 同步页面注册/注销 + 游记/设置清描述跟踪
+            // 同步页面注册/注销 + 游记/设置清描述跟踪
             if (_currentTab != (ERoleUIType)tab)
             {
                 UnregisterPageForTab(_currentTab);
@@ -75,20 +151,20 @@ public static class BagTabAnnouncer
             if (_currentTab == ERoleUIType.TravelNotes || _currentTab == ERoleUIType.Setting)
                 BagItemTracker.Clear();
 
-            // 5) 播报（名字来自游戏 FText）
+            // 播报（名字来自游戏 FText）
             var name = ResolveTabName(tab);
             if (string.IsNullOrEmpty(name)) name = $"分类{tab}";
             A11yLog.Info($"[BagTabAnnouncer] 进入背包分类: {name} (tab={tab})");
             OnTabEnter?.Invoke(name);
 
-            // 6) 置吞格子标记（首格子聚焦时由 NotifyFocusEnter 消费）
+            // 置吞格子标记（首格子聚焦时由 NotifyFocusEnter 消费）
             _eatNextFocus = true;
             _eatSetAt = DateTime.Now;
             _eatTabType = (ERoleUIType)tab;
         }
         catch (Exception ex)
         {
-            A11yLog.Warning($"[BagTabAnnouncer] 轮询异常: {ex.Message}");
+            A11yLog.Warning($"[BagTabAnnouncer] 页签处理异常: {ex.Message}");
         }
     }
 

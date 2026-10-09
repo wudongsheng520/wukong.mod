@@ -724,10 +724,9 @@ public static class XInputPoller
                 // 且这一拍现在没手柄也跑——用户实机就是"手柄掉线后切到根器页，菜单再没人关"。
                 if (PlayerAttrMenu.IsOpen && !PlayerAttrMenu.IsEquipContext())
                     PlayerAttrMenu.Close();
-                // 一级页签轮询播报（2026-08-29 方案 B）：CheckLeaved 已并入 Poll。
-                // 必须无条件调用（不加"背包页打开才调"的守卫）——关背包后的基线复位靠 Poll
-                // 第一段兜底，加守卫则基线不复位，再开背包同分类不播报（老师方案验证清单第 4 条）。
-                FThreading.RunOnGameThread(BagTabAnnouncer.Poll);
+                // 一级页签播报（2026-08-29 方案 B）：2026-10-10 性能改造已改为订
+                // DSRoleMain.WorkingTab（`BagTabAnnouncer.TryInit`，见计划 §四.5·5.1），
+                // 这里那一趟 33ms 阻塞投递**整支删掉**——常态下这一拍不再往游戏线程跑。
 
                 // 行囊二级分类播报（2026-08-29 提速）：33ms 高频轮询切分类立即报。
                 // 原挂 SceneMonitor.OnTick（1~2s 周期），实测切页后约 1s 才报——搬到这里，

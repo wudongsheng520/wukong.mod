@@ -150,6 +150,9 @@ public static partial class SceneMonitor
         _events.Evt_UIActived += OnEvtUIActived;
 
         _events.Evt_SetGamePause += OnEvtSetGamePause;
+
+        // 订阅类播报器的"订游戏 prop"（服务级单例；换实例时 TryInit 内部自会重订）
+        BagTabAnnouncer.TryInit();   // 一级页签 DSRoleMain.WorkingTab（2026-10-10 §四.5·5.1）
     }
 
     static void UnsubscribeEvents()
@@ -330,6 +333,9 @@ public static partial class SceneMonitor
             AlchemyAnnouncer.NotifyPageClosed((EnPageID)pageId);
         }
         GameState.SetPageActive(pageId, active);
+        // 页面账更新之后再通知（必须在 SetPageActive 之后，否则关闭那一拍账还认为开着）：
+        // 一级页签的"离开背包复位 / 再进背包同分类补播一次"靠这句（2026-10-10 §四.5·5.1）
+        BagTabAnnouncer.OnAnyPageActivityChanged();
     }
 
     static void OnEvtSetGamePause(EPauseEvent pauseEvent, bool isPaused)
