@@ -8,7 +8,8 @@ namespace WkAccess.BM.Navigation;
 /// <summary>
 /// 路标声呐（<b>2026-10-09 用户需求</b>；逐条口径与来龙去脉见 <c>docs/路标声呐-实施计划.md</c>）：
 /// 把"刚扫到的那个目标"挂上声呐——<b>不锁定、不规划路线</b>，只是那个目标身上持续响方位声，
-/// 跟着玩家转视角走；节拍随"玩家到目标的水平距离"变（≤3 米 0.3 秒/声最急，远端 1 秒/声）。
+/// 跟着玩家转视角走；节拍随"玩家到目标的水平距离"变（<b>100 毫秒 × 1.06^(距离/3)</b>，
+/// 约 150 米以外恒定 1.9 秒/声，曲线与两个物理边界见 <see cref="IntervalMs"/>）。
 ///
 /// <para><b>用户原话</b>：「我扫到了一个怪物，注意，此时的我还没有锁定任何目标，只是扫到且停下来而已，
 /// 然后我按下键盘的退格键，这个时候，那个被扫到的怪物就会响起这个路标声呐，注意，不需要规划路线，
@@ -35,6 +36,7 @@ namespace WkAccess.BM.Navigation;
 /// <para><b>线程</b>：所有对外方法都必须在<b>游戏线程</b>调用（要读 UE 接口：玩家位置、目标坐标、交互数据）。
 /// <see cref="Poll"/> 由 <c>XInputPoller</c> 那段"与有没有手柄无关"的每拍记账经 <c>FThreading.RunOnGameThread</c> 驱动，
 /// 33ms 一拍（键盘玩家照跑）。</para>
+///
 /// </summary>
 internal static class WaypointSonar
 {
@@ -231,8 +233,7 @@ internal static class WaypointSonar
             var t = a.Target;
             var player = WkUtils.GetControlledPawn()?.GetActorLocation();
             if (player == null) return;
-            var pos = t.Actor != null ? t.Actor.GetActorLocation() : t.Position;   // 活体实时跟人（怪在跑，叮声跟着走）
-            double dx = pos.X - player.Value.X, dy = pos.Y - player.Value.Y;
+            var pos = t.Actor != null ? t.Actor.GetActorLocation() : t.Position;   // 活体实时跟人（怪在跑，叮声跟着走）            double dx = pos.X - player.Value.X, dy = pos.Y - player.Value.Y;
             double dist = Math.Sqrt(dx * dx + dy * dy) / 100.0;      // 水平距离（忽略高低差，与三类扫描报距离同一把尺子）
             double az = EnvironmentScanner.RecalcAzimuth(pos);       // 方位口径与扫描/锁定那套同一个（含玩家朝向）
 
@@ -269,20 +270,44 @@ internal static class WaypointSonar
         return cur != 0 && _anchorMapId != 0 && cur != _anchorMapId;
     }
 
-    /// <summary>响铃节拍（毫秒声呐间隔）——用户口径"从 1 秒线性滑动到 0.3 秒"（计划 §1.2 第 9/10 条）：
-    /// ≤3 米 → 300ms（最急）；远端锚点 = 扫建筑半径 <see cref="EnvironmentScanner.BuildingScanRadius"/>
-    /// （按当前地图尺寸动态算，取不到时它自己回退 150 米）→ 1000ms；中间按水平距离线性插值；
-    /// 超过远端恒定 1000ms，<b>继续响</b>（不静音、不自动停）。</summary>
+    /// <summary>响铃节拍（毫秒声呐间隔）——<b>2026-10-12 玩家逐轮算账后的最终口径（方案 B）</b>：
+    /// 按<b>比例</b>走的一条指数曲线，<b>100 毫秒 × 1.06^(距离/3)</b>，涨到
+    /// <see cref="MaxIntervalMs"/>（1900ms）封顶：
+    /// <code>
+    /// 0 米 → 100ms    3 米 → 106ms    18 米 → 142ms    45 米 → 240ms
+    /// 60 米 → 321ms   100 米 → 697ms  150 米 → 1842ms  约 152 米起一律 1900ms
+    /// </code>
+    /// 也就是"每靠近 3 米快 6%"（每远 3 米间隔 ×1.06）；摊到每米是 ×1.0196128。
+    /// 整条曲线 18.4 倍（100 → 1842），0~150 米内<b>每一米都在变</b>，近端 100 毫秒贴着地板，
+    /// 远端写死 ⇒ 同一段距离在任何地图上节拍都一样（旧版远端跟着地图尺寸走，换图就变）。
+    /// <para><b>为什么换掉前面那两版</b>（最初版：≤3 米 300ms → 扫建筑半径 80~400 米 1000ms 线性；
+    /// 试行版：100ms + 每米 20ms、45 米封顶）。玩家反馈三条："近距离频率还不够快""远近对比不明显"
+    /// "不够线性"——算下来是同一个病根，<b>斜率形状不对</b>：最初版每米只涨 <b>4.6 毫秒</b>
+    /// （700 毫秒摊在 150 米上）⇒ 3→5 米只差 9ms（听不出）、30 米以后基本就平了、整条只有 3.3 倍；
+    /// 试行版斜率够了（160→1000 = 6.25 倍）但 <b>45 米就封顶</b> ⇒ 45~150 米这段"百米开外"和
+    /// "眼前 45 米"听到的完全一样。这一版按比例涨、封顶推到约 150 米，两处都补上了。
+    /// 定案参数 / 逐格表 / 取舍 / 验收见 <c>docs\路标声呐-实施计划.md</c> §十。</para>
+    /// <para><b>两个物理边界（不是没调的空间，是撞墙了）</b>：
+    /// ① 驱动它的基础巡检是 <c>XInputPoller</c> 的 <b>33 毫秒</b>一拍，判定是
+    /// <c>now - _lastPingMs &gt;= IntervalMs(距离)</c> ⇒ 所有实际间隔只落在 33 的整数倍上。
+    /// 响铃后会把 <c>_lastPingMs</c> 重置成当下，所以<b>间隔是稳定的</b>：近端 100 毫秒落地即
+    /// <b>99 毫秒（≈10.1 声/秒）</b>，不存在"99/132 交替"（早先这里写过"单次抖 33 毫秒"，
+    /// 那是错的，2026-10-12 订正）。再想快就得动整条基础巡检（会牵连锁定巡检、
+    /// 方向播报一串东西），不为一个声呐动它。
+    /// ② 音频缓冲 150 毫秒（NAudio 300ms 延迟 ÷ 2 块）：间隔再短就是"上一声没放完就掐掉换新的"。
+    /// 也就是说近端 100 毫秒已经贴着地板，<b>不要再往下调</b>。</para></summary>
     static int IntervalMs(double distMeters)
     {
-        const double NearMeters = 3.0, NearMs = 300.0, FarMs = 1000.0;
-        double far = EnvironmentScanner.BuildingScanRadius;
-        if (far <= NearMeters) far = MapBoundsProvider.DefaultBuildingRadius;   // 读数异常 → 回退 150 米
-        if (distMeters <= NearMeters) return (int)NearMs;
-        if (distMeters >= far) return (int)FarMs;
-        double k = (distMeters - NearMeters) / (far - NearMeters);
-        return (int)Math.Round(NearMs + (FarMs - NearMs) * k);
+        const double NearMs = 100.0, FactorPer3m = 1.06, MetersPerStep = 3.0;
+        if (distMeters < 0) distMeters = 0;
+        double ms = NearMs * Math.Pow(FactorPer3m, distMeters / MetersPerStep);
+        return (int)Math.Round(Math.Min(ms, MaxIntervalMs));
     }
+
+    /// <summary>最慢档（毫秒）：等于"100 毫秒 × 1.06^(距离/3)"涨到<b>约 152 米</b>的那个值
+    /// （150 米算得 1842ms，152 米 1915ms ⇒ 实际在 152 米触顶）。
+    /// 约 150 米以外节拍不再变慢（继续响，不静音、不自动停）。</summary>
+    const double MaxIntervalMs = 1900.0;
 
     // ── "目标没了"的判据 ─────────────────────────────────────────
 

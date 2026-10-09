@@ -74,13 +74,32 @@ public static class SpatialBeep
     /// 回到 <see cref="SpatialPingProvider.SetTarget(double,double,double,double)"/> 那条衰减曲线；
     /// ③ 玩家再问"能不能调尖点、远处也听得见"→ 量下来调尖是反效果（这颗音效一半能量已在 10–16 kHz），
     /// 改成**抬最轻档 + 不叠"越远越闷"那道额外压低**（见 <see cref="MarkerGainFloor"/> 与
-    /// <c>SpatialPingProvider.ExtraFade</c>）。本音量始终是"乘在衰减之上"的系数。</para></summary>
+    /// <c>SpatialPingProvider.ExtraFade</c>）；④ <b>2026-10-12</b> 再按实机反馈"远处还是小"，
+    /// 量出天花板后把近端压到 <see cref="MarkerGainNear"/>、远端地板抬到
+    /// <see cref="MarkerGainFloor"/>（0.485），远端实得 +4.2 dB。本音量始终是"乘在衰减之上"的系数。</para></summary>
     static int _markerVolume = 100;
 
-    /// <summary>路标声呐那一路的"最轻档"（距离地板增益）。2026-10-09 按用户口径"远处也要听得见"
-    /// 从 0.15 抬到 0.30（远处响 1 倍）。<b>为什么单列而不是共用 0.15</b>：那 0.15 是给三类扫描音
-    /// 定的（"看清附近"够用），路标声呐要"够到远处"。近处（≤8 米）因为压根没跌到地板，一字未变。</summary>
-    const double MarkerGainFloor = 0.30;
+    /// <summary>路标声呐的<b>近端满档增益</b>（贴到目标时那一档）。这条曲线原本是 1.00 满值，
+    /// 2026-10-12 按实机反馈"远处还是小"压到 0.85：量下来整条链路在天花板下只剩 <b>2.76 dB</b>
+    /// （见 <see cref="MarkerGainFloor"/> 的账），而近端就占着 1.00 满值 ⇒ 远端想抬必须先从近端
+    /// 让出这 1.4 dB。<b>为什么让得起</b>：近端本来就是最响的一档（比别的音效都响），−1.4 dB
+    /// 听感上基本无差别，而远端 +4.2 dB 是一耳朵的事。</summary>
+    const double MarkerGainNear = 0.85;
+
+    /// <summary>路标声呐那一路的"最轻档"（距离地板增益）。
+    /// <para>2026-10-09 按用户口径"远处也要听得见"从 0.15 抬到 0.30；<b>2026-10-12 再抬到 0.485</b>
+    /// （用户实机反馈"远处声音还是太小"）。<b>为什么单列而不是共用 0.15</b>：那 0.15 是给三类扫描音
+    /// 定的（"看清附近"够用），路标声呐要"够到远处"。</para>
+    /// <para><b>0.485 是量出来的、不是拍的</b>（2026-10-12 离线量测，账见
+    /// <c>docs\路标声呐-实施计划.md</c> §10.9）：把 <c>lubiao.wav</c> 逐样本过 mod 目录里那 144 个
+    /// HRTF 滤波器（走 <see cref="SpatialPingProvider.Read"/> 的同一条路径），最差朝向（305°）
+    /// 滤波后峰值 <b>0.7279 = −2.76 dBFS</b>——HRTF 是<b>抬峰</b>（比输入峰值高 4.83 dB），不是削峰。
+    /// 近端 g=1.00 时输出峰值因此只有 −2.76 dBFS，<b>距 0 dBFS 仅剩 2.76 dB</b>，这就是整条链路的
+    /// 总增益天花板（1.374 倍）。⇒ 近端压到 <see cref="MarkerGainNear"/>（0.85）后，远端地板取
+    /// 0.85 × <see cref="SpatialPingProvider.MarkerFloorRatio"/> = <b>0.485</b>，实得 <b>+4.2 dB</b>，
+    /// 同时留下 1.35 dB 余量（两路同时响、方位归一化误差的保险）。<b>代价</b>：远近落差从 10.46 dB
+    /// 收到 4.87 dB，仍是"明显听得出的远近差"，只是比原来浅。</para></summary>
+    const double MarkerGainFloor = MarkerGainNear * SpatialPingProvider.MarkerFloorRatio;
 
     public static bool IsReady => _hrirs != null;
 
@@ -353,17 +372,19 @@ public static class SpatialBeep
     /// <summary>路标声呐专用播放：走 _markerPlayer，不跟共享声道、信标声道抢。
     /// 返回"是不是真的响了"（音量为 0 / 引擎没就绪 → false）。
     /// <para><b>响度随距离衰减</b>（与三类扫描音、路线声呐同一条曲线：<b>每米 −6%</b>），但这一路按用户口径
-    /// 另做了两处"够到远处"的调整（2026-10-09 第三条口径，见 <c>docs\路标声呐-实施计划.md</c> §3.4）：
-    /// ① <b>最轻档 0.15 → 0.30</b>（<see cref="MarkerGainFloor"/>，远处响 1 倍）；
+    /// 另做了三处"够到远处"的调整（见 <c>docs\路标声呐-实施计划.md</c> §3.4 与 §10.9）：
+    /// ① <b>最轻档 0.15 → 0.30 → 0.485</b>（<see cref="MarkerGainFloor"/>）；
     /// ② <b>不叠</b> 8 米以外那层"越远越闷"的额外压低（<c>SpatialPingProvider.ExtraFade = false</c>；
-    /// 它本就只压音量、不改音色，等于把"越远越轻"说了第二遍）。
-    /// 两处叠起来：<b>8 米以内一字未变</b>，150 米外从近处的 1/11 变成 1/3.3（−20.7 → −10.5 dB）——
-    /// 远处听得见，但<b>远近落差照样一耳朵分得出</b>。
+    /// 它本就只压音量、不改音色，等于把"越远越轻"说了第二遍）；
+    /// ③ <b>2026-10-12：整条曲线压到 <see cref="MarkerGainNear"/>（0.85 倍）</b>——因为这条链路的总增益
+    /// 已顶到天花板（近端满值 1.00 时输出 −2.76 dBFS，距 0 dBFS 只剩 2.76 dB），远端想抬必须先从近端让。
+    /// 三处叠起来：近端 −1.4 dB（1.00 → 0.85）、远端 <b>+4.2 dB</b>（0.30 → 0.485），
+    /// 远近落差 10.46 dB → <b>4.87 dB</b>（仍是一耳朵能分出的远近差）；峰值实测 −9.04 dBFS，留 1.35 dB 余量。
     /// 设置里那条「路标声呐音量」仍是<b>乘在这条衰减之上</b>的系数，不是它的全部音量。</para>
-    /// <para><b>2026-10-09 这条口径改了三回（以现在这条为准）</b>：① 实机"远距离听不清"→ 改成远近一样响
+    /// <para><b>2026-10-09/10-12 这条口径前后改了几回（以现在这条为准）</b>：① 实机"远距离听不清"→ 改成远近一样响
     /// （<c>SetTargetFlat</c>）；② 玩家反馈「音量随距离衰减是空间感的一大因素」→ 那一档整支撤掉、回到衰减曲线；
     /// ③ 用户提议"把音效调尖点、远处也听得见"→ 量下来调尖是反效果（这颗音效一半能量已在 10–16 kHz，
-    /// 往上抬只会推出听觉上限），于是改成上面那两处。</para>
+    /// 往上抬只会推出听觉上限）；④ 抬地板到 0.30 后仍反馈"远处太小"→ 量出天花板、改近端换算远端（见上）。</para>
     /// <para>方向性照旧交给 HRTF（方位实时可改，见 <see cref="UpdateMarkerAzimuth"/>）。</para></summary>
     public static bool PlayMarkerDedicated(double azimuthDeg, double distMeters)
     {
@@ -379,7 +400,8 @@ public static class SpatialBeep
             {
                 _markerProvider = new SpatialPingProvider(_hrirs, tone);
                 _markerProvider.ExtraFade = false;                                    // 不叠"越远越闷"那道额外压低（2026-10-09 用户口径：远处也要听得见）
-                _markerProvider.SetTarget(azimuthDeg, distMeters, MarkerGainFloor, vol / 100.0);
+                // 2026-10-12：近端压到 MarkerGainNear（0.85）、远端地板抬到 0.485，见 MarkerGainFloor 的账
+                _markerProvider.SetTarget(azimuthDeg, distMeters, MarkerGainFloor, vol / 100.0, MarkerGainNear);
                 _markerPlayer.Stop();
                 _markerPlayer.Init(_markerProvider);
                 _markerPlayer.Play();
@@ -394,15 +416,16 @@ public static class SpatialBeep
     }
 
     /// <summary>响着的这一声跟方位（玩家转视角/目标在跑时每拍调一次）。
-    /// <b>必须带本路自己的地板增益 <see cref="MarkerGainFloor"/></b>：2 参重载那边写死的是三类扫描音的
-    /// 0.15，走它的话，开播那一下刚按 0.30 算好的增益会在 33ms 后被这一拍打回 0.15——
+    /// <b>必须带本路自己的地板增益 <see cref="MarkerGainFloor"/> 与压缩系数
+    /// <see cref="MarkerGainNear"/></b>：2 参重载那边写死的是三类扫描音的 0.15、而且不压缩，
+    /// 走它的话，开播那一下刚按 0.485/0.85 算好的增益会在 33ms 后被这一拍打回 0.15——
     /// 远处的"抬起来"就白抬了（只在开播那一瞬间生效）。
     /// 与 <see cref="UpdateAzimuth"/> 同款：<b>不动 _gainScale</b>，跟方位不会把音量重置回 100%。</summary>
     public static void UpdateMarkerAzimuth(double azimuthDeg, double distMeters)
     {
         lock (_markerLock)
         {
-            _markerProvider?.SetTarget(azimuthDeg, distMeters, MarkerGainFloor);
+            _markerProvider?.SetTarget(azimuthDeg, distMeters, MarkerGainFloor, MarkerGainNear);
         }
     }
 
@@ -525,12 +548,20 @@ internal class SpatialPingProvider : ISampleProvider
     double _gainScale = 1.0;      // 该类音量倍数（M2 §5.3）：跟方位时保持不变
     double _lp = 0.0;
 
+    /// <summary>路标声呐"远端地板 ÷ 近端满档"的比例（2026-10-12 定，<b>只在路标声呐这一路用</b>）。
+    /// 值 = 0.485 ÷ 0.85 ≈ 0.5706，由离线量测的天花板反推而来（账见
+    /// <see cref="SpatialBeep.MarkerGainFloor"/> 与 <c>docs\路标声呐-实施计划.md</c> §10.9）。
+    /// <b>为什么要有这个比例而不是直接把地板写成 0.485</b>：近端一改，远端要跟着同比例走，
+    /// 否则远近落差就不是设计值了；写成一个比例，改一处即可。</summary>
+    internal const double MarkerFloorRatio = 0.5706;
+
     /// <summary>8 米以外那层"越远越闷"的额外衰减开不开（默认开）。
     /// <para><b>它不是什么低通滤波器</b>：<see cref="Read"/> 里只是把它当系数再乘一次
     /// （<c>× (1 − _lp × 0.7)</c>，最高乘 0.615），效果 = 在"每米 −6%"之外又把远处压低一点。
     /// <b>路标声呐这一路把它关掉</b>（2026-10-09 用户口径"远处也要听得见"）：它不改音色，
-    /// 等于把"越远越轻"说了第二遍；关掉后该路的远近落差从 20.7 dB 收到 16.5 dB，
-    /// 再叠上 <c>SpatialBeep.MarkerGainFloor</c>（0.30）后最终 10.5 dB —— 空间感仍在。
+    /// 等于把"越远越轻"说了第二遍。
+    /// <b>2026-10-12 更新数值</b>：本路现在近端 0.85、远端 0.485（<see cref="MarkerFloorRatio"/>），
+    /// 远近落差 4.87 dB（含这层的算法下这层关掉是本路的前提，开着会再砍一刀）。
     /// 三类扫描音与路线声呐照旧开着，一个字没动。</para>
     /// <para>与"该路音量倍数"（<c>_gainScale</c>）分开：这个是"整条曲线不平"，与播放中跟方位无关。</para></summary>
     internal bool ExtraFade = true;
@@ -564,19 +595,32 @@ internal class SpatialPingProvider : ISampleProvider
     public void SetTarget(double azimuthDeg, double distMeters, double gainMin, double gainScale)
         => SetTargetCore(azimuthDeg, distMeters, gainMin, gainScale);
 
+    /// <summary>带"整条曲线压缩系数"的重载（2026-10-12，<b>只有路标声呐这一路用</b>）：
+    /// compress = 近端满档增益，见 <see cref="SetTargetCore"/>。</summary>
+    public void SetTarget(double azimuthDeg, double distMeters, double gainMin, double gainScale, double compress)
+        => SetTargetCore(azimuthDeg, distMeters, gainMin, gainScale, compress);
+
     /// <summary>设置目标方位与距离（带地板增益 / 类音量倍数）。<b>响应随距离衰减</b>：
     /// 增益 = <c>1 − (距离−3 米) × 0.06</c>（夹在 <paramref name="gainMin"/> 与 1.0 之间，即每米 −6%），
     /// 8 米以外再叠一层名叫"越远越闷"的<b>额外衰减</b>——注意 <c>_lp</c> <b>不是低通滤波器</b>，
     /// <see cref="Read"/> 里就是把它当系数再乘一次（<c>× (1 − _lp × 0.7)</c>，最高乘 0.615）；
     /// 这一层由 <see cref="ExtraFade"/> 控制（默认开，路标声呐关）。
     /// <para>三类扫描音、路线声呐走的都是这一条；跟方位走的 2 参重载按<b>实时距离</b>重算，
-    /// 所以玩家越走越近，同一路声呐自然变响。</para></summary>
-    void SetTargetCore(double azimuthDeg, double distMeters, double gainMin, double? gainScale)
+    /// 所以玩家越走越近，同一路声呐自然变响。</para>
+    /// <para><b>2026-10-12 新增"整条曲线压缩"</b>（<paramref name="compress"/>，只有路标声呐传）：
+    /// 因为这条链路的总增益已经顶到天花板（近端满值 1.00 = 输出 −2.76 dBFS，距 0 dBFS 只剩
+    /// 2.76 dB），远端想抬高就必须先把近端按同一比例压下来，否则一动就削波。
+    /// 做法 = 原曲线乘一个 &lt;1 的系数、再用同一个地板夹住：<b>形状（每米 −6%、地板位置）完全不变</b>，
+    /// 只是整条曲线变矮，于是"远端贴到地板"的距离仍精确落在同一处（15 米，算式见
+    /// <see cref="SpatialBeep.MarkerGainFloor"/>）。<b>默认 1.0 = 不做任何压缩，
+    /// 三类扫描音与路线声呐照旧一个字不动。</b></para></summary>
+    void SetTargetCore(double azimuthDeg, double distMeters, double gainMin, double? gainScale, double compress = 1.0)
     {
         lock (_sync)
         {
             _pendingAz = SpatialBeep.AzToIndex(azimuthDeg);
-            _gain = Clamp(1.0 - (distMeters - 3.0) * 0.06, gainMin, 1.0);
+            double raw = (1.0 - (distMeters - 3.0) * 0.06) * compress;
+            _gain = Clamp(raw, gainMin, 1.0 * compress);
             _lp = ExtraFade ? Clamp((distMeters - 8.0) * 0.03, 0.0, 0.55) : 0.0;
             if (gainScale.HasValue) _gainScale = Clamp(gainScale.Value, 0.0, 1.0);
         }
