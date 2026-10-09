@@ -1,5 +1,6 @@
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.A11yMod;
 using WkAccess.BM.Battle;
 using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
@@ -25,7 +26,13 @@ public static partial class SceneMonitor
                     if (!_eventsSubscribed)
                     {
                         var world = WkUtils.GetWorld();
-                        if (world != null) TryInit(world);
+                        if (world != null)
+                        {
+                            TryInit(world);
+                            // 键盘按键事件（2026-10-10 §四.7·7.1）：世界还没起来时 Start 那一次订不上，
+                            // 这里补订；换图/新 GameInstance 后事件集换对象，TryInit 内部按引用比对重订
+                            KeyboardPoller.TryInit(world);
+                        }
                     }
                     OnTick(1.0f);
                 });
@@ -92,6 +99,9 @@ public static partial class SceneMonitor
 
         // 版本谢礼界面格子物品朗读：2026-10-08 五改**移除**（原来这里是 2 秒兜底 Poll，
         // 页内还挂着 120ms 定时器）。现在改挂游戏自己的格子选中回调，见 EditionAwardPatch。
+
+        // 键盘按键事件订阅对账（2026-10-10 §四.7·7.1）：换图/新 GameInstance 后事件集换对象，
+        // 靠 TryInit 的引用比对重订；顺带在还没订上时重试（不产生任何引擎往返）
 
         // 敌人名字表（CardDesc 等）独立尝试加载，内部防重
         try
