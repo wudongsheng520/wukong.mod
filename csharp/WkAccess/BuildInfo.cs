@@ -116,7 +116,25 @@ internal static class BuildInfo
     ///    线路名（`StoryData.StoryLine.Name`）只用于显示与朗读（面板标题、线路行"1、主线"、
     ///    进线路那句"进入支线6…，共3站"、两行日志），**不参与名字匹配、不查 NormalizeName**，
     ///    带括号零风险；这条惯例已补进 docs\章节站点制作工作流.md §5.7。
-    internal const string ModVersion = "26.10.8.1";
+    /// 同日的 v26.10.9：两条线，都是用户点名，没有一个是"顺手加"的——
+    /// ① **五处页面播报改挂游戏自己的回调、把轮询删掉**（用户原话「我最讨厌轮询，你就不能找到那个
+    ///    奖励页面的焦点吗？」→「谢礼页面也不要轮询」）：通关结算页（`UIChapterAward.SetFocusItem` /
+    ///    `OnSwitchPage`）、Boss 挑战结算页（`VIBossRushAward.SetFocusItem` / `OnSettlementInitInfoChange` /
+    ///    `DSBossRushSettlement.EndSwitchPageState`）、版本谢礼页（`UIEditionAward.OnChangeActiveItem`，原 120ms）、
+    ///    兵器铸造页（`UIWeaponBuild.OnChangeSelectDetailEquipItemId`，原 100ms）、根器页
+    ///    （`UILearnLegacyTalentV2.OnChangeSelectedLegacyItemIdx`，原 200ms）——五页的定时器全删；
+    ///    披挂强化、土地庙拾遗两页也拆掉了"聚焦事件没来就自己摸一眼"的轮询兜底。
+    ///    "等摘要念完再开口"不再反复问 `IsSpeaking`，改 `PassiveSpeech.OnIdle` 事件。
+    ///    Boss 挑战结算页**保留** 200ms 轮询当保底：五条钩子只要有一条没挂上就退回它（有意为之）。
+    /// ② **新增「路标声呐」**（`BM/Navigation/WaypointSonar.cs`）：扫到目标后按退格（或手柄 LT 短按）
+    ///    把"刚扫到的那一个"挂上持续方位声，不锁定、不规划路线；总开关 `nav.marker` 默认关、
+    ///    音量 `nav.markerVolume` 默认 100（这一路响度不随距离衰减，2026-10-09 实机第一轮反馈后改的）；
+    ///    节拍随水平距离从 1 秒线性滑到 300ms（≤3 米），独立第三路声道，与路线声呐互不抢占。
+    /// 同批还修了两件"听到什么"的毛病：教学/引导/物品描述不再念出内部英文名与本地化 key
+    /// （`KeyNameLocale.ScrubInputIconNames` 一份口径，引导弹窗/教学横幅/通用弹窗/物品描述四处共用）；
+    /// 教学横幅里官方本就没写标题的 13 条提示不再刷警告日志。
+    /// **路标声呐与这批页面回调尚未实机验证**（只有"远距离响度"那条过了实机第一轮）。
+    internal const string ModVersion = "26.10.9";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
