@@ -323,7 +323,17 @@ internal static class KeyboardPoller
         }
 
         A11yLog.Info($"[键位] 按下: {hit.Name}（{Mods(shift, ctrl, alt)}）");
-        try { Utils.TryRunOnGameThread(hit.Fn); }
+        // 动作照旧排队到游戏线程；跑完顺带让 J/K 那支复检一次闸门——
+        // 这一下要是把 mod 自己的门开出来了（F3 设置菜单 / F2 剧情菜单），
+        // 正按着的左键必须立刻补松开（§四.7·7.2 的"闸关那一刻"）。
+        try
+        {
+            Utils.TryRunOnGameThread(() =>
+            {
+                try { hit.Fn(); }
+                finally { MouseHoldKeys.RecheckGates(); }
+            });
+        }
         catch (Exception ex) { A11yLog.Error($"[键位] {hit.Name} 排队到游戏线程失败: {ex.Message}"); }
     }
 

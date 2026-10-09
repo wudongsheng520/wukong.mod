@@ -1,5 +1,6 @@
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.A11yMod;
 using WkAccess.BM.Battle;
 using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
@@ -111,6 +112,7 @@ public static partial class SceneMonitor
     static void UpdateScene(GameState.GameScene newScene)
     {
         GameState.SetScene(newScene);
+        MouseHoldKeys.RecheckGates();   // 出游戏内 → 正替玩家按着的鼠标键立刻补松开（§四.7·7.2）
 
         if (newScene is GameState.GameScene.MainMenu or GameState.GameScene.InGame)
         {
@@ -338,6 +340,7 @@ public static partial class SceneMonitor
         // 一级页签的"离开背包复位 / 再进背包同分类补播一次"靠这句（2026-10-10 §四.5·5.1）
         BagTabAnnouncer.OnAnyPageActivityChanged();
         BagSubTabAnnouncer.OnAnyPageActivityChanged();
+        MouseHoldKeys.RecheckGates();   // 输入型页面开/关 → J/K 按着的那一下立刻补松开（§四.7·7.2）
     }
 
     static void OnEvtSetGamePause(EPauseEvent pauseEvent, bool isPaused)

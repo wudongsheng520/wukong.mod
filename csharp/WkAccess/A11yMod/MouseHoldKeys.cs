@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
-using System.Threading;
+using UnrealEngine.InputCore;
+using UnrealEngine.SlateCore;
 using WkAccess.A11y;
+using WkAccess.A11y.UE;
 using WkAccess.BM;
 using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
@@ -15,8 +17,17 @@ namespace WkAccess.A11yMod;
 /// 我们只是替键盘玩家把这两下"代按"出去。之所以要注入而不是找游戏的键盘键位：游戏键盘方案里
 /// 轻重攻击本来就绑在鼠标上，没有对应的键盘键可借。</para>
 ///
-/// <para>轮询线程 10ms（与加载器键位同一个量级）：只认"按下沿/松开沿"，按住多久就按住多久。
-/// 键盘那边读的是 <c>GetAsyncKeyState</c>（全局状态，与加载器 KeyUtils 的 GetKeyState 各自独立、互不影响）。</para>
+/// <para><b>2026-10-10 性能改造（§四.7·7.2）：10ms 轮询线程整支删掉</b>，
+/// 改订与 <see cref="KeyboardPoller"/> 同一对游戏事件
+/// （<c>BGW_EventCollection.Evt_OnKeyDownEvent</c> / <c>Evt_OnKeyUpEvent</c>）：
+/// 按下 → 过闸 → 注入 <c>DOWN</c>；松开 → 注入 <c>UP</c>。判据、日志、注入闸逐条照旧。</para>
+///
+/// <para><b>原来那支线程多干的一件事，现在靠"闸的翻转点"补</b>：按住期间它每 10ms 复检闸门，
+/// 闸一关就立刻补一个"松开"（闸关着还把左键按着 = 角色一直蓄力 / 视角乱转）。
+/// 事件式没有"每拍"，所以 <see cref="RecheckGates"/> 由闸的翻转点调用：
+/// ① 出游戏内 / 换图 → <c>GameState.SetScene</c>；② 输入型页面开/关 → SceneMonitor 的
+/// <c>Evt_UIActived</c>；③ mod 自己的门（设置菜单/复查门/剧情菜单/传送确认框）→ 每一次键盘动作派发
+/// （<see cref="KeyboardPoller"/> 的 Dispatch 末尾）。它第一句就是"没替玩家按着就返回"，空闲零开销。</para>
 ///
 /// <para><b>注入闸（少了这个会出事）</b>：
 /// ①游戏窗口必须是前台窗口（<see cref="GameWindow.IsForeground"/>）——否则 J 会点到别人的窗口上去；
@@ -25,22 +36,12 @@ namespace WkAccess.A11yMod;
 /// ④mod 自己的门（设置菜单/复查门/剧情菜单/传送确认框）开着时不注入；
 /// ⑤按住期间闸关了 → 立刻补一个"松开"，绝不把左键卡在按下状态（卡住 = 角色一直蓄力/视角乱转）。</para>
 ///
-/// <para><b>2026-10-06 追加：<c>PageUp</c> / <c>PageDown</c> = 鼠标滚轮上 / 下</b>
-/// （用户要求：战斗中换丹药格）。为什么还是注入鼠标而不是走游戏自己的门路：
-/// 滚轮在战斗里只干一件事——<c>IA_B1BattleScroll</c>，全游戏只有丹药栏
-/// （<c>VIMShortcutItem.OnInputMouseScroll</c>）在听它，所以"替玩家滚一格"跟"替玩家按左键"
-/// 是同一种代按，行为跟真滚轮逐字一致（HUD 拉出来、写选中格、挪高亮、切换音全是游戏自己干的）。
-/// 与 J/K 不同的两点：①滚轮是"按一下滚一格"，没有按住/松开，所以不走进那个 10ms 轮询线程，
-/// 直接挂在加载器键位上（<c>Key.PRIOR</c>/<c>Key.NEXT</c>，即 Win32 的 PageUp/PageDown；
-/// 输入表 dump 里这两个键游戏一个都没绑，不会撞）；②多一条闸：只在战斗主界面里注入
-/// （<see cref="GameState.IsBattleMainShowing"/>），免得过场/异常界面里滚出一下没人认的轮子。
-/// 注入之后由 <c>QuickItemSelectPatch</c>（挂在 <c>BI_ShortcutItemCS.UpdateGrid</c>）念出选中格。</para>
+/// <para><b><c>PageUp</c> / <c>PageDown</c> = 鼠标滚轮上 / 下</b>（2026-10-06 用户要求：战斗中换丹药格）。
+/// 滚轮是"按一下滚一格"，没有按住/松开，走 <see cref="KeyboardPoller"/> 的普通键位（2026-10-10 起
+/// 它也是事件驱动），入口还是 <see cref="WheelUp"/> / <see cref="WheelDown"/>。</para>
 /// </summary>
 internal static class MouseHoldKeys
 {
-    const int VK_J = 0x4A;
-    const int VK_K = 0x4B;
-
     const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
     const uint MOUSEEVENTF_LEFTUP = 0x0004;
     const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
@@ -50,37 +51,40 @@ internal static class MouseHoldKeys
     /// <summary>一格滚轮的增量（Windows 固定 120）：正=向上滚（远离用户），负=向下滚。</summary>
     const int WHEEL_DELTA = 120;
 
-    /// <summary>轮询周期（毫秒）：10ms ≈ 加载器键位的响应量级，按住/松开的时差听不出来。</summary>
-    const int PollMs = 10;
-
-    static volatile Thread? _thread;
     static volatile bool _running;
-
-    static bool _jKey;      // 上一轮读到 J 按着没有
-    static bool _kKey;
     static bool _jDown;     // mod 已经替玩家按下了左键、还没松开
     static bool _kDown;
+
+    // ── 游戏事件订阅（2026-10-10 起本类的唯一输入来源）──
+    static BGW_EventCollection? _events;
+    static bool _subscribed;
+    static b1.EventDelDefine.Del_Void_FKeyEvent? _onKeyDown;
+    static b1.EventDelDefine.Del_Void_FKeyEvent? _onKeyUp;
+
+    /// <summary>进程级槽位：放着"当前活着的那个实例的令牌"（热重载防双响）。</summary>
+    const string SlotInstance = "WkAccess.MouseHoldKeys.Instance";
+    static readonly object _token = new();
+
+    static bool IsSlotOwner()
+    {
+        try { return ReferenceEquals(AppDomain.CurrentDomain.GetData(SlotInstance), _token); }
+        catch { return true; }
+    }
 
     public static void Start()
     {
         if (_running) return;
         _running = true;
-        _jKey = _kKey = _jDown = _kDown = false;
-        _thread = new Thread(Loop) { IsBackground = true, Name = "MouseHoldKeys" };
-        _thread.Start();
-        A11yLog.Info("[鼠标键] ✅ 启动（J=鼠标左键、K=鼠标右键，按住/松开）");
+        _jDown = _kDown = false;
+        try { AppDomain.CurrentDomain.SetData(SlotInstance, _token); } catch { }
+        A11yLog.Info("[鼠标键] ✅ 启动（J=鼠标左键、K=鼠标右键，按住/松开改由游戏按键事件驱动）");
+        try { FThreading.RunOnGameThread(() => TryInit(WkUtils.GetWorld())); } catch { }
     }
 
     public static void Stop()
     {
         _running = false;
-        var t = _thread;
-        _thread = null;
-        // 先等轮询线程退出这一轮，再去"补松开"：否则它可能刚好卡在循环体里，
-        // 在下面松开之后又注入一个"按下"（旧线程注入的左键就再也没人松开了——
-        // 热重载后新实例的 _jDown 是 false，永远补不上这一下）。Join 带超时：最多等 50ms，
-        // 等不到也照常往下走，绝不在卸载路径上卡住游戏线程。
-        try { t?.Join(50); } catch { }
+        Unbind();
         // 卸载/热重载时把按着的键松开，别把游戏的左键留在按下状态
         try
         {
@@ -88,10 +92,125 @@ internal static class MouseHoldKeys
             if (_kDown) { Inject(MOUSEEVENTF_RIGHTUP, "右键松开(卸载)"); _kDown = false; }
         }
         catch { }
+        try
+        {
+            if (ReferenceEquals(AppDomain.CurrentDomain.GetData(SlotInstance), _token))
+                AppDomain.CurrentDomain.SetData(SlotInstance, null);
+        }
+        catch { }
+    }
+
+    /// <summary>订阅按键事件（SceneMonitor 每 2 秒对账调用；world = <c>WkUtils.GetWorld()</c>）。
+    /// 与 <see cref="KeyboardPoller.TryInit"/> 同款：引用比对，换事件集就退掉重订。</summary>
+    public static void TryInit(UObject? world)
+    {
+        if (!_running || world == null) return;
+        try
+        {
+            var col = BGW_EventCollection.Get(world);
+            if (col == null) return;
+            if (_subscribed)
+            {
+                if (ReferenceEquals(col, _events)) return;
+                Unbind();
+            }
+            _onKeyDown ??= OnKeyDown;
+            _onKeyUp ??= OnKeyUp;
+            col.Evt_OnKeyDownEvent += _onKeyDown;
+            col.Evt_OnKeyUpEvent += _onKeyUp;
+            _events = col;
+            _subscribed = true;
+            A11yLog.Info("[鼠标键] ✅ 按键事件订阅完成（J/K 的按下与松开都走事件）");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[鼠标键] 按键事件订阅失败（下轮重试）: {ex.Message}");
+        }
+    }
+
+    static void Unbind()
+    {
+        try
+        {
+            if (_events != null)
+            {
+                if (_onKeyDown != null) _events.Evt_OnKeyDownEvent -= _onKeyDown;
+                if (_onKeyUp != null) _events.Evt_OnKeyUpEvent -= _onKeyUp;
+            }
+        }
+        catch { }
+        _events = null;
+        _subscribed = false;
+    }
+
+    static void OnKeyDown(FKeyEvent e)
+    {
+        try
+        {
+            if (!_running) return;
+            if (!IsSlotOwner())
+            {
+                Unbind();   // 热重载：槽位已是新实例 → 旧实例立刻摘掉自己
+                return;
+            }
+            var key = UGSE_EngineFuncLib.GetInputKey(e);
+            if (key.Equals(EKeys.J))
+            {
+                if (!Allowed())
+                {
+                    A11yLog.Info("[鼠标键] 左键未按下：此刻不该注入（非游戏内／输入型页面／mod 的门开着／窗口不在前台）");
+                    return;
+                }
+                Inject(MOUSEEVENTF_LEFTDOWN, "左键按下");
+                _jDown = true;
+            }
+            else if (key.Equals(EKeys.K))
+            {
+                if (!Allowed())
+                {
+                    A11yLog.Info("[鼠标键] 右键未按下：此刻不该注入（非游戏内／输入型页面／mod 的门开着／窗口不在前台）");
+                    return;
+                }
+                Inject(MOUSEEVENTF_RIGHTDOWN, "右键按下");
+                _kDown = true;
+            }
+        }
+        catch (Exception ex) { A11yLog.Warning($"[鼠标键] 按下处理异常: {ex.Message}"); }
+    }
+
+    static void OnKeyUp(FKeyEvent e)
+    {
+        try
+        {
+            if (!_running) return;
+            var key = UGSE_EngineFuncLib.GetInputKey(e);
+            if (key.Equals(EKeys.J))
+            {
+                if (_jDown) { Inject(MOUSEEVENTF_LEFTUP, "左键松开"); _jDown = false; }
+            }
+            else if (key.Equals(EKeys.K))
+            {
+                if (_kDown) { Inject(MOUSEEVENTF_RIGHTUP, "右键松开"); _kDown = false; }
+            }
+        }
+        catch (Exception ex) { A11yLog.Warning($"[鼠标键] 松开处理异常: {ex.Message}"); }
+    }
+
+    /// <summary>闸门可能刚关了：替玩家按着的那一下立刻补松开（原来那支 10ms 线程干的活）。
+    /// 由闸的翻转点调用（见类注释）；<b>没替玩家按着的时候第一句就返回，空闲零开销</b>。</summary>
+    public static void RecheckGates()
+    {
+        try
+        {
+            if (!_jDown && !_kDown) return;
+            if (Allowed()) return;
+            if (_jDown) { Inject(MOUSEEVENTF_LEFTUP, "左键松开(闸关)"); _jDown = false; }
+            if (_kDown) { Inject(MOUSEEVENTF_RIGHTUP, "右键松开(闸关)"); _kDown = false; }
+        }
+        catch { }
     }
 
     // ── PageUp / PageDown = 鼠标滚轮上 / 下（战斗中换丹药格，2026-10-06）──────────
-    // 不走进上面那个 10ms 轮询线程：滚轮是"按一下滚一格"，没有按住/松开，加载器键位就够了。
 
     /// <summary>PageUp：替玩家向上滚一格 = 丹药栏往前换一格
     /// （游戏侧 <c>axis1D &gt; 0</c> → 格号 -1，见 <c>VIMShortcutItem.OnInputMouseScroll</c>）。</summary>
@@ -100,7 +219,7 @@ internal static class MouseHoldKeys
     /// <summary>PageDown：替玩家向下滚一格 = 丹药栏往后换一格（<c>axis1D &lt; 0</c> → 格号 +1）。</summary>
     public static void WheelDown() => InjectWheel(-WHEEL_DELTA, "滚轮下（PageDown）");
 
-    /// <summary>注入一格滚轮（加载器键线程调）。闸里那句"战斗主界面在不在台上"要碰游戏对象，
+    /// <summary>注入一格滚轮（键盘事件回调里调）。闸里那句"战斗主界面在不在台上"要碰游戏对象，
     /// 按仓库规矩一律排队到游戏线程上做（与 <c>CameraTurnKeys</c> 每一拍同一套做法）；
     /// 滚轮本身不挑线程，但跟闸放一起更省事，也不差这一帧。</summary>
     static void InjectWheel(int delta, string what)
@@ -138,61 +257,6 @@ internal static class MouseHoldKeys
         }
     }
 
-    static void Loop()
-    {
-        var me = Thread.CurrentThread;
-        while (_running && ReferenceEquals(me, _thread))
-        {
-            try
-            {
-                bool jNow = KeyDown(VK_J);
-                bool kNow = KeyDown(VK_K);
-                // 闸只在"真按着键"的时候问：两个键都没按 = 这轮什么都不用管。
-                // 为什么要省这一下：Allowed() 会拷一份可见页面快照（GameState.VisiblePages 内部 ToArray+锁），
-                // 10ms 一拍地空转会把游戏线程的页面锁白抢 100 次/秒。
-                bool active = jNow || kNow;
-                bool ok = !active || Allowed();
-
-                // 左键（J）
-                if (jNow && !_jKey)
-                {
-                    if (ok) { Inject(MOUSEEVENTF_LEFTDOWN, "左键按下"); _jDown = true; }
-                }
-                else if (!jNow && _jKey)
-                {
-                    if (_jDown) { Inject(MOUSEEVENTF_LEFTUP, "左键松开"); _jDown = false; }
-                }
-                else if (jNow && _jDown && !ok)
-                {
-                    Inject(MOUSEEVENTF_LEFTUP, "左键松开(闸关)");
-                    _jDown = false;
-                }
-                _jKey = jNow;
-
-                // 右键（K）
-                if (kNow && !_kKey)
-                {
-                    if (ok) { Inject(MOUSEEVENTF_RIGHTDOWN, "右键按下"); _kDown = true; }
-                }
-                else if (!kNow && _kKey)
-                {
-                    if (_kDown) { Inject(MOUSEEVENTF_RIGHTUP, "右键松开"); _kDown = false; }
-                }
-                else if (kNow && _kDown && !ok)
-                {
-                    Inject(MOUSEEVENTF_RIGHTUP, "右键松开(闸关)");
-                    _kDown = false;
-                }
-                _kKey = kNow;
-            }
-            catch (Exception ex)
-            {
-                A11yLog.Warning($"[鼠标键] 轮询异常: {ex.Message}");
-            }
-            Thread.Sleep(PollMs);
-        }
-    }
-
     /// <summary>此刻能不能注入（见类注释里那五条闸）。</summary>
     static bool Allowed()
     {
@@ -201,12 +265,6 @@ internal static class MouseHoldKeys
         if (SettingsMenu.IsOpen || ReviewMode.IsOpen) return false;
         if (NavMenu.CurrentMode != NavMenu.Mode.Idle) return false;
         return GameWindow.IsForeground();
-    }
-
-    static bool KeyDown(int vk)
-    {
-        try { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
-        catch { return false; }
     }
 
     static void Inject(uint flag, string what)
@@ -220,9 +278,6 @@ internal static class MouseHoldKeys
         }
         catch (Exception ex) { A11yLog.Warning($"[鼠标键] {what} 注入失败: {ex.Message}"); }
     }
-
-    [DllImport("user32.dll")]
-    static extern short GetAsyncKeyState(int vKey);
 
     [DllImport("user32.dll")]
     static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
