@@ -439,9 +439,10 @@ public static class SettingsRegistry
         return list;
     }
 
-    /// <summary>某一类箱子的明细列表（第 2 层）。顺序由 ChestOverview 定：未开在前、本图的在前（近→远）。
-    /// 每项动作：「导航」恒有（本图的会带路，不在本图的会告诉你它在哪张图）；「传送」只在**确认同图**
-    /// （这张图里枚举到了它的活体）时才给——坐标瞬移没有跨关卡加载，判错图会把人丢进未加载区域。</summary>
+    /// <summary>某一类箱子的明细列表（第 2 层）。顺序由 ChestOverview 定：未开在前、能带路的在前（近→远）。
+    /// 每项动作：「导航」恒有（能带路的会带路，去不了的会告诉你它在哪张图）；「传送」只在**确认同图**时才给
+    /// ——要么这张图里枚举到了它的活体（精确），要么清单里的图号 == 当前图（坐标兜底，估算口径，
+    /// 2026-10-09 追加：站在见谛峰时那只箱子所在的子关卡没加载也要能带路）。判错图会把人丢进未加载区域。</summary>
     static MenuList BuildChestList(int chapter, string bucket)
     {
         var entries = ChestOverview.BuildResolved(chapter, bucket);
@@ -462,7 +463,7 @@ public static class SettingsRegistry
                 Text = () => ChestOverview.ItemText(e, idx, total),
                 Actions = { new MenuAction { Name = "导航", Run = () => ChestOverview.TryNavigate(e) } },
             };
-            if (e.Actor != null)
+            if (e.ReferenceUsable)
                 item.Actions.Add(new MenuAction { Name = "传送", Run = () => ChestOverview.TryTeleport(e) });
             list.Items.Add(item);
         }
