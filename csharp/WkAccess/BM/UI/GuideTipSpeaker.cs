@@ -10,9 +10,25 @@ namespace WkAccess.BM.UI;
 ///
 /// 由来：这条提示的文字**从控件树读不到**（<see cref="PopupSpeaker"/> 2.6 那段一直在读，
 /// 日志恒为"页面在显示中但未读到文本"，如"重棍蓄力/定身法"教学），但数据侧一查就有——
-/// 官方引导表 <c>FUStGuideNodeDesc</c> 里标题/正文都是现成的（pakdata 全量实锤：字段就是最终中文，
-/// 只带 &lt;IA&gt;/&lt;KB&gt;/&lt;GP&gt; 三种按键装饰器）。所以走"组 ID → 节点 ID → 表取正文"，
+/// 官方引导表 <c>FUStGuideNodeDesc</c> 就带标题/正文。所以走"组 ID → 节点 ID → 表取正文"，
 /// 完全不依赖控件。
+///
+/// 字段真相（2026-10 实机日志 + pak 全量核对）：运行时这两个字段**不是最终中文，是本地化 key**
+/// （<c>FUStGuideNodeDesc.100601.GuideTitle</c>），游戏用 <c>ToFText()</c> 去字符串表
+/// <c>StringKVMapDesc</c> 里查；官方同一段文案有"带装饰器"和"不带装饰器（<c>.All</c>）"两个变体
+/// （<c>&lt;IA&gt;B1CameraLock&lt;/&gt;锁定敌人</c> / <c>B1CameraLock锁定敌人</c>），实机给的是 <c>.All</c> 那版，
+/// 也就是**裸写的图标名 + 中文**。查不到时 UE 把 key 原样吐回来，所以必须过
+/// <see cref="B1WidgetResolvers.ResolveLocKey"/>，翻不出来宁可不出声（绝不把 key 念给玩家听）。
+///
+/// 已知正常，不是故障：官方源表 96 条引导里，标题字段**空着的有 15 条**，其中 13 条带
+/// <c>LocalizationTag</c>（运行时会把它换成 key，于是查不到 → 本类会碰到，也就会打日志）：
+/// 100101 / 100102 / 100201 / 100601 / 101301 / 101401 / 101601 / 101701 / 200101 / 200401 /
+/// 200801 / 400101 / 500101；另外 2 条（101501 切手技、200601 毒伤）没有 LocalizationTag，
+/// 字段就是空串（实机日志里从没为它们报过 key 告警），沉默跳过、不留日志。中/英/简体三张表
+/// 都没有这 13 条的标题条目（不是"中文没翻、英文有"）。
+/// 而且横幅本身只画正文（<c>VIGuideNormal</c> 只 SetText(GuideDesc)，
+/// 标题只在图文弹窗 <c>UIGuidePopbox</c>/<c>UIGuideMain</c> 里显示），屏幕上本来就没这一行。
+/// 结论：这类节点标题缺失是"官方没写"，mod 修不出来也不该自己编，第一次遇到留一条 Info 备查即可。
 ///
 /// 挂在哪：<c>B1UI.GSUI.UIGuideBase.UpdateGroupContent(int GroupID)</c>（internal 类型，按名字挂）。
 /// 为什么是它——这是"这条提示真的要显示了"的唯一入口：
@@ -47,6 +63,8 @@ public static class GuideTipSpeaker
         {
             _active = true;
             _lastText = null;
+            lock (_titleKeyNotes) _titleKeyNotes.Clear();
+            lock (_descKeyNotes) _descKeyNotes.Clear();
             var type = FindTargetType();
             if (type == null)
             {
@@ -134,10 +152,10 @@ public static class GuideTipSpeaker
         {
             var d = GameDBRuntime.GetGuideNodeDesc(id);
             if (d == null) continue;
-            string? title = d.GuideTitle;   // 表里就是最终中文（可为空）
+            string? title = d.GuideTitle;   // 本地化 key（查得到才是中文；官方有 13 条没有条目）
             string? desc = d.GuideDesc;
-            AddPart(parts, title);
-            AddPart(parts, desc);
+            AddPart(parts, title, isTitle: true);
+            AddPart(parts, desc, isTitle: false);
         }
         if (parts.Count == 0) return null;
         return "教学：" + string.Join("。", parts);
@@ -146,8 +164,12 @@ public static class GuideTipSpeaker
     /// <summary>清洗（复用弹窗朗读器那套装饰器处理：IA 删、KB/GP 翻成中文按键名）+ 去尾句号后入列。
     /// 2026-09-21 实机修正：表字段取出来是**本地化 key**（如 <c>FUStGuideNodeDesc.100601.GuideTitle</c>，
     /// 实机播报过一串英文 key）——必须先走 <see cref="B1WidgetResolvers.ResolveLocKey"/> 翻中文，
-    /// 翻不出来宁可不出声（绝不把 key 念给玩家听）。</summary>
-    static void AddPart(List<string> parts, string? raw)
+    /// 翻不出来宁可不出声（绝不把 key 念给玩家听）。
+    ///
+    /// 2026-10 分档：标题翻不出来是**已知正常**（官方这 13 条没写标题，见类注释），
+    /// 只留一条 Info 备查、不再刷 Warning；正文翻不出来才是真异常（屏幕上会显示 key 本身），
+    /// 照旧 Warning。两种都只记一次同一个 key，避免一条横幅刷一屏日志。</summary>
+    static void AddPart(List<string> parts, string? raw, bool isTitle)
     {
         try
         {
@@ -156,7 +178,8 @@ public static class GuideTipSpeaker
             if (string.IsNullOrEmpty(resolved)) return;
             if (B1WidgetResolvers.LooksLikeLocKey(resolved))
             {
-                A11yLog.Warning($"[GuideTip] 本地化 key 没翻出来，跳过不念: {resolved}");
+                if (isTitle) NoteMissingTitleOnce(resolved!);
+                else NoteMissingDescOnce(resolved!);
                 return;
             }
             var t = GuidePopboxSpeaker.Clean(resolved!).TrimEnd('。', ' ');
@@ -165,10 +188,39 @@ public static class GuideTipSpeaker
         catch { }
     }
 
+    /// <summary>同一个 key 只报一次（标题缺失/正文缺失各自记账；条数封顶防万一）。</summary>
+    static readonly HashSet<string> _titleKeyNotes = new();
+    static readonly HashSet<string> _descKeyNotes = new();
+    const int NOTE_CAP = 64;
+
+    /// <summary>标题翻不出来：官方源表里这个节点本来就没标题（13 条），属正常，Info 备查。</summary>
+    static void NoteMissingTitleOnce(string key)
+    {
+        lock (_titleKeyNotes)
+        {
+            if (_titleKeyNotes.Count >= NOTE_CAP) _titleKeyNotes.Clear();
+            if (!_titleKeyNotes.Add(key)) return;
+        }
+        A11yLog.Info($"[GuideTip] 该节点官方没有标题文本（横幅只显示正文，属正常，跳过不念）: {key}");
+    }
+
+    /// <summary>正文翻不出来：不正常（屏幕上会露出 key 本身），保留 Warning。</summary>
+    static void NoteMissingDescOnce(string key)
+    {
+        lock (_descKeyNotes)
+        {
+            if (_descKeyNotes.Count >= NOTE_CAP) _descKeyNotes.Clear();
+            if (!_descKeyNotes.Add(key)) return;
+        }
+        A11yLog.Warning($"[GuideTip] 本地化 key 没翻出来，跳过不念: {key}");
+    }
+
     /// <summary>热重载/卸载：旧代码停止开口。</summary>
     public static void Stop()
     {
         _active = false;
         _lastText = null;
+        lock (_titleKeyNotes) _titleKeyNotes.Clear();
+        lock (_descKeyNotes) _descKeyNotes.Clear();
     }
 }

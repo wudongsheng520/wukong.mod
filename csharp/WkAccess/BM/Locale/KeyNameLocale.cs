@@ -1,8 +1,12 @@
+using System.Text.RegularExpressions;
+
 namespace WkAccess.BM.Locale;
 
 /// <summary>
 /// 按键图标纹理名 → 可读按键名 翻译。
 /// 所有 GSInput 按键图标纹理的文本输出统一经此类。
+/// 文案侧另有一件事在这里：<see cref="ScrubInputIconNames"/> 把引导/教学文案里的
+/// 按键图标装饰器与裸写的图标名处理成人话（绝不把内部英文念给玩家）。
 /// </summary>
 internal static class KeyNameLocale
 {
@@ -187,10 +191,12 @@ internal static class KeyNameLocale
         { "Gamepad", "(手柄)" },
     };
 
-    /// <summary>引导弹窗富文本装饰器 &lt;KB&gt;…&lt;/&gt; / &lt;GP&gt;…&lt;/&gt; 里的原始键名 → 中文按键名。
-    /// 数据实锤：pak 官方引导表 FUStGuideNodeDesc 全表只有这两种装饰器，出现过的键名是
+    /// <summary>引导文案 &lt;KB&gt;…&lt;/&gt; / &lt;GP&gt;…&lt;/&gt; 装饰器里的原始键名 → 中文按键名。
+    /// 数据实锤：pak 官方引导表 FUStGuideNodeDesc 全表出现过的键名是
     /// W/S/A/D（键盘）与 Gamepad_Left2D / Left2D / Gamepad_FaceButton_Right（手柄，后者＝B＝闪身/翻滚）；
-    /// 其余按 UE 标准 FKey 名补全（面键/肩键/扳机/摇杆/十字键/Start/Back）。</summary>
+    /// 其余按 UE 标准 FKey 名补全（面键/肩键/扳机/摇杆/十字键/Start/Back）。
+    /// 注意：引导文案里的按键图标**不止**这两种装饰器写法——还有大量"裸写"的动作名（2026-10-08 实锤），
+    /// 那批由 <see cref="ScrubInputIconNames"/> 处理，两条路都要走。</summary>
     internal static readonly Dictionary<string, string> InputKeyMap = new()
     {
         // ── 手柄（UE 标准 FKey 名）──
@@ -237,6 +243,75 @@ internal static class KeyNameLocale
         if (k.Length == 1 && char.IsLetterOrDigit(k[0])) return char.ToUpperInvariant(k[0]) + "键";
         foreach (var ch in k) if (ch >= '\u2e80') return k;
         return "";
+    }
+
+    /// <summary>"汉字类"字符（汉字 + 中文标点 + 全角符号）：用来判断图标名/空格是不是夹在中文里。</summary>
+    const string CjkClass = @"\u2e80-\u9fff\u3000-\u303f\uff00-\uffef";
+
+    /// <summary>裸图标名——没有 &lt;IA&gt;/&lt;KB&gt;/&lt;GP&gt; 装饰器包着、直接写在文案里的按键图标名。
+    /// 三种形态，全部有官方表实据：
+    ///   ① 含下划线的内部名：<c>IA_B1Sprint_GP</c> / <c>B1Roll_KB</c> / <c>Gamepad_FaceButton_Right</c> / <c>Roll_GP</c>；
+    ///   ② B1/GSUI/Icon 前缀的动作名：<c>B1HeavyAttack</c> / <c>GSUIStart</c> / <c>B1SwitchWeaponPosePoke</c>；
+    ///   ③ 紧贴汉字的真驼峰动作名：<c>HeavyAttack重击</c> / <c>LightAttack轻击</c>
+    ///      （要求"小写字母之后还有大写"，所以 BIOS / CPU / Cookie / Game / SSL / HDR 这类正常英文不会被误伤）。</summary>
+    const string BareIconToken =
+        @"(?:[A-Za-z0-9]*_[A-Za-z0-9_]*"
+        + @"|(?:B\d|GSUI|Icon)[A-Za-z0-9_]*"
+        + @"|[A-Za-z][A-Za-z0-9]*[a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*(?=[" + CjkClass + @"])"
+        + @")";
+
+    /// <summary>一串裸图标名（空格或逗号分隔，官方表里成串出现，如
+    /// <c>IA_B1Sprint_GP,IA_B1Sprint_Trigger_GP,B1Sprint_KB</c>）：
+    /// 图标名**之间**的分隔空白/逗号一起删净（不留孤零零的逗号），前后的空白也收掉。
+    ///
+    /// <para>2026-10-08 修：这里**故意不吞"末尾那个逗号"**。官方文案里裸图标名后面跟逗号的共 12 处
+    /// （全量核对），其中 10 处是句读逗号（<c>轻棍衔接重棍B1HeavyAttack，消耗一段棍势</c>），
+    /// 吞掉会念成"衔接重棍消耗"、丢一个停顿；另外 2 处是图标名之间的分隔逗号，由上面的重复段吃掉。
+    /// 所以末尾只收空白。</para></summary>
+    const string BareIconRun =
+        @"[ \t]*(?<![A-Za-z0-9_])" + BareIconToken
+        + @"(?:[ \t]*[,，、]?[ \t]*" + BareIconToken + @")*[ \t]*";
+
+    /// <summary>把"按键图标"处理成人话（教学横幅/弹窗引导/通用弹窗/确认弹窗共用同一份口径）：
+    /// 带装饰器的按键名翻中文，带装饰器的动作名与**裸写**的图标名一律删，再收掉留下的空格与逗号。
+    ///
+    /// <para>2026-10-08 修（用户反馈"教学播报有些问题，有莫名其妙的英文"）：
+    /// 实机日志 <c>[GuideTip] 朗读: 教学：IA_B1Sprint_GP,IA_B1Sprint_Trigger_GP,B1Sprint_KB 疾奔</c>（疾奔教学），
+    /// 另有 <c>教学：锁定。B1CameraLock锁定敌人</c>、<c>教学：B1Roll_KB Gamepad_FaceButton_Right 连续翻滚可扑灭火势</c>。
+    /// 根因：老口径只认 &lt;IA&gt; 装饰器（而且那正则有字符集漏洞、连 <c>IA_B1Sprint_GP</c> 都匹配不上），
+    /// 但官方引导文案里图标名**两种写法都有**，裸写的那批从头到尾是念给玩家听的。</para>
+    ///
+    /// <para>实据（pakdata 官方 <c>zh_Game.locres</c> 全量解析 = "" 表 1110 条 + <c>StringKVMapDesc</c> 38822 条，
+    /// 去掉空值后 39926 段逐段核对）：会被本方法改动的段 768 条，**丢汉字的段 0 条**
+    /// （<c>&lt;KB&gt;W&lt;/&gt;</c> → "W键" 这类是新增的中文键名，不算丢字）；含图标名的段 203 条，
+    /// 改完只剩 5 段还带连续拉丁字母，而且都是正常内容（AMD/DLSS 品牌名、一条 uasset 资源路径）；
+    /// 正常英文（BIOS/CPU/Cookie/Game Science/HDR…）原样保住。</para>
+    ///
+    /// <para>取值提醒：官方同一段文案常有两个变体——带装饰器的 <c>X</c>（如
+    /// <c>FUStGuideNodeDesc.130301.GuideDesc</c> = <c>&lt;IA&gt;B1CameraLock&lt;/&gt;锁定敌人</c>）
+    /// 和不带装饰器的 <c>X.All</c>（= <c>B1CameraLock锁定敌人</c>）。实机（游戏 ToFText / 引导表朗读）
+    /// 拿到的是 <c>.All</c> 那一版，所以裸写规则是主路径，不是兜底。</para>
+    /// </summary>
+    internal static string ScrubInputIconNames(string? s)
+    {
+        if (string.IsNullOrEmpty(s)) return s ?? "";
+        try
+        {
+            // ① <KB>W</> / <GP>Gamepad_FaceButton_Right</>：写的是**真按键名** → 翻中文按键名（认不得 → 空）
+            s = Regex.Replace(s, @"<(?:KB|GP)>([^<>]*)</>", m => TranslateInputKeyName(m.Groups[1].Value));
+            // ② <IA>…</> / <IAAS>…</>：写的是**动作名**（或逗号分隔的图标清单）→ 不猜按键，整段删
+            //    （官方表全量核对：这两种标签里没有中文，删了不丢文案）
+            s = Regex.Replace(s, @"<(?:IA|IAAS)>[^<>]*</>", "");
+            // ③ 裸写的图标名：成串出现，连分隔空白/逗号一起删
+            s = Regex.Replace(s, BareIconRun, "");
+            // ④ 收尾：删图标名留下的连续逗号，以及"两个汉字之间"的空格（那是图标占位的残留，
+            //    不是文案本身的空格——官方表里中文正文不会用空格断词）
+            s = Regex.Replace(s, @"[ \t]*[,，、](?:[ \t]*[,，、])+[ \t]*", "");
+            s = Regex.Replace(s, @"^[ \t]*[,，、;；]+[ \t]*", "");
+            s = Regex.Replace(s, @"(?<=[" + CjkClass + @"])[ \t]+(?=[" + CjkClass + @"])", "");
+            return s;
+        }
+        catch { return s ?? ""; }
     }
 
     /// <summary>控件名 → 中文按键名（GSInputActionIcon 的 FName）</summary>

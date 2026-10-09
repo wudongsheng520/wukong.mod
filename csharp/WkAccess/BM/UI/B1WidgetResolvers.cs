@@ -106,13 +106,21 @@ internal static class B1WidgetResolvers
     /// 清理描述类富文本：剥 &lt;...&gt; 富文本标签（游戏 AllRichRegex=&lt;[^&lt;&gt;]+&gt;|&lt;/&gt;）、
     /// 剥 {} / [] 占位符、剥 "B1Xxx" 输入动作 token（棍法/技能描述里的按键图标标记，
     /// 游戏用 UGSInputRichTextBlock 渲染成图标，直接读文本会漏出 "B1HeavyAttack" 等英文枚举名）。
+    ///
+    /// <para>2026-10-08 修（用户反馈"有莫名其妙的英文"）：先过一遍
+    /// <see cref="Locale.KeyNameLocale.ScrubInputIconNames"/>，再走下面这套老规则。
+    /// 原因：老规则是把 &lt;...&gt; 整段剥掉，遇到 <c>&lt;IA&gt;B1Spell_QS&lt;/&gt;</c> 会留下残渣 <c>_QS</c>、
+    /// 遇到 <c>&lt;KB&gt;W&lt;/&gt;</c> 只留下光秃秃的 W（全量语料实锤：<c>按_QS使出定身法</c>、
+    /// <c>棍花时W_2D向前移动</c>、<c>&lt;IAAS&gt;Spell_Chord&lt;/&gt;</c> → <c>长按_键</c>），
+    /// 这些残渣会直接念给玩家听。统一口径那个方法认得 &lt;KB&gt;/&lt;GP&gt;/&lt;IA&gt;/&lt;IAAS&gt; 与裸写图标名，
+    /// 顺带把键名翻成中文（<c>B键(手柄)</c>）。老规则保留当兜底（还有别的富文本标记）。</para>
     /// </summary>
     public static string? CleanRichText(string? raw)
     {
         if (string.IsNullOrEmpty(raw)) return null;
         try
         {
-            var s = raw!;
+            var s = Locale.KeyNameLocale.ScrubInputIconNames(raw);   // 按键图标统一口径（先修残渣）
             s = System.Text.RegularExpressions.Regex.Replace(s, "<[^<>]*>|</>", "");
             s = System.Text.RegularExpressions.Regex.Replace(s, "\\{[^{}]*\\}", "");
             s = System.Text.RegularExpressions.Regex.Replace(s, "\\[[^\\[\\]]*\\]", "");
