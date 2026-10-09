@@ -64,28 +64,6 @@ public static class EquipBuildAnnouncer
         _active = false;
     }
 
-    /// <summary>外部轮询（SceneMonitor.OnTick 每 2 秒兜底调用，热重载后事件通道缺失时补启动）。
-    /// 六改后这里**只判断"这一页在不在台上"**（补登记/收摊），不再读字段、不再播报。</summary>
-    public static void Poll()
-    {
-        try
-        {
-            var topPage = GSG.UIMgr?.GetStackTopUIPage();
-            if (topPage == null)
-            {
-                if (_active) StopListening();
-                return;
-            }
-
-            bool isEquip = topPage.GetType().Name == "UIEquipBuild";
-            if (!_active && isEquip) TryStart();
-            if (!_active) return;
-
-            if (!isEquip) StopListening();   // 页面已关闭：停止监听
-        }
-        catch { }
-    }
-
     static void TryStart()
     {
         if (_active) return;
@@ -96,7 +74,6 @@ public static class EquipBuildAnnouncer
         A11yLog.Info("[EquipBuild] 装备铸造页监听启动（聚焦事件驱动，本页零定时器）");
     }
 
-    /// <summary>轮询体：结构自检（会话首次）+ 聚焦通道静默时的名字兜底播报。</summary>
     /// <summary>
     /// 格子聚焦入口（BUI_Button.OnAddedToFocusPath patch 调用，2026-09-10 商店同款方案）：
     /// 聚焦即播"名，X行Y格，共Z格"（空位播"空，X行Y格，共Z格"），零轮询延迟。

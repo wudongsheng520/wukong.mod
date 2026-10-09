@@ -70,22 +70,6 @@ public static class LearnLegacyTalentAnnouncer
         _active = false;
     }
 
-    /// <summary>外部轮询（SceneMonitor.OnTick 每 2 秒兜底调用，热重载后事件通道缺失时补启动）。
-    /// 六改后这里**只判断"这一页在不在台上"**（补登记/收摊），不再读字段、不再播报。</summary>
-    public static void Poll()
-    {
-        try
-        {
-            var topPage = GSG.UIMgr?.GetStackTopUIPage();
-            if (topPage == null) { if (_active) StopListening(); return; }
-            bool isLegacy = topPage.GetType().Name == "UILearnLegacyTalentV2";
-            if (!_active && isLegacy) TryStart();
-            if (!_active) return;
-            if (!isLegacy) StopListening();
-        }
-        catch { }
-    }
-
     static void TryStart()
     {
         if (_active) return;

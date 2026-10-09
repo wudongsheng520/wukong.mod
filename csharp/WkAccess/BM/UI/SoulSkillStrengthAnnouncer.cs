@@ -51,21 +51,6 @@ public static class SoulSkillStrengthAnnouncer
 
     static void StopListening() => _active = false;
 
-    /// <summary>外部轮询（SceneMonitor.OnTick 兜底调用，热重载后事件通道缺失时补启动）。</summary>
-    public static void Poll()
-    {
-        try
-        {
-            var topPage = GSG.UIMgr?.GetStackTopUIPage();
-            if (topPage == null) { if (_active) StopListening(); return; }
-            bool isSoul = topPage.GetType().Name == "UISoulSkillStrength";
-            if (!_active && isSoul) TryStart();
-            if (!_active) return;
-            if (!isSoul) StopListening();
-        }
-        catch { }
-    }
-
     static void TryStart()
     {
         if (_active) return;

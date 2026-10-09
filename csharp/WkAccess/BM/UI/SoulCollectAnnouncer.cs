@@ -138,28 +138,6 @@ public static class SoulCollectAnnouncer
         catch { }
     }
 
-    /// <summary>外部轮询（SceneMonitor.OnTick 每 2 秒兜底调用，热重载后事件通道缺失时补启动）。
-    /// 六改后这里**只判断"这一页在不在台上"**（补登记/收摊），不再读字段、不再播报。</summary>
-    public static void Poll()
-    {
-        try
-        {
-            var topPage = GSG.UIMgr?.GetStackTopUIPage();
-            if (topPage == null)
-            {
-                if (_active) StopListening();
-                return;
-            }
-
-            bool isSoulCollect = topPage.GetType().Name == "UISoulSkillCollect";
-            if (!_active && isSoulCollect) TryStart();
-            if (!_active) return;
-
-            if (!isSoulCollect) StopListening();   // 页面已关闭：停止监听
-        }
-        catch { }
-    }
-
     /// <summary>读取当前选中格子数据对象（ItemPanel.DataStore.ActiveItem.Value = DSSoulSkillDropRecord）。</summary>
     static object? ReadActiveRecord(GSUIPage topPage)
     {
