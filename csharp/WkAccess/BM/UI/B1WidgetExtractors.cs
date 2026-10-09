@@ -11,6 +11,11 @@ namespace WkAccess.BM.UI;
 /// </summary>
 public static class B1WidgetExtractors
 {
+    /// <summary>法术槽位播报留痕的去重键（2026-10-10）：同槽位同文本只写一行日志。
+    /// 只在**提取器真的被调用**时写 —— 同入口反复聚焦会被上游
+    /// <see cref="TalentEntryDedup"/> 静默掉，所以这里天然不刷屏。</summary>
+    static string? _lastSpellSlotLog;
+
     public static void RegisterAll(Action<string, Func<UUserWidget, string?>> register)
     {
         register("BI_StartGame_C",            Extract_StartGame);
@@ -581,6 +586,13 @@ public static class B1WidgetExtractors
     /// → SpellTypes[N-1] 类型 → Wear.SpellList 穿戴法术 → "奇术，已装备定身法"。
     /// 原实现（2026-08-10）对全部槽位硬编码"奇术X点"——4 号槽（变身）也播奇术，错误。
     /// 非 GP 布局（无 Con{N}_GP 父链）保持旧"奇术X点"占用灵光点兜底。
+    ///
+    /// <para><b>2026-10-10 用户："另一边的法术那边的焦点也要适配，别漏了"</b> —— 复核结论：
+    /// <b>这一条本来就是通的</b>，GP/KB 两棵树走的是同一个槽位号、同一个
+    /// <c>SpellBuildAnnouncer.GetSlotText</c>，句子末尾那段"已用N点"由它拼
+    /// （同一类天赋**已花掉**的灵光点，与本事区"根基/棍法"同一条数据，2026-10-11 加）。
+    /// 本轮只加了一行**实机对账日志**（同槽位同文本一行），这样用户翻一遍法术槽位，
+    /// 日志里就能直接看到那四句里到底有没有点数，不必再回头猜。</para>
     /// </summary>
     static string? Extract_SkillIcon(UUserWidget w)
     {
@@ -606,7 +618,17 @@ public static class B1WidgetExtractors
                         if (int.TryParse(mid, out var slot))
                         {
                             var slotText = SpellBuildAnnouncer.GetSlotText(slot);
-                            if (!string.IsNullOrEmpty(slotText)) return slotText;
+                            if (!string.IsNullOrEmpty(slotText))
+                            {
+                                // 实机对账留痕（2026-10-10）：法术这边（KB 树也走同一条）念出去的整句里
+                                // 到底有没有"已用N点"。同槽位同文本只写一行，不刷屏。
+                                if (_lastSpellSlotLog != $"{slot}|{slotText}")
+                                {
+                                    _lastSpellSlotLog = $"{slot}|{slotText}";
+                                    A11yLog.Info($"[修行页] 法术槽位{slot}聚焦: 念「{slotText}」");
+                                }
+                                return slotText;
+                            }
                         }
                         break;
                     }
@@ -673,56 +695,86 @@ public static class B1WidgetExtractors
         });
     }
 
-    static string? Extract_AbilityIcon_KB(UUserWidget w)
+    /// <summary>
+    /// 修行页左侧「本事」区两个入口（根基/棍法）的聚焦播报文本 —— 这一页 GP/KB 两棵树共用一句。
+    ///
+    /// <para><b>形如 <c>BI_AbilityIcon_KB_Basic_C</c> 的两个图标本身一个字都没有</b>
+    /// （控件树实锤：<c>BUI_TalentMain_C</c> 的 <c>AbilityIcon1_KB</c>/<c>AbilityIcon2_KB</c>
+    /// 底下只有 <c>HoverRoot</c>／<c>ImgItem</c>/<c>ImgHitArea</c>/<c>ImgRedPoint</c>/<c>FocusWidget</c>，
+    /// 没有任何文本控件），名字只能另有来源：
+    /// ① 页面左侧看板 —— <c>LeftRoot</c> → <c>ContentAbilityRoot</c> 的
+    /// <c>[0] TxtAbilityTitle</c>（"本事"，**蓝图里写死的静态文本**，全页只有
+    /// <c>TxtAbilityTypeTitle</c>/<c>TxtAbilityTypeDesc</c> 会被 <c>UITalentMain.UpdateFocusState</c>
+    /// （<c>:1041-1048</c>）按当前类型改写，反编译全仓搜不到任何一处写 <c>TxtAbilityTitle</c>）；
+    /// ② 图标控件自己的**类名**（<c>..._Basic_C</c>＝根基 / <c>..._Advance_C</c>＝棍法，
+    /// 与左手柄树那两个图标同款命名，2026-08-10 起就这么用）。</para>
+    ///
+    /// <para><b>本条要修的问题（2026-10-10 用户）</b>：这一页**键盘**（KB 树）翻到这两个入口时
+    /// 只念得出「本事：根基」这种分类名，**听不到这一分类占用了多少灵光点**；手柄那棵树一直念的是
+    /// 「根基3点」。根因就是 KB 那一支以前只取看板上的两段文字、从没取过点数
+    /// （<c>DSLearnTalent.LearnSpellPointTotalNumDic</c> 里那一类**已花掉**的灵光点，
+    /// 与手柄同一条数据，见 <see cref="TalentOverviewSpeaker.GetSpent"/>）。
+    /// 现在两棵树都走这里：**看板名（本事＋根基/棍法）＋ 空格 ＋ 占用点数**，
+    /// 与屏幕上的排布逐字对应（用户 2026-10-10 定稿："本事根基 3点"）。
+    /// 点数是**追加**的，读不到时退回只念看板名，一个字都不会比原来少。</para>
+    ///
+    /// <para>为什么看板走 <c>TxtAbilityTypeTitle</c> 反向名：这一页的 <c>TxtAbilityTitle</c> 正是
+    /// 被<strong>通用兜底</strong>挑走的那个（<c>UIScreenTextProvider.FindAnyText</c> 的候选名列表里
+    /// "TxtAbilityTitle" 排在 "TxtAbilityTypeTitle" 前面），所以 KB 这条路以前才只念得出「本事」——
+    /// 这里不再"找页面上第一段文字"，而是**点名**要那两段。
+    /// 念名的那半句还有一道对账闸：看板上的类型名必须与这一格的**类名**对得上
+    /// （<c>..._Basic_C</c>＝根基 / <c>..._Advance_C</c>＝棍法），
+    /// 对不上（读到上一格的残留）就只念类名那半句 —— 宁可少念两个字，绝不把名字念反。</para>
+    /// </summary>
+    static string? BuildAbilityEntryText(UUserWidget w)
     {
         try
         {
-            UWidget? parent = w.GetParent();
-            while (parent != null && parent.IsValidLowLevel())
-            {
-                if (parent.GetFName().ToString() == "LeftRoot"
-                    && parent is UPanelWidget leftRoot
-                    && leftRoot.GetChildrenCount() > 0)
-                {
-                    var contentRoot = leftRoot.GetChildAt(0);
-                    if (contentRoot is UPanelWidget crPanel && crPanel.GetChildrenCount() >= 4)
-                    {
-                        var getText = new Func<UWidget?, string?>(widget =>
-                        {
-                            if (widget == null || !widget.IsValidLowLevel()) return null;
-                            var m = widget.GetType().GetMethod("GetText", Type.EmptyTypes);
-                            return m?.Invoke(widget, null)?.ToString();
-                        });
-                        var title = getText(crPanel.GetChildAt(0));
-                        var typeTitle = getText(crPanel.GetChildAt(2));
-                        if (!string.IsNullOrEmpty(title) && !string.IsNullOrEmpty(typeTitle))
-                            return $"{title}：{typeTitle}";
-                        if (!string.IsNullOrEmpty(title))
-                            return title;
-                    }
-                    break;
-                }
-                parent = parent.GetParent();
-            }
-        }
-        catch { }
-        return null;
-    }
-    static string? Extract_AbilityIcon_GP(UUserWidget w)
-    {
-        try
-        {
-            // 主界面入口聚焦播报：根基/棍法 + 该入口占用灵光点（2026-08-10 用户定稿格式"根基X点"）
+            // 类名定"这是两根里的哪一根"（不依赖页面上任何可能滞后的文本）
             var cn = w.GetClass().GetFName().ToString();
             bool isAdvance = cn.Contains("_Advance");
-            var name = isAdvance ? "棍法" : "根基";
-            var key = isAdvance ? "Advanced" : "Base";
+            string name = isAdvance ? "棍法" : "根基";
+            string key = isAdvance ? "Advanced" : "Base";
+
+            // 看板名（本事 ＋ 根基/棍法）：页面树上按名取，取不到才退回按类名拼
+            var page = GSG.UIMgr?.GetStackTopUIPage();
+            var root = page?.GetRootBUIWidget();
+            string? title = B1WidgetResolvers.FindTextByName(root, "TxtAbilityTitle");
+            string? typeTitle = B1WidgetResolvers.FindTextByName(root, "TxtAbilityTypeTitle");
+            string shown;
+            if (!string.IsNullOrEmpty(title) && !string.IsNullOrEmpty(typeTitle)
+                && typeTitle!.IndexOf(name, StringComparison.Ordinal) >= 0)
+            {
+                // 看板那一段**必须与这一格的类名对得上**才算数：万一读到的还是上一格的残留
+                // （另一棵树刚聚焦过），照抄就会把名字念反 —— 这种时候宁可只念类名那半句。
+                shown = $"{title}{typeTitle}";
+            }
+            else
+            {
+                shown = name;
+                A11yLog.Debug($"[修行页] 左侧看板名没读全或与这一格对不上（本事={(title ?? "（空）")}，"
+                              + $"类型={(typeTitle ?? "（空）")}，这一格={name}），按类名念「{name}」");
+            }
+
+            // 该分类已占用的灵光点（读 0 时 GetSpent 会安排一次延迟确认，值变了才补播）
             var spent = TalentOverviewSpeaker.GetSpent(key);
-            return spent.HasValue ? $"{name}{spent.Value}点" : name;
+            string text = spent.HasValue ? $"{shown} {spent.Value}点" : shown;
+
+            // 实机对账留痕：这一句念出去了没有、点数是几个（只进日志，不参与判断）
+            A11yLog.Info($"[修行页] 本事区入口聚焦({(isAdvance ? "棍法" : "根基")}#{cn}): 念「{text}」");
+            return text;
         }
         catch { }
         return null;
     }
+
+    /// <summary>修行页＝本事区键盘侧（KB 树）入口聚焦：
+    /// 「本事根基 3点 / 本事棍法 5点」（2026-10-10 用户定稿；以前只念「本事：根基」不含点数）。</summary>
+    static string? Extract_AbilityIcon_KB(UUserWidget w) => BuildAbilityEntryText(w);
+
+    /// <summary>修行页＝本事区手柄侧（GP 树）入口聚焦：与键盘侧同一句
+    /// （以前念「根基3点」，2026-10-10 起与键盘侧统一成「本事根基 3点」）。</summary>
+    static string? Extract_AbilityIcon_GP(UUserWidget w) => BuildAbilityEntryText(w);
     static string? Extract_InventoryItem(UUserWidget w)
     {
         try
