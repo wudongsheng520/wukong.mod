@@ -452,7 +452,7 @@ public static class B1WidgetExtractors
         return null;
     }
 
-    /// <summary>按天赋 ID 组装修行页天赋条目播报文本（名字 + 已学/未学 + 等级）。</summary>
+    /// <summary>按天赋 ID 组装修行页天赋条目播报文本（名字 + 已学/未学 + 等级 + 需N点）。</summary>
     static string? BuildTalentText(int talentId)
     {
         var desc = GameDBRuntime.GetTalentSDesc(talentId);
@@ -461,11 +461,45 @@ public static class B1WidgetExtractors
         // 单级天赋（棍法/legacy，MaxLevel=1）只报"已学"；多级报"X级，最高Y级"
         int level = ReadTalentLevel(talentId);
         int maxLevel = desc?.MaxLevel ?? 0;
-        if (level > 0 && maxLevel > 1)
-            return $"{name}，已学，{level}级，最高{maxLevel}级";
-        if (level > 0)
-            return $"{name}，已学";
-        return $"{name}，未学";
+        string text = level > 0 && maxLevel > 1
+            ? $"{name}，已学，{level}级，最高{maxLevel}级"
+            : level > 0
+                ? $"{name}，已学"
+                : $"{name}，未学";
+        return text + CostSuffix(talentId, level);
+    }
+
+    /// <summary>
+    /// 天赋条目句尾的"需N点"（升到**下一级**要花的灵光点；2026-10-11 用户要求：
+    /// 焦点切换时除名字/等级/学习状态外还要报这个）。
+    ///
+    /// <para><b>数据源（反编译实锤，与游戏自己算的同一句）</b>：
+    /// <c>GameDBRuntime.GetTalentLevelUpCfg(talentId, level + 1).CostTalentPoint</c>
+    /// —— 游戏在 <c>DSTalent.CheckCanLearn</c>（<c>_decomp-b1ui/B1UI.GSUI/DSTalent.cs:125-131</c>）
+    /// 里判"学不学得起"用的就是这一句，满级时它先把 <c>CurLevel == MaxLevel</c> 判掉；
+    /// 详情面板给"学习"按钮填花费也是这句（<c>VISpellDetail.cs:1094/1127-1132</c>，
+    /// 从 <c>TalentLevelUpCfg.CostTalentPoint</c> 取）。所以这里读的就是屏幕上那个数。</para>
+    ///
+    /// <para><b>三条不报的情形</b>（都返回空串，退回原来的句子，绝不多念）：
+    /// ① 已满级（<c>level &gt;= MaxLevel</c>）—— 没有"下一级"这回事；
+    /// ② 本级配置读不到（<c>GetTalentLevelUpCfg</c> 返回 null，例如变身/rank 那种
+    /// 容器名为 <c>Con_{idx}</c> 的条目在库里查不到对应等级）；
+    /// ③ 花费为 0 —— 念「需0点」只会让人以为是读错了。**这一条是保守取的**：
+    /// 0 是否真是"这一级免费"（例如某些自动解锁的 rank）没有实机数据，宁可这次不念，
+    /// 等实机确认后再决定要不要放出来。</para>
+    /// </summary>
+    static string CostSuffix(int talentId, int level)
+    {
+        try
+        {
+            var desc = GameDBRuntime.GetTalentSDesc(talentId);
+            int maxLevel = desc?.MaxLevel ?? 0;
+            if (maxLevel > 0 && level >= maxLevel) return "";          // 已满级：没有"下一级"
+            var cfg = GameDBRuntime.GetTalentLevelUpCfg(talentId, level + 1);
+            if (cfg == null || cfg.CostTalentPoint <= 0) return "";
+            return $"，需{cfg.CostTalentPoint}点";
+        }
+        catch { return ""; }
     }
 
     /// <summary>变身/rank 天赋延迟补播：150ms 后 CurSelectedTalent 已更新，再读正确名播报。</summary>
