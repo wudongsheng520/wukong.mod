@@ -7,34 +7,34 @@ namespace WkAccess.BM.UI;
 /// 弹窗引导（BUI_GuidePopbox_C / PageID=67）朗读器（2026-08-10 新增）：
 /// 页面激活时自动朗读弹窗内容：标题(TxtTitle) + 正文(TxtGuide) + 按键引导(TxtInputGuide，清理富文本标签)。
 /// 读取路径：页面实例字段反射（探针实锤：GSUIUtil/WidgetTree 遍历对弹窗不可达，字段绑定可靠）。
-/// 触发通道：SceneMonitor.OnEvtUIActived（即时）+ Poll（热重载兜底），与 LearnTalentAnnouncer 同款。
+/// 触发通道：SceneMonitor.OnEvtUIActived（即时）+ <b>游戏自己的
+/// <c>UIGuidePopbox.UpdatePageContent()</c> 后置补丁</b>（2026-10-10 性能改造 §四.6·6.2：
+/// 2 秒轮询已删，正文刚写完那一下就是通知时刻，晚绑定不用再等）。
 /// </summary>
 public static class GuidePopboxSpeaker
 {
     /// <summary>上次朗读/尝试的文本（2026-08-12 与 PopupSpeaker 统一改为内容防重）：
-    /// 内容没变不重读；空 = 无内容/未绑定（Poll 每 1s 持续重试直到绑定，不设防重——
-    /// 原 500ms×4 重试预算超时即永久防重，内容晚绑定的弹窗显示后永远不读）。</summary>
+    /// 内容没变不重读；空 = 无内容/未绑定。关页时由 <see cref="NotifyPageClosed"/> 复位，
+    /// 保证"同一个引导弹窗再弹一次"还会念。</summary>
     static string? _lastSeenText;
 
     /// <summary>页面激活事件通道（SceneMonitor.OnEvtUIActived 调用）</summary>
     public static void NotifyPageActivated(EnPageID pageId)
     {
         if (pageId != EnPageID.GuidePopbox) return;
-        TryAnnounce();
+        TryAnnounce(null);
     }
 
-    /// <summary>轮询兜底（SceneMonitor.OnTick 调用）：热重载后已在页面时补播；离开后复位</summary>
-    public static void Poll()
+    /// <summary>页面关闭（SceneMonitor.OnEvtUIActived 的 active=false 分支调用）：清防重，
+    /// 下次同一个弹窗（内容一模一样）还会念。</summary>
+    public static void NotifyPageClosed(EnPageID pageId)
     {
-        try
-        {
-            // 2026-08-12 修复：改用 FindGuidePopbox（GetAllShowingPage）——弹窗与掉落展示
-            // 同时打开时栈顶可能是别的页面，原 GetStackTopUIPage 判断恒为"页面不在"，补播/复位全失效
-            if (FindGuidePopbox() != null) TryAnnounce();
-            else _lastSeenText = null;
-        }
-        catch { }
+        if (pageId == EnPageID.GuidePopbox) _lastSeenText = null;
     }
+
+    /// <summary>正文刚写完（<c>UIGuidePopbox.UpdatePageContent</c> 后置补丁调用，见
+    /// <c>A11yMod\Patches\UIGuidePopbox.cs</c>）：拿到的就是那个页面实例，不用再去找。</summary>
+    public static void NotifyPageContentUpdated(GSUIPage? page) => TryAnnounce(page);
 
     /// <summary>查找正在显示的 UIGuidePopbox 页面实例。
     /// 2026-08-12 修复：原只查 GetStackTopUIPage——弹窗打开时栈顶不一定是它
@@ -60,13 +60,12 @@ public static class GuidePopboxSpeaker
         return null;
     }
 
-    static void TryAnnounce()
+    static void TryAnnounce(GSUIPage? page)
     {
-        var text = BuildText();
+        var text = BuildText(page);
         if (string.IsNullOrEmpty(text))
         {
-            // 页面在但字段全空（激活早于字段赋值）→ 不设防重，Poll 每 1s 重试到绑定
-            // （2026-08-12 与 PopupSpeaker 统一：原 500ms×4 超时后永久防重，晚绑定永远不读）
+            // 页面在但字段全空（激活早于字段赋值）→ 不设防重；正文写完那一下会再来一次通知
             _lastSeenText = null;
             return;
         }
@@ -92,14 +91,15 @@ public static class GuidePopboxSpeaker
                || text.Contains("None") || text.Trim() == "标题";
     }
 
-    /// <summary>组装弹窗文本：标题 + 正文 + 按键引导（富文本标签清理）</summary>
-    static string? BuildText()
+    /// <summary>组装弹窗文本：标题 + 正文 + 按键引导（富文本标签清理）。
+    /// <paramref name="page"/> 为 null 时自己去找（页面激活那一刻的那条路）。</summary>
+    static string? BuildText(GSUIPage? page)
     {
         try
         {
             // 2026-08-12 修复：原 GetStackTopUIPage 在弹窗非栈顶时返回别的页面 → 读不到；
             // 与 PopupSpeaker 一致改用 GetAllShowingPage 查找
-            var topPage = FindGuidePopbox();
+            var topPage = page ?? FindGuidePopbox();
             if (topPage == null) return null;
 
             var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic

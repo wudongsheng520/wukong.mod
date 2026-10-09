@@ -242,6 +242,13 @@ public sealed class WkAccess : ICSharpMod
         // 切档当拍换口径（见补丁类注释）。
         InputSettingTrackerPatch.Apply(_harmony);
 
+        // 弹窗引导条（页 65/67）与亮度滑块视图（2026-10-10 性能改造 §四.6·6.2 / 6.3）：
+        // 前者的 2 秒轮询改挂 UIGuidePopbox.UpdatePageContent（正文写完即念），
+        // 后者的 2 秒轮询改挂 UIInitSetting.ShowBriAnim / ShowPbSettingAnim。
+        // 两个页面类型都是 internal，补丁在运行期按全名找。
+        GuidePopboxPatch.Apply(_harmony);
+        InitSettingPatch.Apply(_harmony);
+
         // 根器页（页 31）六改（2026-10-08）：原来 200ms 轮询"选中根器/参悟选项光标变了没"，
         // 改挂游戏自己的回调（SelectedLegacyItemIdx / IsActiveDisplayMode / VILegacyDetail.CustomWidgetNav）。
         // 这两个页面类型是游戏程序集里的 internal 类，补丁按全名在运行期找（见补丁类注释）。

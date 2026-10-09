@@ -331,6 +331,7 @@ public static partial class SceneMonitor
             ShopAnnouncer.NotifyPageClosed((EnPageID)pageId);
             FarmAnnouncer.NotifyPageClosed((EnPageID)pageId);
             AlchemyAnnouncer.NotifyPageClosed((EnPageID)pageId);
+            GuidePopboxSpeaker.NotifyPageClosed((EnPageID)pageId);
         }
         GameState.SetPageActive(pageId, active);
         // 页面账更新之后再通知（必须在 SetPageActive 之后，否则关闭那一拍账还认为开着）：

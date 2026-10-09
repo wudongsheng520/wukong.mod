@@ -7,7 +7,9 @@ namespace WkAccess.BM.UI;
 /// 滑块界面（场景亮度调整）检测器。
 /// 信号：UIInitSetting 页面持有的 BrightnessCanvas 容器可见性（游戏切换子界面时由游戏控制，可靠区分主菜单/亮度界面）。
 /// 行为：进入亮度界面 → 自动播报一次；返回主菜单 → 复位；再进入 → 再次播报。
-/// 检测方式：轮询（自动播报，≤2s 延迟）+ 焦点抑制事件（进入后按键立即兜底播报）。
+/// 触发：<b>游戏自己的两个切换回调</b>（<c>UIInitSetting.ShowBriAnim</c> / <c>ShowPbSettingAnim</c>
+/// 后置补丁，2026-10-10 性能改造 §四.6·6.3 替掉原来的 2 秒轮询）
+/// + 焦点抑制事件（进入后按键立即兜底播报，本来就是事件驱动，保留）。
 /// </summary>
 public static class SliderPageDetector
 {
@@ -16,18 +18,13 @@ public static class SliderPageDetector
 
     static bool _inSlider;
 
-    /// <summary>轮询检测（SceneMonitor.OnTick 调用）：进入播报、退出复位</summary>
-    public static void Poll()
-    {
-        if (IsBrightnessActive())
-        {
-            TryEnter();
-        }
-        else
-        {
-            _inSlider = false;
-        }
-    }
+    /// <summary>进入滑块视图（<c>UIInitSetting.ShowBriAnim</c> 后置补丁调用）：进就念一次
+    /// （<c>_inSlider</c> 保证同一次进入只念一遍）。</summary>
+    public static void NotifySliderShown() => TryEnter();
+
+    /// <summary>退出滑块视图（<c>UIInitSetting.ShowPbSettingAnim</c> 后置补丁调用）：复位状态，
+    /// 下次再进还会念——原来这一步靠 2 秒轮询里"BrightnessCanvas 不可见了"判定，那支表已删。</summary>
+    public static void NotifySliderHidden() => _inSlider = false;
 
     /// <summary>焦点抑制事件（进入亮度界面后按方向键）：若尚未播报则立即兜底播报</summary>
     public static void NotifyFocusSuppressed()

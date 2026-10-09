@@ -45,17 +45,16 @@ public static partial class SceneMonitor
 
     public static void OnTick(float deltaTime)
     {
-        // 滑块界面检测（亮度调整）：独立于事件订阅状态（内部自带异常保护）
-        SliderPageDetector.Poll();
-
+        // 滑块界面检测（亮度调整）：2026-10-10 性能改造删掉这里的 Poll——
+        // 改由 UIInitSetting.ShowBriAnim / ShowPbSettingAnim 两个后置补丁驱动（§四.6·6.3）
         // 页面提示检测（用户协议等固定流程页的进入播报）
         PageHintDetector.Poll();
 
         // 学习天赋页详情播报（进入时朗读面板内容）
         LearnTalentAnnouncer.Poll();
 
-        // 弹窗引导自动朗读（热重载兜底，2026-08-10）
-        GuidePopboxSpeaker.Poll();
+        // 弹窗引导自动朗读：2026-10-10 性能改造删掉这里的 Poll——
+        // 改挂 UIGuidePopbox.UpdatePageContent 后置（正文刚写完就念，晚绑定不用再等，§四.6·6.2）
 
         // 教学/技能习得弹窗朗读（热重载兜底，2026-08-10）
         PopupSpeaker.Poll();
