@@ -1,0 +1,12 @@
+﻿{
+  "nav.beacon": true,
+  "battle.lockVitals": true,
+  "battle.noSkillCd": false,
+  "battle.invisible": false,
+  "battle.scanAmbient": false,
+  "battle.summonKeeper": false,
+  "battle.daShengMode": false,
+  "battle.combatTracker": true,
+  "battle.damageSpeech": false,
+  "nav.marker": true
+}

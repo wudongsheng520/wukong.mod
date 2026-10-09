@@ -1,0 +1,11 @@
+[
+  {"map":"/Game/00Main/Maps/HFM02/HFM02_PersistentLevel","x":-35786,"y":-23024,"z":1561,"note":"向前跳跃"},
+  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":121259,"y":-62685,"z":6894,"note":"跳往碎玉池——前方落差，往下跳，跳下去再导航碎玉池"},
+  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":124640.9,"y":-43148.2,"z":9391,"note":"第1跳：落差17米，往前跳，跳下去接着导航"},
+  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":124247.6,"y":-45158.3,"z":7708.7,"note":"第2跳：落差15米，往前跳"},
+  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":124092.7,"y":-46805,"z":6198.9,"note":"第3跳：落差11米，往前跳"},
+  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":124701.1,"y":-47617.9,"z":5105.6,"note":"第4跳：落差18米，助跑往前跳，会掉血"},
+  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":125268.3,"y":-46383.3,"z":2761.5,"note":"第5跳：落差10米，往前跳"},
+  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":125933.8,"y":-45071.5,"z":1753,"note":"第6跳：落差13米，往前跳，跳完就到花间桥那层"},
+  {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":106702,"y":2693,"z":-5890,"note":"沟壑断口——冲刺跳跃或者翻滚过去"}
+]

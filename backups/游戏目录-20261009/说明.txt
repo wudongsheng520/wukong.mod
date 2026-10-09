@@ -1,0 +1,38 @@
+备份说明：2026-10-09 游戏目录里正在用的 mod（数据 + 主 DLL）
+
+来源：E:\Steam\steamapps\common\BlackMythWukong\b1\Binaries\Win64\CSharpLoader\Mods\WkAccess
+备份时间：2026-10-09（当时游戏里那份 WkAccess.dll 构建于 07:35:43）
+
+为什么备份：这份 DLL 与当天 dev 分支工作树编译产物 MD5 完全一致
+（BB3AB580220529A6457F17ECAA756E36，800768 字节），即"玩家在用的那份 = 当天源码"；
+数据文件里 attack-movesets.bundled.json / game-coords.json / route-record.jsonl 是玩家实机跑出来的，
+比仓库里 csharp\WkAccess\ 下的副本新，丢了没法重建，所以整份存这里。
+
+包含：主 DLL + 全部运行时数据文件（json / tsv / wav）+ 玩家配置 WkConfig.json。
+不含（都不影响还原，理由如下）：
+  · WkAccess.log*、复查记录.txt —— 运行痕迹，不是资产；
+  · hrtf\（144 个 wav）—— 源在仓库 tools\soundtest2\thirdparty\MITfull\elev0\，可再生成；
+  · NAudio*.dll 四个依赖 —— 由 WkAccess.csproj 的 NuGet 引用提供，可再取；
+  · sounds\ —— 当时是空的（玩家没放自定义扫描音）。
+
+还原办法：把本目录文件覆盖回游戏目录的 CSharpLoader\Mods\WkAccess\ 即可（DLL 与数据同批，配套）。
+若要连依赖一起还原，就按 release\ 里的稳定包解压，或直接重新编译源码（会自动部署）。
+
+本目录文件清单（当时快照，MD5 可逐条核对）:
+  areas.json  98826 字节  MD5 83652C44EB35EB9B96D4B210A55DC921
+  attack-movesets.bundled.json  360892 字节  MD5 5B1649A7E08745E14EC22EA4A63601EA
+  attack-skeletons.bundled.json  299820 字节  MD5 0124B585A718C95664AE1B720D222488
+  attack-warnings.bundled.json  283322 字节  MD5 C045C0DABDD0387EC52ACA9B6D717379
+  bundled-marks.json  1321 字节  MD5 0BD6AE0FAD835E3684454F36134694A6
+  bundled-narrow.json  4899 字节  MD5 5C57E142E20533B982A0E3F86768B0E7
+  bundled-paths.json  123695 字节  MD5 970A26893C3CD2011C3E6F2AEEE41DB9
+  chest-overview.tsv  29123 字节  MD5 BE0EA574231CA85DC45E2755649E229B
+  game-coords.json  10011 字节  MD5 062F170FF68508D20E1A65DC0EB1AC61
+  lubiao.wav  141850 字节  MD5 55253D590E14D7A44BBC3099054020C6
+  meditation-coords.bundled.json  5555 字节  MD5 651FD8014BE10DEE244FE891909C71C4
+  rare-materials.tsv  20894 字节  MD5 FE715EB882375A1BFB849E0A0D527CBB
+  shrine-coords.bundled.json  5030 字节  MD5 0A92BDC2BF2E665A48FDF918F84FEF48
+  story.json  211974 字节  MD5 7BE76215957DA74250EF4B076588EB3D
+  WkAccess.dll  800768 字节  MD5 692D3A6B258900F63D66D30C66A2AA82
+  WkConfig.json  295 字节  MD5 828E8A3C60889D2DF220F8C038972FCE
+  ypdh.wav  137004 字节  MD5 1E3FEFF137E7770DC34B0B464B1CB890
