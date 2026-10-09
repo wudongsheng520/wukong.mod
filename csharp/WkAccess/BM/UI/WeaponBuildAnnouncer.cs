@@ -24,6 +24,17 @@ namespace WkAccess.BM.UI;
 ///   IsUnlock / IsCurForge / IsFirstBuild / CurLevel / MaxLevel / AttrList
 /// - 材料 DSCostItem（base=DSShowTips）：ItemId(基类) / CostNum / OwnNum / IsEnough
 /// - 数据表 WeaponBuildDesc（ResB1）：RequireWeapon（前置武器）/ CostItem（材料 Id+Num）
+///
+/// <para><b>2026-10-08 六改：删掉 100ms 轮询，改挂游戏自己的回调</b>（用户要求：这一页也不许轮询）。
+/// 反编译 <c>B1UI.GSUI/UIWeaponBuild.cs</c> 实锤，这一页本来就把"选中件变了"绑好了：
+/// <c>OnUIPageConstructImpl</c> 里
+/// <c>BindValueToCustom(…SelectEquipDetail.ItemId, OnChangeSelectDetailEquipItemId)</c>（:132，
+/// 列表跳格子与武器树挪光标都走它），以及
+/// <c>WeaponBuildPageType → OnChangeWeaponBuildPageType</c>（:130）＝列表↔武器树。
+/// 两个回调 + 构造，取代原来的 100ms 定时器；读的还是原来那处字段
+/// （<c>SelectEquipDetail</c>／<c>WeaponBuildPageType</c>），播报内容不变，只是不再有延迟、不再空转。
+/// （<c>SelectEquipDetail.Uid</c> 那个回调**故意不挂**：它在同一延迟刷里先响、那一刻 ItemId 还是上一件，
+/// 会在里面读出重影——理由与行号写在 <see cref="WkAccess.A11yMod.Patches.WeaponBuildPatch"/> 类注释里。）</para>
 /// </summary>
 public static class WeaponBuildAnnouncer
 {
@@ -32,11 +43,8 @@ public static class WeaponBuildAnnouncer
 
     static bool _active;
     static int _lastPageType = -1;   // 上次页面类型（-1=未初始化）
-    static int _lastTreeId = -1;     // 上次武器树 ID
     static int _lastSelectId = -1;   // 上次选中棍子 ID（跳格子播报基线）
-    static int _pollTick;
-    static System.Threading.Timer? _timer;
-    const int PollIntervalMs = 100;
+    static bool _baselineReady;      // 打开页基线是否已取（构造钩子写；取之前到的事件一律当基线吞掉）
 
     static readonly System.Reflection.BindingFlags _flags =
         System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
@@ -49,22 +57,21 @@ public static class WeaponBuildAnnouncer
         else if (_active) StopListening();
     }
 
-    /// <summary>停止监听并释放定时器（mod 重载/卸载时调用）。</summary>
+    /// <summary>停止监听（mod 重载/卸载时调用）。六改后没有定时器可释放了。</summary>
     public static void Stop()
     {
         _active = false;
-        try { _timer?.Dispose(); } catch { }
-        _timer = null;
+        _baselineReady = false;
     }
 
     static void StopListening()
     {
         _active = false;
-        try { _timer?.Dispose(); } catch { }
-        _timer = null;
+        _baselineReady = false;
     }
 
-    /// <summary>外部轮询（SceneMonitor.OnTick 兜底调用，热重载后事件通道缺失时补启动）。</summary>
+    /// <summary>外部轮询（SceneMonitor.OnTick 每 2 秒兜底调用，热重载后事件通道缺失时补启动）。
+    /// 六改后这里**只判断"这一页在不在台上"**（补登记/收摊），不再读字段、不再播报。</summary>
     public static void Poll()
     {
         try
@@ -80,103 +87,126 @@ public static class WeaponBuildAnnouncer
             if (!_active && isWeapon) TryStart();
             if (!_active) return;
 
-            if (!isWeapon)
-            {
-                StopListening();
-                return;
-            }
-
-            PollOnce(topPage);
+            if (!isWeapon) StopListening();   // 页面已关闭：停止监听
         }
         catch { }
     }
 
-    /// <summary>独立高频轮询体（定时器线程 → 游戏线程）。</summary>
-    static void PollOnce(GSUIPage topPage)
+    // ── 事件入口（A11yMod\Patches\UIWeaponBuild.cs 的三个 postfix 调用；旧 100ms 轮询体已删除）──
+
+    /// <summary>页面构造完成：取基线（当前视图类型 + 当前选中棍），按用户要求**不播页名**。
+    /// 基线取完之前到达的选中事件一律当基线吞掉——构造里的 <c>BindValueToCustom</c> 会当场回调一次。</summary>
+    public static void NotifyPageBuilt(GSUIPage page)
     {
         try
         {
-            if (Environment.TickCount - _pollTick < PollIntervalMs) return;
-            _pollTick = Environment.TickCount;
+            if (page == null) return;
+            _active = true;
+            TakeBaseline(page);
+            A11yLog.Info($"[WeaponBuild] 打开: 类型={_lastPageType}（事件驱动，按用户要求不播页名）");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[WeaponBuild] 构造钩子异常: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
 
-            var ds = topPage.GetType().GetField("DataStore", _flags)?.GetValue(topPage);
-            if (ds == null) return;
-
-            // ── 页面类型：0=列表 1=武器树 ──
-            int pageType = ReadBiPropInt(ReadField(ds, "WeaponBuildPageType")) ?? 0;
-
-            // ── 详情区右侧目标武器 = 当前选中棍子（跳格子就变，2026-09-05 老师方案：只播名字）──
-            var cmp = ReadField(ds, "EquipDetailCompare");
-            var selectDetail = cmp == null ? null : ReadField(cmp, "SelectEquipDetail");
-            int selectId = ReadGoodsId(selectDetail);
-
-            // ── 打开页面：只记基线，不播页名 ──
-            // 2026-09-11 用户要求：从披挂页进"武器切换"子页、以及真正的兵器铸造页，
-            // 都不播"角色兵器铸造/兵器铸造"——页名是噪音，还会盖住随后的格子播报
-            // （同 EquipBuildAnnouncer v2 于 2026-09-10 的处理：打开页不播页名）。
-            if (_lastPageType < 0)
+    /// <summary>右侧选中件变了（详情区 <c>SelectEquipDetail</c> 的 Uid / ItemId 两个回调都走这里）。
+    /// 两个回调读的是同一处字段，靠 ID 去重只念一次（相邻两格同款武器＝同一个 ID，也不重念，
+    /// 与旧轮询逐字同一口径）。</summary>
+    public static void NotifySelectionChanged(GSUIPage page)
+    {
+        try
+        {
+            if (page == null) return;
+            _active = true;
+            int selectId = ReadSelectIdOf(page);
+            if (!_baselineReady)   // 构造钩子没挂上/还没跑到：第一次当基线，不播（降级路径）
             {
-                _lastPageType = pageType;
-                _lastTreeId = ReadBiPropInt(ReadField(ds, "TreeId")) ?? 0;
-                _lastSelectId = selectId;   // 打开页基线：不重播当前选中棍名
-                A11yLog.Info($"[WeaponBuild] 打开: 类型={pageType}（按用户要求不播页名）");
+                TakeBaseline(page);
                 return;
             }
+            if (selectId == _lastSelectId) return;
+            _lastSelectId = selectId;
+            if (selectId <= 0) return;
 
-            // ── 视图切换（列表↔树）：只认 pageType。TreeId 会随选中武器跨系列变化
-            //    （=选中武器的根武器），不能当视图信号，否则跳格子会反复误播"返回列表"──
-            if (pageType != _lastPageType)
+            // 跳格子：只播选中棍子名（详情与对比参照留到 Y 键）
+            var nm = BagItemTracker.ResolveEquipName(selectId);
+            if (!string.IsNullOrEmpty(nm))
             {
-                _lastPageType = pageType;
-                _lastTreeId = ReadBiPropInt(ReadField(ds, "TreeId")) ?? 0;
-                A11yLog.Info($"[WeaponBuild] 视图切换: 类型={pageType}");
-                OnAnnounce?.Invoke(pageType == 1 ? "锻造树" : "返回列表");
-                return;
-            }
-
-            // ── 跳格子：只播选中棍子名（详情与对比参照留到 Y 键）──
-            if (selectId != _lastSelectId)
-            {
-                _lastSelectId = selectId;
-                if (selectId > 0)
-                {
-                    var nm = BagItemTracker.ResolveEquipName(selectId);
-                    if (!string.IsNullOrEmpty(nm)) OnAnnounce?.Invoke(nm!);
-                }
+                A11yLog.Info($"[WeaponBuild] 格子(选中事件): {nm}");
+                OnAnnounce?.Invoke(nm!);
             }
         }
         catch (Exception ex)
         {
-            A11yLog.Warning($"[WeaponBuild] 轮询异常: {ex.GetType().Name}: {ex.Message}");
+            A11yLog.Warning($"[WeaponBuild] 选中事件处理异常: {ex.GetType().Name}: {ex.Message}");
         }
+    }
+
+    /// <summary>列表↔武器树切换（<c>OnChangeWeaponBuildPageType</c> postfix）。
+    /// 只认 <c>WeaponBuildPageType</c>，不看 <c>TreeId</c>——TreeId 会随选中武器跨系列变化
+    /// （=选中武器的根武器），拿它当视图信号会在跳格子时反复误播"返回列表"。</summary>
+    public static void NotifyPageTypeChanged(GSUIPage page)
+    {
+        try
+        {
+            if (page == null) return;
+            _active = true;
+            int pageType = ReadPageTypeOf(page);
+            if (!_baselineReady)
+            {
+                TakeBaseline(page);
+                return;
+            }
+            if (pageType == _lastPageType) return;
+            _lastPageType = pageType;
+            A11yLog.Info($"[WeaponBuild] 视图切换(事件): 类型={pageType}");
+            OnAnnounce?.Invoke(pageType == 1 ? "锻造树" : "返回列表");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[WeaponBuild] 视图切换处理异常: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>取打开页基线：当前视图类型 + 当前选中棍（都不播）。</summary>
+    static void TakeBaseline(GSUIPage page)
+    {
+        _lastPageType = ReadPageTypeOf(page);
+        _lastSelectId = ReadSelectIdOf(page);
+        _baselineReady = true;
+    }
+
+    /// <summary>读页面视图类型：0=列表 1=武器树。</summary>
+    static int ReadPageTypeOf(GSUIPage page)
+    {
+        try
+        {
+            var ds = page.GetType().GetField("DataStore", _flags)?.GetValue(page);
+            return ReadBiPropInt(ReadField(ds, "WeaponBuildPageType")) ?? 0;
+        }
+        catch { return 0; }
+    }
+
+    /// <summary>读详情区右侧选中件的武器 ID（与旧轮询同源：SelectEquipDetail.GoodsId → ItemId）。</summary>
+    static int ReadSelectIdOf(GSUIPage page)
+    {
+        try
+        {
+            var ds = page.GetType().GetField("DataStore", _flags)?.GetValue(page);
+            var cmp = ReadField(ds, "EquipDetailCompare");
+            var selectDetail = cmp == null ? null : ReadField(cmp, "SelectEquipDetail");
+            return ReadGoodsId(selectDetail);
+        }
+        catch { return 0; }
     }
 
     static void TryStart()
     {
         if (_active) return;
         _active = true;
-        _lastPageType = -1;
-        _lastTreeId = -1;
-        _lastSelectId = -1;
-        A11yLog.Info("[WeaponBuild] 兵器铸造页监听启动");
-        if (_timer == null)
-        {
-            _timer = new System.Threading.Timer(_ =>
-            {
-                try
-                {
-                    FThreading.RunOnGameThread(() =>
-                    {
-                        if (!_active) return;
-                        var topPage = GSG.UIMgr?.GetStackTopUIPage();
-                        if (topPage == null) { StopListening(); return; }
-                        if (topPage.GetType().Name != "UIWeaponBuild") { StopListening(); return; }
-                        PollOnce(topPage);
-                    });
-                }
-                catch { }
-            }, null, PollIntervalMs, PollIntervalMs);
-        }
+        A11yLog.Info("[WeaponBuild] 兵器铸造页监听启动（事件驱动，本页零定时器）");
     }
 
     /// <summary>从 DSEquipDetail 读 GoodsId（GSUIBiProp 包装）。</summary>

@@ -80,6 +80,16 @@ public static class PassiveSpeech
         }
     }
 
+    /// <summary>被动播报通道**念空**了（队列空、也没有正在念的那一条）——2026-10-08 新增。
+    /// <para>为什么要有它：以前"念完没有"只能反复问 <see cref="IsSpeaking"/>，那就是轮询
+    /// （用户 2026-10-08 原话「我最讨厌轮询」）。现在多一条**事件式**的路：
+    /// 需要"等摘要念完再开口"的模块（<c>BossRushSettlementAnnouncer</c> 的数据页）
+    /// 挂在这里，不必自己起表。</para>
+    /// <para>在**游戏线程**上回调（内部 <c>FThreading.RunOnGameThread</c>）；
+    /// 通知方只做一次"从忙到闲"的跳变通知，重复订阅由订阅方自己负责拆线。
+    /// 订阅方抛异常一律吞掉，不影响这条通道。</para></summary>
+    public static event Action? OnIdle;
+
     /// <summary>
     /// 被动播报入口。等价于 <c>A11yTolk.Speak(text, interrupt: true)</c>，只是**能走直连时**
     /// 会带上哨子保护并与其他被动播报排队。任何一条走不通都自动退回 Tolk，调用方不用管。
@@ -196,6 +206,10 @@ public static class PassiveSpeech
             finally
             {
                 lock (_lock) { _inFlight = false; _inFlightText = ""; }
+                // 2026-10-08：这一条念完之后通道空了 → 通知"念完了"（事件式，替代反复问 IsSpeaking）
+                bool idle;
+                lock (_lock) idle = _queue.Count == 0;
+                if (idle) NotifyIdle();
             }
         }
     }
@@ -316,6 +330,19 @@ public static class PassiveSpeech
     }
 
     static int HangCapMs(string text) => A11yTolk.EstimateSpeechMs(text) + 10_000;
+
+    /// <summary>通道念空了：把 <see cref="OnIdle"/> 挪到游戏线程上通知（订阅方要碰游戏对象）。
+    /// 只通知一次"从忙到闲"的跳变；订阅方自己 try/catch，这里再兜一层。</summary>
+    static void NotifyIdle()
+    {
+        try
+        {
+            var h = OnIdle;
+            if (h == null) return;
+            FThreading.RunOnGameThread(() => { try { h(); } catch { } });
+        }
+        catch { }
+    }
 
     /// <summary>从后台线程用 Tolk 说话：挪回游戏线程再开口。
     /// 理由：Tolk 那条路（读屏驱动/COM）一直是游戏线程在用，别在后台线程上另开一路。</summary>

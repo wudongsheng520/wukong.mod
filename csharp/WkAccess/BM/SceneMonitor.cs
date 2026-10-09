@@ -303,7 +303,8 @@ public static partial class SceneMonitor
             LearnTalentAnnouncer.NotifyPageActivated((EnPageID)pageId);
             GuidePopboxSpeaker.NotifyPageActivated((EnPageID)pageId);   // 弹窗引导自动朗读（2026-08-10）
             PopupSpeaker.NotifyPageActivated((EnPageID)pageId);         // 教学/技能习得弹窗朗读（2026-08-10）
-            EditionAwardSpeaker.NotifyPageActivated((EnPageID)pageId);
+            // 版本谢礼页：2026-10-08 五改后不再靠这个事件启动（改为 EditionAwardPatch 挂构造钩子），
+            // 故此处不再调用 EditionAwardSpeaker.NotifyPageActivated。
             ShopAnnouncer.NotifyPageActivated((EnPageID)pageId);        // 土地庙商店朗读（2026-08-11）
             SoulCollectAnnouncer.NotifyPageActivated((EnPageID)pageId); // 土地庙拾遗=精魂收集朗读（2026-08-13）
             WeaponBuildAnnouncer.NotifyPageActivated((EnPageID)pageId); // 兵器铸造朗读（2026-08-14）

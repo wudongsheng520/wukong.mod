@@ -24,8 +24,12 @@ namespace WkAccess.BM.UI;
 /// - 判灰方法（DSEquipBuild，存在性已实锤，暂未接线）：IsCanEquipBuild(装备ID,out 满级)/
 ///   IsBuildCostEnoughByTargetID
 ///
-/// 兜底：聚焦事件未触发的场景（格子非 BUI_Button 系/补丁缺失）由 100ms 轮询按详情区
-/// 选中变化补播名字（不报行列），页面不会整页哑巴；聚焦通道活跃时轮询静默。
+/// <para><b>2026-10-08 六改：100ms 轮询兜底整段删除</b>（用户要求：这一页也不许轮询）。
+/// 原来那段"聚焦事件没到时由轮询按详情区选中变化补播名字"（连同它的定时器与会话首开结构自检）
+/// 一并退役——本页格子播报现在**只有**聚焦事件一条路
+/// （<c>BUI_Button.OnAddedToFocusPath</c> → <c>NotifyCellFocus</c>，名+行列）。
+/// 热重载后补登记仍靠 <c>SceneMonitor.OnTick</c> 的 2 秒 <c>Poll()</c> 与页面激活事件，
+/// 但那条路现在只判断"页面在不在台上"：不读字段、不播报、不空转。</para>
 /// </summary>
 public static class EquipBuildAnnouncer
 {
@@ -33,17 +37,10 @@ public static class EquipBuildAnnouncer
     public static event Action<string>? OnAnnounce;
 
     static bool _active;
-    static bool _structureDumped;      // 结构自检每个 mod 会话只打一次
-    static int _pollTick;
-    static int _lastSelectId = -1;     // 轮询兜底基线（详情区选中）
-    static int _lastFocusTick;         // 最近一次格子聚焦事件时刻（轮询据此让位）
     static int _focusedItemId = -1;    // 最近聚焦格子物品 ID（Y 键详情兜底）
     static object? _focusedGoods;      // 最近聚焦格子的条目 DataStore
     static int _lastCellKey = -1;      // 最近播报的格子去重键（同一格不重播）
     static int _lastCellAnnounceTick;
-    static System.Threading.Timer? _timer;
-    const int PollIntervalMs = 100;
-    const int FallbackSilentMs = 900;  // 聚焦事件后此窗口内轮询不补播
 
     static readonly System.Reflection.BindingFlags _flags =
         System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
@@ -56,22 +53,19 @@ public static class EquipBuildAnnouncer
         else if (_active) StopListening();
     }
 
-    /// <summary>停止监听并释放定时器（mod 重载/卸载时调用）。</summary>
+    /// <summary>停止监听（mod 重载/卸载时调用）。六改后没有定时器可释放了。</summary>
     public static void Stop()
     {
         _active = false;
-        try { _timer?.Dispose(); } catch { }
-        _timer = null;
     }
 
     static void StopListening()
     {
         _active = false;
-        try { _timer?.Dispose(); } catch { }
-        _timer = null;
     }
 
-    /// <summary>外部轮询（SceneMonitor.OnTick 兜底调用，热重载后事件通道缺失时补启动）。</summary>
+    /// <summary>外部轮询（SceneMonitor.OnTick 每 2 秒兜底调用，热重载后事件通道缺失时补启动）。
+    /// 六改后这里**只判断"这一页在不在台上"**（补登记/收摊），不再读字段、不再播报。</summary>
     public static void Poll()
     {
         try
@@ -87,13 +81,7 @@ public static class EquipBuildAnnouncer
             if (!_active && isEquip) TryStart();
             if (!_active) return;
 
-            if (!isEquip)
-            {
-                StopListening();
-                return;
-            }
-
-            PollOnce(topPage);
+            if (!isEquip) StopListening();   // 页面已关闭：停止监听
         }
         catch { }
     }
@@ -102,85 +90,13 @@ public static class EquipBuildAnnouncer
     {
         if (_active) return;
         _active = true;
-        _lastSelectId = -1;
-        _lastFocusTick = 0;
         _lastCellKey = -1;
         _focusedItemId = -1;
         _focusedGoods = null;
-        A11yLog.Info("[EquipBuild] 装备铸造页监听启动");
-        if (_timer == null)
-        {
-            _timer = new System.Threading.Timer(_ =>
-            {
-                try
-                {
-                    FThreading.RunOnGameThread(() =>
-                    {
-                        if (!_active) return;
-                        var topPage = GSG.UIMgr?.GetStackTopUIPage();
-                        if (topPage == null) { StopListening(); return; }
-                        if (topPage.GetType().Name != "UIEquipBuild") { StopListening(); return; }
-                        PollOnce(topPage);
-                    });
-                }
-                catch { }
-            }, null, PollIntervalMs, PollIntervalMs);
-        }
+        A11yLog.Info("[EquipBuild] 装备铸造页监听启动（聚焦事件驱动，本页零定时器）");
     }
 
     /// <summary>轮询体：结构自检（会话首次）+ 聚焦通道静默时的名字兜底播报。</summary>
-    static void PollOnce(GSUIPage topPage)
-    {
-        try
-        {
-            if (Environment.TickCount - _pollTick < PollIntervalMs) return;
-            _pollTick = Environment.TickCount;
-
-            var ds = topPage.GetType().GetField("DataStore", _flags)?.GetValue(topPage);
-            if (ds == null) return;
-
-            if (!_structureDumped)
-            {
-                _structureDumped = true;
-                DumpStructure(topPage, ds);
-            }
-
-            // ── 详情区选中件 ID（兜底播报基线；聚焦事件活跃时不播）──
-            var cmp = ReadField(ds, "EquipDetailCompare");
-            var selectDetail = cmp == null ? null : ReadField(cmp, "SelectEquipDetail");
-            int selectId = ReadGoodsId(selectDetail);
-            if (selectId <= 0)
-            {
-                var ip = ReadField(ds, "ItemPanelDS");
-                var activeProp = ip == null ? null : ReadField(ip, "ActiveItem");
-                var item = activeProp?.GetType().GetProperty("Value")?.GetValue(activeProp);
-                selectId = ReadItemEquipId(item);
-            }
-
-            int now = Environment.TickCount;
-            bool focusActive = _lastFocusTick > 0 && now - _lastFocusTick < FallbackSilentMs;
-            if (focusActive)
-            {
-                _lastSelectId = selectId;   // 聚焦通道负责播报，轮询只同步基线
-                return;
-            }
-            if (selectId == _lastSelectId) return;
-            _lastSelectId = selectId;
-            if (selectId <= 0) return;
-
-            var nm = ResolveCellName(selectId);
-            if (!string.IsNullOrEmpty(nm))
-            {
-                A11yLog.Info($"[EquipBuild] 格子(轮询兜底): {nm}");
-                OnAnnounce?.Invoke(nm!);
-            }
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[EquipBuild] 轮询异常: {ex.GetType().Name}: {ex.Message}");
-        }
-    }
-
     /// <summary>
     /// 格子聚焦入口（BUI_Button.OnAddedToFocusPath patch 调用，2026-09-10 商店同款方案）：
     /// 聚焦即播"名，X行Y格，共Z格"（空位播"空，X行Y格，共Z格"），零轮询延迟。
@@ -209,7 +125,6 @@ public static class EquipBuildAnnouncer
             // 缓存聚焦格子（Y 键详情从这读，详情区 SelectEquipDetail 兜底）
             _focusedItemId = itemId;
             _focusedGoods = goods;
-            _lastFocusTick = Environment.TickCount;
 
             // 行列：TileView.GetIndexForItem(条目对象) 权威索引 + GetColumnNum（商店同款）
             string? posText = null;
@@ -357,32 +272,6 @@ public static class EquipBuildAnnouncer
         catch { return null; }
     }
 
-    /// <summary>结构自检（v1 探针保留，2026-09-10）：每个 mod 会话首开页面打一次。</summary>
-    static void DumpStructure(GSUIPage topPage, object ds)
-    {
-        try
-        {
-            var dsType = ds.GetType();
-            var dsFields = dsType.GetFields(_flags);
-            var dsNames = dsFields.Length > 40
-                ? string.Join(",", dsFields.Take(40).Select(f => f.Name)) + ",…"
-                : string.Join(",", dsFields.Select(f => f.Name));
-            A11yLog.Info($"[EquipBuild] 结构自检: 页面={topPage.GetType().Name} DataStore={dsType.Name} 字段[{dsFields.Length}]: {dsNames}");
-
-            var cmp = ReadField(ds, "EquipDetailCompare");
-            if (cmp != null)
-            {
-                var cf = cmp.GetType().GetFields(_flags);
-                A11yLog.Info($"[EquipBuild] 结构自检: EquipDetailCompare={cmp.GetType().Name} 字段: " +
-                    string.Join(",", cf.Select(f => f.Name)));
-            }
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[EquipBuild] 结构自检异常: {ex.GetType().Name}: {ex.Message}");
-        }
-    }
-
     /// <summary>去掉材料文本的前缀"需要："（重拼"强化需要：…"，2026-09-10）。</summary>
     static string StripNeedPrefix(string s)
         => s.StartsWith("需要：", StringComparison.Ordinal) ? s.Substring(3) : s;
@@ -428,18 +317,6 @@ public static class EquipBuildAnnouncer
             if (v.HasValue && v.Value > 0) return v.Value;
             var raw = ReadField(goods, field);
             if (raw is int i && i > 0) return i;
-        }
-        return 0;
-    }
-
-    /// <summary>从条目数据对象解析装备 ID（EquipId/_EquipId/ItemId，GSUIBiProp 包装）。</summary>
-    static int ReadItemEquipId(object? item)
-    {
-        if (item == null) return 0;
-        foreach (var field in new[] { "EquipId", "_EquipId", "ItemId", "_ItemId" })
-        {
-            var v = ReadBiPropInt(ReadField(item, field));
-            if (v.HasValue && v.Value > 0) return v.Value;
         }
         return 0;
     }

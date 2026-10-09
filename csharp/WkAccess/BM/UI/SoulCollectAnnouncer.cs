@@ -24,8 +24,15 @@ namespace WkAccess.BM.UI;
 ///    （B1WidgetExtractors.cs:805），恒出一句"装备 (空)"；正确那句由 100ms 轮询补，
 ///    于是两句叠着念，还带 100ms 延迟。
 /// 改法同商店/炼丹/披挂强化页：格子播报移到聚焦事件（NotifyCellFocus）里即时完成，
-/// 聚焦链路不再扒文本（BUI_Button.cs 里该页 text 置空防双播）；PollOnce 退役成兜底
-/// （只跟踪状态，_focusDriven 后不再出声），热重载后事件通道缺失时不至于哑掉。
+/// 聚焦链路不再扒文本（BUI_Button.cs 里该页 text 置空防双播）。
+///
+/// <para><b>2026-10-08 六改：那段 100ms 轮询兜底也删了</b>（用户要求：这一页也不许轮询）。
+/// 原来留着它是为了兜住"聚焦链路没接通"（热重载后事件通道缺失、格子不走 BUI_Button）的情况，
+/// 不让这一页变哑巴；现在本页格子播报**只有**聚焦事件一条路。热重载补登记仍靠
+/// <c>SceneMonitor.OnTick</c> 的 2 秒 <c>Poll()</c> 与页面激活事件，但那条路只判断
+/// "页面在不在台上"：不读字段、不播报。真遇到格子不发声，日志里没有
+/// <c>[SoulCollectAnnouncer] 格子:</c> 行就是这一路没到，把日志发我即可——
+/// 不再有第二个信号源来兜。</para>
 /// 行列本身走 BagGridLocator.CellPosSuffix（GSTileView.GetIndexForItem + GetColumnNum），
 /// 与行囊/商店/泡制/种植/炼精页逐字一致。
 /// </summary>
@@ -38,16 +45,11 @@ public static class SoulCollectAnnouncer
     static int _lastSoulId = -1;   // 当前格子精魄 ID（-1=未初始化）
     static uint _lastCount;        // 当前格子数量
     static bool _firstPending;     // 打开后的首个真实格子待静默（用户需求：按键才播，2026-08-13）
-    static bool _focusDriven;      // 格子聚焦事件到达过 → 播报交给聚焦链路（2026-09-29），轮询只留兜底
     static string? _lastPos;       // 上次播报格子的行列文本（同一格重复聚焦判重用，2026-09-29）
-    static int _pollTick;
-    static System.Threading.Timer? _timer;
 
     static readonly System.Reflection.BindingFlags _flags =
         System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
         | System.Reflection.BindingFlags.Instance;
-
-    const int PollIntervalMs = 100;
 
     /// <summary>页面激活通知（SceneMonitor.OnEvtUIActived 调用）。</summary>
     public static void NotifyPageActivated(EnPageID pageId)
@@ -56,20 +58,16 @@ public static class SoulCollectAnnouncer
         else if (_active) StopListening();
     }
 
-    /// <summary>停止监听并释放定时器（mod 重载/卸载时调用）。</summary>
+    /// <summary>停止监听（mod 重载/卸载时调用）。六改后没有定时器可释放了。</summary>
     public static void Stop()
     {
         _active = false;
-        try { _timer?.Dispose(); } catch { }
-        _timer = null;
     }
 
-    /// <summary>页面关闭 → 停监听并销毁定时器（同 ShopAnnouncer 模式）。</summary>
+    /// <summary>页面关闭 → 停监听（同 ShopAnnouncer 模式）。</summary>
     static void StopListening()
     {
         _active = false;
-        try { _timer?.Dispose(); } catch { }
-        _timer = null;
     }
 
     /// <summary>
@@ -87,12 +85,14 @@ public static class SoulCollectAnnouncer
     {
         try
         {
-            if (!_active || w == null) return;
+            if (w == null) return;
 
             var topPage = GSG.UIMgr?.GetStackTopUIPage();
             if (topPage == null || topPage.GetType().Name != "UISoulSkillCollect") return;
+            // 六改：轮询兜底删掉之后，聚焦事件自己补登记（热重载后页面已经开着、页面激活事件没到时的兜底）
+            if (!_active) TryStart();
 
-            var rec = ReadActiveRecord(topPage);          // 页面 ActiveItem（轮询同源，兜底）
+            var rec = ReadActiveRecord(topPage);          // 页面 ActiveItem（格子条目取不到时的兜底）
             var ds = BagItemTracker.TryGetEntryDataStore(w);  // 格子自己的条目对象（首选）
             int soulId = ReadSoulId(ds);
             uint count = ReadDropCount(ds);
@@ -107,9 +107,7 @@ public static class SoulCollectAnnouncer
                 // 恒 0；公开属性 DropCount 才是真值。这里再取一次另一来源兜底，防报 0 个。
                 count = ReadDropCount(rec);
             }
-            if (soulId <= 0) return;   // 条目数据还没挂上：留给轮询兜底
-
-            _focusDriven = true;
+            if (soulId <= 0) return;   // 条目数据还没挂上：这一下不念（聚焦事件随后会再来）
 
             // 行列在判重之前算：它也是"是不是同一格"的判据之一
             var pos = BagGridLocator.CellPosSuffix(w, "DSSoulSkillCollect");
@@ -140,7 +138,8 @@ public static class SoulCollectAnnouncer
         catch { }
     }
 
-    /// <summary>外部轮询（SceneMonitor.OnTick 兜底调用，热重载后事件通道缺失时补启动）。</summary>
+    /// <summary>外部轮询（SceneMonitor.OnTick 每 2 秒兜底调用，热重载后事件通道缺失时补启动）。
+    /// 六改后这里**只判断"这一页在不在台上"**（补登记/收摊），不再读字段、不再播报。</summary>
     public static void Poll()
     {
         try
@@ -156,53 +155,7 @@ public static class SoulCollectAnnouncer
             if (!_active && isSoulCollect) TryStart();
             if (!_active) return;
 
-            if (!isSoulCollect)
-            {
-                StopListening();   // 页面已关闭：停止监听
-                return;
-            }
-
-            PollOnce(topPage);
-        }
-        catch { }
-    }
-
-    /// <summary>独立高频轮询体（定时器线程 → 游戏线程）。</summary>
-    static void PollOnce(GSUIPage topPage)
-    {
-        try
-        {
-            if (Environment.TickCount - _pollTick < PollIntervalMs) return;
-            _pollTick = Environment.TickCount;
-
-            var rec = ReadActiveRecord(topPage);
-            int soulId = ReadSoulId(rec);
-            uint count = ReadDropCount(rec);
-
-            // 以 (ID, 数量) 为变化触发；ID=0（无格子/数据未挂上）只记状态不播报，
-            // 且不消耗静默基线——首个真实格子仍是静默基线（用户需求：按键才播）
-            if (soulId == _lastSoulId && count == _lastCount) return;
-            _lastSoulId = soulId;
-            _lastCount = count;
-            if (soulId <= 0) return;
-
-            // 聚焦驱动已接管（本页格子聚焦事件到达过，2026-09-29）→ 只跟踪状态，不再出声。
-            // 留着这条兜底：万一聚焦链路没接通（热重载后事件通道缺失、或格子不走 BUI_Button），
-            // 轮询仍按老样子把名字念出来（此时没有行列，但不会哑）。
-            if (_focusDriven) return;
-
-            if (_firstPending)
-            {
-                _firstPending = false;
-                A11yLog.Debug($"[SoulCollectAnnouncer] 格子就绪(静默基线): {soulId} x{count}");
-                return;
-            }
-
-            var name = ResolveSoulName(soulId);
-            if (string.IsNullOrEmpty(name)) return;
-            var text = $"{name}，{count}个";
-            A11yLog.Info($"[SoulCollectAnnouncer] 格子(轮询兜底): {text}");
-            OnAnnounce?.Invoke(text);
+            if (!isSoulCollect) StopListening();   // 页面已关闭：停止监听
         }
         catch { }
     }
@@ -312,26 +265,7 @@ public static class SoulCollectAnnouncer
         _lastCount = 0;
         _lastPos = null;
         _firstPending = true;
-        _focusDriven = false;   // 新一次打开：先按轮询兜底，收到格子聚焦事件后由聚焦链路接管
-        A11yLog.Info("[SoulCollectAnnouncer] 拾遗页监听启动");
+        A11yLog.Info("[SoulCollectAnnouncer] 拾遗页监听启动（聚焦事件驱动，本页零定时器）");
         OnAnnounce?.Invoke("精魂收集。长按确认收集。");
-        if (_timer == null)
-        {
-            _timer = new System.Threading.Timer(_ =>
-            {
-                try
-                {
-                    FThreading.RunOnGameThread(() =>
-                    {
-                        if (!_active) return;
-                        var topPage = GSG.UIMgr?.GetStackTopUIPage();
-                        if (topPage == null) { StopListening(); return; }
-                        if (topPage.GetType().Name != "UISoulSkillCollect") { StopListening(); return; }
-                        PollOnce(topPage);
-                    });
-                }
-                catch { }
-            }, null, PollIntervalMs, PollIntervalMs);
-        }
     }
 }

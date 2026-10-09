@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using CommB1;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
@@ -45,10 +46,20 @@ namespace WkAccess.BM.UI;
 ///      ＋ 使出法术/法宝/化身技。数据取页面自己的 <c>SettlementInfoHelper</c>——就是
 ///      <c>VIBossRushBattleInfoList</c> 往格子里填数的那个对象，标题也是游戏自己的 UIWord 文案
 ///      （等级/攻击/累计造成伤害/取用丹药…）；拿不到时才回落读格子控件文本。
-///   ③ 数据页先等摘要念完再开口（<see cref="SummaryStillSpeaking"/>，口径抄 ChapterAwardAnnouncer）：
-///      摘要刚开口就被数据页抢断，是 2026-09-18 在通关结算页踩过的坑。奖励页不设这道门
-///      （跟手念优先，与恢复前的行为一致）。
+///   ③ 数据页先等摘要念完再开口（<see cref="SummaryStillSpeaking"/>）：摘要刚开口就被数据页抢断，
+///      是 2026-09-18 在通关结算页踩过的坑。奖励页不设这道门（跟手念优先，与恢复前的行为一致）。
 ///   Y 键随时重听：奖励阶段=当前奖励的完整详情，数据页=整页数据，其余=摘要。
+///
+/// 2026-10-08 四改（用户原话「连战那个结算奖励页面也是，是不是又用的轮询？」）：**触发方式全部改成
+/// 游戏自己的回调**，本类不再有"每 200ms 看一眼"那套——挂点见
+/// <c>A11yMod/Patches/UIBossRushSettlement.cs</c>：
+///   构造/销毁 → <c>OnUIPageConstructImpl/OnUIPageDestructImpl</c>；
+///   摘要 → <c>OnSettlementInitInfoChange</c>（游戏刚把摘要控件填好那一下）；
+///   数据页/功能菜单 → <c>DSBossRushSettlement.EndSwitchPageState</c>（阶段动画收尾那一下）；
+///   奖励格子 → <c>VIBossRushAward.SetFocusItem</c>（揭奖每换一件都会来的那一下）。
+/// 上面那套 200ms 轮询代码**原样留着当保底**：五条钩子只要有一条没挂上，
+/// <c>BossRushSettlementPatch</c> 就调 <see cref="SetEventHooks"/>(false)，本类退回轮询（日志写明）。
+/// 两条路互斥——定时器只在 <c>_eventsOk == false</c> 时启动，不会重复播报。
 /// </summary>
 public static class BossRushSettlementAnnouncer
 {
@@ -64,16 +75,24 @@ public static class BossRushSettlementAnnouncer
     static Timer? _timer;
     static int _misses;
 
+    /// <summary>事件钩子是否全挂上（2026-10-08 四改，由 <c>Patches/UIBossRushSettlement.cs</c> 在挂完补丁后告诉本类）。
+    /// <para>true＝全走游戏自己的回调（构造／销毁／数据就位／阶段收尾／奖励焦点），
+    /// <b>定时器根本不启动</b>；false＝有钩子没挂上 → 退回上面这套 200ms 轮询兜底。
+    /// 两条路的<em>行为</em>是一致的，只是触发方式不同，所以不会重复播报（定时器只在 false 时起）。</para></summary>
+    static bool _eventsOk;
+
     // ── 每场结算的去重状态（TryStart 复位）──
     static bool _diagLogged;
     static bool _summarySpoken;
     static string _state = "";
-    /// <summary>上一次念的奖励（名字＋品质，见 <see cref="PollAward"/>）：和它一样就不再开口。
+    /// <summary>上一次念的奖励（名字＋品质，见 <see cref="AnnounceAward"/>）：和它一样就不再开口。
     /// 揭奖动画会把焦点在几件奖励之间来回刷，用"跟上一件比变了没有"当下手判据
     /// ——连续两拍是同一件就不重复念，焦点离开又回来算变了、会再念一遍（原样行为）。</summary>
     static string _lastAwardKey = "";
     static bool _battleSpoken;
     static bool _funcLogged;
+    /// <summary>数据页在等摘要念完（事件路上的"挂起"，等 <see cref="NotifySpeechIdle"/> 或一次性兜底到点）。</summary>
+    static bool _battlePending;
 
     // ── "摘要占着喇叭"的窗口（口径同 ChapterAwardAnnouncer：直连通道问真话，其余按字数估）──
     static int _summaryTick;
@@ -93,6 +112,86 @@ public static class BossRushSettlementAnnouncer
     {
         try { if (!_active && FindPage() != null) TryStart(); }
         catch { }
+    }
+
+    /// <summary>补丁挂完把结果告诉本类（<c>Patches/UIBossRushSettlement.cs</c> 调）。
+    /// 全挂上 → 定时器不启动，全走游戏回调；有没挂上的 → 退回 200ms 轮询。</summary>
+    public static void SetEventHooks(bool mounted) => _eventsOk = mounted;
+
+    // ── 游戏事件入口（补丁转发，全在游戏线程）────────────────────────────
+
+    /// <summary>页面构造好了（补丁：<c>UIBossRushSettlement.OnUIPageConstructImpl</c> postfix）。</summary>
+    public static void NotifyPageBuilt() => TryStart();
+
+    /// <summary>页面销毁了（补丁：<c>UIBossRushSettlement.OnUIPageDestructImpl</c> postfix）。</summary>
+    public static void NotifyPageTornDown()
+    {
+        if (!_active) return;
+        A11yLog.Info("[BossRushSettle] 结算页已销毁，停止监听");
+        StopListening();
+    }
+
+    /// <summary>结算数据就位（补丁：<c>UIBossRushSettlement.OnSettlementInitInfoChange</c> postfix，
+    /// 游戏的处理器里刚把摘要那几个控件填好）→ 念摘要。
+    /// <para>奖励页那一路会**更早**来（焦点事件在 <c>InitPage_Award</c> 里就触发，见
+    /// <see cref="NotifyAwardFocusChanged"/> 里那句先补摘要），所以这里只做"该念就念"，
+    /// <c>_summarySpoken</c> 保证一场结算只念一遍。</para></summary>
+    public static void NotifyDataMaybeReady()
+    {
+        if (!_active) return;
+        try { TryAnnounceSummary(); }
+        catch (Exception ex) { A11yLog.Info($"[BossRushSettle] 摘要处理异常: {ex.Message}"); }
+    }
+
+    /// <summary>阶段切换**收尾**（补丁：<c>DSBossRushSettlement.EndSwitchPageState</c> postfix
+    /// ——动画播完、<c>CurrentDisplayPageState</c> 刚写进目标态）：数据页/功能菜单在这里开口。</summary>
+    public static void NotifyPageStateSettled()
+    {
+        if (!_active) return;
+        try
+        {
+            var page = FindPage();
+            if (page == null) return;
+            var ds = ReflectCache.FieldValue(page, "DataStore");
+            var dsc = ReflectCache.FieldValue(page, "DataStoreComm");
+            if (dsc == null) return;
+            string stype = EnumName(ReflectCache.FieldValue(dsc, "SettlementType"));
+            if (string.IsNullOrEmpty(stype) || stype == "None") return;   // 数据层还没填
+
+            DiagOnce(page, ds, dsc, stype);
+            TryAnnounceSummary();     // 摘要没念过就先补上（顺序：摘要 → 数据页）
+            HandleState(page, ds, dsc);
+        }
+        catch (Exception ex) { A11yLog.Info($"[BossRushSettle] 阶段处理异常: {ex.Message}"); }
+    }
+
+    /// <summary>奖励格子焦点变了（补丁：<c>VIBossRushAward.SetFocusItem</c> postfix；揭奖动画
+    /// 每换一件都会来一次——这是**原样行为**，用户 2026-10-08 明确要求保留）。</summary>
+    public static void NotifyAwardFocusChanged()
+    {
+        if (!_active) return;
+        try
+        {
+            // 先补摘要：焦点事件在 InitPage_Award 里就来了（比 OnSettlementInitInfoChange 的
+            // postfix 更早），不先开口就会"先念奖励、再念摘要"，顺序反了。
+            TryAnnounceSummary();
+
+            var page = FindPage();
+            if (page == null) return;
+            var ds = ReflectCache.FieldValue(page, "DataStore");
+            if (EnumName(ReflectCache.FieldValue(ds, "CurrentDisplayPageState")) != "Award") return;
+            AnnounceAward(Root(page));
+        }
+        catch (Exception ex) { A11yLog.Info($"[BossRushSettle] 奖励处理异常: {ex.Message}"); }
+    }
+
+    /// <summary>被动播报念空了（ModMain 把 <c>PassiveSpeech.OnIdle</c> 转过来）：
+    /// 等摘要的那句数据页在这里补上。**事件式的"念完了"**，不去反复问 <c>IsSpeaking</c>。</summary>
+    public static void NotifySpeechIdle()
+    {
+        if (!_active || !_battlePending) return;
+        _battlePending = false;
+        TrySpeakBattleInfo();
     }
 
     /// <summary>热重载/卸载停止（ModMain.DeInit 调用）。页面还在也不管，本份程序集不再开口。</summary>
@@ -155,7 +254,15 @@ public static class BossRushSettlementAnnouncer
         _summaryTick = 0;
         _summaryMinHoldMs = 0;
         _summaryMaxHoldMs = 0;
+        _battlePending = false;
         A11yLog.Info("[BossRushSettle] 结算页监听启动");
+        if (_eventsOk)
+        {
+            // 事件路：构造/数据就位/阶段收尾/奖励焦点都由游戏回调进来，这里不起任何表
+            A11yLog.Info("[BossRushSettle] 事件驱动：不起定时器（钩子见 Patches/UIBossRushSettlement.cs）");
+            return;
+        }
+        A11yLog.Info("[BossRushSettle] 兜底：事件钩子没挂全，退回 200ms 轮询");
         try { _timer = new Timer(_ => Tick(), null, FirstDelayMs, PollMs); }
         catch (Exception ex)
         {
@@ -168,10 +275,12 @@ public static class BossRushSettlementAnnouncer
     {
         if (!_active && _timer == null) return;
         _active = false;
+        _battlePending = false;
         try { _timer?.Dispose(); } catch { }
         _timer = null;
     }
 
+    /// <summary>轮询兜底那一拍（**只在事件钩子没挂全时才会跑**）。</summary>
     static void Tick()
     {
         try
@@ -180,7 +289,7 @@ public static class BossRushSettlementAnnouncer
             {
                 try
                 {
-                    if (!_active) return;
+                    if (!_active || _eventsOk) return;
                     var page = FindPage();
                     if (page == null)
                     {
@@ -202,6 +311,7 @@ public static class BossRushSettlementAnnouncer
 
     // ── 主逻辑 ──
 
+    /// <summary>轮询兜底用的每拍入口（事件路走 <see cref="NotifyPageStateSettled"/> 等回调）。</summary>
     static void PollPage(GSUIPage page)
     {
         var ds = ReflectCache.FieldValue(page, "DataStore");
@@ -211,31 +321,53 @@ public static class BossRushSettlementAnnouncer
         string stype = EnumName(ReflectCache.FieldValue(dsc, "SettlementType"));
         if (string.IsNullOrEmpty(stype) || stype == "None") return;   // 数据层还没填（页面刚构造）
 
-        if (!_diagLogged)
-        {
-            _diagLogged = true;
-            DumpOnce(page, ds, dsc, stype);
-        }
+        DiagOnce(page, ds, dsc, stype);
+        TryAnnounceSummary();
+        HandleState(page, ds, dsc);
+    }
+
+    /// <summary>首次拿到数据时打一遍控件树转储（排查用，一场结算一次）。</summary>
+    static void DiagOnce(GSUIPage page, object? ds, object? dsc, string stype)
+    {
+        if (_diagLogged) return;
+        _diagLogged = true;
+        try { DumpOnce(page, ds, dsc, stype); } catch { }
+    }
+
+    /// <summary>摘要：等目标或用时就位再念（<c>InitPage_Common/Success</c> 两个填充点都在状态切换前）。
+    /// <para>事件路和轮询路共用这一个入口，<c>_summarySpoken</c> 保证一场结算只念一遍；
+    /// 奖励焦点事件会先调它一次，免得"奖励先出声、摘要后出声"。</para></summary>
+    static void TryAnnounceSummary()
+    {
+        if (_summarySpoken) return;
+
+        var page = FindPage();
+        if (page == null) return;
+        var ds = ReflectCache.FieldValue(page, "DataStore");
+        var dsc = ReflectCache.FieldValue(page, "DataStoreComm");
+        if (dsc == null) return;
+
+        string stype = EnumName(ReflectCache.FieldValue(dsc, "SettlementType"));
+        if (string.IsNullOrEmpty(stype) || stype == "None") return;
 
         var root = Root(page);
+        var target = TargetText(root);
+        var time = SpeakTime(TimeText(root));
+        if (string.IsNullOrEmpty(target) && string.IsNullOrEmpty(time)) return;   // 还没填
 
-        // ① 摘要：等目标或用时就位再念（InitPage_Common/Success 两个填充点都在状态切换前）
-        if (!_summarySpoken)
-        {
-            var target = TargetText(root);
-            var time = SpeakTime(TimeText(root));
-            if (!string.IsNullOrEmpty(target) || !string.IsNullOrEmpty(time))
-            {
-                var summary = BuildSummary(ds, dsc, stype, target, time, root);
-                if (!string.IsNullOrEmpty(summary))
-                {
-                    _summarySpoken = true;
-                    A11yLog.Info($"[BossRushSettle] 结算摘要: {summary}");
-                    MarkSummarySpeaking(summary!);   // 先登记"摘要占着喇叭"，再开口
-                    Speak(summary!);
-                }
-            }
-        }
+        var summary = BuildSummary(ds, dsc, stype, target, time, root);
+        if (string.IsNullOrEmpty(summary)) return;
+
+        _summarySpoken = true;
+        A11yLog.Info($"[BossRushSettle] 结算摘要: {summary}");
+        MarkSummarySpeaking(summary!);   // 先登记"摘要占着喇叭"，再开口
+        Speak(summary!);
+    }
+
+    /// <summary>阶段分流（事件路与轮询路共用）。</summary>
+    static void HandleState(GSUIPage page, object? ds, object? dsc)
+    {
+        var root = Root(page);
 
         // ② 阶段
         string state = EnumName(ReflectCache.FieldValue(ds, "CurrentDisplayPageState"));
@@ -247,23 +379,25 @@ public static class BossRushSettlementAnnouncer
 
         if (state == "Award")
         {
-            PollAward(root);
+            // 阶段就位时补一次"当前聚焦的那一件"：奖励列表在数据页就聚焦过第 0 件
+            // （InitPage_Award → UpdateAward → SetFocusItem(item0)），揭奖动画收尾的
+            // ResetFocus() 落的往往还是同一件——焦点值没变就**不会有焦点回调**，
+            // 所以这一下只能由阶段收尾事件补（老轮询也是每拍这么看的，去重在 AnnounceAward 里）。
+            AnnounceAward(root);
         }
         else if (state == "BattleInfo")
         {
-            if (!_battleSpoken && !SummaryStillSpeaking())
+            if (!_battleSpoken)
             {
-                _battleSpoken = true;
-                var battle = BuildBattleInfo(root, ds, page);
-                if (!string.IsNullOrEmpty(battle))
+                if (!SummaryStillSpeaking())
                 {
-                    A11yLog.Info($"[BossRushSettle] 数据页: {battle}");
-                    Speak(battle!);
+                    TrySpeakBattleInfo();
                 }
-                else
+                else if (_eventsOk)
                 {
-                    A11yLog.Info("[BossRushSettle] 数据页读不到内容（对照上面的控件树转储找断点）");
+                    DeferBattleInfo();   // 事件路没有"下一拍"，挂起等摘要念完（OnIdle 或一次性兜底）
                 }
+                // 轮询路：什么都不做，下一拍自然再看（原样）
             }
         }
         else if (state == "FuncSelect" && !_funcLogged)
@@ -271,6 +405,58 @@ public static class BossRushSettlementAnnouncer
             _funcLogged = true;
             LogFuncMenu(root);
         }
+    }
+
+    /// <summary>念数据页（整页战绩）。一场结算只念一次（读不到也算念过，与轮询路口径一致）。</summary>
+    static void TrySpeakBattleInfo()
+    {
+        if (_battleSpoken) return;
+        var page = FindPage();
+        if (page == null) return;
+        var ds = ReflectCache.FieldValue(page, "DataStore");
+        var root = Root(page);
+
+        _battleSpoken = true;
+        var battle = BuildBattleInfo(root, ds, page);
+        if (string.IsNullOrEmpty(battle))
+        {
+            A11yLog.Info("[BossRushSettle] 数据页读不到内容（对照上面的控件树转储找断点）");
+            return;
+        }
+        A11yLog.Info($"[BossRushSettle] 数据页: {battle}");
+        Speak(battle!);
+    }
+
+    /// <summary>数据页要等摘要念完（2026-09-18 通关结算页踩过的坑），但事件路上没有"下一拍"可等：
+    /// <list type="number">
+    /// <item>主力：<see cref="PassiveSpeech.OnIdle"/>——直连通道由哨子确认念完，最准（<see cref="NotifySpeechIdle"/>）；</item>
+    /// <item>兜底：**一次性**延时到摘要的估时窗（只在通道不是直连、OnIdle 不会来时用得上）。
+    /// 这是一次性延时，不是轮询。</item>
+    /// </list></summary>
+    static void DeferBattleInfo()
+    {
+        if (_battlePending) return;
+        _battlePending = true;
+
+        int elapsed = Environment.TickCount - _summaryTick;
+        int wait = _summaryMinHoldMs - elapsed;
+        if (wait < 200) wait = 200;
+
+        var mySession = _summaryTick;   // 用摘要时刻当"这一场"的代号：换场/停听即作废
+        Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(wait);
+                FThreading.RunOnGameThread(() =>
+                {
+                    if (!_active || !_battlePending || mySession != _summaryTick) return;
+                    _battlePending = false;
+                    TrySpeakBattleInfo();
+                });
+            }
+            catch { }
+        });
     }
 
     /// <summary>摘要文本：模式 + 结果 + 目标 + 耗时 + 难度 + 新纪录 + 禁制。
@@ -324,14 +510,16 @@ public static class BossRushSettlementAnnouncer
         => ChildText(FindChild(root, "BI_DifficultyCore_Info"), "TxtDifficultyTitle")
            ?? ChildText(FindChild(root, "BI_DifficultyCore_Referee"), "TxtDifficultyTitle");
 
-    /// <summary>奖励格子跟手念：焦点换到哪一件就念哪一件（「奖励 名字，品质」）。
+    /// <summary>奖励格子念一件（「奖励 名字，品质」）。2026-10-08 四改：触发方由 200ms 轮询
+    /// 换成游戏自己的 <c>VIBossRushAward.SetFocusItem</c> 回调（见
+    /// <c>Patches/UIBossRushSettlement.cs</c>），本方法只管念。
     /// <para><b>下手判据</b>：与上一次念的那件比有没有变（<see cref="_lastAwardKey"/>）。
     /// 游戏揭奖动画（<c>VIBossRushAward.PlayAwardAnim</c>）会把焦点在几件奖励之间来回刷，
     /// 所以连续同一件不重复开口、来回跳一次就念一次——<b>原样行为</b>
     /// （2026-10-08 当天做过"每件只念一次"，用户要求恢复，见类注释）。</para>
     /// <para><b>数量不在这里念</b>（原样如此）：数量只在按 Y 看详情时说，
-    /// 见 <see cref="GetCurrentDetail"/>。<c>dsc</c> 参数随之不再需要，2026-10-08 一并去掉。</para></summary>
-    static void PollAward(UWidget? root)
+    /// 见 <see cref="GetCurrentDetail"/>。</para></summary>
+    static void AnnounceAward(UWidget? root)
     {
         var name = ChildText(root, "TxtItemName");
         if (string.IsNullOrEmpty(name)) return;

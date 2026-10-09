@@ -40,6 +40,8 @@ public sealed class WkAccess : ICSharpMod
     static Action<string>? _onSoulSkillStrengthAnnounce;
     static Action<string>? _onAlchemyAnnounce;
     static Action<string>? _onChapterAwardAnnounce;
+    static Action<string>? _onChapterAwardItemChanged;
+    static Action? _onPassiveIdle;
     static Action<string>? _onBossRushSettleAnnounce;
     static Action<string>? _onLearnLegacyAnnounce;
     static Action<string>? _onBagSubTabAnnounce;
@@ -130,10 +132,24 @@ public sealed class WkAccess : ICSharpMod
         SoulSkillStrengthAnnouncer.OnAnnounce += _onSoulSkillStrengthAnnounce;
         _onAlchemyAnnounce = (text) => A11yTolk.Speak(text, true);
         AlchemyAnnouncer.OnAnnounce += _onAlchemyAnnounce;
-        // 通关结算摘要/奖励物品/结束提示：2026-10-07 改走被动播报通道（摘要念得快被奖励格子抢断，
-        // 老写法只能按字数估 4~30 秒；走哨子后"念完没有"是问出来的真话）
+        // 通关结算摘要/结束提示：2026-10-07 改走被动播报通道（摘要念得快被奖励格子抢断，
+        // 老写法只能按字数估 4~30 秒；走哨子后"念完没有"是问出来的真话）。
+        // 2026-10-08 二改：**奖励格子单独走跟手那条路**（下面 OnItemChanged）——格子是玩家用
+        // 十字键翻的，属按键触发的反馈，进被动通道＝排队＝落后于手（用户实机反馈）。
         _onChapterAwardAnnounce = (text) => PassiveSpeech.Announce(text);
         ChapterAwardAnnouncer.OnAnnounce += _onChapterAwardAnnounce;
+        _onChapterAwardItemChanged = (text) => A11yTolk.Speak(text, true);
+        ChapterAwardAnnouncer.OnItemChanged += _onChapterAwardItemChanged;
+        // 被动播报"念空了"的事件（2026-10-08）：两个结算页都有"等摘要念完再开口"的那一句
+        //   · 通关结算：进奖励页那一刻摘要还在念 → 挂着，等这里补（ChapterAwardAnnouncer.NotifySpeechIdle）
+        //   · Boss 挑战结算：数据页要等摘要念完（BossRushSettlementAnnouncer.NotifySpeechIdle）
+        // 以前只能靠轮询反复问 IsSpeaking；现在通道念完会主动通知（见 PassiveSpeech.OnIdle）。
+        _onPassiveIdle = () =>
+        {
+            ChapterAwardAnnouncer.NotifySpeechIdle();
+            BossRushSettlementAnnouncer.NotifySpeechIdle();
+        };
+        PassiveSpeech.OnIdle += _onPassiveIdle;
         // Boss 挑战结算（复战/连战，2026-10-08 用户报「连战打完停在结算页一声不吭」）：同走被动播报
         // ——摘要是长句，读屏念到一半被主动播报抢断是常态，走哨子后"念完没有"能问得准。
         _onBossRushSettleAnnounce = (text) => PassiveSpeech.Announce(text);
@@ -192,6 +208,30 @@ public sealed class WkAccess : ICSharpMod
         // （BI_ShortcutItemCS.UpdateGrid），滚轮换格即念，不轮询。同样按名字挂：
         // 挂不上只写一行警告，游戏照旧（见 QuickItemSelectPatch 类注释）。
         QuickItemSelectPatch.Apply(_harmony);
+
+        // 通关结算页（章节奖励）**事件钩子**（2026-10-08 三改，用户原话「我最讨厌轮询，你就不能找到
+        // 那个奖励页面的焦点吗？」）：反编译找出游戏自己的焦点回调（UIChapterAward.SetFocusItem）＋
+        // 翻页（OnSwitchPage）＋ 构造/销毁，挂上之后这一页零定时器。挂点与实锤见补丁类注释。
+        ChapterAwardPatch.Apply(_harmony);
+
+        // Boss 挑战结算页（复战/连战）同类改造（2026-10-08 四改）：奖励格子焦点
+        // （VIBossRushAward.SetFocusItem）＋ 构造/销毁 ＋ 数据就位 ＋ 阶段收尾。
+        // 五条钩子只要有一条没挂上，它会让 BossRushSettlementAnnouncer 退回原来的 200ms 轮询。
+        BossRushSettlementPatch.Apply(_harmony);
+
+        // 版本谢礼页（EnPageID.EditionAward）同类改造（2026-10-08 五改，用户原话「谢礼页面也不要轮询」）：
+        // 原来 120ms 轮询详情面板文本 diff + SceneMonitor 2 秒兜底 Poll，全删；改挂游戏自己的
+        // 格子选中回调（UIEditionAward.OnChangeActiveItem，BindValueToCustom(InnerActiveItem)）+ 构造/销毁。
+        EditionAwardPatch.Apply(_harmony);
+
+        // 兵器铸造/角色兵器铸造（页 46/47）六改（2026-10-08）：原来 100ms 轮询"详情区选中件变了没"，
+        // 改挂游戏自己的选中件回调（SelectEquipDetail 的 Uid/ItemId 绑定）+ 列表↔武器树切换 + 构造。
+        WeaponBuildPatch.Apply(_harmony);
+
+        // 根器页（页 31）六改（2026-10-08）：原来 200ms 轮询"选中根器/参悟选项光标变了没"，
+        // 改挂游戏自己的回调（SelectedLegacyItemIdx / IsActiveDisplayMode / VILegacyDetail.CustomWidgetNav）。
+        // 这两个页面类型是游戏程序集里的 internal 类，补丁按全名在运行期找（见补丁类注释）。
+        LearnLegacyPatch.Apply(_harmony);
 
         // 键盘引擎焦点回推（实验"键盘焦点框"的第二半，2026-10-02 用户实机反馈后补）：
         // 用键盘点进设置再返回时，游戏框架的 SetFocusOn() 会被"账上已聚焦"挡回来，引擎焦点停在空中
@@ -344,6 +384,8 @@ public sealed class WkAccess : ICSharpMod
         if (_onSoulSkillStrengthAnnounce != null) SoulSkillStrengthAnnouncer.OnAnnounce -= _onSoulSkillStrengthAnnounce;
         if (_onAlchemyAnnounce != null) AlchemyAnnouncer.OnAnnounce -= _onAlchemyAnnounce;
         if (_onChapterAwardAnnounce != null) ChapterAwardAnnouncer.OnAnnounce -= _onChapterAwardAnnounce;
+        if (_onChapterAwardItemChanged != null) ChapterAwardAnnouncer.OnItemChanged -= _onChapterAwardItemChanged;
+        if (_onPassiveIdle != null) PassiveSpeech.OnIdle -= _onPassiveIdle;
         if (_onBossRushSettleAnnounce != null) BossRushSettlementAnnouncer.OnAnnounce -= _onBossRushSettleAnnounce;
         if (_onLearnLegacyAnnounce != null) LearnLegacyTalentAnnouncer.OnAnnounce -= _onLearnLegacyAnnounce;
         if (_onBagSubTabAnnounce != null) BagSubTabAnnouncer.OnAnnounce -= _onBagSubTabAnnounce;

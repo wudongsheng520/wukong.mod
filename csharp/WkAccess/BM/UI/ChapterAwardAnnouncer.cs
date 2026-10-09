@@ -17,32 +17,61 @@ namespace WkAccess.BM.UI;
 ///   OnChangeFocusItem → SetFocusItem → 详情面板 TxtItemName(名)/TxtItemQuality(品质)/TxtItemDetail(描述)。
 ///   格子聚焦不走注册 extractor（GSUI 自定义网格无 CurEntryItemObj 链路），改读详情面板文本。
 ///
-/// 播报策略：打开页延迟 1.5s 播摘要（等数字动画滚完）；之后 200ms 轮询详情面板 TxtItemName，
-/// 变化即播"获得XX，品质"（覆盖格子导航，弥补格子聚焦不读的问题）。
+/// 播报策略（2026-10-08 **三改：全页事件驱动，零定时器**）：打开页延迟 1.5s 播摘要（等数字动画
+/// 滚完）；奖励格子由游戏自己的焦点回调（<c>UIChapterAward.SetFocusItem</c>）驱动，
+/// 换一格念一格；翻页由 <c>UIChapterAward.OnSwitchPage</c> 驱动（奖励页念当前件、结束页念提示）；
+/// 页面存亡由构造/销毁回调驱动。挂点见 <c>A11yMod/Patches/UIChapterAward.cs</c>。
+///
+/// 页面长相（2026-10-08 用户口述的实机口径 + 反编译 <c>UIChapterAward.OnSwitchPage</c> 对齐）：
+/// 这一个结算一共**三个弹窗**——①数据页（章节名/等级/经验/灵光点/灵蕴）②中间那一页（不用管）
+/// ③奖励页（一格格物品，手柄十字键在格子之间切换浏览）。**三页共用同一批控件名**（名字一样、
+/// 画面不同），所以"读到 TxtItemName 有字"不等于"玩家正看着奖励格子"——这就是
+/// <see cref="NotifyFocusChanged"/> 里那道"只在第 3 页（奖励页）开口"的由来。
+///
+/// 三改的历史（一天里三版，都记在这儿免得后人再踩）：
+/// <list type="number">
+/// <item>一改修「同一件奖励念到停不下来」（用户实机：第一回通关「获得蚕丝，上品」连念 18 遍、
+/// 每遍间隔 **0.800 秒**＝这句话自己念完的时长；29 句播报里 21 句是同一句）。病根是当时轮询里
+/// 两处"擦账"：摘要守卫和"读不到名字"都能把"上次念的是哪件"清掉，而擦它的人正是**我们自己
+/// 刚念出去的那句话**（它占着被动通道）→ 一停就当新物品再念一遍。</item>
+/// <item>二改接用户实机反馈「我在那些格子之间切换，全都变成了排队播报，一点都不跟手」：
+/// 奖励格子是玩家十字键按出来的，属**按键触发的反馈** → 改从 <see cref="OnItemChanged"/> 出口
+/// （ModMain 接到 <c>A11yTolk.Speak(text, interrupt:true)</c>：打断上一条、不排队）。</item>
+/// <item>三改按用户原话「我最讨厌轮询，你就不能找到那个奖励页面的焦点吗？」把**轮询整个删掉**：
+/// 反编译找出游戏本来就有的焦点回调（格子 <c>OnGSButtonFocused</c> → <c>DataStore.FocusItem</c>
+/// → <c>OnChangeFocusItem</c> → <c>SetFocusItem</c> 写面板），挂它即可——
+/// 事件的语义就是"焦点真变了"，<b>连去重都不必靠猜</b>（<c>GSUIBiProp.SetValue</c> 只在真变时回调）。
+/// 上一版那个 100ms 定时器是走错了路，已删。</item>
+/// </list>
 /// </summary>
 public static class ChapterAwardAnnouncer
 {
-    /// <summary>通关结算播报触发（A11yMod 层订阅朗读）。</summary>
+    /// <summary>通关结算播报触发（A11yMod 层订阅朗读）。走**被动播报通道**（排队、有哨子保护）：
+    /// 摘要 / 结束提示这些"游戏自己说的话"，错过一次没法让游戏再说一遍，绝不能被人掐掉。</summary>
     public static event Action<string>? OnAnnounce;
 
+    /// <summary>奖励格子焦点变化播报（A11yMod 层订阅朗读）。走**跟手**那条路
+    /// （<c>A11yTolk.Speak(text, interrupt:true)</c>）：格子是玩家用十字键按出来的，
+    /// 属按键触发的反馈，必须立刻打断上一条——2026-10-08 实机反馈"切换格子全变成排队播报"
+    /// 就是因为它原来跟摘要共用 <see cref="OnAnnounce"/>（排队）。</summary>
+    public static event Action<string>? OnItemChanged;
+
     static bool _active;
-    static string? _lastItemName;   // 详情面板当前物品名（变化触发播报）
+    /// <summary>上一次**真念出口**的物品名。只有 <see cref="TryStart"/>（新一次结算）复位它。
+    /// <para>三改之后这笔账基本用不上了——游戏那个焦点回调只在**焦点真变了**时才来
+    /// （<c>GSUIBiProp.SetValue</c> 里 <c>GSEquals</c> 把关），所以事件本身就等于"换了一件"。
+    /// 留着它是为了挡一种情况：进奖励页那一刻 <see cref="NotifyPageSwitched"/> 先念了当前这件，
+    /// 紧接着格子自己的 <c>SetFocusOn()</c> 又可能补一次同件焦点回调 → 那一句不该念第二遍。</para></summary>
+    static string? _lastItemName;
     static bool _endAnnounced;      // 结束页"且听下回分解"提示是否已播（防重）
-    static Timer? _timer;
+    /// <summary>进奖励页时摘要还在念 → 那件物品先挂着，等通道念空（<see cref="NotifySpeechIdle"/>）
+    /// 或玩家自己按键（<see cref="NotifyFocusChanged"/>）再开口。</summary>
+    static bool _pendingEntry;
     /// <summary>场次号（2026-09-18 修摘要双播）：每次启动/停止 +1。
     /// 延时 1.5s 的任务醒来先对号——页面反复激活时会起多个任务，
     /// 旧任务醒来看到 _active 又是 true 就会照播（2026-09-18 第四章通关日志实锤：
     /// 32.837/33.388 两次启动 → 34.355/34.898 两次播报）。</summary>
     static int _session;
-    /// <summary>摘要播报时刻（TickCount）与"摘要占着喇叭"的时长（2026-09-18 修摘要被抢断）。
-    /// 日志实锤：摘要 +202ms 就被「物品: 获得金光眼眸」抢断（两条都是 interrupt:true）。
-    /// 估时口径：1500ms 起步 + 每字 250ms（保守偏长，宁可晚读奖励格子也不能掐摘要）；
-    /// 真正的放行靠 PollItem 里"页面前进到奖励页"那个条件，所以估长一点不会卡住用户。</summary>
-    static int _summaryTick;
-    static int _summaryMinHoldMs;
-    static int _summaryMaxHoldMs;
-    /// <summary>"暂缓读奖励格子"只记一次日志（防 200ms 轮询刷屏）。</summary>
-    static bool _holdLogged;
 
     static readonly System.Reflection.BindingFlags _flags =
         System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
@@ -56,27 +85,20 @@ public static class ChapterAwardAnnouncer
     }
 
     /// <summary>停止监听（mod 重载/卸载时调用）。</summary>
-    public static void Stop()
-    {
-        _active = false;
-        _session++;          // 作废在途的延时播报任务
-        DisposeTimer();
-    }
+    public static void Stop() => StopListening();
 
     static void StopListening()
     {
         _active = false;
+        _pendingEntry = false;
         _session++;          // 作废在途的延时播报任务
-        DisposeTimer();
     }
 
-    static void DisposeTimer()
-    {
-        try { _timer?.Dispose(); } catch { }
-        _timer = null;
-    }
-
-    /// <summary>外部轮询（SceneMonitor.OnTick 兜底调用，热重载后事件通道缺失时补启动）。</summary>
+    /// <summary>外部轮询（SceneMonitor.OnTick 兜底调用）。
+    /// <para>这一处**不是**焦点检测，而是全 mod 统一的"页面在不在栈顶"兜底闸：
+    /// 结算页不发 <c>Evt_UIActived</c>，热重载时补丁还没挂上也能靠它把摘要念出来。
+    /// 焦点/翻页/结束提示全部走游戏自己的回调（见 <c>Patches/UIChapterAward.cs</c>），
+    /// 它只比一个页面类型名。</para></summary>
     public static void Poll()
     {
         try
@@ -91,6 +113,103 @@ public static class ChapterAwardAnnouncer
         catch { }
     }
 
+    // ── 游戏事件入口（补丁转发，全在游戏线程）────────────────────────────
+
+    /// <summary>页面构造好了（补丁：<c>UIChapterAward.OnUIPageConstructImpl</c> postfix）。</summary>
+    public static void NotifyPageBuilt(GSUIPage page) => TryStart();
+
+    /// <summary>页面销毁了（补丁：<c>UIChapterAward.OnUIPageDestructImpl</c> postfix）。</summary>
+    public static void NotifyPageTornDown(GSUIPage page) => StopListening();
+
+    /// <summary>翻页了（补丁：<c>UIChapterAward.OnSwitchPage(int)</c> postfix）。
+    /// 反编译实锤的页码：2＝数据页（等级动画）、<b>3＝奖励页</b>（<c>RewardCon</c> 显示、
+    /// 奖励格子依次点亮）、4＝结束页。
+    /// <para>进奖励页那一下要念当前这件：格子列表是在数据页就填好的
+    /// （<c>OnChangeNormalAwardList</c> 里已经 <c>SetFocusItem(ShowItemList[0])</c>），
+    /// 而奖励页的 <c>SetFocusOn()</c> 落的往往还是同一件 —— 那一下不会再触发焦点回调
+    /// （值没变），所以"进页第一件"必须由翻页事件补上。</para></summary>
+    public static void NotifyPageSwitched(GSUIPage page, int pageIdx)
+    {
+        if (!_active) return;
+        A11yLog.Info($"[ChapterAward] 结算页第 {pageIdx} 页（翻页事件）");
+
+        if (pageIdx >= 4)   // 结束页：播提示引导盲人玩家打开行囊查看获得的物品
+        {
+            if (!_endAnnounced)
+            {
+                _endAnnounced = true;
+                var endText = "本章结束，且听下回分解。可以打开行囊查看获得的物品。按Y键进入下一章。";
+                A11yLog.Info($"[ChapterAward] 结束提示: {endText}");
+                OnAnnounce?.Invoke(endText);
+            }
+            return;
+        }
+
+        if (pageIdx == 3)   // 奖励页：念当前聚焦的那件
+        {
+            // 那一刻摘要可能还在念（用户手快，确定按两下就翻到了奖励页）。摘要不能掐
+            // （2026-09-18 的教训），但事件路上没有"下一拍"可以等 → 挂起，等通道念空的通知
+            // （PassiveSpeech.OnIdle）再补这一句；这中间玩家一按方向键就立刻念（见 NotifyFocusChanged），
+            // 跟手优先。
+            // 走不了 NVDA 直连的读屏（保益/争渡/老 NVDA）没有 OnIdle 可挂，这里就当"没人在念"直接开口。
+            if (SummaryStillSpeaking()) { _pendingEntry = true; return; }
+            AnnounceItem(page);
+        }
+    }
+
+    /// <summary>被动播报念空了（ModMain 把 <c>PassiveSpeech.OnIdle</c> 转过来）：把进奖励页
+    /// 那一刻挂起的那一件补上（摘要念完了）。**事件式的"念完了"**，不反复问 <c>IsSpeaking</c>。</summary>
+    public static void NotifySpeechIdle()
+    {
+        if (!_active || !_pendingEntry) return;
+        _pendingEntry = false;
+        var top = GSG.UIMgr?.GetStackTopUIPage();
+        if (top == null || top.GetType().Name != "UIChapterAward") return;
+        if (PageIndexOf(top) != 3) return;
+        AnnounceItem(top);
+    }
+
+    /// <summary>摘要那一句还在不在被动通道里（＝进奖励页那一句要不要先让一下路）。
+    /// <para>直连通道上问的是**真话**（哨子没响就是还在念，含排队）；走不了直连的
+    /// （Tolk 那条腿）这里恒 false —— 那些读屏退回"跟手优先"，与奖励格子其余行为一致。</para></summary>
+    static bool SummaryStillSpeaking() => NvdaDirect.DirectOn && PassiveSpeech.IsSpeaking;
+
+    /// <summary>奖励格子焦点变了（补丁：<c>UIChapterAward.SetFocusItem(DSRoleItem)</c> postfix）。
+    /// <para>只在<b>第 3 页（奖励页）</b>开口：三页共用同名控件，数据页那份详情面板可能还留着
+    /// 上一次的字（用户 2026-10-08 原话"名字可能是一样的，但画面是不同的"）。</para>
+    /// <para>补丁挂在 <c>SetFocusItem</c> 上，它是**写面板那一下**，所以 postfix 里读面板
+    /// 一定就是刚聚焦的那件；<c>OnChangeNormalAwardList</c>（数据页填列表）也会调它，
+    /// 那种不在第 3 页、按上面的规则自然不开口。</para></summary>
+    public static void NotifyFocusChanged(GSUIPage page)
+    {
+        if (!_active) return;
+        if (PageIndexOf(page) != 3) return;
+        _pendingEntry = false;   // 玩家自己按键了 → 跟手优先，别再等摘要
+        AnnounceItem(page);
+    }
+
+    /// <summary>念当前聚焦的奖励（跟手出口）。<c>_lastItemName</c> 只用来挡"同一件连着来两下"，
+    /// 不参与"该不该响应"——那由游戏的事件说话。</summary>
+    static void AnnounceItem(GSUIPage page)
+    {
+        var name = Clean(ReadFieldText(page, "TxtItemName"));
+        if (string.IsNullOrEmpty(name)) return;                  // 列表还没填好 → 不开口（账也不动）
+        if (name == _lastItemName) return;
+        _lastItemName = name;
+
+        var quality = Clean(ReadFieldText(page, "TxtItemQuality"));
+        var text = string.IsNullOrEmpty(quality) ? $"获得{name}" : $"获得{name}，{quality}";
+        A11yLog.Info($"[ChapterAward] 物品: {text}");
+        OnItemChanged?.Invoke(text);
+    }
+
+    /// <summary>当前结算页页码（<c>DSChapterAward.Page</c>）；读不到给 -1（＝不在任何已知页，不开口）。</summary>
+    static int PageIndexOf(GSUIPage page)
+    {
+        try { return ReadBiPropInt(ReadField(ReadField(page, "DataStore"), "Page")) ?? -1; }
+        catch { return -1; }
+    }
+
     static void TryStart()
     {
         if (_active) return;
@@ -98,10 +217,11 @@ public static class ChapterAwardAnnouncer
         int mySession = ++_session;   // 记下本场次号，延时任务醒来对号
         _lastItemName = null;
         _endAnnounced = false;
+        _pendingEntry = false;
         A11yLog.Info("[ChapterAward] 通关结算页监听启动");
 
-        // 延迟 1.5s 播摘要（章节名即时、等级/经验有 ~0.75s 数字动画，等滚完读最终值），
-        // 摘要播完再启动物品轮询（避免两者抢播）。期间页面关闭则 _active=false 静默放弃。
+        // 延迟 1.5s 播摘要（章节名即时、等级/经验有 ~0.75s 数字动画，等滚完读最终值）。
+        // 这是一次性的延时任务（不是轮询）；期间页面关闭则 _active=false 静默放弃。
         Task.Run(async () =>
         {
             await Task.Delay(1500);
@@ -112,102 +232,19 @@ public static class ChapterAwardAnnouncer
                     if (!_active || mySession != _session) return;   // 已被停止/被新一轮取代 → 静默放弃
                     var top = GSG.UIMgr?.GetStackTopUIPage();
                     if (top == null || top.GetType().Name != "UIChapterAward") return;
-                    // 摘要只在仍停留在摘要页（Page<3）时播：热重载时用户可能已在物品/结束页，
-                    // 此时播摘要会与结束提示/物品互相打断抢播（2026-08-15 修复）。
-                    int pageIdx = ReadBiPropInt(ReadField(ReadField(top, "DataStore"), "Page")) ?? 0;
-                    if (pageIdx < 3)
+                    // 摘要只在仍停留在摘要页（Page<3）时播：热重载时用户可能已在奖励/结束页，
+                    // 此时播摘要会与结束提示/格子互相打断抢播（2026-08-15 修复）。
+                    if (PageIndexOf(top) >= 3) return;
+                    var text = BuildSummaryText(top);
+                    if (!string.IsNullOrEmpty(text))
                     {
-                        var text = BuildSummaryText(top);
-                        if (!string.IsNullOrEmpty(text))
-                        {
-                            A11yLog.Info($"[ChapterAward] 播报: {text}");
-                            MarkSummarySpeaking(text!);   // 先登记"摘要占着喇叭"，再开口
-                            OnAnnounce?.Invoke(text!);
-                        }
+                        A11yLog.Info($"[ChapterAward] 播报: {text}");
+                        OnAnnounce?.Invoke(text!);
                     }
-                    StartItemPolling();
                 }
                 catch { }
             });
         });
-    }
-
-    /// <summary>奖励物品轮询（摘要播完后启动）：读详情面板 TxtItemName，变化即播。</summary>
-    static void StartItemPolling()
-    {
-        if (!_active || _timer != null) return;
-        _timer = new Timer(_ =>
-        {
-            try
-            {
-                FThreading.RunOnGameThread(() =>
-                {
-                    try
-                    {
-                        if (!_active) { DisposeTimer(); return; }
-                        var top = GSG.UIMgr?.GetStackTopUIPage();
-                        if (top == null || top.GetType().Name != "UIChapterAward") { StopListening(); return; }
-                        PollItem(top);
-                    }
-                    catch { }
-                });
-            }
-            catch { }
-        }, null, 200, 200);
-    }
-
-    static void PollItem(GSUIPage page)
-    {
-        try
-        {
-            // 结束页检测（Page>=4）：奖励物品页之后的"本章结束"页，播提示引导盲人玩家
-            // 打开行囊查看获得的物品（2026-08-15：结算流程最后一页，F1 实测"确认；查看行囊；且听下回分解"）。
-            var ds = ReadField(page, "DataStore");
-            int pageIdx = ReadBiPropInt(ReadField(ds, "Page")) ?? 0;
-
-            // 摘要还在念 → 不读奖励格子（2026-09-18 修截断）。
-            // 原实现：摘要播完立刻启动物品轮询，200ms 后就播「获得X」把摘要掐了（日志实锤）。
-            // 放行条件（任一）：①页面前进到奖励页（pageIdx>=3，用户已经翻页，他要听物品）
-            //                  ②估时走完且读屏不再朗读（兜底，防 Page 语义与预期不符时永久不读）
-            if (pageIdx < 3 && SummaryStillSpeaking())
-            {
-                if (!_holdLogged)
-                {
-                    _holdLogged = true;
-                    A11yLog.Info($"[ChapterAward] 摘要播报中（约 {_summaryMinHoldMs / 1000.0:F1}s），暂缓读奖励格子防抢断");
-                }
-                _lastItemName = null;
-                return;
-            }
-
-            if (pageIdx >= 4)
-            {
-                if (!_endAnnounced)
-                {
-                    _endAnnounced = true;
-                    var endText = "本章结束，且听下回分解。可以打开行囊查看获得的物品。按Y键进入下一章。";
-                    A11yLog.Info($"[ChapterAward] 结束提示: {endText}");
-                    OnAnnounce?.Invoke(endText);
-                }
-                return;   // 结束页始终跳过物品读取（防残留物品名"获得妖核"抢播，2026-08-15 修复）
-            }
-
-            var name = Clean(ReadFieldText(page, "TxtItemName"));
-            if (string.IsNullOrEmpty(name))
-            {
-                // 无物品（回到摘要页/列表未加载）→ 复位基线
-                _lastItemName = null;
-                return;
-            }
-            if (name == _lastItemName) return;
-            _lastItemName = name;
-
-            var quality = Clean(ReadFieldText(page, "TxtItemQuality"));
-            var text = string.IsNullOrEmpty(quality) ? $"获得{name}" : $"获得{name}，{quality}";
-            A11yLog.Info($"[ChapterAward] 物品: {text}");
-            OnAnnounce?.Invoke(text);
-        }
-        catch { }
     }
 
     /// <summary>是否当前正在通关结算页（用页面类型判断，非 IsPageOpen——该页不走
@@ -261,37 +298,6 @@ public static class ChapterAwardAnnouncer
             return p?.GetValue(item) is int num ? num : 0;
         }
         catch { return 0; }
-    }
-
-    /// <summary>登记摘要播报开始：按字数估一个"占着喇叭"的时长窗。</summary>
-    static void MarkSummarySpeaking(string text)
-    {
-        _summaryTick = Environment.TickCount;
-        int hold = 1500 + 250 * text.Length;
-        if (hold < 4000) hold = 4000;
-        if (hold > 30000) hold = 30000;
-        _summaryMinHoldMs = hold;
-        _summaryMaxHoldMs = hold + 8000;   // 读屏明确还在念时，最多再多等 8 秒
-        _holdLogged = false;
-    }
-
-    /// <summary>摘要是否还占着喇叭。
-    /// 估时窗内一律算"还在念"；过了估时窗，只有读屏**确实报在朗读**才继续等（最多到 maxHold）。
-    /// NVDA 下 IsSpeaking 恒 false（Tolk 的 NVDA 驱动没实现），所以实际就是按估时窗放行。</summary>
-    static bool SummaryStillSpeaking()
-    {
-        // 2026-10-07：摘要已改走被动播报通道（ModMain 里 OnAnnounce → PassiveSpeech.Announce），
-        // 所以这里能问到**真话**了——哨子响之前它就是"还在念"，响了立刻就 false。
-        if (PassiveSpeech.IsSpeaking) return true;
-        // 直连那条腿开着（NVDA + 客户端 2024.1 以上）就到这儿为止：上面那句已经是准的，
-        // 不该再叠一层按字数的窗口（那正是本次要替掉的东西）。
-        if (NvdaDirect.DirectOn) return false;
-        // 回退口径（保益/争渡/老 NVDA）：一个字没改，还是老的自估窗口 + Tolk_IsSpeaking 延长。
-        int elapsed = Environment.TickCount - _summaryTick;
-        if (elapsed < 0) return false;                 // TickCount 回绕保护
-        if (elapsed < _summaryMinHoldMs) return true;
-        if (elapsed >= _summaryMaxHoldMs) return false;
-        return A11yTolk.IsSpeaking();
     }
 
     /// <summary>组装摘要文本：章节名 + 等级 + 经验 + 灵光点 + 灵蕴。</summary>

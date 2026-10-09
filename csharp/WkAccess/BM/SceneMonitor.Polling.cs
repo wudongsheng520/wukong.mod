@@ -63,13 +63,13 @@ public static partial class SceneMonitor
         // 土地庙商店页朗读（热重载兜底，2026-08-11）
         ShopAnnouncer.Poll();
 
-        // 土地庙拾遗=精魂收集页朗读（热重载兜底，2026-08-13）
+        // 土地庙拾遗=精魂收集页朗读（热重载兜底，2026-08-13；2026-10-08 六改后只补登记、收摊，不读字段不播报）
         SoulCollectAnnouncer.Poll();
 
-        // 兵器铸造页朗读（热重载兜底，2026-08-14）
+        // 兵器铸造页朗读（热重载兜底，2026-08-14；2026-10-08 六改后只补登记、收摊，不读字段不播报）
         WeaponBuildAnnouncer.Poll();
 
-        // 装备铸造=披挂强化页朗读（热重载兜底，2026-09-10）
+        // 装备铸造=披挂强化页朗读（热重载兜底，2026-09-10；2026-10-08 六改后只补登记、收摊，不读字段不播报）
         EquipBuildAnnouncer.Poll();
 
         // 种植页朗读（热重载兜底，2026-09-10）
@@ -87,7 +87,7 @@ public static partial class SceneMonitor
         // Boss 挑战结算页（复战/连战，2026-10-08 用户报「连战打完停在结算页一声不吭」）
         BossRushSettlementAnnouncer.Poll();
 
-        // 根器页朗读（热重载兜底，2026-08-15）
+        // 根器页朗读（热重载兜底，2026-08-15；2026-10-08 六改后只补登记、收摊，不读字段不播报）
         LearnLegacyTalentAnnouncer.Poll();
 
         // 通用确认弹窗朗读（热重载兜底，2026-09-30）：重载时弹窗已经开着也能补念
@@ -96,8 +96,8 @@ public static partial class SceneMonitor
         // 原生坐标库收集（2026-08-13）：2 秒节流枚举当前场景土地庙坐标入库
         RebirthPointLibrary.PollCollect();
 
-        // 版本谢礼界面格子物品朗读（详情面板 diff 驱动）
-        EditionAwardSpeaker.Poll();
+        // 版本谢礼界面格子物品朗读：2026-10-08 五改**移除**（原来这里是 2 秒兜底 Poll，
+        // 页内还挂着 120ms 定时器）。现在改挂游戏自己的格子选中回调，见 EditionAwardPatch。
 
         // 敌人名字表（CardDesc 等）独立尝试加载，内部防重
         try

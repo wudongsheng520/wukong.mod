@@ -1,4 +1,3 @@
-using System.Threading;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 
@@ -27,6 +26,18 @@ namespace WkAccess.BM.UI;
 /// 播报策略：切根器格子——已收集播"名字"，未收集播"未解锁"；Y 键——已收集播完整详情
 /// （名。被动描述。强化选项一：名，描述…），未收集播"未解锁"；参悟模式——方向键移动
 /// 强化选项光标时播"名字。状态。描述"，进入参悟模式也播当前项（盲人知道自己要朝哪个方向强化）。
+///
+/// <para><b>2026-10-08 六改：删掉 200ms 轮询，改挂游戏自己的回调</b>（用户要求：这一页也不许轮询）。
+/// 反编译 <c>B1UI.GSUI/UILearnLegacyTalentV2.cs</c> 与 <c>VILegacyTalentDesc.cs</c> 实锤：
+/// <c>BindValueToCustom(LegacyDataStore.SelectedLegacyItemIdx, OnChangeSelectedLegacyItemIdx)</c>
+/// （UI:78，游戏回调 :116）＝挑根器格子；参悟模式里"光标落到哪个选项"＝
+/// <c>VILegacyTalentDesc.cs:48</c> 的 <c>MainButton.OnGSButtonFocused += OnLegacyTalentDescFocused</c>
+/// （:74）——就是**写 <c>SelectedDescPos</c> 的那一下**（:76），选项自带序号
+/// <c>DSLegacyTalentDesc.TalentDescPos</c>（1 基 1/2/3，<c>VILegacyDetail.cs:51</c> 的
+/// <c>for (i = 1; i &lt;= 3; i++)</c> 传进去的）直接可读。
+/// 两个回调 + 构造，取代原来的 200ms 定时器；播报内容与判据都不变（连"只在参悟模式下念选项"
+/// 这条闸也照旧），只是不再有延迟、不再空转。
+/// 挂点见 <see cref="WkAccess.A11yMod.Patches.LearnLegacyPatch"/>。</para>
 /// </summary>
 public static class LearnLegacyTalentAnnouncer
 {
@@ -36,8 +47,6 @@ public static class LearnLegacyTalentAnnouncer
     static bool _active;
     static int _lastRootIdx = -1;   // 当前选中根器格子键（变化触发播报）
     static int _lastDescPos = -1;   // 当前选中强化选项下标（参悟模式，变化触发播报）
-    static bool _wasActiveMode;     // 上次是否处于参悟模式（false→true 触发入场播报）
-    static Timer? _timer;
 
     static readonly System.Reflection.BindingFlags _flags =
         System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
@@ -54,22 +63,15 @@ public static class LearnLegacyTalentAnnouncer
     public static void Stop()
     {
         _active = false;
-        DisposeTimer();
     }
 
     static void StopListening()
     {
         _active = false;
-        DisposeTimer();
     }
 
-    static void DisposeTimer()
-    {
-        try { _timer?.Dispose(); } catch { }
-        _timer = null;
-    }
-
-    /// <summary>外部轮询（SceneMonitor.OnTick 兜底调用，热重载后事件通道缺失时补启动）。</summary>
+    /// <summary>外部轮询（SceneMonitor.OnTick 每 2 秒兜底调用，热重载后事件通道缺失时补启动）。
+    /// 六改后这里**只判断"这一页在不在台上"**（补登记/收摊），不再读字段、不再播报。</summary>
     public static void Poll()
     {
         try
@@ -90,96 +92,129 @@ public static class LearnLegacyTalentAnnouncer
         _active = true;
         _lastRootIdx = -1;
         _lastDescPos = -1;
-        _wasActiveMode = false;
-        A11yLog.Info("[LearnLegacy] 根器页监听启动");
-        if (_timer == null)
+        A11yLog.Info("[LearnLegacy] 根器页监听启动（事件驱动，本页零定时器）");
+    }
+
+    // ── 事件入口（A11yMod\Patches\UILearnLegacyTalent.cs 的三个 postfix 调用；旧 200ms 轮询体已删除）──
+
+    /// <summary>页面构造完成：复位去重记忆（根器页不播页名，首个格子照旧播）。
+    /// 构造里的 <c>BindValueToCustom</c> 会当场回调一次选中事件，与旧轮询"打开后第一拍就播首格"
+    /// 同一个效果——首格该念就念。</summary>
+    public static void NotifyPageBuilt()
+    {
+        try
         {
-            _timer = new Timer(_ =>
-            {
-                try
-                {
-                    FThreading.RunOnGameThread(() =>
-                    {
-                        try
-                        {
-                            if (!_active) { DisposeTimer(); return; }
-                            var top = GSG.UIMgr?.GetStackTopUIPage();
-                            if (top == null || top.GetType().Name != "UILearnLegacyTalentV2") { StopListening(); return; }
-                            PollOnce(top);
-                        }
-                        catch { }
-                    });
-                }
-                catch { }
-            }, null, 200, 200);
+            _active = true;
+            _lastRootIdx = -1;
+            _lastDescPos = -1;
+            A11yLog.Info("[LearnLegacy] 根器页监听启动（事件驱动：选中格子/参悟选项回调，零定时器）");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[LearnLegacy] 构造钩子异常: {ex.GetType().Name}: {ex.Message}");
         }
     }
 
-    static void PollOnce(GSUIPage page)
+    /// <summary>挑根器：<c>SelectedLegacyItemIdx</c> 变化 → 播名字 / "未解锁"。
+    /// 已收集判据与名字来源与旧轮询逐字相同（LegacyInfo.Value != null；GetItemDesc(LegacyID).Name）。</summary>
+    public static void NotifyRelicSelectionChanged(GSUIPage page)
+    {
+        try
+        {
+            if (page == null) return;
+            _active = true;
+            var legacyDs = ReadField(page, "LegacyDataStore");
+            int idx = ReadBiPropInt(ReadField(legacyDs, "SelectedLegacyItemIdx")) ?? -1;
+            if (idx < 0) return;
+            if (idx == _lastRootIdx) return;
+            _lastRootIdx = idx;
+
+            var item = GetLegacyItem(legacyDs, idx);
+            if (item == null) return;
+
+            if (!IsCollected(item))
+            {
+                A11yLog.Info("[LearnLegacy] 根器: 未解锁");
+                OnAnnounce?.Invoke("未解锁");
+                return;
+            }
+
+            int legacyId = ReadIntField(item, "LegacyID");
+            var name = BagItemTracker.ResolveItemName(legacyId);
+            if (!string.IsNullOrEmpty(name))
+            {
+                A11yLog.Info($"[LearnLegacy] 根器: {name}");
+                OnAnnounce?.Invoke(name!);
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[LearnLegacy] 选中格子处理异常: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>进参悟模式（<c>OnChangeDisplayMode</c> postfix）：只清一次选项去重记忆，
+    /// 好让紧跟着那条"选项拿到聚焦"把光标所在项念出来——与旧轮询"进模式就播当前项"等价：
+    /// 进模式必然伴随 <c>VILegacyDetail.FocusEnter</c> 的 <c>SetFocusOn()</c>（VILegacyDetail.cs:252/259），
+    /// 而离开模式时页面把焦点送回根器按钮（UI:203），所以这次聚焦一定是真变化、回调必到。</summary>
+    public static void NotifyDisplayModeChanged(GSUIPage page)
+    {
+        try
+        {
+            if (page == null) return;
+            _active = true;
+            if (IsActiveMode(page)) _lastDescPos = -1;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[LearnLegacy] 参悟模式钩子异常: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>参悟模式里光标落到某个选项（<c>VILegacyTalentDesc.OnLegacyTalentDescFocused</c> postfix）：
+    /// 那个选项自己带序号 <c>TalentDescPos</c>（1 基），落到就播，同一个不重播。
+    /// 方向键/手柄导航、鼠标悬停、进参悟模式时 <c>FocusEnter</c> 的 <c>SetFocusOn()</c> 三条路都走这里。</summary>
+    public static void NotifyOptionFocused(GSUIView optionView)
+    {
+        try
+        {
+            if (optionView == null) return;
+            var page = GSG.UIMgr?.GetStackTopUIPage();
+            if (page == null || page.GetType().Name != "UILearnLegacyTalentV2") return;
+            _active = true;
+            if (!IsActiveMode(page)) return;   // 还在挑根器：这一下与选项无关（旧轮询同一条闸）
+            int pos = ReadOptionPosOf(optionView);
+            if (pos <= 0 || pos == _lastDescPos) return;   // 光标没动不播（合法值 1/2/3）
+            _lastDescPos = pos;
+            AnnounceOption(page, pos);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[LearnLegacy] 选项聚焦处理异常: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>此刻是否在参悟模式（LegacyDataStore.IsActiveDisplayMode）。</summary>
+    static bool IsActiveMode(GSUIPage page)
     {
         try
         {
             var legacyDs = ReadField(page, "LegacyDataStore");
-            PollRelicSelection(legacyDs);
-            PollTalentOption(page, legacyDs);
+            return ReadBiPropBool(ReadField(legacyDs, "IsActiveDisplayMode"));
         }
-        catch { }
+        catch { return false; }
     }
 
-    /// <summary>挑根器：SelectedLegacyItemIdx 变化 → 播名字/未解锁。</summary>
-    static void PollRelicSelection(object legacyDs)
-    {
-        int idx = ReadBiPropInt(ReadField(legacyDs, "SelectedLegacyItemIdx")) ?? -1;
-        if (idx < 0) return;
-        if (idx == _lastRootIdx) return;
-        _lastRootIdx = idx;
-
-        var item = GetLegacyItem(legacyDs, idx);
-        if (item == null) return;
-
-        if (!IsCollected(item))
-        {
-            A11yLog.Info("[LearnLegacy] 根器: 未解锁");
-            OnAnnounce?.Invoke("未解锁");
-            return;
-        }
-
-        int legacyId = ReadIntField(item, "LegacyID");
-        var name = BagItemTracker.ResolveItemName(legacyId);
-        if (!string.IsNullOrEmpty(name))
-        {
-            A11yLog.Info($"[LearnLegacy] 根器: {name}");
-            OnAnnounce?.Invoke(name!);
-        }
-    }
-
-    /// <summary>参悟模式：追踪三个强化选项的光标（SelectedDescPos）变化并播报。
-    /// 进入参悟模式（IsActiveDisplayMode false→true）也播当前选项，让盲人知道光标落在哪。</summary>
-    static void PollTalentOption(GSUIPage page, object legacyDs)
+    /// <summary>某个参悟选项自带的序号（DSLegacyTalentDesc.TalentDescPos，1 基 1/2/3）。</summary>
+    static int ReadOptionPosOf(GSUIView optionView)
     {
         try
         {
-            bool active = ReadBiPropBool(ReadField(legacyDs, "IsActiveDisplayMode"));
-            var detail = ReadField(page, "LegacyDetailView");
-            var detailDs = ReadField(detail, "DataStore");
-            int pos = ReadBiPropInt(ReadField(detailDs, "SelectedDescPos")) ?? -1;
-
-            // 刚进入参悟模式：光标落到第一个可参悟选项，播当前选项
-            if (active && !_wasActiveMode)
-            {
-                _wasActiveMode = true;
-                _lastDescPos = pos;
-                AnnounceOption(page, pos);
-                return;
-            }
-            _wasActiveMode = active;
-
-            if (!active) return;                        // 还在挑根器，不播
-            if (pos <= 0 || pos == _lastDescPos) return; // 光标没动，不播（SelectedDescPos 合法值 1/2/3，0/负=非法）
-            _lastDescPos = pos;
-            AnnounceOption(page, pos);
+            var ds = ReadField(optionView, "DataStore");
+            var v = ReadField(ds, "TalentDescPos");
+            return v == null ? -1 : Convert.ToInt32(v);
         }
-        catch { }
+        catch { return -1; }
     }
 
     /// <summary>播报当前选中的强化选项："名字。状态。描述"。</summary>

@@ -107,6 +107,19 @@ Start ──(有奖励)──> Award ──按「确定」SwitchPageState("AnimW
 **只挡数据页那一句**：第一页的跟手念要恢复原样（原来就是奖励条目直接插在摘要上面念），
 所以 `PollAward` 里没有这道闸。
 
+> **2026-10-08 四改追记**：上面那套"每 200ms 看一拍"当天已按用户要求**整条换成游戏自己的回调**
+> （原话「连战那个结算奖励页面也是，是不是又用的轮询？」）。挂点在
+> `csharp/WkAccess/A11yMod/Patches/UIBossRushSettlement.cs`，反编译实锤：
+> 页面构造/销毁用 `OnUIPageConstructImpl/OnUIPageDestructImpl`；摘要用
+> `OnSettlementInitInfoChange`（游戏刚把摘要控件填好那一下）；数据页/功能菜单用
+> `DSBossRushSettlement.EndSwitchPageState`（阶段动画收尾那一下）；奖励格子用
+> `VIBossRushAward.SetFocusItem`（揭奖每换一件都会来的那一下）。
+> 「等摘要念完」也不再靠轮询：`PassiveSpeech.OnIdle`（通道念空的事件）＋一次性估时兜底。
+> 轮询那套代码**原样留着当保底**：五条钩子只要有一条没挂上，
+> `BossRushSettlementPatch` 就调 `BossRushSettlementAnnouncer.SetEventHooks(false)` 退回它。
+> 另注：`ChapterAwardAnnouncer` 里的 `SummaryStillSpeaking()` 同日三改已**整个删掉**
+> （结算页事件驱动后不再需要那道门），这里引用的是本页自己那份同名实现。
+
 ## 四、用词一律取游戏文案（本次顺手纠了两处"自造词"）
 
 `FUStUIWordDesc` 表实锤（复现见文末）：
@@ -135,6 +148,7 @@ ID=2247  BOSS_RECHALLENGE_DIFFICULTY_1      行者          ← 复战难度名
 | 复战一场（无奖励那趟最省事） | 摘要后自动念整页数据：「目标 X。难度 X。耗时 X分X秒X。等级 X。…。使出法术：X X次」 |
 | 连战（有奖励） | 第一页：焦点换到哪一件就念哪一件（「奖励 名字，品质」；来回跳会重复念 = 原样）；Y = 当前奖励详情；「确定」进第二页再念数据 |
 | 日志 | `[BossRushSettle] 数据页: …`（不再是「战绩读不到内容」）、`奖励件数=N`（不再是 0）、第一页 `奖励条目: 奖励 X，品质`、摘要里出现「难度 说难也难」 |
+| 挂载（2026-10-08 四改） | 五条 `[BossRushSettle] ✅ 已挂：…` ＋ 一条 `事件钩子全挂上…（不再轮询）`；**没有** `⚠ 有钩子没挂上`、也**没有** `兜底：事件钩子没挂全，退回 200ms 轮询` |
 
 ## 六、复现命令
 
