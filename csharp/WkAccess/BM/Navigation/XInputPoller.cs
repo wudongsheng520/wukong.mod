@@ -728,10 +728,10 @@ public static class XInputPoller
                 // DSRoleMain.WorkingTab（`BagTabAnnouncer.TryInit`，见计划 §四.5·5.1），
                 // 这里那一趟 33ms 阻塞投递**整支删掉**——常态下这一拍不再往游戏线程跑。
 
-                // 行囊二级分类播报（2026-08-29 提速）：33ms 高频轮询切分类立即报。
-                // 原挂 SceneMonitor.OnTick（1~2s 周期），实测切页后约 1s 才报——搬到这里，
-                // 有 UE 互操作必须 RunOnGameThread 包住（与上方 NavMenu/PlayerAttrMenu 同款）。
-                FThreading.RunOnGameThread(BagSubTabAnnouncer.Poll);
+                // 行囊二级分类播报（2026-08-29 提速）：2026-10-10 性能改造已改为页面构造时订
+                // DSBagMain.WorkingTab（`BagMainPatch` + `BagSubTabAnnouncer`，见计划 §四.5·5.2），
+                // 这里那一趟 33ms 阻塞投递**整支删掉**。原来"原挂 SceneMonitor.OnTick 实测切页后
+                // 约 1s 才报"的问题由订阅直接解决（当拍）。
             }
             catch (Exception ex)
             {

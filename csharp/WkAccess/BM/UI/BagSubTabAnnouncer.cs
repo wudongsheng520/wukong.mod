@@ -7,9 +7,17 @@ namespace WkAccess.BM.UI;
 /// 行囊二级分类播报（2026-08-29）：行囊页内部有 物品/材料/泡制/炼制/任务 5 个分类，
 /// 玩家按肩键切换分类时播报当前分类名。
 /// 与 BagTabAnnouncer 的区别：那是角色主界面一级页签（行囊/披挂/修行/游记/设置，
-/// 轮询 DSRoleMain.WorkingTab）；本类只管"行囊页内部"二级分类，轮询 DSBagMain.WorkingTab。
+/// 订 DSRoleMain.WorkingTab 这个<b>服务级单例</b>）；本类只管"行囊页内部"二级分类。
 /// 2026-08-29 用户反馈：进入行囊页时首分类"用品"会打断"行囊"播报——改为首次进入
 /// 只建基线不播报，等玩家在分类间切换时才报。
+///
+/// <para><b>2026-10-10 性能改造（计划 §四.5·5.2）</b>：原来由 XInputPoller 的 33ms 循环
+/// 每拍取栈顶页、反射读 <c>DSBagMain.WorkingTab</c>；现在改订
+/// <c>DSBagMain.WorkingTab</c> 的 <c>OnValueChanged</c>——
+/// 但行囊页<b>不是保活页</b>（<c>B1GSUIMgr.cs:30 IsKeepAlive:false</c>），DataStore 每开一次
+/// 新建，服务单例里也没有它（<c>GSDStoreSvc</c> 无 <c>GetDSBagMain</c>），
+/// 所以必须"页面起来时订、关页时退"（挂 <c>UIBagMain.OnUIPageConstructImpl</c> 后置，
+/// 游戏自己就在那里绑它，<c>UIBagMain.cs:92</c>）。</para>
 /// </summary>
 public static class BagSubTabAnnouncer
 {
@@ -23,36 +31,68 @@ public static class BagSubTabAnnouncer
     static bool _eatNextFocus;
     static DateTime _eatSetAt;
 
-    /// <summary>挂到 SceneMonitor.OnTick 每周期调用（游戏线程）。2026-09-30：本方法被
-    /// XInputPoller 的 33ms 循环（30 次/秒）无条件调用，是全项目唯一高频调用
-    /// <c>GSG.UIMgr.GetStackTopUIPage()</c> 的地方（2026-09-30 全库核查：其余 61 处都在 1~2 秒的
-    /// SceneMonitor.OnTick 里）。原来背包没开也要先取一次栈顶页才判断"没开"，等于一秒 30 次
-    /// 白问游戏引擎；现在把那句引擎调用**短接到"行囊页已打开"这个廉价判断之后**。</summary>
-    public static void Poll()
+    // ── 订阅句柄（2026-10-10：替掉 XInputPoller 33ms 那一趟投递）──
+    static object? _page;                          // 当前行囊页实例（读 TxtDesc 用）
+    static GSUIBiProp<EBagTab>? _tabProp;
+    static GSUIBiProp<EBagTab>.ValueChangedHandler? _hTab;
+
+    /// <summary>页面构造钩子调用（<c>BagMainPatch</c> 挂 UIBagMain.OnUIPageConstructImpl 后置）：
+    /// 订 <c>DSBagMain.WorkingTab</c> 并按当前值建基线（进页面首分类不播）。</summary>
+    public static void NotifyPageBuilt(object? page)
     {
         try
         {
-            // 行囊页没开：复位基线（下次进入重新建基线，不播报）
-            // 注意：GameState.IsPageOpen 是纯托管查询（锁 + HashSet），不是 UE 互操作——
-            // 用它当闸门，背包关闭时一秒 30 次的引擎调用全部省掉，且判断结果不变。
-            if (!GameState.IsPageOpen((int)EnPageID.BagMain))
+            if (page == null) return;
+            var ds = ReflectCache.FieldValue(page, "DataStore");
+            var tabProp = ReflectCache.FieldValue(ds, "WorkingTab") as GSUIBiProp<EBagTab>;
+            if (tabProp == null)
             {
-                _lastTab = -1;
-                _eatNextFocus = false;   // 离开行囊页作废吞标记
+                A11yLog.Warning("[BagSubTabAnnouncer] 找不到 DataStore.WorkingTab，本次订不上");
                 return;
             }
+            Unbind();
+            _page = page;
+            _tabProp = tabProp;
+            _hTab ??= OnWorkingTabChanged;
+            tabProp.OnValueChanged += _hTab;
+            var raw = ReflectCache.BiPropValue(tabProp);
+            _lastTab = raw == null ? -1 : Convert.ToInt32(raw);
+            A11yLog.Info($"[BagSubTabAnnouncer] 已订 WorkingTab（当前 tab={_lastTab}）");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[BagSubTabAnnouncer] 订 WorkingTab 失败: {ex.Message}");
+        }
+    }
 
-            // ↓↓ 以下只在"行囊页开着"时执行，逻辑与改动前完全一致 ↓↓
-            var page = GSG.UIMgr?.GetStackTopUIPage();
-            if (page == null || page.GetType().Name != "UIBagMain") return;
+    /// <summary>退订并复位基线（页面关闭 / 卸载 / 换实例前；幂等）。</summary>
+    public static void Unbind()
+    {
+        try { if (_tabProp != null && _hTab != null) _tabProp.OnValueChanged -= _hTab; } catch { }
+        _tabProp = null;
+        _page = null;
+        _lastTab = -1;
+        _eatNextFocus = false;   // 离开行囊页作废吞标记
+    }
 
-            // DSBagMain.WorkingTab（GSUIBiProp<EBagTab>）→ 当前分类枚举值
-            var ds = ReflectCache.FieldValue(page, "DataStore");
-            var tabProp = ReflectCache.FieldValue(ds, "WorkingTab");
-            var tabRaw = ReflectCache.BiPropValue(tabProp);
-            if (tabRaw == null) return;
-            // 关键：BiPropValue 返回的是"装箱后的枚举"，不能用 (int)tabRaw 直转，必须 Convert
-            int tab = Convert.ToInt32(tabRaw);
+    /// <summary>页面开/关通知（SceneMonitor.OnEvtUIActived 调用，放在 SetPageActive 之后）：
+    /// 行囊页关了 → 退订（原来靠 33ms 轮询每拍判"行囊页没开"来复位，那趟投递已删）。</summary>
+    public static void OnAnyPageActivityChanged()
+    {
+        try
+        {
+            if (!GameState.IsPageOpen((int)EnPageID.BagMain)) Unbind();
+        }
+        catch { }
+    }
+
+    /// <summary>分类变化回调（游戏线程：跑在 SetValue 里，必须整体 try/catch）。</summary>
+    static void OnWorkingTabChanged(ChangeReason reason, EBagTab oldValue, EBagTab newValue)
+    {
+        try
+        {
+            // 关键：枚举是装箱值，不能用 (int) 直转，必须 Convert
+            int tab = Convert.ToInt32(newValue);
             if (tab <= 0) return;   // EBagTab.None
 
             if (tab == _lastTab) return;
@@ -60,7 +100,7 @@ public static class BagSubTabAnnouncer
             _lastTab = tab;
 
             // 名字：读游戏自己显示的 TxtDesc（官方中文，反编译实锤 1889+tab 词条，不硬编码）
-            var name = ReadWidgetText(ReflectCache.FieldValue(page, "TxtDesc"));
+            var name = ReadWidgetText(ReflectCache.FieldValue(_page, "TxtDesc"));
             if (string.IsNullOrEmpty(name)) name = $"分类{tab}";
 
             A11yLog.Info($"[BagSubTabAnnouncer] 行囊分类: {name} (tab={tab})");

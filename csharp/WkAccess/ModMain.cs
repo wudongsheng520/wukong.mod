@@ -232,6 +232,11 @@ public sealed class WkAccess : ICSharpMod
         // 改挂游戏自己的选中件回调（SelectEquipDetail 的 Uid/ItemId 绑定）+ 列表↔武器树切换 + 构造。
         WeaponBuildPatch.Apply(_harmony);
 
+        // 行囊页（页 15）二级分类（2026-10-10 性能改造 §四.5·5.2）：原来由 XInputPoller 的
+        // 33ms 循环每拍取栈顶页 + 反射读 DSBagMain.WorkingTab，现改挂页面构造后置、订那个 prop。
+        // 该页类型是 internal，补丁在运行期按全名找（见补丁类注释）。
+        BagMainPatch.Apply(_harmony);
+
         // 根器页（页 31）六改（2026-10-08）：原来 200ms 轮询"选中根器/参悟选项光标变了没"，
         // 改挂游戏自己的回调（SelectedLegacyItemIdx / IsActiveDisplayMode / VILegacyDetail.CustomWidgetNav）。
         // 这两个页面类型是游戏程序集里的 internal 类，补丁按全名在运行期找（见补丁类注释）。

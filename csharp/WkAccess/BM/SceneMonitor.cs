@@ -336,6 +336,7 @@ public static partial class SceneMonitor
         // 页面账更新之后再通知（必须在 SetPageActive 之后，否则关闭那一拍账还认为开着）：
         // 一级页签的"离开背包复位 / 再进背包同分类补播一次"靠这句（2026-10-10 §四.5·5.1）
         BagTabAnnouncer.OnAnyPageActivityChanged();
+        BagSubTabAnnouncer.OnAnyPageActivityChanged();
     }
 
     static void OnEvtSetGamePause(EPauseEvent pauseEvent, bool isPaused)
