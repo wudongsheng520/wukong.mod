@@ -249,6 +249,11 @@ public sealed class WkAccess : ICSharpMod
         GuidePopboxPatch.Apply(_harmony);
         InitSettingPatch.Apply(_harmony);
 
+        // 页面构造补登记（2026-10-10 性能改造 §四.6·6.4）：原来 SceneMonitor 有一支 3 秒"顶页巡检"
+        // 负责把漏登记的页面补进页面账（不补则输入守卫失效，例如修行页方向键误触发扫怪）。
+        // 那支巡检已删，改挂基类私有的 GSUIPage.OnUIPageConstruct（每个页面构造必过）。
+        GSUIPageConstructPatch.Apply(_harmony);
+
         // 根器页（页 31）六改（2026-10-08）：原来 200ms 轮询"选中根器/参悟选项光标变了没"，
         // 改挂游戏自己的回调（SelectedLegacyItemIdx / IsActiveDisplayMode / VILegacyDetail.CustomWidgetNav）。
         // 这两个页面类型是游戏程序集里的 internal 类，补丁按全名在运行期找（见补丁类注释）。

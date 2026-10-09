@@ -334,6 +334,7 @@ public static partial class SceneMonitor
             FarmAnnouncer.NotifyPageClosed((EnPageID)pageId);
             AlchemyAnnouncer.NotifyPageClosed((EnPageID)pageId);
             GuidePopboxSpeaker.NotifyPageClosed((EnPageID)pageId);
+            RecheckPageShowing(pageId);   // 关页定向复查（§四.6·6.4，替掉原来 3 秒一遍的顶页巡检）
         }
         GameState.SetPageActive(pageId, active);
         // 页面账更新之后再通知（必须在 SetPageActive 之后，否则关闭那一拍账还认为开着）：

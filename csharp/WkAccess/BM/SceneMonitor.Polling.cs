@@ -46,10 +46,7 @@ public static partial class SceneMonitor
         A11yLog.Debug("[SceneMonitor] ⏱ 后备定时器已启动 (间隔 2s)");
     }
 
-    static DateTime _lastUiCheck = DateTime.MinValue;
     static DateTime _lastFsmCheck = DateTime.MinValue;
-    /// <summary>上次记录的未知顶层页面类名（去重，防轮询刷屏）。</summary>
-    static string? _lastUnknownTop;
 
     public static void OnTick(float deltaTime)
     {
@@ -191,11 +188,9 @@ public static partial class SceneMonitor
             PollFsmState();
         }
 
-        if ((now - _lastUiCheck).TotalSeconds >= 3.0)
-        {
-            _lastUiCheck = now;
-            PollUiPages();
-        }
+        // 顶页巡检（3 秒）：2026-10-10 性能改造 §四.6·6.4 整支删除——
+        // 关页清理改由 Evt_UIActived(active=false) 定向复查，补登记改由
+        // GSUIPage.OnUIPageConstructImpl 后置补丁（GSUIPageConstructPatch）触发。
     }
 
     static void PollFsmState()
@@ -251,67 +246,40 @@ public static partial class SceneMonitor
         }
     }
 
-    static void PollUiPages()
+    // ── 顶页巡检（3 秒）的替代品：事件驱动，2026-10-10 §四.6·6.4 ──
+
+    /// <summary>关页定向复查：这一个 pageId 是不是真的不在台面上了，是就摘账。
+    /// 判据与原 3 秒巡检逐字相同（<c>GSUIPageOP.PageGraphRawIsUiPageShowIng</c>），
+    /// 只是从"每 3 秒把所有开着的页问一遍"换成"谁关了问谁"。</summary>
+    internal static void RecheckPageShowing(int pageId)
     {
-        if (!_gsgAvailable) return;
-
-        GSUIPageOP? pageOp;
         try
         {
-            pageOp = GSG.GSPageOP;
+            var pageOp = GSG.GSPageOP;
             if (pageOp == null) return;
+            if (!pageOp.PageGraphRawIsUiPageShowIng(pageId)) GameState.RemovePageSilent(pageId);
         }
-        catch
-        {
-            return;
-        }
+        catch { }
+    }
 
-        foreach (var pageId in GameState.VisiblePages.ToList())
-        {
-            try
-            {
-                if (!pageOp.PageGraphRawIsUiPageShowIng(pageId))
-                    GameState.RemovePageSilent(pageId);
-            }
-            catch
-            {
-                // 单个页面查询异常不影响其他页面
-            }
-        }
-
-        // 兜底补充（2026-08-10 修复）：热重载/页签切换后 Evt_UIActived 可能不触发，
-        // 顶层页面不在 VisiblePages → 输入守卫失效（修行页方向键误触发怪物扫描"附近没有怪物"）。
-        // 主路径是 BagTabAnnouncer 分类切换即时注册；这里兜底异常场景（3 秒周期）。
+    /// <summary>页面构造完成（<c>GSUIPage.OnUIPageConstruct</c> 后置补丁调用，见
+    /// <c>A11yMod\Patches\GSUIPageConstruct.cs</c>）：补登记"热重载/页签切换后
+    /// <c>Evt_UIActived</c> 没来"的页面。判据与原 3 秒巡检里那段 B1PageCache 查表逐字相同
+    /// （C# 类名 → UE 类名 → B1PageCache），只是触发点从"每 3 秒看一次栈顶"
+    /// 换成"这一页刚构造出来"。取的是页面自己的 <c>PageID</c>，比原来的"栈顶页 + 查表"更准。</summary>
+    public static void NotifyPageConstructed(GSUIPage? page)
+    {
         try
         {
-            var top = GSG.UIMgr?.GetStackTopUIPage();
-            if (top == null) return;
-
-            // 未知页面记录（新弹窗排查，2026-08-10）：不在已识别列表 → Info 日志；
-            // 与上次记录不同才打，防 3 秒轮询刷屏
-            var topId = top.PageID;
-            if (!_knownPages.Contains((EnPageID)topId))
-            {
-                var topCn = top.GetType().Name;
-                if (topCn != _lastUnknownTop)
-                {
-                    _lastUnknownTop = topCn;
-                    A11yLog.Info($"[SceneMonitor] 🔔 轮询发现未知顶层页面: {topCn} (ID={topId}) ← 新弹窗候选");
-                }
-            }
-
-            var cn = top.GetType().Name;
-            // C# 类名（UITalentMain）→ UE 类名（BUI_TalentMain_C），直接匹配 B1PageCache 映射表
+            if (page == null || !_gsgAvailable) return;
+            var cn = page.GetType().Name;
             var ueName = cn.StartsWith("UI") ? "BUI_" + cn.Substring(2) + "_C" : cn;
             if (B1PageCache.TryGetPageId(ueName, out var pid) && !GameState.VisiblePages.Contains(pid))
             {
                 GameState.SetPageActive(pid, true);
-                A11yLog.Debug($"[SceneMonitor] 轮询补充页面: {cn} (ID={pid})");
+                A11yLog.Debug($"[SceneMonitor] 页面构造补登记: {cn} (ID={pid})");
             }
         }
-        catch
-        {
-            // 兜底补充失败不影响主流程
-        }
+        catch { }
     }
 }
