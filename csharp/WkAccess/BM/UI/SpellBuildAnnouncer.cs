@@ -249,7 +249,12 @@ public static class SpellBuildAnnouncer
 
     /// <summary>
     /// 槽位图标聚焦文本（BI_SkillIcon_GP_*，父链 SkillIconCon{N}_GP）。
-    /// 输出："奇术，已装备定身法，对应X键" / "身法，未装备，对应Y键"。
+    /// 输出："奇术，已装备定身法，对应X键，已用3点" / "身法，未装备，对应Y键，已用0点"。
+    /// <b>2026-10-11 补</b>：四个槽位（<c>DSLearnTalent.SpellTypes</c> = 奇术/身法/毫毛/变身，
+    /// 反编译 <c>b1ui\B1UI.GSUI\DSLearnTalent.cs:321-327</c>）各自拼上"该类型的<b>已用</b>灵光点"——
+    /// 与根基/棍法"根基X点"同一条数据（<c>LearnSpellPointTotalNumDic[SpellType]</c>，即这一类天赋
+    /// 已花掉的灵光点总数），四格<b>各念自己的</b>，不是四格合起来一个数。
+    /// 用 <c>PeekSpent</c>（只读）而不是 <c>GetSpent</c>：这句是一整句话，事后再单独补一句会打断它。
     /// </summary>
     public static string? GetSlotText(int slotIndex)
     {
@@ -265,14 +270,17 @@ public static class SpellBuildAnnouncer
             // 键位尾缀（2026-08-27：战斗里直接按对应面键即用这格法术，听完播报即可盲操）
             var key = _typeKeys.TryGetValue(typeName, out var k) ? k : "";
             var keyText = key.Length > 0 ? $"，对应{key}键" : "";
+            // 该槽位那一类的已用灵光点（2026-10-11 新增）
+            var spent = TalentOverviewSpeaker.PeekSpent(typeName);
+            var spentText = spent.HasValue ? $"，已用{spent.Value}点" : "";
             var wearId = GetWearSpellId(typeName);
             if (wearId > 0)
             {
                 var spellName = ResolveSpellName(wearId);
-                if (!string.IsNullOrEmpty(spellName)) return $"{cn}，已装备{spellName}{keyText}";
-                return $"{cn}，已装备{keyText}";
+                if (!string.IsNullOrEmpty(spellName)) return $"{cn}，已装备{spellName}{keyText}{spentText}";
+                return $"{cn}，已装备{keyText}{spentText}";
             }
-            return $"{cn}，未装备{keyText}";
+            return $"{cn}，未装备{keyText}{spentText}";
         }
         catch { return null; }
     }

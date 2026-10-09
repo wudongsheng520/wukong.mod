@@ -155,7 +155,8 @@ public static class ConfirmSpeaker
         System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
         | System.Reflection.BindingFlags.Instance;
 
-    static object? _dlgPage;                                   // 当前订着的弹窗页实例
+    // 2026-10-11 清理：这里原来还存了一份"当前订着的弹窗页实例"（_dlgPage），只写不读——
+    // 订/退订全都靠下面两个 prop 句柄就够（见 UnbindDialogProps），那份页面快照已删。
     static GSUIBiProp<FText>? _titleProp;
     static GSUIBiProp<FText>? _infoProp;
     static GSUIBiProp<FText>.ValueChangedHandler? _hDialogText;
@@ -172,7 +173,6 @@ public static class ConfirmSpeaker
             var info = ds?.GetType().GetField("Info", _flags)?.GetValue(ds) as GSUIBiProp<FText>;
 
             UnbindDialogProps();
-            _dlgPage = page;
             _titleProp = title;
             _infoProp = info;
             _hDialogText ??= OnDialogTextChanged;
@@ -198,7 +198,6 @@ public static class ConfirmSpeaker
         try { if (_infoProp != null && _hDialogText != null) _infoProp.OnValueChanged -= _hDialogText; } catch { }
         _titleProp = null;
         _infoProp = null;
-        _dlgPage = null;
     }
 
     /// <summary>题面/正文刚变（游戏 SetValue 里回调）→ 走原来那套"读一次、拼句、念"。

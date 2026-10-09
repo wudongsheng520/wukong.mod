@@ -1,15 +1,22 @@
 using WkAccess.A11y;
-using WkAccess.A11y.UE;
 
 namespace WkAccess.BM.UI;
 
 /// <summary>
-/// 修行页（BUI_TalentMain_C）灵光点播报（2026-08-10 定稿）：
-/// 1) 进入修行页 → 播报灵光点剩余量（读 TxtSp 文本控件，ModMain.OnBagTabEnter 组装；
-///    土地庙/背包两个入口聚焦控件类名一致，均触发）；
-/// 2) 聚焦主界面入口（根基/棍法/奇术）→ 播报该入口占用灵光点（B1WidgetExtractors 调用 GetSpent）。
-/// 数据源（探针实锤）：页面 DataStore(DSLearnTalent).LearnSpellPointTotalNumDic，
-/// 值类型为 GSUIBiProp`1 绑定包装（非裸 int，需 Value 属性 / MValue 字段解包）。
+/// 修行页（BUI_TalentMain_C）灵光点播报（2026-08-10 定稿；<b>2026-10-11 概览改成读数据</b>）：
+/// 1) 进入修行页 → 播报<b>当前可用</b>灵光点（余额，不是累计总数）——读
+///    <c>GSG.GamePlayer.Actor.Progress.TalenPointBind</c>，<b>不再读页面上的文本控件</b>。
+///    为什么改：读控件要求"页面已经上屏"——土地庙那条路是页面先上屏、激活事件才播报（读得到），
+///    背包那条路是"页签值先变、页面等切换动画走完才上屏"就在播报（读不到，且页面真上屏时
+///    已被当成"早就在背包里"不再补念）。改读数据后与页面在不在屏幕上无关，两个入口一致。
+///    触发点仍是 <c>ModMain.OnBagTabEnter</c>（页签名 = 修行）；
+/// 2) 聚焦主界面入口（根基/棍法）→ 播报该入口占用灵光点（<c>B1WidgetExtractors</c> 调 <see cref="GetSpent"/>）；
+///    四个法术槽位（奇术/身法/毫毛/变身）的"已用N点"由 <c>SpellBuildAnnouncer.GetSlotText</c> 拼（2026-10-11 新增）。
+/// 数据源（反编译实锤）：可用点数 = <c>CommB1\DSActorProgress.TalenPointBind</c>
+/// （游戏把它绑到修行页那个数字上：<c>b1ui\B1UI.GSUI\UITalentMain.cs:392</c>，回调 <c>:1085-1089</c>；
+/// 加减语义 = <c>CommB1\PlayerActor.cs:1419-1428</c>：获得 <c>+=</c>、学天赋 <c>-=</c>、不够就拒）；
+/// 各入口/各法术类型已用点数 = <c>DSLearnTalent.LearnSpellPointTotalNumDic[SpellType]</c>
+/// （值类型为 GSUIBiProp`1 绑定包装，非裸 int，需 Value 属性 / MValue 字段解包）。
 /// </summary>
 public static class TalentOverviewSpeaker
 {
@@ -31,44 +38,16 @@ public static class TalentOverviewSpeaker
         _lastRetryAt.Clear();
     }
 
-    /// <summary>组装修行页概览文本：只播灵光点剩余量。</summary>
-    /// <summary>组装修行页概览文本：只播灵光点剩余量。
-    /// 守卫：仅 UITalentMain 顶层页面生效（防误读其他页面的 TxtSp）。
-    /// 立即播报（2026-08-10 恢复）：读到什么播什么，不静默等待——延迟确认会让
-    /// 恒 0 的新存档每次白等 0.8 秒；仅当读到 0 且 800ms 后值变了（页面打开瞬间占位 0）才补播修正。</summary>
+    /// <summary>组装修行页概览文本：只播<b>当前可用</b>灵光点（2026-10-11 起读数据）。
+    /// 读到什么播什么：数据源永远是最新余额，没有"页面刚打开是占位 0"这回事，所以原来那段
+    /// "读到 0 就 800ms 后补播一次"整块删掉（真 0 就是真 0，补播只会白等 0.8 秒再念一遍）。</summary>
     public static string? BuildOverview()
     {
         try
         {
             var text = TryBuild();
             if (string.IsNullOrEmpty(text)) return null;
-
-            if (text != "修行，灵光点0")
-            {
-                A11yLog.Info($"[TalentOverview] 概览: {text}");
-                return text;
-            }
-
-            // 读到 0：可能是页面打开瞬间的占位 0 → 延迟确认，值变了才补播修正（真 0 不补，避免双播）
-            var first = text;
-            System.Threading.Tasks.Task.Run(async () =>
-            {
-                try
-                {
-                    await System.Threading.Tasks.Task.Delay(800);
-                    FThreading.RunOnGameThread(() =>
-                    {
-                        if (!_alive) return;   // mod 已卸载：放弃修正（2026-08-11）
-                        var retry = TryBuild();
-                        if (!string.IsNullOrEmpty(retry) && retry != first)
-                        {
-                            A11yLog.Info($"[TalentOverview] 未就绪修正: {retry}");
-                            A11yTolk.Speak(retry!, interrupt: true);
-                        }
-                    });
-                }
-                catch { }
-            });
+            A11yLog.Info($"[TalentOverview] 概览: {text}");
             return text;
         }
         catch
@@ -81,21 +60,27 @@ public static class TalentOverviewSpeaker
     {
         try
         {
-            var topPage = GSG.UIMgr?.GetStackTopUIPage();
-            if (topPage == null) return null;
-            if (topPage.GetType().Name != "UITalentMain") return null;   // 守卫：非修行页
-            var root = topPage.GetRootBUIWidget();
-            if (root == null || !root.IsValidLowLevel()) return null;
-
-            var sp = ReadChildText(root, "TxtSp");
-            if (string.IsNullOrEmpty(sp)) return null;
-            sp = sp!.Trim();   // 文本可能带换行/空格（2026-08-10：导致"灵光点0"判断失败重复播报）
-            return $"修行，灵光点{sp}";
+            var sp = ReadAvailablePoint();
+            if (!sp.HasValue) return null;
+            return $"修行，灵光点{sp.Value}";
         }
         catch
         {
             return null;
         }
+    }
+
+    /// <summary><b>当前可用</b>灵光点（余额、能拿去学天赋的那个数，不是历史累计总数）。
+    /// 来源 = 游戏自己给修行页那个数字用的绑定属性 <c>GSG.GamePlayer.Actor.Progress.TalenPointBind</c>；
+    /// 加减语义见类注释（PlayerActor.cs:1419-1428）。玩家/进度还没就绪时返回 null（调用方不播点数）。</summary>
+    public static int? ReadAvailablePoint()
+    {
+        try
+        {
+            var prop = GSG.GamePlayer?.Actor?.Progress?.TalenPointBind;   // CommB1\DSActorProgress.cs:33
+            return prop?.Value;
+        }
+        catch { return null; }
     }
 
     /// <summary>入口占用点数（入口聚焦播报用）：读 DataStore.LearnSpellPointTotalNumDic[key]。
@@ -108,6 +93,11 @@ public static class TalentOverviewSpeaker
         if (spent == 0) ScheduleSpentRetry(key);
         return spent;
     }
+
+    /// <summary>只读，<b>不</b>安排"读到 0 就 800ms 后补播"（2026-10-11）：
+    /// 法术槽位那四格要把点数拼进一句完整的话里（"奇术，已装备定身法，对应1键，已用3点"），
+    /// 事后单独冒一句"奇术3点"会打断刚念完的整句。key = SpellType 名（QiShu/ShenFa/HaoMao/BianShen）。</summary>
+    public static int? PeekSpent(string key) => ReadSpent(key);
 
     static int? ReadSpent(string key)
     {
@@ -192,48 +182,5 @@ public static class TalentOverviewSpeaker
             }
             catch { }
         });
-    }
-
-    /// <summary>按名称读取子文本控件内容（与 LearnTalentAnnouncer 同款链路）</summary>
-    static string? ReadChildText(UnrealEngine.UMG.UWidget root, string childName)
-    {
-        try
-        {
-            var w = WidgetTreeDumper.FindChildByName(root, childName);
-            if (w == null || !w.IsValidLowLevel()) return null;
-            return ReadTextFull(w);
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    /// <summary>完整文本读取链路：GetText → Text 属性 → Content 字段（GSScaleText/GSRichScaleText）</summary>
-    static string? ReadTextFull(UnrealEngine.UMG.UWidget widget)
-    {
-        try
-        {
-            if (widget is UTextBlock tb)
-            {
-                var s = tb.GetText()?.ToString();
-                if (!string.IsNullOrEmpty(s) && s != "Text Block") return s;
-            }
-            var m = widget.GetType().GetMethod("GetText", Type.EmptyTypes);
-            var t = m?.Invoke(widget, null)?.ToString();
-            if (!string.IsNullOrEmpty(t) && t != "Text Block") return t;
-            var p = widget.GetType().GetProperty("Text");
-            t = p?.GetValue(widget)?.ToString();
-            if (!string.IsNullOrEmpty(t) && t != "Text Block") return t;
-            // GSScaleText/GSRichScaleText：GetText/Text 属性为空，内容在 Content 字段
-            var f = widget.GetType().GetField("Content",
-                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
-                | System.Reflection.BindingFlags.Instance);
-            var cv = f?.GetValue(widget);
-            t = cv?.ToString();
-            if (!string.IsNullOrEmpty(t) && t != "None") return t;
-        }
-        catch { }
-        return null;
     }
 }

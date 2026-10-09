@@ -1,4 +1,5 @@
 using WkAccess.A11y;
+using WkAccess.A11yMod;
 
 namespace WkAccess.BM.Navigation;
 
@@ -9,6 +10,11 @@ namespace WkAccess.BM.Navigation;
 /// 替换 RouteFollower 旧"朝方向响一下"信标（Ctrl+A 开关）。
 /// 可调常量先按大佬原样：BeaconPingIntervalMs=500（响一声间隔，2026-09-14 按用户要求由 1800 改为 500 = 半秒一次）、StraightLeadCm=1200（直路提前量）、
 /// CornerLookaheadCm=1200（弯道探测距离）、AdvanceThresholdCm=180（滚动步距/弯道判定前探）。
+///
+/// <para><b>2026-10-09 新增"只在战斗主页面响"这层闸</b>（用户原话：「声呐信标和路标声呐一样，只能在战斗主界面中
+/// 被触发」）：非战斗主页面（背包/土地庙/修行页/商店、mod 自己的门、剧情 CG）里一声都不叮，回到战斗主页面立刻恢复。
+/// 判据与路标声呐的"响"共用 <c>MenuGate.OffBattleMain</c> 一份（不许各写一套），结果经 <see cref="RefreshUiGate"/>
+/// 在游戏线程刷新成 volatile 快照给跟随线程读——详见那两个成员的注释。</para>
 /// </summary>
 internal static class NavigationBeacon
 {
@@ -46,6 +52,13 @@ internal static class NavigationBeacon
     private static bool _hasRoute;
 
     private static bool _routeSuspended;
+
+    /// <summary>此刻在不在战斗主页面（2026-10-09 用户口径：「声呐信标和路标声呐一样，只能在战斗主界面中被触发」）。
+    /// <b>游戏线程写、跟随线程读</b>（volatile）：判据要碰页面清单与游戏输入态，而 <see cref="Update"/> 跑在
+    /// RouteFollower 的跟随线程上（读 UE 接口有崩溃风险）→ 由那一趟<b>已有的</b>"取玩家坐标"投递在游戏线程顺手刷新
+    /// （<see cref="RefreshUiGate"/>），这里只存结果。<b>默认 false = "还没确认过 → 不响"</b>（宁缺勿错；
+    /// 实际也轮不到：Update 只在那一趟投递成功后才被调，见 RouteFollower 里 <c>if (hasPos)</c> 那句）。</summary>
+    private static volatile bool _uiGateOpen;
 
     private static float _lastPlayerProgress;
 
@@ -117,8 +130,45 @@ internal static class NavigationBeacon
         }
     }
 
+    /// <summary>刷新"此刻在不在战斗主页面"这层闸（<b>只能在游戏线程调</b>，判据本身见
+    /// <see cref="MenuGate.OffBattleMain"/>——与路标声呐的"响"是逐字同一份）。
+    ///
+    /// <para><b>用户口径（2026-10-09）</b>：「声呐信标和路标声呐一样，只能在战斗主界面中被触发」——
+    /// 非战斗主页面（背包/土地庙/修行页/商店、mod 自己的门、剧情 CG）里<b>一声都不叮</b>，
+    /// 回到战斗主页面立刻恢复（<see cref="Update"/> 只在闸开着时才干活）。</para>
+    ///
+    /// <para>由 <c>RouteFollower</c> 跟随循环里<b>那趟已有的</b>游戏线程投递（取玩家坐标那次，200ms 一拍）调用
+    /// ——一次投递都不多花；<b>只在换状态那一拍写日志</b>（进/出各一行，供实机对账），不刷屏。
+    /// 关闸时连正在响的那一声一起掐掉（与 CG 挂起同款，别让"叮"盖在菜单播报上）。</para></summary>
+    public static void RefreshUiGate()
+    {
+        bool open = !MenuGate.OffBattleMain(out string why);
+        bool was = _uiGateOpen;
+        _uiGateOpen = open;
+        // 状态一律记着（哪怕这一路没开）：开关是随时会被按的，留个陈旧值就会在"刚开声呐"那一瞬间
+        // 按旧状态出声。写日志与掐声只管"这一路开着"的时候——没开声呐时日志里不该刷暂停/恢复。
+        if (open == was) return;
+        if (!IsEnabled) return;
+        if (open)
+        {
+            A11yLog.Info("[NavigationBeacon] 回到战斗主页面：声呐恢复");
+        }
+        else
+        {
+            A11yLog.Info($"[NavigationBeacon] 非战斗主页面（{why}）：声呐暂停（回战斗主页面自动恢复）");
+            try { SpatialBeep.StopDedicated(); } catch { }
+        }
+    }
+
     public static void Update(IReadOnlyList<FVector> path, IReadOnlyList<float> cumulative, float walkedCm, FVector player, double yaw, FVector fallbackGoal)
     {
+        // 只在战斗主页面响（2026-10-09 用户口径，见 RefreshUiGate）：非战斗主页面里一声不叮——
+        // 连锚点都不推进（那一拍人也不会挪窝），回到战斗主页面立刻恢复：_lastPing 停在暂停前那一刻，
+        // 回来后第一拍就满足间隔、马上响一声（不让用户干等一个间隔）。
+        // 放在最前面（窄桥居中那一段也在它后面）：这一条管的是"这一路此刻该不该出声"，
+        // 与"指哪儿"（窄桥中线 / 路线拐点）是两件事，先闸后算。
+        if (!_uiGateOpen) return;
+
         // 窄桥居中（2026-09-26 蛛丝桥）：站在关卡数据里登记过的窄桥上时，信标不指路线拐点，而是钉在
         // "桥面中线前方 3.5 米"那一点——人偏左，叮声就落在右耳，主动朝叮声回中＝走在桥面中线上。
         // 这是"防掉桥"的关键：老逻辑（弯道/直路前探 12 米）只会告诉你往哪走，不会告诉你偏了多少。

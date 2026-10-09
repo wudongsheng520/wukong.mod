@@ -79,12 +79,15 @@ internal static class KeyBindings
 {
     public static void RegisterAll()
     {
-        // ── 2026-10-06 深夜大改：键盘键位从加载器整块搬到 mod 自己的轮询器 ──────────────
+        // ── 2026-10-06 深夜大改：键盘键位从加载器整块搬到 mod 自己的按键通道 ──────────────
+        // （2026-10-10 性能改造 §四.7·7.1 又把通道本身从"自己 10ms 轮询"换成了订游戏按键事件，
+        //   下面的注册方式与键位一个字没变。）
         // 用户原话：「直接把键盘所有的键位都和那个 jk 一样吧」（此前报的是"按第一下没反应、
         // 要按第二次"）。根因在加载器那套：它自己的线程 10ms 读一次 GetKeyState，而且修饰键要
         // **精确相等** —— 只要 Shift（游戏里是疾跑）在那一拍被读成"还按着"，裸键那一条就整条
         // 不匹配、当场丢掉、一行日志都不留（详见 KeyboardPoller 类注释）。
-        // 现在全部走 KeyboardPoller.Bind（GetAsyncKeyState + 自己认按下沿），与 J/K 同一条路子；
+        // 现在全部走 KeyboardPoller.Bind（订 Evt_OnKeyDownEvent/Evt_OnKeyUpEvent + 自己认按下沿，
+        // 修饰键状态在按下那一下问一次），与 J/K 同一条路子；
         // 原来那些 RegisterKeyBind 一个都不留 —— 留着就是两条路一起响 = 按一下响两下。
         // 规则：裸键默认不看修饰键（按住 Shift 疾跑也照样认，这就是这次要修的）；
         // 只有"同一个键上挂着好几个动作"的地方才写死 Shift/Ctrl/Alt 的要求，例如回车那三条。
@@ -192,12 +195,13 @@ internal static class KeyBindings
 #endif
 
         // J / K 不在这里登记：它们是"按住/松开"而不是"按一下"（轻/重攻击按住即蓄力），
-        // 加载器键位只有按下沿、没有松开回调，所以 J/K 由 A11yMod/MouseHoldKeys.cs 自己 10ms 轮询
-        // （读 GetAsyncKeyState → 注入鼠标消息）。那一路的守卫（前台窗口/输入页面/mod 的门/非游戏内）
-        // 写在 MouseHoldKeys.Allowed 里。
-        // 方向键（游戏内转镜头，2026-10-04）同理由 A11yMod/CameraTurnKeys.cs 自己轮询：
+        // 所以 J/K 由 A11yMod/MouseHoldKeys.cs 自己处理——2026-10-10 §四.7·7.2 起它订的是与这里
+        // 同一对游戏按键事件（此前是自己 10ms 轮询 GetAsyncKeyState），再注入鼠标消息。
+        // 那一路的守卫（前台窗口/输入页面/mod 的门/非游戏内）写在 MouseHoldKeys.Allowed 里。
+        // 方向键（游戏内转镜头，2026-10-04）仍由 A11yMod/CameraTurnKeys.cs 自己轮询：
         // 转镜头要的是按住连续转、松手就停，也不是"按一下"。那一路的守卫写在 CameraTurnKeys.Allowed 里。
-        // 这三条轮询读的都是 GetAsyncKeyState，与 KeyboardPoller 同一路数、互不干扰
+        // 到 2026-10-11 为止，还在每拍轮询的只剩方向键那一条（读 GetAsyncKeyState）；
+        // KeyboardPoller 只在按下沿那一下问一次修饰键状态，不是轮询。
         //（方向键那一条：门开着时由门先接管，CameraTurnKeys 自己会让位）。
 
         // 绑了哪些键、以及"按了没反应怎么查"，都打在 KeyboardPoller.Start() 那两行日志里
@@ -207,8 +211,9 @@ internal static class KeyBindings
         // 保持加载器绑定通道；勿改 XInputPoller 双通道——会双播报）
         Utils.RegisterGamePadBind(GamePadButton.Y, SpeakCurrentItemDescription);
 
-        // 注意：右键（交互物扫描）/ 下十字（怪物扫描）改由 XInputPoller 轮询处理
-        // （加载器手柄绑定对模拟扳机键触发不灵敏，轮询更即时）
+        // 注意：右键（交互物扫描）/ 下十字（怪物扫描）由 XInputPoller 处理
+        // （加载器手柄绑定对模拟扳机键触发不灵敏；2026-10-10 §四.7·7.3 之前是每拍读 wButtons，
+        //   现在订的是游戏手柄按键事件，判据与动作体未改）
         // 2026-08-11：F7（系统路线导航）已按用户要求整体移除——与锁槽导航重复，多余。
     }
 

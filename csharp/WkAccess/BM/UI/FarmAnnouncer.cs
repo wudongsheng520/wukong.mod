@@ -39,7 +39,8 @@ public static class FarmAnnouncer
     static int _openTick;              // 打开时刻（页名补播判据基准）
     static int _lastFocusTick;         // 最近一次格子聚焦事件时刻
     static int _focusedItemId = -1;    // 最近聚焦格子物品 ID（Y 键详情用）
-    static object? _focusedGoods;
+    // 2026-10-11 清理：原来这里还有一个 _focusedGoods（最近聚焦格子的条目 DataStore），只写不读——
+    // Y 键详情走 _focusedItemId + 游戏数据表重取，那份对象副本已删。
     static string? _labelOverride;     // 网格外特殊焦点（如"长按收集全部药材"钮）标签（Y 键读）
     static int _lastCellKey = -1;      // 最近播报的格子去重键
     static int _lastCellAnnounceTick;
@@ -91,7 +92,6 @@ public static class FarmAnnouncer
         _lastFocusTick = 0;
         _lastCellKey = -1;
         _focusedItemId = -1;
-        _focusedGoods = null;
         _labelOverride = null;
         A11yLog.Info("[Farm] 种植页监听启动");
         TryDumpStructure(GSG.UIMgr?.GetStackTopUIPage());
@@ -149,7 +149,6 @@ public static class FarmAnnouncer
             if (!_active) TryStart();
             _lastFocusTick = Environment.TickCount;
             TryDumpStructure(topPage);
-            if (_openAnnounced) { /* 页名窗口已过/已让位 */ }
 
             // 条目对象 → 物品数据（与商店同款链路：CurEntryItemObj(UserObjectListEntryParams).DataStore）
             object? entry = null;
@@ -164,7 +163,6 @@ public static class FarmAnnouncer
             int itemId = ReadCellItemId(goods);
 
             _focusedItemId = itemId;
-            _focusedGoods = goods;
 
             // 格子控件/条目结构留痕（盲写首版，各记一次）
             if (!_cellClassLogged)

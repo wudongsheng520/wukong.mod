@@ -1125,8 +1125,9 @@ public static class NavMenu
     /// 场景：呼出菜单后开背包/修行页，菜单若不退出，摇杆会继续翻站。
     /// 2026-08-18：传送确认态同样退出（确认状态回到空闲，防误触发）。
     /// <para>2026-10-05 判据放宽：从"mod 那份输入页面清单"扩到"任何非战斗主页面"
-    /// （入口在 <see cref="A11yMod.MenuGate.PollAutoExit"/>，用的就是那道呼出闸的反面——
-    /// 大地图/拍照/炼丹那类清单外的页面从此也会让菜单自动退出）。
+    /// （入口在 <see cref="A11yMod.MenuGate.OnGateMaybeChanged"/>，用的是那道呼出闸的反面——
+    /// 大地图/拍照/炼丹那类清单外的页面从此也会让菜单自动退出；2026-10-10 §四.5·5.4 之前
+    /// 由 <c>MenuGate.PollAutoExit</c> 每 ~100ms 巡一遍，那支巡检已删，改事件触发 + 一次性 200ms 确认）。
     /// <paramref name="why"/> 只进日志，默认值保持手柄那一拍原来那句说法。</para></summary>
     public static void ExitMenuOnUiOpen(string why = "输入型页面打开")
     {

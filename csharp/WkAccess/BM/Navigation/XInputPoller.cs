@@ -87,18 +87,9 @@ namespace WkAccess.BM.Navigation;
 /// </summary>
 public static class XInputPoller
 {
-    const ushort BTN_DPAD_UP = 0x0001;
-    const ushort BTN_DPAD_DOWN = 0x0002;
-    const ushort BTN_DPAD_LEFT = 0x0004;
-    const ushort BTN_DPAD_RIGHT = 0x0008;
-    const ushort BTN_START = 0x0010;        // Start（类型一：RT+Start=拍照，要算进组合键集合）
-    const ushort BTN_BACK = 0x0020;         // Back/View（同上，凑组合用）
-    const ushort BTN_LEFT_THUMB = 0x0040;   // 左摇杆按下（L3）：披挂页短按呼出玩家属性菜单
-    const ushort BTN_RIGHT_SHOULDER = 0x0200;   // RB（类型一：法宝 = RB+L3 的那个组合键）
-    const ushort BTN_A = 0x1000;
-    const ushort BTN_B = 0x2000;
-    const ushort BTN_X = 0x4000;
-    const ushort BTN_Y = 0x8000;
+    // 2026-10-11 清理：原来这里有 12 个 BTN_*（wButtons 的位掩码），随 §四.7·7.3"删掉每拍读 wButtons
+    // 整套"一起作废——开关键现在全部走游戏按键事件，组合掩码由下面那组 _xxxHeld 布尔拼（见
+    // OnKeyDown 里 comboMask 那段），位掩码一个都不再读，12 个常量全仓零引用。
     const byte TRIGGER_THRESHOLD = 40;   // 0-255，扳机（LT/RT）轻按即触发（仅组合静默闸门判定用）
     const long LONG_PRESS_MS = 500;   // 长按阈值（打开/退出导航菜单、锁定）
     const long DOUBLE_PRESS_MS = 400;   // 双击阈值（两次松开间隔 ≤400ms=双击：对应锁的传送询问，08.22.5）
@@ -110,16 +101,16 @@ public static class XInputPoller
 
     static volatile Thread? _thread;
     static volatile bool _running;
-    static long _leftDownAt;
+    // 2026-10-11 清理：十字四键原来的 _leftDownAt/_downDownAt/_rightDownAt/_upDownAt（旧轮询的
+    // "长按起算点"）已删——那次读 wButtons 在 dc14d78 换成了游戏按键事件 + LongWatch 一次性看门狗，
+    // 起算点由看门狗自己管（按下那一下 Arm、到点才判、返回 false 就重挂），这四个字段从那天起只写不读。
+    // _xxLongFired 仍在用（保证长按只触发一次），留着。
     static bool _leftLongFired;
     static long _leftReleasedAt;   // 左键最近一次有效松开时刻（双击判定用，08.22.5）
-    static long _downDownAt;
     static bool _downLongFired;
     static long _downReleasedAt;   // 下键最近一次有效松开时刻（双击判定用，08.22.5）
-    static long _rightDownAt;
     static bool _rightLongFired;
     static long _rightReleasedAt;   // 右键最近一次有效松开时刻（双击判定用，08.22.5）
-    static long _upDownAt;
     static bool _upLongFired;
     /// <summary>左摇杆（L3）第一次按下时刻（2026-09-16）：导航中用于双击判定，0=无待判定。</summary>
     static long _l3FirstPressAt;
@@ -382,7 +373,6 @@ public static class XInputPoller
                 // 2026-10-10 起与其余三键统一：上键的长按计时不再有"在组合闸门里不刷新按下时刻"
                 // 那个特例（旧轮询里它可能带着旧时刻，闸门一清就立刻触发长按，偏意外）。
                 // 现在一律"闸门清了，再从那一刻起算 500ms"（见 UpLongTry 的返回 false 重挂）。
-                _upDownAt = now;
                 _upLongFired = false;
                 _upWatch.Arm(UpLongTry, LONG_PRESS_MS);
                 if (PlayerAttrMenu.IsOpen) FThreading.RunOnGameThread(PlayerAttrMenu.OnUp);
@@ -391,7 +381,6 @@ public static class XInputPoller
             {
                 if (_dpDownHeld) return;
                 _dpDownHeld = true;
-                _downDownAt = now;
                 _downLongFired = false;
                 _downWatch.Arm(DownLongTry, LONG_PRESS_MS);
                 if (PlayerAttrMenu.IsOpen) FThreading.RunOnGameThread(PlayerAttrMenu.OnDown);
@@ -400,7 +389,6 @@ public static class XInputPoller
             {
                 if (_dpLeftHeld) return;
                 _dpLeftHeld = true;
-                _leftDownAt = now;
                 _leftLongFired = false;
                 _leftWatch.Arm(LeftLongTry, LONG_PRESS_MS);
             }
@@ -408,7 +396,6 @@ public static class XInputPoller
             {
                 if (_dpRightHeld) return;
                 _dpRightHeld = true;
-                _rightDownAt = now;
                 _rightLongFired = false;
                 _rightWatch.Arm(RightLongTry, LONG_PRESS_MS);
             }
@@ -868,17 +855,18 @@ public static class XInputPoller
             {
                 // 2026-10-05 修复（用户实机：不接手柄时键盘 L 呼不出属性菜单＋切到根器页菜单不关）：
                 // 这一段原来整个包在"XInput 读到了手柄"里面，于是**没手柄时下半段那些与手柄无关的
-                // 每拍活计全都停摆**——一级页签/分类记账（L 键守卫靠它）、属性菜单自动关闭、
-                // 锁定目标巡检、输入类型巡检一个都不跑；键盘侧功能于是"有时灵有时不灵"。
-                // 现在只有"读手柄按键"关在 hasPad 里，下半段每拍照跑。
+                // 每拍活计全都停摆**——属性菜单自动关闭、锁定目标巡检、声呐一个都不跑；键盘侧功能于是
+                // "有时灵有时不灵"。现在只有"读手柄扳机"关在 hasPad 里，下半段每拍照跑。
+                // （原文还点了"一级页签/分类记账"和"输入类型巡检"两项：2026-10-10 §四.5·5.1/5.2/5.3
+                //   已把它们从这一拍挪去订游戏通知，这一拍不再有那两件事。）
                 bool hasPad = XInputGetState(0, out var st) == 0;
                 int padState = hasPad ? 1 : 0;
                 if (padState != _padState)
                 {
                     _padState = padState;
                     A11yLog.Info(hasPad
-                        ? "[XInputPoller] 手柄已连接：手柄按键轮询生效"
-                        : "[XInputPoller] 未检测到手柄：手柄按键跳过，键盘侧功能与页面/分类轮询照常");
+                        ? "[XInputPoller] 手柄已连接：手柄按键由游戏按键事件投递（本拍只读扳机 + 声呐/巡检）"
+                        : "[XInputPoller] 未检测到手柄：手柄按键没有来源，键盘侧功能与声呐/锁定巡检/属性菜单照常");
                 }
                 if (hasPad)
                 {
@@ -1052,9 +1040,11 @@ public static class XInputPoller
     static extern int XInputGetState(int dwUserIndex, out XINPUT_STATE pState);
 
     // ⚠️ 这是 XInputGetState 的原生结构（XINPUT_GAMEPAD = 12 字节，XINPUT_STATE = 16 字节），
-    // 字段一个都不能删：mod 只读 wButtons／两根扳机，但少一个字段后面所有字段的偏移就全错，
-    // 而原生那边照旧写满 16 字节（托管结构装不下 = 越界写）。摇杆四项因此保留
-    // ——2026-10-08 清理时看着"没人读"，但那不是冗余。
+    // 字段一个都不能删：mod 只读两根扳机（bLeftTrigger/bRightTrigger，见上面的组合静默判定），
+    // 但少一个字段后面所有字段的偏移就全错，而原生那边照旧写满 16 字节（托管结构装不下 = 越界写）。
+    // 摇杆四项与 dwPacketNumber 因此保留——2026-10-08 清理时看着"没人读"，但那不是冗余。
+    // （2026-10-11 补记：wButtons 也一样不许删；只是自从 §四.7·7.3 改订游戏按键事件之后，
+    //   mod 侧确实再也不读它了，原来那 12 个 BTN_* 位掩码常量已删。）
     [StructLayout(LayoutKind.Sequential)]
     struct XINPUT_GAMEPAD
     {

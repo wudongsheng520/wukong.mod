@@ -100,9 +100,9 @@ public static class TeleportHelper
             {
                 var ppos = pawn.GetActorLocation();
                 if (interactTarget != null && !interactTarget.IsDestroyed &&
-                    InteractLanding.TryComputeLanding(interactTarget, ppos, liveEnemy, out var p, out var diag))
+                    InteractLanding.TryComputeLanding(interactTarget, ppos, liveEnemy, out var landingPt, out var diag))
                 {
-                    landX = p.Landing.X; landY = p.Landing.Y; landZ = p.Landing.Z;
+                    landX = landingPt.X; landY = landingPt.Y; landZ = landingPt.Z;
                     offset = 0f;
                     anchorLanding = true;
                     A11yLog.Info($"[传送] 交互落点: {name} {diag}");

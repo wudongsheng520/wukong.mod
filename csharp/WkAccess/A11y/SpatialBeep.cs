@@ -68,27 +68,33 @@ public static class SpatialBeep
     static readonly object _markerLock = new object();
 
     /// <summary>路标声呐音量（0~100，默认 100）：乘在已有的距离衰减之上（与三类扫描音量同款做法，计划 §3.1）。
-    /// 运行时真值在这里，元数据/持久化在 SettingsRegistry（唯一真相源）。</summary>
+    /// 运行时真值在这里，元数据/持久化在 SettingsRegistry（唯一真相源）。
+    /// <para>2026-10-09 这路上改了三回（以现在为准）：① 先按实机"远距离听不清"改成**响度不随距离衰减**
+    /// （当时的 <c>SetTargetFlat</c>）；② 玩家反馈「音量随距离衰减是空间感的一大因素」→ 那一档整支删除、
+    /// 回到 <see cref="SpatialPingProvider.SetTarget(double,double,double,double)"/> 那条衰减曲线；
+    /// ③ 玩家再问"能不能调尖点、远处也听得见"→ 量下来调尖是反效果（这颗音效一半能量已在 10–16 kHz），
+    /// 改成**抬最轻档 + 不叠"越远越闷"那道额外压低**（见 <see cref="MarkerGainFloor"/> 与
+    /// <c>SpatialPingProvider.ExtraFade</c>）。本音量始终是"乘在衰减之上"的系数。</para></summary>
     static int _markerVolume = 100;
+
+    /// <summary>路标声呐那一路的"最轻档"（距离地板增益）。2026-10-09 按用户口径"远处也要听得见"
+    /// 从 0.15 抬到 0.30（远处响 1 倍）。<b>为什么单列而不是共用 0.15</b>：那 0.15 是给三类扫描音
+    /// 定的（"看清附近"够用），路标声呐要"够到远处"。近处（≤8 米）因为压根没跌到地板，一字未变。</summary>
+    const double MarkerGainFloor = 0.30;
 
     public static bool IsReady => _hrirs != null;
 
     /// <summary>初始化：加载 HRIR + 生成"叮"。dataDir = mod 目录（含 hrtf/ 子目录）。</summary>
     public static bool TryInit(string dataDir)
     {
-        // 热重载守卫（2026-08-22）：HRIR/音色已加载就跳过，避免同一次 Init 里反复读 144 个 wav
-        // 并重建音频设备（连按几次就重建几次，易引发设备抖动）。
-        // ⚠️ 更正（2026-09-23）：原注释写"静态字段跨重载保留"，**这是错的**。日志实证：
-        // WkAccess.log 里 "Constructor called" 与 "HRIR 加载完成" 次数完全相等（各 16 次），
-        // 从没走过这条捷径 —— 说明每次 Ctrl+F5 都是全新程序集、静态字段全部重置。
-        // 保留这个分支只是防御性写法（万一加载器将来改成复用程序集）。
-        if (IsReady)
-        {
-            EnsureScanTones();          // M2 新增音色：老静态状态上来时补齐，否则扫描变哑巴
-            TryLoadScanSamples(dataDir); // sounds\ wav 覆盖：丢/删文件后热重载即可生效，不用重启游戏
-            EnsureMarkerChannel();       // 路标声呐声道（2026-10-09）：同上，防御性补齐
-            return true;
-        }
+        // 2026-10-11 清理：这里原来有一块热重载守卫（2026-08-22 加）——
+        // `if (IsReady) { EnsureScanTones(); TryLoadScanSamples(); EnsureMarkerChannel(); return true; }`，
+        // 前提是"静态字段跨重载保留"。2026-09-23 日志已实证该前提是错的（16 次 Ctrl+F5 里
+        // "Constructor called" 与 "HRIR 加载完成" 次数完全相等，每次都是全新程序集、静态字段全重置），
+        // 又说"保留只是防御性写法"——即"留着备用"。既然全仓只有 ModMain 一处调用 TryInit
+        // （每次加载只调一次）、这一支从未执行过，整块删掉。
+        // 万一将来加载器改成复用程序集：那时静态字段会带过来，需要重新加守卫防"重复读 144 个 wav +
+        // 重建设备"；下面 lock 里"替换设备前先释放旧设备"的防泄漏处理一直都在。
         try
         {
             var dir = Path.Combine(dataDir, HRTF_DIR);
@@ -346,9 +352,19 @@ public static class SpatialBeep
 
     /// <summary>路标声呐专用播放：走 _markerPlayer，不跟共享声道、信标声道抢。
     /// 返回"是不是真的响了"（音量为 0 / 引擎没就绪 → false）。
-    /// <para><b>响度不随距离衰减</b>（<see cref="SpatialPingProvider.SetTargetFlat"/>，2026-10-09 用户实测反馈
-    /// "远距离听不清"之后定的）：近距离与 150 米外一样响，距离信息由节拍（0.3~1 秒）承担；
-    /// 音量只剩设置里那条「路标声呐音量」。方向性照旧交给 HRTF（方位实时可改，见 <see cref="UpdateMarkerAzimuth"/>）。</para></summary>
+    /// <para><b>响度随距离衰减</b>（与三类扫描音、路线声呐同一条曲线：<b>每米 −6%</b>），但这一路按用户口径
+    /// 另做了两处"够到远处"的调整（2026-10-09 第三条口径，见 <c>docs\路标声呐-实施计划.md</c> §3.4）：
+    /// ① <b>最轻档 0.15 → 0.30</b>（<see cref="MarkerGainFloor"/>，远处响 1 倍）；
+    /// ② <b>不叠</b> 8 米以外那层"越远越闷"的额外压低（<c>SpatialPingProvider.ExtraFade = false</c>；
+    /// 它本就只压音量、不改音色，等于把"越远越轻"说了第二遍）。
+    /// 两处叠起来：<b>8 米以内一字未变</b>，150 米外从近处的 1/11 变成 1/3.3（−20.7 → −10.5 dB）——
+    /// 远处听得见，但<b>远近落差照样一耳朵分得出</b>。
+    /// 设置里那条「路标声呐音量」仍是<b>乘在这条衰减之上</b>的系数，不是它的全部音量。</para>
+    /// <para><b>2026-10-09 这条口径改了三回（以现在这条为准）</b>：① 实机"远距离听不清"→ 改成远近一样响
+    /// （<c>SetTargetFlat</c>）；② 玩家反馈「音量随距离衰减是空间感的一大因素」→ 那一档整支撤掉、回到衰减曲线；
+    /// ③ 用户提议"把音效调尖点、远处也听得见"→ 量下来调尖是反效果（这颗音效一半能量已在 10–16 kHz，
+    /// 往上抬只会推出听觉上限），于是改成上面那两处。</para>
+    /// <para>方向性照旧交给 HRTF（方位实时可改，见 <see cref="UpdateMarkerAzimuth"/>）。</para></summary>
     public static bool PlayMarkerDedicated(double azimuthDeg, double distMeters)
     {
         int vol = _markerVolume;
@@ -362,7 +378,8 @@ public static class SpatialBeep
             try
             {
                 _markerProvider = new SpatialPingProvider(_hrirs, tone);
-                _markerProvider.SetTargetFlat(azimuthDeg, distMeters, vol / 100.0);
+                _markerProvider.ExtraFade = false;                                    // 不叠"越远越闷"那道额外压低（2026-10-09 用户口径：远处也要听得见）
+                _markerProvider.SetTarget(azimuthDeg, distMeters, MarkerGainFloor, vol / 100.0);
                 _markerPlayer.Stop();
                 _markerPlayer.Init(_markerProvider);
                 _markerPlayer.Play();
@@ -377,12 +394,15 @@ public static class SpatialBeep
     }
 
     /// <summary>响着的这一声跟方位（玩家转视角/目标在跑时每拍调一次）。
-    /// 走 2 参重载：**不动 _gainScale** —— 跟方位不会把音量重置回 100%（同 <see cref="UpdateAzimuth"/>）。</summary>
+    /// <b>必须带本路自己的地板增益 <see cref="MarkerGainFloor"/></b>：2 参重载那边写死的是三类扫描音的
+    /// 0.15，走它的话，开播那一下刚按 0.30 算好的增益会在 33ms 后被这一拍打回 0.15——
+    /// 远处的"抬起来"就白抬了（只在开播那一瞬间生效）。
+    /// 与 <see cref="UpdateAzimuth"/> 同款：<b>不动 _gainScale</b>，跟方位不会把音量重置回 100%。</summary>
     public static void UpdateMarkerAzimuth(double azimuthDeg, double distMeters)
     {
         lock (_markerLock)
         {
-            _markerProvider?.SetTarget(azimuthDeg, distMeters);
+            _markerProvider?.SetTarget(azimuthDeg, distMeters, MarkerGainFloor);
         }
     }
 
@@ -503,8 +523,17 @@ internal class SpatialPingProvider : ISampleProvider
     int _azIdx = 0;
     double _gain = 1.0;
     double _gainScale = 1.0;      // 该类音量倍数（M2 §5.3）：跟方位时保持不变
-    bool _flat;                   // 响度不随距离衰减（2026-10-09 路标声呐专用，见 SetTargetFlat）
     double _lp = 0.0;
+
+    /// <summary>8 米以外那层"越远越闷"的额外衰减开不开（默认开）。
+    /// <para><b>它不是什么低通滤波器</b>：<see cref="Read"/> 里只是把它当系数再乘一次
+    /// （<c>× (1 − _lp × 0.7)</c>，最高乘 0.615），效果 = 在"每米 −6%"之外又把远处压低一点。
+    /// <b>路标声呐这一路把它关掉</b>（2026-10-09 用户口径"远处也要听得见"）：它不改音色，
+    /// 等于把"越远越轻"说了第二遍；关掉后该路的远近落差从 20.7 dB 收到 16.5 dB，
+    /// 再叠上 <c>SpatialBeep.MarkerGainFloor</c>（0.30）后最终 10.5 dB —— 空间感仍在。
+    /// 三类扫描音与路线声呐照旧开着，一个字没动。</para>
+    /// <para>与"该路音量倍数"（<c>_gainScale</c>）分开：这个是"整条曲线不平"，与播放中跟方位无关。</para></summary>
+    internal bool ExtraFade = true;
     int _sampleIdx = 0;
     bool _finished = false;
     int _crossIdx = -1;           // 交叉淡化进度（-1=无切换）
@@ -535,38 +564,20 @@ internal class SpatialPingProvider : ISampleProvider
     public void SetTarget(double azimuthDeg, double distMeters, double gainMin, double gainScale)
         => SetTargetCore(azimuthDeg, distMeters, gainMin, gainScale);
 
-    /// <summary><b>响度不随距离衰减</b>的一档（2026-10-09 路标声呐专用）：远近距离一样响，
-    /// 输出只剩下 <paramref name="gainScale"/>（设置里的音量）。
-    ///
-    /// <para><b>为什么单开这一档</b>（用户 2026-10-09 实机反馈"音效声音太小，尤其是远距离的时候，
-    /// 近距离够用"）：路标声呐的<b>距离信息由节拍承担</b>（≤3 米 0.3 秒一声 → 远端 1 秒一声），
-    /// 不需要再用响度说一遍。而上面那条给扫描音设计的衰减曲线（每米 −6%，地板 0.15，再加越远越闷的
-    /// 低通）在 150 米处只剩近处的约 1/11（≈ −20 dB），目标一远就等于没声——那是"用来看清附近"的曲线，
-    /// 不是"用来找一个远处的目标"的曲线。</para>
-    ///
-    /// <para><b>只影响这一路</b>：三类扫描音、路线声呐（`ypdh.wav`）走的仍是 <see cref="SetTarget(double,double,double,double)"/>
-    /// 那条距离衰减曲线，一个字没动。</para></summary>
-    public void SetTargetFlat(double azimuthDeg, double distMeters, double gainScale)
-        => SetTargetCore(azimuthDeg, distMeters, 0.15, gainScale, flat: true);
-
-    void SetTargetCore(double azimuthDeg, double distMeters, double gainMin, double? gainScale, bool? flat = null)
+    /// <summary>设置目标方位与距离（带地板增益 / 类音量倍数）。<b>响应随距离衰减</b>：
+    /// 增益 = <c>1 − (距离−3 米) × 0.06</c>（夹在 <paramref name="gainMin"/> 与 1.0 之间，即每米 −6%），
+    /// 8 米以外再叠一层名叫"越远越闷"的<b>额外衰减</b>——注意 <c>_lp</c> <b>不是低通滤波器</b>，
+    /// <see cref="Read"/> 里就是把它当系数再乘一次（<c>× (1 − _lp × 0.7)</c>，最高乘 0.615）；
+    /// 这一层由 <see cref="ExtraFade"/> 控制（默认开，路标声呐关）。
+    /// <para>三类扫描音、路线声呐走的都是这一条；跟方位走的 2 参重载按<b>实时距离</b>重算，
+    /// 所以玩家越走越近，同一路声呐自然变响。</para></summary>
+    void SetTargetCore(double azimuthDeg, double distMeters, double gainMin, double? gainScale)
     {
         lock (_sync)
         {
-            // flat 只在"开播那一次"传（与 gainScale 同款约定）：后续跟方位走的 2 参重载不传它，
-            // 于是这一声在响的整段时间里都保持"不衰减"，不会被下一拍的跟方位打回衰减曲线。
-            if (flat.HasValue) _flat = flat.Value;
             _pendingAz = SpatialBeep.AzToIndex(azimuthDeg);
-            if (_flat)
-            {
-                _gain = 1.0;    // 响度不变（路标声呐：距离靠节拍说）
-                _lp = 0.0;      // 也不做"越远越闷"的低通，免得远处那颗音被闷糊
-            }
-            else
-            {
-                _gain = Clamp(1.0 - (distMeters - 3.0) * 0.06, gainMin, 1.0);
-                _lp = Clamp((distMeters - 8.0) * 0.03, 0.0, 0.55);
-            }
+            _gain = Clamp(1.0 - (distMeters - 3.0) * 0.06, gainMin, 1.0);
+            _lp = ExtraFade ? Clamp((distMeters - 8.0) * 0.03, 0.0, 0.55) : 0.0;
             if (gainScale.HasValue) _gainScale = Clamp(gainScale.Value, 0.0, 1.0);
         }
     }

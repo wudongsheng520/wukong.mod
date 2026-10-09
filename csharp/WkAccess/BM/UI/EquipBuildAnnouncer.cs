@@ -28,8 +28,9 @@ namespace WkAccess.BM.UI;
 /// 原来那段"聚焦事件没到时由轮询按详情区选中变化补播名字"（连同它的定时器与会话首开结构自检）
 /// 一并退役——本页格子播报现在**只有**聚焦事件一条路
 /// （<c>BUI_Button.OnAddedToFocusPath</c> → <c>NotifyCellFocus</c>，名+行列）。
-/// 热重载后补登记仍靠 <c>SceneMonitor.OnTick</c> 的 2 秒 <c>Poll()</c> 与页面激活事件，
-/// 但那条路现在只判断"页面在不在台上"：不读字段、不播报、不空转。</para>
+/// 热重载后补登记靠页面激活事件与聚焦入口的"<c>!_active</c> 则 <c>TryStart</c>"自启动
+/// （原来这句点的那支 2 秒 <c>Poll()</c> 已于 2026-10-10 §四.6·6.5 删除）。
+/// 那条路现在只判断"页面在不在台上"：不读字段、不播报、不空转。</para>
 /// </summary>
 public static class EquipBuildAnnouncer
 {
@@ -38,7 +39,8 @@ public static class EquipBuildAnnouncer
 
     static bool _active;
     static int _focusedItemId = -1;    // 最近聚焦格子物品 ID（Y 键详情兜底）
-    static object? _focusedGoods;      // 最近聚焦格子的条目 DataStore
+    // 2026-10-11 清理：原来这里还有一个 _focusedGoods（最近聚焦格子的条目 DataStore），只写不读——
+    // Y 键详情走 _focusedItemId（见下面 GetCurrentDescription），那份对象副本已删。
     static int _lastCellKey = -1;      // 最近播报的格子去重键（同一格不重播）
     static int _lastCellAnnounceTick;
 
@@ -70,7 +72,6 @@ public static class EquipBuildAnnouncer
         _active = true;
         _lastCellKey = -1;
         _focusedItemId = -1;
-        _focusedGoods = null;
         A11yLog.Info("[EquipBuild] 装备铸造页监听启动（聚焦事件驱动，本页零定时器）");
     }
 
@@ -99,9 +100,8 @@ public static class EquipBuildAnnouncer
             try { goods = entry?.GetType().GetField("DataStore", _flags)?.GetValue(entry); } catch { }
             int itemId = ReadCellItemId(goods);
 
-            // 缓存聚焦格子（Y 键详情从这读，详情区 SelectEquipDetail 兜底）
+            // 缓存聚焦格子的物品 ID（Y 键详情从这读，详情区 SelectEquipDetail 兜底）
             _focusedItemId = itemId;
-            _focusedGoods = goods;
 
             // 行列：TileView.GetIndexForItem(条目对象) 权威索引 + GetColumnNum（商店同款）
             string? posText = null;

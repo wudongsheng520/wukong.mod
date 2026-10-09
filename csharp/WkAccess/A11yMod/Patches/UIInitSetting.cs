@@ -28,14 +28,13 @@ internal static class InitSettingPatch
 {
     const string PageTypeName = "B1UI.GSUI.UIInitSetting";
 
-    public static bool Mounted { get; private set; }
+    // 2026-10-11 清理：这里原来有一个 public static bool Mounted，全仓没人读（挂没挂看日志），已删。
 
     /// <summary>挂补丁（ModMain.Init 在 PatchAll 之后调用）。</summary>
     public static void Apply(Harmony harmony)
     {
         bool ok = Hook(harmony, "ShowBriAnim", nameof(H_SliderShown), "进入亮度滑块视图");
         ok &= Hook(harmony, "ShowPbSettingAnim", nameof(H_SliderHidden), "退出亮度滑块视图");
-        Mounted = ok;
         A11yLog.Info(ok
             ? "[SliderPage] ✅ 已挂 UIInitSetting 进出滑块视图两个回调（不再 2 秒轮询 BrightnessCanvas）"
             : "[SliderPage] ⚠ 有钩子没挂上（见上面各行）→ 滑块界面只在按键那条路会念；把上面几行日志发我");

@@ -17,10 +17,13 @@ namespace WkAccess.BM.UI;
 ///   OnChangeFocusItem → SetFocusItem → 详情面板 TxtItemName(名)/TxtItemQuality(品质)/TxtItemDetail(描述)。
 ///   格子聚焦不走注册 extractor（GSUI 自定义网格无 CurEntryItemObj 链路），改读详情面板文本。
 ///
-/// 播报策略（2026-10-08 **三改：全页事件驱动，零定时器**）：打开页延迟 1.5s 播摘要（等数字动画
+/// 播报策略（2026-10-08 **三改：焦点/翻页/存亡全改事件驱动，本类不再自建定时器**）：打开页延迟 1.5s 播摘要（等数字动画
 /// 滚完）；奖励格子由游戏自己的焦点回调（<c>UIChapterAward.SetFocusItem</c>）驱动，
 /// 换一格念一格；翻页由 <c>UIChapterAward.OnSwitchPage</c> 驱动（奖励页念当前件、结束页念提示）；
 /// 页面存亡由构造/销毁回调驱动。挂点见 <c>A11yMod/Patches/UIChapterAward.cs</c>。
+/// （⚠ 本类仍留一个 <see cref="Poll"/> 入口，由 SceneMonitor 那支 2 秒后备表调用：该页**实测不发
+/// <c>Evt_UIActived</c>**，"页面在不在栈顶"只能靠它，见 <see cref="Poll"/> 的注释——所以别把
+/// "零定时器"读成"没有一个周期性入口"。）
 ///
 /// 页面长相（2026-10-08 用户口述的实机口径 + 反编译 <c>UIChapterAward.OnSwitchPage</c> 对齐）：
 /// 这一个结算一共**三个弹窗**——①数据页（章节名/等级/经验/灵光点/灵蕴）②中间那一页（不用管）

@@ -26,8 +26,10 @@ namespace WkAccess.A11yMod.Patches;
 /// <para>Uid/ItemId 都换了但武器 ID 没变（相邻两格同一把武器）时不出声——
 /// 旧轮询比的就是这个 ID，口径逐字一致。</para>
 ///
-/// <para>页面销毁不挂钩子：这一页离开时 <c>SceneMonitor.OnEvtUIActived</c> 与 2 秒兜底
-/// <c>Poll()</c> 会收摊，而事件本身出了这一页就不会再有（挂基类的销毁收尾没必要）。</para>
+/// <para>页面销毁不挂钩子：这一页离开后，别的页面激活那一下 <c>SceneMonitor.OnEvtUIActived</c>
+/// 会走到 <c>WeaponBuildAnnouncer.NotifyPageActivated</c> 的收摊分支（<c>StopListening</c>），
+/// 而事件本身出了这一页就不会再有（挂基类的销毁收尾没必要）。原来这里还写着"与 2 秒兜底 <c>Poll()</c>
+/// 会收摊"——那支轮询已于 2026-10-10 §四.6·6.5 删除。</para>
 ///
 /// <para><b>为什么按名字挂、每条自己 try/catch</b>：属性式 <c>[HarmonyPatch]</c> 补丁全在
 /// <c>ModMain</c> 那一次 <c>PatchAll()</c> 里一起挂，任何一个目标找不到都会抛出去，连累后面所有
@@ -37,8 +39,8 @@ namespace WkAccess.A11yMod.Patches;
 /// </summary>
 internal static class WeaponBuildPatch
 {
-    /// <summary>三条钩子是否都挂上了。</summary>
-    public static bool Mounted { get; private set; }
+    // 2026-10-11 清理：这里原来有一个 public static bool Mounted（"三条钩子是否都挂上了"），
+    // 全仓没有任何一处读它——挂没挂全靠下面那行日志说，已删。
 
     /// <summary>挂补丁（ModMain.Init 在 PatchAll 之后调用）。</summary>
     public static void Apply(Harmony harmony)
@@ -47,7 +49,6 @@ internal static class WeaponBuildPatch
         ok &= Hook(harmony, "OnUIPageConstructImpl", nameof(H_Construct), "页面构造");
         ok &= Hook(harmony, "OnChangeSelectDetailEquipItemId", nameof(H_SelectChanged), "右侧选中件变化");
         ok &= Hook(harmony, "OnChangeWeaponBuildPageType", nameof(H_PageTypeChanged), "列表↔武器树切换");
-        Mounted = ok;
         A11yLog.Info(ok
             ? "[WeaponBuild] ✅ 事件钩子全挂上：选中件／视图切换／构造（本页零定时器，不再轮询）"
             : "[WeaponBuild] ⚠ 有事件钩子没挂上（见上面各行）→ 本页已无轮询兜底，"

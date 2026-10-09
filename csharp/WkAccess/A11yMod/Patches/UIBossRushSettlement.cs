@@ -30,8 +30,8 @@ namespace WkAccess.A11yMod.Patches;
 /// </summary>
 internal static class BossRushSettlementPatch
 {
-    /// <summary>五条钩子是否都挂上了。</summary>
-    public static bool Mounted { get; private set; }
+    // 2026-10-11 清理：这里原来有一个 public static bool Mounted（"五条钩子是否都挂上了"），
+    // 全仓没人读——真正被消费的是下一行的 SetEventHooks(ok)（它才是"退回 200ms 兜底"的闸），已删。
 
     /// <summary>挂补丁（ModMain.Init 在 PatchAll 之后调用）。</summary>
     public static void Apply(Harmony harmony)
@@ -43,7 +43,6 @@ internal static class BossRushSettlementPatch
         ok &= Hook(harmony, typeof(DSBossRushSettlement), "EndSwitchPageState", null, nameof(H_StateSettled), "阶段切换收尾");
         ok &= Hook(harmony, typeof(VIBossRushAward), "SetFocusItem",
                    new[] { typeof(DSRoleItem), typeof(bool) }, nameof(H_AwardFocus), "奖励格子焦点");
-        Mounted = ok;
         BossRushSettlementAnnouncer.SetEventHooks(ok);
         A11yLog.Info(ok
             ? "[BossRushSettle] ✅ 事件钩子全挂上：构造／销毁／数据就位／阶段收尾／奖励焦点（不再轮询）"

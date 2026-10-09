@@ -191,7 +191,8 @@ public static partial class SceneMonitor
 
         // 顶页巡检（3 秒）：2026-10-10 性能改造 §四.6·6.4 整支删除——
         // 关页清理改由 Evt_UIActived(active=false) 定向复查，补登记改由
-        // GSUIPage.OnUIPageConstructImpl 后置补丁（GSUIPageConstructPatch）触发。
+        // GSUIPage 基类私有 OnUIPageConstruct 的后置补丁（GSUIPageConstructPatch）触发
+        // （注意不是虚方法 OnUIPageConstructImpl：那个子类不一定会过，见补丁类注释）。
     }
 
     static void PollFsmState()

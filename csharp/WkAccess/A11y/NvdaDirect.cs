@@ -115,8 +115,8 @@ public static class NvdaDirect
 
     /// <summary>直连当前可用吗。</summary>
     public static bool DirectOn => _directOn;
-    /// <summary>探测结论文字（日志用）。</summary>
-    public static string ProbeNote => _probeNote;
+    // 2026-10-11 清理：这里原来还有一个 ProbeNote 属性（`=> _probeNote`），全仓没人读
+    // （探测结论只在下面那行日志里用，读的是 _probeNote 字段本身），已删。
     /// <summary>isSpeaking 可用吗（3.0 / NVDA 2026.3 起；不可用不影响哨子）。</summary>
     static bool _isSpeakingOk;
 
@@ -181,15 +181,16 @@ public static class NvdaDirect
     //   已释放的委托上——那是一次必崩。所以不 new、不做局部变量、不给它加任何捕获。
     static readonly OnSsmlMarkReached _markCallback = MarkReached;
     static readonly ManualResetEventSlim _markEvent = new(false);
-    static volatile string? _lastMark;
+    // 2026-10-11 清理：这里原来还有一个 _lastMark（把哨子带上来的 mark 记下来），
+    // 只在回调里赋值、全仓没人读——"这句念完了没"全靠 _markEvent 的信号量，mark 文本本身没人用，已删。
 
-    /// <summary>哨子回调（NVDA 的线程上调用）：**只做两件最轻的事**，其它一律不碰，
-    /// 免得在原生回调里抛出异常或堵住 NVDA 的说话线程。返回值必须是 0。</summary>
+    /// <summary>哨子回调（NVDA 的线程上调用）：**只做一件最轻的事**（置位信号量），其它一律不碰，
+    /// 免得在原生回调里抛出异常或堵住 NVDA 的说话线程。返回值必须是 0。
+    /// <paramref name="mark"/> 是 SSML 里的哨子名，本类用不到（念没念完只看信号量）。</summary>
     static int MarkReached(string mark)
     {
         try
         {
-            _lastMark = mark;
             _markEvent.Set();
         }
         catch { }
@@ -271,7 +272,6 @@ public static class NvdaDirect
         err = 0;
         try
         {
-            _lastMark = null;
             _markEvent.Reset();
 
             err = nvdaController_setOnSsmlMarkReachedCallback(_markCallback);

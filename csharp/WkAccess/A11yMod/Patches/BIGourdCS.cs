@@ -25,13 +25,12 @@ namespace WkAccess.A11yMod.Patches;
 /// </summary>
 internal static class BIGourdPatch
 {
-    public static bool Mounted { get; private set; }
+    // 2026-10-11 清理：这里原来有一个 public static bool Mounted，全仓没人读（挂没挂看下面那行日志），已删。
 
     public static void Apply(Harmony harmony)
     {
         bool ok = Hook(harmony, "OnUIConstruct", nameof(H_Construct), "控件构造");
         ok &= Hook(harmony, "OnUIDestruct", nameof(H_Destruct), "控件销毁");
-        Mounted = ok;
         A11yLog.Info(ok
             ? "[Gourd] ✅ 已挂 BI_GourdCS 构造/销毁（订游戏自己的属性通知，喝葫芦不再轮询）"
             : "[Gourd] ⚠ 有钩子没挂上 → 喝葫芦不会播（本项无兜底）；把上面几行日志发我");

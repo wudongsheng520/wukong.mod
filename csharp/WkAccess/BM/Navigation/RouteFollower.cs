@@ -142,7 +142,8 @@ internal static class RouteFollower
     static bool _relayActive;                 // 当前路线走的是"接力点链"
     static List<FVector>? _relayList;         // 接力点序列（数据里已按实际走法排好序）
     static int _relayIndex;                   // 下一个要去的接力点下标
-    static string _relayNote = "";            // 数据条目备注（日志对账用）
+    // 2026-10-11 清理：这里原来还有一个 _relayNote（"数据条目备注，日志对账用"），只在启用接力链
+    // 那一处赋值、全仓没人读——启用日志里那句话直接用形参 note（见下面 `｜{note}`），字段是多余的，已删。
     static float _relayFinalX, _relayFinalY, _relayFinalZ;   // 接力点链的真目标（天真顶）
     const float RelayArriveCm = 1500f;        // 接力点到点判定 15m（比"到达 3m"宽：点是怪物站位，不必踩正）
     const int RelaySkipTries = 3;             // 一个点问不通就顺延，最多连着试 3 个
@@ -612,6 +613,10 @@ internal static class RouteFollower
                         yaw = PathGuidance.GetPlayerYaw();
                         hasPos = true;
                     }
+                    // 声呐信标"只在战斗主页面响"那条闸（2026-10-09 用户口径，见 NavigationBeacon.RefreshUiGate）：
+                    // 判据要碰页面清单与游戏输入态，只有游戏线程能问——顺手搭在**这一趟已有的投递**里
+                    // （本来就是每 200ms 取一次玩家坐标），一次投递都不多花。
+                    NavigationBeacon.RefreshUiGate();
                 });
                 if (_path.Count == 0) break;
 
@@ -964,6 +969,8 @@ internal static class RouteFollower
                 // 这里每轮都喂一次；循环周期 600→200ms 也是本次改的——原来一轮 600ms，
                 // 内部就算设 500ms 也只能 600ms 才轮到一次，半秒节奏出不来。
                 // 战斗期间**照常响**（2026-10-07 撤掉战斗闸门后：战斗中与战斗外一样）。独立声道，不与扫描/预警叮抢。
+                // 2026-10-09 用户新口径：**只在战斗主页面响**（背包/土地庙/修行页/mod 的门/CG 里停、回来立刻恢复）——
+                // 闸在 NavigationBeacon 内部（_uiGateOpen，由上面那趟投递里的 RefreshUiGate 刷新），这里照旧每轮喂一次。
                 if (hasPos)
                 {
                     NavigationBeacon.Update(_path, _cumCm, walked, pos, yaw, new FVector(_goalX, _goalY, _goalZ));
@@ -1298,7 +1305,6 @@ internal static class RouteFollower
                 return false;
             }
             _relayList = relays;
-            _relayNote = note;
             _relayActive = true;
             _relayIndex = 0;
             _relayLastIndex = -1;

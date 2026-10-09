@@ -109,10 +109,12 @@ public static class AttackAlertMonitor
         public float SweepMs;     // 该段"起手→判定框开启"实测最小值（无红光段的调度锚点）
         public float SweepHitLag; // 该段"判定框开启→命中"EMA（无实测用默认 300ms）
         public float PreciseMs;   // 该段"起手→精确闪避窗口"实测最小值（最贴合"该何时按闪避"的调度锚点）
-        public bool Observed;     // 该段有实测锚点（预警 N>0 或判定框 SweepN>0 或窗口 PreciseN>0）
+        // 2026-10-11 清理：这里原来还有一个 Observed（"该段有实测锚点"标志），只在下面 new PendingAttack
+        // 的对象初始化里按 N/SweepN/PreciseN 算一次、全仓没有任何一处读它，已删。
         public long BeepAt = -1;  // 计划响铃 tick
         public int BeepKind;      // 0=未响 2=已响 9=已作废
-        public bool Learned;      // 是否用学习数据调度
+        // 2026-10-11 清理：这里原来还有一个 Learned（"这一招是否用学习数据调度"），只在下面三处
+        // 赋值（对象初始化 true、两条兜底分支 false），全仓没人读它，已删。
         public bool NeedAnimBell; // 起手时动画尚未开播/读不到：Tick 等动画钟开播后补排骨架铃（灵虚子起手事件常早于动画 0~2s）
         public bool Consumed;     // 已处理第一次命中（连招后续段不再学习）
     }
@@ -237,10 +239,8 @@ public static class AttackAlertMonitor
     const int MIN_UNIT_BELL_GAP_MS = 900;     // 同怪两铃最小间隔（2026-08-25 用户反馈"叮叮叮太吵"：600→900）
     const int MAX_BELLS_PER_CAST = 3;         // 一次起手最多响 3 声（2026-08-25 数据：3+ 段连招被 2 声上限吞成"没叮声"，放开到 3 仍限流）
     const int COMBO_HIT_MS = 1000;            // 同怪连续命中间隔（连招延续判定）
-    // 2026-09-28：LEARN_MIN_MS / LEARN_MAX_MS 原先只被已删除的 LearnTiming（"起手→命中"库）使用，
-    // 现已无引用，但其语义（合理命中窗口 300ms~8s）对将来写段学习校验仍有参考价值，故保留常量。
-    const int LEARN_MIN_MS = 300;             // 学习样本下限（过滤异常快）
-    const int LEARN_MAX_MS = 8000;            // 学习样本上限（2026-08-23：广智蓄力招 4296ms 此前被 4s 上限拒收）
+    // 2026-10-11 清理：LEARN_MIN_MS / LEARN_MAX_MS（学习样本下限 300ms / 上限 8000ms）原先只被
+    // 已删除的 LearnTiming（"起手→命中"库）使用，2026-09-28 起就没有任何引用，已删（不留"备查"）。
     const int SAVE_DEBOUNCE_MS = 5000;        // 招式表落盘防抖
     const int SAVE_WAIT_SYNC_MS = 3000;       // 同步落盘最多等"在写的后台任务"多久（实测写盘 ~10ms，正常毫秒级返回）
     // 招式表数据版本（2026-08-26）：文件首行 {"meta":"dataver=N"}，版本不符 → 整文件忽略——
@@ -590,10 +590,8 @@ public static class AttackAlertMonitor
                         SweepMs = s.SweepMs,
                         SweepHitLag = s.SweepHitLag,
                         PreciseMs = s.PreciseMs,
-                        Observed = s.N > 0 || s.SweepN > 0 || s.PreciseN > 0,
                         TCast = nowCast,
                         BeepAt = -1,
-                        Learned = true,
                     });
                 }
             }
@@ -611,13 +609,11 @@ public static class AttackAlertMonitor
                 // 动画不在红圈/骨架表：默认提前量兜底（宁早勿静，同一"躲"铃）
                 long defaultMs = dist > 12.0 ? 1900 : 1200;
                 p.BeepAt = p.TCast + Math.Max(0, defaultMs - LEAD_MS);
-                p.Learned = false;
                 LogCombatEvent("cast");
                 return;
             }
             // 动画未开播/读不到：挂 NeedAnimBell，Tick 等开播后按实际位置补排红圈铃（开播后不在表内则静默）
             p.NeedAnimBell = true;
-            p.Learned = false;
             LogCombatEvent("cast");
         }
         catch (Exception ex)

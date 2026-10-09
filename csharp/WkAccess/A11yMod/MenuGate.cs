@@ -1,6 +1,7 @@
 using WkAccess.A11y;
 using WkAccess.BM;
 using WkAccess.BM.Navigation;
+using WkAccess.BM.UI;
 
 namespace WkAccess.A11yMod;
 
@@ -64,6 +65,35 @@ internal static class MenuGate
             return mode == EGSInputMode.UIOnly || mode == EGSInputMode.UIAndGame;
         }
         catch { return false; }
+    }
+
+    // ── "此刻算不算非战斗主页面"（2026-10-09：两路声呐的"响"共用这一份）──────────────────
+
+    /// <summary>此刻是不是"非战斗主页面"（该让声呐闭嘴）：剧情 CG / 输入型页面开着 / 游戏说界面在吃输入 /
+    /// mod 自己的门（设置菜单、复查记录、剧情站点菜单与传送确认）开着。是 → <paramref name="why"/> 给出理由（只进日志）。
+    ///
+    /// <para><b>2026-10-09 抽出成公共判据</b>：这几条原先只长在 <c>WaypointSonar.Paused()</c> 里（路标声呐"响"的那层闸）。
+    /// 用户当天新口径——「声呐信标和路标声呐一样，只能在战斗主界面中被触发」——声呐信标
+    /// （<c>NavigationBeacon</c>）的"响"要用<b>逐字同一份</b>判据，于是搬到这里当唯一真相源：
+    /// 两路各写一套必然分叉（往门类清单里加一页、改一处忘一处，就会出现"一个响了另一个没响"）。</para>
+    ///
+    /// <para><b>与 <see cref="CanOpenInBattle"/> 的分工</b>：那份管"能不能<b>开</b>门"（多一条
+    /// <c>GameState.IsBattleMainShowing</c>）；这份管"已经开着的那东西该不该<b>响</b>"。两路声呐一律照这个分：
+    /// <b>开</b>走 <see cref="CanOpenInBattle"/>，<b>响</b>走这里，别混（这也是"只在战斗主界面"在代码上的两个落点）。</para>
+    ///
+    /// <para><b>只能在游戏线程调</b>：判据要碰页面清单与游戏输入态（<c>GameState</c> / <c>GSG.Context</c>），
+    /// 后台线程读 UE 接口有崩溃风险（<c>EnvironmentScanSpeaker</c> 那句老账）。跟随线程要用的场合，
+    /// 由游戏线程那一拍把结果存进 volatile 快照再读（<c>NavigationBeacon.RefreshUiGate</c> 就是这么用的）。</para></summary>
+    public static bool OffBattleMain(out string why)
+    {
+        if (CgSpeaker.IsInCg) { why = "剧情 CG 中"; return true; }
+        if (EnvironmentScanSpeaker.IsInputPageBlocked()) { why = "输入型页面开着（背包/土地庙/修行/商店那类）"; return true; }
+        if (UiInputMode()) { why = "游戏说此刻是界面输入态（InputMode≠GameOnly）"; return true; }
+        if (SettingsMenu.IsOpen) { why = "mod 的设置菜单开着"; return true; }
+        if (ReviewMode.IsOpen) { why = "mod 的复查记录开着"; return true; }
+        if (NavMenu.CurrentMode != NavMenu.Mode.Idle) { why = "mod 的剧情站点菜单/传送确认开着"; return true; }
+        why = "";
+        return false;
     }
 
     // ── 门自动退出（2026-10-05；2026-10-10 性能改造 §四.5·5.4 改成事件触发）────────────────

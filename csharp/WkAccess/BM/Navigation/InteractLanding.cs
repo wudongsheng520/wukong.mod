@@ -81,29 +81,11 @@ public static class InteractLanding
         public double Fx, Fy;           // 物件朝向的水平单位向量（游戏判据②的锥轴）
     }
 
-    /// <summary>交互落点方案（2026-09-24）：把"锚点 + 方向 + 落点 + 两个口径"整套交出去，
-    /// 供 TeleportHelper 落点与朝向共用同一口径。</summary>
-    public struct LandingPlan
-    {
-        public FVector Anchor;          // 交互锚点世界坐标
-        public double Ux, Uy;           // 落点方向（水平单位向量）
-        public double DistCm;           // 落点距锚点
-        public FVector Landing;         // 落点
-        public double UxAlt, UyAlt;     // 备用方向（两个口径里没用上的那个；诊断/备用）
-        public double DistAltCm;
-        public double InteractCm;       // 能互动距离（日志/诊断用）
-        public double AngleDeg;         // 正面扇形总角（日志/诊断用）
-        public bool FrontUsed;          // true = 来向那侧不合格，落点在物件正前方
-
-        public LandingPlan(FVector anchor, double ux, double uy, double distCm, FVector landing,
-                           double uxAlt, double uyAlt, double distAltCm,
-                           double interactCm, double angleDeg, bool frontUsed)
-        {
-            Anchor = anchor; Ux = ux; Uy = uy; DistCm = distCm; Landing = landing;
-            UxAlt = uxAlt; UyAlt = uyAlt; DistAltCm = distAltCm;
-            InteractCm = interactCm; AngleDeg = angleDeg; FrontUsed = frontUsed;
-        }
-    }
+    // 2026-10-11 清理：这里原来还有一个 LandingPlan 结构（2026-09-24 加：把"锚点 + 方向 + 落点 +
+    // 两个口径"整套交出去）。实际只有 TeleportHelper.StartTeleport 一个调用方，而它只读 Landing
+    // 一个字段（其余 Anchor/Ux/Uy/DistCm/UxAlt/UyAlt/DistAltCm/InteractCm/AngleDeg/FrontUsed
+    // 全是只写不读，其中 UxAlt/UyAlt 当初的注释就写着"备用方向"）——整块删掉，改成直接交回落点。
+    // 那几项想看的诊断信息没有丢：diag 字符串里本来就打了锚点/身体/相距/能互动距离/正面角/落点/激活范围。
 
     /// <summary>读交互锚点世界坐标与激活范围 R（厘米）。成功 = 有交互数据且 R &gt; 0。</summary>
     public static bool TryReadRange(AActor actor, out FVector anchor, out double rangeCm)
@@ -184,9 +166,9 @@ public static class InteractLanding
     /// 玩家与锚点水平重合、又没有物件朝向时返回 false（调用方退回固定偏移规则）；
     /// 配置里 ActivableDistance / InteractDistance 都是 0 的（不能用）同样返回 false。</summary>
     public static bool TryComputeLanding(AActor actor, FVector playerPos, bool liveEnemy,
-                                         out LandingPlan plan, out string diag)
+                                         out FVector landing, out string diag)
     {
-        plan = default;
+        landing = default;
         diag = "";
         if (!TryReadInfo(actor, out var info)) return false;
         if (info.ActivableCm <= 0 && info.InteractCm <= 0) return false;   // 没有可用的距离配置
@@ -225,41 +207,33 @@ public static class InteractLanding
             }
         }
 
-        double ux, uy, dist, aux, auy, adist;
-        bool frontUsed;
+        double ux, uy, dist;
         string mode;
         if (oldOk)
         {
-            ux = ax; uy = ay; dist = distOld; frontUsed = false;
+            ux = ax; uy = ay; dist = distOld;
             mode = "来向那侧";
-            aux = info.HasForward ? info.Fx : 0; auy = info.HasForward ? info.Fy : 0;
-            adist = info.HasForward ? distNew : 0;
         }
         else if (nearAllowed && info.HasForward)
         {
-            ux = info.Fx; uy = info.Fy; dist = distNew; frontUsed = true;
+            ux = info.Fx; uy = info.Fy; dist = distNew;
             mode = "锚点旁·物件正前方";
-            aux = ax; auy = ay; adist = haveApproach ? distOld : 0;
         }
         else if (nearAllowed && liveEnemy && anchorDetached && haveApproach)
         {
             // 活体 + 锚点单独摆的 + 取不出物件朝向：沿"来向"贴到锚点旁（蟋蟀正面 ±180°，方向无所谓）
-            ux = ax; uy = ay; dist = distNew; frontUsed = true;
+            ux = ax; uy = ay; dist = distNew;
             mode = "锚点旁·来向";
-            aux = 0; auy = 0; adist = haveOldDist ? distOld : 0;
         }
         else if (haveApproach && haveOldDist)
         {
             // 物件朝向取不出来、锚点又贴着身体的活体 → 维持老行为
-            ux = ax; uy = ay; dist = distOld; frontUsed = false;
+            ux = ax; uy = ay; dist = distOld;
             mode = "来向那侧(兜底)";
-            aux = 0; auy = 0; adist = 0;
         }
         else return false;
 
-        var landing = LandingFromAnchor(info.Anchor, ux, uy, dist);
-        plan = new LandingPlan(info.Anchor, ux, uy, dist, landing, aux, auy, adist,
-                               info.InteractCm, info.AngleDeg, frontUsed);
+        landing = LandingFromAnchor(info.Anchor, ux, uy, dist);
         diag = $"锚点=({info.Anchor.X:F0},{info.Anchor.Y:F0},{info.Anchor.Z:F0})"
              + $" 身体=({info.ActorPos.X:F0},{info.ActorPos.Y:F0},{info.ActorPos.Z:F0})"
              + $" 相距{sepCm / 100.0:F1}米/高差{(info.Anchor.Z - info.ActorPos.Z) / 100.0:F1}米"

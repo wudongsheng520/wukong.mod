@@ -17,20 +17,11 @@ public static class InteractMonitor
     static EntitySharedRef? _lastBestRef;
     static int _lastUnitId = -1;
 
-    // ── 当前"最佳交互目标"缓存（2026-09-24 加）──────────────────────────────
-    // 用途：知道"游戏此刻把交互提示弹给了谁"，供需要时判断/补报（IsBest / BestLabel）。
+    // ── 交互提示补报状态（2026-09-24 加）──────────────────────────────────
     // 只在"最佳目标变了"那一帧解析 actor/文本，不新增每帧开销（本类原有的性能约束）。
-    static AActor? _bestActor;
-    static string _bestLabel = "";
+    // 2026-10-11 清理：原先还缓存"游戏此刻把提示弹给了谁"（_bestActor/_bestLabel 两个字段 +
+    // IsBest()/BestLabel 两个公开口），全仓（含 docs）无人调用，属"留着备用"——已整块删除。
     static bool _reannouncePending;
-
-    /// <summary>这个 actor 现在就是游戏选中的最佳交互目标（= 屏幕上正弹着它的交互提示）。
-    /// 比对用引用相等：actor 包装来自同一套 ECS（InteractTracker 的去重也用引用相等，见 ActorRefComparer）。</summary>
-    public static bool IsBest(AActor? actor)
-        => actor != null && !actor.IsDestroyed && ReferenceEquals(_bestActor, actor);
-
-    /// <summary>当前最佳交互目标的名字（诊断日志用；没有目标时是空串）。</summary>
-    public static string BestLabel => _bestLabel;
 
     /// <summary>交互提示补报用（2026-09-24）：把当前最佳交互目标的提示补报一次。
     /// 为什么需要：传送途中弹的那句提示会被紧随其后的"已到达X"抢断（两者都是抢断式播报），
@@ -63,8 +54,6 @@ public static class InteractMonitor
     {
         _lastBestRef = null;
         _lastUnitId = -1;
-        _bestActor = null;
-        _bestLabel = "";
         _reannouncePending = false;
     }
 
@@ -72,8 +61,6 @@ public static class InteractMonitor
     {
         _lastBestRef = null;
         _lastUnitId = -1;
-        _bestActor = null;
-        _bestLabel = "";
         _reannouncePending = false;
     }
 
@@ -86,16 +73,13 @@ public static class InteractMonitor
         {
             // 离开交互目标：重置 UnitID，允许下次靠近同一目标时重新播报
             _lastUnitId = -1;
-            _bestActor = null;
-            _bestLabel = "";
             _reannouncePending = false;
             return;
         }
 
         AActor? actor = null;
         try { actor = newRef.Actor(); } catch { }
-        if (actor == null || actor.IsDestroyed) { _bestActor = null; _bestLabel = ""; return; }
-        _bestActor = actor;   // 2026-09-24：只在"最佳目标变了"这一帧写（供 IsBest/BestLabel 查）
+        if (actor == null || actor.IsDestroyed) return;
 
         if (!GameState.IsInGame) return;
 
@@ -106,7 +90,6 @@ public static class InteractMonitor
         _lastUnitId = data.InteractiveUnitID;
 
         var text = BuildSpeakText(data, actor);
-        _bestLabel = text ?? "";
         if (!string.IsNullOrEmpty(text))
         {
             A11yLog.Info($"[Interact] {text} (UnitID={data.InteractiveUnitID})");

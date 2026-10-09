@@ -70,14 +70,16 @@ public static class GuidePopboxSpeaker
             return;
         }
 
-        // 内容未绑定：读到处设计器占位符（"标题"/"引导文本本本本"等）→ 不设防重，Poll 重试
+        // 内容未绑定：读到处设计器占位符（"标题"/"引导文本本本本"等）→ 不设防重，等正文写完那一下
+        // 再来一次通知（2026-10-10 §四.6·6.2：原来那支 2 秒 Poll 已删，本类现在没有重试定时器，
+        // 唯一的再入口是 UIInitSetting/UIGuidePopbox 那两处钩子与页面激活/关页事件）。
         if (IsPlaceholder(text))
         {
             _lastSeenText = null;
             return;
         }
 
-        if (text == _lastSeenText) return;   // 内容没变 → 不重读（防轮询刷屏）
+        if (text == _lastSeenText) return;   // 内容没变 → 不重读（防同一条反复念）
         _lastSeenText = text;
         A11yLog.Info($"[GuidePopbox] 朗读: {text}");
         SpeechHistory.Add(text);   // 复查记录（Ctrl+L）

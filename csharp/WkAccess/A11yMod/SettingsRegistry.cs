@@ -92,27 +92,20 @@ public static class SettingsRegistry
 
     public static IReadOnlyList<SettingGroup> Groups => _groups;
 
-    // 各条目静态引用（KeyBindings / SettingsMenu 直接用，避免按字符串查找）
-    public static SettingDef OneHitKill = null!;
-    public static SettingDef LockVitals = null!;
-    public static SettingDef Invisible = null!;
-    public static SettingDef NoSkillCd = null!;
+    // 各条目静态引用（KeyBindings / SettingsMenu 直接用，避免按字符串查找）——
+    // 只留"确实有代码在读"的那些句柄。
+    // 2026-10-11 清理（两轮）：另有 12 个同款字段
+    // （NoSkillCd / ScanAmbient / Beacon / BeaconInterval / ScanVolEnemy / ScanVolBuilding /
+    //  ScanVolInteract / Marker / MarkerVolume / KeyFocusFrameSetting / TalentTwinSetting /
+    //  ArrowCameraSetting）+ 5 个战斗开关句柄（OneHitKill / LockVitals / Invisible /
+    //  AttackAlert / DamageSpeech）都只赋值、全仓没有任何一处读它们（读写设置一律走 SettingGroup
+    //  里的条目 + WkConfig 字符串键；这几个名字以前看着"有人用"，其实是日志前缀
+    //  "[AttackAlert] "/"[LockVitals] " 和注释里的同名字样命中了），已删；
+    // Build() 里对应的 Bool(...)/Int(...) 调用原地保留 —— 登记条目靠的是它的副作用，不靠返回值。
     public static SettingDef SummonKeeper = null!;
     public static SettingDef QueryMonkeys = null!;
     public static SettingDef DaShengMode = null!;
-    public static SettingDef AttackAlert = null!;
-    public static SettingDef DamageSpeech = null!;
-    public static SettingDef ScanAmbient = null!;
     public static SettingDef CombatTracker = null!;
-    public static SettingDef Beacon = null!;
-    public static SettingDef BeaconInterval = null!;
-    // 三类扫描音量（2026-09-23 M2）
-    public static SettingDef ScanVolEnemy = null!;
-    public static SettingDef ScanVolBuilding = null!;
-    public static SettingDef ScanVolInteract = null!;
-    // 路标声呐（2026-10-09，用户需求）
-    public static SettingDef Marker = null!;
-    public static SettingDef MarkerVolume = null!;
 
     // 2026-10-03 晚（用户定）：**传送预加载不做成开关** —— 它现在是传送机制的一部分，
     // 用户面板里不再多一条；要不要预载由 TeleportPreloader 自己判断
@@ -136,16 +129,10 @@ public static class SettingsRegistry
     /// <summary>「界面显示」组（2026-10-02：键盘焦点框实验开关单开一条主菜单）。</summary>
     public static SettingGroup UiGroup = null!;
 
-    /// <summary>键盘焦点框开关（<b>默认开</b>，2026-10-03 实机确认可用后按用户要求改成默认开；
-    /// 见 <see cref="KeyFocusFrame"/>）。</summary>
-    public static SettingDef KeyFocusFrameSetting = null!;
-
-    /// <summary>「修行页键盘焦点」子开关（默认开；见 <see cref="KeyFocusReclaim"/> 的 TwinEnabled）。</summary>
-    public static SettingDef TalentTwinSetting = null!;
-
-    /// <summary>「方向键转镜头」开关（<b>默认开</b>，2026-10-04 用户需求；见 <see cref="CameraTurnKeys"/>）。
-    /// 关掉 = 游戏里方向键恢复"什么也不做"，与加这个功能之前完全一致。</summary>
-    public static SettingDef ArrowCameraSetting = null!;
+    // 2026-10-11 清理：这里原来还有三个句柄——KeyFocusFrameSetting（键盘焦点框，见 KeyFocusFrame）、
+    // TalentTwinSetting（修行页键盘焦点，见 KeyFocusReclaim.TwinEnabled）、ArrowCameraSetting
+    // （方向键转镜头，见 CameraTurnKeys）——三个都只赋值、全仓没人读（各模块自己读 Enabled 真值），
+    // 已删；Build() 里那三行 Bool(...) 原地保留（条目仍照常出现在「界面显示」组里）。
 
     public static void Init()
     {
@@ -180,17 +167,17 @@ public static class SettingsRegistry
         var battle = new SettingGroup { Name = "战斗辅助" };
         var nav = new SettingGroup { Name = "导航辅助" };
 
-        OneHitKill = Bool(battle, "battle.oneHitKill", "秒怪", false,
+        Bool(battle, "battle.oneHitKill", "秒怪", false,
             () => BattleDamageMonitor.OneHitKillEnabled, BattleDamageMonitor.SetOneHitKill);
-        LockVitals = Bool(battle, "battle.lockVitals", "无敌", false,
+        Bool(battle, "battle.lockVitals", "无敌", false,
             () => BattleDamageMonitor.LockVitalsEnabled, BattleDamageMonitor.SetLockVitals);
-        Invisible = Bool(battle, "battle.invisible", "隐身", false,
+        Bool(battle, "battle.invisible", "隐身", false,
             () => InvisibleMonitor.InvisibleEnabled, InvisibleMonitor.SetInvisible);
         // 技能无冷却（2026-09-24 用户需求）：**紧跟「隐身」下一行**（几个战斗开关连成一串）。
         // 开着 = 给玩家挂游戏自带的 33 号状态 CancelSkillCD（游戏自己的"取消技能CD"控制台指令就是
         // 给全部玩家角色挂这个状态，判定点 GSSkillCastChecker.CheckCoolDown 头一行就查它）；
         // 关掉 = 摘掉状态，冷却照常。只挂玩家，敌人不受影响。实现见 BM/Battle/SkillCdMonitor.cs。
-        NoSkillCd = Bool(battle, "battle.noSkillCd", "技能无冷却", false,
+        Bool(battle, "battle.noSkillCd", "技能无冷却", false,
             () => SkillCdMonitor.Enabled, SkillCdMonitor.SetEnabled);
         // 群殴模式（2026-09-24 用户需求，A 方案）：开着 = 自己召唤出来的身外身法毛猴不会「时间到」消失，
         // 直到关掉开关（关掉即按游戏自己的消失流程收回）。只按寿命，不改数值、不自动补召。
@@ -220,11 +207,13 @@ public static class SettingsRegistry
         // 口语与实施计划第 4.4 节一致：念「大圣模式：开启／关闭」（别再自己念一遍，会打架）
         DaShengMode.OnText = "开启";
         DaShengMode.OffText = "关闭";
-        AttackAlert = Bool(battle, "battle.attackAlert", "攻击预警提示音", true,
+        // 2026-10-11 清理：这一条与下面「伤害播报」的句柄也删了（同上：只赋值没人读），
+        // 名字以前看着"有代码读"，其实是日志前缀 "[AttackAlert] " 命中的。
+        Bool(battle, "battle.attackAlert", "攻击预警提示音", true,
             () => AttackAlertMonitor.Enabled, AttackAlertMonitor.SetEnabled);
-        DamageSpeech = Bool(battle, "battle.damageSpeech", "伤害播报", true,
+        Bool(battle, "battle.damageSpeech", "伤害播报", true,
             () => BattleSpeaker.Enabled, BattleSpeaker.SetEnabled);
-        ScanAmbient = Bool(battle, "battle.scanAmbient", "环境生物扫描", false,
+        Bool(battle, "battle.scanAmbient", "环境生物扫描", false,
             () => EnvironmentScanner.ScanAmbientCreatures, EnvironmentScanner.SetScanAmbient);
         // 战斗追踪（2026-10-08 用户需求）：**加在最后（第 11 条）**，前面十条的位置一个不动
         // ——盲人靠"第几条"记路径，插队等于把肌肉记忆全打乱。
@@ -240,21 +229,21 @@ public static class SettingsRegistry
         // 复查播报记录**不进面板**（2026-09-23 用户明确要求）：它继续只用 Ctrl+L 一条路，
         // 面板与复查不共享任何状态。原来这里挂过一个"复查播报记录"动作条目，已按用户要求撤掉。
 
-        Beacon = Bool(nav, "nav.beacon", "声呐导航", false,
+        Bool(nav, "nav.beacon", "声呐导航", false,
             () => NavigationBeacon.IsEnabled, NavigationBeacon.SetEnabled);
-        BeaconInterval = Int(nav, "nav.beaconInterval", "声呐响铃间隔",
+        Int(nav, "nav.beaconInterval", "声呐响铃间隔",
             500, 100, 2000, 100, "秒",
             () => NavigationBeacon.BeaconIntervalMs, NavigationBeacon.SetBeaconIntervalMs);
 
         // 三类扫描音量（2026-09-23 M2，计划 §5.3）：乘在已有的距离衰减之上，三类互不影响；
         // 调到 0 = 该类彻底静音（其余两类照旧）。
-        ScanVolEnemy = Int(nav, "nav.scanVolEnemy", "扫怪音量",
+        Int(nav, "nav.scanVolEnemy", "扫怪音量",
             100, 0, 100, 1, "%",
             () => SpatialBeep.ScanVolumeEnemy, v => SpatialBeep.SetScanVolume(ScanKind.Enemy, v));
-        ScanVolBuilding = Int(nav, "nav.scanVolBuilding", "扫建筑音量",
+        Int(nav, "nav.scanVolBuilding", "扫建筑音量",
             100, 0, 100, 1, "%",
             () => SpatialBeep.ScanVolumeBuilding, v => SpatialBeep.SetScanVolume(ScanKind.Building, v));
-        ScanVolInteract = Int(nav, "nav.scanVolInteract", "扫交互物音量",
+        Int(nav, "nav.scanVolInteract", "扫交互物音量",
             100, 0, 100, 1, "%",
             () => SpatialBeep.ScanVolumeInteract, v => SpatialBeep.SetScanVolume(ScanKind.Interact, v));
 
@@ -265,14 +254,17 @@ public static class SettingsRegistry
         // 记路径，插队等于把肌肉记忆全打乱。
         //   ① 总开关 nav.marker：**默认关**（用户口径）。关着时退格/手柄 LT 照旧走原来的路，
         //      这一路整个不工作；开着时退格/LT 才是"暂时开关"（运行时状态，不落盘）。
-        //   ② 音量 nav.markerVolume：0~100 默认 100。**它与三条扫描音量不一样**：路标声呐这一路
-        //      **响度不随距离衰减**（2026-10-09 用户实测"远距离听不清"之后定的）——远近一样响，
-        //      距离只由节拍说（0.3~1 秒）。所以这个音量就是它的全部音量，不是"乘在衰减之上"。
-        //      想要更轻就往下调；往上没有余地（100 = 采样本身的电平，已经在"近处够听"的档上）。
+        //   ② 音量 nav.markerVolume：0~100 默认 100。**与三条扫描音量同款**——乘在距离衰减之上的
+        //      系数：这一路响度照旧随距离衰减（每米 −6%）。这一天这条口径改了三回：先按实机
+        //      "远距离听不清"改成远近一样响（`SetTargetFlat`）→ 玩家反馈「音量随距离衰减是空间感的
+        //      一大因素」→ **整支撤掉、改回衰减曲线** → 用户再提议"把音效调尖点好让远处听见"
+        //      （量下来是反效果：这颗音效一半能量已在 10–16 kHz）→ 最终改成**抬最轻档 0.15→0.30
+        //      ＋不叠"越远越闷"那道额外压低**（两处都在 SpatialBeep 里，只影响这一路：
+        //      8 米以内一字未变，150 米外响 3.3 倍，远近落差仍在）。
         //      用户明确**不要"响铃间隔"那一条**：节拍是算出来的（随距离），不是设的。
-        Marker = Bool(nav, "nav.marker", "路标声呐", false,
+        Bool(nav, "nav.marker", "路标声呐", false,
             () => WaypointSonar.Enabled, WaypointSonar.SetEnabled);
-        MarkerVolume = Int(nav, "nav.markerVolume", "路标声呐音量",
+        Int(nav, "nav.markerVolume", "路标声呐音量",
             100, 0, 100, 1, "%",
             () => WaypointSonar.Volume, WaypointSonar.SetVolume);
 
@@ -361,18 +353,18 @@ public static class SettingsRegistry
         // 机制、风险边界（只改运行期显示属性/只推一次引擎焦点，不碰文件/存档）
         // 见 A11yMod/KeyFocusFrame.cs 与 A11yMod/KeyFocusReclaim.cs 的类注释。
         UiGroup = new SettingGroup { Name = "界面显示" };
-        KeyFocusFrameSetting = Bool(UiGroup, "ui.keyFocusFrame", "键盘焦点框", true,
+        Bool(UiGroup, "ui.keyFocusFrame", "键盘焦点框", true,
             () => KeyFocusFrame.Enabled, KeyFocusFrame.SetEnabled);
         // 「修行页键盘焦点」（2026-10-03）：修行页 GP/KB 双树的孪生翻译 + 键盘侧方向键注册，
         // 默认开着（父开关关着时它没作用）。
         // 单独一条是为了万一这页还有怪状态，能在设置菜单里一句话关掉这一页的处理，别的页面不受影响。
-        TalentTwinSetting = Bool(UiGroup, "ui.talentTwin", "修行页键盘焦点", true,
+        Bool(UiGroup, "ui.talentTwin", "修行页键盘焦点", true,
             () => KeyFocusReclaim.TwinEnabled, KeyFocusReclaim.SetTwinEnabled);
         // 「方向键转镜头」（2026-10-04 用户需求）：游戏内战斗主界面里 ←→ = 左右转镜头、↑↓ = 抬头低头，
         // 按住连续转、松手就停（机制、守卫、排查判据见 A11yMod/CameraTurnKeys.cs 的类注释）。
         // 单开一条是为了万一它在某个页面里乱转，能在菜单里一句话关掉（关掉即"方向键在游戏里什么也不做"，
         // 与加这个功能之前完全一致）。放在「界面显示」这一组（该组里两条也都是键盘/输入相关的）。
-        ArrowCameraSetting = Bool(UiGroup, "ui.arrowCamera", "方向键转镜头", true,
+        Bool(UiGroup, "ui.arrowCamera", "方向键转镜头", true,
             () => CameraTurnKeys.Enabled, CameraTurnKeys.SetEnabled);
         _groups.Add(UiGroup);
     }

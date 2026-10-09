@@ -44,8 +44,8 @@ internal static class LearnLegacyPatch
 {
     const string PageTypeName = "B1UI.GSUI.UILearnLegacyTalentV2";
 
-    /// <summary>三条钩子是否都挂上了。</summary>
-    public static bool Mounted { get; private set; }
+    // 2026-10-11 清理：这里原来有一个 public static bool Mounted（"三条钩子是否都挂上了"），
+    // 全仓没人读（挂没挂看下面那行日志），已删。
 
     /// <summary>挂补丁（ModMain.Init 在 PatchAll 之后调用）。</summary>
     public static void Apply(Harmony harmony)
@@ -57,7 +57,6 @@ internal static class LearnLegacyPatch
         ok &= Hook(harmony, pageType, PageTypeName, "OnChangeDisplayMode", nameof(H_DisplayMode), "进/出参悟模式");
         ok &= Hook(harmony, typeof(VILegacyTalentDesc), "VILegacyTalentDesc", "OnLegacyTalentDescFocused",
                    nameof(H_OptionFocused), "参悟选项聚焦");
-        Mounted = ok;
         A11yLog.Info(ok
             ? "[LearnLegacy] ✅ 事件钩子全挂上：选中格子／参悟模式／参悟选项／构造（本页零定时器，不再轮询）"
             : "[LearnLegacy] ⚠ 有事件钩子没挂上（见上面各行）→ 本页已无轮询兜底，"

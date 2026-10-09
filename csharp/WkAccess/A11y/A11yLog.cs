@@ -36,7 +36,8 @@ public class A11yLog
     static readonly object _fileLock = new();
     static StreamWriter? _fileWriter;
     static LogType _fileMinLevel = LogType.Debug;
-    static string? _filePath;                    // 当前日志文件路径
+    // 2026-10-11 清理：这里原来还有一个 _filePath（"当前日志文件路径"），只在下面两处赋值、
+    // 全仓没有任何一处读它（日志文件名在 OpenWriter 那一刻就定死了，后面不需要再回查），已删。
     /// <summary>500ms 定时冲刷（2026-08-27 性能优化：关 AutoFlush 后批量落盘，替代每行同步 flush）。</summary>
     static System.Threading.Timer? _flushTimer;
     /// <summary>是否有可用控制台句柄（GUI 宿主无控制台时 Console 写很慢，直接短路）。</summary>
@@ -65,7 +66,6 @@ public class A11yLog
 
         _fileMinLevel = fileMinLevel;
         var filePath = Path.Combine(fileLogDir, LOG_FILE_NAME);
-        _filePath = filePath;
         try { Directory.CreateDirectory(fileLogDir); } catch { }
         RotateLogFiles(filePath);
 
@@ -82,7 +82,6 @@ public class A11yLog
                 _fileWriter = TryOpenWriter(alt);
                 if (_fileWriter != null)
                 {
-                    _filePath = alt;
                     if (_hasConsole) Console.WriteLine($"[A11y] 主日志被占用，本场改写: {alt}");
                     _fileWriter.WriteLine($"--- Session start @ {DateTime.Now:yyyy-MM-dd HH:mm:ss} ---"
                                           + $"（主日志被上一份实例占用，本场写 {Path.GetFileName(alt)}）");

@@ -20,8 +20,8 @@ namespace WkAccess.BM.UI;
 /// - 药方数据表 ItemRecipeDesc（ResB1，GetItemRecipeDesc 查）：TargetItem（成品药 Id+Num）/
 ///   MaterialList（材料 Id+Num）/ CostMoney（灵蕴）/ SuccessRate（成功率）/ KeyItemId
 /// - 格子播报：聚焦事件驱动（NotifyCellFocus，2026-08-30 改——原 200ms 轮询有延迟不跟手，
-///   轮询列表态格子段已删，只剩确认子页）；另负责：打开报"炼丹"、Y 键详情
-///   （成品名+品质+描述+材料+灵蕴）、确认子页播报。
+///   轮询列表态格子段当时已删，只剩确认子页那一段；确认子页那一段 2026-10-10 §四.8 也改订 prop 了）；
+///   另负责：打开报"炼丹"、Y 键详情（成品名+品质+描述+材料+灵蕴）、确认子页播报。
 /// </summary>
 public static class AlchemyAnnouncer
 {
@@ -42,7 +42,8 @@ public static class AlchemyAnnouncer
     const int ConfirmReadyWaitMs = 600;   // 子页刚打开时等"数量"就绪的上限（原 3×200ms）
 
     // ── prop 订阅句柄（2026-10-10：替掉 200ms 读值表）──
-    static object? _ds;                          // 当前炼丹页 DataStore（页面级，关页即销毁）
+    // 2026-10-11 清理：这里原来还存了一份 DataStore 句柄（_ds），只写不读——订阅与退订只用下面那三个
+    // prop 句柄 + _confirm，DataStore 由活着的页面自己持有，那份副本已删。
     static object? _confirm;                     // DataStore.TargetRecipeItem（DSMedicineSecConfirm）
     static GSUIBiProp<bool>? _canInputProp;      // TargetRecipeItem.CanInput（子页开/关信号）
     static GSUIBiProp<int>? _itemIdProp;         // TargetRecipeItem.ItemId（药方更换）
@@ -94,7 +95,6 @@ public static class AlchemyAnnouncer
             var ds = ReflectCache.FieldValue(topPage, "DataStore");
             if (ds == null) { A11yLog.Warning("[Alchemy] 订 prop 失败: 拿不到 DataStore"); return; }
             UnsubscribeProps();
-            _ds = ds;
             _confirm = ReflectCache.FieldValue(ds, "TargetRecipeItem");
 
             _canInputProp = ReadField(_confirm, "CanInput") as GSUIBiProp<bool>;
@@ -137,7 +137,6 @@ public static class AlchemyAnnouncer
         _itemIdProp = null;
         _confirmNumProp = null;
         _confirm = null;
-        _ds = null;
     }
 
     /// <summary>子页开（CanInput=true）→ 念一次；关（false）→ 复位确认页账。</summary>

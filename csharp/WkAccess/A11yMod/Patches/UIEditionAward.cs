@@ -30,8 +30,8 @@ namespace WkAccess.A11yMod.Patches;
 /// </summary>
 internal static class EditionAwardPatch
 {
-    /// <summary>三条钩子是否都挂上了（有没挂上的 → 日志里写明是哪条）。</summary>
-    public static bool Mounted { get; private set; }
+    // 2026-10-11 清理：这里原来有一个 public static bool Mounted（"三条钩子是否都挂上了"），
+    // 全仓没人读（挂没挂看下面那行日志），已删。
 
     /// <summary>挂补丁（ModMain.Init 在 PatchAll 之后调用，与该批手工补丁同批）。</summary>
     public static void Apply(Harmony harmony)
@@ -40,7 +40,6 @@ internal static class EditionAwardPatch
         ok &= Hook(harmony, typeof(UIEditionAward), "OnUIPageConstructImpl", null, nameof(H_Construct), "页面构造");
         ok &= Hook(harmony, typeof(UIEditionAward), "OnChangeActiveItem", null, nameof(H_ActiveItem), "格子选中变化");
         ok &= Hook(harmony, typeof(GSUIPage), "OnUIPageDestruct", null, nameof(H_Destruct), "页面销毁（基类，带类型过滤）");
-        Mounted = ok;
         A11yLog.Info(ok
             ? "[EditionAward] ✅ 事件钩子全挂上：格子选中／构造／销毁（本页零定时器，不再轮询）"
             : "[EditionAward] ⚠ 有事件钩子没挂上（见上面各行）→ 本页**没有轮询兜底**（按用户要求已全删），"

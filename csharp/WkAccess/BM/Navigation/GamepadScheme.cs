@@ -15,7 +15,8 @@ namespace WkAccess.BM.Navigation;
 /// <para><b>权威来源</b>：<c>BGW_SettingMgrV2.Get(ctx).EnhancedInput.CustomizedInputType</c> ——
 /// 游戏自己在设置界面切的就是这个值（<c>b1.FInputSettingTracker.FGamepadTracker.ToggleCustomizedInputType</c>）；
 /// 它也可能还是 <c>None</c>（设置还没载入，游戏自己会退回资产默认值 TypeA）。
-/// 读它要碰 UE 对象 → 只能在游戏线程读，所以由 <see cref="Poll"/> 节流调用，结果缓存在这里。</para>
+/// 读它要碰 UE 对象 → 只能在游戏线程读，所以由 <see cref="RefreshNow"/> 在
+/// <c>FGamepadTracker.Apply()</c> 的后置钩子里刷新（2026-10-10 §四.5·5.3 之前是每秒巡检），结果缓存在这里。</para>
 /// <para><b>兜底</b>：存档 <c>%LOCALAPPDATA%\b1\Saved\Config\Windows\GameUserSettings.ini</c> 里
 /// <c>UISettingData=(…("GamepadInputType","0")…)</c>（0=类型一、1=类型二，与设置界面的 ConfigId 同源）。
 /// 纯文件读，任何线程都能调，只在"游戏对象还没读到"之前用（主菜单/加载阶段），
@@ -24,8 +25,8 @@ namespace WkAccess.BM.Navigation;
 /// </summary>
 public static class GamepadScheme
 {
-    /// <summary>手柄扳机"算按下"的阈值（0-255）：与 <see cref="XInputPoller"/> 里组合静默判定同款，轻按即算。</summary>
-    const byte TRIGGER_THRESHOLD = 40;
+    // 2026-10-11 清理：这里原来有一个 TRIGGER_THRESHOLD 常量（供已删除的每秒 GamepadScheme.Poll
+    // 判扳机用），全仓零引用——扳机阈值现在只有 XInputPoller 里那一份（那边读 bLeftTrigger/bRightTrigger）。
 
     // 0 = 还没从游戏对象读到过；1 = 类型一（TypeA）；2 = 类型二（TypeB）
     static volatile int _kind;

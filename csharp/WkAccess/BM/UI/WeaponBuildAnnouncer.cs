@@ -226,7 +226,9 @@ public static class WeaponBuildAnnouncer
             if (ds == null) return null;
 
             int pageType = ReadBiPropInt(ReadField(ds, "WeaponBuildPageType")) ?? 0;
-            int treeId = ReadBiPropInt(ReadField(ds, "TreeId")) ?? 0;
+            // 2026-10-11 清理：原来这里还读了一个 int treeId（ReadBiPropInt(ReadField(ds,"TreeId"))），
+            // 读完没人用——上面 NotifyPageTypeChanged 的注释已经写明"不看 TreeId"，那行是旧 100ms
+            // 轮询时代留下的残渣（纯反射读，删除对行为没有任何影响）。
 
             var cmp = ReadField(ds, "EquipDetailCompare");
             var compareDetail = cmp == null ? null : ReadField(cmp, "CompareEquipDetail");

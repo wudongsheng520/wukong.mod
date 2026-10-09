@@ -21,6 +21,10 @@ namespace WkAccess.BM.UI;
 /// 等横幅消失再念**（用户原话："排队到横幅消失后再念……不是等多少秒，而是横幅消失后"）。
 /// 2026-10-10 只换"什么时候去看一眼面板"：敲门声 = 面板自己的数据 prop（<c>DSDropMain.DropItemData</c>），
 /// 文本口径与开口时机一个字没改。
+/// <b>2026-10-10 补</b>：数据 prop 那声敲门比"游戏把字写进槽位"早 0.1 秒（小件）/1.4 秒（精魄）
+/// → 采集这类不弹页面的获得会整段哑巴（实机实锤）。现在多挂一路"字刚写完"的敲门
+/// （<c>Patches\DropWidgets.cs</c> 钩三个部件的 <c>UpdateContent</c> 后置 →
+/// <see cref="NotifyDropItemContentWritten"/>），三路敲门共用同一套读取与去重，只多不少。
 /// </summary>
 public static class PopupSpeaker
 {
@@ -57,11 +61,12 @@ public static class PopupSpeaker
     /// 空 = 无内容/展示结束（下次内容出现重新朗读）。空文本/占位符不设防重——
     /// 教学弹窗内容晚绑定（探针实锤：DropSpecial 视图字段激活 6s 后才绑定、GuideNormal
     /// 激活 17s 后弹窗才显示），原 2s 重试预算超时即永久放弃 → 弹窗显示后永远不读；
-    /// 现在 Poll 每 1s 持续重试直到内容绑定。</summary>
+    /// 现在由「页面激活窗口表」那 200ms 一拍（OnWindowTick → TryAnnounce）持续重试直到内容绑定
+    /// （2026-10-10 §四.6·6.1：原来那支无条件常驻的 200ms FastPoll 已整支删除）。</summary>
     static string? _lastSeenText;
     /// <summary>常驻显示页：恒在显示列表里，不是真实弹窗（MDropMain 掉落主界面/Award 获得展示，
     /// 开宝箱/采集时成对激活）。2026-08-12 修复：它们总被 GetAllShowingPage 先命中，
-    /// 且在激活后覆盖 _lastActivatedId，导致真实弹窗（GuideNormal 教学引导等）在轮询/重试路径
+    /// 且在激活后覆盖 _lastActivatedId，导致真实弹窗（GuideNormal 教学引导等）在兜底重试路径
     /// 永远排不上号读不到。</summary>
     static readonly HashSet<EnPageID> _residentPages = new() { EnPageID.MDropMain, EnPageID.Award };
 
@@ -95,10 +100,11 @@ public static class PopupSpeaker
         TryAnnounce();
     }
 
-    /// <summary>页面关闭（SceneMonitor.OnEvtUIActived 的 active=false 分支调用）：
-    /// 横幅/弹窗一关就是"该念掉落的时候"（2026-09-28 用户定的规矩：等横幅消失才念，不是等多少秒）。
-    /// ⚠ 需要 SceneMonitor 关页分支加一行 <c>PopupSpeaker.NotifyPageClosed((EnPageID)pageId);</c>——
-    /// 没加也不丢功能（窗口表与一次性 20 秒保险都会兜到），只是可能晚 ≤200ms 或最多 20 秒。</summary>
+    /// <summary>页面关闭（SceneMonitor.OnEvtUIActived 的 active=false 分支调用，
+    /// 接线在 <c>BM/SceneMonitor.cs:344</c>）：横幅/弹窗一关就是"该念掉落的时候"
+    /// （2026-09-28 用户定的规矩：等横幅消失才念，不是等多少秒）。
+    /// 这条线没接上也不丢功能（窗口表与一次性 20 秒保险都会兜到），只是可能晚 ≤200ms 或最多 20 秒。
+    /// 形参 <paramref name="pageId"/> 不参与判断——任何页面关掉都值得试着把攒着的话念出去。</summary>
     public static void NotifyPageClosed(EnPageID pageId)
     {
         try { if (_running) FlushPendingDropSpeech(); } catch { }
@@ -124,6 +130,13 @@ public static class PopupSpeaker
     static System.Threading.Timer? _dropGuardTimer;
     static long _lastDropNameDiagTick;      // 掉落条目读不出名/枚举为空的诊断节流（5s）
     static long _lastHoldGuardLogTick;      // 防哑巴保险触发日志节流（3s）
+    static long _lastDropHookDiagTick;      // 部件内容钩子"响了却读不到"诊断节流（5s，2026-10-10）
+    static bool _dropHookAliveLogged;       // 部件内容钩子首次生效的确认日志（只打一条，2026-10-10）
+    static System.Threading.Timer? _dropCoalesceTimer;   // 一次性：同一次拾取里的几件攒成一句（2026-10-10）
+    /// <summary>同一次拾取里几件先后写进槽位（小件每件一拍、约 16ms 一件）——攒这么久再开口，
+    /// 与今天"面板一次读好几件 → 合成一句"的听感一致（采集一件时只晚 80ms，听不出来）。
+    /// <b>只在真有东西攒着时起一次、念掉即 Dispose</b>，不是周期表（与那支已删的 200ms 常驻轮询无关）。</summary>
+    const int DropCoalesceMs = 80;
     /// <summary>防哑巴保险：横幅压了这么久还压着就先念（正常路径永远走不到这里；
     /// 用户要的是"等横幅消失"，这条只是防"横幅判定卡住 → 掉落永远哑巴"）。</summary>
     const int DropHoldGuardMs = 20_000;
@@ -224,6 +237,8 @@ public static class PopupSpeaker
         _windowUntil = 0;
         try { _dropGuardTimer?.Dispose(); } catch { }
         _dropGuardTimer = null;
+        try { _dropCoalesceTimer?.Dispose(); } catch { }
+        _dropCoalesceTimer = null;
         try { _progressFlushTimer?.Dispose(); } catch { }
         _progressFlushTimer = null;
         UnsubscribeProgress();
@@ -687,14 +702,15 @@ public static class PopupSpeaker
         _gourdTimer = null;
     }
 
-    /// <summary>场景切换/换玩家角色时作废葫芦订阅与基线（SceneMonitor 调用，2026-09-09 建；
-    /// 2026-10-10 起除了清基线还要退订——属性容器挂在 pawn 上，换 pawn 就是换了容器）。
+    /// <summary>场景切换/换玩家角色时作废葫芦订阅（SceneMonitor 调用，2026-09-09 建；
+    /// 2026-10-10 起属性变化改订 prop，这里只退订——属性容器挂在 pawn 上，换 pawn 就是换了容器）。
     /// 换图/换 pawn 瞬间新角色的属性绑定未就绪，BloodBottomNum 会读到垃圾值——2026-09-05
-    /// 实测 -1、2026-09-09 实测 0（跨图传送土地庙时）→ 误判"喝了一口"播假"剩余X次"。</summary>
+    /// 实测 -1、2026-09-09 实测 0（跨图传送土地庙时）→ 误判"喝了一口"播假"剩余X次"。
+    /// （原来还要清一份"饮数基线"快照，随轮询表一起删了：现在判据是 prop 回调里的"饮数下降"。）</summary>
     public static void ResetGourdBaseline()
     {
         UnhookGourdContainer();
-        A11yLog.Info("[Gourd] 场景切换/换角色：葫芦订阅与基线一并作废，等新容器重建后重新订");
+        A11yLog.Info("[Gourd] 场景切换/换角色：葫芦订阅作废，等新容器重建后重新订");
     }
 
     /// <summary>葫芦属性变化（属性容器回调，游戏线程：跑在游戏自己的属性表里 → 整体 try/catch）。
@@ -932,10 +948,10 @@ public static class PopupSpeaker
         if (string.IsNullOrEmpty(text))
         {
             // 无内容：展示结束（掉落组复位——同内容新掉落重新朗读，2026-08-12 用户反馈
-            // 连续采集同药材只读第一次）或内容未绑定（教学弹窗晚绑定，Poll 下轮再试）
+            // 连续采集同药材只读第一次）或内容未绑定（教学弹窗晚绑定，窗口表下一拍再试）
             // 2026-09-20 追加诊断：白名单弹窗页"明明在显示却一直读不到文本"原来完全静默
             // （再入轮回弹窗一字不念、日志也没有任何痕迹）→ 节流 3s 留一条痕，便于区分
-            // "页面没被轮询看见"与"看见了但字段读空"。
+            // "页面没被兜底路径看见"与"看见了但字段读空"。
             if (Environment.TickCount - _lastEmptyTextDiagTick >= 3000)
             {
                 _lastEmptyTextDiagTick = Environment.TickCount;
@@ -945,14 +961,14 @@ public static class PopupSpeaker
             return;
         }
         // 内容未绑定：读到处设计器占位符（"标题"/"引导文本本本本"/DropSpecial 残留"名字名字"等）
-        // → 不设防重，等 Poll 重试（2026-08-12 重写：原 500ms×4 次重试预算不够 DropSpecial
+        // → 不设防重，等窗口表下一拍重试（2026-08-12 重写：原 500ms×4 次重试预算不够 DropSpecial
         // 视图字段 6s 绑定，超时后永久防重 → 弹窗显示后永远不读）
         if (IsPlaceholder(text))
         {
             _lastSeenText = null;
             return;
         }
-        if (text == _lastSeenText) return;   // 内容没变 → 不重读（防轮询刷屏）
+        if (text == _lastSeenText) return;   // 内容没变 → 不重读（防同一条反复念）
         // 界面提示去重（2026-09-27）：阻塞式提示页（ID=40）的文字两条路都能拿到——CommTipsSpeaker
         // 挂 GSB1UIUtil.ShowCommTips 拿的是**调用时的 FText 原话**（提示刚发出就念），本类读的是
         // 页面控件树（下一轮轮询才看到）。谁先念都会记在它那儿，这里问一句，防同一条念两遍。
@@ -972,20 +988,49 @@ public static class PopupSpeaker
     // 原来抓到就念（横幅在屏上时会因 FindPopupPage 排在横幅后面而**整段不执行** ＝ 饿死），
     // 现在改成"抓"与"念"两步分开——抓不看 FindPopupPage（每 tick 都抓），念要等横幅消失。
 
-    /// <summary>掉落"敲一下"（2026-10-10：由面板数据 prop 变化 / 窗口内每拍调用）：
+    /// <summary>掉落"敲一下"（2026-10-10：由面板数据 prop 变化 / 窗口内每拍 / <b>部件内容写点</b>调用）：
     /// ① 抓（面板上有新东西就记进待念队列，一个字不念）；② 念（没有横幅挡着才开口）。
     /// **不依赖 FindPopupPage**——老版饿死就死在这一步。
-    /// <b>敲门声只决定"什么时候去读面板"，文本一个字都不由它生成</b>（见 BuildDropItemKeys）。</summary>
-    static void DropKnock()
+    /// <b>敲门声只决定"什么时候去读面板"，文本一个字都不由它生成</b>（见 BuildDropItemKeys）。
+    /// 返回值 = 面板上确实有在用内容（供 <see cref="NotifyDropItemContentWritten"/> 留诊断痕）。</summary>
+    static bool DropKnock()
     {
         try
         {
             var page = _dropPage ?? FindDropPage();
             // 只在"面板上确实有在用内容"时抓（常驻页恒在显示列表，空转抓一遍会刷诊断日志）
-            if (page != null && HasActiveDropContent(page)) CollectDropGains(page);
+            if (page != null && HasActiveDropContent(page))
+            {
+                CollectDropGains(page);
+                ArmDropCoalesce();   // 攒 80ms 再开口（同一次拾取里的几件合成一句，见 DropCoalesceMs）
+                return true;
+            }
             FlushPendingDropSpeech();   // 面板没了也要走这一步（攒着的还得念）
         }
         catch { }
+        return false;
+    }
+
+    /// <summary>「游戏刚把字写到掉落槽位上」这一钩的入口（<c>Patches\DropWidgets.cs</c> 挂
+    /// <c>BI_DropItemCS</c> / <c>BI_DropMiddleItemCS</c> / <c>BI_DropSpiritCS.UpdateContent</c> 后置调用）。
+    /// 它比面板数据 prop 那声敲门晚 0.1 秒（小件槽位）/ 1.4 秒（精魄）——<b>正是屏幕上真有字的那一刻</b>：
+    /// 文本要等游戏自己把 <c>TxtName/TxtNum</c> 写完（<c>TickSmallItemList</c> / <c>TickSpiritList</c>），
+    /// 数据 prop 那一下就早在这之前，所以光靠它读面板读个空（2026-10-09 采集无播报的根因）。
+    /// <b>这里同样只决定"什么时候去读面板"，文本一个字都不由它生成。</b></summary>
+    public static void NotifyDropItemContentWritten()
+    {
+        if (!_running || !IsSlotOwner()) return;
+        if (!_dropHookAliveLogged)
+        {
+            _dropHookAliveLogged = true;
+            A11yLog.Info("[Drop] ✅ 部件内容钩子生效（游戏往掉落槽位写字的那一刻来叫我们，掉落不再靠时机撞）");
+        }
+        if (DropKnock()) return;
+        // 钩子响了却读不到在用内容：判据（槽位 ShowState=="Show" / 中件 ShowState / 精魄 CurItemID>0）
+        // 与游戏写内容的时刻不一致 → 这件会漏报。节流 5 秒留一行痕（正常路径永远不打）。
+        if (Environment.TickCount - _lastDropHookDiagTick < 5000) return;
+        _lastDropHookDiagTick = Environment.TickCount;
+        A11yLog.Warning("[Drop] 部件刚写完内容，但面板上读不到在用内容（ShowState/CurItemID 判据不成立）——这件可能漏报");
     }
 
     /// <summary>找常驻的掉落页 UIMDropMain(16) 实例（它恒在显示列表里，不靠激活事件）。</summary>
@@ -1039,6 +1084,8 @@ public static class PopupSpeaker
         _pendingDropSpeech.Clear();
         try { _dropGuardTimer?.Dispose(); } catch { }
         _dropGuardTimer = null;
+        try { _dropCoalesceTimer?.Dispose(); } catch { }   // 攒稿表：话已经说出口了，表不用留
+        _dropCoalesceTimer = null;
         A11yLog.Info($"[Popup] 朗读: {text}");
         SpeechHistory.Add(text);
         // 2026-10-07 改走被动播报通道：掉落整段攒在这儿一起念，最怕的就是刚开口被别的播报抢断
@@ -1087,6 +1134,19 @@ public static class PopupSpeaker
             A11yLog.Warning($"[Popup] 掉落攒稿压了 {DropHoldGuardMs / 1000} 秒仍有横幅在屏上，先念（防哑巴保险）");
         }
         FlushPendingDropSpeech(true);
+    }
+
+    /// <summary>攒稿表：抓到新东西后起一支<b>一次性</b> 80ms 延时再开口（见 <see cref="DropCoalesceMs"/>），
+    /// 好让同一次拾取里先后写进槽位的几件合成一句（今天面板一次读多件就是这个效果）。
+    /// 队列本来就空（这一拍没抓到新的）→ 连表都不起。开口前仍要看横幅（<see cref="FlushPendingDropSpeech"/>）。</summary>
+    static void ArmDropCoalesce()
+    {
+        if (_pendingDropSpeech.Count == 0) return;
+        try { _dropCoalesceTimer?.Dispose(); } catch { }
+        _dropCoalesceTimer = new System.Threading.Timer(_ =>
+        {
+            try { FThreading.RunOnGameThread(() => { try { if (_running) FlushPendingDropSpeech(); } catch { } }); } catch { }
+        }, null, DropCoalesceMs, System.Threading.Timeout.Infinite);
     }
 
     /// <summary>读取 UIMDropMain 当前在用槽位的掉落键列表（"槽位索引|获得名×N"）。
@@ -1384,7 +1444,7 @@ public static class PopupSpeaker
                     {
                         // 视图字段文本（2026-08-12 实锤：激活瞬间是上一物品残留+占位符，
                         // 绑定后才是当前物品；TxtName 占位"名字名字"= 未绑定，整段跳过防残留垃圾
-                        // ——未绑定时 BuildText 结果为空，TryAnnounce 不设防重，Poll 持续重试到绑定）。
+                        // ——未绑定时 BuildText 结果为空，TryAnnounce 不设防重，窗口表持续重试到绑定）。
                         // 2026-08-12 修复：原 `vi is UUserWidget` 类型检查从未成立（F2 探针实证
                         // IsUserWidget=False 且 IsValid=False，但字段反射读取正常），改纯反射读取
                         var vName = ReadFieldText(vi, flags, "TxtName");
@@ -1470,7 +1530,7 @@ public static class PopupSpeaker
             // 此处仅 UIDropSpecial 的数据路径：
             // 数据/文本在视图（DropSpecial 字段 = VIDropSpecial）上——页面实例 CurItemID 恒 0
             // （F2 探针 2026-08-12 实证），视图 CurItemID=5101 才是真值。激活瞬间数据可能未就绪
-            // → 空文本不设防重，Poll 持续重试。
+            // → 空文本不设防重，窗口表持续重试。
             try
             {
                 var pageName = topPage.GetType().Name;

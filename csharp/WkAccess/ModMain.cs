@@ -102,7 +102,7 @@ public sealed class WkAccess : ICSharpMod
         XInputPoller.Start();
         MouseHoldKeys.Start();   // 键盘 J/K = 鼠标左/右键按住松开（2026-10-03 用户键位表）
         CameraTurnKeys.Start();  // 方向键 = 转镜头（只在游戏内战斗主界面生效，2026-10-04 用户需求）
-        KeyboardPoller.Start();  // 键盘所有"按一下"类键位（GetAsyncKeyState 轮询，与 J/K 同一条路子，2026-10-06 用户要求）
+        KeyboardPoller.Start();  // 键盘所有"按一下"类键位（2026-10-10 §四.7·7.1 起订游戏按键事件，不再轮询，2026-10-06 用户要求）
 
         // 剧情导航数据（story.json 剧情表；进度记录已按用户要求移除，2026-08-10）
         StoryData.TryLoad();
@@ -215,7 +215,9 @@ public sealed class WkAccess : ICSharpMod
 
         // 通关结算页（章节奖励）**事件钩子**（2026-10-08 三改，用户原话「我最讨厌轮询，你就不能找到
         // 那个奖励页面的焦点吗？」）：反编译找出游戏自己的焦点回调（UIChapterAward.SetFocusItem）＋
-        // 翻页（OnSwitchPage）＋ 构造/销毁，挂上之后这一页零定时器。挂点与实锤见补丁类注释。
+        // 翻页（OnSwitchPage）＋ 构造/销毁，挂上之后这一页不再自建定时器（"页面在不在栈顶"仍由
+        // SceneMonitor 那支 2 秒后备表里的 ChapterAwardAnnouncer.Poll 兜一道——该页实测不发
+        // Evt_UIActived，那条必须留）。挂点与实锤见补丁类注释。
         ChapterAwardPatch.Apply(_harmony);
 
         // Boss 挑战结算页（复战/连战）同类改造（2026-10-08 四改）：奖励格子焦点
@@ -297,11 +299,17 @@ public sealed class WkAccess : ICSharpMod
         TalentSpellLayoutBridge.Apply(_harmony);
 
         // 物品到手播报（2026-09-28 用户拍板"换回第一个最原始的那个"）：回退到最原始的面板朗读——
-        // 读 UIMDropMain 的 DropItemList/DropMiddleItem/SpiritItem，挂在 PopupSpeaker 的轮询里
-        // （DropPoll，不用单独接线）。横幅在屏上时把话攒着，等横幅消失再念。
+        // 读 UIMDropMain 的 DropItemList/DropMiddleItem/SpiritItem，入口是 PopupSpeaker 的 DropKnock
+        // （2026-10-10 §四.6·6.1 起由"掉落面板数据 prop 变化 + 页面激活窗口表每拍"驱动，原来挂在
+        // PopupSpeaker 那支常驻轮询里、叫 DropPoll，那个方法已随轮询一起删）。横幅在屏上时把话攒着，
+        // 等横幅消失再念。
+        // 2026-10-10 补一路敲门（实机实锤：光靠数据 prop 会漏采集/开箱这类不弹页面的获得）：
+        // 挂三个部件"把字写进槽位"的方法后置——数据 prop 那一下比写字早 0.1 秒（小件）/1.4 秒（精魄），
+        // 早读＝读个空，而窗口表没页面激活时根本不存在。三路敲门共用同一套读取与去重（见补丁类注释）。
         // 中途用过、现已删除的两版（历史里可取回）：
         //   git show 5736aca:csharp/WkAccess/BM/UI/DropAnnouncer.cs   （数据侧自己开口，09-21~09-27）
         //   git show 4e7749f:csharp/WkAccess/BM/UI/DropLedger.cs      （记账本 + 听锣取便签，09-27~09-28）
+        DropWidgetsPatch.Apply(_harmony);
 
         A11yLog.Info($"{ModNameFull} Init END.");
     }
@@ -451,9 +459,9 @@ public sealed class WkAccess : ICSharpMod
         BattleSpeaker.Stop();
         SceneMonitor.Stop();
         XInputPoller.Stop();
-        MouseHoldKeys.Stop();   // 鼠标键注入轮询停（停时会把按着的左/右键松开，2026-10-03）
+        MouseHoldKeys.Stop();   // J/K 鼠标注入停（2026-10-10 §四.7·7.2 起是事件驱动，停时会把按着的左/右键松开，2026-10-03）
         CameraTurnKeys.Stop();  // 方向键转镜头轮询停（镜头输入是每拍现加的，无需补松开，2026-10-04）
-        KeyboardPoller.Stop();   // 键盘键位轮询停（2026-10-06；这一路只认按下沿，不需要补松开）
+        KeyboardPoller.Stop();   // 键盘键位退订停（2026-10-10 §四.7·7.1 起是事件驱动；这一路只认按下沿，不需要补松开）
         MenuGate.Stop();         // 门自动退出的一次性确认延时放掉（2026-10-10 改事件触发后新增）
         SpatialBeep.Stop();
         EnvironmentScanSpeaker.Stop();   // 扫描后台任务（叮声循环/延迟播报）存活标志关闭（2026-08-11）

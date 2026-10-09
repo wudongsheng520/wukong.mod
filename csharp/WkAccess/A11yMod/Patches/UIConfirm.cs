@@ -28,7 +28,7 @@ internal static class UIConfirmPatch
 {
     const string PageTypeName = "B1UI.GSUI.UIConfirm";
 
-    public static bool Mounted { get; private set; }
+    // 2026-10-11 清理：这里原来有一个 public static bool Mounted，全仓没人读（挂没挂看下面那行日志），已删。
 
     /// <summary>挂补丁（ModMain.Init 在 PatchAll 之后调用）。</summary>
     public static void Apply(Harmony harmony)
@@ -49,7 +49,6 @@ internal static class UIConfirmPatch
             }
             var postfix = AccessTools.Method(typeof(UIConfirmPatch), nameof(H_Construct));
             harmony.Patch(target, postfix: new HarmonyMethod(postfix));
-            Mounted = true;
             A11yLog.Info($"[Confirm] ✅ 已挂 {PageTypeName}.OnUIPageConstructImpl（题面改订 Title/Info 的 prop）");
         }
         catch (Exception ex)

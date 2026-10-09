@@ -108,7 +108,8 @@ static class SoundHintSpeaker
     /// <summary>大件展示收起：纯动效收尾，没信息，已知不念（列进名单只为了别被记成"未收录"）。</summary>
     const string EvtItembigDisappear = "EVT_ui_hud_hint_itembig_disappear";
 
-    /// <summary>灵光点获得：数值由 <see cref="PopupSpeaker"/> 的 LevelUpCheck 轮询念（"灵光点 +N"），
+    /// <summary>灵光点获得：数值由 <see cref="PopupSpeaker"/> 的灵光点 prop 订阅念（"灵光点 +N"，
+    /// 2026-10-10 §四.6·6.1 起订 TalenPointBind；原来那个 LevelUpCheck 轮询已删），
     /// 这里只列进名单不重复念。</summary>
     const string EvtTalentPointGain = "EVT_ui_hud_hint_talentpoint_gain";
 

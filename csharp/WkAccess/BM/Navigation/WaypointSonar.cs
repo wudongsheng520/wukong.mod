@@ -43,9 +43,14 @@ internal static class WaypointSonar
     /// <summary>总开关（<c>nav.marker</c>，默认关）：关着时这一路整个不工作。</summary>
     public static bool Enabled;
 
-    /// <summary>音量（<c>nav.markerVolume</c>，0~100，默认 100）：这一路**响度不随距离衰减**
-    /// （<c>SpatialPingProvider.SetTargetFlat</c>，增益恒 1.0、不做低通；2026-10-09 按实机第一轮反馈改的，
-    /// 用户原话「音效声音太小，尤其是远距离的时候」），所以距离只由节拍表达、音量项就是它的全部；
+    /// <summary>音量（<c>nav.markerVolume</c>，0~100，默认 100）：<b>乘在距离衰减之上</b>的系数，
+    /// 与三类扫描音量同款做法——这一路响度照旧随距离衰减（每米 −6%，走
+    /// <c>SpatialPingProvider.SetTargetCore</c> 那条曲线；玩家口径「音量随距离衰减是空间感的一大因素」），
+    /// 但按"远处也要听得见"另调了两处（2026-10-09，都在 <c>SpatialBeep</c> 里）：<b>最轻档
+    /// 0.15 → <c>MarkerGainFloor</c>（0.30）</b>、<b>不叠</b> 8 米以外那层"越远越闷"的额外压低
+    /// （<c>SpatialPingProvider.ExtraFade = false</c>）。结果：<b>8 米以内一字未变</b>，
+    /// 150 米外从近处的 1/11 变 1/3.3（−20.7 → −10.5 dB），远近落差仍在。
+    /// 距离由节拍（0.3~1 秒）<b>与</b>响度一起表达，这个音量项是这两样之上的总倍数；
     /// 0 = 彻底静音（此时连播放器都不占，<see cref="SpatialBeep.PlayMarkerDedicated"/> 直接返回 false）。</summary>
     public static int Volume = 100;
 
@@ -250,16 +255,12 @@ internal static class WaypointSonar
 
     /// <summary>该不该响（暂停判据，计划 §3.2/§3.7）：剧情 CG、mod 自己的门（设置菜单/复查门/剧情站点菜单/传送确认）、
     /// 游戏的输入型页面或界面输入态 → 暂停（<b>锚点留着</b>，回到战斗主页面继续响）。
+    /// <para><b>判据本体 2026-10-09 搬到 <see cref="MenuGate.OffBattleMain"/></b>：用户当天要求「声呐信标和路标声呐一样，
+    /// 只能在战斗主界面中被触发」，声呐信标（<c>NavigationBeacon</c>）的"响"要用逐字同一份，两处共用一份、不许各写一套
+    /// （本方法现在只是那一句的门面，行为一字未变）。</para>
     /// <para>与 <see cref="CanOperate"/> 的区别：那边决定"按键算不算数"（只认战斗主页面）；
     /// 这边决定"已经挂着的那一声还响不响"。</para></summary>
-    static bool Paused()
-    {
-        if (CgSpeaker.IsInCg) return true;
-        if (EnvironmentScanSpeaker.IsInputPageBlocked() || MenuGate.UiInputMode()) return true;
-        if (SettingsMenu.IsOpen || ReviewMode.IsOpen) return true;
-        if (NavMenu.CurrentMode != NavMenu.Mode.Idle) return true;
-        return false;
-    }
+    static bool Paused() => MenuGate.OffBattleMain(out _);
 
     /// <summary>换图了吗（比对挂上时记的图号）。当时判不出（0）或现在判不出（0）→ 不算换图，别拿读不到当证据。</summary>
     static bool MapChanged()

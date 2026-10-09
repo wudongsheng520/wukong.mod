@@ -18,7 +18,9 @@ namespace WkAccess.A11yMod.Patches;
 /// <para>所以只需要挂这一个方法就是"格子焦点事件"，而且它是**写面板那一下**，postfix 里读面板
 /// 一定读到的就是刚聚焦的那件。翻页另有 <c>OnSwitchPage(int)</c>（<c>UIChapterAward.cs:333</c>，
 /// <c>case 3</c>＝奖励页、<c>case 4</c>＝结束页），页面存亡有
-/// <c>OnUIPageConstructImpl/OnUIPageDestructImpl</c>。四条一起，这一页**零定时器**。</para>
+/// <c>OnUIPageConstructImpl/OnUIPageDestructImpl</c>。四条一起，这一页自己不建任何定时器
+/// （"页面在不在栈顶"仍由 <c>ChapterAwardAnnouncer.Poll</c> 兜——该页实测不发 <c>Evt_UIActived</c>，
+/// 那支 2 秒后备表里的入口必须留）。</para>
 ///
 /// <para><b>为什么按名字挂、不用 <c>[HarmonyPatch]</c> 属性走 PatchAll</b>：属性式补丁全在
 /// <c>ModMain</c> 那一次 <c>PatchAll()</c> 里一起挂，任何一个目标找不到都会抛出去，连累后面所有
@@ -28,8 +30,8 @@ namespace WkAccess.A11yMod.Patches;
 /// </summary>
 internal static class ChapterAwardPatch
 {
-    /// <summary>四条钩子是否都挂上了（有没挂上的 → 日志里写明是哪条，对应那部分不播报）。</summary>
-    public static bool Mounted { get; private set; }
+    // 2026-10-11 清理：这里原来有一个 public static bool Mounted（"四条钩子是否都挂上了"），
+    // 全仓没人读（挂没挂看下面那行日志），已删。
 
     /// <summary>挂补丁（ModMain.Init 在 PatchAll 之后调用，与 QuickItemSelectPatch 同批）。</summary>
     public static void Apply(Harmony harmony)
@@ -39,9 +41,8 @@ internal static class ChapterAwardPatch
         ok &= Hook(harmony, "OnUIPageDestructImpl", null, nameof(H_Destruct), "页面销毁");
         ok &= Hook(harmony, "OnSwitchPage", new[] { typeof(int) }, nameof(H_SwitchPage), "翻页");
         ok &= Hook(harmony, "SetFocusItem", new[] { typeof(DSRoleItem) }, nameof(H_FocusItem), "奖励格子焦点");
-        Mounted = ok;
         A11yLog.Info(ok
-            ? "[通关结算] ✅ 事件钩子全挂上：格子焦点／翻页／构造／销毁（全页零定时器）"
+            ? "[通关结算] ✅ 事件钩子全挂上：格子焦点／翻页／构造／销毁（本页不自建定时器）"
             : "[通关结算] ⚠ 有事件钩子没挂上（见上面各行），对应那部分不播报（游戏里其余照旧）");
     }
 

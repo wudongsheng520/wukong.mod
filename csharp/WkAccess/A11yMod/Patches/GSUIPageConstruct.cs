@@ -22,7 +22,7 @@ namespace WkAccess.A11yMod.Patches;
 /// </summary>
 internal static class GSUIPageConstructPatch
 {
-    public static bool Mounted { get; private set; }
+    // 2026-10-11 清理：这里原来有一个 public static bool Mounted，全仓没人读（挂没挂看下面那行日志），已删。
 
     /// <summary>挂补丁（ModMain.Init 在 PatchAll 之后调用）。</summary>
     public static void Apply(Harmony harmony)
@@ -37,7 +37,6 @@ internal static class GSUIPageConstructPatch
             }
             var postfix = AccessTools.Method(typeof(GSUIPageConstructPatch), nameof(H_Construct));
             harmony.Patch(target, postfix: new HarmonyMethod(postfix));
-            Mounted = true;
             A11yLog.Info("[SceneMonitor] ✅ 已挂 GSUIPage.OnUIPageConstruct（页面构造补登记，替掉 3 秒顶页巡检）");
         }
         catch (Exception ex)

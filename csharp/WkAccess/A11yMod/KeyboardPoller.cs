@@ -35,14 +35,25 @@ internal enum KeyMod
 /// 根本不看修饰键，按住 Shift 疾跑时按 G/H/Tab/F3/回车…照样认；只有"同一个键上有好几个动作"
 /// 的地方才写死要求（回车那三条、O/U/I 的正反向、反斜杠那三个）。</para>
 ///
-/// <para><b>按下沿与自动重复</b>：转发处<b>一句过滤都没有</b>（游戏只在另一个对象的私有事件上
-/// 用 <c>IsRepeatAction</c> 过滤，我们订不到）→ 系统长按自动重复会照样送进来。
-/// 自己一张 <c>_down</c> 表认边沿：已经在表里 = 自动重复，直接丢；没在 = 新按下，派发。
-/// 键松开由 <c>Evt_OnKeyUpEvent</c> 清表。</para>
+/// <para><b>按下沿与自动重复</b>：转发处<b>一句过滤都没有</b>（游戏自己在
+/// <c>b1\UGSKeyEvent.cs:240</c> 用 <c>UGSE_UINavigationFuncLib.IsRepeatAction</c> 过滤，我们订的是
+/// <c>UInputPreProcEvent</c> 那条零过滤的转发，抄不到那层）→ 系统长按自动重复会照样送进来。
+/// 自己一张 <c>_down</c> 表认边沿，<b>判据是"值"不是"在不在表里"</b>：
+/// 值 <c>true</c> = 这个键此刻还按着 = 自动重复，丢；值 <c>false</c> 或没有这条 = 新按下，派发。
+/// 键松开由 <c>Evt_OnKeyUpEvent</c> 把值置回 <c>false</c>——这条链上 KeyUp 一定会来：游戏自己就把
+/// 原生 <c>InputPreProc.OnKeyUpEvent</c> 绑到了 <c>UInputPreProcEvent.OnKeyUpEvent</c>
+/// （反编译 <c>b1\FInputPreProcTracker.cs:22</c>，<c>:37</c> 解绑；另有
+/// <c>UGSInputSettingsPreProcEvent.cs:89-102</c> 拿它做按键重绑）。</para>
 ///
-/// <para><b>丢一次 KeyUp 怎么办</b>（切窗口出去时必然发生：游戏收不到 up，而它自己在失焦时
-/// flush 出来的是 Completed 而不是 KeyUp）→ 表里会残留。这里不另起看门狗，而是用一条廉价的
-/// "陈旧判定"：<b>距上一次按键事件超过 <see cref="StaleClearMs"/> 就把整张表清掉</b>。
+/// <para><b>⚠ 2026-10-11 修的那个 bug（实机表现 = "只有按的第一下生效"）</b>：原来判据写的是
+/// <c>_down.ContainsKey(key)</c>（"这个键来没来过"），而 <c>OnKeyUp</c> 只把值置 <c>false</c>、
+/// <b>不把键删掉</b> → 任何一个键在<b>第一下之后</b>就永远被当成"自动重复"丢掉；只有
+/// "距上一次按键事件超过 <see cref="StaleClearMs"/> 毫秒"那条陈旧判定碰巧整表清空时才又能响一下。
+/// 改成看值以后"按下 → 松开 → 再按下"才真的成立。</para>
+///
+/// <para><b>丢一次 KeyUp 怎么办</b>（切窗口出去时可能发生：游戏收不到 up，而它自己在失焦时
+/// flush 出来的是 Completed 而不是 KeyUp）→ 表里的值会停在"按着"。这里不另起看门狗，而是用一条
+/// 廉价的"陈旧判定"：<b>距上一次按键事件超过 <see cref="StaleClearMs"/> 就把整张表清掉</b>。
 /// 代价是"长按某键静默超过 2 秒后，那一次自动重复会被当成新按下"（人体不可能做到：系统重复
 /// 间隔是几十毫秒）；换来的是"切窗口回来第一下不会被吞"。</para>
 ///
@@ -52,7 +63,10 @@ internal enum KeyMod
 ///
 /// <para><b>日志</b>：每一下都留一行 Info —— <c>[键位] 按下: O（Shift=否 Ctrl=否 Alt=否）</c>；
 /// "键有绑定但修饰键组合没匹配上"也留一行。诊断口径不变：没有 <c>[键位]</c> 行 = 这一下没到 mod；
-/// 有行 + "忽略" = 到了但被守卫挡了；有行 + 动作 = 正常。</para>
+/// 有行 + "忽略" = 到了但被守卫挡了；有行 + 动作 = 正常。
+/// 另有两条<b>每次启动各只出一次</b>的取证行，专治"按下沿到底认没认对"：
+/// <c>✅ 首次收到按键松开事件: …</c>（这条链上 KeyUp 确实会来）与
+/// <c>系统自动重复已丢弃（首次: …）</c>（边沿判定真的在干活）。</para>
 ///
 /// <para><b>热重载</b>：Mono 卸不掉旧程序集，旧实例的委托可能还挂在游戏事件字段上
 /// （<c>BGW_EventCollection.OnShutdown</c> 只在 CoreCLR 下清字段）→ 回调第一句先看
@@ -68,10 +82,11 @@ internal static class KeyboardPoller
     /// 收不到的 KeyUp 会留成脏账，用它兜掉（见类注释）。</summary>
     const int StaleClearMs = 2000;
 
-    /// <summary>一个动作（同一按键上可以挂几条，靠修饰键区分）。</summary>
+    /// <summary>一个动作（同一按键上可以挂几条，靠修饰键区分）。
+    /// 2026-10-11 清理：原来这里还有一个 <c>FKey Key</c> 字段（旧轮询时代留下的、老名字叫 Vk），
+    /// 键本身就是 <see cref="_byKey"/> 的字典键，那个副本从来没人读，已删。</summary>
     sealed class Binding
     {
-        public FKey Key;
         public string Name = "";
         public Action Fn = delegate { };
         public KeyMod Shift = KeyMod.Any;
@@ -82,8 +97,10 @@ internal static class KeyboardPoller
     static readonly object _lock = new();
     static readonly List<Binding> _all = new();                       // 只为开机那行汇总日志
     static readonly Dictionary<FKey, List<Binding>> _byKey = new();    // 键 → 该键上的所有绑定
-    static readonly Dictionary<FKey, bool> _down = new();              // 按着的键（认边沿用）
+    static readonly Dictionary<FKey, bool> _down = new();              // 键 → 此刻是否按着（true=按着，认边沿用）
     static readonly List<string> _unmapped = new();                    // 映射不到游戏键的（开机点名）
+    static readonly HashSet<FKey> _upSeen = new();                     // "首次收到松开"取证行，每键一次
+    static bool _repeatLogged;                                          // "自动重复已丢弃"取证行，一次
 
     static volatile bool _running;
     static bool _warnedUnfocused;
@@ -128,8 +145,10 @@ internal static class KeyboardPoller
         Key.N => EKeys.N,
         Key.L => EKeys.L,
         Key.Y => EKeys.Y,
-        Key.J => EKeys.J,        // J/K 本体由 MouseHoldKeys 消费，但它用的是同一张映射表
-        Key.K => EKeys.K,
+        // 2026-10-11 清理：原来这里还有 Key.J / Key.K 两条，注释写着"J/K 用同一张映射表"——那句不成立：
+        // J/K 本体在 MouseHoldKeys 里直接比 EKeys.J / EKeys.K，本表所有 Bind 调用点一处都没传过 J/K，
+        // 这两条永远走不到。已删（万一以后真有键位走这张表传 J/K，会落进 _unmapped 并在开机日志点名，
+        // 不会静默失效）。
         Key.OEM_5 => EKeys.Backslash,
         Key.PRIOR => EKeys.PageUp,
         Key.NEXT => EKeys.PageDown,
@@ -160,7 +179,7 @@ internal static class KeyboardPoller
                 list = new List<Binding>();
                 _byKey[fk.Value] = list;
             }
-            var b = new Binding { Key = fk.Value, Name = name, Fn = fn, Shift = shift, Ctrl = ctrl, Alt = alt };
+            var b = new Binding { Name = name, Fn = fn, Shift = shift, Ctrl = ctrl, Alt = alt };
             list.Add(b);
             _all.Add(b);
         }
@@ -169,11 +188,9 @@ internal static class KeyboardPoller
     public static void Start()
     {
         if (_running) return;
-        lock (_lock)
-        {
-            _down.Clear();
-            foreach (var k in _byKey.Keys) _down[k] = false;
-        }
+        lock (_lock) { _down.Clear(); }
+        _upSeen.Clear();
+        _repeatLogged = false;
         _warnedUnfocused = false;
         _running = true;
         try { AppDomain.CurrentDomain.SetData(SlotInstance, _token); } catch { }
@@ -273,10 +290,21 @@ internal static class KeyboardPoller
             if (now - _lastEventAt > StaleClearMs) _down.Clear();   // 陈旧账（切窗口丢 KeyUp）一次性清掉
             _lastEventAt = now;
 
-            if (_down.ContainsKey(key)) { _down[key] = true; return; }   // 已在表里 = 系统自动重复
-            _down[key] = true;
-
             if (!_byKey.TryGetValue(key, out var list)) return;   // 没绑过这个键：静默（与旧口径一致）
+
+            // 边沿判定看的是**值**（此刻是否真按着），不是"这个键在不在表里"。
+            // 2026-10-11 修：原来写 ContainsKey + OnKeyUp 只置 false 不删键 → 每个键在"第一下"
+            // 之后就永远被当成自动重复吞掉，实机表现就是"只有按的第一下生效"。
+            if (_down.TryGetValue(key, out var held) && held)
+            {
+                if (!_repeatLogged)
+                {
+                    _repeatLogged = true;
+                    A11yLog.Info($"[键位] 系统自动重复已丢弃（首次: {key}）—— 按住不放只算一下");
+                }
+                return;
+            }
+            _down[key] = true;
 
             if (!GameWindow.IsForeground())
             {
@@ -293,14 +321,23 @@ internal static class KeyboardPoller
         catch (Exception ex) { A11yLog.Warning($"[键位] 按下处理异常: {ex.Message}"); }
     }
 
-    /// <summary>松开：把键从"按着"表里摘掉（下一次按下才算新一下）。</summary>
+    /// <summary>松开：把键从"按着"表里摘掉（把值置回 <c>false</c>——下一次按下才算新一下）。
+    /// 只对<b>绑过的键</b>记账：没绑的键根本不进表，省掉"全键盘每个键都写一次字典"。</summary>
     static void OnKeyUp(FKeyEvent e)
     {
         try
         {
             if (!_running) return;
+            if (!IsSlotOwner())
+            {
+                Unbind();   // 热重载：与 OnKeyDown 同款，旧实例立刻摘掉自己
+                return;
+            }
             var key = UGSE_EngineFuncLib.GetInputKey(e);
+            if (!_down.ContainsKey(key)) return;
             _down[key] = false;
+            if (_upSeen.Add(key))
+                A11yLog.Info($"[键位] ✅ 首次收到按键松开事件: {key}（自动重复判定靠它复位）");
         }
         catch { }
     }

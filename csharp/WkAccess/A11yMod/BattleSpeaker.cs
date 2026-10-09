@@ -373,7 +373,8 @@ public static class BattleSpeaker
             int stancePct = (int)System.Math.Round(s.Stance);
             var text = $"血量{hpPct}%，蓝量{mpPct}%，棍势{stancePct}%";
             // 葫芦剩余饮数（2026-10-03 用户键位表 H 那条写的是「血量、葫芦、状态」）：
-            // 与喝葫芦播报（PopupSpeaker.GourdDrinkCheck）同源，取 EBGUAttrFloat.BloodBottomNum。
+            // 与喝葫芦播报（PopupSpeaker.OnGourdAttrChanged → FlushGourdDrink）同源，
+            // 取 EBGUAttrFloat.BloodBottomNum（2026-10-10 §四.6·6.1 前那条 GourdDrinkCheck 轮询已删）。
             // 读不到 / 玩家未就绪 → 省略这一段，绝不念成「葫芦-1次」。
             var gourd = ReadGourdLeft();
             if (gourd != null) text += $"，葫芦{gourd}次";

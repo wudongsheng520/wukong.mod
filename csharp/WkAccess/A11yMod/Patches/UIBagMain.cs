@@ -26,14 +26,12 @@ internal static class BagMainPatch
 {
     const string PageTypeName = "B1UI.GSUI.UIBagMain";
 
-    /// <summary>钩子是否挂上了。</summary>
-    public static bool Mounted { get; private set; }
+    // 2026-10-11 清理：这里原来有一个 public static bool Mounted，全仓没人读（挂没挂看下面那行日志），已删。
 
     /// <summary>挂补丁（ModMain.Init 在 PatchAll 之后调用）。</summary>
     public static void Apply(Harmony harmony)
     {
         bool ok = Hook(harmony, "OnUIPageConstructImpl", nameof(H_Construct), "页面构造");
-        Mounted = ok;
         A11yLog.Info(ok
             ? "[BagMain] ✅ 已挂 UIBagMain.OnUIPageConstructImpl（行囊二级分类改订 WorkingTab，本页零轮询）"
             : "[BagMain] ⚠ 钩子没挂上 → 行囊页二级分类不会念（已无轮询兜底），把上面那行日志发我");

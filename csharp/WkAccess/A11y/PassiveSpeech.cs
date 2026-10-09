@@ -119,7 +119,7 @@ public static class PassiveSpeech
         A11yTolk.Speak(text, interrupt: true);
 
         // 第一次遇到被动播报（且读屏确实是 NVDA）→ 把能力探测丢到后台线程去，别占游戏线程；
-        // 从**下一次**被动播报起走直连。探测结论见 NvdaDirect.ProbeNote 那行日志。
+        // 从**下一次**被动播报起走直连。探测结论见 NvdaDirect 那行「直连通道探测：…」日志。
         if (nvda && !_probeStarted) StartWorker();
     }
 

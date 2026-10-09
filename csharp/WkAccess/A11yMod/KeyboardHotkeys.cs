@@ -282,10 +282,19 @@ internal static class KeyboardHotkeys
     }
 
     /// <summary>Alt+\：声呐信标开关（原 Ctrl+A，2026-10-02 撤键后只剩设置菜单，这里给键盘留个快捷键）。
-    /// 与设置菜单里那一项共用 <see cref="NavigationBeacon"/>，两边永远同一个状态。</summary>
+    /// 与设置菜单里那一项共用 <see cref="NavigationBeacon"/>，两边永远同一个状态。
+    /// <para><b>2026-10-09 用户口径</b>：「声呐信标和路标声呐一样，只能在战斗主界面中被触发」——
+    /// 这一下也上了和 <c>F2</c>/<c>F3</c>、退格同一道<b>战斗主界面闸</b>（<see cref="MenuGate.CanOpenInBattle"/>）：
+    /// 非战斗主页面里按了一律不生效，<b>开、关两个方向都挡</b>（与路标声呐的退格同款——那一下也不分开关）。
+    /// 被挡时<b>不出声</b>，只在日志里留一行 Info；设置菜单那条入口不必另加闸（那扇门本身就只在战斗主界面能开）。</para></summary>
     public static void ToggleBeacon()
     {
         Fire("Alt+\\ 声呐信标开关");
+        if (!MenuGate.CanOpenInBattle(out string why))
+        {
+            A11yLog.Info($"[键位] Alt+\\ 忽略：声呐信标只在战斗主界面能开关（{why}）");
+            return;
+        }
         try
         {
             bool on = !NavigationBeacon.IsEnabled;
