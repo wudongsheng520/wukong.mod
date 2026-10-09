@@ -9,13 +9,18 @@ namespace WkAccess.BM.UI;
 /// 阻塞式教学弹窗——画面停顿、挡住输入，文本如"定身法/法术/将手一指…/确定"。
 /// 读取路径：页面实例字段反射——先按常见命名（TxtTitle/TxtDesc/TxtConfirm 等），
 /// 再枚举 UWidget 字段兜底（不依赖具体命名），富文本标签清理。
-/// 触发通道：SceneMonitor.OnEvtUIActived（即时）+ Poll（热重载兜底），与 GuidePopboxSpeaker 同款。
+/// 触发通道：SceneMonitor.OnEvtUIActived（即时）+ <b>2026-10-10 性能改造 §四.6·6.1 起</b>：
+/// ① 白名单五页各自订数据 prop / 挂游戏自己的回调（内容一就位就念）；
+/// ② 通用兜底路径只在"页面激活窗口表"里跑（激活后 20 秒内 200ms 一拍，过期关表）——
+/// <b>原来那支无条件常驻的 200ms 定时器已整支删除</b>。
 ///
 /// 2026-09-28（用户拍板"重构掉落物播报，换回第一个最原始的那个"）：**掉落朗读回退到最原始的面板路**——
 /// 物品/灵蕴/精魄不再走"听音效取便签"（DropLedger 已整体删除），改回读 UIMDropMain 面板
 /// （<see cref="CollectDropGains"/>，即 2026-09-21 停用的那套 HandleDropAnnounce）。
 /// 同时按用户当天定的规矩补掉老版那个"被教学横幅整段饿死"的坑：**横幅在屏上就把话攒着不念，
 /// 等横幅消失再念**（用户原话："排队到横幅消失后再念……不是等多少秒，而是横幅消失后"）。
+/// 2026-10-10 只换"什么时候去看一眼面板"：敲门声 = 面板自己的数据 prop（<c>DSDropMain.DropItemData</c>），
+/// 文本口径与开口时机一个字没改。
 /// </summary>
 public static class PopupSpeaker
 {
@@ -75,9 +80,14 @@ public static class PopupSpeaker
     /// 真实弹窗在重试/轮询路径必须优先找它。</summary>
     static int? _lastRealPopupId;
 
-    /// <summary>页面激活事件通道（SceneMonitor.OnEvtUIActived 调用）。</summary>
+    /// <summary>页面激活事件通道（SceneMonitor.OnEvtUIActived 调用）。2026-10-10 起它还兼两件事：
+    /// ① 顺带对一次订阅（换图/新 GameInstance 后的重订点）；② 开/续"页面激活窗口表"——
+    /// 窗口内才有 200ms 的通用兜底路径，没有页面激活时这支表根本不存在。</summary>
     public static void NotifyPageActivated(EnPageID pageId)
     {
+        if (!_running) return;
+        EnsureSubscriptions();
+        OpenActivationWindow();
         if (!_popupPages.Contains(pageId)) return;
         if (_noTextPages.Contains(pageId)) return;   // 无文本动画容器：不占优先位（2026-08-12）
         _lastActivatedId = (int)pageId;   // 记录最近激活（FindPopupPage 优先找它）
@@ -85,21 +95,78 @@ public static class PopupSpeaker
         TryAnnounce();
     }
 
-    /// <summary>内部高频轮询定时器（2026-08-12 修复）。原 Poll 由 SceneMonitor 的 2s 后备
-    /// 定时器驱动——掉落物品 Show 窗口（~5.6s/件，探针实锤 ShowTime=5.6）与 DropSpecial
-    /// 视图晚绑定（激活 ~6s 后才绑定，绑定后玩家常立即按确定关闭，绑定→关闭窗口实测 0.26s）
-    /// 都是瞬态，2s 轮询大量错过（17:04 紫芝/龙胆采集全程未播报、定身法教学只读到"获得
-    /// 定身法"）。改由本类自管 200ms 定时器（游戏线程），TryAnnounce 内容 diff 防重防刷屏。</summary>
-    static System.Threading.Timer? _pollTimer;
-    static bool _pollTimerRunning;
-    static long _lastFullPollTick;      // 全量 TryAnnounce 节流（200ms）
-    static long _lastDsBindCheckTick;   // DropSpecial 视图绑定快检节流（100ms）
+    /// <summary>页面关闭（SceneMonitor.OnEvtUIActived 的 active=false 分支调用）：
+    /// 横幅/弹窗一关就是"该念掉落的时候"（2026-09-28 用户定的规矩：等横幅消失才念，不是等多少秒）。
+    /// ⚠ 需要 SceneMonitor 关页分支加一行 <c>PopupSpeaker.NotifyPageClosed((EnPageID)pageId);</c>——
+    /// 没加也不丢功能（窗口表与一次性 20 秒保险都会兜到），只是可能晚 ≤200ms 或最多 20 秒。</summary>
+    public static void NotifyPageClosed(EnPageID pageId)
+    {
+        try { if (_running) FlushPendingDropSpeech(); } catch { }
+    }
+
+    // ── 页面激活窗口表（2026-10-10 性能改造 §四.6·6.1）──
+    // 原来本类自管一支**无条件常驻**的 200ms 定时器（FastPoll，全项目唯一）：Mod 一起来就跑，
+    // 跟有没有弹窗无关。现在改成两条路：
+    //   ① 白名单五页各自订自己的数据 / 挂游戏自己的回调 → 内容一就位就念（零延迟、零轮询）；
+    //   ② 通用兜底路径 TryAnnounce()（负责白名单外的新弹窗 + 晚绑定重试）只在"刚有页面激活"的
+    //      窗口里跑：任何页面激活即开窗，窗口内 200ms 一拍，**过期 20 秒就把表 Dispose 掉**——
+    //      没有页面激活时这支表根本不存在（这才是"撤掉无条件轮询"的落点）。
+    // 20 秒的依据：晚绑定实测最坏 17 秒（DropSpecial 视图字段激活后 ~6s 绑定、
+    // GuideNormal 激活后 17s 才显示，见 :53-54 与 §四.6·6.1）。
+    static System.Threading.Timer? _windowTimer;
+    static long _windowUntil;           // 窗口截止时刻（Environment.TickCount）
+    const int WindowMs = 20_000;
+    const int WindowTickMs = 200;
+
     static long _lastEmptyTextDiagTick; // "页面在但读不到文本"诊断节流（3s，2026-09-20）
-    /// <summary>空闲降频（2026-08-21 性能优化）：连续 10 次（2 秒）没找到弹窗 → 定时器
-    /// 从 200ms 降到 1s；一旦出现弹窗立即切回 200ms。FindPopupPage 每次都要遍历所有
-    /// 显示中的页面，空闲时纯属白干；有弹窗时的内容 diff 节奏完全不变。</summary>
-    static bool _slowMode;
-    static int _emptyMissCount;
+
+    // ── 掉落：防哑巴保险改成"入队时起一支一次性 20 秒延时"（不是周期表）──
+    static System.Threading.Timer? _dropGuardTimer;
+    static long _lastDropNameDiagTick;      // 掉落条目读不出名/枚举为空的诊断节流（5s）
+    static long _lastHoldGuardLogTick;      // 防哑巴保险触发日志节流（3s）
+    /// <summary>防哑巴保险：横幅压了这么久还压着就先念（正常路径永远走不到这里；
+    /// 用户要的是"等横幅消失"，这条只是防"横幅判定卡住 → 掉落永远哑巴"）。</summary>
+    const int DropHoldGuardMs = 20_000;
+
+    // ── 进程级实例令牌（2026-10-10）：热重载时旧程序集的回调可能还挂在游戏的 prop 上
+    // （BGW_EventCollection.OnShutdown 只在 CoreCLR 下清字段）→ 所有回调第一句都问一句
+    // "槽位还是不是我"，不是就什么都不做（防"响两下"）。──
+    const string SlotInstance = "WkAccess.PopupSpeaker.Instance";
+    static readonly object _token = new();
+    static bool _running;
+    static bool IsSlotOwner()
+    {
+        try { return ReferenceEquals(AppDomain.CurrentDomain.GetData(SlotInstance), _token); }
+        catch { return true; }
+    }
+
+    // ── (1) 打坐 + 升级：订游戏自己的三个进度 prop（2026-10-10）──
+    // 一次订阅同时替掉原来的 MeditationCheck()（武装快照 + 轮询检测灵光点上升）与
+    // LevelUpCheck()（轮询检测等级/灵光点上升）——那两套的状态（_medArmed/_medXp/_medLevel/
+    // _medTalent/_levelBaseReady/_lastLevel/_lastTalent）全是为"轮询抓不到一帧瞬态"而生的，随轮询一起删。
+    // 经验（XpBind）也订，但<b>只在 Reason.Value == 114（打坐）时动作</b>：非 114 的增量归
+    // SoundHintSpeaker（它排掉了 114），两边分工、谁也不念两遍。
+    static GSUIBiProp<int>? _levelProp, _talentProp, _xpProp;
+    static GSUIBiProp<int>.ValueChangedHandler? _hLevel, _hTalent, _hXp;
+    static System.Threading.Timer? _progressFlushTimer;   // 一次性：同一次奖励的几个部位攒成一句
+    static string? _progXpPart, _progLevelPart, _progTalentPart;   // 本次待念的部位（经验/等级/灵光点）
+    static string? _progressLogTag;      // "med"=打坐 / "level"=升级（日志口径沿用 [Meditation]/[LevelUp]）
+    const int ProgressCoalesceMs = 60;   // 同一次奖励里几根 prop 先后到达 → 攒 60ms 合成一句
+
+    // ── (2) 喝葫芦：订葫芦控件那条属性通知（2026-10-10）──
+    // 游戏自己的用法见 b1.UI\BI_GourdCS.cs:50（OnUIConstruct 里
+    // AttrContainer = B1GSUIActorMgr.Get(this).GetBattleData<DS_IBUC_AttrContainer>(B1ActorTag.CurPlayerActor)，
+    // 然后 BindFloatAttrsOnSetIdxValue(OnBindOnSetIdxValueChange)；:188 用 UnBind 解除，
+    // :169 判 186 == AttrId 就是饮数）。声明在 b1.UI\DS_IBUC_AttrContainer.cs:25 / 解除 :40。
+    static DS_IBUC_AttrContainer? _gourdContainer;
+    static int _gourdBindIdx = -1;
+    static Action<int, float, float>? _gourdHandler;
+    static System.Threading.Timer? _gourdTimer;    // 一次性：变化后 200ms 读回复量（不是周期表）
+    static float _gourdPrevHp, _gourdPrevMp;       // "喝之前"的血/气力（变化那一拍抓）
+    static int _gourdDrinkLeft;                    // 喝完之后剩余饮数
+    static long _lastGourdSkipLogTick;             // 垃圾读数跳过日志节流（2026-09-09）
+    /// <summary>变化后等这么久再读血量/气力：治疗还没落地，同一拍读会读成 0（只报剩余）。</summary>
+    const int GourdReplyDelayMs = 200;
 
     // ── 掉落面板朗读（2026-08-12 建，2026-09-21 停用，2026-09-28 回退重启 + 横幅让路）──
     /// <summary>已抓到的掉落键（"槽位索引|获得X×N" / "mid|…" / "spirit|…"）：槽位退场即移除，
@@ -107,315 +174,604 @@ public static class PopupSpeaker
     static readonly HashSet<string> _announcedDropKeys = new();
     /// <summary>待念队列：面板上抓到的新东西先攒这里。有横幅在屏上就压着，等横幅消失再一起念。</summary>
     static readonly List<string> _pendingDropSpeech = new();
-    static long _pendingSince;              // 待念队列里第一件是什么时候攒上的（只给防哑巴保险用）
-    static long _lastDropNameDiagTick;      // 掉落条目读不出名/枚举为空的诊断节流（5s）
-    static long _lastHoldGuardLogTick;      // 防哑巴保险触发日志节流（3s）
-    /// <summary>防哑巴保险：横幅压了这么久还压着就先念（正常路径永远走不到这里；
-    /// 用户要的是"等横幅消失"，这条只是防"横幅判定卡住 → 掉落永远哑巴"）。</summary>
-    const int DropHoldGuardMs = 20_000;
 
-    // ── 打坐奖励播报（2026-08-27 方案 A，老师改法）──
-    // 背景：打坐奖励（经验/灵光点/等级）是"一帧瞬态"——UIMDropMain.MeditationDropData
-    // 从填值到 Reset 不到一帧（16ms），轮询永远抓不到（实测日志数值全空实锤）；
-    // 初版用 DropTalentPointNum 边缘检测，老师复核发现该字段只设不复位 + 值会重复
-    // （两次打坐都是 +1），重新武装后读遗留值必误触发，第二次打坐必漏——弃用。
-    // 现方案：打坐点报告时拍快照（经验/等级/灵光点）→ 轮询检测"灵光点增加"即触发
-    // （灵光点单调递增、只有打坐/章节结算给，打架/上香不给，信号干净不残留不重复）
-    // → 当前值减快照差值播报（只播实际变化的：经验/灵光点/升级，口径同 ChapterAward）。
-    static bool _medArmed;
-    static long _medArmedAt;
-    static int _medXp, _medLevel, _medTalent;
-    const int MeditationArmWindowMs = 300_000;   // 武装窗口：靠近打坐点后 5 分钟
+    // ── (3) 掉落敲门声：订掉落面板自己的数据 prop（2026-10-10）──
+    // 游戏自己的绑定见 B1UI.GSUI\UIMDropMain.cs:195 BindValueToCustom(DropMainData.DropItemData, OnDropItemChange)
+    // 与 :199（SpecialTips）；prop 本身声明在 DSDropMain.cs:161 / :171（类型是 DSDropMain 的嵌套 GSAction 子类）。
+    // ⚠ 敲门声只决定"什么时候去读面板"——文本一个字都不由它生成（见 DropKnock）。
+    static GSUIPage? _dropPage;                    // 常驻的 UIMDropMain 实例
+    static long _dropPropCheckTick;                // 掉落 prop 复查节流（2s，只在页面激活事件里走到）
+    static GSUIBiProp<DSDropMain.ASetDropItem>? _dropItemDataProp;
+    static GSUIBiProp<EDropSpecialTipsType>? _specialTipsProp;
+    static GSUIBiProp<DSDropMain.ASetDropItem>.ValueChangedHandler? _hDropItemData;
+    static GSUIBiProp<EDropSpecialTipsType>.ValueChangedHandler? _hSpecialTips;
 
-    // ── 战斗升级播报（2026-08-28 老师方案）──
-    // 轮询检测等级/灵光点上升即播报：等级只升不减、灵光点单调递增（升级/打坐/
-    // 章节结算才给），边缘检测干净无"值重复"。基线首次进游戏建立不播报，
-    // 热重载（Start）复位防误报。复用 FastPoll，不新增定时器。
-    static bool _levelBaseReady;
-    static int _lastLevel, _lastTalent;
+    // ── (4) 弹窗正文：白名单页自己的数据 prop（订在各自页面构造钩子里，见 Patches\UI*.cs）──
+    /// <summary>UICommTips 的提示数据：39/40/98 三个页面 ID 共用同一个 DSCommTips，
+    /// 三支 prop（TipsData/BlockTipsData/GMTipsData）各订一次 → 用列表存。</summary>
+    static readonly List<GSUIBiProp<DSTipsData>> _commTipsProps = new();
+    static GSUIBiProp<DSTipsData>.ValueChangedHandler? _hCommTips;
+    static GSUIBiProp<BUI_Widget>? _simpleTipsProp;
+    static GSUIBiProp<BUI_Widget>.ValueChangedHandler? _hSimpleTips;
+    static GSUIBiProp<DSGuide.AUpdateGroupGuideState>? _guideGroupProp;
+    static GSUIBiProp<DSGuide.AUpdateNodeGuideState>? _guideNodeProp;
+    static GSUIBiProp<DSGuide.AUpdateGroupGuideState>.ValueChangedHandler? _hGuideGroup;
+    static GSUIBiProp<DSGuide.AUpdateNodeGuideState>.ValueChangedHandler? _hGuideNode;
 
-    // ── 喝葫芦播报（2026-08-28 老师方案）──
-    // 轮询检测葫芦剩余饮数（BloodBottomNum）下降 = 喝了一口（回土地庙/休息
-    // 补充会上升，不算喝）→ 与上一轮血量/气力差值得回复量 → 播报
-    // "回复生命X，回复气力Y，剩余Z次"（满血喝只报剩余）。泡制物效果
-    // （HudEffectDesc）为第二步，本次不做。失败（异常）跳过本轮不动基线。
-    static bool _gourdBaseReady;
-    static int _lastBloodBottomNum;
-    static float _lastHp, _lastMp;
-    static long _lastGourdSkipLogTick;   // 垃圾读数跳过日志节流（2026-09-09）
-
-    /// <summary>启动高频轮询（SceneMonitor.Start 调用）。</summary>
+    /// <summary>启动（SceneMonitor.Start 调用）。2026-10-10 起本类**没有常驻定时器**了：
+    /// 这里只置令牌、清状态，并补订一次游戏 prop（世界还没起来就等下一次页面激活事件重试）。</summary>
     public static void Start()
     {
-        if (_pollTimerRunning) return;
-        _pollTimerRunning = true;
-        _slowMode = false;      // 热重载复位空闲降频状态（2026-08-21）
-        _emptyMissCount = 0;
-        _levelBaseReady = false;   // 热重载复位升级/葫芦基线（防旧基线误报，2026-08-28）
-        _gourdBaseReady = false;
+        _running = true;
+        try { AppDomain.CurrentDomain.SetData(SlotInstance, _token); } catch { }
+        _lastSeenText = null;
         // 热重载复位掉落朗读状态（旧程序集残留的键/待念队列不许接着用，2026-09-28）
         _announcedDropKeys.Clear();
         _pendingDropSpeech.Clear();
-        _pendingSince = 0;
-        _pollTimer = new System.Threading.Timer(_ =>
-        {
-            try
-            {
-                FThreading.RunOnGameThread(() =>
-                {
-                    try { FastPoll(); }
-                    catch { }
-                });
-            }
-            catch { }
-        }, null, 200, 200);
-        A11yLog.Info("[Popup] ⏱ 高频轮询已启动 (间隔 200ms)");
+        _progXpPart = _progLevelPart = _progTalentPart = null;
+        _progressLogTag = null;
+        A11yLog.Info("[Popup] ✅ 弹窗朗读改为事件驱动（白名单五页订 prop / 挂游戏回调 + 页面激活窗口表；"
+                     + "原来的无条件 200ms 定时器已删）");
+        try { FThreading.RunOnGameThread(() => { try { EnsureSubscriptions(); } catch { } }); } catch { }
     }
 
-    /// <summary>停止高频轮询（SceneMonitor.Stop 调用，Mod 卸载/热重载）。</summary>
+    /// <summary>停止（SceneMonitor.Stop 调用，Mod 卸载/热重载）：停表 + 退订全部。</summary>
     public static void Stop()
     {
-        _pollTimerRunning = false;
-        try { _pollTimer?.Dispose(); } catch { }
-        _pollTimer = null;
-    }
-
-    /// <summary>高频轮询体：① 掉落面板（抓 + 等横幅走再念，2026-09-28 回退）；
-    /// ② UIDropSpecial 视图绑定快检（100ms，轻量只读视图 TxtName，
-    /// 命中即全量朗读——通用节流与绑定→关闭窗口同量级，相位不好就错过，快检补漏）；
-    /// ③ 全量 TryAnnounce 按 200ms 节流（教学内容变化检测）。</summary>
-    static void FastPoll()
-    {
-        MeditationCheck();   // 打坐奖励检测（武装中才动作，边缘检测 DropTalentPointNum）
-        LevelUpCheck();      // 战斗升级检测（等级/灵光点上升即播报，2026-08-28）
-        GourdDrinkCheck();   // 喝葫芦检测（饮数下降 + 血量/气力差分，2026-08-28）
-        DropPoll();          // 掉落面板：每 tick 都看一眼（**不走 FindPopupPage**，横幅在也不耽误抓）
-        var page = FindPopupPage();
-        if (page == null)
-        {
-            _lastSeenText = null;   // 无弹窗 → 复位（下次内容出现重新朗读）
-            // 空闲降频（2026-08-21）：连续 10 次（约 2 秒）没弹窗 → 轮询降到 1 秒
-            if (!_slowMode && ++_emptyMissCount >= 10) SetPollInterval(1000);
-            return;
-        }
-        _emptyMissCount = 0;
-        if (_slowMode) SetPollInterval(200);   // 有弹窗 → 立即切回 200ms
-        if (page.GetType().Name == "UIDropSpecial"
-            && Environment.TickCount - _lastDsBindCheckTick >= 100)
-        {
-            _lastDsBindCheckTick = Environment.TickCount;
-            if (IsDropSpecialViewBound(page))
-            {
-                TryAnnounce();
-                return;
-            }
-        }
-        if (Environment.TickCount - _lastFullPollTick >= 200)
-        {
-            _lastFullPollTick = Environment.TickCount;
-            TryAnnounce();
-        }
-    }
-
-    /// <summary>切换高频轮询间隔（游戏线程调用）。</summary>
-    static void SetPollInterval(int ms)
-    {
-        _slowMode = ms >= 1000;
-        try { _pollTimer?.Change(ms, ms); } catch { }
-        A11yLog.Debug($"[Popup] 轮询间隔切换 → {ms}ms ({(ms >= 1000 ? "空闲降频" : "活跃检测")})");
-    }
-
-    /// <summary>打坐点报告时拍快照（InteractMonitor 调用）：记录当前经验/等级/灵光点。
-    /// 打坐动画期间玩家锁定无其他经验来源，奖励在动画结束后结算，快照必在结算前。
-    /// 2026-08-27 实测修复：打坐动画中交互目标闪动会重复报告（日志实锤 21:33:16/21:33:46
-    /// 两次快照，第二次灵光点已是 1 = 奖励已结算），武装中不覆盖快照，防结算后污染。</summary>
-    public static void ArmMeditationSnapshot()
-    {
-        if (_medArmed) return;   // 武装中不覆盖（防动画中重复报告污染快照）
-        _medXp = ReadXp();
-        _medLevel = ReadLevel();
-        _medTalent = ReadTalentPoint();
-        _medArmed = true;
-        _medArmedAt = Environment.TickCount;
-        A11yLog.Info($"[Meditation] 快照: 经验{_medXp} 等级{_medLevel} 灵光点{_medTalent}");
-    }
-
-    /// <summary>打坐奖励检测（FastPoll 每 tick 调用）：武装窗口内检测"灵光点增加"即触发。
-    /// 2026-08-27 老师改法：灵光点单调递增、只有打坐/章节结算给（打架/上香不给），
-    /// 不会残留、不会重复、污染不了；弃用 DropTalentPointNum（只设不复位 + 值重复，
-    /// 重新武装后读遗留值必误触发、第二次打坐必漏——老师反编译实锤）。</summary>
-    static void MeditationCheck()
-    {
-        if (!_medArmed) return;
-        if (Environment.TickCount - _medArmedAt > MeditationArmWindowMs)
-        {
-            _medArmed = false;
-            return;
-        }
+        _running = false;
+        try { _windowTimer?.Dispose(); } catch { }
+        _windowTimer = null;
+        _windowUntil = 0;
+        try { _dropGuardTimer?.Dispose(); } catch { }
+        _dropGuardTimer = null;
+        try { _progressFlushTimer?.Dispose(); } catch { }
+        _progressFlushTimer = null;
+        UnsubscribeProgress();
+        UnsubscribeDropPanel();
+        UnsubscribeCommTips();
+        UnsubscribeSimpleTips();
+        UnsubscribeGuide();
+        UnhookGourdContainer();
         try
         {
-            int tpNow = ReadTalentPoint();
-            if (tpNow <= _medTalent) return;   // 灵光点没增加 → 奖励还没到
-            _medArmed = false;                 // 播完，等下次打坐点重新武装
-
-            int xpNow = ReadXp(), levelNow = ReadLevel();
-            int xpDelta = xpNow - _medXp, tpDelta = tpNow - _medTalent, lvDelta = levelNow - _medLevel;
-            // 同步升级检测基线：打坐播报已含本次灵光点/等级变化，防 LevelUpCheck 下轮重复播（2026-08-28）
-            _lastLevel = levelNow;
-            _lastTalent = tpNow;
-            var parts = new List<string>();
-            if (xpDelta > 0) parts.Add($"获得经验{xpDelta}");
-            if (tpDelta > 0) parts.Add($"灵光点 +{tpDelta}");
-            if (lvDelta > 0) parts.Add("等级提升");
-            if (parts.Count == 0)
-            {
-                // 异常兜底：灵光点增加但差值全 0（快照时机/读取异常），留日志排查
-                A11yLog.Warning($"[Meditation] 触发但差值全 0: xp {_medXp}→{xpNow} tp {_medTalent}→{tpNow} lv {_medLevel}→{levelNow}");
-                return;
-            }
-            var text = string.Join("，", parts);
-            A11yLog.Info($"[Meditation] 打坐奖励: {text}");
-            SpeechHistory.Add(text);   // 复查记录（Ctrl+L）：打坐奖励属于"获得"
-            // 2026-10-07 改走被动播报通道：这是"游戏给的东西"，被抢断就没了，交给哨子保护
-            // （非 NVDA 读屏 / 老 NVDA 自动照旧走 Tolk，见 PassiveSpeech 类注释）
-            PassiveSpeech.Announce(text);
+            if (ReferenceEquals(AppDomain.CurrentDomain.GetData(SlotInstance), _token))
+                AppDomain.CurrentDomain.SetData(SlotInstance, null);
         }
         catch { }
     }
 
-    /// <summary>战斗升级检测（FastPoll 每 tick 调用）：等级/灵光点上升即播报。
-    /// 2026-08-28 老师方案：等级只升不减、灵光点单调递增（升级/打坐/章节结算才给），
-    /// 边缘检测干净。首次进游戏只建基线不播报；读失败（等级 &lt;= 0）跳过本轮不动
-    /// 基线，防失败值 0 污染后下轮误报。</summary>
-    static void LevelUpCheck()
+    // ─────────────── 页面激活窗口表（替掉原来的无条件 200ms 轮询）───────────────
+
+    /// <summary>任何页面激活都开/续一次窗口：窗口内 200ms 一拍跑通用兜底路径，过期自动关表。
+    /// 没有页面激活时，这支表根本不存在（连 Timer 对象都没有）。</summary>
+    static void OpenActivationWindow()
     {
-        if (!GameState.IsInGame) return;
-        int level = ReadLevel();
-        int talent = ReadTalentPoint();
-        if (!_levelBaseReady)
+        _windowUntil = Environment.TickCount + WindowMs;
+        if (_windowTimer != null) return;   // 已在窗口里 → 只是把截止时刻往后推
+        _windowTimer = new System.Threading.Timer(_ => OnWindowTick(), null, WindowTickMs, WindowTickMs);
+        A11yLog.Debug($"[Popup] 页面激活窗口表开启（{WindowMs / 1000}s 无激活即自动关表）");
+    }
+
+    /// <summary>窗口内一拍（Timer 线程 → 游戏线程）：通用兜底 TryAnnounce + 掉落敲一下 +
+    /// 待念队列检查（横幅走了就开口）。</summary>
+    static void OnWindowTick()
+    {
+        try
         {
-            if (level <= 0) return;   // 首次读失败（玩家不可用），等下一轮
-            _lastLevel = level;
-            _lastTalent = talent;
-            _levelBaseReady = true;
-            return;
+            if (Environment.TickCount > _windowUntil)
+            {
+                try { _windowTimer?.Dispose(); } catch { }
+                _windowTimer = null;
+                A11yLog.Debug("[Popup] 页面激活窗口表已关（20s 无页面激活）");
+                return;
+            }
+            FThreading.RunOnGameThread(() =>
+            {
+                try
+                {
+                    if (!_running) return;
+                    TryAnnounce();            // 通用兜底路径（白名单外的新弹窗 + 晚绑定重试）
+                    DropKnock();              // 掉落：窗口内也看一眼面板（槽位显示是瞬态，见 §四.6·6.1(3)）
+                    FlushPendingDropSpeech();
+                }
+                catch { }
+            });
         }
-        if (level <= 0) return;   // 读失败：不动基线
+        catch { }
+    }
+
+    // ─────────────── 订阅（一律 prop.OnValueChanged += handler；值相等不发 → 订时对账）───────────────
+
+    /// <summary>换图 / 新 GameInstance 后的重订点（引用比对、幂等）。
+    /// 调用点：<see cref="NotifyPageActivated"/>（每次页面激活都顺带对一次）与 <see cref="Start"/>。</summary>
+    static void EnsureSubscriptions()
+    {
+        SubscribeProgress();
+        EnsureDropPanelSubscription();
+    }
+
+    // ── (1) 打坐 + 升级 ──────────────────────────────────────────────────────
+
+    /// <summary>订等级 / 灵光点 / 经验三个 prop（打坐与升级共用一套）。
+    /// <b>经验只订来认"打坐那一笔"</b>：非 114 的经验增量归 <c>SoundHintSpeaker.HookXpBind</c>
+    /// （它自己在 <c>:455</c> 排掉了 114）→ 两边分工，谁也不念两遍。</summary>
+    static void SubscribeProgress()
+    {
+        try
+        {
+            var level = GSG.GamePlayer?.Base?.LevelBind;                  // CommB1\DSRoleBase.cs:55
+            if (level != null && !ReferenceEquals(level, _levelProp))
+            {
+                if (_levelProp != null && _hLevel != null) _levelProp.OnValueChanged -= _hLevel;
+                _hLevel ??= OnLevelChanged;
+                level.OnValueChanged += _hLevel;
+                _levelProp = level;
+                A11yLog.Info($"[Popup] ✅ 已订等级变化（当前 {level.Value}）");
+            }
+
+            var talent = GSG.GamePlayer?.Actor?.Progress?.TalenPointBind;   // CommB1\DSActorProgress.cs:33
+            if (talent != null && !ReferenceEquals(talent, _talentProp))
+            {
+                if (_talentProp != null && _hTalent != null) _talentProp.OnValueChanged -= _hTalent;
+                _hTalent ??= OnTalentPointChanged;
+                talent.OnValueChanged += _hTalent;
+                _talentProp = talent;
+                A11yLog.Info($"[Popup] ✅ 已订灵光点变化（当前 {talent.Value}）");
+            }
+
+            var xp = GSG.GamePlayer?.Actor?.Progress?.XpBind;               // CommB1\DSActorProgress.cs:33
+            if (xp != null && !ReferenceEquals(xp, _xpProp))
+            {
+                if (_xpProp != null && _hXp != null) _xpProp.OnValueChanged -= _hXp;
+                _hXp ??= OnXpChanged;
+                xp.OnValueChanged += _hXp;
+                _xpProp = xp;
+                A11yLog.Info($"[Popup] ✅ 已订经验变化（只认打坐那一笔；当前 {xp.Value}）");
+            }
+        }
+        catch (Exception ex) { A11yLog.Warning($"[Popup] 订进度 prop 失败（下个页面激活事件会重试）: {ex.Message}"); }
+    }
+
+    static void UnsubscribeProgress()
+    {
+        try { if (_levelProp != null && _hLevel != null) _levelProp.OnValueChanged -= _hLevel; } catch { }
+        try { if (_talentProp != null && _hTalent != null) _talentProp.OnValueChanged -= _hTalent; } catch { }
+        try { if (_xpProp != null && _hXp != null) _xpProp.OnValueChanged -= _hXp; } catch { }
+        _levelProp = null;
+        _talentProp = null;
+        _xpProp = null;
+    }
+
+    /// <summary>经验变化——<b>只认打坐那一笔（Reason.Value == 114）</b>。
+    /// 非 114 的经验增量由 <c>SoundHintSpeaker.OnXpChanged</c> 念（它自己排掉了 114），
+    /// 所以这里排掉非 114 不会漏、也不会重复。守卫照抄游戏 <c>UIMDropMain.OnExpChange</c>
+    /// （<c>:219-234</c>）：<c>Reason.Value != 206</c>（绑定初始化/读档回填）、<c>114</c> 走打坐。
+    /// ⚠ <c>105</c> 那条排除项属于灵光点支（<c>:238</c>），与 XpBind 无关，不要套到这里。</summary>
+    static void OnXpChanged(ChangeReason reason, int oldValue, int newValue)
+    {
+        try
+        {
+            if (!_running || !IsSlotOwner()) return;
+            if (!GameState.IsInGame) return;
+            int r = reason?.Value ?? 0;
+            if (r == 206) return;              // 绑定初始化/读档回填
+            if (r != 114) return;              // 非打坐的经验增量归 SoundHintSpeaker
+            if (newValue <= oldValue) return;  // 只认上升
+            QueueProgressPart("med", $"获得经验{newValue - oldValue}");
+        }
+        catch (Exception ex) { A11yLog.Warning($"[Popup] 经验变化处理异常: {ex.Message}"); }
+    }
+
+    /// <summary>等级变化。守卫照抄游戏自己的 <c>UIMDropMain.OnLevelChange</c>
+    /// （<c>B1UI.GSUI\UIMDropMain.cs:253-262</c>）：<c>Reason.Value != 206</c>（206 = 绑定初始化 /
+    /// 读档回填，不是真变化）、旧值≠新值、只认上升。<c>Reason.Value == 114</c> = 打坐奖励
+    /// （同一个数字游戏自己用在 <c>:223/:240/:257</c> 三处）。</summary>
+    static void OnLevelChanged(ChangeReason reason, int oldValue, int newValue)
+    {
+        try
+        {
+            if (!_running || !IsSlotOwner()) return;
+            if (!GameState.IsInGame) return;
+            int r = reason?.Value ?? 0;
+            if (r == 206) return;              // 绑定初始化/读档回填
+            if (newValue <= oldValue) return;  // 只认上升（等级只升不减）
+            QueueProgressPart(r == 114 ? "med" : "level", "等级提升");
+        }
+        catch (Exception ex) { A11yLog.Warning($"[Popup] 等级变化处理异常: {ex.Message}"); }
+    }
+
+    /// <summary>灵光点变化。守卫照抄游戏自己的 <c>UIMDropMain.OnTalenPointChange</c>
+    /// （<c>:236-251</c>）：<c>!= 206</c>、旧值≠新值、<c>OldValue &lt;= NewValue</c>（只认上升），
+    /// 灵光点这一支游戏还额外排掉 <c>105</c>（另一个会给灵光点的来源，游戏不让它进掉落面板）。</summary>
+    static void OnTalentPointChanged(ChangeReason reason, int oldValue, int newValue)
+    {
+        try
+        {
+            if (!_running || !IsSlotOwner()) return;
+            if (!GameState.IsInGame) return;
+            int r = reason?.Value ?? 0;
+            if (r == 206) return;              // 绑定初始化/读档回填
+            if (r == 105) return;              // 游戏自己排掉的另一路灵光点来源
+            if (newValue <= oldValue) return;  // 只认上升（灵光点单调递增）
+            QueueProgressPart(r == 114 ? "med" : "level", $"灵光点 +{newValue - oldValue}");
+        }
+        catch (Exception ex) { A11yLog.Warning($"[Popup] 灵光点变化处理异常: {ex.Message}"); }
+    }
+
+    /// <summary>把本次奖励的部位攒起来：同一次奖励里经验/等级/灵光点几根 prop 会先后到达，
+    /// 原来轮询是"同一拍一起读、拼成一句念"，这里用一支<b>一次性</b> 60ms 延时合成一句
+    /// （文本与今天逐字一致：打坐=经验/灵光点/等级，升级=等级/灵光点，见 FlushProgress）。</summary>
+    static void QueueProgressPart(string path, string part)
+    {
+        if (_progressLogTag != null && _progressLogTag != path) FlushProgress();   // 换了来源 → 先把旧的念掉
+        _progressLogTag = path;
+        if (part.StartsWith("获得经验", StringComparison.Ordinal)) _progXpPart = part;
+        else if (part == "等级提升") _progLevelPart = part;
+        else _progTalentPart = part;
+        try { _progressFlushTimer?.Dispose(); } catch { }
+        _progressFlushTimer = new System.Threading.Timer(_ =>
+        {
+            try { FThreading.RunOnGameThread(() => { try { if (_running) FlushProgress(); } catch { } }); } catch { }
+        }, null, ProgressCoalesceMs, System.Threading.Timeout.Infinite);
+    }
+
+    /// <summary>念攒好的奖励文本。顺序按来源还原今天的两套口径：
+    /// 打坐是"获得经验X／灵光点 +N／等级提升"（<c>MeditationCheck</c> 的 parts 顺序），
+    /// 升级是"等级提升／灵光点 +N"（<c>LevelUpCheck</c> 的顺序）；日志前缀与播报通道也各自沿用
+    /// （<c>[Meditation] 打坐奖励</c> / <c>[LevelUp] 播报</c>，都进复查记录 + 被动播报通道）。</summary>
+    static void FlushProgress()
+    {
+        var xp = _progXpPart;
+        var lv = _progLevelPart;
+        var tp = _progTalentPart;
+        _progXpPart = _progLevelPart = _progTalentPart = null;
+        bool med = _progressLogTag == "med";
+        _progressLogTag = null;
+
         var parts = new List<string>();
-        if (level > _lastLevel)
+        if (med)
         {
-            parts.Add("等级提升");
-            _lastLevel = level;
+            if (xp != null) parts.Add(xp);
+            if (tp != null) parts.Add(tp);
+            if (lv != null) parts.Add(lv);
         }
-        if (talent > _lastTalent)
+        else
         {
-            parts.Add($"灵光点 +{talent - _lastTalent}");
-            _lastTalent = talent;
+            if (lv != null) parts.Add(lv);
+            if (tp != null) parts.Add(tp);
         }
         if (parts.Count == 0) return;
+
         var text = string.Join("，", parts);
-        A11yLog.Info($"[LevelUp] 播报: {text}");
-        SpeechHistory.Add(text);   // 复查记录（Ctrl+L）：升级/灵光点属于"获得"
-        // 2026-09-23 曾改走排队线；2026-10-01 用户拍板「不排队了」→ 回到抢断式直接开口。
-        // 原因：排队线的"被抢断就整句补念一次"会把同一句念两遍（实机见 BM\Battle\DefeatSpeaker.cs
-        // 的说明），而升级/灵光点在本 mod 里是"获得"类播报，重复听感比偶尔被掐更烦。
-        // 2026-10-07 改走被动播报通道：还是"一次就是一次"，只是改由哨子说什么时候轮下一条。
+        if (med) A11yLog.Info($"[Meditation] 打坐奖励: {text}");
+        else A11yLog.Info($"[LevelUp] 播报: {text}");
+        SpeechHistory.Add(text);   // 复查记录（Ctrl+L）：打坐奖励/升级都属于"获得"
         PassiveSpeech.Announce(text);
     }
 
-    /// <summary>场景切换/换玩家角色时作废葫芦基线（SceneMonitor 调用，2026-09-09）：
-    /// 切图/换 pawn 瞬间新角色的属性绑定未就绪，BloodBottomNum 会读到垃圾值——2026-09-05
-    /// 实测 -1、2026-09-09 实测 0（跨图传送土地庙时），旧基线仍在 → 误判"喝了一口"
-    /// 播假"剩余X次"。作废后由下一口有效读数静默重建基线（基线建立从不播报），
-    /// 垃圾值只会被吸收，不再触发误报。</summary>
-    public static void ResetGourdBaseline()
-    {
-        _gourdBaseReady = false;
-        A11yLog.Info("[Gourd] 场景切换/换角色：葫芦基线作废，等待重建");
-    }
+    // ── (3) 掉落敲门声 ───────────────────────────────────────────────────────
 
-    /// <summary>喝葫芦检测（FastPoll 每 tick 调用）：剩余饮数下降 = 喝了一口 →
-    /// 与上一轮血量/气力差值得回复量 → 播报"回复生命X，回复气力Y，剩余Z次"。
-    /// 2026-08-28 老师方案：饮数上升（土地庙/休息补充、葫芦升级）不算喝，只更新
-    /// 基线；满血喝（差值 &lt;= 1）不报回复只报剩余；读取异常跳过本轮不动基线。</summary>
-    static void GourdDrinkCheck()
+    /// <summary>订掉落面板自己的两个数据 prop（常驻页 UIMDropMain 的 <c>DropMainData</c>）。
+    /// 常驻页不是保活页，DS 随页面实例走 → 换了实例就退旧订新（每 2s 最多复查一次）。</summary>
+    static void EnsureDropPanelSubscription()
     {
-        if (!GameState.IsInGame) return;
-        var player = WkUtils.GetControlledPawn();
-        if (player == null || player.IsDestroyed) return;
-        int drink;
-        float hp, mp;
         try
         {
-            drink = (int)System.Math.Round(BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.BloodBottomNum));
-            hp = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.Hp);
-            mp = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.Mp);
-        }
-        catch { return; }
-        // 饮数不可能为负：-1 = 场景切换/玩家未就绪时 BloodBottomNum 读取失败，
-        // 跳过本轮且不动基线，防止切场景误报"剩余-1次"（2026-09-05）
-        // 2026-09-09 增补：血量 ≤ 0 同属属性未就绪的垃圾读数——换 pawn 瞬间血条也未同步，
-        // 实测切图误报"剩余0次"时 drink=0 且 hp=0（Hp 先同步饮数未同步的边角态由血条守卫兜住）。
-        // 活人血量必 > 0（倒地即死亡流程走不到这），真喝葫芦血量必 > 0，此守卫不误伤真实播报。
-        if (drink < 0 || hp <= 0f)
-        {
-            // 跳过日志节流 5s：切换瞬间可能连续多轮垃圾读数，防刷屏
-            if (Environment.TickCount - _lastGourdSkipLogTick >= 5000)
+            // 已经订上 → 每 2 秒最多复查一次页面实例（换图/关页后 DS 会换，别订在死对象上）
+            if (_dropItemDataProp != null && Environment.TickCount - _dropPropCheckTick < 2000) return;
+            _dropPropCheckTick = Environment.TickCount;
+            var page = FindDropPage();
+            if (page == null) return;
+            var ds = ReflectCache.FieldValue(page, "DropMainData");
+            if (ds == null) return;
+            var itemProp = ReflectCache.FieldValue(ds, "DropItemData") as GSUIBiProp<DSDropMain.ASetDropItem>;
+            if (itemProp == null)
             {
-                _lastGourdSkipLogTick = Environment.TickCount;
-                A11yLog.Info($"[Gourd] 跳过异常读数（属性未就绪）: drink={drink} hp={hp:F0} mp={mp:F0}");
+                A11yLog.Warning("[Popup] 找不到 DSDropMain.DropItemData，掉落敲门声没订上（本项无兜底）");
+                return;
             }
-            return;
+            _hDropItemData ??= OnDropItemDataChanged;
+            if (ReferenceEquals(itemProp, _dropItemDataProp)) { _dropPage = page; return; }   // 还是同一张 DS
+            UnsubscribeDropPanel();
+            itemProp.OnValueChanged += _hDropItemData;
+            _dropItemDataProp = itemProp;
+            _dropPage = page;
+
+            var tipsProp = ReflectCache.FieldValue(ds, "SpecialTips") as GSUIBiProp<EDropSpecialTipsType>;
+            if (tipsProp != null)
+            {
+                _hSpecialTips ??= OnSpecialTipsChanged;
+                tipsProp.OnValueChanged += _hSpecialTips;
+                _specialTipsProp = tipsProp;
+            }
+            A11yLog.Info($"[Popup] ✅ 已订掉落敲门声（DSDropMain.DropItemData{(tipsProp != null ? " + SpecialTips" : "")}）");
         }
-        if (!_gourdBaseReady)
+        catch (Exception ex) { A11yLog.Warning($"[Popup] 订掉落敲门声失败（下个页面激活事件重试）: {ex.Message}"); }
+    }
+
+    static void UnsubscribeDropPanel()
+    {
+        try { if (_dropItemDataProp != null && _hDropItemData != null) _dropItemDataProp.OnValueChanged -= _hDropItemData; } catch { }
+        try { if (_specialTipsProp != null && _hSpecialTips != null) _specialTipsProp.OnValueChanged -= _hSpecialTips; } catch { }
+        _dropItemDataProp = null;
+        _specialTipsProp = null;
+        _dropPage = null;
+    }
+
+    static void OnDropItemDataChanged(ChangeReason reason, DSDropMain.ASetDropItem oldValue, DSDropMain.ASetDropItem newValue)
+    {
+        try { if (_running && IsSlotOwner()) DropKnock(); }
+        catch (Exception ex) { A11yLog.Warning($"[Popup] 掉落敲门声处理异常: {ex.Message}"); }
+    }
+
+    static void OnSpecialTipsChanged(ChangeReason reason, EDropSpecialTipsType oldValue, EDropSpecialTipsType newValue)
+    {
+        try { if (_running && IsSlotOwner()) DropKnock(); }
+        catch (Exception ex) { A11yLog.Warning($"[Popup] 特殊提示敲门声处理异常: {ex.Message}"); }
+    }
+
+    // ── (4) 弹窗正文：白名单页自己的数据 prop（补丁在 Patches\UI*.cs 里调下面这些 Hook）──
+
+    /// <summary>订 UICommTips 的一支提示数据（页 39/40/98 共用同一个 DSCommTips，三支都要订）。</summary>
+    public static void HookCommTips(GSUIBiProp<DSTipsData>? prop)
+    {
+        try
         {
-            _lastBloodBottomNum = drink;
-            _lastHp = hp;
-            _lastMp = mp;
-            _gourdBaseReady = true;
-            return;
+            if (prop == null) { A11yLog.Warning("[Popup] UICommTips 有一支提示 prop 没找到（本项无兜底）"); return; }
+            if (_commTipsProps.Contains(prop)) return;   // 已订过这一支
+            _hCommTips ??= OnCommTipsChanged;
+            prop.OnValueChanged += _hCommTips;
+            _commTipsProps.Add(prop);
+            A11yLog.Info($"[Popup] ✅ 已订 UICommTips 提示数据（第 {_commTipsProps.Count} 支）");
         }
-        if (drink >= _lastBloodBottomNum)
+        catch (Exception ex) { A11yLog.Warning($"[Popup] 订 UICommTips 失败: {ex.Message}"); }
+    }
+
+    static void UnsubscribeCommTips()
+    {
+        foreach (var p in _commTipsProps)
         {
-            // 上升/持平：补充或没喝，基线跟随（喝后下一口才能正确差分）
-            _lastBloodBottomNum = drink;
-            _lastHp = hp;
-            _lastMp = mp;
-            return;
+            try { if (_hCommTips != null) p.OnValueChanged -= _hCommTips; } catch { }
         }
-        // 饮数下降 = 喝了一口
-        float hpDiff = hp - _lastHp;
-        float mpDiff = mp - _lastMp;
-        _lastBloodBottomNum = drink;
-        _lastHp = hp;
-        _lastMp = mp;
-        var parts = new List<string>();
-        if (hpDiff > 1f) parts.Add($"回复生命{hpDiff:0}");
-        if (mpDiff > 1f) parts.Add($"回复气力{mpDiff:0}");
-        parts.Add($"剩余{drink}次");
-        var text = string.Join("，", parts);
-        A11yLog.Info($"[Gourd] 播报: {text}");
-        A11yTolk.Speak(text, interrupt: true);
+        _commTipsProps.Clear();
     }
 
-    // ── 玩家属性读取（打坐快照/差值用；读取路径与游戏 UI 同源，反编译实锤 2026-08-27：
-    // GamePlayer.Actor.Progress.XpBind/TalenPointBind、GamePlayer.Base.LevelBind）──
-    static int ReadXp()
+    static void OnCommTipsChanged(ChangeReason reason, DSTipsData oldValue, DSTipsData newValue)
     {
-        try { return GSG.GamePlayer?.Actor?.Progress?.XpBind?.Value ?? 0; }
-        catch { return 0; }
+        try
+        {
+            if (!_running || !IsSlotOwner()) return;
+            // 纯托管闸（廉价）：不在提示页上就不动作（DSTips/提示 DS 是共用的，别被别的页面带响）
+            if (!GameState.IsPageOpen((int)EnPageID.CommTips)
+                && !GameState.IsPageOpen((int)EnPageID.CommTipsBlock)
+                && !GameState.IsPageOpen((int)EnPageID.GMCommTips)) return;
+            NotifyPageContentReady();
+        }
+        catch { }
     }
 
-    static int ReadLevel()
+    /// <summary>订 UISimpleTips 的焦点控件（DSTips 是服务级单例，会跟着别的页面变 → 靠纯托管闸过滤）。</summary>
+    public static void HookSimpleTips(GSUIBiProp<BUI_Widget>? prop)
     {
-        try { return GSG.GamePlayer?.Base?.LevelBind?.Value ?? 0; }
-        catch { return 0; }
+        try
+        {
+            if (prop == null) { A11yLog.Warning("[Popup] UISimpleTips 的焦点 prop 没找到（本项无兜底）"); return; }
+            if (ReferenceEquals(prop, _simpleTipsProp)) return;
+            UnsubscribeSimpleTips();
+            _hSimpleTips ??= OnSimpleTipsChanged;
+            prop.OnValueChanged += _hSimpleTips;
+            _simpleTipsProp = prop;
+            A11yLog.Info("[Popup] ✅ 已订 UISimpleTips 焦点控件");
+        }
+        catch (Exception ex) { A11yLog.Warning($"[Popup] 订 UISimpleTips 失败: {ex.Message}"); }
     }
 
-    static int ReadTalentPoint()
+    static void UnsubscribeSimpleTips()
     {
-        try { return GSG.GamePlayer?.Actor?.Progress?.TalenPointBind?.Value ?? 0; }
-        catch { return 0; }
+        try { if (_simpleTipsProp != null && _hSimpleTips != null) _simpleTipsProp.OnValueChanged -= _hSimpleTips; } catch { }
+        _simpleTipsProp = null;
+    }
+
+    static void OnSimpleTipsChanged(ChangeReason reason, BUI_Widget oldValue, BUI_Widget newValue)
+    {
+        try
+        {
+            if (!_running || !IsSlotOwner()) return;
+            if (!GameState.IsPageOpen((int)EnPageID.SimpleTips)) return;   // 纯托管闸
+            NotifyPageContentReady();
+        }
+        catch { }
+    }
+
+    /// <summary>订引导页（65 普通引导 / 84 再入轮回那一族）的引导状态。DSGuide 是服务级单例
+    /// （<c>UIGuideBase.cs:51 GSG.DStoreSvc.GetDStore&lt;DSGuide&gt;()</c>）→ 订一次即可，
+    /// 页面的书写由通用路径 <see cref="TryAnnounce"/> 负责。</summary>
+    public static void HookGuide(GSUIBiProp<DSGuide.AUpdateGroupGuideState>? group,
+                                 GSUIBiProp<DSGuide.AUpdateNodeGuideState>? node)
+    {
+        try
+        {
+            if (group != null && !ReferenceEquals(group, _guideGroupProp))
+            {
+                UnsubscribeGuide();
+                _hGuideGroup ??= OnGuideChanged;
+                group.OnValueChanged += _hGuideGroup;
+                _guideGroupProp = group;
+                A11yLog.Info("[Popup] ✅ 已订引导状态（组）");
+            }
+            if (node != null && !ReferenceEquals(node, _guideNodeProp))
+            {
+                _hGuideNode ??= OnGuideNodeChanged;
+                node.OnValueChanged += _hGuideNode;
+                _guideNodeProp = node;
+                A11yLog.Info("[Popup] ✅ 已订引导状态（节点）");
+            }
+        }
+        catch (Exception ex) { A11yLog.Warning($"[Popup] 订引导状态失败: {ex.Message}"); }
+    }
+
+    static void UnsubscribeGuide()
+    {
+        try { if (_guideGroupProp != null && _hGuideGroup != null) _guideGroupProp.OnValueChanged -= _hGuideGroup; } catch { }
+        try { if (_guideNodeProp != null && _hGuideNode != null) _guideNodeProp.OnValueChanged -= _hGuideNode; } catch { }
+        _guideGroupProp = null;
+        _guideNodeProp = null;
+    }
+
+    static void OnGuideChanged(ChangeReason reason, DSGuide.AUpdateGroupGuideState oldValue, DSGuide.AUpdateGroupGuideState newValue)
+    {
+        try
+        {
+            if (!_running || !IsSlotOwner()) return;
+            if (!GameState.IsPageOpen((int)EnPageID.GuideNormal)
+                && !GameState.IsPageOpen((int)EnPageID.NewGamePlusGuide)) return;   // 纯托管闸
+            NotifyPageContentReady();
+        }
+        catch { }
+    }
+
+    static void OnGuideNodeChanged(ChangeReason reason, DSGuide.AUpdateNodeGuideState oldValue, DSGuide.AUpdateNodeGuideState newValue)
+    {
+        try
+        {
+            if (!_running || !IsSlotOwner()) return;
+            if (!GameState.IsPageOpen((int)EnPageID.GuideNormal)
+                && !GameState.IsPageOpen((int)EnPageID.NewGamePlusGuide)) return;
+            NotifyPageContentReady();
+        }
+        catch { }
+    }
+
+    /// <summary>白名单页"内容刚就位"（各页补丁调用）：立刻按通用路径读一次并念。
+    /// 第一句是实例令牌判定——热重载后旧程序集残留的回调直接不干活（防"响两下"）。</summary>
+    public static void NotifyPageContentReady()
+    {
+        if (!_running || !IsSlotOwner()) return;
+        TryAnnounce();
+    }
+
+    /// <summary>挂上葫芦的属性通知（<c>BI_GourdCS.OnUIConstruct</c> 后置补丁调用，见
+    /// <c>Patches\BIGourdCS.cs</c>）：喝一口看的就是这条（游戏自己也是这么用的，
+    /// <c>b1.UI\BI_GourdCS.cs:50</c>）。换了容器（换 pawn / 重进战斗 HUD）就退旧订新。</summary>
+    public static void HookGourdContainer(DS_IBUC_AttrContainer? container)
+    {
+        try
+        {
+            if (container == null)
+            {
+                A11yLog.Warning("[Gourd] 葫芦属性容器为空，本项没订上（无兜底，等容器重建时再订）");
+                return;
+            }
+            if (ReferenceEquals(container, _gourdContainer)) return;
+            UnhookGourdContainer();
+            _gourdHandler ??= OnGourdAttrChanged;
+            _gourdBindIdx = container.BindFloatAttrsOnSetIdxValue(_gourdHandler);
+            _gourdContainer = container;
+            A11yLog.Info("[Gourd] ✅ 已订葫芦属性变化（饮数=BloodBottomNum）");
+        }
+        catch (Exception ex) { A11yLog.Warning($"[Gourd] 订葫芦属性失败: {ex.Message}"); }
+    }
+
+    /// <summary>退订葫芦属性（卸载 / 换容器 / 换 pawn 时；幂等）。</summary>
+    public static void UnhookGourdContainer()
+    {
+        try
+        {
+            if (_gourdContainer != null && _gourdHandler != null && _gourdBindIdx >= 0)
+                _gourdContainer.UnBindFloatAttrsOnSetIdxValue(_gourdBindIdx, _gourdHandler);
+        }
+        catch { }
+        _gourdContainer = null;
+        _gourdBindIdx = -1;
+        try { _gourdTimer?.Dispose(); } catch { }
+        _gourdTimer = null;
+    }
+
+    /// <summary>场景切换/换玩家角色时作废葫芦订阅与基线（SceneMonitor 调用，2026-09-09 建；
+    /// 2026-10-10 起除了清基线还要退订——属性容器挂在 pawn 上，换 pawn 就是换了容器）。
+    /// 换图/换 pawn 瞬间新角色的属性绑定未就绪，BloodBottomNum 会读到垃圾值——2026-09-05
+    /// 实测 -1、2026-09-09 实测 0（跨图传送土地庙时）→ 误判"喝了一口"播假"剩余X次"。</summary>
+    public static void ResetGourdBaseline()
+    {
+        UnhookGourdContainer();
+        A11yLog.Info("[Gourd] 场景切换/换角色：葫芦订阅与基线一并作废，等新容器重建后重新订");
+    }
+
+    /// <summary>葫芦属性变化（属性容器回调，游戏线程：跑在游戏自己的属性表里 → 整体 try/catch）。
+    /// 判据与原来轮询时逐字一致：<b>饮数下降</b>才算喝了一口（上升＝土地庙补充/葫芦升级，不算喝）；
+    /// 垃圾读数（饮数&lt;0、血≤0＝属性未就绪）跳过。
+    /// <b>回复量不能在变化这一拍读</b>（治疗还没落地会读成 0，只报剩余）→ 抓下"喝之前"的血/气力，
+    /// 挂一支<b>一次性</b> 200ms 延时，到点再读、差分。</summary>
+    static void OnGourdAttrChanged(int attrId, float oldValue, float newValue)
+    {
+        try
+        {
+            if (!_running || !IsSlotOwner()) return;
+            if (attrId != (int)EBGUAttrFloat.BloodBottomNum) return;   // 186=饮数（BI_GourdCS.cs:169 同款判定）
+            if (!GameState.IsInGame) return;
+            if (newValue >= oldValue) return;   // 上升/持平：补充或没喝，不算喝
+
+            var player = WkUtils.GetControlledPawn();
+            if (player == null || player.IsDestroyed) return;
+            float hp, mp;
+            try
+            {
+                hp = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.Hp);
+                mp = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.Mp);
+            }
+            catch { return; }
+
+            int drink = (int)System.Math.Round(newValue);
+            // 饮数不可能为负：-1／0 是场景切换、玩家未就绪时的垃圾读数；血量 ≤ 0 同属未就绪。
+            if (drink < 0 || hp <= 0f)
+            {
+                if (Environment.TickCount - _lastGourdSkipLogTick >= 5000)
+                {
+                    _lastGourdSkipLogTick = Environment.TickCount;
+                    A11yLog.Info($"[Gourd] 跳过异常读数（属性未就绪）: drink={drink} hp={hp:F0} mp={mp:F0}");
+                }
+                return;
+            }
+
+            _gourdPrevHp = hp;
+            _gourdPrevMp = mp;
+            _gourdDrinkLeft = drink;
+            try { _gourdTimer?.Dispose(); } catch { }
+            _gourdTimer = new System.Threading.Timer(_ =>
+            {
+                try { FThreading.RunOnGameThread(() => { try { if (_running) FlushGourdDrink(); } catch { } }); } catch { }
+            }, null, GourdReplyDelayMs, System.Threading.Timeout.Infinite);
+        }
+        catch (Exception ex) { A11yLog.Warning($"[Gourd] 属性变化处理异常: {ex.Message}"); }
+    }
+
+    /// <summary>一次性延时到点：读回复量并播报。文本口径与今天逐字一致——
+    /// "回复生命X，回复气力Y，剩余Z次"（满血喝只报剩余；差值 ≤1 不算回复）。</summary>
+    static void FlushGourdDrink()
+    {
+        try
+        {
+            var player = WkUtils.GetControlledPawn();
+            if (player == null || player.IsDestroyed) return;
+            float hp, mp;
+            try
+            {
+                hp = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.Hp);
+                mp = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.Mp);
+            }
+            catch { return; }
+
+            float hpDiff = hp - _gourdPrevHp;
+            float mpDiff = mp - _gourdPrevMp;
+            var parts = new List<string>();
+            if (hpDiff > 1f) parts.Add($"回复生命{hpDiff:0}");
+            if (mpDiff > 1f) parts.Add($"回复气力{mpDiff:0}");
+            parts.Add($"剩余{_gourdDrinkLeft}次");
+            var text = string.Join("，", parts);
+            A11yLog.Info($"[Gourd] 播报: {text}");
+            A11yTolk.Speak(text, interrupt: true);
+        }
+        catch { }
     }
 
     /// <summary>单页面全量转储：常见文本字段/全字段枚举/掉落槽位/中件/精魄/Award 数据/控件树文本，
@@ -438,20 +794,6 @@ public static class PopupSpeaker
             return true;
         }
         catch { return false; }
-    }
-
-    /// <summary>轮询兜底（SceneMonitor.OnTick 每秒调用）：热重载后已在页面时补播；离开后复位。
-    /// 掉落朗读（UIMDropMain 常驻页无激活事件）与教学弹窗晚绑定（视图字段 6s 后才填充）
-    /// 都靠 Poll 持续重试——TryAnnounce 用内容 diff 防重，无内容时静默。
-    /// 2026-08-12 追加：高频轮询由本类 Start() 自管（200ms），此方法保留仅为与
-    /// SceneMonitor.OnTick 的既有调用兼容（2s 兜底，不影响主路径）。</summary>
-    public static void Poll()
-    {
-        try
-        {
-            FastPoll();
-        }
-        catch { }
     }
 
     /// <summary>查找正在显示的教学弹窗页面实例。
@@ -507,7 +849,8 @@ public static class PopupSpeaker
                 //    若先命中 Award 则掉落朗读永远读不到（2026-08-12 实测：采集紫芝全程无播报）
                 //    2026-08-27 修复降频失效（老师核实确认的 bug）：MDropMain/Award 恒在显示列表，
                 //    无在用掉落内容时视为无弹窗（continue）→ FindPopupPage 返回 null →
-                //    FastPoll 的"连续 10 次没弹窗 → 降到 1s"（_emptyMissCount）才能真正触发。
+                //    原来靠它让"空闲降频"生效；2026-10-10 起没有轮询了，这一条仍然要留：
+                //    常驻页无内容不算弹窗，通用路径才会早退（否则 BuildText 会把面板文字念两遍）。
                 foreach (var p in pages)
                 {
                     if (p == null) continue;
@@ -543,8 +886,8 @@ public static class PopupSpeaker
     }
 
     /// <summary>常驻掉落页（UIMDropMain/UIAward）是否有在用掉落内容（轻量检查，无副作用）。
-    /// 2026-08-27 降频修复：常驻页恒在显示列表，无内容时视为无弹窗 → FindPopupPage 返回 null
-    /// → FastPoll 的空闲降频（连续 10 次没弹窗降到 1s）才能真正触发。</summary>
+    /// 2026-08-27 降频修复引入：常驻页恒在显示列表，无内容时视为无弹窗 → FindPopupPage 返回 null。
+    /// 2026-10-10 起没有轮询了，这一条仍然要留：它同时是"掉落面板此刻有没有东西可抓"的判据。</summary>
     static bool HasActiveDropContent(GSUIPage page)
     {
         try
@@ -573,8 +916,15 @@ public static class PopupSpeaker
     static void TryAnnounce()
     {
         var page = FindPopupPage();
-        if (page == null) return;
-        // 掉落组（UIMDropMain）不在这里读：由 <see cref="DropPoll"/> 单独负责
+        if (page == null)
+        {
+            // 无弹窗 → 复位（展示结束；下次同样内容再出现要重新朗读，2026-08-12 用户反馈：
+            // 连续采集同一种药材只读第一次）。原来这一步在 FastPoll 里，2026-10-10 起没有轮询了，
+            // 就并回 TryAnnounce 自己。
+            _lastSeenText = null;
+            return;
+        }
+        // 掉落组（UIMDropMain）不在这里读：由 <see cref="DropKnock"/> 单独负责
         // （2026-09-28 回退到最原始的面板路 + 横幅让路：横幅在屏上就把话攒着，等横幅消失再念）。
         // 这里保留早退：避免 BuildText 走通用字段兜底把面板文字又念一遍（重复播报）。
         if ((EnPageID)page.PageID == EnPageID.MDropMain) return;
@@ -622,13 +972,15 @@ public static class PopupSpeaker
     // 原来抓到就念（横幅在屏上时会因 FindPopupPage 排在横幅后面而**整段不执行** ＝ 饿死），
     // 现在改成"抓"与"念"两步分开——抓不看 FindPopupPage（每 tick 都抓），念要等横幅消失。
 
-    /// <summary>掉落面板轮询（FastPoll 每 tick 调）：① 抓（面板上有新东西就记进待念队列，一个字不念）；
-    /// ② 念（没有横幅挡着才开口）。**不依赖 FindPopupPage**——老版饿死就死在这一步。</summary>
-    static void DropPoll()
+    /// <summary>掉落"敲一下"（2026-10-10：由面板数据 prop 变化 / 窗口内每拍调用）：
+    /// ① 抓（面板上有新东西就记进待念队列，一个字不念）；② 念（没有横幅挡着才开口）。
+    /// **不依赖 FindPopupPage**——老版饿死就死在这一步。
+    /// <b>敲门声只决定"什么时候去读面板"，文本一个字都不由它生成</b>（见 BuildDropItemKeys）。</summary>
+    static void DropKnock()
     {
         try
         {
-            var page = FindDropPage();
+            var page = _dropPage ?? FindDropPage();
             // 只在"面板上确实有在用内容"时抓（常驻页恒在显示列表，空转抓一遍会刷诊断日志）
             if (page != null && HasActiveDropContent(page)) CollectDropGains(page);
             FlushPendingDropSpeech();   // 面板没了也要走这一步（攒着的还得念）
@@ -677,23 +1029,16 @@ public static class PopupSpeaker
     }
 
     /// <summary>把待念队列念出去（横幅消失后）。攒着不念的这段时间里，复查记录（Ctrl+L）也一起压后——
-    /// 念和记同时发生，翻回来看到的顺序才和听到的一致。</summary>
-    static void FlushPendingDropSpeech()
+    /// 念和记同时发生，翻回来看到的顺序才和听到的一致。
+    /// <paramref name="force"/> = true 时无视横幅先念（只给那支一次性 20 秒保险用）。</summary>
+    static void FlushPendingDropSpeech(bool force = false)
     {
         if (_pendingDropSpeech.Count == 0) return;
-        if (IsBannerShowing())
-        {
-            // 横幅还在屏上 → 压着，等它走（不是等多少秒）
-            if (Environment.TickCount - _pendingSince < DropHoldGuardMs) return;
-            if (Environment.TickCount - _lastHoldGuardLogTick >= 3000)   // 防哑巴保险（正常走不到）
-            {
-                _lastHoldGuardLogTick = Environment.TickCount;
-                A11yLog.Warning($"[Popup] 掉落攒稿压了 {DropHoldGuardMs / 1000} 秒仍有横幅在屏上，先念（防哑巴保险）");
-            }
-        }
+        if (!force && IsBannerShowing()) return;   // 横幅还在屏上 → 压着，等它走（不是等多少秒）
         var text = string.Join("。", _pendingDropSpeech);
         _pendingDropSpeech.Clear();
-        _pendingSince = 0;
+        try { _dropGuardTimer?.Dispose(); } catch { }
+        _dropGuardTimer = null;
         A11yLog.Info($"[Popup] 朗读: {text}");
         SpeechHistory.Add(text);
         // 2026-10-07 改走被动播报通道：掉落整段攒在这儿一起念，最怕的就是刚开口被别的播报抢断
@@ -713,11 +1058,35 @@ public static class PopupSpeaker
             foreach (var k in keys)
             {
                 if (!_announcedDropKeys.Add(k)) continue;   // 已抓过 → 跳过（Add 返回 false）
-                if (_pendingDropSpeech.Count == 0) _pendingSince = Environment.TickCount;
+                if (_pendingDropSpeech.Count == 0) ArmDropGuard();   // 入队时起一次性 20 秒保险
                 _pendingDropSpeech.Add(k.Substring(k.IndexOf('|') + 1));   // 剥掉"槽位索引|"前缀
             }
         }
         catch { }
+    }
+
+    /// <summary>防哑巴保险（2026-10-10 起是"入队时起一支一次性 20 秒延时"）：到点还压着就先念。
+    /// 原来这一步靠每 200ms 的轮询里"比时间戳"，现在没有轮询了，改成一次性延时——
+    /// 队列念掉时那支表会被 Dispose（见 FlushPendingDropSpeech）。</summary>
+    static void ArmDropGuard()
+    {
+        try { _dropGuardTimer?.Dispose(); } catch { }
+        _dropGuardTimer = new System.Threading.Timer(_ =>
+        {
+            try { FThreading.RunOnGameThread(() => { try { if (_running) ForceFlushPendingDropSpeech(); } catch { } }); } catch { }
+        }, null, DropHoldGuardMs, System.Threading.Timeout.Infinite);
+    }
+
+    /// <summary>保险到点：无视横幅先念（正常路径永远走不到这里——用户要的是"等横幅消失"）。</summary>
+    static void ForceFlushPendingDropSpeech()
+    {
+        if (_pendingDropSpeech.Count == 0) return;
+        if (Environment.TickCount - _lastHoldGuardLogTick >= 3000)
+        {
+            _lastHoldGuardLogTick = Environment.TickCount;
+            A11yLog.Warning($"[Popup] 掉落攒稿压了 {DropHoldGuardMs / 1000} 秒仍有横幅在屏上，先念（防哑巴保险）");
+        }
+        FlushPendingDropSpeech(true);
     }
 
     /// <summary>读取 UIMDropMain 当前在用槽位的掉落键列表（"槽位索引|获得名×N"）。
@@ -1096,7 +1465,7 @@ public static class PopupSpeaker
             }
 
             // 2.7) 特殊掉落/习得展示数据读取（UIDropSpecial 专用，2026-08-11 用户需求）。
-            // 掉落/获得展示（UIMDropMain）不在这里读：由 <see cref="DropPoll"/> 单独负责
+            // 掉落/获得展示（UIMDropMain）不在这里读：由 <see cref="DropKnock"/> 单独负责
             // （2026-09-28 回退到最原始的面板朗读），TryAnnounce 对 MDropMain 直接早退。
             // 此处仅 UIDropSpecial 的数据路径：
             // 数据/文本在视图（DropSpecial 字段 = VIDropSpecial）上——页面实例 CurItemID 恒 0

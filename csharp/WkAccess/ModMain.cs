@@ -259,6 +259,15 @@ public sealed class WkAccess : ICSharpMod
         // 选项探针照旧保留（DSConfirm 里没有"当前选中项"这个 prop）。
         UIConfirmPatch.Apply(_harmony);
 
+        // 弹窗朗读的五页正文（2026-10-10 性能改造 §四.6·6.1·(4)）：各页构造/晚显示后置拿实例，
+        // 订各自的数据 prop 或挂游戏自己的回调——内容一就位就念，不再靠 200ms 快检。
+        BIGourdPatch.Apply(_harmony);        // 喝葫芦：订 BI_GourdCS 的属性通知
+        UIDropSpecialPatch.Apply(_harmony);  // 特殊掉落/习得
+        UIAwardPatch.Apply(_harmony);        // 获得/奖励展示
+        UICommTipsPatch.Apply(_harmony);     // 阻塞式通用提示（页 39/40/98）
+        UISimpleTipsPatch.Apply(_harmony);   // 简单提示
+        UIGuideNormalPatch.Apply(_harmony);  // 普通引导（DSGuide 两支状态 prop）
+
         // 根器页（页 31）六改（2026-10-08）：原来 200ms 轮询"选中根器/参悟选项光标变了没"，
         // 改挂游戏自己的回调（SelectedLegacyItemIdx / IsActiveDisplayMode / VILegacyDetail.CustomWidgetNav）。
         // 这两个页面类型是游戏程序集里的 internal 类，补丁按全名在运行期找（见补丁类注释）。

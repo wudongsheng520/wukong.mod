@@ -90,7 +90,7 @@ public static partial class SceneMonitor
     public static void Start()
     {
         StartFallbackTimer();
-        PopupSpeaker.Start();   // 弹窗高频轮询（200ms，2026-08-12：2s 后备定时器错过掉落/教学弹窗瞬态）
+        PopupSpeaker.Start();   // 弹窗朗读（2026-10-10 起事件驱动：五页订 prop + 页面激活窗口表）
     }
 
     /// <summary>清理资源（Mod 卸载时调用）。</summary>
@@ -99,7 +99,7 @@ public static partial class SceneMonitor
         _fallbackTimer?.Dispose();
         _fallbackTimer = null;
         _timerStarted = false;
-        PopupSpeaker.Stop();   // 停弹窗高频轮询（2026-08-12）
+        PopupSpeaker.Stop();   // 停弹窗朗读（退订全部 prop + 停那几支按需表，2026-10-10 起无高频轮询）
         _eventsSubscribed = false;
         UnsubscribeEvents();
         _events = null;
@@ -341,6 +341,7 @@ public static partial class SceneMonitor
             AlchemyAnnouncer.NotifyPageClosed((EnPageID)pageId);
             GuidePopboxSpeaker.NotifyPageClosed((EnPageID)pageId);
             RecheckPageShowing(pageId);   // 关页定向复查（§四.6·6.4，替掉原来 3 秒一遍的顶页巡检）
+            PopupSpeaker.NotifyPageClosed((EnPageID)pageId);   // 掉落"横幅消失才念"的最准触发点（§四.6·6.1）
         }
         GameState.SetPageActive(pageId, active);
         // 页面账更新之后再通知（必须在 SetPageActive 之后，否则关闭那一拍账还认为开着）：
