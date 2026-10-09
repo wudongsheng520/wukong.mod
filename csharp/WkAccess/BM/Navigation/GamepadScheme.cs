@@ -30,7 +30,6 @@ public static class GamepadScheme
     // 0 = 还没从游戏对象读到过；1 = 类型一（TypeA）；2 = 类型二（TypeB）
     static volatile int _kind;
     static int _iniKind;          // 启动时从存档 ini 读到的兜底档位（0 = 没读到）
-    static long _lastPollAt;      // 游戏对象读取节流（TickCount）
 
     /// <summary>当前是不是类型一（MH 那套：RT 交互 + RT 是法术/技能组合键）。</summary>
     public static bool IsTypeA => Kind() == 1;
@@ -76,14 +75,15 @@ public static class GamepadScheme
         }
     }
 
-    /// <summary>游戏线程调（<see cref="XInputPoller"/> 每 ~1 秒排队一次）：
+    /// <summary>游戏线程调（<b>2026-10-10 性能改造 §四.5·5.3：不再是每秒巡检，改由游戏通知触发</b>——
+    /// <c>FInputSettingTracker.FGamepadTracker.Apply()</c> 后置补丁调用本方法，见
+    /// <c>A11yMod\Patches\FInputSettingTracker.cs</c>）。游戏里两个写路径
+    /// （<c>ResumeToDefault</c> :652-657 与 <c>ToggleCustomizedInputType</c> :659-671）都是
+    /// "先改 <c>SettingMgr.EnhancedInput.CustomizedInputType</c>、再调 <c>Apply()</c>"，
+    /// 而后置补丁一定看到新档位 → 当拍换口径。
     /// 读一次权威值；档位变了留一行 Info 日志（用户听感变化时能对上）。</summary>
-    public static void Poll()
+    public static void RefreshNow()
     {
-        long now = Environment.TickCount;
-        if (now - _lastPollAt < 1000) return;   // 节流：设置界面里切一档，最迟一秒换口径
-        _lastPollAt = now;
-
         try
         {
             var ctx = GSG.Context;
@@ -91,7 +91,7 @@ public static class GamepadScheme
             var live = BGW_SettingMgrV2.Get(ctx)?.EnhancedInput?.CustomizedInputType;
             int kind = live == ECustomizedInputType.TypeA ? 1
                      : live == ECustomizedInputType.TypeB ? 2
-                     : 0;   // None（还没载入）→ 不猜，等下一轮
+                     : 0;   // None（还没载入）→ 不猜，保持上一档
             if (kind == 0) return;
 
             if (_kind != kind)

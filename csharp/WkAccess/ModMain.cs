@@ -237,6 +237,11 @@ public sealed class WkAccess : ICSharpMod
         // 该页类型是 internal，补丁在运行期按全名找（见补丁类注释）。
         BagMainPatch.Apply(_harmony);
 
+        // 手柄「输入类型」档位（2026-10-10 性能改造 §四.5·5.3）：原来 XInputPoller 每 1 秒投一趟
+        // 读权威档位，现改挂游戏自己的 FGamepadTracker.Apply() 后置——两个写路径都过它，
+        // 切档当拍换口径（见补丁类注释）。
+        InputSettingTrackerPatch.Apply(_harmony);
+
         // 根器页（页 31）六改（2026-10-08）：原来 200ms 轮询"选中根器/参悟选项光标变了没"，
         // 改挂游戏自己的回调（SelectedLegacyItemIdx / IsActiveDisplayMode / VILegacyDetail.CustomWidgetNav）。
         // 这两个页面类型是游戏程序集里的 internal 类，补丁按全名在运行期找（见补丁类注释）。

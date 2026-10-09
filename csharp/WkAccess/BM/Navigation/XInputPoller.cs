@@ -123,8 +123,6 @@ public static class XInputPoller
     /// <summary>上一帧组合键位掩码（dpUp=1/dpDown=2/dpLeft=4/dpRight=8/A=0x10/B=0x20/X=0x40/Y=0x80；
     /// 类型一另加 Start=0x100/Back=0x200，见轮询里那段注释——类型二一个位都没动）。</summary>
     static ushort _comboPrevMask;
-    /// <summary>输入类型巡检节拍（每 30 帧 ≈1s 在游戏线程读一次权威档位，见 <see cref="GamepadScheme.Poll"/>）。</summary>
-    static int _schemeTick;
     /// <summary>锁定目标巡检节拍（每 15 帧 ≈500ms 查四个锁定槽：死亡/被交互自动解锁）。</summary>
     static int _pollTick;
     /// <summary>门自动退出巡检节拍（每 3 帧 ≈100ms；2026-10-05：切到非战斗主页面 →
@@ -138,7 +136,9 @@ public static class XInputPoller
     {
         if (_running) return;
         _running = true;
-        GamepadScheme.LoadFallbackFromIni();   // 2026-10-06：先按存档定住兜底档位（权威值由 Poll 节流读）
+        GamepadScheme.LoadFallbackFromIni();   // 2026-10-06：先按存档定住兜底档位
+        // 2026-10-10：权威档位不再靠每秒巡检读，启动后补读一次（一次性，替掉原来最迟 1 秒才换口径那段）
+        FThreading.RunOnGameThread(GamepadScheme.RefreshNow);
         _thread = new Thread(Loop)
         {
             IsBackground = true,
@@ -693,13 +693,9 @@ public static class XInputPoller
                 // 放在这一段（而不是"有手柄"那一段）是必须的：键盘玩家按退格启停声呐，一样得响。
                 FThreading.RunOnGameThread(WaypointSonar.Poll);
 
-                // 输入类型巡检（2026-10-06）：每 ~1s 在游戏线程读一次权威档位
-                // （用户在设置里"输入类型"切一档，最迟一秒后 mod 换口径）
-                if (++_schemeTick >= 30)
-                {
-                    _schemeTick = 0;
-                    FThreading.RunOnGameThread(GamepadScheme.Poll);
-                }
+                // 输入类型（2026-10-06；2026-10-10 性能改造 §四.5·5.3）：原来这里每 30 拍
+                // （≈1s）投一趟 GamepadScheme.Poll 读权威档位——整支删掉，改成挂游戏自己的
+                // FGamepadTracker.Apply() 后置（InputSettingTrackerPatch），切档当拍换口径。
 
                 // 锁定目标主动巡检（消失/被交互自动解锁）：每 ~500ms
                 if (++_pollTick >= 15)
