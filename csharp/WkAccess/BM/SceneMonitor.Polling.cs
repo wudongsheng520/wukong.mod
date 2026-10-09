@@ -33,6 +33,7 @@ public static partial class SceneMonitor
                             // 这里补订；换图/新 GameInstance 后事件集换对象，TryInit 内部按引用比对重订
                             KeyboardPoller.TryInit(world);
                             MouseHoldKeys.TryInit(world);   // J/K 按住注入（§四.7·7.2，同一对事件）
+                            XInputPoller.TryInitKeyEvents(world);   // 手柄开关键（§四.7·7.3，同一对事件）
                         }
                     }
                     OnTick(1.0f);
@@ -61,8 +62,8 @@ public static partial class SceneMonitor
         // 弹窗引导自动朗读：2026-10-10 性能改造删掉这里的 Poll——
         // 改挂 UIGuidePopbox.UpdatePageContent 后置（正文刚写完就念，晚绑定不用再等，§四.6·6.2）
 
-        // 教学/技能习得弹窗朗读（热重载兜底，2026-08-10）
-        PopupSpeaker.Poll();
+        // 教学/技能习得弹窗朗读（2026-08-10）：2026-10-10 性能改造 §四.6·6.1 把全项目唯一那支
+        // 无条件常驻的 200ms 表整支删掉——五件事各自改订阅，通用兜底路径改成"页面激活窗口表"
 
         // 土地庙商店页朗读（2026-08-11）：2026-10-10 性能改造删掉这里的 Poll——
         // 那支 200ms 表改成订 prop（ShopType/SecTabIdx/确认页 Goods|Num），见 §四.8
