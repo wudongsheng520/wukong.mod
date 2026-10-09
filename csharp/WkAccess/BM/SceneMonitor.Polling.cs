@@ -72,8 +72,8 @@ public static partial class SceneMonitor
         // 装备铸造=披挂强化页朗读（热重载兜底，2026-09-10；2026-10-08 六改后只补登记、收摊，不读字段不播报）
         EquipBuildAnnouncer.Poll();
 
-        // 种植页朗读（热重载兜底，2026-09-10）
-        FarmAnnouncer.Poll();
+        // 种植页朗读（2026-09-10）：2026-10-10 性能改造删掉这里的 Poll——
+        // 那支 100 ms 表不读任何 prop，结构自检 + 页名补播已改成进页时的一次性动作（§四.8）
 
         // 土地庙炼精=精魂强化页朗读（热重载兜底，2026-08-16）
         SoulSkillStrengthAnnouncer.Poll();

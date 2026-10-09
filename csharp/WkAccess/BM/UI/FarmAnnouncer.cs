@@ -21,6 +21,12 @@ namespace WkAccess.BM.UI;
 ///
 /// 结构未知（首次盲写）：打开首屏打「结构自检」日志 dump UIFarm 字段/DataStore/
 /// TileView 与聚焦格子控件类名，实测后按真实结构修正。
+///
+/// 2026-10-10 性能改造（docs/性能改造-实施计划.md §四.8）：<b>整支 100 ms 轮询表删除</b>。
+/// 复核确认那支表<b>根本没在读任何 DataStore prop</b>——它只做两件事，两件都不需要"每 100 ms
+/// 看一次"：① 结构自检 dump（调试用，改成首次进页一次）；② 无聚焦事件时补播"种植"（改成
+/// 页面激活时挂一支<b>一次性</b> 700 ms 延时）。格子朗读本来就全靠聚焦事件
+/// （<c>Patches/BUI_Button.cs</c> → <see cref="NotifyCellFocus"/>），一条路都没少。
 /// </summary>
 public static class FarmAnnouncer
 {
@@ -30,8 +36,7 @@ public static class FarmAnnouncer
     static bool _active;
     static bool _structureDumped;      // 结构自检每个 mod 会话只打一次
     static bool _openAnnounced;        // 开页"种植"是否已处理（聚焦取消制）
-    static int _openTick;              // 打开时刻（页名补播计时基准）
-    static int _pollTick;
+    static int _openTick;              // 打开时刻（页名补播判据基准）
     static int _lastFocusTick;         // 最近一次格子聚焦事件时刻
     static int _focusedItemId = -1;    // 最近聚焦格子物品 ID（Y 键详情用）
     static object? _focusedGoods;
@@ -39,8 +44,7 @@ public static class FarmAnnouncer
     static int _lastCellKey = -1;      // 最近播报的格子去重键
     static int _lastCellAnnounceTick;
     static bool _cellClassLogged;      // 格子控件类名只记一次
-    static System.Threading.Timer? _timer;
-    const int PollIntervalMs = 100;
+    static System.Threading.Timer? _openTimer;   // 一次性：开页 700 ms 后补播页名
     const int OpenNameDelayMs = 700;   // 无格子聚焦事件时补播"种植"的窗口
     const int FallbackSilentMs = 900;
 
@@ -59,42 +63,15 @@ public static class FarmAnnouncer
     public static void Stop()
     {
         _active = false;
-        try { _timer?.Dispose(); } catch { }
-        _timer = null;
+        try { _openTimer?.Dispose(); } catch { }
+        _openTimer = null;
     }
 
     static void StopListening()
     {
         _active = false;
-        try { _timer?.Dispose(); } catch { }
-        _timer = null;
-    }
-
-    /// <summary>外部轮询（SceneMonitor.OnTick 兜底调用，热重载后事件通道缺失时补启动）。</summary>
-    public static void Poll()
-    {
-        try
-        {
-            var topPage = GSG.UIMgr?.GetStackTopUIPage();
-            if (topPage == null)
-            {
-                if (_active) StopListening();
-                return;
-            }
-
-            bool isFarm = topPage.GetType().Name == "UIFarm";
-            if (!_active && isFarm) TryStart();
-            if (!_active) return;
-
-            if (!isFarm)
-            {
-                StopListening();
-                return;
-            }
-
-            PollOnce(topPage);
-        }
-        catch { }
+        try { _openTimer?.Dispose(); } catch { }
+        _openTimer = null;
     }
 
     static void TryStart()
@@ -109,57 +86,45 @@ public static class FarmAnnouncer
         _focusedGoods = null;
         _labelOverride = null;
         A11yLog.Info("[Farm] 种植页监听启动");
-        if (_timer == null)
-        {
-            _timer = new System.Threading.Timer(_ =>
-            {
-                try
-                {
-                    FThreading.RunOnGameThread(() =>
-                    {
-                        if (!_active) return;
-                        var topPage = GSG.UIMgr?.GetStackTopUIPage();
-                        if (topPage == null) { StopListening(); return; }
-                        if (topPage.GetType().Name != "UIFarm") { StopListening(); return; }
-                        PollOnce(topPage);
-                    });
-                }
-                catch { }
-            }, null, PollIntervalMs, PollIntervalMs);
-        }
+        TryDumpStructure(GSG.UIMgr?.GetStackTopUIPage());
+        ScheduleOpenName();
     }
 
-    /// <summary>轮询体：结构自检（会话首次）+ 无聚焦时的开页名补播"种植"。</summary>
-    static void PollOnce(GSUIPage topPage)
+    /// <summary>页面激活时挂一支<b>一次性</b>延时（不是周期表）：到点若这 900 ms 内没有格子
+    /// 聚焦事件，就补播页名"种植"；有聚焦则让位给格子内容。判据与原轮询体逐字一致。</summary>
+    static void ScheduleOpenName()
     {
-        try
+        try { _openTimer?.Dispose(); } catch { }
+        _openTimer = new System.Threading.Timer(_ =>
         {
-            if (Environment.TickCount - _pollTick < PollIntervalMs) return;
-            _pollTick = Environment.TickCount;
-
-            if (!_structureDumped)
+            try
             {
-                _structureDumped = true;
-                DumpStructure(topPage);
+                FThreading.RunOnGameThread(() =>
+                {
+                    if (!_active || _openAnnounced) return;
+                    int now = Environment.TickCount;
+                    // 有格子聚焦事件（首格自动聚焦）→ 格子内容先声，页名让位
+                    if (_lastFocusTick > 0 && now - _lastFocusTick < FallbackSilentMs)
+                    {
+                        _openAnnounced = true;
+                        return;
+                    }
+                    if (now - _openTick < OpenNameDelayMs) return;
+                    _openAnnounced = true;
+                    A11yLog.Info("[Farm] 种植页打开（无聚焦，补播页名）");
+                    OnAnnounce?.Invoke("种植");
+                });
             }
-            if (_openAnnounced) return;
+            catch { }
+        }, null, OpenNameDelayMs, System.Threading.Timeout.Infinite);
+    }
 
-            int now = Environment.TickCount;
-            // 有格子聚焦事件（首格自动聚焦）→ 格子内容先声，页名让位
-            if (_lastFocusTick > 0 && now - _lastFocusTick < FallbackSilentMs)
-            {
-                _openAnnounced = true;
-                return;
-            }
-            if (now - _openTick < OpenNameDelayMs) return;
-            _openAnnounced = true;
-            A11yLog.Info("[Farm] 种植页打开（无聚焦，补播页名）");
-            OnAnnounce?.Invoke("种植");
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[Farm] 轮询异常: {ex.GetType().Name}: {ex.Message}");
-        }
+    /// <summary>结构自检：每个 mod 会话只打一次（原在 100 ms 轮询里，2026-10-10 移到进页那一次）。</summary>
+    static void TryDumpStructure(GSUIPage? topPage)
+    {
+        if (_structureDumped || topPage == null) return;
+        _structureDumped = true;
+        DumpStructure(topPage);
     }
 
     /// <summary>
@@ -175,6 +140,7 @@ public static class FarmAnnouncer
             if (topPage.GetType().Name != "UIFarm") return;
             if (!_active) TryStart();
             _lastFocusTick = Environment.TickCount;
+            TryDumpStructure(topPage);
             if (_openAnnounced) { /* 页名窗口已过/已让位 */ }
 
             // 条目对象 → 物品数据（与商店同款链路：CurEntryItemObj(UserObjectListEntryParams).DataStore）
