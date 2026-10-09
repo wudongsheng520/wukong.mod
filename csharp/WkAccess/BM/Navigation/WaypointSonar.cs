@@ -43,7 +43,9 @@ internal static class WaypointSonar
     /// <summary>总开关（<c>nav.marker</c>，默认关）：关着时这一路整个不工作。</summary>
     public static bool Enabled;
 
-    /// <summary>音量（<c>nav.markerVolume</c>，0~100，默认 100）：乘在已有的距离衰减之上（与三类扫描音量同款），
+    /// <summary>音量（<c>nav.markerVolume</c>，0~100，默认 100）：这一路**响度不随距离衰减**
+    /// （<c>SpatialPingProvider.SetTargetFlat</c>，增益恒 1.0、不做低通；2026-10-09 按实机第一轮反馈改的，
+    /// 用户原话「音效声音太小，尤其是远距离的时候」），所以距离只由节拍表达、音量项就是它的全部；
     /// 0 = 彻底静音（此时连播放器都不占，<see cref="SpatialBeep.PlayMarkerDedicated"/> 直接返回 false）。</summary>
     public static int Volume = 100;
 
