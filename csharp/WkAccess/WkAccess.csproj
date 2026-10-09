@@ -112,6 +112,8 @@
         <None Include="shrine-coords.bundled.json" CopyToOutputDirectory="PreserveNewest" />
         <!-- 声呐信标自定义导航音效（2026-09-03）：可选，缺失时回退合成"叮" -->
         <None Include="ypdh.wav" CopyToOutputDirectory="PreserveNewest" />
+        <!-- 路标声呐音效（2026-10-09）：可选，缺失时回退合成尖嘀；内容 = 用户选定的试听第 9 个 -->
+        <None Include="lubiao.wav" CopyToOutputDirectory="PreserveNewest" />
         <!-- 三类扫描音效覆盖（2026-09-23 M2）：可选，放 sounds\scan-{enemy,building,interact}.wav
              就顶掉对应合成音，删掉即回退（运行时会自动建好 sounds\ 目录，玩家直接往里丢即可） -->
         <None Include="sounds\*.wav" CopyToOutputDirectory="PreserveNewest" />
@@ -203,6 +205,8 @@
         <Copy SourceFiles="$(OutputPath)\shrine-coords.bundled.json" DestinationFolder="$(ModFolder)" />
         <!-- 声呐信标自定义导航音效（2026-09-03）：可选，缺失时回退合成"叮" -->
         <Copy SourceFiles="$(OutputPath)\ypdh.wav" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+        <!-- 路标声呐音效（2026-10-09）：同上，可选 -->
+        <Copy SourceFiles="$(OutputPath)\lubiao.wav" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
         <!-- 三类扫描音效覆盖（M2）：源仓里放了才拷；没放不建空目录（运行时自己会建） -->
         <MakeDir Directories="$(ModFolder)\sounds" Condition="!Exists('$(ModFolder)\sounds') And Exists('$(OutputPath)\sounds')" />
         <ItemGroup>

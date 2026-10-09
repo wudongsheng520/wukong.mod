@@ -1,0 +1,397 @@
+using WkAccess.A11y;
+using WkAccess.A11y.UE;
+using WkAccess.A11yMod;
+using WkAccess.BM.UI;
+
+namespace WkAccess.BM.Navigation;
+
+/// <summary>
+/// 路标声呐（<b>2026-10-09 用户需求</b>；逐条口径与来龙去脉见 <c>docs/路标声呐-实施计划.md</c>）：
+/// 把"刚扫到的那个目标"挂上声呐——<b>不锁定、不规划路线</b>，只是那个目标身上持续响方位声，
+/// 跟着玩家转视角走；节拍随"玩家到目标的水平距离"变（≤3 米 0.3 秒/声最急，远端 1 秒/声）。
+///
+/// <para><b>用户原话</b>：「我扫到了一个怪物，注意，此时的我还没有锁定任何目标，只是扫到且停下来而已，
+/// 然后我按下键盘的退格键，这个时候，那个被扫到的怪物就会响起这个路标声呐，注意，不需要规划路线，
+/// 仅仅是那个被扫到的怪物身上会想起声呐而已……我是打算把这个声呐应用到所有可以被那三个按键扫描的目标」。</para>
+///
+/// <para><b>它跟回车是两条路</b>：回车（<c>KeyboardHotkeys.LockScannedTarget</c>）是"锁定刚扫到的那个"
+/// ——怪走游戏原生锁定、建筑/交互物走 mod 锁槽<b>并规划路线</b>；本条是旁边那条：只挂声呐。</para>
+///
+/// <para><b>两个开关</b>（用户拍板，计划 §3.2）：
+/// <list type="bullet">
+/// <item><b>总开关</b>（设置菜单 →「导航辅助」→「路标声呐」，<c>nav.marker</c>，<b>默认关</b>，落盘）：关着时这一路整个不工作，
+/// 退格照旧是"返回上一层"；</item>
+/// <item><b>暂时开关</b>（运行时状态，不落盘）：退格 / 手柄 LT 短按切换。关着时扫到目标<b>不</b>响，
+/// 打开时立刻钉住"最后扫到的那个目标"（没有就待命，下次扫到自动响）。</item>
+/// </list>
+/// <b>目标没了</b>（怪死/交互物被拿/actor 销毁/换图）→ 停响，<b>暂时开关保持开</b>：下一次扫到目标不用按退格就自动响
+/// （用户口径：这是"自动解除"，与"手动关掉"区别对待——手动关掉后扫到目标不响，得再按一次）。</para>
+///
+/// <para><b>不写常规日志</b>（用户 2026-10-09 口径："也不用写什么日志"）：挂上、改钉、启停、每一次响铃
+/// 都不留痕（只有退格那一下会留一行键盘轮询自己的 <c>[键位] 按下: 退格</c>，那是轮询器的通用痕迹，不是本类写的）。
+/// 例外只有一处：<see cref="Poll"/> 里异常时留一行 Warning——33ms 一拍的循环里把异常整个吞掉，
+/// 出了事就只剩"没声音"这一个线索。</para>
+///
+/// <para><b>线程</b>：所有对外方法都必须在<b>游戏线程</b>调用（要读 UE 接口：玩家位置、目标坐标、交互数据）。
+/// <see cref="Poll"/> 由 <c>XInputPoller</c> 那段"与有没有手柄无关"的每拍记账经 <c>FThreading.RunOnGameThread</c> 驱动，
+/// 33ms 一拍（键盘玩家照跑）。</para>
+/// </summary>
+internal static class WaypointSonar
+{
+    // ── 设置（唯一真相源是 SettingsRegistry，面板/落盘都在那边）──
+
+    /// <summary>总开关（<c>nav.marker</c>，默认关）：关着时这一路整个不工作。</summary>
+    public static bool Enabled;
+
+    /// <summary>音量（<c>nav.markerVolume</c>，0~100，默认 100）：乘在已有的距离衰减之上（与三类扫描音量同款），
+    /// 0 = 彻底静音（此时连播放器都不占，<see cref="SpatialBeep.PlayMarkerDedicated"/> 直接返回 false）。</summary>
+    public static int Volume = 100;
+
+    /// <summary>总开关落点（设置菜单/读配置都走它）。关掉 = 暂时开关一起复位、锚点清空、当场停响。</summary>
+    public static void SetEnabled(bool on)
+    {
+        Enabled = on;
+        if (on) return;
+        _temporaryOn = false;
+        ClearAnchor();
+        StopSound();
+    }
+
+    /// <summary>音量落点（0~100，越界夹住）。</summary>
+    public static void SetVolume(int percent)
+    {
+        Volume = percent < 0 ? 0 : (percent > 100 ? 100 : percent);
+        SpatialBeep.SetMarkerVolume(Volume);
+    }
+
+    // ── 运行时状态（不落盘；热重载 = 新程序集 = 静态字段全重置，暂时开关自然回到"关"）──
+
+    /// <summary>暂时开关（退格 / 手柄 LT 短按切换）。</summary>
+    static bool _temporaryOn;
+
+    /// <summary>当前钉着的目标（null = 待命：暂时开关开着但还没挂上目标）。</summary>
+    static Anchor? _anchor;
+
+    /// <summary>挂上时的地图编号（换图判定用；0=当时判不出，不参与比对）。</summary>
+    static int _anchorMapId;
+
+    /// <summary>上一次出声的时刻（UTC 毫秒；0 = 还没响过，第一拍立刻响）。</summary>
+    static long _lastPingMs;
+
+    /// <summary>换图判定的节流计数（每 30 拍 ≈1 秒查一次地图编号，不必 33ms 一问）。</summary>
+    static int _mapCheckTick;
+
+    /// <summary>最后挂上 / 改钉的时刻（UTC 毫秒；0 = 没挂）。给 <c>\</c> 那条"同级、后挂优先"的比较用（计划 §3.5）。</summary>
+    public static long MarkerAttachedAtMs { get; private set; }
+
+    /// <summary>钉着的目标 + 挂上那一刻的快照（判断"它没了"用）。</summary>
+    sealed class Anchor
+    {
+        public ScanTarget Target = null!;
+        public ScanKind Kind;
+        /// <summary>交互物：挂上时的交互计数（-1 = 读不到）。被开/被捡后计数会变。</summary>
+        public int InteractCounter = -1;
+        /// <summary>交互物：挂上时的持久状态（null = 读不到）。门/机关这类"计数不变、本体不动"的靠它认出来。</summary>
+        public EBGUInteractUnitState? InteractState;
+        /// <summary>挂上那一刻这个交互物有没有 <c>BUC_InteractData</c> 组件。**这个标志必须记**：
+        /// 交互物扫描的第二路（游戏交互清单 <c>InteractTracker.GetInteractables</c>）明确会给出"无组件但有交互数据"的
+        /// 目标；不记的话，这类目标一挂上就会被下面那条"组件没了 = 被交互掉了"当场判死、一声都不响。</summary>
+        public bool HadInteractData;
+    }
+
+    // ── 入口：退格 / 手柄 LT 短按 ─────────────────────────────────
+
+    /// <summary>键盘退格（<see cref="UIActionBack.OnBackspace"/> 调）。返回 true = 这一下归路标声呐，
+    /// 调用方<b>就此打住</b>，别再走"返回上一层"。
+    /// <para>什么时候归它：总开关开着 + 此刻算"战斗主页面"（<see cref="MenuGate.CanOpenInBattle"/> 那四条判据：
+    /// 游戏内 / 战斗主界面在台上 / 无输入型页面 / 游戏没在界面输入态）。<b>其它一切情况返回 false</b>，
+    /// 退格照旧走 <see cref="UIActionBack"/> 那条路——一个字不改（用户口径，计划 §1.2 第 1 条）。</para>
+    /// <para>这一下<b>不写日志、不播报</b>（计划 §3.3）。</para></summary>
+    public static bool HandleBackspace()
+    {
+        if (!CanOperate()) return false;
+        Toggle();
+        return true;
+    }
+
+    /// <summary>手柄 LT 短按（两档通用；判定在 <c>XInputPoller</c>：按下→松开 ≤400ms 且按住期间没碰别的键）。
+    /// 口径与退格完全一致（总开关 + 战斗主页面），区别只是"不吞键"——LT 那一下游戏照旧自己处理。</summary>
+    public static void HandleGamepadTap()
+    {
+        if (!CanOperate()) return;
+        Toggle();
+    }
+
+    /// <summary>此刻能不能动这一路：总开关开着 + 算"战斗主页面"。</summary>
+    static bool CanOperate()
+    {
+        if (!Enabled) return false;
+        return MenuGate.CanOpenInBattle(out _);
+    }
+
+    /// <summary>启停切换（两个入口共用这一支，行为必须一字不差）：
+    /// 开着 → 关掉（停响、清锚点；之后扫到目标不自动响，得再按一次）；
+    /// 关着 → 打开并<b>立刻钉住"最后扫到的那个目标"</b>，没有就待命（下次扫到自动响）。</summary>
+    static void Toggle()
+    {
+        if (_temporaryOn)
+        {
+            _temporaryOn = false;
+            ClearAnchor();
+            StopSound();
+            return;
+        }
+        _temporaryOn = true;
+        var last = LastSpokenTarget(out var kind);
+        if (last != null) Attach(kind, last);
+    }
+
+    /// <summary>"最后扫到的那个目标"：按 <see cref="EnvironmentScanner.LastSpokenKind"/> 取对应的那份记录
+    /// （三个扫描指针步进各自留下的，空扫描不动它）。这一次会话还没扫过任何东西 → null。</summary>
+    static ScanTarget? LastSpokenTarget(out ScanKind kind)
+    {
+        switch (EnvironmentScanner.LastSpokenKind)
+        {
+            case ScanKind.Building: kind = ScanKind.Building; return EnvironmentScanner.LastSpokenBuilding;
+            case ScanKind.Interact: kind = ScanKind.Interact; return EnvironmentScanner.LastSpokenInteract;
+            case ScanKind.Enemy: kind = ScanKind.Enemy; return EnvironmentScanner.LastSpokenEnemy;
+            default: kind = ScanKind.Enemy; return null;
+        }
+    }
+
+    // ── 入口：三类扫描真的念出一个目标 ────────────────────────────
+
+    /// <summary>扫描指针步进真的念出一个目标后由 <see cref="EnvironmentScanner"/> 回调（空扫描不回调）。
+    /// <b>暂时开关关着就什么都不做</b>（用户口径：手动关掉后扫到目标不响，得再按一次）；
+    /// 开着 = 当场改钉到最新扫到的那个（用户口径，计划 §1.2 第 2 条）。</summary>
+    public static void OnTargetSpoken(ScanKind kind, ScanTarget t)
+    {
+        if (!Enabled || !_temporaryOn) return;
+        Attach(kind, t);
+    }
+
+    /// <summary>挂上 / 改钉。记下"挂上那一刻"的快照与时刻，并让下一拍立刻先响一声
+    /// （不让用户等一个间隔才听见——按退格那一刻手上没有反馈是最难受的）。
+    /// 挂上时目标就已经没了的（手动钉回一个早死掉的旧目标）→ 不钉，退回待命。</summary>
+    static void Attach(ScanKind kind, ScanTarget t)
+    {
+        var a = new Anchor { Target = t, Kind = kind };
+        if (kind == ScanKind.Interact && t.Actor != null)
+        {
+            try
+            {
+                var idata = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(t.Actor);
+                if (idata != null)
+                {
+                    a.HadInteractData = true;
+                    a.InteractCounter = idata.InteractCounter;
+                    a.InteractState = idata.InteractUnitStatePersistent;
+                }
+            }
+            catch { }
+        }
+        _anchor = a;
+        _anchorMapId = MapBoundsProvider.CurrentMapId();
+        _lastPingMs = 0;                 // 立刻响（见上面那句注释）
+        MarkerAttachedAtMs = NowMs();
+        // 兜一道：手动按退格"钉回最后扫到的那个"时，那个目标可能早就没了（被打死/被捡走/换了图）。
+        // 钉一个已经不存在的目标 = 响一声就停，用户听到的是"按了有反应但位置是错的"，不如干脆不钉
+        // ——退回"待命"，下一次扫到目标照样自动响（暂时开关是开着的）。
+        if (IsGone(a)) ClearAnchor();
+    }
+
+    // ── 每拍（游戏线程，33ms）────────────────────────────────────
+
+    /// <summary>跟方位、算节拍、响铃、盯"目标还在不在"。由 <c>XInputPoller</c> 每拍经游戏线程调用
+    /// （那段"与有没有手柄无关"的记账，键盘玩家照跑）。</summary>
+    public static void Poll()
+    {
+        try
+        {
+            if (!Enabled || !_temporaryOn) return;                  // 关着：一拍都不干
+            if (!GameState.IsInGame) { ClearAnchor(); return; }      // 离开游戏（主菜单/加载）：目标算没了
+            if (Paused()) return;                                    // CG / 菜单 / 输入型页面：暂停（锚点留着，回来继续响）
+            var a = _anchor;
+            if (a == null) return;                                   // 待命：等下一次扫描
+
+            if (++_mapCheckTick >= 30)                               // ≈1 秒查一次图号
+            {
+                _mapCheckTick = 0;
+                if (MapChanged()) { ClearAnchor(); return; }          // 换图：自动解除
+            }
+            if (IsGone(a)) { ClearAnchor(); return; }                // 目标没了：自动解除（停响，暂时开关保持开）
+
+            var t = a.Target;
+            var player = WkUtils.GetControlledPawn()?.GetActorLocation();
+            if (player == null) return;
+            var pos = t.Actor != null ? t.Actor.GetActorLocation() : t.Position;   // 活体实时跟人（怪在跑，叮声跟着走）
+            double dx = pos.X - player.Value.X, dy = pos.Y - player.Value.Y;
+            double dist = Math.Sqrt(dx * dx + dy * dy) / 100.0;      // 水平距离（忽略高低差，与三类扫描报距离同一把尺子）
+            double az = EnvironmentScanner.RecalcAzimuth(pos);       // 方位口径与扫描/锁定那套同一个（含玩家朝向）
+
+            long now = NowMs();
+            if (now - _lastPingMs >= IntervalMs(dist))
+            {
+                _lastPingMs = now;
+                SpatialBeep.PlayMarkerDedicated(az, dist);            // 到点了：响一声新的
+            }
+            else
+            {
+                SpatialBeep.UpdateMarkerAzimuth(az, dist);            // 正响着的那一声：方位每拍跟一次（33ms，比计划要的 50ms 还密）
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[路标声呐] 巡检异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>该不该响（暂停判据，计划 §3.2/§3.7）：剧情 CG、mod 自己的门（设置菜单/复查门/剧情站点菜单/传送确认）、
+    /// 游戏的输入型页面或界面输入态 → 暂停（<b>锚点留着</b>，回到战斗主页面继续响）。
+    /// <para>与 <see cref="CanOperate"/> 的区别：那边决定"按键算不算数"（只认战斗主页面）；
+    /// 这边决定"已经挂着的那一声还响不响"。</para></summary>
+    static bool Paused()
+    {
+        if (CgSpeaker.IsInCg) return true;
+        if (EnvironmentScanSpeaker.IsInputPageBlocked() || MenuGate.UiInputMode()) return true;
+        if (SettingsMenu.IsOpen || ReviewMode.IsOpen) return true;
+        if (NavMenu.CurrentMode != NavMenu.Mode.Idle) return true;
+        return false;
+    }
+
+    /// <summary>换图了吗（比对挂上时记的图号）。当时判不出（0）或现在判不出（0）→ 不算换图，别拿读不到当证据。</summary>
+    static bool MapChanged()
+    {
+        int cur = MapBoundsProvider.CurrentMapId();
+        return cur != 0 && _anchorMapId != 0 && cur != _anchorMapId;
+    }
+
+    /// <summary>响铃节拍（毫秒声呐间隔）——用户口径"从 1 秒线性滑动到 0.3 秒"（计划 §1.2 第 9/10 条）：
+    /// ≤3 米 → 300ms（最急）；远端锚点 = 扫建筑半径 <see cref="EnvironmentScanner.BuildingScanRadius"/>
+    /// （按当前地图尺寸动态算，取不到时它自己回退 150 米）→ 1000ms；中间按水平距离线性插值；
+    /// 超过远端恒定 1000ms，<b>继续响</b>（不静音、不自动停）。</summary>
+    static int IntervalMs(double distMeters)
+    {
+        const double NearMeters = 3.0, NearMs = 300.0, FarMs = 1000.0;
+        double far = EnvironmentScanner.BuildingScanRadius;
+        if (far <= NearMeters) far = MapBoundsProvider.DefaultBuildingRadius;   // 读数异常 → 回退 150 米
+        if (distMeters <= NearMeters) return (int)NearMs;
+        if (distMeters >= far) return (int)FarMs;
+        double k = (distMeters - NearMeters) / (far - NearMeters);
+        return (int)Math.Round(NearMs + (FarMs - NearMs) * k);
+    }
+
+    // ── "目标没了"的判据 ─────────────────────────────────────────
+
+    /// <summary>钉着的目标是不是没了。actor 为 null 的静态坐标目标查不出"没了"（真没了的场景——换图——
+    /// 由 <see cref="MapChanged"/> 兜住），一律按"还在"算。</summary>
+    static bool IsGone(Anchor a)
+    {
+        var actor = a.Target.Actor;
+        if (actor == null) return false;
+        if (actor.IsDestroyed) return true;      // 销毁：拾取类被拿走后销毁、换图后旧 actor 销毁都走这一条
+        return a.Kind switch
+        {
+            ScanKind.Interact => InteractGone(a, actor),
+            ScanKind.Enemy => EnemyGone(actor),
+            _ => false,                          // 建筑（土地庙/打坐点）：不会"被拿"，只认销毁与换图
+        };
+    }
+
+    /// <summary>交互物"被拿/被开/被触发"了没有。
+    /// <para><b>口径 = <c>NavMenu.PollSlot</c> 的交互物那一套</b>（2026-08-09 / 08-31 / 09-25 三次实机修出来的）：
+    /// 组件没了 / 交互计数变了 / 持久状态变了 / 宝箱采集物被挪走 50 米以上。</para>
+    /// <para><b>为什么不用 <see cref="EnvironmentScanner.IsInteractDone"/></b>（计划稿 §3.7 原本那么写）：
+    /// 那份口径自己在注释里写明<b>宝箱上是假信号</b>——它认的 <c>BeforeInactive</c> 是"此刻不可交互"的默认桶，
+    /// 一份"开局什么都没做"的存档里就有 180 条记录落在这个值上（两个概览为此已改成只认 3）。
+    /// 照它判，用户一扫到没开的箱子就会当场"自动解除"、一声都不响。所以这里改用锁定巡检那套实测可靠的判据
+    /// ——不另起炉灶，就是搬 <c>NavMenu.PollSlot</c> 已经在用的同一份算法。</para></summary>
+    static bool InteractGone(Anchor a, AActor actor)
+    {
+        var idata = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
+        if (idata == null)
+        {
+            // 挂上时就没有组件（游戏交互清单那一路找来的目标）→ 不能拿"组件没了"当判据，只认销毁那条
+            if (!a.HadInteractData) return false;
+            return true;                         // 挂上时还在、现在没了 = 被交互掉了（拾取类可能直接销毁，IsDestroyed 那条已覆盖）
+        }
+        if (a.InteractCounter >= 0 && idata.InteractCounter != a.InteractCounter) return true;
+        if (a.InteractState.HasValue && idata.InteractUnitStatePersistent != a.InteractState.Value) return true;
+        var type = idata.InteractiveUnitCommDesc?.InteractType;
+        if (type is EInteractType.Collection or EInteractType.StandardObj or EInteractType.StrangeBox)
+        {
+            var p = actor.GetActorLocation();
+            double dx = p.X - a.Target.Position.X, dy = p.Y - a.Target.Position.Y;
+            if (Math.Sqrt(dx * dx + dy * dy) / 100.0 > 50.0) return true;
+        }
+        return false;
+    }
+
+    /// <summary>怪"没了"了没有（死）。口径与 <see cref="WorldEntityScanner"/> 的活体判定同源：
+    /// <list type="bullet">
+    /// <item>血条亮着（BarType ≠ None）→ 看血量：归零 = 尸体。血条那个 <c>IsDead</c> 标志<b>不用</b>
+    /// （实测误报两次：广智战前状态、玩家死亡重置都会把活怪标成"死"，见 WorldEntityScanner 那段注释）；</item>
+    /// <item>血条没点亮（第六章花果山天兵那类：BarType=None、血量恒 0）→ 问游戏自己的死亡判断
+    /// <c>BGUIsUnitDead</c>——就是 WorldEntityScanner 补漏那条用的同一个接口。</item>
+    /// </list></summary>
+    static bool EnemyGone(AActor actor)
+    {
+        try
+        {
+            var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
+            if (bar != null && bar.BarType != BtlShare.EBGUBloodBarType.None)
+                return bar.BloodBarPercent <= 0f;
+            return actor is BGUCharacterCS c && BGUFunctionLibraryCS.BGUIsUnitDead(c);
+        }
+        catch { return false; }
+    }
+
+    // ── 给 \ / 手柄短按上键 那条路用（计划 §3.5）──────────────────
+
+    /// <summary>把当前钉着的目标包成一个<b>只读</b> <see cref="NavMenu.NavPoint"/> 交给 <c>SpeakTarget</c> 播报：
+    /// 不装锁槽、不起导航、不参与"再按一次=解锁"——跟"游戏原生锁"那条（<c>NavMenu.NativeLockPoint</c>）同款，
+    /// 于是念的口径与锁定目标<b>一字不差</b>（名字，血量%，方位，距离N米）。
+    /// null = 没钉着（暂时开关关着 / 待命 / 目标已没）→ 调用方自然回落到锁定那一根。</summary>
+    public static NavMenu.NavPoint? CurrentMarkerPoint()
+    {
+        var a = _anchor;
+        if (a == null || !Enabled || !_temporaryOn) return null;
+        var t = a.Target;
+        if (t.Actor != null && t.Actor.IsDestroyed) return null;   // 已没（下一拍巡检会清锚点，这里先挡一道）
+        return new NavMenu.NavPoint
+        {
+            Name = t.Name,
+            X = t.Position.X, Y = t.Position.Y, Z = t.Position.Z,
+            Actor = t.Actor,       // 活体：SpeakTarget 会现取实时坐标与血量
+        };
+    }
+
+    // ── 收尾 ─────────────────────────────────────────────────────
+
+    /// <summary>清锚点 + 把"最后挂上时刻"抹掉（声呐那一根不再参与 <c>\</c> 的"后挂优先"比较）。</summary>
+    static void ClearAnchor()
+    {
+        _anchor = null;
+        _anchorMapId = 0;
+        _lastPingMs = 0;
+        MarkerAttachedAtMs = 0;
+    }
+
+    static void StopSound()
+    {
+        try { SpatialBeep.StopMarkerDedicated(); } catch { }
+    }
+
+    /// <summary>卸载 / 总开关关掉时收工：复位所有运行时状态并停掉第三路声道。</summary>
+    public static void Stop()
+    {
+        Enabled = false;
+        _temporaryOn = false;
+        ClearAnchor();
+        StopSound();
+    }
+
+    /// <summary>现在（UTC 毫秒）。<b>与 <c>NavMenu.NoteLockAttached</c> 必须用同一个时钟</b>
+    /// （两边要比"谁后挂"；Environment.TickCount 会绕圈，跨圈比较会翻车）。</summary>
+    static long NowMs() => DateTime.UtcNow.Ticks / 10000;
+}

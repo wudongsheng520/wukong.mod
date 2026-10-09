@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using WkAccess.A11y;
 using WkAccess.BM;
+using WkAccess.BM.Navigation;   // WaypointSonar（路标声呐，2026-10-09）
 using WkAccess.BM.UI;   // ReviewMode（复查门）
 
 namespace WkAccess.A11yMod;
@@ -40,7 +41,14 @@ namespace WkAccess.A11yMod;
 /// <para><b>两扇 mod 门走老路</b>：设置菜单开着 → 原来的"逐层退"（<see cref="SettingsMenu.OnBack"/>，一个字节不改）；
 /// 复查门开着 → 关复查门（与 F3/ESC 同口径的"门开着就退"，本级新增：以前在复查门里按退格是没反应的）。
 /// 其余 mod 自己的菜单（剧情站点菜单 / 传送确认框 / 属性菜单）不接这一下——它们有各自的退出键
-/// （F2 / 长按上键 / ESC / L），用户没要求，不擅自扩。</para></summary>
+/// （F2 / 长按上键 / ESC / L），用户没要求，不擅自扩。</para>
+///
+/// <para><b>2026-10-09 起，世界里那一格归"路标声呐"</b>（用户需求，计划
+/// <c>docs/路标声呐-实施计划.md</c>）：<b>总开关开着且此刻算战斗主页面</b>时，退格是那个声呐的启停开关
+/// （<c>WaypointSonar.HandleBackspace</c>，这一下不写日志、不播报）；其余一切情况——总开关关着、
+/// 或者不在战斗主页面（界面里/非游戏内）——照旧走本类原来的两条（mod 门 → 返回上一层），
+/// <b>一个字不改</b>。用户口径原话：「只有战斗主页面退格才能开启声呐，其他页面都是返回上一层，
+/// 而且也不用写什么日志」。</para></summary>
 internal static class UIActionBack
 {
     const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
@@ -63,7 +71,12 @@ internal static class UIActionBack
             // ① mod 自己的门
             if (ReviewMode.IsOpen) { A11yLog.Info("[返回键] 退格 关复查门"); ReviewMode.Toggle(); return; }
             if (SettingsMenu.IsOpen) { SettingsMenu.OnBack(); return; }   // 设置菜单自己的"逐层退"，行为不变
-            // ② 游戏界面里：当手柄 B 用
+            // ② 世界里那一格：路标声呐（2026-10-09 用户需求）
+            //    只在"总开关开着 + 此刻算战斗主页面"时归它（判据在 WaypointSonar 里），
+            //    返回 true = 这一下它接管了，**不写日志、不播报**（用户口径）。
+            //    其余一切情况返回 false，照旧往下走"返回上一层"——下面这条一个字不改。
+            if (WaypointSonar.HandleBackspace()) return;
+            // ③ 游戏界面里：当手柄 B 用
             BackOneLayer();
         }
         catch (Exception ex) { A11yLog.Error($"[返回键] 退格 处理异常: {ex.Message}"); }

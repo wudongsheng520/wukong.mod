@@ -136,6 +136,19 @@ public static class NavMenu
     /// <summary>最近锁定的那个槽（2026-09-19）：同时锁了多个时，短按上键优先报"刚锁的那个"。</summary>
     static NavPoint? _lastLockSlot;
 
+    /// <summary>锁定机制最近一次"挂上目标"的时刻（UTC 毫秒；0 = 这次会话还没挂过）。
+    /// <para>用途只有一个（2026-10-09 路标声呐，计划 §3.5）：<c>\</c>／手柄短按上键那一下要在
+    /// "锁定的目标"与"声呐钉着的目标"这两根<b>同级</b>的钩子之间挑一个——用户口径"看谁后挂"。
+    /// 声呐那边的时刻是 <c>WaypointSonar.MarkerAttachedAtMs</c>，<b>两边必须用同一个时钟</b>
+    /// （Environment.TickCount 会绕圈，跨圈比较会翻车，所以都用 UTC 毫秒）。</para>
+    /// <para>什么时候记：四个锁槽挂上／改挂那一下（<see cref="NoteLockAttached"/> 的四个调用点），
+    /// 外加游戏<b>原生锁</b>成功那两处（键盘回车锁怪走原生锁时不装槽，不记的话"先挂声呐、
+    /// 后来用回车锁了怪"会被判成声呐后挂——与用户口径反了）。</para></summary>
+    public static long LastLockAttachedMs { get; private set; }
+
+    /// <summary>记一次"刚挂上锁定"（见 <see cref="LastLockAttachedMs"/> 那段注释）。</summary>
+    public static void NoteLockAttached() => LastLockAttachedMs = DateTime.UtcNow.Ticks / 10000;
+
     // ── 剧情路线菜单状态（两级菜单 2026-08-31：线路表 + 站点表）──
     static int _menuCount;                        // 当前列表项数（线路表=线路数；站点表=当前线路站数）
     static int _sel;                              // 当前列表选中下标
@@ -546,6 +559,7 @@ public static class NavMenu
             Station = st,   // 短按上键实时播报时重新解析用（Boss 出生后能拿到真身坐标，2026-09-19）
         };
         _lastLockSlot = _storyLock;
+        NoteLockAttached();   // 锁定挂上时刻（路标声呐"后挂优先"比较用，2026-10-09）
 
         A11yLog.Info($"[NavMenu] 锁定剧情第{chapter?.ChapterId ?? 0}章站点: {st.Name} ({(res.Actor != null ? "实时目标" : "静态坐标兜底")})");
 
@@ -677,6 +691,7 @@ public static class NavMenu
         }
         _interactLock = t;
         _lastLockSlot = t;
+        NoteLockAttached();   // 锁定挂上时刻（路标声呐"后挂优先"比较用，2026-10-09）
         try
         {
             var idata = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
@@ -1253,6 +1268,7 @@ public static class NavMenu
             Actor = t.Actor,
         };
         _lastLockSlot = _landmarkLock;
+        NoteLockAttached();   // 锁定挂上时刻（路标声呐"后挂优先"比较用，2026-10-09）
         A11yLog.Debug($"[NavMenu] 锁定建筑: {t.Name}");
         if (speak) Speak($"已锁定，{t.Name}");
         // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长），owner=建筑锁（只有左键长按能停）
@@ -1332,6 +1348,7 @@ public static class NavMenu
             Actor = actor,
         };
         _lastLockSlot = _enemyLock;
+        NoteLockAttached();   // 锁定挂上时刻（路标声呐"后挂优先"比较用，2026-10-09）
         A11yLog.Debug($"[NavMenu] 锁定怪物: {_enemyLock.Name}");
         if (speak) Speak("已锁定");
         // 2026-08-17 用户要求：怪物锁改为锁定即导航（原仅追踪播报）。
@@ -1707,15 +1724,40 @@ public static class NavMenu
 
     /// <summary>短按上键（Idle）：导航中 → 路线朝向引导；没在导航 → 播报当前锁定目标的实时方位/距离。
     /// 2026-09-19 用户要求：问不到路（接力也没找到落脚点）时导航根本起不来，短按上键照样要知道
-    /// 目标此刻在哪、多远，好朝那儿走几步重新锁。</summary>
+    /// 目标此刻在哪、多远，好朝那儿走几步重新锁。
+    /// <para>2026-10-09 起最前面多一格：<b>路标声呐钉着目标、且比锁定后挂</b> → 报声呐那个
+    /// （<see cref="TrySpeakSonarMarker"/>，用户口径"挂路标声呐和挂锁定是同级的，看谁后挂"）。</para></summary>
     public static void OnUpShortPress()
     {
+        if (TrySpeakSonarMarker()) return;
         if (RouteFollower.IsFollowing)
         {
             RouteFollower.SpeakHeadingGuide();
             return;
         }
         SpeakCurrentLockLive();
+    }
+
+    /// <summary>这一下该不该报"路标声呐钉着的那个"（2026-10-09 用户口径，计划 §3.5）。是 → 已经报完（返回 true）。
+    ///
+    /// <para><b>两根同级钩子谁后挂谁说话</b>：比较声呐最后挂上／改钉的时刻
+    /// （<c>WaypointSonar.MarkerAttachedAtMs</c>）与锁定最后挂上的时刻（<see cref="LastLockAttachedMs"/>），
+    /// 取新的那根。先锁 B 导航着、后来给 A 挂声呐 → 报 A（路线朝向这一下让位）；先挂声呐再锁 B → 报 B（老口径）。
+    /// 声呐目标没了（自动解除）→ <c>CurrentMarkerPoint()</c> 返回 null，自然回落到锁定那根。</para>
+    ///
+    /// <para><b>声呐那一支是只读快照</b>：不装锁槽、不起导航、不参与"再按一次=解锁"、
+    /// 不动游戏锁定状态——与"游戏原生锁"那条（<see cref="NativeLockPoint"/>）同款，
+    /// 于是念的口径（<see cref="SpeakTarget"/>）与锁定目标<b>一字不差</b>。</para>
+    ///
+    /// <para><b>两条各跑各的</b>：这里只是"按键报谁"的分支——锁定那条的路线导航照旧跑、
+    /// 声呐照旧响，互不停、互不改任何状态（不是"挂声呐就把导航顶掉"）。</para></summary>
+    static bool TrySpeakSonarMarker()
+    {
+        var p = WaypointSonar.CurrentMarkerPoint();
+        if (p == null) return false;                                              // 没钉着：老口径
+        if (WaypointSonar.MarkerAttachedAtMs <= LastLockAttachedMs) return false; // 锁定是后挂的：老口径报锁定
+        SpeakTarget(p);
+        return true;
     }
 
     /// <summary>播报当前锁定目标"此刻"的方位/距离（复用各锁定槽短按时的同款播报）。

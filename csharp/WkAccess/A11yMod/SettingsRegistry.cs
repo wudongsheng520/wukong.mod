@@ -110,6 +110,9 @@ public static class SettingsRegistry
     public static SettingDef ScanVolEnemy = null!;
     public static SettingDef ScanVolBuilding = null!;
     public static SettingDef ScanVolInteract = null!;
+    // 路标声呐（2026-10-09，用户需求）
+    public static SettingDef Marker = null!;
+    public static SettingDef MarkerVolume = null!;
 
     // 2026-10-03 晚（用户定）：**传送预加载不做成开关** —— 它现在是传送机制的一部分，
     // 用户面板里不再多一条；要不要预载由 TeleportPreloader 自己判断
@@ -254,6 +257,24 @@ public static class SettingsRegistry
         ScanVolInteract = Int(nav, "nav.scanVolInteract", "扫交互物音量",
             100, 0, 100, 1, "%",
             () => SpatialBeep.ScanVolumeInteract, v => SpatialBeep.SetScanVolume(ScanKind.Interact, v));
+
+        // 路标声呐（2026-10-09 用户需求，设计与逐条口径见 docs/路标声呐-实施计划.md）：
+        // 把"刚扫到的那个目标"挂上声呐——不锁定、不规划路线，只是那个目标身上持续响方位声，
+        // 节拍随距离（≤3 米 0.3 秒/声，远端 1 秒/声）。**加在「导航辅助」组最后两条**，
+        // 前面五条（声呐导航 / 声呐响铃间隔 / 三个扫描音量）位置一个不动 —— 盲人靠"第几条"
+        // 记路径，插队等于把肌肉记忆全打乱。
+        //   ① 总开关 nav.marker：**默认关**（用户口径）。关着时退格/手柄 LT 照旧走原来的路，
+        //      这一路整个不工作；开着时退格/LT 才是"暂时开关"（运行时状态，不落盘）。
+        //   ② 音量 nav.markerVolume：0~100 默认 100。**它与三条扫描音量不一样**：路标声呐这一路
+        //      **响度不随距离衰减**（2026-10-09 用户实测"远距离听不清"之后定的）——远近一样响，
+        //      距离只由节拍说（0.3~1 秒）。所以这个音量就是它的全部音量，不是"乘在衰减之上"。
+        //      想要更轻就往下调；往上没有余地（100 = 采样本身的电平，已经在"近处够听"的档上）。
+        //      用户明确**不要"响铃间隔"那一条**：节拍是算出来的（随距离），不是设的。
+        Marker = Bool(nav, "nav.marker", "路标声呐", false,
+            () => WaypointSonar.Enabled, WaypointSonar.SetEnabled);
+        MarkerVolume = Int(nav, "nav.markerVolume", "路标声呐音量",
+            100, 0, 100, 1, "%",
+            () => WaypointSonar.Volume, WaypointSonar.SetVolume);
 
         // 2026-10-03 晚（用户定）：传送预加载**不做成设置项**——它已经是传送机制的一部分，
         // 「导航辅助」组里不再多一条。要不要预载由 TeleportPreloader 自己判断：

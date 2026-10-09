@@ -58,7 +58,10 @@ public static class EnvironmentScanner
     /// <see cref="ScanKind.Building"/><see cref="ScanKind.Interact"/> 直接走 mod 自己的锁槽（强行锁定）。
     /// <para>只在"指针步进真的念出一个目标"时更新（三个 <c>NextXxxTarget</c> 里）：
     /// 空扫描（"附近没有建筑"）不动它，否则用户刚扫到怪、又对着空地按了一下 <c>U</c>，
-    /// 回车就会不认那只怪。类型为 null = 这一次会话还没扫过任何东西。</para></summary>
+    /// 回车就会不认那只怪。类型为 null = 这一次会话还没扫过任何东西。</para>
+    /// <para>2026-10-09 起，同一处还顺带通知路标声呐（<see cref="WaypointSonar.OnTargetSpoken"/>，
+    /// 声呐开着就"当场改钉到最新扫到的那个"）：挂在"真的念出来"这同一格上，空扫描同样不通知——
+    /// 对着空地按一下不该把声呐从原来那只身上挪走。</para></summary>
     public static ScanKind? LastSpokenKind { get; private set; }
 
     /// <summary>交互类型 → 中文名（与 InteractMonitor 一致）。</summary>
@@ -682,6 +685,7 @@ public static class EnvironmentScanner
         _interactPtr = (_interactPtr + 1) % _lastInteract.Count;
         LastSpokenInteract = t;   // 记录本次播报目标（长按右键锁定用）
         LastSpokenKind = ScanKind.Interact;   // 回车统一锁定的分发依据（2026-10-04）
+        WaypointSonar.OnTargetSpoken(ScanKind.Interact, t);   // 路标声呐（2026-10-09）：开着就当场改钉到这一个
         return t;
     }
 
@@ -700,6 +704,7 @@ public static class EnvironmentScanner
         _enemyPtr = (_enemyPtr + 1) % _lastEnemies.Count;
         LastSpokenEnemy = t;   // 记录本次播报目标（长按下十字锁定用）
         LastSpokenKind = ScanKind.Enemy;   // 回车统一锁定的分发依据（2026-10-04）
+        WaypointSonar.OnTargetSpoken(ScanKind.Enemy, t);   // 路标声呐（2026-10-09）：开着就当场改钉到这一个
         return t;
     }
 
@@ -1033,6 +1038,7 @@ public static class EnvironmentScanner
         _buildingPtr = (_buildingPtr + 1) % _lastBuildings.Count;
         LastSpokenBuilding = t;   // 记录本次播报目标（长按左十字锁定用）
         LastSpokenKind = ScanKind.Building;   // 回车统一锁定的分发依据（2026-10-04）
+        WaypointSonar.OnTargetSpoken(ScanKind.Building, t);   // 路标声呐（2026-10-09）：开着就当场改钉到这一个
         return t;
     }
 

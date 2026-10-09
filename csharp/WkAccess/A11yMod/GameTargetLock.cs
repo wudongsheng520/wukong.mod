@@ -126,6 +126,7 @@ internal static class GameTargetLock
             if (TryLock(pawn, target, name))
             {
                 A11yLog.Info($"[锁定] 原生锁定成功：{name}（约 {meters:F0} 米）");
+                NavMenu.NoteLockAttached();   // 原生锁也是一次"挂上锁定"（路标声呐"后挂优先"比较用，2026-10-09）
                 Speak("原生锁定成功");
                 // 手柄那条路：原生锁上之后再补装 mod 锁槽（带路导航/短按下键报方位/双击传送
                 // 全挂在锁槽上）。装锁失败（例如转向那一秒玩家开了背包）只进日志——"原生锁定成功"
@@ -171,6 +172,7 @@ internal static class GameTargetLock
             if (TryLock(pawn, target, name))
             {
                 A11yLog.Info($"[锁定] 转向后原生锁定成功：{name}（约 {meters:F0} 米）");
+                NavMenu.NoteLockAttached();   // 同上一处：原生锁成功 = 挂上锁定（2026-10-09）
                 Speak("原生锁定成功");
                 if (alwaysForceSlot)
                     A11yLog.Info($"[锁定] 手柄路：{name} 带路锁槽"

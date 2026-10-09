@@ -58,6 +58,19 @@ public static class SpatialBeep
     static SpatialPingProvider? _beaconProvider;
     static readonly object _beaconLock = new object();
 
+    // 路标声呐专用声道（2026-10-09 用户需求，计划 docs/路标声呐-实施计划.md §3.4）：**第三路**，
+    // 独立播放器，与共享声道（扫描/攻击预警）、信标声道（路线声呐）三方互不抢占、可同时响。
+    // 音效是 lubiao.wav（试听第 9 个，用户选定）：**独立字段，绝不跟信标的 _samplePing 共用**
+    // ——共用的话换音效会连带把路线声呐的音色也改掉，而且两者要能同时响。
+    static float[]? _sampleMarker;                // 路标声呐音效（lubiao.wav），null 则回退合成尖嘀 _pingSharp
+    static WaveOutEvent? _markerPlayer;
+    static SpatialPingProvider? _markerProvider;
+    static readonly object _markerLock = new object();
+
+    /// <summary>路标声呐音量（0~100，默认 100）：乘在已有的距离衰减之上（与三类扫描音量同款做法，计划 §3.1）。
+    /// 运行时真值在这里，元数据/持久化在 SettingsRegistry（唯一真相源）。</summary>
+    static int _markerVolume = 100;
+
     public static bool IsReady => _hrirs != null;
 
     /// <summary>初始化：加载 HRIR + 生成"叮"。dataDir = mod 目录（含 hrtf/ 子目录）。</summary>
@@ -73,6 +86,7 @@ public static class SpatialBeep
         {
             EnsureScanTones();          // M2 新增音色：老静态状态上来时补齐，否则扫描变哑巴
             TryLoadScanSamples(dataDir); // sounds\ wav 覆盖：丢/删文件后热重载即可生效，不用重启游戏
+            EnsureMarkerChannel();       // 路标声呐声道（2026-10-09）：同上，防御性补齐
             return true;
         }
         try
@@ -97,6 +111,8 @@ public static class SpatialBeep
                 try { _beaconPlayer?.Stop(); _beaconPlayer?.Dispose(); } catch { }
                 _beaconPlayer = new WaveOutEvent();
             }
+            // 路标声呐专用声道初始化（2026-10-09）：第三路独立设备，与上面两路互不抢占
+            EnsureMarkerChannel();
             A11yLog.Info($"[SpatialBeep] ✅ HRIR 加载完成（{AZ_COUNT} 方位），引擎就绪");
             return true;
         }
@@ -292,6 +308,93 @@ public static class SpatialBeep
         }
     }
 
+    // ── 路标声呐声道（2026-10-09 用户需求，计划 docs/路标声呐-实施计划.md §3.4）──────────
+    //
+    // 用途：把"刚扫到的那个目标"挂上声呐，声源朝那个目标持续响（不锁定、不规划路线）。
+    // 三路互不抢占：共享 _player（三类扫描/攻击预警）、_beaconPlayer（路线声呐）、_markerPlayer（本路）。
+    // 音效 lubiao.wav 由用户在 12 个候选里选定（第 9 个 xb9.wav，0.800 秒）；文件缺失时回退
+    // **合成尖嘀 _pingSharp**（与"扫怪"同音色），保证框架在没素材的机器上照样能听。
+
+    /// <summary>补建路标声呐声道（幂等）。老静态状态经热重载上来时 _markerPlayer 还不存在，
+    /// 不补的话路标声呐会整个哑掉（"按了退格没声音"）。</summary>
+    static void EnsureMarkerChannel()
+    {
+        lock (_markerLock)
+        {
+            if (_markerPlayer != null) return;
+            try { _markerPlayer?.Stop(); _markerPlayer?.Dispose(); } catch { }   // 防御性：与上面两条声道同款写法
+            try { _markerPlayer = new WaveOutEvent(); } catch { }
+        }
+    }
+
+    /// <summary>加载路标声呐音效（可选，<c>lubiao.wav</c>，放在 mod 目录根）。失败/不存在 → 返回 false，
+    /// 播放时自动回退合成尖嘀。**独立字段**（见上面那段注释，绝不与 _samplePing 共用）。</summary>
+    public static bool TryLoadMarkerSample(string path)
+    {
+        var s = LoadSampleFile(path);
+        _sampleMarker = s;
+        if (s == null) return false;
+        A11yLog.Info($"[SpatialBeep] 路标声呐音效加载完成: {Path.GetFileName(path)}，样本={s.Length}");
+        return true;
+    }
+
+    /// <summary>路标声呐音量（0~100）。由 SettingsRegistry 统一调用（面板/持久化）。</summary>
+    public static void SetMarkerVolume(int percent)
+    {
+        _markerVolume = Math.Max(0, Math.Min(100, percent));
+    }
+
+    /// <summary>路标声呐专用播放：走 _markerPlayer，不跟共享声道、信标声道抢。
+    /// 返回"是不是真的响了"（音量为 0 / 引擎没就绪 → false）。
+    /// <para><b>响度不随距离衰减</b>（<see cref="SpatialPingProvider.SetTargetFlat"/>，2026-10-09 用户实测反馈
+    /// "远距离听不清"之后定的）：近距离与 150 米外一样响，距离信息由节拍（0.3~1 秒）承担；
+    /// 音量只剩设置里那条「路标声呐音量」。方向性照旧交给 HRTF（方位实时可改，见 <see cref="UpdateMarkerAzimuth"/>）。</para></summary>
+    public static bool PlayMarkerDedicated(double azimuthDeg, double distMeters)
+    {
+        int vol = _markerVolume;
+        if (vol <= 0) return false;                                   // 静音：连播放器都不占
+        EnsureMarkerChannel();
+        if (_markerPlayer == null || _hrirs == null) return false;
+        var tone = _sampleMarker ?? _pingSharp ?? _ping;              // 没文件 → 合成尖嘀 → 兜底"叮"
+        if (tone == null) return false;
+        lock (_markerLock)
+        {
+            try
+            {
+                _markerProvider = new SpatialPingProvider(_hrirs, tone);
+                _markerProvider.SetTargetFlat(azimuthDeg, distMeters, vol / 100.0);
+                _markerPlayer.Stop();
+                _markerPlayer.Init(_markerProvider);
+                _markerPlayer.Play();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                A11yLog.Error($"[SpatialBeep] 路标声呐 Play 异常: {ex.Message}");
+                return false;
+            }
+        }
+    }
+
+    /// <summary>响着的这一声跟方位（玩家转视角/目标在跑时每拍调一次）。
+    /// 走 2 参重载：**不动 _gainScale** —— 跟方位不会把音量重置回 100%（同 <see cref="UpdateAzimuth"/>）。</summary>
+    public static void UpdateMarkerAzimuth(double azimuthDeg, double distMeters)
+    {
+        lock (_markerLock)
+        {
+            _markerProvider?.SetTarget(azimuthDeg, distMeters);
+        }
+    }
+
+    /// <summary>停路标声呐声道（关掉声呐 / 卸载时调）。</summary>
+    public static void StopMarkerDedicated()
+    {
+        lock (_markerLock)
+        {
+            try { _markerPlayer?.Stop(); } catch { }
+        }
+    }
+
     /// <summary>播放核心。gainScale = 该类音量倍数（计划 §5.3，默认 1.0 = 只用距离衰减）。
     /// 返回是否真的开播（引擎未就绪 / 音量为 0 → false）。</summary>
     static bool PlayCore(float[]? ping, double azimuthDeg, double distMeters, double gainMin, double gainScale = 1.0)
@@ -400,6 +503,7 @@ internal class SpatialPingProvider : ISampleProvider
     int _azIdx = 0;
     double _gain = 1.0;
     double _gainScale = 1.0;      // 该类音量倍数（M2 §5.3）：跟方位时保持不变
+    bool _flat;                   // 响度不随距离衰减（2026-10-09 路标声呐专用，见 SetTargetFlat）
     double _lp = 0.0;
     int _sampleIdx = 0;
     bool _finished = false;
@@ -431,13 +535,38 @@ internal class SpatialPingProvider : ISampleProvider
     public void SetTarget(double azimuthDeg, double distMeters, double gainMin, double gainScale)
         => SetTargetCore(azimuthDeg, distMeters, gainMin, gainScale);
 
-    void SetTargetCore(double azimuthDeg, double distMeters, double gainMin, double? gainScale)
+    /// <summary><b>响度不随距离衰减</b>的一档（2026-10-09 路标声呐专用）：远近距离一样响，
+    /// 输出只剩下 <paramref name="gainScale"/>（设置里的音量）。
+    ///
+    /// <para><b>为什么单开这一档</b>（用户 2026-10-09 实机反馈"音效声音太小，尤其是远距离的时候，
+    /// 近距离够用"）：路标声呐的<b>距离信息由节拍承担</b>（≤3 米 0.3 秒一声 → 远端 1 秒一声），
+    /// 不需要再用响度说一遍。而上面那条给扫描音设计的衰减曲线（每米 −6%，地板 0.15，再加越远越闷的
+    /// 低通）在 150 米处只剩近处的约 1/11（≈ −20 dB），目标一远就等于没声——那是"用来看清附近"的曲线，
+    /// 不是"用来找一个远处的目标"的曲线。</para>
+    ///
+    /// <para><b>只影响这一路</b>：三类扫描音、路线声呐（`ypdh.wav`）走的仍是 <see cref="SetTarget(double,double,double,double)"/>
+    /// 那条距离衰减曲线，一个字没动。</para></summary>
+    public void SetTargetFlat(double azimuthDeg, double distMeters, double gainScale)
+        => SetTargetCore(azimuthDeg, distMeters, 0.15, gainScale, flat: true);
+
+    void SetTargetCore(double azimuthDeg, double distMeters, double gainMin, double? gainScale, bool? flat = null)
     {
         lock (_sync)
         {
+            // flat 只在"开播那一次"传（与 gainScale 同款约定）：后续跟方位走的 2 参重载不传它，
+            // 于是这一声在响的整段时间里都保持"不衰减"，不会被下一拍的跟方位打回衰减曲线。
+            if (flat.HasValue) _flat = flat.Value;
             _pendingAz = SpatialBeep.AzToIndex(azimuthDeg);
-            _gain = Clamp(1.0 - (distMeters - 3.0) * 0.06, gainMin, 1.0);
-            _lp = Clamp((distMeters - 8.0) * 0.03, 0.0, 0.55);
+            if (_flat)
+            {
+                _gain = 1.0;    // 响度不变（路标声呐：距离靠节拍说）
+                _lp = 0.0;      // 也不做"越远越闷"的低通，免得远处那颗音被闷糊
+            }
+            else
+            {
+                _gain = Clamp(1.0 - (distMeters - 3.0) * 0.06, gainMin, 1.0);
+                _lp = Clamp((distMeters - 8.0) * 0.03, 0.0, 0.55);
+            }
             if (gainScale.HasValue) _gainScale = Clamp(gainScale.Value, 0.0, 1.0);
         }
     }

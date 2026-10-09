@@ -41,9 +41,12 @@ namespace WkAccess.BM.Navigation;
 /// 至此代码、静默牌子与压后判定一并清干净（StanceSwitchGate.cs 已从仓库移除），
 /// 左/上/右 就按上面 2026-09-20 那条：按一下切一下，轮询侧一点也不掺和。
 /// 下键招云闸门**不受影响**：仍然只认"连按三下=上云/落云"，牌子由 ConsumeCloudPress 领。
-/// LT 已无独立 mod 功能（2026-08-21 交互物扫描/导航迁至右十字，LT 留给战斗组合键），
-/// 只保留组合静默：LT+任意键两键组合（定身术 LT+X、法术/技能 LT+方向/A/B/Y 等）
-/// 同时按住期间 mod 全部静默透传（战斗零干扰）。**2026-10-06 起这一条跟着输入类型走，见本条末尾。**
+/// 2026-08-21 起 LT 的"交互物扫描/导航"已迁至右十字，LT 只剩**组合静默**：LT+任意键两键组合（定身术 LT+X、
+/// 法术/技能 LT+方向/A/B/Y 等）同时按住期间 mod 全部静默透传（战斗零干扰）。**2026-10-06 起这一条跟着输入类型走，见本条末尾。**
+/// <para><b>2026-10-09 补充：LT 短按 = 路标声呐启停</b>（用户需求，计划 <c>docs/路标声呐-实施计划.md</c>）——
+/// 两档输入类型都用 LT，<b>只认"干净地短按一下"</b>：按下→松开 ≤400ms 且按住期间没碰任何别的键，
+/// 判定做在松开那一下；长按一律不算（类型一按住 LT 是在舞棍花）。类型一短按 LT 的代价 = 舞一下棍花，
+/// 用户实机前已知并接受。组合静默那条规则一个字没动：LT+任意键仍然是"归游戏"。</para>
 /// 教学序章地图（MGD）：状态查询静默（类型二 X / 类型一 RB；扫描由 EnvScan/NavMenu 守卫拦截）。
 /// 边缘检测：仅按下沿触发一次，避免连发。
 /// <para><b>2026-10-06 手柄输入类型适配</b>（用户要求"类型一/类型二都要能切，mod 自己认"）：
@@ -78,6 +81,9 @@ public static class XInputPoller
     const long DOUBLE_PRESS_MS = 400;   // 双击阈值（两次松开间隔 ≤400ms=双击：对应锁的传送询问，08.22.5）
     const long L3_DOUBLE_MS = 500;   // 左摇杆双击窗口（2026-09-16：导航中双击=主动重询路线）
     const long RB_TAP_MS = 400;   // 类型一：RB（疾奔键）算"短按"的上限——按住超过它=在疾奔，松手不念状态
+    /// <summary>LT 算"短按"的上限（2026-10-09 路标声呐）：按住超过它一律不算（类型一按住 LT 是在舞棍花）。
+    /// 与类型一 RB 那条同一个量级（<see cref="RB_TAP_MS"/>），判定做在松开那一下。</summary>
+    const long LT_TAP_MS = 400;
 
     static volatile Thread? _thread;
     static volatile bool _running;
@@ -97,6 +103,12 @@ public static class XInputPoller
     /// <summary>类型一 RB（疾奔键／播报状态键）按下时刻（2026-10-06）：松开时按按住时长区分
     /// "短按=我要听状态"与"长按=在疾奔"，0=这一轮没记到按下沿（当长按处理，不念）。</summary>
     static long _rbDownAt;
+    /// <summary>LT 按下时刻（2026-10-09 路标声呐）：松开时按按住时长与"按住期间碰没碰别的键"区分
+    /// "干净地短按一下"与"在放组合键/在舞棍花"，0=这一轮没记到按下沿（当长按处理，不算短按）。</summary>
+    static long _ltDownAt;
+    /// <summary>这一轮 LT 按住期间碰过别的键没有（组合键集合里出现任意一位就算）：
+    /// 碰过 = 那是在放法术/技能/拍照那类组合，松手绝不当成"短按一下"（2026-10-09）。</summary>
+    static bool _ltChordDuringHold;
 
     // 战斗防误触（2026-09-01 加，2026-10-07 按盲人玩家反馈撤掉）：原先左/上/右三键在战斗中
     // 第一次短按只"武装"（静默）、第二下才真的扫/引导，长按也得先武装一次。玩家反馈"扫描不用多按一次"
@@ -240,6 +252,30 @@ public static class XInputPoller
                     // 组合进入判定（顺序无竞态）：闸门键按下时已有组合键按住，或组合键按下时闸门键已按住
                     if (chordDown && !chordWas && comboMask != 0) _chordGate = true;
                     if (comboRising && chordDown) _chordGate = true;
+
+                    // ── 路标声呐：LT 短按（2026-10-09 用户需求，计划 docs/路标声呐-实施计划.md §3.3）──
+                    // 两档输入类型**都用 LT**：类型二 LT 本来就是组合前缀（单独按游戏里什么都不干），
+                    // 类型一 LT 是棍花/技能直按键——用户已知并接受"短按 LT 会舞一下棍花"这个代价
+                    // （类型一没有空闲键可用，RT 一按就交互，见计划 §2.5）。
+                    // 只认**干净地短按一下**：按下 → 松开 ≤ LT_TAP_MS，且**按住期间没碰任何别的键**；
+                    // 判定做在松开那一下（与类型一 RB"短按才念状态"那套同一个写法）。
+                    // 长按一律不算：类型一按住 LT 要持续舞棍花，松手不该顺手把声呐开上。
+                    if (ltDown && !ltWas)
+                    {
+                        _ltDownAt = Environment.TickCount;
+                        _ltChordDuringHold = false;
+                    }
+                    if (ltDown && comboMask != 0) _ltChordDuringHold = true;   // 按住期间碰了别的键 → 这一轮作废
+                    if (!ltDown && ltWas)
+                    {
+                        long ltHeldMs = _ltDownAt != 0 ? Environment.TickCount - _ltDownAt : -1;
+                        _ltDownAt = 0;
+                        // 这一下算不算"干净地短按一下"：按住期间没碰别的键 + 时长在上限内 + 不在组合静默闸门里 + 没开输入型页面。
+                        bool ltTap = !_ltChordDuringHold && ltHeldMs >= 0 && ltHeldMs <= LT_TAP_MS
+                                     && !_chordGate && !inputBlocked;
+                        _ltChordDuringHold = false;
+                        if (ltTap) FThreading.RunOnGameThread(WaypointSonar.HandleGamepadTap);
+                    }
 
                     // 输入页面内按住不计长按时长（2026-08-11 修复）：上键按下沿原先带 inputBlocked
                     // 守卫，背包里按下时时间点不记录 → 关背包松手时误按"很久以前"计时 → 长按误触发
@@ -643,11 +679,19 @@ public static class XInputPoller
                     hasPrev = false;
                     _chordGate = false;
                     _comboPrevMask = 0;
+                    // LT 短按（路标声呐）的记账一并作废：拔线时按着的那个 LT 不该在重连后被凑成"短按一下"
+                    _ltDownAt = 0;
+                    _ltChordDuringHold = false;
                 }
 
                 // ── 以下每拍都跑（与有没有手柄无关）──────────────────────────────
                 // 2026-10-05 从上面"有手柄"那一段里搬出来：这些是 mod 自己的记账/巡检，
                 // 手柄只是它们的另一个输入源；跟着手柄一起停摆，键盘玩家就整个功能失灵。
+
+                // 路标声呐（2026-10-09 用户需求）：跟方位 / 算节拍 / 响铃 / 盯"目标还在不在"。
+                // 33ms 一拍（比计划要的 50ms 方位刷新还密）；要读 UE 接口，必须走游戏线程。
+                // 放在这一段（而不是"有手柄"那一段）是必须的：键盘玩家按退格启停声呐，一样得响。
+                FThreading.RunOnGameThread(WaypointSonar.Poll);
 
                 // 输入类型巡检（2026-10-06）：每 ~1s 在游戏线程读一次权威档位
                 // （用户在设置里"输入类型"切一档，最迟一秒后 mod 换口径）

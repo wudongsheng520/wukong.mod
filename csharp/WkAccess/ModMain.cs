@@ -89,6 +89,10 @@ public sealed class WkAccess : ICSharpMod
         var modDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName);
         SpatialBeep.TryInit(modDir);
         SpatialBeep.TryLoadSample(Path.Combine(modDir, "ypdh.wav"));   // 声呐信标自定义导航音效（可选，缺失回退合成"叮"，2026-09-03）
+        // 路标声呐音效（可选，缺失回退合成尖嘀，2026-10-09 用户需求）：文件名 lubiao.wav，
+        // 内容 = 用户在 12 个候选里选定的第 9 个（0.800 秒）；以后换音效丢同名文件覆盖即可，不用改代码。
+        // 少了这一行不会报错，但声呐会退回合成音——所以"响的不是这个音"时先看日志里有没有这一行成功。
+        SpatialBeep.TryLoadMarkerSample(Path.Combine(modDir, "lubiao.wav"));
         // 复查播报记录（F3 设置菜单 → 首页「复查记录」）：读回 mod 目录"复查记录.txt"
         // （热重载/重装 mod 都不丢，2026-09-21 用户方案）。必须早于下面各处播报，否则开局那几句会记不上。
         SpeechHistory.Init(modDir);
@@ -430,6 +434,7 @@ public sealed class WkAccess : ICSharpMod
         LearnLegacyTalentAnnouncer.Stop();   // 根器页播报（2026-08-15）
         RouteFollower.Stop();   // 关键：mod 重载时必须停路线跟随线程，否则残留线程继续播报偏离循环
         NavigationBeacon.Stop();   // 声呐信标停（2026-09-03）
+        WaypointSonar.Stop();   // 路标声呐停（2026-10-09）：复位运行时状态 + 停第三路声道，旧程序集不再出声
         TeleportHelper.Stop();  // 传送延迟任务存活标志关闭（2026-08-18）
         TeleportPreloader.Abort("mod 卸载");   // 预加载挂着的流送源撤掉（2026-10-03）
         RebirthPointLibrary.Save(force: true);   // 原生坐标库落盘（2026-08-13）
