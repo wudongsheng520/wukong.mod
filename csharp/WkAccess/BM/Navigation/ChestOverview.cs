@@ -149,6 +149,36 @@ public static class ChestOverview
         return DoneByAg.TryGetValue(asset, out var v) ? v : 0;
     }
 
+    /// <summary>这个子关卡是不是"战场宝箱"（钥匙 = <see cref="ArenaBossKey"/> 的键，即 tsv 的 <c>lv</c> 列）。
+    /// 给"稀罕材料概览"复用（2026-10-12 实机修）：那 4 个箱子的交互状态永远读 1、到不了 3，
+    /// 那边的 `SetInteractState` 只认 3 ⇒ 会一直报「未获取」，与这边的「已开」当场打架
+    /// （用户实机：开箱拿到摇山爪后，材料说未获取、宝箱说已开）。
+    /// 两处必须共用这一份键表，不许各写一套（键的来路见 <see cref="ArenaBossKey"/> 注释）。</summary>
+    public static bool IsArenaLevel(string level) => ArenaBossKey.ContainsKey(level);
+
+    /// <summary>战场宝箱的"开没开"判据 = 本轮回那只 boss 死了没有（死亡单位台账）。
+    /// 台账读不到 → null（调用方自行决定保守口径：**不许**当成"没死"）。</summary>
+    public static bool? ArenaChestDone(UObject? world, string level)
+        => ArenaBossKey.TryGetValue(level, out var key) ? EnvironmentScanner.IsUnitDead(world, key) : null;
+
+    /// <summary>非战场容器的"已开"判据 = <c>state == AfterInactive(3)</c> **或** 交互组等于该容器的"已开组"。
+    /// <para><b>给"稀罕材料概览"复用</b>（2026-10-12）：那边原来只认 <c>state == 3</c>，与宝箱概览
+    /// 两套口径 ⇒ 对"换交互组"型容器会漏报已开（同一份存档两个说法）。
+    /// 两个换组型来源现已覆盖：战场宝箱（本类 <see cref="ArenaBossKey"/>，走 boss 台账）
+    /// 与棺材那类（<see cref="DoneByAg"/>，本方法管）。</para>
+    /// <para>判据本体与读状态那段（<c>e.Done = state == 3 || doneByAg</c>）**必须一致**，
+    /// 别在这里另写一套。<paramref name="ag"/> = <c>ActionGroupIDPersistent</c>。</para></summary>
+    public static bool InteractDone(string guid, int state, int ag)
+    {
+        if (state == 3) return true;
+        int wantAg = DoneAgOf(guid);
+        return wantAg > 0 && ag == wantAg;
+    }
+
+    /// <summary>这个 guid 是不是"换交互组"型容器（已开凭据在交互组上、不在 state 上）。
+    /// 供调用方决定要不要去读 <c>ActionGroupIDPersistent</c>、以及日志要不要留痕。</summary>
+    public static bool IsAgContainer(string guid) => DoneAgOf(guid) > 0;
+
     static List<ChestEntry>? _all;
     static bool _loadFailed;
 

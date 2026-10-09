@@ -133,6 +133,17 @@ public sealed class RareMaterial
 ///      兜底读存档持久表 `BIC_PersistentECSData.FindBUCDataByGuid`（只读；**FindOrAlloc 会给没记录的
 ///      目标凭空建一条 = 写存档，禁用**）。两处都没记录 = 从没交互过 = **未获取**（不是"未知"，
 ///      理由见 <see cref="ResolvePersistentTable"/>）。
+///      ★ **例外：战场宝箱**（2026-10-12 实机修，已复测通过）——那 4 个箱子（tsv 的 `lv` 列 ∈
+///      <c>ChestOverview.ArenaBossKey</c>）的交互状态**永远读 1、到不了 3**，只认 3 会让它们
+///      永远报「未获取」。判据改成「本轮回那只 boss 死了没有」（死亡单位台账
+///      <c>EnvironmentScanner.IsUnitDead</c>），与宝箱概览**共用同一份键表**
+///      （<c>ChestOverview.IsArenaLevel</c> / <c>ArenaChestDone</c>，不许各写一套）。
+///      台账读不到 → 什么都不设，落到下面持久表的保守口径（**虚报已获取比漏报更坏**）。
+///      用户实机案情：开箱拿到「摇山爪」后材料条目仍念「未获取」、宝箱概览同一时刻念「已开」。
+///      ★ **例外：换交互组型容器**（同一天一并修，通用化）——棺材那类开完是 `state` 落 1 +
+///      交互组换成"已开组"，凭据在 `ActionGroupIDPersistent` 上（例外表 `ChestOverview.DoneByAg`）。
+///      本文件的判据已改成与宝箱概览同一份：<c>ChestOverview.InteractDone(guid, state, ag)</c>
+///      = `state==3` 或 `ag==已开组`。不在例外表里的 guid 仍只看 `state==3`，主流容器行为不变。
 ///   ② jar（缸）—— 只走一条路（整章状态机，不用加载地图）：
 ///      `BIC_StateMachineData.GetCurrentSceneObjState(guid, out tags, bOuterQuery: false)`
 ///      的标签里有没有 `BGW_FlowUtils.DestructionTag.State_CantGen_CantDrop`
@@ -543,6 +554,32 @@ public static class RareMaterialOverview
             if (!s.Known && s.Kind == KindJar) ResolveJarStateMachine(s, world);
             if (!s.Known && (s.Kind == KindCollect || s.Kind == KindChest)) ResolvePersistentTable(s, world);
 
+            // ③b 战场宝箱**强制改写**（2026-10-12 实机修，第二次才修对）：必须放在所有常规判据**之后**、
+            //     且**不受 `s.Known` 约束**——这 4 个箱子在本图有活体，① 那条会先把 Known 置 true、
+            //     Done=false（活体的 `InteractUnitStatePersistent` 恒为 1），于是"只在 !Known 时才判"的
+            //     写法根本进不去（第一版就是这么白改的，用户实机回报"没变化"）。
+            //   权威判据只有一个：**本轮回这只 boss 死了没有**（死亡单位台账）。与宝箱概览共用
+            //     `ChestOverview.IsArenaLevel` / `ArenaChestDone`，不许各写一套。
+            //   台账读不到（null）→ **不改写**：保留常规判据的保守结果（报未获取），
+            //     绝不把"读不到"当"已拿到"（虚报已获取比漏报更坏）。
+            if (s.Kind == KindChest && ChestOverview.IsArenaLevel(s.Level))
+            {
+                bool? dead = ChestOverview.ArenaChestDone(world, s.Level);
+                if (dead.HasValue)
+                {
+                    s.Known = true;
+                    s.Done = dead.Value;
+                    s.Bought = s.Done ? 1 : 0;
+                    A11yLog.Info($"[RareMaterialOverview] 战场宝箱按 boss 死亡台账判定（覆盖常规判据）: {s.Place} "
+                                 + $"boss→{(dead.Value ? "已击败(箱可拿)" : "未击败")}");
+                }
+                else
+                {
+                    A11yLog.Warning($"[RareMaterialOverview] 战场宝箱的 boss 死亡台账读不到，"
+                                    + $"保留常规判据结果: {s.Place} level={s.Level}");
+                }
+            }
+
             // ④ 任务阶段兜底（关卡里读不到状态的来源；单向事件记录，见 ResolveTaskStage）
             if (!s.Known) ResolveTaskStage(s);
 
@@ -588,7 +625,8 @@ public static class RareMaterialOverview
         var d = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(a);
         if (d == null) return;
         int state = (int)d.InteractUnitStatePersistent;
-        SetInteractState(s, state);
+        int ag = d.ActionGroupIDPersistent;
+        SetInteractState(s, state, ag);
     }
 
     /// <summary>采集物的已采标志 → 状态。</summary>
@@ -632,7 +670,7 @@ public static class RareMaterialOverview
             return;
         }
         if (buc.BUCInteractData != null)
-            SetInteractState(s, buc.BUCInteractData.InteractUnitStatePersistent);
+            SetInteractState(s, buc.BUCInteractData.InteractUnitStatePersistent, buc.BUCInteractData.ActionGroupIDPersistent);
         else
             SetNotObtained(s, "有记录但没有可判的字段");
     }
@@ -666,14 +704,23 @@ public static class RareMaterialOverview
         s.Bought = s.Done ? 1 : 0;
     }
 
-    /// <summary>交互物持久状态 → 已获取。**只认 `AfterInactive(3)`**（2026-10-01 订正，见类型注释 ①b）：
-    /// `1` 是 `OnSendUpdateInteractGroup` 写的"此刻这个交互组不可交互"默认桶，
-    /// 玩家什么都不用做它就会出现，**不是"干预过了"**。</summary>
-    static void SetInteractState(RareSource s, int state)
+    /// <summary>交互物持久状态 → 已获取。判据 = <c>state == AfterInactive(3)</c> **或** 交互组等于该容器的
+    /// "已开组"（`ChestOverview.InteractDone`，与宝箱概览共用同一份口径）。
+    /// <para><b>2026-10-12 订正</b>：原来只认 <c>state == 3</c>。`1` 确实不能单独算"已开"
+    /// （它是 `OnSendUpdateInteractGroup` 写的"此刻这个交互组不可交互"默认桶，玩家什么都不做就会出现，
+    /// 见类型注释 ①b），但**"换交互组"型容器开完恰恰是 `state` 落 1 + 交互组换掉**
+    /// （棺材那类，见 `ChestOverview.DoneByAg`）——只认 3 会让它们漏报已开。
+    /// 现在两个凭据都看：`state==3`（主流写法）或 `ag==已开组`（例外表里逐条带证据的那些）。</para>
+    /// <para><paramref name="ag"/> = <c>ActionGroupIDPersistent</c>；`InteractDone` 内部对
+    /// 不在例外表里的 guid 只看 `state==3`，所以主流容器行为一字未变。</para></summary>
+    static void SetInteractState(RareSource s, int state, int ag)
     {
         s.Known = true;
-        s.Done = state == 3;
+        s.Done = ChestOverview.InteractDone(s.Guid, state, ag);
         s.Bought = s.Done ? 1 : 0;
+        if (ChestOverview.IsAgContainer(s.Guid))
+            A11yLog.Info($"[RareMaterialOverview] 换组型容器判据: {s.Place} state={state} ag={ag} "
+                         + $"→ {(s.Done ? "已获取" : "未获取")}");
     }
 
     // ── 背包（RoleCs.Bag.ItemList）—— **只给日志用，不作判据**（见类型注释 ⑥）──
