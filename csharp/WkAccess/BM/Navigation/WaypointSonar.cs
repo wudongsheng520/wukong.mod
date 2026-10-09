@@ -37,6 +37,13 @@ namespace WkAccess.BM.Navigation;
 /// <see cref="Poll"/> 由 <c>XInputPoller</c> 那段"与有没有手柄无关"的每拍记账经 <c>FThreading.RunOnGameThread</c> 驱动，
 /// 33ms 一拍（键盘玩家照跑）。</para>
 ///
+/// <para><b>坐标口径（2026-10-12 实机修）</b>：必须与三类扫描<b>同源</b>——走
+/// <c>EnvironmentScanner.ResolveLiveTargetPos</c>，不能直接 <c>GetActorLocation</c>。
+/// <b>起因</b>：玩家实测"路标声呐和扫描叮声是两个方向"，日志实证两条路对同一目标报出
+/// <b>+34.8° / −1.0 m</b> 的常数偏差（六组全同）。根因是建筑（土地庙/打坐点）的 actor 原点
+/// ≠ 真实交互点，扫描用 <c>ResolveBuildingPosition</c>（读 <c>BUC_RebirthPointData.RebirthPointRebirthTrans</c>）
+/// 换过坐标、声呐没换——按代码公式反解六组数据，两点相距 <b>2.53 米</b>，站在 4 米外折算成约 35°；
+/// 怪与交互物没有那份精确坐标，两条路本来就逐位一致（同一轮日志实测重合到 0.05° 以内）。</para>
 /// </summary>
 internal static class WaypointSonar
 {
@@ -233,7 +240,13 @@ internal static class WaypointSonar
             var t = a.Target;
             var player = WkUtils.GetControlledPawn()?.GetActorLocation();
             if (player == null) return;
-            var pos = t.Actor != null ? t.Actor.GetActorLocation() : t.Position;   // 活体实时跟人（怪在跑，叮声跟着走）            double dx = pos.X - player.Value.X, dy = pos.Y - player.Value.Y;
+            // 活体实时跟人（怪在跑，叮声跟着走）。**必须走 ResolveLiveTargetPos**（2026-10-12 实机修）：
+            // 建筑（土地庙/打坐点）的 actor 原点 ≠ 真实交互点，CollectBuildings 用的是
+            // ResolveBuildingPosition（读 BUC_RebirthPointData.RebirthPointRebirthTrans）——反解实测两点
+            // 相距 2.53 米，站 4 米外折算成约 35° 方位差（用户口径"路标声呐和扫描叮声是两个方向"）。
+            // 本函数与扫描/锁定/传送同源；怪与交互物没有那份精确坐标，函数原样返回 actor 位置、行为不变。
+            var pos = t.Actor != null ? EnvironmentScanner.ResolveLiveTargetPos(t.Actor) : t.Position;
+            double dx = pos.X - player.Value.X, dy = pos.Y - player.Value.Y;
             double dist = Math.Sqrt(dx * dx + dy * dy) / 100.0;      // 水平距离（忽略高低差，与三类扫描报距离同一把尺子）
             double az = EnvironmentScanner.RecalcAzimuth(pos);       // 方位口径与扫描/锁定那套同一个（含玩家朝向）
 
