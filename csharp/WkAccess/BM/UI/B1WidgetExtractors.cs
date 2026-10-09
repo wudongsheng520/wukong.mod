@@ -685,73 +685,52 @@ public static class B1WidgetExtractors
     /// <para><b>形如 <c>BI_AbilityIcon_KB_Basic_C</c> 的两个图标本身一个字都没有</b>
     /// （控件树实锤：<c>BUI_TalentMain_C</c> 的 <c>AbilityIcon1_KB</c>/<c>AbilityIcon2_KB</c>
     /// 底下只有 <c>HoverRoot</c>／<c>ImgItem</c>/<c>ImgHitArea</c>/<c>ImgRedPoint</c>/<c>FocusWidget</c>，
-    /// 没有任何文本控件），名字只能另有来源：
-    /// ① 页面左侧看板 —— <c>LeftRoot</c> → <c>ContentAbilityRoot</c> 的
-    /// <c>[0] TxtAbilityTitle</c>（"本事"，**蓝图里写死的静态文本**，全页只有
-    /// <c>TxtAbilityTypeTitle</c>/<c>TxtAbilityTypeDesc</c> 会被 <c>UITalentMain.UpdateFocusState</c>
-    /// （<c>:1041-1048</c>）按当前类型改写，反编译全仓搜不到任何一处写 <c>TxtAbilityTitle</c>）；
-    /// ② 图标控件自己的**类名**（<c>..._Basic_C</c>＝根基 / <c>..._Advance_C</c>＝棍法，
-    /// 与左手柄树那两个图标同款命名，2026-08-10 起就这么用）。</para>
+    /// 没有任何文本控件），所以名字只有两个来源：图标自己的**类名**
+    /// （<c>..._Basic_C</c>＝根基 / <c>..._Advance_C</c>＝棍法），或页面左侧看板上的
+    /// <c>TxtAbilityTitle</c>（"本事"）＋<c>TxtAbilityTypeTitle</c>（"根基"/"棍法"）。</para>
     ///
     /// <para><b>本条要修的问题（2026-10-10 用户）</b>：这一页**键盘**（KB 树）翻到这两个入口时
-    /// 只念得出「本事：根基」这种分类名，**听不到这一分类占用了多少灵光点**；手柄那棵树一直念的是
-    /// 「根基3点」。根因就是 KB 那一支以前只取看板上的两段文字、从没取过点数
-    /// （<c>DSLearnTalent.LearnSpellPointTotalNumDic</c> 里那一类**已花掉**的灵光点，
-    /// 与手柄同一条数据，见 <see cref="TalentOverviewSpeaker.GetSpent"/>）。
-    /// 现在两棵树都走这里：**看板名（本事＋根基/棍法）＋ 空格 ＋ 占用点数**，
-    /// 与屏幕上的排布逐字对应（用户 2026-10-10 定稿："本事根基 3点"）。
-    /// 点数是**追加**的，读不到时退回只念看板名，一个字都不会比原来少。</para>
+    /// 只念得出「本事：根基」这种分类名，**听不到这一分类占用了多少灵光点**；手柄那棵树一直在念
+    /// 点数。根因是 KB 那一支只取看板上的两段文字、从没取过
+    /// <c>DSLearnTalent.LearnSpellPointTotalNumDic</c>（那一类**已花掉**的灵光点，
+    /// 与手柄同一条数据，见 <see cref="TalentOverviewSpeaker.GetSpent"/>）。</para>
     ///
-    /// <para>为什么看板走 <c>TxtAbilityTypeTitle</c> 反向名：这一页的 <c>TxtAbilityTitle</c> 正是
-    /// 被<strong>通用兜底</strong>挑走的那个（<c>UIScreenTextProvider.FindAnyText</c> 的候选名列表里
-    /// "TxtAbilityTitle" 排在 "TxtAbilityTypeTitle" 前面），所以 KB 这条路以前才只念得出「本事」——
-    /// 这里不再"找页面上第一段文字"，而是**点名**要那两段。
-    /// 念名的那半句还有一道对账闸：看板上的类型名必须与这一格的**类名**对得上
-    /// （<c>..._Basic_C</c>＝根基 / <c>..._Advance_C</c>＝棍法），
-    /// 对不上（读到上一格的残留）就只念类名那半句 —— 宁可少念两个字，绝不把名字念反。</para>
+    /// <para><b>名字为什么最终定成"只按类名"（2026-10-11 用户实机复测后拍板）</b>：
+    /// 第一版是"看板名 ＋ 点数"、看板读不到才退回类名，本意是与屏幕排布逐字对应；
+    /// 实机结果是**同一个格子两种念法** —— 第一次聚焦时看板上那两段还没被游戏写进去
+    /// （<c>UITalentMain.UpdateFocusState</c> 是在焦点事件里写的），于是念「本事根基 3点」；
+    /// 之后看板已经填好，就变成「根基 3点」。用户原话："只第一次能播报完整的…后面的都是根基 3点，
+    /// 那你还不如直接就设定成根基 3点？" —— **采纳**：名字不再看页面上任何可能滞后的文字，
+    /// 一律按类名念 <b>「根基 N点／棍法 N点」</b>，与手柄那棵树 2026-08-10 起的口径完全一致
+    /// （也就是回到用户当初熟悉的那一句），同一格每次念的都一模一样。
+    /// "本事"两字随之不再进播报（屏幕上有、念出来也帮不上忙，反倒让句子长短不稳）。</para>
+    ///
+    /// <para>点数是**追加**的：读不到时退回只念名字，一个字都不会比原来少；读到 0 时
+    /// <see cref="TalentOverviewSpeaker.GetSpent"/> 自己会安排一次延迟确认，值变了才补播。</para>
     /// </summary>
     static string? BuildAbilityEntryText(UUserWidget w)
     {
         try
         {
-            // 类名定"这是两根里的哪一根"（不依赖页面上任何可能滞后的文本）
+            // 名字只按类名定（不看页面上任何可能滞后的文字，保证同一格每次念法一致）
             var cn = w.GetClass().GetFName().ToString();
             bool isAdvance = cn.Contains("_Advance");
             string name = isAdvance ? "棍法" : "根基";
             string key = isAdvance ? "Advanced" : "Base";
 
-            // 看板名（本事 ＋ 根基/棍法）：页面树上按名取，取不到才退回按类名拼
-            var page = GSG.UIMgr?.GetStackTopUIPage();
-            var root = page?.GetRootBUIWidget();
-            string? title = B1WidgetResolvers.FindTextByName(root, "TxtAbilityTitle");
-            string? typeTitle = B1WidgetResolvers.FindTextByName(root, "TxtAbilityTypeTitle");
-            string shown;
-            if (!string.IsNullOrEmpty(title) && !string.IsNullOrEmpty(typeTitle)
-                && typeTitle!.IndexOf(name, StringComparison.Ordinal) >= 0)
-            {
-                // 看板那一段**必须与这一格的类名对得上**才算数：万一读到的还是上一格的残留
-                // （另一棵树刚聚焦过），照抄就会把名字念反 —— 这种时候宁可只念类名那半句。
-                shown = $"{title}{typeTitle}";
-            }
-            else
-            {
-                shown = name;
-            }
-
-            // 该分类已占用的灵光点（读 0 时 GetSpent 会安排一次延迟确认，值变了才补播）
+            // 该分类已占用的灵光点
             var spent = TalentOverviewSpeaker.GetSpent(key);
-            return spent.HasValue ? $"{shown} {spent.Value}点" : shown;
+            return spent.HasValue ? $"{name} {spent.Value}点" : name;
         }
         catch { }
         return null;
     }
 
-    /// <summary>修行页＝本事区键盘侧（KB 树）入口聚焦：
-    /// 「本事根基 3点 / 本事棍法 5点」（2026-10-10 用户定稿；以前只念「本事：根基」不含点数）。</summary>
+    /// <summary>修行页＝本事区键盘侧（KB 树）入口聚焦：「根基 3点 / 棍法 5点」
+    /// （以前只念看板上的「本事：根基」，不含点数）。</summary>
     static string? Extract_AbilityIcon_KB(UUserWidget w) => BuildAbilityEntryText(w);
 
-    /// <summary>修行页＝本事区手柄侧（GP 树）入口聚焦：与键盘侧同一句
-    /// （以前念「根基3点」，2026-10-10 起与键盘侧统一成「本事根基 3点」）。</summary>
+    /// <summary>修行页＝本事区手柄侧（GP 树）入口聚焦：与键盘侧同一句（两棵树逐字一致）。</summary>
     static string? Extract_AbilityIcon_GP(UUserWidget w) => BuildAbilityEntryText(w);
     static string? Extract_InventoryItem(UUserWidget w)
     {
