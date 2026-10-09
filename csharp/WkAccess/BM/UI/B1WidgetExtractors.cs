@@ -11,11 +11,6 @@ namespace WkAccess.BM.UI;
 /// </summary>
 public static class B1WidgetExtractors
 {
-    /// <summary>法术槽位播报留痕的去重键（2026-10-10）：同槽位同文本只写一行日志。
-    /// 只在**提取器真的被调用**时写 —— 同入口反复聚焦会被上游
-    /// <see cref="TalentEntryDedup"/> 静默掉，所以这里天然不刷屏。</summary>
-    static string? _lastSpellSlotLog;
-
     public static void RegisterAll(Action<string, Func<UUserWidget, string?>> register)
     {
         register("BI_StartGame_C",            Extract_StartGame);
@@ -591,8 +586,7 @@ public static class B1WidgetExtractors
     /// <b>这一条本来就是通的</b>，GP/KB 两棵树走的是同一个槽位号、同一个
     /// <c>SpellBuildAnnouncer.GetSlotText</c>，句子末尾那段"已用N点"由它拼
     /// （同一类天赋**已花掉**的灵光点，与本事区"根基/棍法"同一条数据，2026-10-11 加）。
-    /// 本轮只加了一行**实机对账日志**（同槽位同文本一行），这样用户翻一遍法术槽位，
-    /// 日志里就能直接看到那四句里到底有没有点数，不必再回头猜。</para>
+    /// 故本轮**一个字都没改**，只把结论记在这里。</para>
     /// </summary>
     static string? Extract_SkillIcon(UUserWidget w)
     {
@@ -618,17 +612,7 @@ public static class B1WidgetExtractors
                         if (int.TryParse(mid, out var slot))
                         {
                             var slotText = SpellBuildAnnouncer.GetSlotText(slot);
-                            if (!string.IsNullOrEmpty(slotText))
-                            {
-                                // 实机对账留痕（2026-10-10）：法术这边（KB 树也走同一条）念出去的整句里
-                                // 到底有没有"已用N点"。同槽位同文本只写一行，不刷屏。
-                                if (_lastSpellSlotLog != $"{slot}|{slotText}")
-                                {
-                                    _lastSpellSlotLog = $"{slot}|{slotText}";
-                                    A11yLog.Info($"[修行页] 法术槽位{slot}聚焦: 念「{slotText}」");
-                                }
-                                return slotText;
-                            }
+                            if (!string.IsNullOrEmpty(slotText)) return slotText;
                         }
                         break;
                     }
@@ -752,17 +736,11 @@ public static class B1WidgetExtractors
             else
             {
                 shown = name;
-                A11yLog.Debug($"[修行页] 左侧看板名没读全或与这一格对不上（本事={(title ?? "（空）")}，"
-                              + $"类型={(typeTitle ?? "（空）")}，这一格={name}），按类名念「{name}」");
             }
 
             // 该分类已占用的灵光点（读 0 时 GetSpent 会安排一次延迟确认，值变了才补播）
             var spent = TalentOverviewSpeaker.GetSpent(key);
-            string text = spent.HasValue ? $"{shown} {spent.Value}点" : shown;
-
-            // 实机对账留痕：这一句念出去了没有、点数是几个（只进日志，不参与判断）
-            A11yLog.Info($"[修行页] 本事区入口聚焦({(isAdvance ? "棍法" : "根基")}#{cn}): 念「{text}」");
-            return text;
+            return spent.HasValue ? $"{shown} {spent.Value}点" : shown;
         }
         catch { }
         return null;
