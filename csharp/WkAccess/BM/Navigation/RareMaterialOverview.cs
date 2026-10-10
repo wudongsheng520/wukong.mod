@@ -63,6 +63,12 @@ public sealed class RareSource
     /// 同图就该能带路，不必等活体（实机对账 2026-10-10：表坐标算 152.3 米 vs 活体 153 米，差 &lt;1 米）。
     /// 播报口径照打坐点那套：坐标兜底一律带「（估算）」。见 <see cref="Usable"/>。</summary>
     public bool CoordsUsable;
+    /// <summary>这一处**现在能不能带路**：本图枚举到了活体，或者坐标兜底可用（见 <see cref="CoordsUsable"/>）。
+    /// 动作列表（「导航」/「传送」）与 <see cref="RareMaterialOverview.TryNavigate"/> 共用这一条判断，
+    /// 别在两处各写一遍（2026-10-11：「传送」原来只认活体，酒走坐标兜底时就被漏掉了）。
+    /// 注意 boss 行恒为 false —— <see cref="RareMaterialOverview.Resolve"/> 对 boss 提前 return，
+    /// 从来不填 Actor（boss 没有可站的交互位），所以它仍然只挂「导航」、由 Usable 念那句"不带路"。</summary>
+    public bool CanGuide => Actor != null || CoordsUsable;
     /// <summary>这一处是否已拿到。对 shop 行 = 这一份买到了（见 Bought 与计数口径）。</summary>
     public bool Done;
     /// <summary>这一处算不算已获取：**只有 0 / 1**（处数，不是份数）。
@@ -109,8 +115,10 @@ public sealed class RareMaterial
 /// 本章稀罕材料概览：「我这一回还有哪些稀罕材料没拿到、在哪拿」。
 ///
 /// 数据 = 随 mod 打包的 rare-materials.tsv（18 列，离线对账出来的清单：24 件品阶 ≥ 仙品的材料
-/// × 六回里的每一处来源，外加 **1 件人工例外**：2010「羔儿酿」，上品(3 档)的酒，
-/// 2026-10-11 用户点名要进第二回列表，见 <see cref="KindWine"/>）。
+/// × 六回里的每一处来源，外加两批人工例外 —— **2010「羔儿酿」**（上品档的酒，2026-10-11 用户点名
+/// 要进第二回列表，见 <see cref="KindWine"/>）与 **「酒与酒食」39 件**（酒 2001-2012/2019-2024 +
+/// 酒食 2301-2329，2026-10-11 按回目归类后整批进来；其中 17 件带坐标、22 件只写一句获取方式，
+/// 见 <see cref="KindBag"/> 与 <see cref="IsWineOrFoodItem"/>）。
 /// 生成脚本 tools\gen-rare-materials.ps1；口径见 docs\稀罕材料概览-调研与计划.md。
 ///
 /// 计数口径（手册 §3.2，别改）：**分母 = 这件材料在当前这一回的行数；分子 = 这些行里已获取的"处"数**。
@@ -223,6 +231,9 @@ public sealed class RareMaterial
 ///      现在**只要这一处属于当前这张关卡图**就按表坐标带路（播报带「（估算）」）；
 ///      锁定时 actor 传 null —— 顺带绕开"酒缸没有交互组件、导航起来 0.4 秒被自动解锁掐掉"那个坑
 ///      （实机同日 19:43:51.918 / 19:44:31.230 两次，见 <see cref="TryNavigate"/>）。
+///   ⑩ bag（酒食 / 泡酒物，2026-10-11 加）—— 判据 = **行囊道具列表里有没有这件东西**
+///      （`DSRoleBag.ItemList`，只取 `Num >= 1`）。这是"材料不能用背包判、酒食可以"的那一类：
+///      酒食不会被消耗/交出，装备到酒槽上也不会从列表里挪走（本机存档实证）。详见 <see cref="ResolveBag"/>。
 /// </summary>
 public static class RareMaterialOverview
 {
@@ -347,7 +358,7 @@ public static class RareMaterialOverview
         }
     }
 
-    static bool IsKind(string k) => k == KindCollect || k == KindJar || k == KindChest || k == KindShop || k == KindBoss || k == KindWine;
+    static bool IsKind(string k) => k == KindCollect || k == KindJar || k == KindChest || k == KindShop || k == KindBoss || k == KindWine || k == KindBag;
 
     /// <summary>可空数字列的解析：空 = 0。
     /// 手册 §5 的表里 `shopgroup`/`goodsid`/`limit` 三列"必填"标的是**否**，非商店行天然就是空的
@@ -367,6 +378,21 @@ public static class RareMaterialOverview
     /// 2026-10-11 加：用户要求把第二回的「羔儿酿」（2010，上品）放进本章稀罕材料概览——
     /// 这是对"≥仙品"门槛的**人工例外**，数据侧只加这一行（见 rare-materials.tsv 末行）。</summary>
     public const string KindWine = "wine";
+    /// <summary>酒食 / 泡酒物（2026-10-11 加，用户口径「酒与酒食」那一批）。判据 = **行囊道具列表里
+    /// 有没有这件东西**（`DSRoleBag.ItemList`；实证与理由见 <see cref="ResolveBag"/>）。
+    /// 这批条目**不给坐标**：地点/获取方式只写在 tsv 的 `info` 列里，回车念一句（见
+    /// <see cref="Guidance"/> 之外的「详情」动作）。
+    /// <para><b>为什么材料（见类型注释 ⑥）不能用背包当判据、酒食却可以</b>：材料会被打造/升级消耗、
+    /// 会被交出去（数量能掉回 0）；酒食不会被消耗也不会交出，装备到酒槽上照样留在道具列表里
+    /// （2026-10-11 本机存档实证：15 件酒食在列表里，其中 4 件正装在龙膏的槽上、数量一份不少）。</para></summary>
+    public const string KindBag = "bag";
+
+    /// <summary>这批「酒与酒食」的 id 范围（2026-10-11 用户口径）：酒 `2001-2012 / 2019-2024`，
+    /// 酒食（泡酒物）`2301-2329`。**只用来分流文案（商店念「可购买/不可购买」+ 一句获取方式）与
+    /// 菜单分组（单开一组「本章酒类概览」）**，不作任何状态判据 —— 判据一律按 kind 走。
+    /// 范围两侧都是闭区间；`2013-2018` 在这个游戏里没有酒，`2330` 起是别的道具。</summary>
+    public static bool IsWineOrFoodItem(int id)
+        => (id >= 2001 && id <= 2012) || (id >= 2019 && id <= 2024) || (id >= 2301 && id <= 2329);
 
     // ── 第 1 层：本章有来源的材料 ────────────────────────────────
 
@@ -550,6 +576,8 @@ public static class RareMaterialOverview
         {
             if (s.Kind == KindShop) { ResolveShop(s); return; }
             if (s.Kind == KindBoss) { ResolveBoss(s, WkUtils.GetWorld()); return; }
+            // 酒食：只判"行囊里有没有这件东西"，没有坐标也谈不上距离/本图（ResolveBag 里一次判完）
+            if (s.Kind == KindBag) { ResolveBag(s); return; }
 
             // 酒：判据只有背包酒列表（整章在读、跨轮回），与场景物状态无关。
             // 这里**不 return**：后面那段活体查找还要用来算距离、决定能不能带路。
@@ -865,7 +893,33 @@ public static class RareMaterialOverview
         }
     }
 
-    // ── 背包（RoleCs.Bag.ItemList）—— **只给日志用，不作判据**（见类型注释 ⑥）──
+    // ── 酒食（泡酒物）：判据 = 行囊道具列表 ─────────────────────────
+    // 全文件**第二个**拿"包里有什么"当判据的地方（第一个是酒的解锁名单，见 ResolveWineBag），
+    // 也是唯一一个直接按"数量 >= 1"判的地方。凭什么可以（材料就不行，见类型注释 ⑥）：
+    //   ① 酒食**不会被消耗**：不进打造/升级配方，也不用交任务（区别于架海筋、通天角、五蕴那类）；
+    //   ② 装备到酒槽上**不会把它从道具列表挪走**：2026-10-11 解密本机存档 `ArchiveSaveFile.3.sav`
+    //      实证 —— `RoleBag` 字段 2（道具列表）里有 15 件酒食，其中正装在龙膏 2012 那 4 个槽上的
+    //      龟泪/清虚道果/虎舍利/蜂山石髓**照样都在**，虎舍利还是 2 份（`RoleBag` 字段 5 = 酒列表）；
+    //   ③ 因此"有记录"只前进不回头，不会出现"一会儿已获取、一会儿又没获取"的仪表跳动。
+    // 口径：**只取 Num >= 1，不报份数**（处数口径，与老规矩一致 —— 一件酒食在清单里就一行）。
+    // 列表在、没这条 = **确定没拿到**（不是"未知"）；角色数据读不到 = 未知（保持 Known=false）。
+
+    /// <summary>酒食：行囊道具列表里有这件东西（`Num >= 1`）就算拿到。见上面那段说明。</summary>
+    static void ResolveBag(RareSource s)
+    {
+        var bag = Bag();
+        if (bag == null) return;   // 玩家还没就绪 → 保持 Known=false（菜单念"状态未知"）
+        int num = 0;
+        bag.TryGetValue(s.ItemId, out num);
+        s.Known = true;
+        s.Done = num >= 1;
+        s.Bought = s.Done ? 1 : 0;
+        // 这一行同时就是 §4.7 要的"该 id 在行囊里的数量"日志（日后对账用）
+        A11yLog.Info($"[RareMaterialOverview] 酒食按行囊道具列表判定: item={s.ItemId} {s.ItemName} "
+                     + $"行囊数量={num} → {(s.Done ? "已获取" : "未获取")}");
+    }
+
+    // ── 背包（RoleCs.Bag.ItemList）—— 材料只给日志看（见类型注释 ⑥）；**酒食是判据**（ResolveBag）──
     // 快照按"一趟菜单"缓存：MaterialsInChapter / Summary / BuildResolved 开头各 ResetSnapshots() 一次，
     // 所以刚捡到的东西回到菜单立刻算数，又不会每行都去翻一遍 role。
     // ★ 酒的解锁名单不走这里（那是判据，见 ResolveWineBag），别把两件事混了。
@@ -948,7 +1002,9 @@ public static class RareMaterialOverview
     }
 
     /// <summary>背包快照：物品id → 数量。null = 没读到（不在游戏里 / 角色进度没就绪）。
-    /// 失败**不缓存**，下次再试。**只喂 <see cref="DiagnoseBag"/> 的日志，不作判据。**</summary>
+    /// 失败**不缓存**，下次再试。
+    /// <para><b>两个用途</b>：① 材料行只喂 <see cref="DiagnoseBag"/> 的日志（见类型注释 ⑥）；
+    /// ② **酒食行（kind=bag）是判据本体**（<see cref="ResolveBag"/>，2026-10-11 存档实证）。</para></summary>
     static Dictionary<int, int>? Bag()
     {
         if (_bag != null) return _bag;
@@ -1298,23 +1354,35 @@ public static class RareMaterialOverview
     ///   在这片区域：「第1处，共7处，黑风山·翠竹林-蛇径，前方，12米，未获取」
     ///   已获取：「第5处，共5处，黄花观·山道，已获取」（**不念"不在这片区域"**）
     ///   不在这片：「第1处，共7处，隐·旧观音禅院，不在这片区域，未获取」
-    ///   酒（坐标兜底）：「第1处，共1处，黄风岭·沙门村外-酒缸（…），右方，434米（估算），未获取」
-    ///   商店 / boss：不念方位距离（没有可站的活体，坐标是配置值）
+    ///   酒（坐标兜底）：「第1处，共1处，小西天·苦海-苦海北岸附近，右方，434米（估算），未获取」
+    ///   商店 / boss / 酒食：不念方位距离（没有可站的活体，坐标是配置值 / 压根没坐标）
     /// **不在区域的不念方位距离**——那坐标是 pak 里的静态值，跨子关卡不可比，念出来就是把人往空地指。
     /// **已获取的不念"不在这片区域"**（2026-09-28 实机踩坑：站在山道听它念"不在这片区域；先过去"，
-    /// 而那株仙藤早就采了——已采的采集物活体消失，按活体判"在不在这片区域"必然判成不在）。</summary>
+    /// 而那株仙藤早就采了——已采的采集物活体消失，按活体判"在不在这片区域"必然判成不在）。
+    /// **详情不在这里念**（2026-10-11 用户口径）：条目浏览只有「名字 + 地点 + 方位 + 距离 + 状态」，
+    /// 获取方式/升阶提示一律放进回车后的「详情」动作（<see cref="Guidance"/> 或 tsv 的 `info` 列），
+    /// 免得翻一条听一长串。</summary>
     public static string ItemText(RareSource s, int index, int total)
     {
         var sb = new System.Text.StringBuilder();
-        sb.Append("第").Append(index + 1).Append("处，共").Append(total).Append("处，").Append(s.Place);
-        bool canGuide = s.Kind != KindShop && s.Kind != KindBoss;
+        sb.Append("第").Append(index + 1).Append("处，共").Append(total).Append("处");
+        if (!string.IsNullOrEmpty(s.Place)) sb.Append('，').Append(s.Place);
+        // 这几种**没有"你站过去"这回事**，所以既不念方位距离、也不念"不在这片区域"：
+        //   · shop —— 货架不是一个可站的位置；
+        //   · boss —— 战场没有固定交互位（Resolve 对 boss 提前 return，Actor 恒 null）；
+        //   · bag（酒食）—— 东西只在行囊里，压根没有场景地点；
+        //   · 没坐标的酒（2001 椰子酒 / 2024 苦酒，place 空）—— 地点与获取方式写在回车后的详情里。
+        bool canGuide = s.Kind != KindShop && s.Kind != KindBoss && s.Kind != KindBag
+                        && !string.IsNullOrEmpty(s.Place);
         if (!canGuide)
         {
-            // 商店 / boss 没有"你站过去"这回事，直接接状态。
-            // 但商店的 place 全都一样（同一座土地庙的若干货位），只念 place 就是一串完全相同的
-            // 条目 —— 2026-09-28 用户实测原话"全都是这个"。这里补上 `info`（价格 + 礼包含量），
-            // 货位之间本来就是靠这两样区分的。boss 行不加。
-            if (s.Kind == KindShop && !string.IsNullOrEmpty(s.Info)) sb.Append('，').Append(s.Info);
+            // 商店的 place 全都一样（同一座土地庙的若干货位），只念 place 就是一串完全相同的
+            // 条目 —— 2026-09-28 用户实测原话"全都是这个"，那时靠 `info`（价格 + 礼包含量）区分。
+            // 2026-10-11：**酒/酒食的商店行不再补 info**（用户口径「商店不需要坐标，回车提示词播报
+            // 在××购买获得就行」，条目旁只念「可购买 / 不可购买」，见 StatusWord）；其余材料商店行
+            // 一字未变（仍念价格）。
+            if (s.Kind == KindShop && !IsWineOrFoodItem(s.ItemId) && !string.IsNullOrEmpty(s.Info))
+                sb.Append('，').Append(s.Info);
         }
         else if (s.Done)
         {
@@ -1340,7 +1408,9 @@ public static class RareMaterialOverview
 
     /// <summary>一条来源的状态词。shop 行按"本周目这个货位还能不能买"报；
     /// boss 行报「本轮回已击败/未击败」（那是"这一轮回打没打"，不是"材料到手没有"），
-    /// 判不出来时念「本轮回状态未知」，并把跨轮回的影神图结论作为**历史说明**补在后面。</summary>
+    /// 判不出来时念「本轮回状态未知」，并把跨轮回的影神图结论作为**历史说明**补在后面。
+    /// 酒/酒食的商店行按用户口径（2026-10-11）念「可购买 / 不可购买」——不念"已获取/未获取"，
+    /// 因为买不到不等于"这件东西你已经有了"（别的地方还能拿；二周目还会重新上架）。</summary>
     static string StatusWord(RareSource s)
     {
         if (s.Kind == KindBoss)
@@ -1348,7 +1418,12 @@ public static class RareMaterialOverview
             if (s.Known) return s.Done ? "本轮回已击败" : "本轮回未击败";
             return s.HistoryBeaten ? "本轮回状态未知（历史记录：击败过）" : "本轮回状态未知";
         }
-        if (s.Kind == KindShop && !s.Known) return "货架没读到";
+        if (s.Kind == KindShop)
+        {
+            if (!s.Known) return "货架没读到";
+            if (IsWineOrFoodItem(s.ItemId)) return s.Done ? "不可购买" : "可购买";
+            return s.Done ? "已获取" : "未获取";
+        }
         if (s.Kind == KindWine && !s.Known) return "酒列表没读到";
         if (!s.Known) return "状态未知";
         return s.Done ? "已获取" : "未获取";
@@ -1420,10 +1495,8 @@ public static class RareMaterialOverview
         if (s.Done)
         {
             A11yLog.Info($"[RareMaterialOverview] {action}跳过（已获取）: {s.Place} kind={s.Kind}");
-            A11yTolk.Speak(s.Kind == KindBoss
-                               ? $"{s.Place}已经打过了，不用再跑一趟"
-                               : $"{s.Place}这一处已经拿到了，不用再跑一趟",
-                           interrupt: true, bypassSuppress: true);
+            // 2026-10-11 用户口径：走不通的话要短（原来那句"这一处已经拿到了，不用再跑一趟"太长）
+            A11yTolk.Speak($"{s.Place}已经拿到了", interrupt: true, bypassSuppress: true);
             return false;
         }
         // 酒：焊死的坐标就够（同图，只是装它的子关卡还没加载）
@@ -1437,17 +1510,22 @@ public static class RareMaterialOverview
         A11yLog.Info($"[RareMaterialOverview] {action}跳过（不在这片区域）: {s.Place} 图[{s.Level}] kind={s.Kind}");
         // boss 行**没有可站的活体**，导航/传送本来就走不通：别再说"到了再打开概览就能带路"
         // （2026-09-28：boss 状态一旦能报"未击败"，用户一定会试着让它带路，那句承诺就是空头支票）。
+        // 其余来源（采集/宝箱/酒缸）2026-10-11 按用户口径压短：「不在这一片，先去××」。
         A11yTolk.Speak(s.Kind == KindBoss
                            ? $"{s.Place}是 boss，概览不带路；自己过去打，打完再回来看状态"
-                           : $"它在{s.Place}，不在这片区域；先过去，到了再打开概览就能带路",
+                           : $"不在这一片，先去{s.Place}",
                        interrupt: true, bypassSuppress: true);
         return false;
     }
 
     /// <summary>商店来源回车念的获取指引：第几回 + 哪家店 + 什么价 + 限购几个 + 你买过几个。
-    /// 用户口径（手册 §3.3）：商店条目文案是「在第几章土地庙 / ××NPC 可购买」再补价格、限购、买过几个。</summary>
+    /// 用户口径（手册 §3.3）：商店条目文案是「在第几章土地庙 / ××NPC 可购买」再补价格、限购、买过几个。
+    /// <para><b>例外：酒与酒食（2026-10-11 用户口径）</b>——只念 tsv `info` 列里那一句
+    /// （「在申猴处购买获得」/「二周目在申猴处购买获得」/「在石中人处购买获得」），
+    /// **不念价格、限购、买过几份**（"商店不需要坐标，回车提示词播报在××购买获得就行"）。</para></summary>
     public static string Guidance(RareSource s)
     {
+        if (IsWineOrFoodItem(s.ItemId) && !string.IsNullOrEmpty(s.Info)) return s.Info;
         var sb = new System.Text.StringBuilder();
         sb.Append(MaterialName(s.ItemId, s.ItemName, s.Alias));
         bool shelf = s.ShopGroup > 0;
