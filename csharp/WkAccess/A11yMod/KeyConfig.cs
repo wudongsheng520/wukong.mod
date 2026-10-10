@@ -27,15 +27,23 @@ internal static class KeyConfig
 {
     const string Prefix = "key.";
 
-    /// <summary>启动时把文件里的改键值贴回表里（没改过的条目保持出厂默认）。</summary>
+    /// <summary>启动时把文件里的改键值贴回表里（没改过的条目保持出厂默认）。
+    /// <b>只贴"玩家可改"的那些条目</b>：`J`/`K` 这类固定键位在旧配置里可能留着玩家当年改过的值
+    /// （2026-10-11 之前它们在界面里是可改的），一律忽略、按出厂键跑（用户要求：以后固定 J/K）。</summary>
     public static void Apply()
     {
-        int changed = 0;
+        int changed = 0, ignored = 0;
         foreach (var e in KeyTable.Entries)
         {
             try
             {
                 if (!WkConfig.TryGetString(Prefix + e.Id, out var name)) continue;   // 没改过：用默认
+                if (!e.PlayerEditable)
+                {
+                    // 固定键位不吃配置：留着那几条旧记录只会让人以为"改过"，下次保存/恢复默认时清掉
+                    ignored++;
+                    continue;
+                }
                 var key = KeyTable.KeyFromName(name);
                 if (key == null)
                 {
@@ -54,11 +62,14 @@ internal static class KeyConfig
             }
         }
         KeyTable.RebuildIndex();
+        if (ignored > 0)
+            A11yLog.Info($"[键位表] 忽略 {ignored} 条固定键位的历史改键值（J/K 这类不给改）");
         if (changed > 0)
             A11yLog.Info($"[键位表] 已应用 {changed} 条自定义键位（其余走出厂默认）");
     }
 
-    /// <summary>改键落盘（<see cref="KeyTable.SetKey"/> 之后调）。</summary>
+    /// <summary>改键落盘（<see cref="KeyTable.SetKey"/> 之后调）。顺手把"固定键位"的历史记录清掉
+    /// （旧版本里 <c>J</c>/<c>K</c> 可改，玩家可能留了记录；现在它们固定，文件里不该再留着）。</summary>
     public static void Save(KeyTable.Entry e)
     {
         try
@@ -67,9 +78,23 @@ internal static class KeyConfig
             WkConfig.SetBool(Prefix + e.Id + ".ctrl", e.Ctrl == KeyTable.Req.Yes);
             WkConfig.SetBool(Prefix + e.Id + ".alt", e.Alt == KeyTable.Req.Yes);
             WkConfig.SetString(Prefix + e.Id, KeyTable.KeyName(e.Key));
+            DropStale();
             A11yLog.Info($"[键位表] 已落盘：{e.Name} = {KeyTable.Describe(e)}");
         }
         catch (Exception ex) { A11yLog.Warning($"[键位表] 改键落盘失败: {ex.Message}"); }
+    }
+
+    /// <summary>把固定键位（<c>playerEditable: false</c>）的历史改键记录从文件里清掉。</summary>
+    static void DropStale()
+    {
+        foreach (var e in KeyTable.Entries)
+        {
+            if (e.PlayerEditable) continue;
+            WkConfig.Remove(Prefix + e.Id + ".shift");
+            WkConfig.Remove(Prefix + e.Id + ".ctrl");
+            WkConfig.Remove(Prefix + e.Id + ".alt");
+            WkConfig.Remove(Prefix + e.Id);
+        }
     }
 
     /// <summary>「键位恢复默认」落盘：把所有改键记录从配置文件里删干净（不留垃圾键）。</summary>

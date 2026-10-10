@@ -145,17 +145,22 @@ internal static class KeyBindings
         // 注入之后由挂在 BI_ShortcutItemCS.UpdateGrid 上的补丁念出选中格，见 MouseHoldKeys/QuickItemSelectPatch。
         KeyTable.Add("kb.item.wheelUp", "丹药格往前", EKeys.PageUp, MouseHoldKeys.WheelUp);
         KeyTable.Add("kb.item.wheelDown", "丹药格往后", EKeys.PageDown, MouseHoldKeys.WheelDown);
+
+        // ══ 以下 = 本轮不开放给玩家改的键（与游戏撞车的那批 + J/K + 开发键）════
+        // 功能一字不改，只是 playerEditable: false → 不进「键位设置」界面。
         // ── 鼠标左/右键的键盘替身：J = 轻击、K = 重击（按住型，2026-10-03 用户键位表）──
         // 2026-10-11 搬家：这两条原来是 MouseHoldKeys 自己订事件、自己认键的一条独立链，
-        // 现在收进表里（Fn = 按下、FnUp = 松开）。"按住即蓄力"的语义靠 isHold 声明，
-        // 改键界面靠它把台词念成"按下那一刻"。
-        KeyTable.Add("kb.attack.light", "轻击（按住）", EKeys.J, MouseHoldKeys.LightDown,
-                     fnUp: MouseHoldKeys.LightUp, isHold: true);
-        KeyTable.Add("kb.attack.heavy", "重击（按住）", EKeys.K, MouseHoldKeys.HeavyDown,
-                     fnUp: MouseHoldKeys.HeavyUp, isHold: true);
+        // 现在收进表里（Fn = 按下、FnUp = 松开）。"按住即蓄力"的语义靠 isHold 声明。
+        // **固定 J/K、不给玩家改**（2026-10-11 用户实机测出"改这两个键有 bug"，要求移出改键范围）：
+        // 它们是"按住 → 注入鼠标按下 / 松开 → 注入鼠标松开"的一对儿，改了键以后
+        // 闸关那一拍的补松开（MouseHoldKeys.RecheckGates）与"按住期间闸关"的时机对不上，
+        // 会留下鼠标键卡在按下状态的后患（= 角色一直蓄力 / 视角乱转）。
+        // 所以永远就是 J/K，不进「键位设置」。
+        KeyTable.Add("kb.attack.light", "轻击（按住 J）", EKeys.J, MouseHoldKeys.LightDown,
+                     playerEditable: false, fnUp: MouseHoldKeys.LightUp, isHold: true);
+        KeyTable.Add("kb.attack.heavy", "重击（按住 K）", EKeys.K, MouseHoldKeys.HeavyDown,
+                     playerEditable: false, fnUp: MouseHoldKeys.HeavyUp, isHold: true);
 
-        // ══ 以下 = 本轮不开放给玩家改的键（与游戏撞车的那批 + 开发键）════
-        // 功能一字不改，只是 playerEditable: false → 不进「键位设置」界面。
         // 上下左右 → 复查门 > 设置菜单 > 披挂页属性菜单 > 剧情菜单（前一扇开着，后面的就听不见）。
         // 键盘方向键在游戏里没绑功能（用户 2026-09-21 实机确认），可以安全借用。
         // 2026-09-23 定下的顺序是"复查优先"；2026-10-03 把剧情菜单接在最后一级。
