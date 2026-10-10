@@ -17,8 +17,8 @@ namespace WkAccess.BM.Navigation;
 ///
 /// <para><b>探针日志实测的等待时长</b>（用户的 5 个目标）：
 /// 雪山径两点 1.5~2.5 秒就加载完，浮屠界与魔将两点 4.5 秒~6 秒以上还没完。
-/// 所以本类的口径是：**至少等 <see cref="MinWaitMs"/>（3 秒，用户定的），
-/// 到点后游戏手上还有活就继续等，最多到 <see cref="MaxWaitMs"/>（8 秒）**。</para>
+/// 所以本类的口径是（2026-10-10 用户定）：**至少等 <see cref="MinWaitForDistance"/> 按距离算出的下限
+/// （近距离 2 秒起，越远越久），到点后游戏手上还有活就继续等，最多到 <see cref="MaxWaitMs"/>（8 秒）**。</para>
 ///
 /// <para><b>探针日志实测的坑（都写进代码了）</b>：
 /// <list type="number">
@@ -26,10 +26,15 @@ namespace WkAccess.BM.Navigation;
 /// —— 不能拿它当"目的地加载好了"的判据（10-03 摔虚空就是它骗的）。本类改用**游戏手上还有几块地在处理**
 /// （<c>GetProcessingStreamingLevelNum</c>）；探针里这个数会随放源从 ~196 涨到 ~330，再回落到 0。</item>
 /// <item>撤源 = 目的地那几块地被卸回去。所以落地之后源还要多留 <see cref="SettleMs"/> 再撤。</item>
-/// <item>近距传送不必预载：同一个图里几百米内的地面本来就在。</item>
+/// <item>近距传送**也要预载**（2026-10-10 用户改的口径）："距离近"不等于"地在那儿" —— 目的地那一片
+/// 地面可能就是还没加载的子关卡 / 世界合成瓦片，人在几百米外时它就是空的（10-10 两次传
+/// `1004 黑风洞崖岸前`，直线 232 / 262 米，跳过预载后摔穿虚空，一路掉到 -1893 米 / -1066 米）。
+/// 所以现在**每条传送都放源**，距离只用来决定"至少等多久"。</item>
 /// <item>探针那轮出现过"角色在探针期间自己往下掉了 3.9 米"，复查发现是角色在雪坡上**自己滑**
-/// （探针没跑的空档也在滑，0.8~1.1 米/秒）。本类据此只做一件事：预载期间人比开始时矮了 3 米以上，
-/// 就不再干等、立刻搬人（站着不动不该发生，真发生也说明脚下出事了，赶紧走）。</item>
+/// （探针没跑的空档也在滑，0.8~1.1 米/秒）。本类曾据此"预载期间矮了 3 米就立刻搬人" ——
+/// 2026-10-10 用户把这条判据**删了**：下降有很多因素，"立刻搬人"反而容易把还没加载好的地面塞给人，
+/// 是摔虚空的一大原因（日志实证：它触发过 2 次，都是只等了约 0.5 秒、目的地 0 块地可见时就硬搬人）。
+/// 现在高度**只记一行日志**，不参与任何判定。</item>
 /// </list></para>
 ///
 /// <para><b>接进传送的方式</b>（见 <see cref="TeleportHelper.StartTeleport"/>）：
@@ -37,13 +42,14 @@ namespace WkAccess.BM.Navigation;
 /// 传送那两条延时线（搬人线、"已到达"线）都先 <c>await</c> 这个 Task 再走原来的节奏，
 /// 所以"咻"和"已到达"之间的 1.8 秒不受影响，只是整体往后挪了几秒。
 /// <see cref="Arm"/> 只有读现场出异常时才返回 null（那两条线各多一次 null 判断，传送与以前完全一样）；
-/// 近距传送与放源失败走的是"返回一个已完成的任务"，即马上搬人。
+/// 放源失败走的是"返回一个已完成的任务"，即马上搬人。
 /// <b>不做用户开关</b>（2026-10-03 用户定）：它跟落点计算、落地补踢同级，属于传送机制本身。</para>
 /// </summary>
 public static class TeleportPreloader
 {
-    /// <summary>至少等这么久（用户口径的 3 秒：给游戏把目的地地面拉起来的时间）。</summary>
-    const int MinWaitMs = 3000;
+    /// <summary>至少等这么久（**下限**）：2026-10-10 用户口径 —— 近距离传送也至少 2 秒，
+    /// 给游戏把目的地地面拉起来的时间。实际下限按距离算，见 <see cref="MinWaitForDistance"/>。</summary>
+    const int MinWaitFloorMs = 2000;
 
     /// <summary>3 秒到点时游戏手上还有活，最多再等到这里。上限只是防"永远等下去"，不保证一定加载完。
     /// 2026-10-03 晚从 6 秒提到 8 秒：实机第一轮里，浮屠界-上层（6082ms）与极乐谷-一念壁（6102ms，
@@ -60,17 +66,36 @@ public static class TeleportPreloader
     /// <summary>兜底撤源：从放源算起最多挂这么久（万一"已到达"那条线没跑到，别把地一直挂在内存里）。</summary>
     const int WatchdogMs = 20000;
 
-    /// <summary>近距传送不预载：这个距离内的地面本来就在（流送半径几百米），白等 3 秒没意义。</summary>
-    const float NearSkipM = 300f;
+    /// <summary>这个距离以内取下限（<see cref="MinWaitFloorMs"/>）—— 就是原来"跳过预载"的那一档，
+    /// 现在改成"照样放源，但只等最少的时间"。</summary>
+    const float MinWaitNearM = 300f;
 
-    /// <summary>预载期间角色高度比开始时低这么多 = 脚下出事了（站着不动不可能），立刻停止等待、马上搬人。</summary>
-    const float FallCutCm = 300f;
+    /// <summary>这个距离以外取上限（<see cref="MaxWaitMs"/>）；中间线性过渡。</summary>
+    const float MinWaitFarM = 2000f;
+
+    /// <summary>预载期间角色比开始时低了这么多就记一行日志（**只记录，不参与判定**）。
+    /// 够大是为了滤掉站立时的正常微抖；雪坡自己滑（0.8~1.1 米/秒）几秒就超了。</summary>
+    const float HeightNoteCm = 100f;
 
     /// <summary>日志里队列最多列几个名字。</summary>
     const int MaxQueueLog = 8;
 
+    /// <summary>本轮"至少等多久"：距离越远等得越久，夹在
+    /// [<see cref="MinWaitFloorMs"/>, <see cref="MaxWaitMs"/>] 之间，取整到 100ms。
+    /// 读不到玩家位置（<paramref name="distM"/> &lt; 0）取下限。
+    /// <para>用户口径（2026-10-10）：8 秒上限不动；近距离至少 2 秒；越远越长；最多 8 秒。
+    /// 这条曲线只回答"至少等多久"，**不再回答"要不要等"**（近距一样要等）。</para></summary>
+    static int MinWaitForDistance(double distM)
+    {
+        if (distM < 0 || distM <= MinWaitNearM) return MinWaitFloorMs;
+        if (distM >= MinWaitFarM) return MaxWaitMs;
+        double t = (distM - MinWaitNearM) / (MinWaitFarM - MinWaitNearM);
+        int ms = (int)System.Math.Round((MinWaitFloorMs + (MaxWaitMs - MinWaitFloorMs) * t) / 100.0) * 100;
+        return ms < MinWaitFloorMs ? MinWaitFloorMs : ms > MaxWaitMs ? MaxWaitMs : ms;
+    }
+
     // 2026-10-03 晚（用户定）：**不做开关**。它已经是传送机制的一部分（跟落点计算、落地补踢同级），
-    // 面板里不占一条；要不要预载全由本类按距离/接口可用性自己判断，异常一律自动退回老路子。
+    // 面板里不占一条；每条传送都预载，"至少等多久"由本类按距离算，异常一律自动退回老路子。
     // 真要临时关掉：让 Arm 一进来就 return null 即可（TeleportHelper 那边按"返回 null = 不预载"处理），
     // 或者直接回退本次提交。（不写成 const 开关：常量一旦为 true，编译器会报"无法访问的代码"告警。）
 
@@ -91,20 +116,18 @@ public static class TeleportPreloader
         int gen = ++_gen;
         try
         {
-            A11yLog.Info($"[预载] 收到传送请求: {name} @ ({x:F0},{y:F0},{z:F0})"
-                         + $" —— 先加载目的地地面（至少 {MinWaitMs}ms，游戏还在忙最多 {MaxWaitMs}ms），再搬人");
-
-            // ① 读现场：玩家在哪、离目的地多远、此刻什么高度（安全闸基准）
+            // ① 读现场：玩家在哪、离目的地多远、此刻什么高度（高度只用来记日志）
             var site = ReadSite(x, y, z);
 
-            // ② 近距传送不预载：地面本来就在
-            if (site.HasPlayer && site.DistanceM < NearSkipM)
-            {
-                A11yLog.Info($"[预载] 距目的地只有 {site.DistanceM:F0} 米（<{NearSkipM:F0} 米），地面本来就在"
-                             + " → 跳过预载，直接搬人");
-                Speak($"正在前往{name}");
-                return System.Threading.Tasks.Task.CompletedTask;
-            }
+            // ② 本轮"至少等多久"：越远越久（下限 2 秒、上限 8 秒）。近距**不再跳过预载** ——
+            //    "距离近"不等于"地在那儿"（见类注释第 3 条）。
+            int minWaitMs = MinWaitForDistance(site.DistanceM);
+
+            A11yLog.Info($"[预载] 收到传送请求: {name} @ ({x:F0},{y:F0},{z:F0})"
+                         + (site.HasPlayer ? $" —— 距目的地 {site.DistanceM:F0} 米" : " —— 读不到玩家位置")
+                         + $" → 本轮至少等 {minWaitMs}ms 再搬人"
+                         + $"（≤{MinWaitNearM:F0} 米取下限 {MinWaitFloorMs}ms"
+                         + $"，≥{MinWaitFarM:F0} 米取上限 {MaxWaitMs}ms，中间按距离递增）");
 
             // ③ 在目的地放一个游戏自己的流送源（这就是游戏过场节点预热远处地形的原动作）
             if (!SpawnSource(gen, name, x, y, z, site))
@@ -118,11 +141,11 @@ public static class TeleportPreloader
             // 让玩家知道"按下去有反应，正在等地面"——否则确认传送之后要静默好几秒，
             // 盲人玩家只会以为按键没生效。真正的"正在前往"等加载好那一刻再念（下一句）。
             // 播报口径（2026-10-03 用户定）：全程只有「正在加载」→「正在前往XX」→「已到达XX」三句，
-            // 等待期间不报进度（不念"还剩几块"）。近距跳过预载时不念这句，直接念"正在前往"。
+            // 等待期间不报进度（不念"还剩几块"）。**每条传送都会念这句**（2026-10-10 起近距也预载了）。
             Speak("正在加载");
 
-            // ④ 返回"等待"任务：至少 MinWaitMs，游戏还在忙最多 MaxWaitMs
-            return WaitReadyAsync(gen, name, site);
+            // ④ 返回"等待"任务：至少 minWaitMs（按本轮距离算出来的），游戏还在忙最多 MaxWaitMs
+            return WaitReadyAsync(gen, name, site, minWaitMs);
         }
         catch (Exception ex)
         {
@@ -160,7 +183,7 @@ public static class TeleportPreloader
 
     // ── 等待 ────────────────────────────────────────────────────
 
-    static async Task WaitReadyAsync(int gen, string name, SiteInfo site)
+    static async Task WaitReadyAsync(int gen, string name, SiteInfo site, int minWaitMs)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var watched = new HashSet<string>(StringComparer.Ordinal);   // 这一轮目的地涉及到的关卡名（等待开始时它们正在排队）
@@ -170,7 +193,7 @@ public static class TeleportPreloader
         int last = -1;          // 最后一次看到的"处理中"
         long readyAtMs = -1;    // 第一次看到"游戏手上没活了"的时间点
         bool superseded = false;   // 被新的传送请求顶掉了（那句"正在前往"让新的那轮去念）
-        bool fell = false;         // 预载期间角色在往下掉 → 提前收工
+        bool heightNoted = false;  // 本轮"比开始时低了"只记一次日志（**只记录，不参与判定**）
         try
         {
             while (waited < MaxWaitMs)
@@ -189,16 +212,17 @@ public static class TeleportPreloader
                 A11yLog.Info($"[预载] +{waited}ms 处理中={s.Processing} 队列={Describe(s.Queue)}"
                              + (s.HasPlayer ? $" 角色高度={s.PlayerZ:F0}" : ""));
 
-                // 脚下出事：站着不动不可能掉 3 米 —— 不再干等，立刻搬人（源留着，落地后再撤）
-                if (site.HasPlayer && s.HasPlayer && s.PlayerZ < site.PlayerZ - FallCutCm)
+                // 高度只记录（2026-10-10 用户删掉了"矮 3 米就立刻搬人"那条判据）：留着回答
+                // "这次传送是不是在滑落/坠落中发的"。等待该等多久就等多久，**任何情况下都不会
+                // 在下限 minWaitMs 之前把人搬走**。
+                if (!heightNoted && site.HasPlayer && s.HasPlayer && s.PlayerZ < site.PlayerZ - HeightNoteCm)
                 {
-                    A11yLog.Warning($"[预载] **角色在往下掉**：比放源时低了 {(site.PlayerZ - s.PlayerZ) / 100.0:F1} 米"
-                                    + "（站着不动不该发生）→ 不再等待，立刻搬人");
-                    fell = true;
-                    break;
+                    heightNoted = true;
+                    A11yLog.Info($"[预载] 备注：角色比放源时低了 {(site.PlayerZ - s.PlayerZ) / 100.0:F1} 米"
+                                 + "（在滑落/坠落中发的传送；只记录，等待照走）");
                 }
 
-                if (waited >= MinWaitMs && s.Processing <= 0)
+                if (waited >= minWaitMs && s.Processing <= 0)
                 {
                     readyAtMs = waited;
                     break;
@@ -209,10 +233,8 @@ public static class TeleportPreloader
             var fin = TakeSnapshot(watched);
             A11yLog.Info($"[预载] 等待结束 {name}：共等 {sw.ElapsedMilliseconds}ms"
                          + (readyAtMs >= 0
-                             ? $"（{readyAtMs}ms 时游戏手上已没有在处理的关卡）"
-                             : fell
-                                 ? "（角色在往下掉，提前收工）"
-                                 : $"（到 {MaxWaitMs}ms 上限，游戏手上还有 {last} 块没处理完）")
+                             ? $"（{readyAtMs}ms 时游戏手上已没有在处理的关卡；本轮下限 {minWaitMs}ms）"
+                             : $"（到 {MaxWaitMs}ms 上限，游戏手上还有 {last} 块没处理完；本轮下限 {minWaitMs}ms）")
                          + $"；目的地这批关卡 {fin.Ready}/{fin.Watched} 块已加载可见"
                          + $"（已加载可见={fin.Visible} 正在变可见={fin.MakingVisible} 正在加载={fin.Loading}"
                          + $" 未加载={fin.Unloaded} 其他={fin.Other}）");
