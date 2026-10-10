@@ -279,6 +279,15 @@ internal static class KeyBindings
     {
         try
         {
+            // 改键态：ESC 的第一下是"取消改键"（不写任何东西），第二下才轮到关菜单
+            // （2026-10-11 用户定稿，见 docs/键位自定义-实施计划.md §二）
+            if (KeyCapture.IsActive)
+            {
+                A11yLog.Info("[键位] ESC 取消改键");
+                KeyCapture.Cancel();
+                A11yTolk.Speak("已取消改键", interrupt: true, bypassSuppress: true);
+                return;
+            }
             if (ReviewMode.IsOpen) { A11yLog.Info("[键位] ESC 关复查门"); ReviewMode.Toggle(); return; }
             if (SettingsMenu.IsOpen) { A11yLog.Info("[键位] ESC 关设置菜单"); SettingsMenu.Close(); return; }
         }

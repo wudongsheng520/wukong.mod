@@ -354,6 +354,14 @@ public static class XInputPoller
             var name = PadKeyName(key);
             if (name == null) return;    // 键盘事件也从这条路过来：不是手柄开关键就立刻放行
 
+            // 改键态（2026-10-11）：手柄键不能拿来绑 mod 键位（键位归游戏），补一句"只支持键盘键"，
+            // 仍在改键态继续等。手柄动作整段让路——不然玩家在改键时按手柄会顺手把游戏功能按出来。
+            if (KeyCapture.IsActive)
+            {
+                KeyCapture.TryAnnounceEditing();
+                return;
+            }
+
             long now = Environment.TickCount;
             if (_seenDown.Add(name))
                 A11yLog.Info($"[XInputPoller] ✅ 事件收到(按下): {name}");   // 逐套取证：这一套到底会不会来

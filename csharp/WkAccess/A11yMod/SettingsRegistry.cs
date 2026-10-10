@@ -6,7 +6,15 @@ using WkAccess.BM.UI;
 
 namespace WkAccess.A11yMod;
 
-public enum SettingKind { Bool, Int, Action }
+public enum SettingKind
+{
+    Bool,
+    Int,
+    Action,
+    /// <summary>键位：值是一串按键文本（"O键" / "Shift+O键"），按回车进改键态。
+    /// 条目自带 <see cref="SettingDef.EditAction"/>，读写由 <c>KeyTable</c> 负责（2026-10-11）。</summary>
+    Key,
+}
 
 /// <summary>单条设置元数据：Key、中文名、类型、默认值、读/写回调。唯一真相源（模块字段仍是运行时真值）。</summary>
 public sealed class SettingDef
@@ -51,6 +59,14 @@ public sealed class SettingDef
     /// <summary>第 1 层念条目时附在名字后面的实时值（如「已开 46/49」）。只在
     /// <see cref="Kind"/> 为 Action（没有自己的读写值时）需要；静态文本也行，用 Func 是为了跟着游戏状态变。</summary>
     public Func<string>? ValueProvider;
+
+    /// <summary>键位条目（<see cref="SettingKind.Key"/>）对应的键位表 ID；空 = 不是键位条目。</summary>
+    public string KeyId = "";
+
+    /// <summary>「光标停在条目上按回车」时进哪个动作（2026-10-11 加）。
+    /// 目前只有键位条目用：按回车 = <b>进改键态</b>（等下一个键），见 <c>KeyCapture</c>。
+    /// 与 <see cref="RunAction"/> 分开是因为键位的"回车"不是执行一次就完，而是要**进一个状态**。</summary>
+    public Action? EditAction;
 }
 
 public sealed class SettingGroup
@@ -130,6 +146,9 @@ public static class SettingsRegistry
     /// <summary>「界面显示」组（2026-10-02：键盘焦点框实验开关单开一条主菜单）。</summary>
     public static SettingGroup UiGroup = null!;
 
+    /// <summary>「键位设置」组（2026-10-11：玩家自定义 mod 键位；条目 = 键位表里可改的那些键）。</summary>
+    public static SettingGroup KeyGroup = null!;
+
     // 2026-10-11 清理：这里原来还有三个句柄——KeyFocusFrameSetting（键盘焦点框，见 KeyFocusFrame）、
     // TalentTwinSetting（修行页键盘焦点，见 KeyFocusReclaim.TwinEnabled）、ArrowCameraSetting
     // （方向键转镜头，见 CameraTurnKeys）——三个都只赋值、全仓没人读（各模块自己读 Enabled 真值），
@@ -169,8 +188,20 @@ public static class SettingsRegistry
         // 重建很便宜（几个对象），且 SettingsMenu 每次都是现读 Groups（不缓存），所以安全。
         _groups.Clear();
 
-        // 2026-10-11：键位表第 2 步（接配置）在这一版里没有任何界面——默认键、配置读写都在
-        // KeyTable/KeyConfig 里；「键位设置」那一组的界面是**下一步**的事（见 docs/键位自定义-实施计划.md §五）。
+        // ── 「键位设置」= 第 1 组（2026-10-11 搬家第 3 步；计划见 docs/键位自定义-实施计划.md）──
+        // 【位置说明】它插在最前面，是**唯一一次故意插队**：改键是"装完 mod 第一件想干的事"，
+        // 而且这一组是新的，用户还没有为它建立"第几条"的肌肉记忆。
+        // 代价要认：原来记熟的编号整体后移一位（战斗辅助 1→2、导航辅助 2→3、剧情站点 3→4…）。
+        // 单开一组、不塞进「界面显示」（用户 2026-10-11 定稿）；条目 = 键位表里"玩家可改"的那些
+        // （20 条），条目上按回车进改键态（KeyCapture），最后一条是「键位恢复默认」。
+        KeyGroup = new SettingGroup
+        {
+            Name = "键位设置",
+            ItemsProvider = BuildKeyItems,
+            // 20 条都是"名字 + 当前键"，再补一个"1/21"的位置序号纯属噪音（用户 2026-10-11 口径：从简）。
+            HideItemIndex = true,
+        };
+        _groups.Add(KeyGroup);
 
         var battle = new SettingGroup { Name = "战斗辅助" };
         var nav = new SettingGroup { Name = "导航辅助" };
@@ -376,6 +407,88 @@ public static class SettingsRegistry
         Bool(UiGroup, "ui.arrowCamera", "方向键转镜头", true,
             () => CameraTurnKeys.Enabled, CameraTurnKeys.SetEnabled);
         _groups.Add(UiGroup);
+    }
+
+    /// <summary>「键位设置」组的条目 = 键位表里"玩家可改"的那些键（按表的登记顺序：扫描 6 → 播报 5 →
+    /// 菜单与操作 9），末尾再挂一条「键位恢复默认」。
+    ///
+    /// <para><b>条目播报</b>：名字取键位表里的中文名，值是当前键（<c>ValueProvider</c> 现读，
+    /// 改完立刻变），位置序号由 <see cref="SettingGroup.HideItemIndex"/> 关掉
+    /// → 听起来就是「扫描交互物 O键」。<b>没有</b>"按回车编辑"那半句（用户 2026-10-11 定稿）。</para>
+    ///
+    /// <para><b>按回车</b>：进改键态（<see cref="KeyCapture.Begin"/>），下一个键就是新键；
+    /// 成功/失败/重复的台词全在 <see cref="OnKeyRebound"/> 里拼，改键态本身只管收键。</para>
+    ///
+    /// <para><b>为什么现算而不是缓存</b>：这一组是 <c>ItemsProvider</c>（动态组），菜单每次进组都重建；
+    /// 键位表在启动装配后不再增减条目，所以这里的开销只有"几个对象"。</para></summary>
+    static List<SettingDef> BuildKeyItems()
+    {
+        var list = new List<SettingDef>();
+        try
+        {
+            foreach (var e in KeyTable.Entries)
+            {
+                if (!e.PlayerEditable) continue;
+                var target = e;   // 闭包捕获：别在循环里直接用 e
+                list.Add(new SettingDef
+                {
+                    Key = "key." + target.Id,
+                    KeyId = target.Id,
+                    Name = target.Name,
+                    Kind = SettingKind.Key,
+                    ValueProvider = () => KeyTable.Describe(target),
+                    EditAction = () =>
+                    {
+                        // 玩家把「设置菜单」自己的键改掉之后，只能靠改配置文件回来——
+                        // 这半句提醒是 2026-10-11 计划 §九.3 留的坑，这里按"提醒但不拦"落地。
+                        if (target.Id == "kb.menu.settings")
+                            A11yTolk.Speak("提醒：这是打开设置菜单的键，改掉以后要记住新键",
+                                           interrupt: true, bypassSuppress: true);
+                        KeyCapture.Begin(target.Name, target.Id,
+                                         (k, sh, ct, al) => OnKeyRebound(target, k, sh, ct, al));
+                    },
+                });
+            }
+            list.Add(new SettingDef
+            {
+                Key = "action.keyRestoreDefaults",
+                Name = "键位恢复默认",
+                Kind = SettingKind.Action,
+                RunAction = () =>
+                {
+                    KeyTable.RestoreDefaults();
+                    A11yTolk.Speak("键位已恢复默认", interrupt: true, bypassSuppress: true);
+                },
+            });
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SettingsRegistry] 键位条目构建失败: {ex.Message}");
+        }
+        return list;
+    }
+
+    /// <summary>改键成功之后：写表（<see cref="KeyTable.SetKey"/> 里同时落盘与重建索引）→ 播报一句
+    /// 「功能名 + 新键」；撞了别人的键就在末尾补最短半句"，与XX重复"（<b>照存不拦</b>，
+    /// 玩家自己负责——方案乙口径，用户 2026-10-11 拍板）。
+    ///
+    /// <para>成功播报<b>只有这一句</b>，不补"已生效/已保存"之类（计划 §二 定稿）。按住型
+    /// （<c>J</c>/<c>K</c>）也走这里，它是在<b>按下那一刻</b>念的（松手不会再念——收键口只认按下沿）。</para></summary>
+    static void OnKeyRebound(KeyTable.Entry e, FKey key, bool shift, bool ctrl, bool alt)
+    {
+        try
+        {
+            KeyTable.SetKey(e.Id, key,
+                            shift ? KeyTable.Req.Yes : KeyTable.Req.No,
+                            ctrl ? KeyTable.Req.Yes : KeyTable.Req.No,
+                            alt ? KeyTable.Req.Yes : KeyTable.Req.No);
+
+            var text = KeyTable.Describe(e);
+            var dup = KeyTable.FirstOccupied(e.Id, e.Key, e.Shift, e.Ctrl, e.Alt);
+            A11yTolk.Speak(dup == null ? $"{e.Name} {text}" : $"{e.Name} {text}，与{dup.Name}重复",
+                           interrupt: true, bypassSuppress: true);
+        }
+        catch (Exception ex) { A11yLog.Error($"[键位设置] 改键失败 {e.Id}: {ex.Message}"); }
     }
 
     /// <summary>「剧情站点」组的条目 = 当前章节的线路。空列表 = 判不出章节（不在游戏内/story.json 没加载），
