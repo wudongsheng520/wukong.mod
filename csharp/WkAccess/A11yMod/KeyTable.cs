@@ -35,8 +35,13 @@ internal static class KeyTable
     /// <summary>一条键位对某个修饰键的要求（与搬家前 <c>KeyboardPoller.KeyMod</c> 逐字同义）。</summary>
     internal enum Req
     {
-        /// <summary>不关心：按着也认、没按也认。裸键的历史默认值——这是 2026-10-06 那次修复的核心
-        /// （按着 Shift 疾跑时按 <c>G</c>/<c>H</c>/<c>F3</c>/回车 照样认）。</summary>
+        /// <summary>不关心：按着也认、没按也认。裸键的出厂默认——这是 2026-10-06 那次修复的核心
+        /// （按着 Shift 疾跑时按 <c>G</c>/<c>H</c>/<c>F3</c> 照样认）。
+        /// <para><b>⚠ 同一个物理键上还挂着带修饰键的条目时，裸键那一条不能留 <see cref="Any"/></b>：
+        /// 全 <see cref="Any"/> 对任何修饰键状态都算"匹配"，而 <see cref="Match"/> 取的是第一条匹配的
+        /// → 它排在前面就把后面那几条组合键整条盖住（2026-10-11 修的那个回归：
+        /// 回车 / <c>\</c> / O / U / I 的裸键一律写 <see cref="No"/>，E 排 Ctrl、Tab 排 Alt；
+        /// <see cref="SelfCheck"/> 里那道"遮蔽检查"会报警）。</para></summary>
         Any = -1,
         /// <summary>必须没按着。</summary>
         No = 0,
@@ -97,7 +102,19 @@ internal static class KeyTable
                      + $"{_entries.Count(x => x.PlayerEditable)} 条）");
     }
 
-    /// <summary>装配自检（见 <see cref="Init"/>）。</summary>
+    /// <summary>装配自检（见 <see cref="Init"/>）。两道：
+    /// <list type="number">
+    /// <item>同一个"键 + 修饰键"不许被两条都标明"玩家可改"的条目占着（玩家自己改键时会踩到）；</item>
+    /// <item><b>遮蔽检查</b>（2026-10-11 补这道：上一个版本就是栽在这里，玩家反馈"所有 Alt/Shift 组合键
+    /// 都用不了了"）—— 同一个物理键上，若排在<b>前面</b>的那条 a "管得更宽"（b 能命中的每一种修饰键
+    /// 状态 a 也能命中），那 b <b>永远按不出来</b>。两种典型：
+    /// ① a 全 <see cref="Req.Any"/>（裸键不挑），b 要求按着某几个修饰键
+    /// —— 26.10.10/26.10.10.2 的 <c>Shift+回车</c>/<c>Alt+\</c>/<c>Shift+O</c> 就是这么没的；
+    /// ② a、b 都要求同一个修饰键，但 a 没把"另一个"排掉
+    /// —— <c>Ctrl+E</c> 吃掉 <c>Ctrl+Shift+E</c>（同一批，只在调试版存在）。
+    /// 点名 + 给出该补什么，免得又靠人肉看代码。</item>
+    /// </list>
+    /// 两道都只在启动日志里报（不拦、不崩）。</summary>
     static void SelfCheck()
     {
         try
@@ -115,13 +132,47 @@ internal static class KeyTable
                                         + $"（{Describe(a)}）——先登记的那条生效，另一条按不出来");
                 }
             }
+
+            // ② 遮蔽检查：前面那条"管得更宽" → 后面那条一辈子轮不到
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                var a = _entries[i];
+                for (int j = i + 1; j < _entries.Count; j++)
+                {
+                    var b = _entries[j];
+                    if (!a.Key.Equals(b.Key)) continue;
+                    if (a.Shift == b.Shift && a.Ctrl == b.Ctrl && a.Alt == b.Alt) continue;   // ① 已经报过
+                    if (!Covers(a.Shift, b.Shift) || !Covers(a.Ctrl, b.Ctrl) || !Covers(a.Alt, b.Alt)) continue;
+                    A11yLog.Warning($"[键位表] ⚠ 遮蔽：{a.Name}（{Describe(a)}）排在 {b.Name}（{Describe(b)}）"
+                                    + "前面，把后者整个盖住了 —— 后者永远按不出来。"
+                                    + "修法：让前面那一条把它不挑、而后面那条要求按着的修饰键写成 Req.No"
+                                    + $"（本例就是给 {a.Name} 补 {Missing(a, b)}）");
+                }
+            }
         }
         catch (Exception ex) { A11yLog.Warning($"[键位表] 自检异常: {ex.Message}"); }
     }
 
+    /// <summary>a 的要求是不是"包含了"b 的：a 是 <see cref="Req.Any"/>（按着没按着都认）
+    /// 或者与 b 要的一模一样 → b 能命中的每一种状态 a 也能命中（遮蔽判据）。</summary>
+    static bool Covers(Req a, Req b) => a == Req.Any || a == b;
+
+    /// <summary>遮蔽时该给前面那条补什么（诊断文本用）：把它不挑、而后面那条要求按着的那些修饰键列出来。</summary>
+    static string Missing(Entry a, Entry b)
+    {
+        var s = new List<string>();
+        if (a.Shift == Req.Any && b.Shift == Req.Yes) s.Add("shift: Req.No");
+        if (a.Ctrl == Req.Any && b.Ctrl == Req.Yes) s.Add("ctrl: Req.No");
+        if (a.Alt == Req.Any && b.Alt == Req.Yes) s.Add("alt: Req.No");
+        return s.Count > 0 ? string.Join("、", s) : "（这两个要求和别的行冲突了，得重排顺序）";
+    }
+
     /// <summary>登记一行。**只在启动装配时调用**（<c>KeyBindings.RegisterAll</c>）。
-    /// 修饰键要求默认全 <see cref="Req.Any"/>（裸键不挑修饰键）；三键组合只在开发键上用，
-    /// 写一个 <c>Req.Yes</c> 就暗含"另一个必须是 No"（与搬家前 <c>crtl:Yes, shift:No</c> 同义）。</summary>
+    /// 修饰键要求默认全 <see cref="Req.Any"/>（裸键不挑修饰键）。
+    /// <para><b>⚠ 写一个 <see cref="Req.Yes"/> 并不暗含"另一个修饰键是 No"</b>：要排掉谁，
+    /// 就必须自己写 <see cref="Req.No"/>。漏写的后果是那条更宽的条目盖住同键上更严的条目
+    /// （2026-10-11 修的两批都是这么来的：裸键盖住组合键、<c>Ctrl+E</c> 盖住 <c>Ctrl+Shift+E</c>），
+    /// 见 <see cref="SelfCheck"/> 的遮蔽检查。</para></summary>
     public static Entry Add(string id, string name, FKey key, Action fn,
                            Req shift = Req.Any, Req ctrl = Req.Any, Req alt = Req.Any,
                            bool playerEditable = true, Action? fnUp = null, bool isHold = false)
@@ -149,6 +200,12 @@ internal static class KeyTable
         }
     }
 
+    /// <summary>玩家的改键值贴回表里之后再自检一次（<see cref="KeyConfig.Apply"/> 收尾调用）。
+    /// 出厂表装配时 <see cref="Init"/> 已经查过一遍，但<b>玩家自己改的键也可能造出遮蔽</b>
+    /// （例：把「声呐信标开关」绑成裸 <c>\</c> → 它跟「报锁定目标方位」同一个键、又排在后面，
+    /// 就永远按不出来）。只报日志，不拦、不改玩家配置。</summary>
+    public static void VerifyAfterConfig() => SelfCheck();
+
     public static Entry? Get(string id) => _byId.TryGetValue(id, out var e) ? e : null;
 
     /// <summary>这个物理键在表里有没有条目（诊断日志用：区分"没绑过"与"绑过但修饰键没配上"）。</summary>
@@ -159,12 +216,19 @@ internal static class KeyTable
     /// <summary>派发判据（与搬家之前 <c>KeyboardPoller.Dispatch</c> 的语义逐字一致，只是数据换了出处）：
     /// <list type="number">
     /// <item>键 + 修饰键状态<b>完全对上</b>的那一条（判据 <see cref="Ok"/>，定义在
-    /// <c>KeyboardPoller.KeyMod</c> 时代就写死的那三条：裸键 <see cref="Req.Any"/> 不看修饰键、
+    /// <c>KeyboardPoller.KeyMod</c> 时代就写死的那三条：<see cref="Req.Any"/> 不看修饰键、
     /// <c>No</c> 要求没按着、<c>Yes</c> 要求按着）；</item>
     /// <item>没有完全对上的 → 取第一条"什么修饰键都不要求（全 <see cref="Req.Any"/>）"的
     /// ——裸键默认不挑修饰键，这就是 2026-10-06 要修的那件事；</item>
     /// <item>再没有 → null（调用方留一行日志，不静默——"按了没反应"要查得出来）。</item>
-    /// </list></summary>
+    /// </list>
+    /// <para><b>⚠ 顺序是有语义的，"先登记先赢"只在同一物理键内部生效</b>：一条全 <see cref="Req.Any"/>
+    /// 的条目<b>在任何修饰键状态下都算"完全对上"</b>，所以它排在前面时，后面那些
+    /// <see cref="Req.Yes"/> 的条目一辈子轮不到（这就是 26.10.10 / 26.10.10.2 里
+    /// "所有 Shift/Alt 组合键失效"的根因：裸键写了 Any）。正确的写法是<b>裸键明写
+    /// <see cref="Req.No"/></b>（<c>KeyBindings</c> 里 O/U/I/<c>\</c>/回车/E/Tab 就是这么写的），
+    /// 顺序再按显示顺序排；那个"取第一条匹配"的循环本身<b>不做</b>"带修饰键的优先"这种聪明事
+    /// ——判断权在表里，不在判据里。<see cref="SelfCheck"/> 的遮蔽检查会替这条兜底。</para></summary>
     public static Entry? Match(FKey key, bool shift, bool ctrl, bool alt)
     {
         var list = OnKey(key);

@@ -62,6 +62,7 @@ internal static class KeyConfig
             }
         }
         KeyTable.RebuildIndex();
+        KeyTable.VerifyAfterConfig();   // 贴完玩家的改键再自检一遍（玩家也可能造出"遮蔽"，只报日志）
         if (ignored > 0)
             A11yLog.Info($"[键位表] 忽略 {ignored} 条固定键位的历史改键值（J/K 这类不给改）");
         if (changed > 0)

@@ -79,9 +79,21 @@ internal static class KeyBindings
 {
     /// <summary>把全部键盘键位登记进 <see cref="KeyTable"/>（"搬家"后的唯一登记处，2026-10-11）。
     ///
-    /// <para><b>规则没变，只是换了个写法</b>：裸键默认不看修饰键（按住 Shift 疾跑也照样认，这就是
-    /// 2026-10-06 要修的那件事）；只有"同一个键上挂着好几个动作"的地方才写死 Shift/Ctrl/Alt
-    /// （回车那三条、O/U/I 的正反向、反斜杠那三个、E 与开发键 Ctrl+E 那对）。
+    /// <para><b>⚠ 裸键什么时候必须写"不许按修饰键"（2026-10-11 修正，上一版就是栽在这里）</b>：
+    /// 裸键的出厂默认是 <see cref="KeyTable.Req.Any"/>（按着也认、没按也认），这是 2026-10-06 那次修复
+    /// 要保的东西——按住 Shift 疾跑时按 <c>G</c>/<c>H</c>/<c>F3</c> 照样认。但对
+    /// <b>"同一个物理键上还挂着带修饰键的条目"</b>的那些键，裸键那条<b>必须</b>明写
+    /// <c>shift: Req.No</c> / <c>alt: Req.No</c> / <c>ctrl: Req.No</c>：
+    /// <see cref="KeyTable.Match"/> 是"从前往后取第一条匹配的"，而全 Any 的条目<b>对任何修饰键都算匹配</b>
+    /// → 它排在前面就把后面带 Shift/Alt/Ctrl 的那几条整条盖住（<see cref="KeyTable.SelfCheck"/> 会报警）。
+    /// 2026-10-11 之前漏写的后果：26.10.10 / 26.10.10.2 两个包里
+    /// <c>Shift+回车</c> 传送、<c>Alt+回车</c> 解锁、<c>Alt+\</c> 声呐、<c>Shift+\</c> 坐标、
+    /// <c>Shift+O/U/I</c> 反向扫描、<c>Alt+Tab</c> 全都不对（玩家反馈"所有 Alt/Shift 组合键用不了"）。
+    /// 口径与"搬家"之前那版（<c>KeyMod.No</c>）逐字同义。</para>
+    ///
+    /// <para><b>其余键不要乱加</b>：只有"一个键上挂着好几个动作"的地方才写修饰键要求
+    /// （回车那三条、O/U/I 的正反向、反斜杠那三个、E 与开发键 Ctrl+E 那对、Tab 排掉 Alt）；
+    /// 一个键只干一件事的（G/H/N/L/F2/F3/PageUp/PageDown…）保持出厂默认全 Any 不动。
     /// 动作照旧排队到游戏线程（<c>KeyboardPoller</c> 里调 <c>Utils.TryRunOnGameThread</c>），线程亲和性不变。</para>
     ///
     /// <para><b>本轮哪些不给玩家改</b>（计划 §六）：与游戏撞车那 8 键（回车三条、方向键、退格、ESC、E）
@@ -92,7 +104,8 @@ internal static class KeyBindings
         // ══ 以下 20 条 = 玩家能在「键位设置」里改的那些（F3 → 键位设置 → 分类顺序照下面走）════
         // 登记顺序 = 菜单里的显示顺序（用户 2026-10-11 定稿：扫描 6 → 播报 5 → 菜单与操作 9），
         // 不是按"键"归堆、也不是按历史改动顺序。同一物理键上的多条靠修饰键区分，
-        // 取"先登记先赢"——所以带修饰键的必须写在裸键后面（见 KeyTable.Match）。
+        // 取"先登记先赢"——所以带修饰键的写在裸键后面，**裸键那一条必须明写"不许按"**
+        // （上面类注释那段：写漏了就会把后面的组合键整条盖住）。
 
         // ── 扫描 6 条（2026-10-03 用户键位表；反向 = 加 Shift）──
         // 全部走 KeyboardHotkeys：守卫口径与手柄那套一致（非游戏内/教学/输入页面/mod 的门开着 → 静默）。
@@ -101,18 +114,24 @@ internal static class KeyBindings
         // 因为正向和反向在只有一个目标时念的是同一句，见 docs/键盘键位表-20261003.md §四）。
         // 正向与反向是两条独立条目（用户 2026-10-11 拍板"方案乙"）：改了正向，反向还留在 Shift+O，
         // 反向也可以被玩家绑成不带 Shift 的裸键——不做任何成对联动。
-        KeyTable.Add("kb.scan.interact", "扫描交互物", EKeys.O, KeyboardHotkeys.InteractScan);
+        // 正向三条明写 shift: No（2026-10-11 修正）：不然"全 Any"的正向会把 Shift+O/U/I 整条盖住。
+        KeyTable.Add("kb.scan.interact", "扫描交互物", EKeys.O, KeyboardHotkeys.InteractScan,
+                     shift: KeyTable.Req.No);
         KeyTable.Add("kb.scan.interactBack", "反向扫描交互物", EKeys.O, KeyboardHotkeys.InteractScanBack,
                      shift: KeyTable.Req.Yes);
-        KeyTable.Add("kb.scan.building", "扫描建筑", EKeys.U, KeyboardHotkeys.BuildingScan);
+        KeyTable.Add("kb.scan.building", "扫描建筑", EKeys.U, KeyboardHotkeys.BuildingScan,
+                     shift: KeyTable.Req.No);
         KeyTable.Add("kb.scan.buildingBack", "反向扫描建筑", EKeys.U, KeyboardHotkeys.BuildingScanBack,
                      shift: KeyTable.Req.Yes);
-        KeyTable.Add("kb.scan.enemy", "扫描怪物", EKeys.I, KeyboardHotkeys.EnemyScan);
+        KeyTable.Add("kb.scan.enemy", "扫描怪物", EKeys.I, KeyboardHotkeys.EnemyScan,
+                     shift: KeyTable.Req.No);
         KeyTable.Add("kb.scan.enemyBack", "反向扫描怪物", EKeys.I, KeyboardHotkeys.EnemyScanBack,
                      shift: KeyTable.Req.Yes);
         // ── 播报 5 条 ──
         // \ 这个键上三个动作：裸键 = 锁定目标朝向、Alt+\ = 声呐信标、Shift+\ = 当前坐标
-        KeyTable.Add("kb.speak.heading", "报锁定目标方位", EKeys.Backslash, KeyboardHotkeys.SpeakLockHeading);
+        // 裸键明写"Shift 与 Alt 都不许按"（2026-10-11 修正），否则后两条按不出来。
+        KeyTable.Add("kb.speak.heading", "报锁定目标方位", EKeys.Backslash, KeyboardHotkeys.SpeakLockHeading,
+                     shift: KeyTable.Req.No, alt: KeyTable.Req.No);
         KeyTable.Add("kb.speak.coords", "报当前坐标", EKeys.Backslash, KeyboardHotkeys.SpeakCoords,
                      shift: KeyTable.Req.Yes);
         // H 自身状态（=手柄那一下：类型二 X / 类型一 RB）
@@ -131,10 +150,11 @@ internal static class KeyBindings
         KeyTable.Add("kb.ui.playerAttr", "属性菜单（披挂页）", EKeys.L, KeyboardHotkeys.TogglePlayerAttrMenu);
         // Tab = 导航中主动重询路线（手柄左摇杆双击）。Tab 在背包/披挂页是游戏自己的「对比」/地图分组，
         // 所以 RepathRoute 只在"真在导航 + 不是输入型页面"时才响应，见那个方法的注释。
-        // 2026-10-06 唯一一处"裸键也要排掉修饰键"：排掉 Alt —— Alt+Tab 是切窗口的常用键，
-        // 按下去那一瞬游戏还算前台，不排掉就会顺手重询一次路线。搬家后"排掉 Alt"由
-        // KeyTable.Match 的"没配上就什么都不做"承担（不再挂一条 Alt 的悬空绑定），行为一致。
-        KeyTable.Add("kb.route.repath", "重刷导航路线", EKeys.Tab, KeyboardHotkeys.RepathRoute);
+        // 排掉 Alt：Alt+Tab 是切窗口的常用键，按下去那一瞬游戏还算前台，不排掉就会顺手重询一次路线。
+        // 2026-10-11 修正：这句"排掉 Alt"必须**真的写进表里**（alt: No）——搬家时误以为
+        // "没配上就什么都不做"能代替它，结果全 Any 的 Tab 连 Alt+Tab 也一并认了（那次回归的一处）。
+        KeyTable.Add("kb.route.repath", "重刷导航路线", EKeys.Tab, KeyboardHotkeys.RepathRoute,
+                     alt: KeyTable.Req.No);
         // F2 剧情站点菜单开/关（等价手柄"长按上键"：门开着=返回/退出，传送确认框=取消，Idle=开门）
         KeyTable.Add("kb.menu.story", "剧情站点菜单", EKeys.F2, OnStoryMenuKey);
         // F3 → 设置菜单呼出/关闭（2026-10-02 由 Ctrl+Z 改为 F3，用户指定键位）。
@@ -161,10 +181,12 @@ internal static class KeyBindings
         //   回车       = 门内：开关/进入/执行/清空；四扇门都不开：锁定刚扫到的目标。
         //                **不排除 Ctrl** —— 复查门内 Ctrl+回车 = 清空记录（老那套要求修饰键精确相等，
         //                所以那一下其实从来没触发过；现在同一拍读 Ctrl，它才真的能用）。
+        //                Shift/Alt 必须明写"不许按"（2026-10-11 修正）：漏写时 Shift+回车 与 Alt+回车
+        //                都被这一条全 Any 的裸键吃掉，两条组合键双双失效（玩家反馈的正是这个）。
         //   Shift+回车 = 传送到当前锁定目标（要求 Shift、且不按 Alt）
         //   Alt+回车   = 解锁全部锁定目标（要求 Alt、且不按 Shift）
         KeyTable.Add("kb.world.lock", "回车（锁定）", EKeys.Enter, OnEnterOrClearReview,
-                     playerEditable: false);
+                     shift: KeyTable.Req.No, alt: KeyTable.Req.No, playerEditable: false);
         KeyTable.Add("kb.lock.teleport", "Shift+回车", EKeys.Enter, KeyboardHotkeys.TeleportToLockedTarget,
                      shift: KeyTable.Req.Yes, playerEditable: false);
         KeyTable.Add("kb.lock.unlockAll", "Alt+回车", EKeys.Enter, KeyboardHotkeys.UnlockAllLocks,
@@ -182,7 +204,10 @@ internal static class KeyBindings
         KeyTable.Add("kb.door.close", "ESC", EKeys.Escape, OnEscapeKey, playerEditable: false);
         // E 剧情菜单内确认当前项（只在 mod 自己的菜单里响应；游戏里 E 是交互键，绝不碰）。
         // 明确排掉 Ctrl：它跟开发键 Ctrl+E / Ctrl+Shift+E 共用一个键（稳定版没有那两条，排掉也无害）。
-        KeyTable.Add("kb.menu.confirm", "菜单确认（E）", EKeys.E, OnConfirmKey, playerEditable: false);
+        // 2026-10-11 修正：这句"排掉 Ctrl"必须真的写进表里（ctrl: No）——搬家时漏写，
+        // 结果全 Any 的 E 把 Ctrl+E / Ctrl+Shift+E 也吃掉了（调试版才有的两条，顺手一并修好）。
+        KeyTable.Add("kb.menu.confirm", "菜单确认（E）", EKeys.E, OnConfirmKey,
+                     ctrl: KeyTable.Req.No, playerEditable: false);
         // 2026-10-04 用户要求统一入口：锁定全部收到回车（按最后一次扫描的类型分发，见
         // KeyboardHotkeys.LockScannedTarget），**Alt+O/U/I 三个锁定键随之删除**（当天二次追加）；
         // 传送从 Alt+Shift+U/I 三键改成 Shift+回车一键（按"当前锁定的那个目标"分发）。
@@ -198,17 +223,19 @@ internal static class KeyBindings
         //   Ctrl+Shift+Y  = 删掉"刚才那一段"轨迹（正在录就先停再删；连按可把文件删空）
         // 组合键用"按没按着 Shift"互相区分，两条各管一件事（老那套靠加载器修饰键精确匹配，
         // 现在由 KeyboardPoller 在同一拍读 Ctrl/Shift，语义一致）。
+        // **前一条必须明写 shift: No**（2026-10-11 修正）：不然"Ctrl+E"会把"Ctrl+Shift+E"整条吃掉
+        // （只写 ctrl: Yes 不等于"另一个不许按"——漏了这一笔，两条组合键就并成一条了）。
         // 游戏自己的 IMC 里没有 Ctrl+E / Ctrl+Y（只有裸 LeftControl），不会抢游戏功能。
         // **只在调试版存在**：稳定版（-p:Stable=true）定义 WKA_STABLE，本块整个不编译，
         // 玩家包里没有这两个键，tools\package-stable.ps1 的第 ⑨ 道自检也按类型名断言它们不在包里。
         // 不进改键界面（playerEditable: false）。
 #if !WKA_STABLE
         KeyTable.Add("kb.diag.routeRecord", "Ctrl+E", EKeys.E, RouteRecorder.Toggle,
-                     ctrl: KeyTable.Req.Yes, playerEditable: false);
+                     ctrl: KeyTable.Req.Yes, shift: KeyTable.Req.No, playerEditable: false);
         KeyTable.Add("kb.diag.routeClear", "Ctrl+Shift+E", EKeys.E, RouteRecorder.Clear,
                      ctrl: KeyTable.Req.Yes, shift: KeyTable.Req.Yes, playerEditable: false);
         KeyTable.Add("kb.diag.trailRecord", "Ctrl+Y", EKeys.Y, TrailRecorder.Toggle,
-                     ctrl: KeyTable.Req.Yes, playerEditable: false);
+                     ctrl: KeyTable.Req.Yes, shift: KeyTable.Req.No, playerEditable: false);
         KeyTable.Add("kb.diag.trailDeleteLast", "Ctrl+Shift+Y", EKeys.Y, TrailRecorder.DeleteLast,
                      ctrl: KeyTable.Req.Yes, shift: KeyTable.Req.Yes, playerEditable: false);
 #endif
