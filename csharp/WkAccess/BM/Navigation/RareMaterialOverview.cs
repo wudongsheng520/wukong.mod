@@ -56,6 +56,13 @@ public sealed class RareSource
     public AActor? Actor;
     /// <summary>是否在当前加载的这片区域里。**判据只有一条：枚举到了它的活体**（同 ChestOverview）。</summary>
     public bool SameMap;
+    /// <summary>**坐标兜底可用**（2026-10-11 用户口径「直接焊死坐标」，目前只有酒行走这条）：
+    /// 这一处的表坐标**属于当前这张关卡图**（<c>AreasData.MapIdFromMapName(Level) == CurrentMapId()</c>）。
+    /// 用它的场景：酒缸是生成器/触发器（<c>BP_JiuSpawner_*_C_1</c>），装它的那片子关卡没加载时
+    /// 枚举不到活体，<see cref="SameMap"/> 只能是 false —— 但表里的 x/y/z 就是它自己的坐标，
+    /// 同图就该能带路，不必等活体（实机对账 2026-10-10：表坐标算 152.3 米 vs 活体 153 米，差 &lt;1 米）。
+    /// 播报口径照打坐点那套：坐标兜底一律带「（估算）」。见 <see cref="Usable"/>。</summary>
+    public bool CoordsUsable;
     /// <summary>这一处是否已拿到。对 shop 行 = 这一份买到了（见 Bought 与计数口径）。</summary>
     public bool Done;
     /// <summary>这一处算不算已获取：**只有 0 / 1**（处数，不是份数）。
@@ -210,6 +217,12 @@ public sealed class RareMaterial
 ///      只比 id 会把升过阶的人误报成未获取。**不用场景物状态机**：6 个酒生成器
 ///      `BP_JiuSpawner_*_C_1` 在所有存档里一律停在 `Trigger.State_UnTriggered`。
 ///      详见 <see cref="ResolveWineBag"/>。
+///   ⑨ wine 的**导航/传送**走「焊死坐标」（2026-10-11 用户口径，见 <see cref="RareSource.CoordsUsable"/>）：
+///      酒缸是生成器/触发器，装它的那片子关卡没加载时枚举不到活体，而"能不能带路"原来只看活体
+///      ⇒ 站在 400 多米外选「导航」会被拦下（实机 2026-10-10 19:43:18 `导航跳过（不在这片区域）`）。
+///      现在**只要这一处属于当前这张关卡图**就按表坐标带路（播报带「（估算）」）；
+///      锁定时 actor 传 null —— 顺带绕开"酒缸没有交互组件、导航起来 0.4 秒被自动解锁掐掉"那个坑
+///      （实机同日 19:43:51.918 / 19:44:31.230 两次，见 <see cref="TryNavigate"/>）。
 /// </summary>
 public static class RareMaterialOverview
 {
@@ -524,6 +537,7 @@ public static class RareMaterialOverview
     {
         s.Actor = null;
         s.SameMap = false;
+        s.CoordsUsable = false;
         s.Distance = -1;
         s.Azimuth = 0;
         s.Done = false;
@@ -567,6 +581,21 @@ public static class RareMaterialOverview
                 }
             }
 
+            // ②b 酒：**坐标兜底（"焊死坐标"）**——装酒缸的子关卡没加载时枚举不到活体，
+            //     但表里的 x/y/z 就是它自己的坐标；只要这一处属于当前这张关卡图，就认它。
+            //     2026-10-10 实机：站在村外 434 米外（那片子关卡没加载）时 SameMap=false，
+            //     于是「导航」被当成"不在这片区域"拦下 —— 用户原话「直接焊死坐标不就完事了」。
+            if (s.Kind == KindWine && s.Actor == null)
+            {
+                int srcMap = MapIdOfLevel(s.Level);
+                if (srcMap > 0 && srcMap == MapBoundsProvider.CurrentMapId())
+                {
+                    s.CoordsUsable = true;
+                    A11yLog.Info($"[RareMaterialOverview] 酒走坐标兜底（同图，子关卡没加载）: {s.Place} "
+                                 + $"图[{s.Level}] 表坐标=({s.X:F0},{s.Y:F0},{s.Z:F0})");
+                }
+            }
+
             // ③ 不依赖活体的整章判据
             if (!s.Known && s.Kind == KindJar) ResolveJarStateMachine(s, world);
             if (!s.Known && (s.Kind == KindCollect || s.Kind == KindChest)) ResolvePersistentTable(s, world);
@@ -603,14 +632,18 @@ public static class RareMaterialOverview
             // ⑤ 背包只做日志核对，**永不改判据**（材料会被消耗/交出去，见 DiagnoseBag）
             DiagnoseBag(s);
 
-            // 距离方位：**只对枚举到活体的来源算**。没活体时坐标是 pak 里的静态值，跨子关卡不可比
+            // 距离方位：活体在就按活体算；只有酒行允许按**表坐标**算（CoordsUsable = 同图）。
+            // 其余来源没活体时一律不算——坐标是 pak 里的静态值，跨子关卡不可比
             // （ChestOverview 2026-09-25 实机踩坑：算出来的"4 米"会指向空地）。
-            if (s.Actor != null && playerPos != null)
+            if (playerPos != null && (s.Actor != null || s.CoordsUsable))
             {
                 try
                 {
-                    var p = s.Actor.GetActorLocation();
-                    s.X = p.X; s.Y = p.Y; s.Z = p.Z;   // 活体坐标优先（比 pak 里的静态坐标新）
+                    if (s.Actor != null)
+                    {
+                        var p = s.Actor.GetActorLocation();
+                        s.X = p.X; s.Y = p.Y; s.Z = p.Z;   // 活体坐标优先（比表里的静态坐标新）
+                    }
                     double dx = s.X - playerPos.Value.X, dy = s.Y - playerPos.Value.Y;
                     s.Distance = Math.Sqrt(dx * dx + dy * dy) / 100.0;
                     s.Azimuth = EnvironmentScanner.RecalcAzimuth(new FVector(s.X, s.Y, s.Z));
@@ -774,6 +807,23 @@ public static class RareMaterialOverview
         _wineSeries[wineId] = series;
         return series;
     }
+
+    /// <summary>这一处的子关卡名（表中第 6 列）属于哪张关卡图（`areas.json` 的 code 前缀匹配；判不出 = 0）。
+    /// 只给酒行的坐标兜底用（见 <see cref="RareSource.CoordsUsable"/>）。名字是固定的，按字符串缓存。</summary>
+    static int MapIdOfLevel(string level)
+    {
+        if (string.IsNullOrEmpty(level)) return 0;
+        _levelMapId ??= new Dictionary<string, int>();
+        if (_levelMapId.TryGetValue(level, out int cached)) return cached;
+        int id = 0;
+        try { id = AreasData.MapIdFromMapName(level); }
+        catch { id = 0; }
+        if (id < 0) id = 0;
+        _levelMapId[level] = id;
+        return id;
+    }
+
+    static Dictionary<string, int>? _levelMapId;
 
     /// <summary>酒：背包酒列表里有这件酒（或同系列的任一阶）就算拿到了。见上面那段说明。</summary>
     static void ResolveWineBag(RareSource s)
@@ -1248,6 +1298,7 @@ public static class RareMaterialOverview
     ///   在这片区域：「第1处，共7处，黑风山·翠竹林-蛇径，前方，12米，未获取」
     ///   已获取：「第5处，共5处，黄花观·山道，已获取」（**不念"不在这片区域"**）
     ///   不在这片：「第1处，共7处，隐·旧观音禅院，不在这片区域，未获取」
+    ///   酒（坐标兜底）：「第1处，共1处，黄风岭·沙门村外-酒缸（…），右方，434米（估算），未获取」
     ///   商店 / boss：不念方位距离（没有可站的活体，坐标是配置值）
     /// **不在区域的不念方位距离**——那坐标是 pak 里的静态值，跨子关卡不可比，念出来就是把人往空地指。
     /// **已获取的不念"不在这片区域"**（2026-09-28 实机踩坑：站在山道听它念"不在这片区域；先过去"，
@@ -1270,12 +1321,14 @@ public static class RareMaterialOverview
             // 已经拿到的一处：没东西可去了。状态词会念「已获取」，不再补"在不在这片区域"的判断
             // （那个判断只能靠活体，已采的采集物活体不在了，只会给出错误的地点提示）。
         }
-        else if (s.SameMap && s.Distance >= 0)
+        else if ((s.SameMap || s.CoordsUsable) && s.Distance >= 0)
         {
             sb.Append('，').Append(EnvironmentScanner.AzimuthToWord(s.Azimuth));
             int m = (int)Math.Round(s.Distance);
-            if (m > 0) sb.Append('，').Append(m).Append('米');
-            else sb.Append('，').Append("就在脚下");
+            // 坐标兜底（活体还没加载）报「（估算）」，与打坐点同一口径
+            bool est = s.CoordsUsable && !s.SameMap;
+            if (m > 0) sb.Append('，').Append(m).Append(est ? "米（估算）" : "米");
+            else sb.Append('，').Append(est ? "就在脚下（估算）" : "就在脚下");
         }
         else
         {
@@ -1310,38 +1363,56 @@ public static class RareMaterialOverview
     {
         if (list.Count == 0)
             return chapter <= 0 ? "不知道现在在第几回" : "这一回没有它的来源";
-        int done = 0, here = 0, unknown = 0;
-        foreach (var s in list) { done += s.Bought; if (s.SameMap) here++; if (!s.Known) unknown++; }
+        int done = 0, here = 0, unknown = 0, est = 0;
+        foreach (var s in list)
+        {
+            done += s.Bought;
+            if (s.SameMap) here++;
+            else if (s.CoordsUsable) est++;      // 酒：同图但子关卡没加载，坐标兜底也能带路
+            if (!s.Known) unknown++;
+        }
         var text = $"共{list.Count}处，已拿到{done}处";
         int rest = list.Count - done - unknown;
         if (rest > 0) text += $"，还差{rest}处";
         if (unknown > 0) text += $"，{unknown}处状态未知";
         if (here > 0) text += $"，其中{here}处在这片区域";
+        if (est > 0) text += $"，另有{est}处按坐标估算也能带路";
         return text;
     }
 
     // ── 导航 / 传送（走 NavMenu 的交互锁那一套，与右键锁定同源）────
 
-    /// <summary>导航到这一处来源：锁定交互槽并开始跟随。不在这片区域 → 已播报原因并返回 false。</summary>
+    /// <summary>导航到这一处来源：锁定交互槽并开始跟随。不在这片区域 → 已播报原因并返回 false。
+    /// 酒行一律按**静态坐标**锁（actor 传 null，用户口径「焊死坐标」）：酒缸没有交互组件，
+    /// 带上活体会被「开箱/拾取自动解锁」巡检误判成"刚被捡走"，0.4 秒就把导航掐掉
+    /// （2026-10-10 实机日志两次同款：19:43:51.918、19:44:31.230 都是「交互物自动解锁」之后带路没了）；
+    /// 静态坐标锁没有自动解锁（<c>NavMenu.PollSlot</c> 开头那行：actor == null 直接 return）。</summary>
     public static bool TryNavigate(RareSource s)
     {
         if (!Usable(s, "导航")) return false;
-        return NavMenu.TryLockInteractPoint(NavName(s), s.X, s.Y, s.Z, s.Actor);
+        return NavMenu.TryLockInteractPoint(NavName(s), s.X, s.Y, s.Z, StaticCoordsOnly(s));
     }
 
-    /// <summary>传送到这一处来源：同区域才传（跨区域没有关卡加载，坐标瞬移会把人丢到本区域的对应坐标上）。
-    /// 商店 / boss 没有活体，一律不给传送。</summary>
+    /// <summary>传送到这一处来源：同图才传（跨图没有关卡加载，坐标瞬移会把人丢到本图的同名坐标上）。
+    /// 商店 / boss 没有活体，一律不给传送。酒行同上：静态坐标 + <c>trustedCoords</c>
+    /// （同图这一条我们自己已经按关卡图号核过了，别让 NavMenu 再去猜点名）。</summary>
     public static bool TryTeleport(RareSource s)
     {
         if (s.Kind == KindShop) return false;
         if (!Usable(s, "传送")) return false;
-        return NavMenu.TryTeleportInteractPoint(NavName(s), s.X, s.Y, s.Z, s.Actor);
+        return NavMenu.TryTeleportInteractPoint(NavName(s), s.X, s.Y, s.Z, StaticCoordsOnly(s),
+                                                trustedCoords: s.Kind == KindWine);
     }
+
+    /// <summary>锁定/传送时交给 NavMenu 的活体：**酒行一律给 null**（走静态坐标兜底，见 TryNavigate）。</summary>
+    static AActor? StaticCoordsOnly(RareSource s) => s.Kind == KindWine ? null : s.Actor;
 
     /// <summary>导航/传送时念的名字：已获取的补一句，免得对着拿过的东西还带路。</summary>
     static string NavName(RareSource s) => s.Done ? s.Place + "（已获取）" : s.Place;
 
-    /// <summary>能不能去：**必须在这片区域里枚举到它**（<see cref="RareSource.SameMap"/>）。
+    /// <summary>能不能去：**必须在这片区域里枚举到它**（<see cref="RareSource.SameMap"/>）；
+    /// 酒行例外——坐标兜底可用（<see cref="RareSource.CoordsUsable"/>，同图但子关卡没加载）也能去，
+    /// 用户口径「直接焊死坐标」。
     /// 已获取的一处直接拦下来（本来就没东西可去；再说"先过去"就是把人在原地往外指）。
     /// 不在区域就给一句能让人接下去的话。</summary>
     static bool Usable(RareSource s, string action)
@@ -1354,6 +1425,13 @@ public static class RareMaterialOverview
                                : $"{s.Place}这一处已经拿到了，不用再跑一趟",
                            interrupt: true, bypassSuppress: true);
             return false;
+        }
+        // 酒：焊死的坐标就够（同图，只是装它的子关卡还没加载）
+        if (s.Kind == KindWine && s.CoordsUsable)
+        {
+            A11yLog.Info($"[RareMaterialOverview] {action}走坐标兜底（估算）: {s.Place} 图[{s.Level}] "
+                         + $"表坐标=({s.X:F0},{s.Y:F0},{s.Z:F0})");
+            return true;
         }
         if (s.SameMap && s.Actor != null) return true;
         A11yLog.Info($"[RareMaterialOverview] {action}跳过（不在这片区域）: {s.Place} 图[{s.Level}] kind={s.Kind}");
