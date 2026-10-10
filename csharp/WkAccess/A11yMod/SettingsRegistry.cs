@@ -189,21 +189,6 @@ public static class SettingsRegistry
         // 重建很便宜（几个对象），且 SettingsMenu 每次都是现读 Groups（不缓存），所以安全。
         _groups.Clear();
 
-        // ── 「键位设置」= 第 1 组（2026-10-11 搬家第 3 步；计划见 docs/键位自定义-实施计划.md）──
-        // 【位置说明】它插在最前面，是**唯一一次故意插队**：改键是"装完 mod 第一件想干的事"，
-        // 而且这一组是新的，用户还没有为它建立"第几条"的肌肉记忆。
-        // 代价要认：原来记熟的编号整体后移一位（战斗辅助 1→2、导航辅助 2→3、剧情站点 3→4…）。
-        // 单开一组、不塞进「界面显示」（用户 2026-10-11 定稿）；条目 = 键位表里"玩家可改"的那些
-        // （20 条），条目上按回车进改键态（KeyCapture），最后一条是「键位恢复默认」。
-        KeyGroup = new SettingGroup
-        {
-            Name = "键位设置",
-            ItemsProvider = BuildKeyItems,
-            // 20 条都是"名字 + 当前键"，再补一个"1/21"的位置序号纯属噪音（用户 2026-10-11 口径：从简）。
-            HideItemIndex = true,
-        };
-        _groups.Add(KeyGroup);
-
         var battle = new SettingGroup { Name = "战斗辅助" };
         var nav = new SettingGroup { Name = "导航辅助" };
 
@@ -409,6 +394,22 @@ public static class SettingsRegistry
         Bool(UiGroup, "ui.arrowCamera", "方向键转镜头", true,
             () => CameraTurnKeys.Enabled, CameraTurnKeys.SetEnabled);
         _groups.Add(UiGroup);
+
+        // ── 「键位设置」= 最后一条（2026-10-11 用户要求挪到最后；计划见 docs/键位自定义-实施计划.md）──
+        // 【位置沿革】它 2026-10-11 加进来时插在**最前面**（当时的理由：改键是装完 mod 第一件想干的事，
+        // 且这一组新、没有肌肉记忆负担）——代价是全部老编号整体后移一位，而盲人是靠"第几条"记路径的。
+        // 用户随后要求「那个键位设置放到最后」：改键是**低频**操作，没必要占第一条；放最后就等于
+        // 前面八组的编号（战斗辅助 1 … 界面显示 8）一个不动，老肌肉记忆全部保住，键位设置 = 第 9 条。
+        // 单开一组、不塞进「界面显示」（用户 2026-10-11 定稿）；条目 = 键位表里"玩家可改"的那些
+        // 键，条目上按回车进改键态（KeyCapture），最后一条是「键位恢复默认」。
+        KeyGroup = new SettingGroup
+        {
+            Name = "键位设置",
+            ItemsProvider = BuildKeyItems,
+            // 那些条都是"名字 + 当前键"，再补一个"1/N"的位置序号纯属噪音（用户 2026-10-11 口径：从简）。
+            HideItemIndex = true,
+        };
+        _groups.Add(KeyGroup);
     }
 
     /// <summary>「键位设置」组的条目 = 键位表里"玩家可改"的那些键（按表的登记顺序：扫描 6 → 播报 5 →
