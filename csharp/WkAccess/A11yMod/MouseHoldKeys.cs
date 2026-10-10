@@ -1,5 +1,8 @@
 using System.Runtime.InteropServices;
+using UnrealEngine.InputCore;
+using UnrealEngine.SlateCore;
 using WkAccess.A11y;
+using WkAccess.A11y.UE;
 using WkAccess.BM;
 using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
@@ -14,19 +17,35 @@ namespace WkAccess.A11yMod;
 /// 我们只是替键盘玩家把这两下"代按"出去。之所以要注入而不是找游戏的键盘键位：游戏键盘方案里
 /// 轻重攻击本来就绑在鼠标上，没有对应的键盘键可借。</para>
 ///
-/// <para><b>2026-10-11"搬家"后的分工</b>：本类<b>不再自己订按键事件</b>（原来它自己订一份
-/// <c>Evt_OnKeyDownEvent</c>/<c>Evt_OnKeyUpEvent</c>，与 <c>KeyboardPoller</c> 是两条独立的链）。
-/// 现在 <c>J</c>/<c>K</c> 是 <see cref="KeyTable"/> 里两条"按住型"键位，键的收放、按下沿、
-/// 自动重复过滤全在 <see cref="KeyboardPoller"/> 那一份里做；本类只剩两件事：
-/// <b>① 按下 → 过闸 → 注入 <c>DOWN</c>；② 松开 → 注入 <c>UP</c></b>，以及下面那条"闸关那一刻补松开"。</para>
+/// <para><b>⚠ 2026-10-11：这两条键"写死"在本类里，不进键位表</b>（用户实机拍板）。
+/// 当天"搬家"时曾把 J/K 收进 <see cref="KeyTable"/>、由 <see cref="KeyboardPoller"/> 统一派发，
+/// 用户实机测出毛病后原话是：「j 和 k 要恢复到以前的写死逻辑，就是和没碰的那几个键一样……
+/// 新的配置表路对模拟鼠标有 bug」。所以从那一刻起：
+/// <b>键位表里根本没有 J/K 这两条</b>——既不可改、也不参与统一派发、不进配置文件；
+/// 本类自己订游戏按键事件、自己认键、自己注入，与做键位表之前逐字一致。</para>
+///
+/// <para><b>为什么这对儿不跟着键盘表走</b>（用户结论，别凭印象改回去）：它是"按住 → 注入鼠标按下 /
+/// 松开 → 注入鼠标松开"的<b>有状态一对儿</b>，跟"按一下"类功能不是一个形状；按住期间闸门翻转
+/// （开菜单 / 进输入页 / 失焦）时还要靠 <see cref="RecheckGates"/> 补一个松开。
+/// 真要再动这一块，先把 <c>[鼠标键]</c> 那几行日志收全，别凭手感改。</para>
+///
+/// <para><b>2026-10-10 性能改造（§四.7·7.2）：10ms 轮询线程整支删掉</b>，
+/// 改订与 <see cref="KeyboardPoller"/> 同一对游戏事件
+/// （<c>BGW_EventCollection.Evt_OnKeyDownEvent</c> / <c>Evt_OnKeyUpEvent</c>）：
+/// 按下 → 过闸 → 注入 <c>DOWN</c>；松开 → 注入 <c>UP</c>。判据、日志、注入闸逐条照旧。</para>
+///
+/// <para><b>⚠ 2026-10-11 补的一道闸</b>：事件转发处<b>不做任何过滤</b>，系统长按自动重复会送来
+/// 一串 KeyDown → 不去重就会每 ~50ms 重发一次"左键按下"（等于把蓄力反复重启）。
+/// 旧轮询本来只在物理状态翻转那一下注入（<c>jNow &amp;&amp; !_jKey</c>），改事件驱动时把这半句抄丢了，
+/// 现在用 <see cref="_jKey"/><see cref="_kKey"/>（与旧代码同名同义）补回按下沿。</para>
 ///
 /// <para><b>原来那支线程多干的一件事，现在靠"闸的翻转点"补</b>：按住期间它每 10ms 复检闸门，
 /// 闸一关就立刻补一个"松开"（闸关着还把左键按着 = 角色一直蓄力 / 视角乱转）。
 /// 事件式没有"每拍"，所以 <see cref="RecheckGates"/> 由闸的翻转点调用：
 /// ① 出游戏内 / 换图 → <c>GameState.SetScene</c>；② 输入型页面开/关 → SceneMonitor 的
 /// <c>Evt_UIActived</c>；③ mod 自己的门（设置菜单/复查门/剧情菜单/传送确认框）→ 每一次键盘动作派发
-/// （<c>KeyboardPoller.Run</c> 的收尾）。它第一句就是"没替玩家按着就返回"，空闲零开销。
-/// <b>2026-10-11 复核：刻意不加"按住期间 250ms 看门狗"</b>（§四.7·7.2 原文要求那一支）——
+/// （<see cref="KeyboardPoller"/> 的派发收尾）。它第一句就是"没替玩家按着就返回"，空闲零开销。
+/// <b>刻意不加"按住期间 250ms 看门狗"</b>（§四.7·7.2 原文要求那一支）——
 /// 用户"不写兜底"、闸的翻转点已覆盖、而"窗口不在前台"这条游戏自己会收尾
 /// （失焦 flush 把进行中的动作收成 Completed，`b1\FInputActionProcessor.cs:102-109`）。</para>
 ///
@@ -52,21 +71,43 @@ internal static class MouseHoldKeys
     /// <summary>一格滚轮的增量（Windows 固定 120）：正=向上滚（远离用户），负=向下滚。</summary>
     const int WHEEL_DELTA = 120;
 
-    static bool _jKey;      // 表里说 J 还按着（防自动重复重发 DOWN）
+    static volatile bool _running;
+    static bool _jKey;      // 事件说 J 还按着（= 旧轮询里"上一拍读到的物理状态"）
     static bool _kKey;
     static bool _jDown;     // mod 已经替玩家按下了左键、还没松开
     static bool _kDown;
 
-    /// <summary>启动（ModMain 调）。**不再订事件**——2026-10-11 起那一条链归
-    /// <see cref="KeyboardPoller"/>，本类只在被叫到时注入。</summary>
+    // ── 游戏事件订阅（J/K 自己这一条链；与 KeyboardPoller 那条各自独立）──
+    static BGW_EventCollection? _events;
+    static bool _subscribed;
+    static b1.EventDelDefine.Del_Void_FKeyEvent? _onKeyDown;
+    static b1.EventDelDefine.Del_Void_FKeyEvent? _onKeyUp;
+
+    /// <summary>进程级槽位：放着"当前活着的那个实例的令牌"（热重载防双响）。</summary>
+    const string SlotInstance = "WkAccess.MouseHoldKeys.Instance";
+    static readonly object _token = new();
+
+    static bool IsSlotOwner()
+    {
+        try { return ReferenceEquals(AppDomain.CurrentDomain.GetData(SlotInstance), _token); }
+        catch { return true; }
+    }
+
     public static void Start()
     {
+        if (_running) return;
+        _running = true;
         _jKey = _kKey = _jDown = _kDown = false;
-        A11yLog.Info("[鼠标键] ✅ 就绪（J=鼠标左键、K=鼠标右键；键的收放由 KeyboardPoller 统一送进来）");
+        try { AppDomain.CurrentDomain.SetData(SlotInstance, _token); } catch { }
+        A11yLog.Info("[鼠标键] ✅ 启动（J=鼠标左键、K=鼠标右键，按住/松开由本类自己订的按键事件驱动；"
+                     + "这两条键写死在这里，不进键位表、不可改）");
+        try { FThreading.RunOnGameThread(() => TryInit(WkUtils.GetWorld())); } catch { }
     }
 
     public static void Stop()
     {
+        _running = false;
+        Unbind();
         _jKey = _kKey = false;
         // 卸载/热重载时把按着的键松开，别把游戏的左键留在按下状态
         try
@@ -75,49 +116,116 @@ internal static class MouseHoldKeys
             if (_kDown) { Inject(MOUSEEVENTF_RIGHTUP, "右键松开(卸载)"); _kDown = false; }
         }
         catch { }
-    }
-
-    /// <summary>轻击（<c>J</c>）按下：系统长按自动重复会送来一串 KeyDown，这一按已经处理过就直接丢
-    /// （不去重就会每 ~50ms 重发一次"左键按下" = 蓄力被反复重启）。</summary>
-    public static void LightDown()
-    {
-        if (_jKey) return;
-        _jKey = true;
-        if (!Allowed())
+        try
         {
-            A11yLog.Info("[鼠标键] 左键未按下：此刻不该注入（非游戏内／输入型页面／mod 的门开着／窗口不在前台）");
-            return;
+            if (ReferenceEquals(AppDomain.CurrentDomain.GetData(SlotInstance), _token))
+                AppDomain.CurrentDomain.SetData(SlotInstance, null);
         }
-        Inject(MOUSEEVENTF_LEFTDOWN, "左键按下");
-        _jDown = true;
+        catch { }
     }
 
-    /// <summary>轻击（<c>J</c>）松开。</summary>
-    public static void LightUp()
+    /// <summary>订阅按键事件（SceneMonitor 每 2 秒对账调用；world = <c>WkUtils.GetWorld()</c>）。
+    /// 与 <see cref="KeyboardPoller.TryInit"/> 同款：引用比对，换事件集就退掉重订。</summary>
+    public static void TryInit(UObject? world)
     {
-        _jKey = false;
-        if (_jDown) { Inject(MOUSEEVENTF_LEFTUP, "左键松开"); _jDown = false; }
-    }
-
-    /// <summary>重击（<c>K</c>）按下（同上，防自动重复重发）。</summary>
-    public static void HeavyDown()
-    {
-        if (_kKey) return;
-        _kKey = true;
-        if (!Allowed())
+        if (!_running || world == null) return;
+        try
         {
-            A11yLog.Info("[鼠标键] 右键未按下：此刻不该注入（非游戏内／输入型页面／mod 的门开着／窗口不在前台）");
-            return;
+            var col = BGW_EventCollection.Get(world);
+            if (col == null) return;
+            if (_subscribed)
+            {
+                if (ReferenceEquals(col, _events)) return;
+                Unbind();
+            }
+            _onKeyDown ??= OnKeyDown;
+            _onKeyUp ??= OnKeyUp;
+            col.Evt_OnKeyDownEvent += _onKeyDown;
+            col.Evt_OnKeyUpEvent += _onKeyUp;
+            _events = col;
+            _subscribed = true;
+            A11yLog.Info("[鼠标键] ✅ 按键事件订阅完成（J/K 的按下与松开都走本类这一条）");
         }
-        Inject(MOUSEEVENTF_RIGHTDOWN, "右键按下");
-        _kDown = true;
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[鼠标键] 按键事件订阅失败（下轮重试）: {ex.Message}");
+        }
     }
 
-    /// <summary>重击（<c>K</c>）松开。</summary>
-    public static void HeavyUp()
+    static void Unbind()
     {
-        _kKey = false;
-        if (_kDown) { Inject(MOUSEEVENTF_RIGHTUP, "右键松开"); _kDown = false; }
+        try
+        {
+            if (_events != null)
+            {
+                if (_onKeyDown != null) _events.Evt_OnKeyDownEvent -= _onKeyDown;
+                if (_onKeyUp != null) _events.Evt_OnKeyUpEvent -= _onKeyUp;
+            }
+        }
+        catch { }
+        _events = null;
+        _subscribed = false;
+    }
+
+    static void OnKeyDown(FKeyEvent e)
+    {
+        try
+        {
+            if (!_running) return;
+            if (!IsSlotOwner())
+            {
+                Unbind();   // 热重载：槽位已是新实例 → 旧实例立刻摘掉自己
+                return;
+            }
+            var key = UGSE_EngineFuncLib.GetInputKey(e);
+            if (key.Equals(EKeys.J))
+            {
+                // 系统长按自动重复会送来一串 KeyDown：这一按已经处理过就直接丢
+                // （不去重就会每 ~50ms 重发一次"左键按下" = 蓄力被反复重启）。
+                if (_jKey) return;
+                _jKey = true;
+                if (!Allowed())
+                {
+                    A11yLog.Info("[鼠标键] 左键未按下：此刻不该注入（非游戏内／输入型页面／mod 的门开着／窗口不在前台）");
+                    return;
+                }
+                Inject(MOUSEEVENTF_LEFTDOWN, "左键按下");
+                _jDown = true;
+            }
+            else if (key.Equals(EKeys.K))
+            {
+                if (_kKey) return;
+                _kKey = true;
+                if (!Allowed())
+                {
+                    A11yLog.Info("[鼠标键] 右键未按下：此刻不该注入（非游戏内／输入型页面／mod 的门开着／窗口不在前台）");
+                    return;
+                }
+                Inject(MOUSEEVENTF_RIGHTDOWN, "右键按下");
+                _kDown = true;
+            }
+        }
+        catch (Exception ex) { A11yLog.Warning($"[鼠标键] 按下处理异常: {ex.Message}"); }
+    }
+
+    static void OnKeyUp(FKeyEvent e)
+    {
+        try
+        {
+            if (!_running) return;
+            var key = UGSE_EngineFuncLib.GetInputKey(e);
+            if (key.Equals(EKeys.J))
+            {
+                _jKey = false;   // 松开沿：下一按才算新一下
+                if (_jDown) { Inject(MOUSEEVENTF_LEFTUP, "左键松开"); _jDown = false; }
+            }
+            else if (key.Equals(EKeys.K))
+            {
+                _kKey = false;
+                if (_kDown) { Inject(MOUSEEVENTF_RIGHTUP, "右键松开"); _kDown = false; }
+            }
+        }
+        catch (Exception ex) { A11yLog.Warning($"[鼠标键] 松开处理异常: {ex.Message}"); }
     }
 
     /// <summary>闸门可能刚关了：替玩家按着的那一下立刻补松开（原来那支 10ms 线程干的活）。
