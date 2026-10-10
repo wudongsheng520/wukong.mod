@@ -101,8 +101,10 @@ public sealed class RareMaterial
 /// <summary>
 /// 本章稀罕材料概览：「我这一回还有哪些稀罕材料没拿到、在哪拿」。
 ///
-/// 数据 = 随 mod 打包的 rare-materials.tsv（16 列，离线对账出来的清单：24 件品阶 ≥ 仙品的材料
-/// × 六回里的每一处来源）。生成脚本 tools\gen-rare-materials.ps1；口径见 docs\稀罕材料概览-调研与计划.md。
+/// 数据 = 随 mod 打包的 rare-materials.tsv（18 列，离线对账出来的清单：24 件品阶 ≥ 仙品的材料
+/// × 六回里的每一处来源，外加 **1 件人工例外**：2010「羔儿酿」，上品(3 档)的酒，
+/// 2026-10-11 用户点名要进第二回列表，见 <see cref="KindWine"/>）。
+/// 生成脚本 tools\gen-rare-materials.ps1；口径见 docs\稀罕材料概览-调研与计划.md。
 ///
 /// 计数口径（手册 §3.2，别改）：**分母 = 这件材料在当前这一回的行数；分子 = 这些行里已获取的"处"数**。
 /// 别章拿过的不参与、背包里有几个也不参与。本章一行都没有的材料压根不进列表。
@@ -202,6 +204,12 @@ public sealed class RareMaterial
 ///      **只有进过的关卡才有记录**（实测：一周目第二回开篇档里第三~六回 171 个箱子全有记录；
 ///      用户二周目实档第三回 54 个箱子一条都没有）⇒ 二周目「没记录」是常态，
 ///      **必须当成"没拿"**，当成"未知"就会满屏状态未知。
+///   ⑧ wine（酒，世界拾取）—— 2026-10-11 加。判据 = **背包酒列表** `GSG.GamePlayer.Bag.WineList`，
+///      按**系列**（`GameDBRuntime.GetWineSeriesId` = `WineDesc.f2`）比：酒是永久解锁，
+///      进轮回不清；酒品升阶会把这件酒换成同系列下一阶（2010 羔儿酿 → 2008 干和烧），
+///      只比 id 会把升过阶的人误报成未获取。**不用场景物状态机**：6 个酒生成器
+///      `BP_JiuSpawner_*_C_1` 在所有存档里一律停在 `Trigger.State_UnTriggered`。
+///      详见 <see cref="ResolveWineBag"/>。
 /// </summary>
 public static class RareMaterialOverview
 {
@@ -326,7 +334,7 @@ public static class RareMaterialOverview
         }
     }
 
-    static bool IsKind(string k) => k == KindCollect || k == KindJar || k == KindChest || k == KindShop || k == KindBoss;
+    static bool IsKind(string k) => k == KindCollect || k == KindJar || k == KindChest || k == KindShop || k == KindBoss || k == KindWine;
 
     /// <summary>可空数字列的解析：空 = 0。
     /// 手册 §5 的表里 `shopgroup`/`goodsid`/`limit` 三列"必填"标的是**否**，非商店行天然就是空的
@@ -342,6 +350,10 @@ public static class RareMaterialOverview
     public const string KindChest = "chest";
     public const string KindShop = "shop";
     public const string KindBoss = "boss";
+    /// <summary>酒（世界拾取，永久解锁）。判据 = 背包里的**酒列表**，见 <see cref="ResolveWineBag"/>。
+    /// 2026-10-11 加：用户要求把第二回的「羔儿酿」（2010，上品）放进本章稀罕材料概览——
+    /// 这是对"≥仙品"门槛的**人工例外**，数据侧只加这一行（见 rare-materials.tsv 末行）。</summary>
+    public const string KindWine = "wine";
 
     // ── 第 1 层：本章有来源的材料 ────────────────────────────────
 
@@ -525,6 +537,10 @@ public static class RareMaterialOverview
             if (s.Kind == KindShop) { ResolveShop(s); return; }
             if (s.Kind == KindBoss) { ResolveBoss(s, WkUtils.GetWorld()); return; }
 
+            // 酒：判据只有背包酒列表（整章在读、跨轮回），与场景物状态无关。
+            // 这里**不 return**：后面那段活体查找还要用来算距离、决定能不能带路。
+            if (s.Kind == KindWine) ResolveWineBag(s);
+
             // ① 本区域活体
             EnsureLiveIndex(force: false);
             if (_liveByGuid != null && !string.IsNullOrEmpty(s.Guid)
@@ -532,8 +548,9 @@ public static class RareMaterialOverview
             {
                 s.Actor = a;
                 s.SameMap = true;
-                // jar 的"砸没砸"由状态机（ResolveJarStateMachine）按 guid 读，这里只认活体与距离
-                if (s.Kind != KindJar) ResolveInteractLive(s, a);
+                // jar 的"砸没砸"由状态机（ResolveJarStateMachine）按 guid 读，这里只认活体与距离；
+                // 酒的"拿没拿"由背包酒列表判（ResolveWineBag），也别让交互状态覆盖它
+                if (s.Kind != KindJar && s.Kind != KindWine) ResolveInteractLive(s, a);
             }
 
             var world = WkUtils.GetWorld();
@@ -546,7 +563,7 @@ public static class RareMaterialOverview
                 {
                     s.Actor = a2;
                     s.SameMap = true;
-                    if (s.Kind != KindJar) ResolveInteractLive(s, a2);
+                    if (s.Kind != KindJar && s.Kind != KindWine) ResolveInteractLive(s, a2);
                 }
             }
 
@@ -723,9 +740,85 @@ public static class RareMaterialOverview
                          + $"→ {(s.Done ? "已获取" : "未获取")}");
     }
 
+    // ── 酒（world pickups，永久解锁）────────────────────────────────
+    // 这是全文件**唯一**拿"包里有什么"当判据的地方，而且拿的不是数量、是**解锁名单**：
+    //   `GSG.GamePlayer.Bag.WineList`（`DSRoleBag.WineList` → `RoleWineWrapperList`，
+    //   每条 RoleWine = {WineId, Uid, ItemList(泡酒物栏位)}，见 CommB1\DSRoleBag.cs:74、
+    //   CommB1\DSRoleWine.cs）。酒在本作里是**永久解锁**：拿到就进这份名单，进轮回也不清
+    //   （`PlayerBag.AddWine`/`AddRoleWine` 只按系列去重，`IsWineSeriesExist` 保证一个系列只有一件），
+    //   和"材料会被消耗、数量会掉回 0"（类型注释 ⑥）完全是两回事。
+    //
+    // 为什么**按系列**判而不是按 id：酒品升阶会把这件酒**换成**同系列的下一阶
+    //   （WineDesc：`f4` = 升到的下一件；2010 羔儿酿 f2=3000 f4=2008 干和烧 —— 升完之后
+    //   包里就只剩 2008 了）。只比 id 会把"已经升阶"的人误报成未获取，所以走游戏自己的
+    //   `GameDBRuntime.GetWineSeriesId`（= WineDesc.f2）。
+    //
+    // 为什么不用场景物状态机：这 6 个酒生成器（`BP_JiuSpawner_*_C_1`）在手上所有存档里
+    //   （拿了酒的、没拿的、第一轮回的、第二轮回的）一律停在
+    //   `B1.SceneObj.Trigger.State_UnTriggered`，状态机根本不反映"拿没拿"。
+    //
+    // 读不到酒名单 → 什么都不设（菜单念「酒列表没读到」），**不许**猜。
+
+    static Dictionary<int, int>? _wineSeries;
+    static bool _warnedWine;
+
+    /// <summary>这件酒属于哪一条升阶线（`WineDesc.f2`）。读不到返回 0（调用方只比 id）。</summary>
+    static int WineSeries(int wineId)
+    {
+        if (wineId <= 0) return 0;
+        _wineSeries ??= new Dictionary<int, int>();
+        if (_wineSeries.TryGetValue(wineId, out int cached)) return cached;
+        int series = 0;
+        try { series = GameDBRuntime.GetWineSeriesId(wineId); }
+        catch { series = 0; }
+        _wineSeries[wineId] = series;
+        return series;
+    }
+
+    /// <summary>酒：背包酒列表里有这件酒（或同系列的任一阶）就算拿到了。见上面那段说明。</summary>
+    static void ResolveWineBag(RareSource s)
+    {
+        try
+        {
+            var bag = GSG.GamePlayer?.Bag;
+            if (bag == null) return;                 // 玩家还没就绪 → 保持未知
+            var list = bag.WineList.Protobuf;        // RepeatedField<RoleWine>：只读遍历，不建 UI 镜像
+            if (list == null) return;
+
+            int target = WineSeries(s.ItemId);
+            var ids = new List<int>(list.Count);
+            for (int i = 0; i < list.Count; i++)
+            {
+                var w = list[i];
+                if (w == null || w.WineId <= 0) continue;
+                ids.Add(w.WineId);
+            }
+            bool got = false;
+            foreach (int id in ids)
+            {
+                if (id == s.ItemId) { got = true; break; }
+                if (target > 0 && WineSeries(id) == target) { got = true; break; }
+            }
+            s.Known = true;
+            s.Done = got;
+            s.Bought = got ? 1 : 0;
+            A11yLog.Info($"[RareMaterialOverview] 酒按背包酒列表判定: {s.Place} item={s.ItemId} "
+                         + $"系列{target} 名单[{string.Join(",", ids)}] → {(got ? "已获取" : "未获取")}");
+        }
+        catch (Exception ex)
+        {
+            if (!_warnedWine)
+            {
+                _warnedWine = true;   // 只记一次，别刷屏
+                A11yLog.Error($"[RareMaterialOverview] 酒列表读取异常（后续同类只记一次）: {ex.Message}");
+            }
+        }
+    }
+
     // ── 背包（RoleCs.Bag.ItemList）—— **只给日志用，不作判据**（见类型注释 ⑥）──
     // 快照按"一趟菜单"缓存：MaterialsInChapter / Summary / BuildResolved 开头各 ResetSnapshots() 一次，
     // 所以刚捡到的东西回到菜单立刻算数，又不会每行都去翻一遍 role。
+    // ★ 酒的解锁名单不走这里（那是判据，见 ResolveWineBag），别把两件事混了。
 
     static Dictionary<int, int>? _bag;
     static bool _warnedBag;
@@ -1203,6 +1296,7 @@ public static class RareMaterialOverview
             return s.HistoryBeaten ? "本轮回状态未知（历史记录：击败过）" : "本轮回状态未知";
         }
         if (s.Kind == KindShop && !s.Known) return "货架没读到";
+        if (s.Kind == KindWine && !s.Known) return "酒列表没读到";
         if (!s.Known) return "状态未知";
         return s.Done ? "已获取" : "未获取";
     }
