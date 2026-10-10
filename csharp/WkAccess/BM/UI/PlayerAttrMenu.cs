@@ -6,7 +6,20 @@ namespace WkAccess.BM.UI;
 /// <summary>
 /// 玩家属性菜单（2026-08-10）：仅披挂页面下短按左摇杆(L3)呼出，上下键逐项播报实时玩家属性，再短按 L3 取消。
 /// 独立状态机，不碰 NavMenu 剧情菜单（四套按键规则不受影响）。
-/// 属性项来自探针实测的 EBGUAttrFloat 有效成员（生命/气力/攻击/防御/体力/体力回复/棍势/暴击率/暴击伤害/伤害加成/伤害减免/等级/经验，共 13 项）。
+///
+/// <para><b>2026-10-11 照屏幕全面校准</b>（<c>docs/披挂页玩家属性菜单校准-20261011.md</c>）：
+/// 名字、行集、顺序、数值换算全部换成游戏自己在屏幕上用的那一套——
+/// 名字 = 词表 <c>GetUIWordDescFText(100 + 属性号)</c>（dump 见 <c>docs/audio/uiword-table-dump.txt</c>）；
+/// 行集与顺序 = <c>DSRoleAttrV2.IsShowAttr</c>（10 项，枚举升序）+ <c>IsOnlyShowComplexAttr</c>（四灾耐性 4 项）；
+/// 数值 = <c>B1BattleLogicSvc.PostProcessAttr</c>（暴击伤害 +13000、伤害减免封顶 8000）
+/// → <c>(int)</c> 截断 → <c>VIAttrV2.UpdateAttrTxt</c>（百分比 ×0.1 后两次截断、非百分比纯整数）。
+/// 于是：气力(蓝条)→<b>法力</b>、体力(绿条)→<b>气力</b>、体力回复→<b>气力恢复</b>；
+/// 暴击率 300→<b>3%</b>、暴击伤害 0→<b>130%</b>、伤害加成/伤害减免补 %；
+/// 删掉屏幕与词表都没有的"棍势"，补上四灾耐性，共 16 项属性；
+/// 另按屏幕排版插入两个分区标题行（<b>基础属性</b> 在生命之前、<b>四灾耐性</b> 在四条耐性之前），
+/// 所以一共有 18 个可浏览位置（"共N项"念的就是这个数）。
+/// 唯一"比屏幕多"的是生命/法力/气力仍念"当前值，最大X"（屏幕只有上限，按用户要求保留）。</para>
+///
 /// 菜单打开期间：UIFocusBuffer 全部静默（上下键翻属性时游戏焦点同步移动，防双重播报）；
 /// 离开披挂分类（切页签/关背包）自动关闭。
 /// </summary>
@@ -20,7 +33,20 @@ public static class PlayerAttrMenu
     static long _lastToggleTick = -DebounceMs;
     static int _sel;
 
-    /// <summary>属性项：菜单名 + 主属性 + 可选的"最大"属性（生命/气力/体力用）+ 播报偏移。
+    /// <summary>值的显示口径（照屏幕，见 <see cref="FormatValue"/>）。</summary>
+    enum AttrKind
+    {
+        /// <summary>非百分比：屏幕念 (int) 截断后的整数。</summary>
+        Plain,
+        /// <summary>百分比：屏幕 ×0.1 两次截断（正数 == floor(v/100)）后补 %。</summary>
+        Percent,
+        /// <summary>暴击伤害：屏幕先 +13000（底线 130%）再按百分比显示。</summary>
+        CritMultiplier,
+        /// <summary>伤害减免：屏幕先封顶 8000（80%）再按百分比显示。</summary>
+        DmgDefCapped,
+    }
+
+    /// <summary>属性项：菜单名 + 主属性 + 可选的"最大"属性（生命/法力/气力用）+ 显示口径。
     /// UI 文本模式（等级/经验）：等级(EBGUAttrFloat.Pelevel 不随升级变化，探针实锤)和经验都读披挂面板文本
     /// TxtLevel/TxtExpNow/TxtExpTotal——与游戏面板显示绝对一致（2026-08-10 用户 2 级实机确认）。</summary>
     sealed class AttrItem
@@ -28,25 +54,39 @@ public static class PlayerAttrMenu
         public string Name = "";
         public EBGUAttrFloat Key;
         public EBGUAttrFloat? MaxKey;
+        public AttrKind Kind = AttrKind.Plain;
+        /// <summary>百分比显示时是否把负值夹到 0（屏幕上只有暴击率这么干，VIAttrV2.cs:63-66）。</summary>
+        public bool ClampZero;
+        /// <summary>分区标题行（2026-10-11 用户要求，照屏幕排版）：只念名字，不念数值、不参与换算。
+        /// 对应披挂页展开后那两个小标题（蓝图控件 AttrTitleConA / AttrTitleConB）。</summary>
+        public bool Header;
         public string? UINow;    // UI 文本控件名（当前值）
         public string? UITotal;  // UI 文本控件名（总值，可空）
     }
 
+    /// <summary>菜单项（顺序 = 屏幕顺序：DSRoleAttrV2 的 IsShowAttr 十项按枚举升序，再接四灾耐性 4 项；
+    /// 中间插入两个分区标题行，与屏幕展开后的排版一致）。
+    /// 名字一律取词表 100+枚举 查出来的原文，不自己译。</summary>
     static readonly AttrItem[] _items =
     {
         new() { Name = "等级", UINow = "TxtLevel" },
         new() { Name = "经验", UINow = "TxtExpNow", UITotal = "TxtExpTotal" },
+        new() { Name = "基础属性", Header = true },
         new() { Name = "生命", Key = EBGUAttrFloat.Hp, MaxKey = EBGUAttrFloat.HpMax },
-        new() { Name = "气力", Key = EBGUAttrFloat.Mp, MaxKey = EBGUAttrFloat.MpMax },
+        new() { Name = "法力", Key = EBGUAttrFloat.Mp, MaxKey = EBGUAttrFloat.MpMax },
+        new() { Name = "气力", Key = EBGUAttrFloat.Stamina, MaxKey = EBGUAttrFloat.StaminaMax },
         new() { Name = "攻击", Key = EBGUAttrFloat.Atk },
         new() { Name = "防御", Key = EBGUAttrFloat.Def },
-        new() { Name = "体力", Key = EBGUAttrFloat.Stamina, MaxKey = EBGUAttrFloat.StaminaMax },
-        new() { Name = "体力回复", Key = EBGUAttrFloat.StaminaRecover },
-        new() { Name = "棍势", Key = EBGUAttrFloat.Pevalue },
-        new() { Name = "暴击率", Key = EBGUAttrFloat.CritRate },
-        new() { Name = "暴击伤害", Key = EBGUAttrFloat.CritMultiplier },
-        new() { Name = "伤害加成", Key = EBGUAttrFloat.DmgAddition },
-        new() { Name = "伤害减免", Key = EBGUAttrFloat.DmgDef },
+        new() { Name = "气力恢复", Key = EBGUAttrFloat.StaminaRecover },
+        new() { Name = "暴击率", Key = EBGUAttrFloat.CritRate, Kind = AttrKind.Percent, ClampZero = true },
+        new() { Name = "暴击伤害", Key = EBGUAttrFloat.CritMultiplier, Kind = AttrKind.CritMultiplier },
+        new() { Name = "伤害加成", Key = EBGUAttrFloat.DmgAddition, Kind = AttrKind.Percent },
+        new() { Name = "伤害减免", Key = EBGUAttrFloat.DmgDef, Kind = AttrKind.DmgDefCapped },
+        new() { Name = "四灾耐性", Header = true },
+        new() { Name = "寒冻耐性", Key = EBGUAttrFloat.FreezeDef },
+        new() { Name = "火焚耐性", Key = EBGUAttrFloat.BurnDef },
+        new() { Name = "毒伤耐性", Key = EBGUAttrFloat.PoisonDef },
+        new() { Name = "雷蛰耐性", Key = EBGUAttrFloat.ThunderDef },
     };
 
     /// <summary>此刻在不在"披挂"这个上下文里（一级分类=披挂 <b>且</b> 披挂页在台上）。
@@ -127,11 +167,12 @@ public static class PlayerAttrMenu
                      + $"披挂页在台上={GameState.IsEquipPageShowing}）");
     }
 
-    /// <summary>拼装当前属性项文本（名字 + 实时数值，读不到提示"无法读取"）。</summary>
+    /// <summary>拼装当前属性项文本（名字 + 实时数值，读不到提示"无法读取"；分区标题行只念名字）。</summary>
     static string BuildCurrent()
     {
         if (_items.Length == 0) return "";
         var it = _items[_sel];
+        if (it.Header) return it.Name;   // 基础属性 / 四灾耐性：屏幕上就是个小标题，不带数值
         var sb = new System.Text.StringBuilder();
         sb.Append(it.Name).Append('，');
 
@@ -159,11 +200,12 @@ public static class PlayerAttrMenu
             sb.Append("无法读取");
             return sb.ToString();
         }
-        sb.Append(FormatNum(v));
+        sb.Append(FormatValue(it, v));
         if (it.MaxKey.HasValue)
         {
+            // 上限一律按非百分比念（生命/法力/气力的上限就是屏幕上那一个数）
             float m = Read(it.MaxKey.Value);
-            if (!float.IsNaN(m)) sb.Append("，最大").Append(FormatNum(m));
+            if (!float.IsNaN(m)) sb.Append("，最大").Append(Plain(m));
         }
         return sb.ToString();
     }
@@ -175,20 +217,41 @@ public static class PlayerAttrMenu
         Speak(BuildCurrent());
     }
 
-    /// <summary>整数原样、小数保留一位。</summary>
-    static string FormatNum(float v)
+    /// <summary>照屏幕算显示值（<c>VIAttrV2.UpdateAttrTxt</c> + <c>B1BattleLogicSvc.PostProcessAttr</c>）：
+    /// ① PostProcess（暴击伤害 +13000 / 伤害减免封顶 8000）→ ② <c>(int)</c> 截断 → ③ 百分比 / 整数。</summary>
+    static string FormatValue(AttrItem it, float v)
     {
-        return v == (float)Math.Floor(v) ? ((int)v).ToString() : v.ToString("0.#");
+        float post = it.Kind switch
+        {
+            AttrKind.CritMultiplier => v + 13000f,          // B1BattleLogicSvc.cs:950-953（暴伤底线 130%）
+            AttrKind.DmgDefCapped => Math.Min(8000f, v),    // 同上 :954-957（减免封顶 80%）
+            _ => v,
+        };
+        int raw = (int)post;                                 // DSRoleAttrV2.cs:206：(int) 截断
+        if (it.Kind == AttrKind.Plain) return Plain(raw);
+
+        // VIAttrV2.cs:61：×0.1 两次截断（负数朝零，别简化成 Math.Floor），再补 %
+        int pct = (int)((int)(raw * 0.1f) * 0.1f);
+        if (it.ClampZero && pct < 0) pct = 0;                // :63-66 只有暴击率夹 0
+        return pct.ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
     }
 
-    /// <summary>实时读取玩家属性（读不到返回 NaN）。</summary>
+    /// <summary>非百分比：屏幕念的就是 (int) 截断后的整数（DSRoleAttrV2.cs:206 → VIAttrV2.cs:79）。
+    /// 全限定 CultureInfo：B1UI.GSUI 里也有同名类型（全局 using），裸写会歧义。</summary>
+    static string Plain(float v)
+        => ((int)v).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>实时读取玩家属性（读不到返回 NaN）。
+    /// 注意容器取不到时 <c>BGUFunctionLibraryCS.GetAttrValue</c> 返回 <b>-1f</b>（不是 NaN），
+    /// 那种情况按"读不到"处理——宁可说读不到，也不念一个假的 0%／-1。</summary>
     static float Read(EBGUAttrFloat key)
     {
         try
         {
             var p = WkUtils.GetControlledPawn();
             if (p == null || p.IsDestroyed) return float.NaN;
-            return BGUFunctionLibraryCS.GetAttrValue(p, key);
+            float v = BGUFunctionLibraryCS.GetAttrValue(p, key);
+            return v == -1f ? float.NaN : v;
         }
         catch
         {

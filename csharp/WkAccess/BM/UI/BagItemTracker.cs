@@ -1154,45 +1154,63 @@ public static class BagItemTracker
         }
     }
 
-    /// <summary>装备属性枚举 → 中文名。Base 后缀=装备基础值（探针实测 2026-08-12），无后缀=玩家实时属性；
-    /// 中文名与 PlayerAttrMenu 已确认映射保持一致（生命/气力/体力/棍势等，用户实测过）。
-    /// 2026-08-14 补全四灾+阴阳：披挂铸造页实测播报出英文枚举名（锦鳞护臂 PoisonDefBase 3 /
-    /// 青铜臂鞲 BurnDefBase 4）——映射表缺毒/火/冻/雷/阴/阳系。官方用词实锤：
-    /// 装备详情面板标题"四灾耐性"，丹药描述"较大增加毒伤耐性/火焚耐性"（日志 UI探针/泡制页 2026-08-14）。</summary>
+    /// <summary>装备属性枚举 → 中文名。<b>口径 = 游戏屏幕上那一行</b>（2026-10-11 照屏幕校准）：
+    /// 屏幕的名字是 <c>GetUIWordDescFText(100 + 属性号)</c>（VIEquipAttr.cs:83 / VIAttrV2.cs:47），
+    /// 所以这里逐个抄词表原文（dump：<c>docs/audio/uiword-table-dump.txt</c>），注释里的数字就是词表 id。
+    /// Base 后缀=装备基础值（探针实测 2026-08-12），无后缀=玩家实时属性。
+    ///
+    /// <para>词表给"无后缀的三个上限"和"Base 系"起的名字不同：<c>HpMax(1)/MpMax(2)/StaminaMax(8)</c>
+    /// 分别是 生命/法力/气力（面板那三行的行名），而 <c>HpMaxBase(101)/MpMaxBase(102)/StaminaMaxBase(108)</c>
+    /// 才是 生命上限/法力上限/气力上限。装备行实测带的都是 Base 系，所以两边都按词表写死。</para>
+    ///
+    /// <para>2026-08-14 补全四灾+阴阳的理由（披挂铸造页实测播报出英文枚举名：锦鳞护臂 PoisonDefBase 3 /
+    /// 青铜臂鞲 BurnDefBase 4）依然成立；2026-10-11 又把 4 个仍然会漏英文的补上
+    /// （暴击率减免/承受暴击率减免/暴击伤害减免/承受暴击伤害减免，词表 267/217/268/218）。</para></summary>
     static string? AttrTypeToName(BtlShare.EBGUAttrFloat t)
     {
         return t switch
         {
-            BtlShare.EBGUAttrFloat.Atk or BtlShare.EBGUAttrFloat.AtkBase => "攻击",
-            BtlShare.EBGUAttrFloat.Def or BtlShare.EBGUAttrFloat.DefBase => "防御",
-            BtlShare.EBGUAttrFloat.Hp => "生命",
-            BtlShare.EBGUAttrFloat.HpMax or BtlShare.EBGUAttrFloat.HpMaxBase => "生命上限",
-            BtlShare.EBGUAttrFloat.Mp => "气力",
-            BtlShare.EBGUAttrFloat.MpMax or BtlShare.EBGUAttrFloat.MpMaxBase => "气力上限",
-            BtlShare.EBGUAttrFloat.Stamina => "体力",
-            BtlShare.EBGUAttrFloat.StaminaMax or BtlShare.EBGUAttrFloat.StaminaMaxBase => "体力上限",
-            BtlShare.EBGUAttrFloat.StaminaRecover or BtlShare.EBGUAttrFloat.StaminaRecoverBase => "体力回复",
+            BtlShare.EBGUAttrFloat.Atk or BtlShare.EBGUAttrFloat.AtkBase => "攻击",              // 253 / 203
+            BtlShare.EBGUAttrFloat.Def or BtlShare.EBGUAttrFloat.DefBase => "防御",              // 254 / 204
+            BtlShare.EBGUAttrFloat.Hp => "生命",                                                // 无词条（251 不存在）
+            BtlShare.EBGUAttrFloat.HpMax => "生命",                                             // 101（面板那行的行名）
+            BtlShare.EBGUAttrFloat.HpMaxBase => "生命上限",                                      // 201
+            BtlShare.EBGUAttrFloat.Mp => "法力",                                                // 无词条（252 不存在）
+            BtlShare.EBGUAttrFloat.MpMax => "法力",                                             // 102
+            BtlShare.EBGUAttrFloat.MpMaxBase => "法力上限",                                      // 202
+            BtlShare.EBGUAttrFloat.Stamina => "气力",                                           // 无词条（258 不存在）
+            BtlShare.EBGUAttrFloat.StaminaMax => "气力",                                        // 108
+            BtlShare.EBGUAttrFloat.StaminaMaxBase => "气力上限",                                 // 208
+            BtlShare.EBGUAttrFloat.StaminaRecover or BtlShare.EBGUAttrFloat.StaminaRecoverBase => "气力恢复",  // 259 / 209
+            // 棍势：词表里**没有**这个词（291/239 都不存在）→ 屏幕上是空白标题，只能沿用 Mod 自己的说法
             BtlShare.EBGUAttrFloat.Pevalue => "棍势",
             BtlShare.EBGUAttrFloat.PevalueMaxBase => "棍势上限",
-            BtlShare.EBGUAttrFloat.CritRate or BtlShare.EBGUAttrFloat.CritRateBase => "暴击率",
-            BtlShare.EBGUAttrFloat.CritMultiplier or BtlShare.EBGUAttrFloat.CritMultiplierBase => "暴击伤害",
-            BtlShare.EBGUAttrFloat.DmgAddition or BtlShare.EBGUAttrFloat.DmgAdditionBase => "伤害加成",
-            BtlShare.EBGUAttrFloat.DmgDef or BtlShare.EBGUAttrFloat.DmgDefBase => "伤害减免",
-            // 四灾+阴阳 · 耐性（Def 系，官方词：装备详情面板"四灾耐性"，丹药"毒伤耐性/火焚耐性"）
-            BtlShare.EBGUAttrFloat.FreezeDef or BtlShare.EBGUAttrFloat.FreezeDefBase => "冻伤耐性",
-            BtlShare.EBGUAttrFloat.BurnDef or BtlShare.EBGUAttrFloat.BurnDefBase => "火焚耐性",
-            BtlShare.EBGUAttrFloat.PoisonDef or BtlShare.EBGUAttrFloat.PoisonDefBase => "毒伤耐性",
-            BtlShare.EBGUAttrFloat.ThunderDef or BtlShare.EBGUAttrFloat.ThunderDefBase => "雷伤耐性",
-            BtlShare.EBGUAttrFloat.YinDef or BtlShare.EBGUAttrFloat.YinDefBase => "阴伤耐性",
-            BtlShare.EBGUAttrFloat.YangDef or BtlShare.EBGUAttrFloat.YangDefBase => "阳伤耐性",
-            // 四灾+阴阳 · 攻击（Atk 系，异常伤害；语义直译，与 Def 系同构）
+            BtlShare.EBGUAttrFloat.CritRate or BtlShare.EBGUAttrFloat.CritRateBase => "暴击率",   // 261 / 211
+            BtlShare.EBGUAttrFloat.CritMultiplier or BtlShare.EBGUAttrFloat.CritMultiplierBase => "暴击伤害",  // 262 / 212
+            BtlShare.EBGUAttrFloat.CritRateDef => "暴击率减免",                                  // 267（原先漏 → 念英文）
+            BtlShare.EBGUAttrFloat.CritRateDefBase => "承受暴击率减免",                           // 217（原先漏 → 念英文）
+            BtlShare.EBGUAttrFloat.CritDmgMulDef => "暴击伤害减免",                               // 268（原先漏 → 念英文）
+            BtlShare.EBGUAttrFloat.CritDmgMulDefBase => "承受暴击伤害减免",                        // 218（原先漏 → 念英文）
+            BtlShare.EBGUAttrFloat.DmgAddition or BtlShare.EBGUAttrFloat.DmgAdditionBase => "伤害加成",  // 269 / 219
+            BtlShare.EBGUAttrFloat.DmgDef or BtlShare.EBGUAttrFloat.DmgDefBase => "伤害减免",     // 270 / 220
+            // 四灾+阴阳 · 耐性（Def 系；名字一律照词表：232~235 / 282~285）
+            BtlShare.EBGUAttrFloat.FreezeDef or BtlShare.EBGUAttrFloat.FreezeDefBase => "寒冻耐性",   // 282 / 232
+            BtlShare.EBGUAttrFloat.BurnDef or BtlShare.EBGUAttrFloat.BurnDefBase => "火焚耐性",       // 283 / 233
+            BtlShare.EBGUAttrFloat.PoisonDef or BtlShare.EBGUAttrFloat.PoisonDefBase => "毒伤耐性",   // 284 / 234
+            BtlShare.EBGUAttrFloat.ThunderDef or BtlShare.EBGUAttrFloat.ThunderDefBase => "雷蛰耐性", // 285 / 235
+            BtlShare.EBGUAttrFloat.YinDef or BtlShare.EBGUAttrFloat.YinDefBase => "阴伤耐性",         // 词表无 244/296
+            BtlShare.EBGUAttrFloat.YangDef or BtlShare.EBGUAttrFloat.YangDefBase => "阳伤耐性",       // 词表无 245/297
+            // 四灾+阴阳 · 攻击（Atk 系，异常伤害；词表里 228~231 / 278~281 都不存在 → 自造名）
             BtlShare.EBGUAttrFloat.FreezeAtk or BtlShare.EBGUAttrFloat.FreezeAtkBase => "冻伤攻击",
             BtlShare.EBGUAttrFloat.BurnAtk or BtlShare.EBGUAttrFloat.BurnAtkBase => "火焚攻击",
             BtlShare.EBGUAttrFloat.PoisonAtk or BtlShare.EBGUAttrFloat.PoisonAtkBase => "毒伤攻击",
             BtlShare.EBGUAttrFloat.ThunderAtk or BtlShare.EBGUAttrFloat.ThunderAtkBase => "雷伤攻击",
             BtlShare.EBGUAttrFloat.YinAtk or BtlShare.EBGUAttrFloat.YinAtkBase => "阴伤攻击",
             BtlShare.EBGUAttrFloat.YangAtk or BtlShare.EBGUAttrFloat.YangAtkBase => "阳伤攻击",
-            BtlShare.EBGUAttrFloat.BloodBottomNumMax or BtlShare.EBGUAttrFloat.BloodBottomNumMaxBase => "饮数",
+            // 葫芦：屏幕管"能盛多少酒"叫葫芦盛酒量（词表 236 = BloodBottomNumMaxBase）；
+            // 当前剩余（186）没有词条，沿用 Mod 既有说法"饮数"（PopupSpeaker/NpcInteractAnnouncer 同口径）
+            BtlShare.EBGUAttrFloat.BloodBottomNumMax or BtlShare.EBGUAttrFloat.BloodBottomNumMaxBase => "葫芦盛酒量",
+            BtlShare.EBGUAttrFloat.BloodBottomNum => "饮数",                                     // 词表无 286（当前剩余）
             // 掉落加成（珍玩/法宝携带效果的数值化，金花玉萼 SpiritDropAddition 2026-08-31 商店 Y 键漏英文实锤）
             BtlShare.EBGUAttrFloat.SpiritDropAddition => "灵蕴掉落加成",
             BtlShare.EBGUAttrFloat.ExpDropAddition => "经验掉落加成",
@@ -1201,30 +1219,44 @@ public static class BagItemTracker
         };
     }
 
-    /// <summary>整数原样、小数保留一位（PlayerAttrMenu 同款格式）。</summary>
+    /// <summary>非百分比：屏幕念的就是 <c>(int)</c> 截断后的整数
+    /// （DSEquipDetail.cs:691 <c>SetEffectAttrValue((int)attr5.Value)</c> → VIEquipAttr.cs:104 <c>$"{Value}"</c>）。
+    /// 全限定 CultureInfo：B1UI.GSUI 里也有同名类型（全局 using），裸写会歧义。</summary>
     static string FormatAttrNum(float v)
-    {
-        return v == (float)Math.Floor(v) ? ((int)v).ToString() : v.ToString("0.#");
-    }
+        => ((int)v).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <summary>属性值格式化：百分比属性换算后补 %，其余原样。</summary>
+    /// <summary>属性值格式化：百分比属性按屏幕换算后补 %，其余取整。</summary>
     static string FormatAttrValue(BtlShare.EBGUAttrFloat t, float v)
         => IsPercentAttr(t) ? FormatPercent(v) : FormatAttrNum(v);
 
-    /// <summary>百分比属性（游戏内部 ×100 存储，播报要除以 100 并补 %）。
-    /// 2026-09-11 用户实机校准：几丁棍 CritRateBase=500，游戏详情面板显示"暴击率 5%"，
-    /// 直接念 500 是错的。
-    /// 只放开已校准的暴击率——暴击伤害/伤害加成/伤害减免/四灾耐性的内部基准未必同一套
-    /// （掉落加成就是 1000=100%，与暴击率 500=5% 不是同一基准），逐个实测后再往这里加，
-    /// 免得把"毒伤耐性 3"念成"0.03%"。</summary>
-    static bool IsPercentAttr(BtlShare.EBGUAttrFloat t) =>
-        t == BtlShare.EBGUAttrFloat.CritRate || t == BtlShare.EBGUAttrFloat.CritRateBase;
+    /// <summary>百分比属性（游戏内部 ×100 存储，即"万分比"：1% = 100；播报要除以 100 并补 %）。
+    /// 2026-09-11 用户实机校准：几丁棍 CritRateBase=500，游戏详情面板显示"暴击率 5%"。
+    ///
+    /// <para><b>2026-10-11 照屏幕放开全部 14 种</b>：游戏自己那张表就是
+    /// <c>VIEquipAttr.ShowPercentage</c>（VIEquipAttr.cs:173-195，与 <c>VIAttrV2</c> :91-113 逐项相同）——
+    /// AtkMul/DefMul/CritRateBase/CritMultiplierBase/CritRateDefBase/CritDmgMulDefBase/
+    /// DmgAdditionBase/DmgDefBase/CritRate/CritMultiplier/CritRateDef/CritDmgMulDef/DmgAddition/DmgDef，
+    /// 全都走同一个 ×0.1，不存在"两套基准"（旧注释的担心已被反编译证伪）。
+    /// 掉落加成（1000=100%）确实不是同一套，但它们在那张表里**不占位**，
+    /// 所以既不会被当百分比，也早就整行不播了（见 BuildEquipAttrText 的跳过名单）。</para></summary>
+    static bool IsPercentAttr(BtlShare.EBGUAttrFloat t)
+        => t == BtlShare.EBGUAttrFloat.AtkMul || t == BtlShare.EBGUAttrFloat.DefMul
+        || t == BtlShare.EBGUAttrFloat.CritRateBase || t == BtlShare.EBGUAttrFloat.CritMultiplierBase
+        || t == BtlShare.EBGUAttrFloat.CritRateDefBase || t == BtlShare.EBGUAttrFloat.CritDmgMulDefBase
+        || t == BtlShare.EBGUAttrFloat.DmgAdditionBase || t == BtlShare.EBGUAttrFloat.DmgDefBase
+        || t == BtlShare.EBGUAttrFloat.CritRate || t == BtlShare.EBGUAttrFloat.CritMultiplier
+        || t == BtlShare.EBGUAttrFloat.CritRateDef || t == BtlShare.EBGUAttrFloat.CritDmgMulDef
+        || t == BtlShare.EBGUAttrFloat.DmgAddition || t == BtlShare.EBGUAttrFloat.DmgDef;
 
-    /// <summary>500 → "5%"，250 → "2.5%"，整数不带小数点。</summary>
+    /// <summary>照 VIEquipAttr.UpdateEffectAttrValue:99 换算：<c>(int)((int)v * 0.1f) * 0.1f</c> ——
+    /// 先 <c>(int)</c> 截断（DSEquipDetail 存进去的就是 int），再 ×0.1，**只截一次**：
+    /// 保一位小数、截断不四舍五入（500→"5%"、250→"2.5%"、1234→"12.3%"，不是 12.34%）。
+    /// 注意装备这条链**没有**玩家面板那两步补偿（暴击伤害 +13000 / 伤害减免封顶 8000）。</summary>
     static string FormatPercent(float v)
     {
-        var p = v / 100f;
-        return (p == (float)Math.Floor(p) ? ((int)p).ToString() : p.ToString("0.##")) + "%";
+        int raw = (int)v;
+        float p = (float)(int)(raw * 0.1f) * 0.1f;
+        return p.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "%";
     }
 
     /// <summary>
