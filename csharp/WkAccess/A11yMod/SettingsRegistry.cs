@@ -144,6 +144,10 @@ public static class SettingsRegistry
     /// <summary>「本章稀罕材料概览」组（2026-09-27：这一回还有哪些稀罕材料没拿到、在哪拿）。</summary>
     public static SettingGroup RareMaterialGroup = null!;
 
+    /// <summary>「本章酒类概览」组（2026-10-11：酒 2001-2012/2019-2024 与酒食 2301-2329
+    /// 这一批单独一组；条目形状与「本章稀罕材料概览」完全一样，只是过滤条件相反）。</summary>
+    public static SettingGroup WineGroup = null!;
+
     /// <summary>「界面显示」组（2026-10-02：键盘焦点框实验开关单开一条主菜单）。</summary>
     public static SettingGroup UiGroup = null!;
 
@@ -359,6 +363,8 @@ public static class SettingsRegistry
         // **加在最后（第 7 条）**，不动前面六条的位置——盲人靠"第几条"记路径。
         // 第 1 层 = 材料列表（每件带"已拿到/本章共几处"）；第 2 层 = 该材料本章的来源（未获取在前）。
         // 数据 = 随 mod 打包的 rare-materials.tsv（离线对账出来的清单）；状态判据见 RareMaterialOverview 类注释。
+        // 2026-10-11：**酒与酒食（2001-2012/2019-2024/2301-2329）从这一组挪进下一行的
+        // 「本章酒类概览」**（过滤条件见 IsWineOrFoodItem）——同一件东西不许两组各念一遍。
         RareMaterialGroup = new SettingGroup
         {
             Name = "本章稀罕材料概览",
@@ -369,6 +375,24 @@ public static class SettingsRegistry
             HideItemIndex = true,
         };
         _groups.Add(RareMaterialGroup);
+
+        // 「本章酒类概览」（2026-10-11 用户需求）：这一回有哪些酒/酒食、拿到没有、在哪拿
+        // （17 件带坐标 → 条目旁「××附近」+ 回车「导航/传送」；其余 22 件 → 回车只念一句）。
+        // ★ **位置是用户明确指定的**：插在「本章稀罕材料概览」的下一行。
+        //   【代价，别当成失误】仓库老规矩是"新组一律加在最后一位，不动前面组的编号"（盲人靠
+        //   "第几条"记路径，见「章节宝箱概览」「打坐点概览」「界面显示」几处的注释）。这一组插队
+        //   会让**它后面的所有组往后挪一号**（界面显示 8→9、键位设置 9→10）——这是用户 2026-10-11
+        //   的明确选择（酒/酒食与稀罕材料是同一类"本章收集进度"，放一起才好找），不是漏看了老规矩。
+        // 条目形状与「本章稀罕材料概览」一模一样（同一个 ItemsProvider 工厂，过滤条件相反），
+        // 第 2 层也共用 BuildRareSourceList（动作按 kind 分流，见那里）。
+        WineGroup = new SettingGroup
+        {
+            Name = "本章酒类概览",
+            ItemsProvider = BuildWineItems,
+            EmptyHint = "现在列不出酒类概览（不在游戏里，或者材料清单没装上）",
+            HideItemIndex = true,
+        };
+        _groups.Add(WineGroup);
 
         // 「界面显示」（2026-10-02 用户实验：键盘方向键能不能像手柄那样看见焦点框）。
         // **加在最后（第 8 条）**，不动前面七条的位置——盲人靠"第几条"记路径。
@@ -671,10 +695,21 @@ public static class SettingsRegistry
         return list;
     }
 
-    /// <summary>「本章稀罕材料概览」组的条目 = 本章有来源的材料（按 itemid 排序）。
+    /// <summary>「本章稀罕材料概览」组的条目 = 本章有来源的**材料**（按 itemid 排序）。
     /// 空列表 = 判不出章节（不在游戏内），由设置菜单念 EmptyHint。
     /// 每个条目带 ValueProvider（实时"已拿到 D/T"）与 DetailProvider（回车进来源清单）。</summary>
-    static List<SettingDef> BuildRareMaterialItems()
+    static List<SettingDef> BuildRareMaterialItems() => BuildChapterItemGroup(wineOnly: false);
+
+    /// <summary>「本章酒类概览」组的条目 = 本章有来源的**酒与酒食**（同一套形状，过滤条件相反）。
+    /// 2026-10-11 用户口径：酒/酒食单开一组，插在「本章稀罕材料概览」的下一行。</summary>
+    static List<SettingDef> BuildWineItems() => BuildChapterItemGroup(wineOnly: true);
+
+    /// <summary>两组共用的条目工厂。<paramref name="wineOnly"/> = true 只要酒与酒食
+    /// （<see cref="RareMaterialOverview.IsWineOrFoodItem"/>），false 只要其余材料 ——
+    /// **两个集合互斥且合起来是全部**，所以 39 件酒/酒食只会在新组里出现一次。
+    /// 条目形状两组完全一致（名字 + "已拿到 D/T"，回车进来源清单），第 2 层共用
+    /// <see cref="BuildRareSourceList"/>。</summary>
+    static List<SettingDef> BuildChapterItemGroup(bool wineOnly)
     {
         var list = new List<SettingDef>();
         try
@@ -689,10 +724,11 @@ public static class SettingsRegistry
             }
             foreach (var m in RareMaterialOverview.MaterialsInChapter(chapter))
             {
+                if (RareMaterialOverview.IsWineOrFoodItem(m.ItemId) != wineOnly) continue;
                 var captured = m;   // 闭包捕获：别在循环里直接用 m
                 list.Add(new SettingDef
                 {
-                    Key = "rare.material",
+                    Key = wineOnly ? "rare.wine" : "rare.material",
                     Name = captured.DisplayName,
                     Kind = SettingKind.Action,
                     // 第 1 层边翻边念：停在这条就知道这一件拿了几个。
@@ -711,7 +747,7 @@ public static class SettingsRegistry
         }
         catch (Exception ex)
         {
-            A11yLog.Warning($"[SettingsRegistry] 稀罕材料条目构建失败: {ex.Message}");
+            A11yLog.Warning($"[SettingsRegistry] 稀罕材料条目构建失败（wineOnly={wineOnly}）: {ex.Message}");
         }
         return list;
     }
