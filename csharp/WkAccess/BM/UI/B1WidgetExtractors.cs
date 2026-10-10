@@ -735,9 +735,14 @@ public static class B1WidgetExtractors
     /// （<c>UITalentMain.UpdateFocusState</c> 是在焦点事件里写的），于是念「本事根基 3点」；
     /// 之后看板已经填好，就变成「根基 3点」。用户原话："只第一次能播报完整的…后面的都是根基 3点，
     /// 那你还不如直接就设定成根基 3点？" —— **采纳**：名字不再看页面上任何可能滞后的文字，
-    /// 一律按类名念 <b>「根基 N点／棍法 N点」</b>，与手柄那棵树 2026-08-10 起的口径完全一致
+    /// 一律按类名念 <b>「根基,N点／棍法,N点」</b>，与手柄那棵树 2026-08-10 起的口径完全一致
     /// （也就是回到用户当初熟悉的那一句），同一格每次念的都一模一样。
     /// "本事"两字随之不再进播报（屏幕上有、念出来也帮不上忙，反倒让句子长短不稳）。</para>
+    ///
+    /// <para><b>2026-10-11 再改：名字与点数之间换成半角逗号</b>（原为一个空格）。
+    /// 用户原话："棍法和根基那边，现在用逗号隔开，就播报：棍法,xx点"。**采用半角逗号**——
+    /// 两种宽度当时都摆给用户看过（全角更像中文停顿、半角是他自己打的字），他选了半角。
+    /// 所以这一句和同一页法术槽位那句（用全角「，」）在标点上不同，是**照用户口径**，不是笔误。</para>
     ///
     /// <para>点数是**追加**的：读不到时退回只念名字，一个字都不会比原来少；读到 0 时
     /// <see cref="TalentOverviewSpeaker.GetSpent"/> 自己会安排一次延迟确认，值变了才补播。</para>
@@ -754,13 +759,13 @@ public static class B1WidgetExtractors
 
             // 该分类已占用的灵光点
             var spent = TalentOverviewSpeaker.GetSpent(key);
-            return spent.HasValue ? $"{name} {spent.Value}点" : name;
+            return spent.HasValue ? $"{name},{spent.Value}点" : name;
         }
         catch { }
         return null;
     }
 
-    /// <summary>修行页＝本事区键盘侧（KB 树）入口聚焦：「根基 3点 / 棍法 5点」
+    /// <summary>修行页＝本事区键盘侧（KB 树）入口聚焦：「根基,3点 / 棍法,5点」
     /// （以前只念看板上的「本事：根基」，不含点数）。</summary>
     static string? Extract_AbilityIcon_KB(UUserWidget w) => BuildAbilityEntryText(w);
 

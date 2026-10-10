@@ -42,17 +42,11 @@ public static class SpellBuildAnnouncer
         ["Advanced"] = "棍法",
     };
 
-    // 法术类型 → 手柄键（2026-08-27 反编译实锤：UITalentMain.SpellTypeNavDic 菱形排布
-    // 奇术缺左/身法缺上/毫毛缺下/变身缺右 + Xbox 面键标准 左=X 上=Y 下=A 右=B，
-    // 故 1奇术=X 2身法=Y 3毫毛=A 4变身=B，与 XInputPoller 注释"定身术 LT+X"互证。
-    // 战斗里直接按对应面键即可用这格法术——盲人玩家听完播报即可盲操）
-    static readonly Dictionary<string, string> _typeKeys = new()
-    {
-        ["QiShu"] = "X",
-        ["ShenFa"] = "Y",
-        ["HaoMao"] = "A",
-        ["BianShen"] = "B",
-    };
+    // 注：这里原来还有一张"法术类型 → 手柄面键"表（奇术X/身法Y/毫毛A/变身B，2026-08-27 加），
+    // 用来在法术槽位播报里念一句"对应X键"。**2026-10-11 用户要求把这段去掉**
+    // （原话："把法术那边的对应手柄键位的播报去掉"），表随之再无人引用 —— 按仓规不留死数据，
+    // 已整块删除。旧实现与它的反编译依据（UITalentMain.SpellTypeNavDic 菱形排布 + Xbox 面键标准）
+    // 见 git 历史里本文件 2026-08-27 那版，以及 docs/键盘焦点框实验-20261002.md 的记法。
 
     /// <summary>顶层页面是否修行页（法术整备）。</summary>
     static GSUIPage? GetTopPage()
@@ -249,12 +243,16 @@ public static class SpellBuildAnnouncer
 
     /// <summary>
     /// 槽位图标聚焦文本（BI_SkillIcon_GP_*，父链 SkillIconCon{N}_GP）。
-    /// 输出："奇术，已装备定身法，对应X键，已用3点" / "身法，未装备，对应Y键，已用0点"。
+    /// 输出："奇术，已装备定身法，已用3点" / "身法，未装备，已用0点"。
     /// <b>2026-10-11 补</b>：四个槽位（<c>DSLearnTalent.SpellTypes</c> = 奇术/身法/毫毛/变身，
     /// 反编译 <c>b1ui\B1UI.GSUI\DSLearnTalent.cs:321-327</c>）各自拼上"该类型的<b>已用</b>灵光点"——
     /// 与根基/棍法"根基X点"同一条数据（<c>LearnSpellPointTotalNumDic[SpellType]</c>，即这一类天赋
     /// 已花掉的灵光点总数），四格<b>各念自己的</b>，不是四格合起来一个数。
     /// 用 <c>PeekSpent</c>（只读）而不是 <c>GetSpent</c>：这句是一整句话，事后再单独补一句会打断它。
+    /// <b>2026-10-11 同日删</b>：原先句子里还有一段"对应X键"（手柄面键提示，2026-08-27 加，
+    /// 表见文件头那段注释），用户要求去掉 —— 现在只念"类型，装备情况，已用N点"，
+    /// 念法从 <c>奇术，已装备定身法，对应X键，已用3点</c> 变成 <c>奇术，已装备定身法，已用3点</c>。
+    /// 点数用词仍是"已用"（用户当天在两处用词之间选了保持原样，故不是"已占用"）。
     /// </summary>
     public static string? GetSlotText(int slotIndex)
     {
@@ -267,9 +265,6 @@ public static class SpellBuildAnnouncer
             if (slotIndex < 1 || slotIndex > types.Count) return null;
             var typeName = types[slotIndex - 1];
             var cn = ResolveSpellTypeName(typeName);
-            // 键位尾缀（2026-08-27：战斗里直接按对应面键即用这格法术，听完播报即可盲操）
-            var key = _typeKeys.TryGetValue(typeName, out var k) ? k : "";
-            var keyText = key.Length > 0 ? $"，对应{key}键" : "";
             // 该槽位那一类的已用灵光点（2026-10-11 新增）
             var spent = TalentOverviewSpeaker.PeekSpent(typeName);
             var spentText = spent.HasValue ? $"，已用{spent.Value}点" : "";
@@ -277,10 +272,10 @@ public static class SpellBuildAnnouncer
             if (wearId > 0)
             {
                 var spellName = ResolveSpellName(wearId);
-                if (!string.IsNullOrEmpty(spellName)) return $"{cn}，已装备{spellName}{keyText}{spentText}";
-                return $"{cn}，已装备{keyText}{spentText}";
+                if (!string.IsNullOrEmpty(spellName)) return $"{cn}，已装备{spellName}{spentText}";
+                return $"{cn}，已装备{spentText}";
             }
-            return $"{cn}，未装备{keyText}{spentText}";
+            return $"{cn}，未装备{spentText}";
         }
         catch { return null; }
     }

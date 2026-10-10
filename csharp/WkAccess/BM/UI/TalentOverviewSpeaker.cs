@@ -95,7 +95,7 @@ public static class TalentOverviewSpeaker
     }
 
     /// <summary>只读，<b>不</b>安排"读到 0 就 800ms 后补播"（2026-10-11）：
-    /// 法术槽位那四格要把点数拼进一句完整的话里（"奇术，已装备定身法，对应1键，已用3点"），
+    /// 法术槽位那四格要把点数拼进一句完整的话里（"奇术，已装备定身法，已用3点"），
     /// 事后单独冒一句"奇术3点"会打断刚念完的整句。key = SpellType 名（QiShu/ShenFa/HaoMao/BianShen）。</summary>
     public static int? PeekSpent(string key) => ReadSpent(key);
 
