@@ -89,15 +89,77 @@ internal static class KeyBindings
     /// 功能一字不改，只是不进「键位设置」界面。</para></summary>
     public static void RegisterAll()
     {
-        // ── 设置菜单 / 复查门 / 剧情菜单：方向键与回车按"谁的门开着"分发（2026-10-03 起三扇门共用）──
+        // ══ 以下 20 条 = 玩家能在「键位设置」里改的那些（F3 → 键位设置 → 分类顺序照下面走）════
+        // 登记顺序 = 菜单里的显示顺序（用户 2026-10-11 定稿：扫描 6 → 播报 5 → 菜单与操作 9），
+        // 不是按"键"归堆、也不是按历史改动顺序。同一物理键上的多条靠修饰键区分，
+        // 取"先登记先赢"——所以带修饰键的必须写在裸键后面（见 KeyTable.Match）。
+
+        // ── 扫描 6 条（2026-10-03 用户键位表；反向 = 加 Shift）──
+        // 全部走 KeyboardHotkeys：守卫口径与手柄那套一致（非游戏内/教学/输入页面/mod 的门开着 → 静默）。
+        // 2026-10-06 起"按着 Shift"只影响 O/U/I 的正反向，Ctrl/Alt 一律不参与
+        // （老那套按着 Ctrl 时三个扫描键会整条消失；跑着按 O/U/I 会念反方向的账，
+        // 因为正向和反向在只有一个目标时念的是同一句，见 docs/键盘键位表-20261003.md §四）。
+        // 正向与反向是两条独立条目（用户 2026-10-11 拍板"方案乙"）：改了正向，反向还留在 Shift+O，
+        // 反向也可以被玩家绑成不带 Shift 的裸键——不做任何成对联动。
+        KeyTable.Add("kb.scan.interact", "扫描交互物", EKeys.O, KeyboardHotkeys.InteractScan);
+        KeyTable.Add("kb.scan.interactBack", "反向扫描交互物", EKeys.O, KeyboardHotkeys.InteractScanBack,
+                     shift: KeyTable.Req.Yes);
+        KeyTable.Add("kb.scan.building", "扫描建筑", EKeys.U, KeyboardHotkeys.BuildingScan);
+        KeyTable.Add("kb.scan.buildingBack", "反向扫描建筑", EKeys.U, KeyboardHotkeys.BuildingScanBack,
+                     shift: KeyTable.Req.Yes);
+        KeyTable.Add("kb.scan.enemy", "扫描怪物", EKeys.I, KeyboardHotkeys.EnemyScan);
+        KeyTable.Add("kb.scan.enemyBack", "反向扫描怪物", EKeys.I, KeyboardHotkeys.EnemyScanBack,
+                     shift: KeyTable.Req.Yes);
+        // ── 播报 5 条 ──
+        // \ 这个键上三个动作：裸键 = 锁定目标朝向、Alt+\ = 声呐信标、Shift+\ = 当前坐标
+        KeyTable.Add("kb.speak.heading", "报锁定目标方位", EKeys.Backslash, KeyboardHotkeys.SpeakLockHeading);
+        KeyTable.Add("kb.speak.coords", "报当前坐标", EKeys.Backslash, KeyboardHotkeys.SpeakCoords,
+                     shift: KeyTable.Req.Yes);
+        // H 自身状态（=手柄那一下：类型二 X / 类型一 RB）
+        KeyTable.Add("kb.speak.status", "报自己状态", EKeys.H, KeyboardHotkeys.SpeakSelfStatus);
+        KeyTable.Add("kb.speak.vitals", "报锁定目标血量", EKeys.G, KeyboardHotkeys.SpeakLockVitals);
+        // N 朗读当前物品/装备/技能描述（手柄 Y 键的键盘等价键，同一段实现）。
+        // 键位表原本写的是 V，实机核对游戏自带键位后改成 N：游戏世界里 V = 棍花、界面里 V = 排序
+        // （Enhanced Input 的 IMC_Skill / IMC_GSUI 实锤），按 V 会一边念描述一边把背包排序。
+        // N 在游戏世界里与界面里都空着（同一份 IMC dump 核过），2026-10-03 用户拍板换 N。
+        KeyTable.Add("kb.speak.itemDesc", "念物品描述", EKeys.N, OnDescKey);
+        // ── 菜单与操作 9 条 ──
+        // 声呐信标（Alt+\）与"报锁定目标方位"共用一个物理键，登记在它后面（先登记先赢）。
+        KeyTable.Add("kb.beacon.toggle", "声呐信标开关", EKeys.Backslash, KeyboardHotkeys.ToggleBeacon,
+                     alt: KeyTable.Req.Yes);
+        // L = 披挂页玩家属性菜单（手柄左摇杆单击）；世界里与界面里都空着
+        KeyTable.Add("kb.ui.playerAttr", "属性菜单（披挂页）", EKeys.L, KeyboardHotkeys.TogglePlayerAttrMenu);
+        // Tab = 导航中主动重询路线（手柄左摇杆双击）。Tab 在背包/披挂页是游戏自己的「对比」/地图分组，
+        // 所以 RepathRoute 只在"真在导航 + 不是输入型页面"时才响应，见那个方法的注释。
+        // 2026-10-06 唯一一处"裸键也要排掉修饰键"：排掉 Alt —— Alt+Tab 是切窗口的常用键，
+        // 按下去那一瞬游戏还算前台，不排掉就会顺手重询一次路线。搬家后"排掉 Alt"由
+        // KeyTable.Match 的"没配上就什么都不做"承担（不再挂一条 Alt 的悬空绑定），行为一致。
+        KeyTable.Add("kb.route.repath", "重刷导航路线", EKeys.Tab, KeyboardHotkeys.RepathRoute);
+        // F2 剧情站点菜单开/关（等价手柄"长按上键"：门开着=返回/退出，传送确认框=取消，Idle=开门）
+        KeyTable.Add("kb.menu.story", "剧情站点菜单", EKeys.F2, OnStoryMenuKey);
         // F3 → 设置菜单呼出/关闭（2026-10-02 由 Ctrl+Z 改为 F3，用户指定键位）。
         // 复查门开着时这一下改去关复查门，理由见 OnMenuKey 的注释。
         KeyTable.Add("kb.menu.settings", "设置菜单", EKeys.F3, OnMenuKey);
+        // PageUp / PageDown = 鼠标滚轮上 / 下（战斗中换丹药格，2026-10-06 用户要求）。
+        // 游戏里这两个键一个都没绑（同一份 IMC dump 核过），走的是与 J/K 同一条"注入鼠标消息"通道；
+        // 注入之后由挂在 BI_ShortcutItemCS.UpdateGrid 上的补丁念出选中格，见 MouseHoldKeys/QuickItemSelectPatch。
+        KeyTable.Add("kb.item.wheelUp", "丹药格往前", EKeys.PageUp, MouseHoldKeys.WheelUp);
+        KeyTable.Add("kb.item.wheelDown", "丹药格往后", EKeys.PageDown, MouseHoldKeys.WheelDown);
+        // ── 鼠标左/右键的键盘替身：J = 轻击、K = 重击（按住型，2026-10-03 用户键位表）──
+        // 2026-10-11 搬家：这两条原来是 MouseHoldKeys 自己订事件、自己认键的一条独立链，
+        // 现在收进表里（Fn = 按下、FnUp = 松开）。"按住即蓄力"的语义靠 isHold 声明，
+        // 改键界面靠它把台词念成"按下那一刻"。
+        KeyTable.Add("kb.attack.light", "轻击（按住）", EKeys.J, MouseHoldKeys.LightDown,
+                     fnUp: MouseHoldKeys.LightUp, isHold: true);
+        KeyTable.Add("kb.attack.heavy", "重击（按住）", EKeys.K, MouseHoldKeys.HeavyDown,
+                     fnUp: MouseHoldKeys.HeavyUp, isHold: true);
 
+        // ══ 以下 = 本轮不开放给玩家改的键（与游戏撞车的那批 + 开发键）════
+        // 功能一字不改，只是 playerEditable: false → 不进「键位设置」界面。
         // 上下左右 → 复查门 > 设置菜单 > 披挂页属性菜单 > 剧情菜单（前一扇开着，后面的就听不见）。
         // 键盘方向键在游戏里没绑功能（用户 2026-09-21 实机确认），可以安全借用。
         // 2026-09-23 定下的顺序是"复查优先"；2026-10-03 把剧情菜单接在最后一级。
-        // 本轮不开放改键：这 4 个键在 mod 里是"门内导航 + 转镜头"两个用途（转镜头那半在
+        // 不开放改键的理由：这 4 个键在 mod 里是"门内导航 + 转镜头"两个用途（转镜头那半在
         // CameraTurnKeys，自己轮询 VK），要改就得两处一起改，见 docs/键位配置表-20261011.md §六.5。
         KeyTable.Add("kb.key.up", "方向上", EKeys.Up, OnUpKey, playerEditable: false);
         KeyTable.Add("kb.key.down", "方向下", EKeys.Down, OnDownKey, playerEditable: false);
@@ -124,72 +186,14 @@ internal static class KeyBindings
         KeyTable.Add("kb.ui.back", "退格", EKeys.BackSpace, UIActionBack.OnBackspace, playerEditable: false);
         // ESC → 直接关掉此刻开着的 mod 门（设置菜单 / 复查门），2026-10-04 深夜用户追加，见 OnEscapeKey。
         // 用户明确知道会与游戏自己的 ESC（返回/暂停）撞车，还是要这一条。
+        // 改键态里它另有身份（= 取消改键，见 KeyBindings.OnEscapeKey）。
         KeyTable.Add("kb.door.close", "ESC", EKeys.Escape, OnEscapeKey, playerEditable: false);
-
-        // ── 2026-10-03 键盘适配（用户键位表）：游戏内环境 / 导航 / 状态 ──
-        // 三类扫描正向键 O/U/I（反向 = 加 Shift）；全部走 KeyboardHotkeys：守卫口径与手柄那套一致
-        // （非游戏内/教学/输入页面/mod 的门开着 → 静默）。
-        // 2026-10-06 起"按着 Shift"只影响 O/U/I 的正反向，Ctrl/Alt 一律不参与
-        // （老那套按着 Ctrl 时三个扫描键会整条消失；跑着按 O/U/I 会念反方向的账，
-        // 因为正向和反向在只有一个目标时念的是同一句，见 docs/键盘键位表-20261003.md §四）。
-        // 2026-10-11 搬家时补明确：正向键写死"不按 Shift"，免得与反向键撞在同一条上（原来是 KeyMod.Any 兜住的）。
-        KeyTable.Add("kb.scan.interact", "扫描交互物", EKeys.O, KeyboardHotkeys.InteractScan);
-        KeyTable.Add("kb.scan.building", "扫描建筑", EKeys.U, KeyboardHotkeys.BuildingScan);
-        KeyTable.Add("kb.scan.enemy", "扫描怪物", EKeys.I, KeyboardHotkeys.EnemyScan);
-        KeyTable.Add("kb.scan.interactBack", "反向扫描交互物", EKeys.O, KeyboardHotkeys.InteractScanBack,
-                     shift: KeyTable.Req.Yes);
-        KeyTable.Add("kb.scan.buildingBack", "反向扫描建筑", EKeys.U, KeyboardHotkeys.BuildingScanBack,
-                     shift: KeyTable.Req.Yes);
-        KeyTable.Add("kb.scan.enemyBack", "反向扫描怪物", EKeys.I, KeyboardHotkeys.EnemyScanBack,
-                     shift: KeyTable.Req.Yes);
-        // \ 这个键上也是三个动作：裸键 = 锁定目标朝向、Alt+\ = 声呐信标、Shift+\ = 当前坐标
-        KeyTable.Add("kb.speak.heading", "报锁定目标方位", EKeys.Backslash, KeyboardHotkeys.SpeakLockHeading);
-        KeyTable.Add("kb.beacon.toggle", "声呐信标开关", EKeys.Backslash, KeyboardHotkeys.ToggleBeacon,
-                     alt: KeyTable.Req.Yes);
-        KeyTable.Add("kb.speak.coords", "报当前坐标", EKeys.Backslash, KeyboardHotkeys.SpeakCoords,
-                     shift: KeyTable.Req.Yes);
-        KeyTable.Add("kb.speak.vitals", "报锁定目标血量", EKeys.G, KeyboardHotkeys.SpeakLockVitals);
-        // H 自身状态（=手柄那一下：类型二 X / 类型一 RB）
-        KeyTable.Add("kb.speak.status", "报自己状态", EKeys.H, KeyboardHotkeys.SpeakSelfStatus);
-        // 2026-10-04 用户要求统一入口：锁定全部收到回车（按最后一次扫描的类型分发，见
-        // KeyboardHotkeys.LockScannedTarget），**Alt+O/U/I 三个锁定键随之删除**（当天二次追加）；
-        // 传送从 Alt+Shift+U/I/O 三键改成 Shift+回车一键（按"当前锁定的那个目标"分发）。
-        // F2 剧情站点菜单开/关（等价手柄"长按上键"：门开着=返回/退出，传送确认框=取消，Idle=开门）
-        KeyTable.Add("kb.menu.story", "剧情站点菜单", EKeys.F2, OnStoryMenuKey);
         // E 剧情菜单内确认当前项（只在 mod 自己的菜单里响应；游戏里 E 是交互键，绝不碰）。
         // 明确排掉 Ctrl：它跟开发键 Ctrl+E / Ctrl+Shift+E 共用一个键（稳定版没有那两条，排掉也无害）。
         KeyTable.Add("kb.menu.confirm", "菜单确认（E）", EKeys.E, OnConfirmKey, playerEditable: false);
-        // N 朗读当前物品/装备/技能描述（手柄 Y 键的键盘等价键，同一段实现）。
-        // 键位表原本写的是 V，实机核对游戏自带键位后改成 N：游戏世界里 V = 棍花、界面里 V = 排序
-        // （Enhanced Input 的 IMC_Skill / IMC_GSUI 实锤），按 V 会一边念描述一边把背包排序。
-        // N 在游戏世界里与界面里都空着（同一份 IMC dump 核过），2026-10-03 用户拍板换 N。
-        KeyTable.Add("kb.speak.itemDesc", "念物品描述", EKeys.N, OnDescKey);
-
-        // ── 手柄独有功能的对等键（用户 2026-10-03 指定）──
-        // Tab = 导航中主动重询路线（手柄左摇杆双击）；L = 披挂页玩家属性菜单（手柄左摇杆单击）。
-        // 两个键在游戏世界里与界面里都空着，但 Tab 在背包/披挂页是游戏自己的「对比」/地图分组，
-        // 所以 RepathRoute 只在"真在导航 + 不是输入型页面"时才响应，见那个方法的注释。
-        // 2026-10-06 唯一一处"裸键也要排掉修饰键"：排掉 Alt —— Alt+Tab 是切窗口的常用键，
-        // 按下去那一瞬游戏还算前台，不排掉就会顺手重询一次路线
-        //（老那套"修饰键精确相等"，裸键按着 Alt 本来就不会响，这里保持同口径）。
-        // 搬家后"排掉 Alt"由 Match 的"没配上就什么都不做"承担（不再挂一条 Alt 的悬空绑定），行为一致。
-        KeyTable.Add("kb.route.repath", "重刷导航路线", EKeys.Tab, KeyboardHotkeys.RepathRoute);
-        KeyTable.Add("kb.ui.playerAttr", "属性菜单（披挂页）", EKeys.L, KeyboardHotkeys.TogglePlayerAttrMenu);
-
-        // PageUp / PageDown = 鼠标滚轮上 / 下（战斗中换丹药格，2026-10-06 用户要求）。
-        // 游戏里这两个键一个都没绑（同一份 IMC dump 核过），走的是与 J/K 同一条"注入鼠标消息"通道；
-        // 注入之后由挂在 BI_ShortcutItemCS.UpdateGrid 上的补丁念出选中格，见 MouseHoldKeys/QuickItemSelectPatch。
-        KeyTable.Add("kb.item.wheelUp", "丹药格往前", EKeys.PageUp, MouseHoldKeys.WheelUp);
-        KeyTable.Add("kb.item.wheelDown", "丹药格往后", EKeys.PageDown, MouseHoldKeys.WheelDown);
-
-        // ── 鼠标左/右键的键盘替身：J = 轻击、K = 重击（按住型，2026-10-03 用户键位表）──
-        // 2026-10-11 搬家：这两条原来是 MouseHoldKeys 自己订事件、自己认键的一条独立链，
-        // 现在收进表里（Fn = 按下、FnUp = 松开）。"按住即蓄力"的语义靠 isHold 声明，
-        // 改键界面靠它把台词念成"按下那一刻"。
-        KeyTable.Add("kb.attack.light", "轻击（按住）", EKeys.J, MouseHoldKeys.LightDown,
-                     fnUp: MouseHoldKeys.LightUp, isHold: true);
-        KeyTable.Add("kb.attack.heavy", "重击（按住）", EKeys.K, MouseHoldKeys.HeavyDown,
-                     fnUp: MouseHoldKeys.HeavyUp, isHold: true);
+        // 2026-10-04 用户要求统一入口：锁定全部收到回车（按最后一次扫描的类型分发，见
+        // KeyboardHotkeys.LockScannedTarget），**Alt+O/U/I 三个锁定键随之删除**（当天二次追加）；
+        // 传送从 Alt+Shift+U/I 三键改成 Shift+回车一键（按"当前锁定的那个目标"分发）。
 
         // ── 开发功能：路线录制 / 真实轨迹录制（2026-10-06 用户要求，从归档分支捞回）──
         // 这两条键 2026-09-21 起就在用（route-record.jsonl / trail-record.jsonl 里的实录都是它们录的），
@@ -275,15 +279,6 @@ internal static class KeyBindings
     {
         try
         {
-            // 改键态：ESC 的第一下是"取消改键"（不写任何东西），第二下才轮到关菜单
-            // （2026-10-11 用户定稿，见 docs/键位自定义-实施计划.md §二）
-            if (KeyCapture.IsActive)
-            {
-                A11yLog.Info("[键位] ESC 取消改键");
-                KeyCapture.Cancel();
-                A11yTolk.Speak("已取消改键", interrupt: true, bypassSuppress: true);
-                return;
-            }
             if (ReviewMode.IsOpen) { A11yLog.Info("[键位] ESC 关复查门"); ReviewMode.Toggle(); return; }
             if (SettingsMenu.IsOpen) { A11yLog.Info("[键位] ESC 关设置菜单"); SettingsMenu.Close(); return; }
         }
