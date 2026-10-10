@@ -1,3 +1,4 @@
+using UnrealEngine.InputCore;
 using WkAccess.A11y;
 using WkAccess.BM.Battle;
 using WkAccess.BM.Navigation;
@@ -154,6 +155,10 @@ public static class SettingsRegistry
             foreach (var d in g.Items)
                 ApplyLoaded(d);
 
+        // 键位表：配置文件读进来之后贴一次改键值（2026-10-11）。必须在这一步、不在键位表装配那一刻——
+        // 装配发生在 WkConfig.Load 之前，那时文件里的值还没读进来。
+        KeyConfig.Apply();
+
         A11yLog.Info("[SettingsRegistry] 已应用 WkConfig.json（冷启动与热重载同一条路）");
     }
 
@@ -163,6 +168,9 @@ public static class SettingsRegistry
         // 这样新加的条目（如三类扫描音量）不会因为任何"建过就不再建"的旧标记而注册不上。
         // 重建很便宜（几个对象），且 SettingsMenu 每次都是现读 Groups（不缓存），所以安全。
         _groups.Clear();
+
+        // 2026-10-11：键位表第 2 步（接配置）在这一版里没有任何界面——默认键、配置读写都在
+        // KeyTable/KeyConfig 里；「键位设置」那一组的界面是**下一步**的事（见 docs/键位自定义-实施计划.md §五）。
 
         var battle = new SettingGroup { Name = "战斗辅助" };
         var nav = new SettingGroup { Name = "导航辅助" };
@@ -281,7 +289,8 @@ public static class SettingsRegistry
         // 「剧情站点」（计划 §2.2 第三组）：条目不是设置项，是当前章节的线路（主线/支线1…），
         // 回车进站点列表 → 回车选「导航／传送」。数据与长按上键那套同源（StoryData.GetLines），
         // 执行也走 NavMenu 同一段代码、同一个剧情锁槽（计划 §2.3①，防两套状态分叉）。
-        // **保持第 3 组**（用户已经记住"3 = 剧情站点"，别插队把它的位置挤掉）。
+        // **保持第 4 组**（用户已经记住"剧情站点"这一组，别把它挤到别处去；
+        // 2026-10-11 「键位设置」插到最前后，它的编号由 3 变 4，相对顺序没动）。
         StoryGroup = new SettingGroup
         {
             Name = "剧情站点",
@@ -290,7 +299,7 @@ public static class SettingsRegistry
         };
         _groups.Add(StoryGroup);
 
-        // 复查播报记录（2026-09-23 用户定稿）：**不跟战斗设置混在一起**，在首页单开一条（第 4 条）。
+        // 复查播报记录（2026-09-23 用户定稿）：**不跟战斗设置混在一起**，在首页单开一条（第 5 组）。
         // 这一组下面不挂条目 —— 选中它按回车就直接进复查门（EnterAction）。
         // 注意：这里只给它多一个入口，**ReviewMode 本身一个字都没改**（Ctrl+L、↑↓ 口径原样）。
         ReviewGroup = new SettingGroup
@@ -371,8 +380,7 @@ public static class SettingsRegistry
 
     /// <summary>「剧情站点」组的条目 = 当前章节的线路。空列表 = 判不出章节（不在游戏内/story.json 没加载），
     /// 由设置菜单负责播报"不知道现在在第几章"。</summary>
-    static List<SettingDef> BuildStoryItems()
-    {
+    static List<SettingDef> BuildStoryItems()    {
         var list = new List<SettingDef>();
         try
         {

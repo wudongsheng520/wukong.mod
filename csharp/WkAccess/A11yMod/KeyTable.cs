@@ -82,7 +82,9 @@ internal static class KeyTable
     public static IReadOnlyList<Entry> Entries => _entries;
 
     /// <summary>装配整张表（<c>ModMain</c> 里调一次）。**每次都先清空再重建**——与
-    /// <c>SettingsRegistry.Build</c> 同一个理由：热重载后条目不会翻倍、不会"建过就不再建"。</summary>
+    /// <c>SettingsRegistry.Build</c> 同一个理由：热重载后条目不会翻倍、不会"建过就不再建"。
+    /// 收尾做一次自检：<b>同一个"键 + 修饰键"不许被两条都标明"玩家可改"的条目占着</b>
+    /// （那种情况在改键界面里玩家自己就会踩到，而且分不清归谁）——只在启动日志里报。</summary>
     public static void Init()
     {
         _entries.Clear();
@@ -90,8 +92,31 @@ internal static class KeyTable
         _byKey.Clear();
         KeyBindings.RegisterAll();
         RebuildIndex();
+        SelfCheck();
         A11yLog.Info($"[键位表] ✅ 装配完成：{_entries.Count} 条键位（其中玩家可改 "
                      + $"{_entries.Count(x => x.PlayerEditable)} 条）");
+    }
+
+    /// <summary>装配自检（见 <see cref="Init"/>）。</summary>
+    static void SelfCheck()
+    {
+        try
+        {
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                var a = _entries[i];
+                if (!a.PlayerEditable) continue;
+                for (int j = i + 1; j < _entries.Count; j++)
+                {
+                    var b = _entries[j];
+                    if (!b.PlayerEditable) continue;
+                    if (a.Key.Equals(b.Key) && a.Shift == b.Shift && a.Ctrl == b.Ctrl && a.Alt == b.Alt)
+                        A11yLog.Warning($"[键位表] ⚠ 装配冲突：{a.Name} 与 {b.Name} 占了同一个键位组合"
+                                        + $"（{Describe(a)}）——先登记的那条生效，另一条按不出来");
+                }
+            }
+        }
+        catch (Exception ex) { A11yLog.Warning($"[键位表] 自检异常: {ex.Message}"); }
     }
 
     /// <summary>登记一行。**只在启动装配时调用**（<c>KeyBindings.RegisterAll</c>）。
@@ -185,6 +210,7 @@ internal static class KeyTable
         }
         e.Key = key; e.Shift = shift; e.Ctrl = ctrl; e.Alt = alt;
         RebuildIndex();
+        KeyConfig.Save(e);
         A11yLog.Info($"[键位表] {e.Name} → {Describe(e)}");
     }
 
@@ -193,10 +219,13 @@ internal static class KeyTable
     {
         foreach (var e in _entries) e.RestoreDefault();
         RebuildIndex();
+        KeyConfig.ClearAll();
         A11yLog.Info($"[键位表] 已恢复默认键位（{_entries.Count} 条）");
     }
 
-    /// <summary>有没有别的行已经占着这个"键 + 修饰键"（重复不拦、只提醒；生效的是先登记的那条）。</summary>
+    /// <summary>有没有别的行已经占着这个"键 + 修饰键"（重复不拦、只提醒；生效的是先登记的那条）。
+    /// 判据是<b>键和修饰键都一模一样</b>——只有这种才算"按下去分不清归谁"；
+    /// 同一个键上不同修饰键的组合（<c>O</c> 与 <c>Shift+O</c>）本来就该各归各的，不算重复。</summary>
     public static Entry? FirstOccupied(string exceptId, FKey key, Req shift, Req ctrl, Req alt)
     {
         foreach (var e in _entries)
