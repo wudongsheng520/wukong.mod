@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using CSharpModBase.Input;
 using UnrealEngine.InputCore;
 using UnrealEngine.SlateCore;
 using WkAccess.A11y;
@@ -7,33 +6,32 @@ using WkAccess.A11y.UE;
 
 namespace WkAccess.A11yMod;
 
-/// <summary>一条键位对某个修饰键的要求（<see cref="KeyboardPoller.Bind"/> 用）。</summary>
-internal enum KeyMod
-{
-    /// <summary>不关心：按着也认、没按也认。裸键的默认值——这是本次修复的核心。</summary>
-    Any = -1,
-    /// <summary>必须没按着。</summary>
-    No = 0,
-    /// <summary>必须按着。</summary>
-    Yes = 1,
-}
-
 /// <summary>
-/// 键盘"按一下"类键位的统一入口（2026-10-06 深夜新建；<b>2026-10-10 性能改造 §四.7·7.1：
-/// 10ms 轮询线程整支删掉，改成订游戏自己的按键事件</b>）。
+/// 键盘按键的统一入口：<b>订游戏自己的按键事件，按 <see cref="KeyTable"/> 那张表派发</b>。
 ///
-/// <para><b>为什么不是轮询</b>：原来本类自己起一个线程，10ms 一拍读
-/// <c>GetAsyncKeyState</c>（二十几个键 + 3 个修饰键 = 每拍 24 次 Win32 调用、每秒 100 次线程唤醒）。
-/// 现在走游戏自己搭好的那条链：原生 <c>UGSInputPreProc</c> → 托管零过滤转发
+/// <para><b>2026-10-11"搬家"后的样子</b>：本类只剩三件事——① 订/退订游戏事件；
+/// ② 认按下沿（系统自动重复丢掉）；③ 拿"键 + 修饰键状态"问 <see cref="KeyTable.Match"/>，
+/// 匹配上就把动作排队到游戏线程。<b>键位本身（ID、默认键、修饰键、动作、守卫）全在
+/// <see cref="KeyTable"/> 里</b>，本类不再认识任何一个具体键；"按住型"的 <c>J</c>/<c>K</c>
+/// 也从 <c>MouseHoldKeys</c> 自己订的那条链并到这一条（同一对事件、同一份按下沿，少一份重复订阅）。</para>
+///
+/// <para><b>为什么不是轮询</b>（2026-10-10 性能改造 §四.7·7.1）：原来本类自己起一个线程，
+/// 10ms 一拍读 <c>GetAsyncKeyState</c>（二十几个键 + 3 个修饰键 = 每拍 24 次 Win32 调用、
+/// 每秒 100 次线程唤醒）。现在走游戏自己搭好的那条链：原生 <c>UGSInputPreProc</c> → 托管零过滤转发
 /// <c>UInputPreProcEvent</c> → <c>BGW_EventCollection.Evt_OnKeyDownEvent</c> /
 /// <c>Evt_OnKeyUpEvent</c>（反编译实锤 <c>b1\UInputPreProcEvent.cs:161-173</c>：两个回调各自只有一句
 /// <c>EventCollection.Evt_OnKeyXXXEvent(InKeyEvent)</c>）。取键用游戏自己的写法
-/// <c>UGSE_EngineFuncLib.GetInputKey(FKeyEvent)</c>（先例 <c>b1\BGW_ExceptionUIMgr.cs:377-378</c>）。</para>
+/// <c>UGSE_EngineFuncLib.GetInputKey(FKeyEvent)</c>（先例 <c>b1\BGW_ExceptionUIMgr.cs:377-378</c>），
+/// <b>拿到的就是游戏键 <c>FKey</c></b>。</para>
+///
+/// <para><b>收键口凭什么是"什么键都收"</b>：搬家之前这里收的是加载器的 Win32 键码枚举，再经一张
+/// 22 条的 <c>ToFKey</c> 映射换成游戏键——<b>映射不到的一律不登记</b>（开机日志点名）。
+/// 玩家随便改个键就会落进那份死名单外，表现为"改完按了没反应"。而事件里本来就是 <c>FKey</c>，
+/// 所以现在直接把 <c>FKey</c> 当键收，那一层整个铲掉；"能不能绑"改由
+/// <see cref="KeyTable.KeyNames"/> 这张可读的名字表回答（认不出时给玩家一句提示，不静默）。</para>
 ///
 /// <para><b>修饰键怎么判</b>：事件只给主键 → 在<b>派发那一瞬间</b>读一次
-/// <c>GetAsyncKeyState(VK_SHIFT/VK_CONTROL/VK_MENU)</c>。裸键默认 <see cref="KeyMod.Any"/>——
-/// 根本不看修饰键，按住 Shift 疾跑时按 G/H/Tab/F3/回车…照样认；只有"同一个键上有好几个动作"
-/// 的地方才写死要求（回车那三条、O/U/I 的正反向、反斜杠那三个）。</para>
+/// <c>GetAsyncKeyState(VK_SHIFT/VK_CONTROL/VK_MENU)</c>（<see cref="KeyTable.Match"/> 的判据）。</para>
 ///
 /// <para><b>按下沿与自动重复</b>：转发处<b>一句过滤都没有</b>（游戏自己在
 /// <c>b1\UGSKeyEvent.cs:240</c> 用 <c>UGSE_UINavigationFuncLib.IsRepeatAction</c> 过滤，我们订的是
@@ -61,6 +59,10 @@ internal enum KeyMod
 /// 同口径）。事件式下这道闸天然成立（窗口不在前台游戏收不到键），但照旧留着挡意外，
 /// 且被挡时只留一行日志（每个"失焦段"一行，不刷屏）。</para>
 ///
+/// <para><b>改键态</b>：玩家在「键位设置」里进了编辑态时，每一个按下<b>先送给
+/// <see cref="KeyCapture"/></b>；它说"这一下归我"（返回真）就到此为止——<b>所有功能键静默</b>，
+/// 不然玩家想绑 <c>O</c>，一按 <c>O</c> 扫描先响了。</para>
+///
 /// <para><b>日志</b>：每一下都留一行 Info —— <c>[键位] 按下: O（Shift=否 Ctrl=否 Alt=否）</c>；
 /// "键有绑定但修饰键组合没匹配上"也留一行。诊断口径不变：没有 <c>[键位]</c> 行 = 这一下没到 mod；
 /// 有行 + "忽略" = 到了但被守卫挡了；有行 + 动作 = 正常。
@@ -82,25 +84,10 @@ internal static class KeyboardPoller
     /// 收不到的 KeyUp 会留成脏账，用它兜掉（见类注释）。</summary>
     const int StaleClearMs = 2000;
 
-    /// <summary>一个动作（同一按键上可以挂几条，靠修饰键区分）。
-    /// 2026-10-11 清理：原来这里还有一个 <c>FKey Key</c> 字段（旧轮询时代留下的、老名字叫 Vk），
-    /// 键本身就是 <see cref="_byKey"/> 的字典键，那个副本从来没人读，已删。</summary>
-    sealed class Binding
-    {
-        public string Name = "";
-        public Action Fn = delegate { };
-        public KeyMod Shift = KeyMod.Any;
-        public KeyMod Ctrl = KeyMod.Any;
-        public KeyMod Alt = KeyMod.Any;
-    }
-
     static readonly object _lock = new();
-    static readonly List<Binding> _all = new();                       // 只为开机那行汇总日志
-    static readonly Dictionary<FKey, List<Binding>> _byKey = new();    // 键 → 该键上的所有绑定
-    static readonly Dictionary<FKey, bool> _down = new();              // 键 → 此刻是否按着（true=按着，认边沿用）
-    static readonly List<string> _unmapped = new();                    // 映射不到游戏键的（开机点名）
-    static readonly HashSet<FKey> _upSeen = new();                     // "首次收到松开"取证行，每键一次
-    static bool _repeatLogged;                                          // "自动重复已丢弃"取证行，一次
+    static readonly Dictionary<FKey, bool> _down = new();   // 键 → 此刻是否按着（true=按着，认边沿用）
+    static readonly HashSet<FKey> _upSeen = new();          // "首次收到松开"取证行，每键一次
+    static bool _repeatLogged;                               // "自动重复已丢弃"取证行，一次
 
     static volatile bool _running;
     static bool _warnedUnfocused;
@@ -122,69 +109,6 @@ internal static class KeyboardPoller
         catch { return true; }   // 取不到槽位（异常）时按"还是我"处理，绝不误杀
     }
 
-    /// <summary>Win32 键码 → 游戏键（<c>EKeys</c>）。<b>宁缺勿错</b>：映射不到的一律不登记，
-    /// 开机那行日志点名（见 <see cref="_unmapped"/>）——绝不猜一个键上去。</summary>
-    static FKey? ToFKey(Key key) => key switch
-    {
-        Key.F2 => EKeys.F2,
-        Key.F3 => EKeys.F3,
-        Key.UP => EKeys.Up,
-        Key.DOWN => EKeys.Down,
-        Key.LEFT => EKeys.Left,
-        Key.RIGHT => EKeys.Right,
-        Key.ENTER => EKeys.Enter,
-        Key.BACK => EKeys.BackSpace,
-        Key.ESCAPE => EKeys.Escape,
-        Key.TAB => EKeys.Tab,
-        Key.O => EKeys.O,
-        Key.U => EKeys.U,
-        Key.I => EKeys.I,
-        Key.G => EKeys.G,
-        Key.H => EKeys.H,
-        Key.E => EKeys.E,
-        Key.N => EKeys.N,
-        Key.L => EKeys.L,
-        Key.Y => EKeys.Y,
-        // 2026-10-11 清理：原来这里还有 Key.J / Key.K 两条，注释写着"J/K 用同一张映射表"——那句不成立：
-        // J/K 本体在 MouseHoldKeys 里直接比 EKeys.J / EKeys.K，本表所有 Bind 调用点一处都没传过 J/K，
-        // 这两条永远走不到。已删（万一以后真有键位走这张表传 J/K，会落进 _unmapped 并在开机日志点名，
-        // 不会静默失效）。
-        Key.OEM_5 => EKeys.Backslash,
-        Key.PRIOR => EKeys.PageUp,
-        Key.NEXT => EKeys.PageDown,
-        _ => null,
-    };
-
-    /// <summary>登记一条"按一下"键位。<b>只在 <see cref="Start"/> 之前调用</b>
-    /// （<see cref="KeyBindings.RegisterAll"/> 里那一批）。
-    /// 同一个键可以登记多条，靠 <paramref name="shift"/>/<paramref name="ctrl"/>/<paramref name="alt"/> 区分，
-    /// 派发时从上往下取第一条匹配的。</summary>
-    /// <param name="key">加载器那套 Win32 键码枚举（值就是 VK，如 <c>Key.F3</c>=114、<c>Key.OEM_5</c>=220）。</param>
-    /// <param name="name">日志里怎么称呼它（"回车"／"Shift+回车"）。</param>
-    /// <param name="fn">动作（会被排队到游戏线程执行）。</param>
-    public static void Bind(Key key, string name, Action fn,
-                            KeyMod shift = KeyMod.Any, KeyMod ctrl = KeyMod.Any, KeyMod alt = KeyMod.Any)
-    {
-        var fk = ToFKey(key);
-        if (fk == null)
-        {
-            if (!_unmapped.Contains(key.ToString())) _unmapped.Add(key.ToString());
-            return;
-        }
-
-        lock (_lock)
-        {
-            if (!_byKey.TryGetValue(fk.Value, out var list))
-            {
-                list = new List<Binding>();
-                _byKey[fk.Value] = list;
-            }
-            var b = new Binding { Name = name, Fn = fn, Shift = shift, Ctrl = ctrl, Alt = alt };
-            list.Add(b);
-            _all.Add(b);
-        }
-    }
-
     public static void Start()
     {
         if (_running) return;
@@ -195,23 +119,27 @@ internal static class KeyboardPoller
         _running = true;
         try { AppDomain.CurrentDomain.SetData(SlotInstance, _token); } catch { }
 
-        // 开机留一行：绑了哪些键、几路绑定（实机若某个键没反应，先看这里有没有它）
-        var sb = new System.Text.StringBuilder();
-        foreach (var b in _all)
-        {
-            if (sb.Length > 0) sb.Append(' ');
-            sb.Append(b.Name);
-        }
-        A11yLog.Info($"[键位] ✅ 键盘事件订阅启动：{_byKey.Count} 个键 / {_all.Count} 路绑定，"
+        // 开机留一行：表里有多少条、几个物理键（实机若某个键没反应，先看这里有没有它）。
+        // "映射不到的键被静默丢弃"那行警告随收键口改收 FKey 一并删除（2026-10-11）。
+        var seenKeys = new HashSet<FKey>();
+        foreach (var e in KeyTable.Entries) seenKeys.Add(e.Key);
+        A11yLog.Info($"[键位] ✅ 键盘事件订阅启动：{seenKeys.Count} 个键 / {KeyTable.Entries.Count} 条键位，"
                      + "Evt_OnKeyDownEvent/Evt_OnKeyUpEvent 驱动（自己认按下沿、系统自动重复直接丢；"
-                     + "加载器键位已全部撤掉，不会双触发）");
-        A11yLog.Info("[键位] 事件绑定: " + sb);
-        if (_unmapped.Count > 0)
-            A11yLog.Warning($"[键位] ⚠ 这些键在本表里<b>没有登记</b>（映射不到游戏键，按了不会响）: "
-                            + string.Join(" ", _unmapped));
+                     + "键位表在 KeyTable、收键口收游戏键 FKey，不再有\"映射不到就丢\"那份死名单）");
+        A11yLog.Info("[键位] 事件绑定: " + string.Join(" ", KeyTable.Entries.Select(e => Title(e))));
 
         // 立刻订一次（世界还没起来就等 SceneMonitor 的 2 秒对账重试）
         try { FThreading.RunOnGameThread(() => TryInit(WkUtils.GetWorld())); } catch { }
+    }
+
+    /// <summary>日志里怎么称呼一条键位（"O" / "Shift+O" / "F3"）——沿用历史口径。</summary>
+    static string Title(KeyTable.Entry e)
+    {
+        var s = "";
+        if (e.Shift == KeyTable.Req.Yes) s += "Shift+";
+        if (e.Ctrl == KeyTable.Req.Yes) s += "Ctrl+";
+        if (e.Alt == KeyTable.Req.Yes) s += "Alt+";
+        return s + KeyTable.KeyName(e.Key);
     }
 
     public static void Stop()
@@ -290,7 +218,8 @@ internal static class KeyboardPoller
             if (now - _lastEventAt > StaleClearMs) _down.Clear();   // 陈旧账（切窗口丢 KeyUp）一次性清掉
             _lastEventAt = now;
 
-            if (!_byKey.TryGetValue(key, out var list)) return;   // 没绑过这个键：静默（与旧口径一致）
+            // 改键态：每一个按下先归它（返回真 = 这一下归改键管，别的键位一律静默）
+            if (KeyCapture.TryKeyDown(key)) return;
 
             // 边沿判定看的是**值**（此刻是否真按着），不是"这个键在不在表里"。
             // 2026-10-11 修：原来写 ContainsKey + OnKeyUp 只置 false 不删键 → 每个键在"第一下"
@@ -311,17 +240,30 @@ internal static class KeyboardPoller
                 if (!_warnedUnfocused)
                 {
                     _warnedUnfocused = true;
-                    A11yLog.Info($"[键位] 游戏窗口不在前台，键盘键位一律不响应（被挡下的那一下是 {list[0].Name}）");
+                    A11yLog.Info("[键位] 游戏窗口不在前台，键盘键位一律不响应");
                 }
                 return;
             }
 
-            Dispatch(list, key, KeyDown(VK_SHIFT), KeyDown(VK_CONTROL), KeyDown(VK_MENU));
+            bool shift = KeyDown(VK_SHIFT), ctrl = KeyDown(VK_CONTROL), alt = KeyDown(VK_MENU);
+            var hit = KeyTable.Match(key, shift, ctrl, alt);
+            if (hit == null)
+            {
+                // 没绑过的键在这里静默（旧口径一致）；绑过但修饰键组合没配上的，留一行痕
+                if (KeyTable.IsBound(key))
+                    A11yLog.Info($"[键位] {key} 按下但修饰键组合没有绑定（{Mods(shift, ctrl, alt)}），"
+                                 + "按设计什么都不做");
+                return;
+            }
+
+            A11yLog.Info($"[键位] 按下: {Title(hit)}（{Mods(shift, ctrl, alt)}）");
+            Run(hit.Fn, Title(hit));
         }
         catch (Exception ex) { A11yLog.Warning($"[键位] 按下处理异常: {ex.Message}"); }
     }
 
-    /// <summary>松开：把键从"按着"表里摘掉（把值置回 <c>false</c>——下一次按下才算新一下）。
+    /// <summary>松开：把键从"按着"表里摘掉（值置回 <c>false</c>——下一次按下才算新一下），
+    /// 并让"按住型"（<c>J</c>/<c>K</c>）补一个松开动作。
     /// 只对<b>绑过的键</b>记账：没绑的键根本不进表，省掉"全键盘每个键都写一次字典"。</summary>
     static void OnKeyUp(FKeyEvent e)
     {
@@ -334,47 +276,33 @@ internal static class KeyboardPoller
                 return;
             }
             var key = UGSE_EngineFuncLib.GetInputKey(e);
-            if (!_down.ContainsKey(key)) return;
-            _down[key] = false;
-            if (_upSeen.Add(key))
-                A11yLog.Info($"[键位] ✅ 首次收到按键松开事件: {key}（自动重复判定靠它复位）");
+            // 账本先复位（改键态里按下的那些键也要复位，不然改键结束后"第一下"会被当成自动重复吞掉）
+            if (_down.ContainsKey(key)) _down[key] = false;
+            if (KeyCapture.IsActive) { KeyCapture.ClearPress(); return; }   // 改键态：松开只复位提示
+            if (!_upSeen.Add(key)) return;   // 没绑过/没记过账的键：静默（与按下那条同口径）
+            A11yLog.Info($"[键位] ✅ 首次收到按键松开事件: {key}（自动重复判定靠它复位）");
+
+            var hold = KeyTable.MatchUp(key);
+            if (hold?.FnUp != null) Run(hold.FnUp, Title(hold) + "（松开）");
         }
         catch { }
     }
 
-    static void Dispatch(List<Binding> list, FKey key, bool shift, bool ctrl, bool alt)
+    /// <summary>把动作排队到游戏线程执行。跑完顺带让 <c>J</c>/<c>K</c> 那支复检一次闸门——
+    /// 这一下要是把 mod 自己的门开出来了（<c>F3</c> 设置菜单 / <c>F2</c> 剧情菜单），
+    /// 正按着的左键必须立刻补松开（§四.7·7.2 的"闸关那一刻"）。</summary>
+    static void Run(Action fn, string what)
     {
-        Binding? hit = null;
-        for (int i = 0; i < list.Count; i++)
-        {
-            var b = list[i];
-            if (Ok(b.Shift, shift) && Ok(b.Ctrl, ctrl) && Ok(b.Alt, alt)) { hit = b; break; }
-        }
-
-        if (hit == null)
-        {
-            // 老那套在这里是"悄悄丢掉"（不匹配就不响、也不记），用户报"按了没反应"时查不出来。
-            // 现在一律留痕：这一行出现 = 键到 mod 了，只是这个修饰键组合没绑动作。
-            A11yLog.Info($"[键位] {key} 按下但修饰键组合没有绑定（{Mods(shift, ctrl, alt)}），按设计什么都不做");
-            return;
-        }
-
-        A11yLog.Info($"[键位] 按下: {hit.Name}（{Mods(shift, ctrl, alt)}）");
-        // 动作照旧排队到游戏线程；跑完顺带让 J/K 那支复检一次闸门——
-        // 这一下要是把 mod 自己的门开出来了（F3 设置菜单 / F2 剧情菜单），
-        // 正按着的左键必须立刻补松开（§四.7·7.2 的"闸关那一刻"）。
         try
         {
             Utils.TryRunOnGameThread(() =>
             {
-                try { hit.Fn(); }
+                try { fn(); }
                 finally { MouseHoldKeys.RecheckGates(); }
             });
         }
-        catch (Exception ex) { A11yLog.Error($"[键位] {hit.Name} 排队到游戏线程失败: {ex.Message}"); }
+        catch (Exception ex) { A11yLog.Error($"[键位] {what} 排队到游戏线程失败: {ex.Message}"); }
     }
-
-    static bool Ok(KeyMod want, bool held) => want == KeyMod.Any || (want == KeyMod.Yes) == held;
 
     static string Mods(bool shift, bool ctrl, bool alt)
         => $"Shift={(shift ? "是" : "否")} Ctrl={(ctrl ? "是" : "否")} Alt={(alt ? "是" : "否")}";

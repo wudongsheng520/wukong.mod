@@ -32,7 +32,8 @@ public static partial class SceneMonitor
                             // 键盘按键事件（2026-10-10 §四.7·7.1）：世界还没起来时 Start 那一次订不上，
                             // 这里补订；换图/新 GameInstance 后事件集换对象，TryInit 内部按引用比对重订
                             KeyboardPoller.TryInit(world);
-                            MouseHoldKeys.TryInit(world);   // J/K 按住注入（§四.7·7.2，同一对事件）
+                            // J/K 按住注入不在这里补订了：2026-10-11 起 J/K 收进键位表，
+                            // 走的就是上面这一条链（MouseHoldKeys 只剩注入动作体）。
                             XInputPoller.TryInitKeyEvents(world);   // 手柄开关键（§四.7·7.3，同一对事件）
                         }
                     }

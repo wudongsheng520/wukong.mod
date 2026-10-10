@@ -76,7 +76,8 @@ public sealed class WkAccess : ICSharpMod
         NoteLeftoverInstance();
         _alive = true;   // 热重载复位生命周期标志
 
-        KeyBindings.RegisterAll();
+        KeyTable.Init();              // 装配键位表（内部调 KeyBindings.RegisterAll）；
+                                      // "搬家"后全部键盘键位的唯一真相源，2026-10-11
         SettingsMenu.Stop();          // 热重载复位菜单打开状态与静音闸
         SettingsRegistry.Init();      // 建注册表 + 读 WkConfig.json + 应用持久化设置
         InvisibleMonitor.TryInit();   // 无限隐身轮询兜底（开关在 F3 设置菜单 → 战斗辅助，2026-08-16）
