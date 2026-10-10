@@ -909,23 +909,27 @@ public static class ShopAnnouncer
             if (carryMax.HasValue && carryMax.Value > 1)
                 sb.Append("，最多携带").Append(carryMax.Value).Append('个');
 
-            // 描述：遍历 效果/简介/HUD效果/故事 四个字段（都是本地化 key，走 CleanEquipName 解析）。
-            // 只读 EffectDesc 会漏——金花玉萼的效果文字在别的字段，EffectDesc 是空的
-            // （2026-08-31 石中人沽取实锤："该物品没有描述"）。
+            // 描述：**只认 EffectDesc**——它就是游戏详情面板 TxtEffectDesc 的唯一来源
+            // （VIItemDetail.OnItemIdChange，反编译实锤），念出来与屏幕上那一行逐字一致。
+            // HudEffectDesc 是 HUD 上那条**浓缩版**（同一件事换个说法，自带 \r\n 分行），
+            // 只在 EffectDesc 为空时兜底，**绝不并列拼**：并列会让人听见同一件事说两遍——
+            // 2026-10-11 用户实测千日醉「…恢复当前上限六成的生命，但会因醉酒踉跄片时。
+            // 恢复60%最大值的生命。会因醉酒踉跄片时」，后面那两句正是 HudEffectDesc。
+            // 全表口径（pb-idesc.ps1 解 pakdata\raw\ItemDesc.data）：952 行里 HudEffectDesc
+            // 非空的 69 行，EffectDesc **全都非空**，即并列拼接从来没补充过任何新信息；
+            // 0 行是"只有 HUD、没有面板文字"，所以降级成兜底不丢一个字。
+            // 不读 BriefDesc/Desc——它们是背景故事/台词（金花玉萼实锤：Brief=黄袍员外卖货台词），
+            // 拼进来会串（2026-08-31 用户实测念出台词）。
             string? desc = null;
             if (item != null)
             {
-                var parts = new List<string>();
-                // 效果文字：只读 效果/HUD效果 两个字段（都是本地化 key，走 CleanEquipName 解析）。
-                // 不读 BriefDesc/Desc——它们是背景故事/台词（金花玉萼实锤：Brief=黄袍员外卖货台词），
-                // 不是效果，拼进来会串（2026-08-31 用户实测念出台词）。
-                foreach (var raw in new[] { item.EffectDesc, item.HudEffectDesc })
+                var eff = B1WidgetResolvers.CleanEquipName(item.EffectDesc);
+                if (!string.IsNullOrEmpty(eff)) desc = eff;
+                else
                 {
-                    var d = B1WidgetResolvers.CleanEquipName(raw);
-                    if (!string.IsNullOrEmpty(d) && !parts.Contains(d, StringComparer.Ordinal))
-                        parts.Add(d!);
+                    var hud = B1WidgetResolvers.CleanEquipName(item.HudEffectDesc);
+                    if (!string.IsNullOrEmpty(hud)) desc = hud;
                 }
-                desc = parts.Count > 0 ? string.Join("。", parts) : null;
             }
             if (!string.IsNullOrEmpty(desc)) sb.Append('。').Append(desc);
             else
