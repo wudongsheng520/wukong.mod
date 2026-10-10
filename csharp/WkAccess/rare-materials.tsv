@@ -134,4 +134,42 @@ itemid	itemname	alias	tier	ch	kind	level	place	guid	x	y	z	shopgroup	goodsid	limi
 3962	先天锟钢		6	6	boss	MS_b01_Cpt040_seq010	隐·梅山·梅见峰（二郎显圣真君）		809063	797676	115552			0	击败后获取	603003	
 3962	先天锟钢		6	6	boss	ENDA02_Monster	花果山·石卵-石中境（大圣残躯）		-9807	-2285	6555			0	击败后获取	603002	
 3966	行蕴		5	4	collect	PSD_Item_XiShuaiDaTing	盘丝岭·盘丝洞-濯垢泉（水池）	1713446270874-aec0ca464e4370cea0146f9d1af89370-HFS_Tudipo_Yun_C_1	107512.7	-12876.9	-10663.6			0	攻略位置：濯垢泉外的水池		1400004
-2010	羔儿酿		3	2	wine	HFM02_Start_Item_Treasure	黄风岭·沙门村外-酒缸（离村外土地庙约150米）	1721234900417-6b25c5f04b1967cd5863e485d95e3cd9-BP_JiuSpawner_05_C_1	-55813.9	-64722.7	4057			0	世界拾取，拿到就一直有（酒；升阶后成干和烧）		
+2010	羔儿酿		3	2	wine	HFM02_Start_Item_Treasure	黄风岭·沙门村-村外附近	1721234900417-6b25c5f04b1967cd5863e485d95e3cd9-BP_JiuSpawner_05_C_1	-55813.9	-64722.7	4057			0			
+2009	蓝桥风月		5	3	wine	LYS_Item_Treasure_FrontMountain	小西天·苦海-苦海北岸附近	1721237063740-6b25c5f04b1967cd5863e485d95e3cd9-BP_JiuSpawner_13_C_1	-34154.4	-265135.2	-28070.8			0			
+2019	琼浆		5	3	wine	LYS_Item_Treasure_OutsideTemple	小西天·极乐谷-罪业塔林附近	1721238832773-6b25c5f04b1967cd5863e485d95e3cd9-BP_JiuSpawner_10_C_1	-144785.5	-255473.8	-33181.2			0			
+2011	无忧醑		5	4	wine	PSD_Item_Treasure_Erceng	盘丝岭·盘丝洞-中层附近	1721241083118-6b25c5f04b1967cd5863e485d95e3cd9-BP_JiuSpawner_07_C_1	110808.2	-62010.2	1334.3			0			
+2023	九霞清醑		5	4	wine	PSD_Item_Treasure_HuangHuaGuan	盘丝岭·黄花观-金光苑附近	1721241362636-6b25c5f04b1967cd5863e485d95e3cd9-BP_JiuSpawner_16_C_1	99051.6	90905.8	54462.4			0			
+2012	龙膏		6	5	wine	HYS_Item_Treasure_LuoChaPalace	火焰山·丹灶谷-翠云殿附近	1721241711467-6b25c5f04b1967cd5863e485d95e3cd9-BP_JiuSpawner_09_C_1	-11567.3	38726.4	19434.7			0			
+2001	椰子酒 		1	1	wine				0	0	0			0	开局自带，申猴处升阶		
+2024	苦酒		5	6	wine				0	0	0			0	通关连战蛰虫始振后获得		
+2309	虎舍利		3	2	chest	HFM02_Temple_Item_Treasure	黄风岭·卧虎寺-地窖附近	1720975686906-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_07a_C_3	-71737.961	34229	-4906.891			0			
+2310	梭罗琼芽		3	2	chest	HFM02_Village_Item_Treasure	黄风岭·沙门村-不济谷附近	1720977042653-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1	-40212.598	-20077.221	1676.97			0			
+2318	铜丸		4	2	chest	HFM02_MountainVillage_Item_Treasure	黄风岭·黄风阵-定风桥附近	1720985632455-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_2	-66729.438	53787.543	-616.314			0			
+2304	困龙须		4	3	chest	LYS_Item_Treasure_QuietLake	小西天·雪山径-照鉴湖附近	1721158720379-719bd9374ae623ee09ed3983024db13e-BPO_TreasureBox_05a_C_1	364292.188	-332885.875	-17616.895			0			
+2306	十二重楼胶		4	3	chest	LYS_Item_Jianlong	小西天·苦海-龟岛附近	1709821780451-08410ba74bd7970c2709dc88f879b6cc-BPO_TreasureBox_01_C_1	17366.264	-177740.203	-17067.008			0			
+2311	甜雪		2	3	chest	LYS_Item_Treasure_LeiYinTemple	小西天·小雷音寺-寺门附近	1717098241972-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_5	-228644.797	-169853.141	-21188.984			0			
+2314	紫纹缃核		3	4	chest	PSD_Item_Treasure_Erceng	盘丝岭·盘丝洞-花间桥附近	1717168455381-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_JiaSi_07a_C_5	112316	-32699.521	281.631			0			
+2319	血杞子		4	4	chest	PSD_Item_Treasure_Yiceng	盘丝岭·盘丝洞-上层附近	1717165871733-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1	143519.391	-59160.012	12000.161			0			
+2315	蜂山石髓		3	4	chest	PSD_Item_Treasure_HuangHuaGuan	盘丝岭·黄花观-山道附近	1717181233984-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1	129339.992	55508.258	33778.91			0			
+2317	瞌睡虫蜕		4	5	chest	HYS_Item_Treasure_LuoChaPalace	火焰山·丹灶谷-翠云殿附近	1717276370206-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1	-3538.316	40920.32	18627.736			0			
+2305	灵台药苗		4	5	chest	HYS_Item_Treasure_Ashforest	火焰山·灰烬林-灰烬台附近	1717262919565-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1	88402.977	-106912.312	28237.408			0			
+2316	铁弹		3	2	shop		石中人处		0	0	0	2503	250303	1	在石中人处购买获得		
+2307	瑶池莲子		3	3	shop		申猴处		0	0	0	2501	250101	1	在申猴处购买获得		
+2312	霹雳角		2	3	shop		申猴处		0	0	0	250102	250111	1	在申猴处购买获得		
+2022	松醪		4	4	shop		申猴处		0	0	0	250103	250106	1	在申猴处购买获得		
+2020	千日醉		6	6	shop		申猴处		0	0	0	250105	250109	1	在申猴处购买获得		
+2302	百花蕤		6	6	shop		申猴处		0	0	0	250105	250112	1	在申猴处购买获得		
+2301	净瓶柳叶		6	6	shop		申猴处		0	0	0	250106	250108	1	二周目在申猴处购买获得		
+2323	胆中珠		2	1	bag				0	0	0			0	击败蛇巡司掉落		
+2325	嫩玉藕		3	1	bag				0	0	0			0	采集碧藕概率掉落		
+2326	铁骨银参		3	1	bag				0	0	0			0	采集山参概率掉落		
+2327	青山骨		3	1	bag				0	0	0			0	采集甘草概率掉落		
+2303	龟泪		4	3	bag				0	0	0			0	做完任务回苦海北岸拾取		
+2324	蕙性兰		4	3	bag		六六村		0	0	0			0	交付所有种子从辰龙处获得		
+2313	倒马毒钩		3	4	bag				0	0	0			0	击败蝎驸马掉落		
+2322	双冠血		3	4	bag				0	0	0			0	击败晦月魔君掉落		
+2308	不老藤		3	4	bag				0	0	0			0	隐·千花谷附近的树人青冉冉概率掉落		
+2320	清虚道果		3	4	bag				0	0	0			0	黄花观·金光苑附近的黄袍道士概率掉落		
+2321	火焰丹头		2	5	bag				0	0	0			0	丹灶谷·谷口附近的火烈烈概率掉落		
+2328	九秋菊		5	6	bag				0	0	0			0	通关连战四僧后获得		
+2329	肉角		5	6	bag				0	0	0			0	通关连战万样骁凶后获得		

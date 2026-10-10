@@ -738,28 +738,155 @@ foreach ($b in $bossDrop) {
 # matching "four yun taken, 识蕴 not").  Task stages are one-way, so the verdict never flips back.
 Add-Row 3966 4 'collect' 'PSD_Item_XiShuaiDaTing' (NS 'place.xingyun') '1713446270874-aec0ca464e4370cea0146f9d1af89370-HFS_Tudipo_Yun_C_1' 107512.7 -12876.9 -10663.6 '' '' 0 (NS 'collect.infoGuide') '' '1400004'
 
-# ---- 6) wines: world pickups (2010 gao-er-niang, 2nd chapter) --------------------------------
-# User request 2026-10-11: "there is a tier-3 (shang-pin) wine called gao-er-niang in chapter 2,
-# add it to the chapter's rare-material overview".  Hand-written row: no offline table pairs a
-# wine with its world spot (a wine is neither a collection spawn nor a shop good nor a drop-rule
-# reward).  NOTE this file is ASCII-only on purpose -- the Chinese strings live in rare-names.tsv.
+# ---- 6) wines & wine food: the "jiu yu jiushi" batch, 39 rows (2026-10-11) -------------------
+# User request 2026-10-11: catalog every wine (2001-2012 / 2019-2024) and every wine-soak item
+# (2301-2329) into the mod, grouped by chapter, with the 17 rows that HAVE a world spot carrying
+# the spot's coordinates (so Enter = navigate/teleport) and the other 22 rows carrying one line of
+# prose instead (Enter = read that line).  The reviewed Chinese plan document lives in
+# E:\mod\_research_wine_tmp\ (wine-and-wine-food landing plan).
+#
+# **These ids are deliberately NOT added to $roster.** $itemName/$itemTier above are built from
+# every ItemDesc row, so Add-Row can name them and read their tier from ItemDesc.f6 anyway, while
+# adding them to $roster would make sections 3 and 4 spit out a SECOND, differently-worded row for
+# the same item (the chest loop words its place from chest-overview.tsv, and the shop loop would
+# pick up the 250102/250103 shelves -- which sit in $groupChapter with the wrong chapter and the
+# price/unlock wording the user explicitly does not want here).  Keeping $roster untouched is also
+# what keeps the pre-existing 136 rows byte-identical after the rebuild.
+#
+# Row tuple = (item, ch, kind, level, place, guid, x, y, z, shopgroup, goodsid, limit, info):
+#   kind = wine   6 vats (world pickup) + 2 that have no world spot at all (2001 coconut wine is
+#                 in the bag from the start; 2024 bitter wine is a gauntlet reward)
+#   kind = chest  11 treasure boxes
+#   kind = shop   7 shelves (6 at Shenhou in Liu-Liu-Cun, 1 at Shizhongren)
+#   kind = bag    13 wine-soak items judged by "is it in the bag's item list" (see
+#                 RareMaterialOverview.ResolveBag; the 2026-10-11 save proof is plan section 3.1)
+# Every place string and every one-liner lives in tools\rare-names.tsv (this file stays ASCII):
+#   place.wine.<id> / place.winefood.<id> / info.<id>   (shop rows carry info.<id>, not a price)
+#
 # Identity evidence (all offline):
-#   * ItemDesc REC 450: f1=2010, name (see ItemDesc), f6=3 (shang-pin), effect f15 starts with
-#     "drink one sip" -- the wine template.  The soak items (WinePartner, ids 2301-2329) read
-#     "after drinking, for a while..." and carry f7; wines (2001-2024) carry no f7.  So 2010 is a
-#     WINE, and the community map's "jiushi" category simply lumps wines and soak items together.
-#   * Level data: BP_JiuSpawner_05_C_1 @ HFM02_Start_Item_Treasure (-55813.9,-64722.7,4057),
-#     guid 1721234900417-...-BP_JiuSpawner_05_C_1 -- and 0.8 m away sits the wine vat
-#     SM_HFM_Build_JiuGang_03_C_1.  The community point table (areas.json) names that exact spot
-#     with item 2010's name (5.1 m away; next-nearest named point is a herb node 71 m off).
-#   * Same correlation holds for the other vats, so the mapping is not a coincidence:
-#     JiuSpawner_16 @ PSD_Item_Treasure_HuangHuaGuan vs 2023 = 2.4 m,
-#     JiuSpawner_07 @ PSD_Item_Treasure_Erceng        vs 2011 = 2.3 m,
-#     JiuSpawner_09 @ HYS_Item_Treasure_LuoChaPalace  vs 2012 = 1.9 m.
-# Judge: kind=wine -> RareMaterialOverview.ResolveWineBag (the bag's wine list, by wine SERIES;
-# the scene-object state machine is useless here -- all six vats sit at
-# B1.SceneObj.Trigger.State_UnTriggered in every save we have, picked or not).
-Add-Row 2010 2 'wine' 'HFM02_Start_Item_Treasure' (NS 'wine.gaoerniang.place') '1721234900417-6b25c5f04b1967cd5863e485d95e3cd9-BP_JiuSpawner_05_C_1' -55813.9 -64722.7 4057 '' '' 0 (NS 'wine.gaoerniang.info')
+#   * WineDesc has rows for all ten wines above; 2001..2021 carry series id f2 (2000 = the coconut
+#     line), 2009/2011/2012/2019/2020/2022/2023/2024 carry NO f2 -> series 0 -> judged by exact id.
+#     Wines are permanent unlocks (PlayerBag.AddWine de-dupes by series), so the judge is the bag's
+#     WINE LIST, never the scene-object state machine: all six vats sit at
+#     B1.SceneObj.Trigger.State_UnTriggered in every save we have, picked or not.
+#   * The soak items (2301-2329) read "after drinking, for a while..." and carry f7; wines
+#     (2001-2024) do not.  That is the same test that identified 2010 in the old section 6.
+#   * Vat identity: the community point table (areas.json) names the exact vat spot with the item's
+#     own name, 1.9-5.1 m away -- JiuSpawner_05/13/10/07/16/09 vs 2010/2009/2019/2011/2023/2012.
+#   * Chest rows reuse the persistent-ECS guids the chest scan already uses, so
+#     ChestOverview.InteractDone (live interact state, persistent table fallback) judges them with
+#     no new code.  NOTE 2306 sits in LYS_Item_Jianlong, one of the four arena levels
+#     (ChestOverview.ArenaBossKey) -- its verdict therefore comes from the boss ledger, exactly as
+#     the chest overview already reports it.
+#   * Shop rows: goods id -> shop id from ShopItemGroupDesc (f1 = shop, f2 = goods): 250303 -> 2503;
+#     250101 -> 2501; 250111 -> 250102; 250106 -> 250103; 250109/250112 -> 250105; 250108 -> 250106.
+#     tsv limit is 1 for every one of them (the user's wording is per-shelf "can I still buy it",
+#     which is what ResolveShop reads off StoreNum); 2307/2312 are append-type shelves worth 3 buys
+#     per cycle, and the shelf verdict simply turns back to "can buy" when the game restocks.
+
+$wineSpot = @(
+    @{ item = 2010; ch = 2; lv = 'HFM02_Start_Item_Treasure';
+       guid = '1721234900417-6b25c5f04b1967cd5863e485d95e3cd9-BP_JiuSpawner_05_C_1'
+       x = -55813.9;   y = -64722.7;   z = 4057 },
+    @{ item = 2009; ch = 3; lv = 'LYS_Item_Treasure_FrontMountain';
+       guid = '1721237063740-6b25c5f04b1967cd5863e485d95e3cd9-BP_JiuSpawner_13_C_1'
+       x = -34154.4;   y = -265135.2;  z = -28070.8 },
+    @{ item = 2019; ch = 3; lv = 'LYS_Item_Treasure_OutsideTemple';
+       guid = '1721238832773-6b25c5f04b1967cd5863e485d95e3cd9-BP_JiuSpawner_10_C_1'
+       x = -144785.5;  y = -255473.8;  z = -33181.2 },
+    @{ item = 2011; ch = 4; lv = 'PSD_Item_Treasure_Erceng';
+       guid = '1721241083118-6b25c5f04b1967cd5863e485d95e3cd9-BP_JiuSpawner_07_C_1'
+       x = 110808.2;   y = -62010.2;   z = 1334.3 },
+    @{ item = 2023; ch = 4; lv = 'PSD_Item_Treasure_HuangHuaGuan';
+       guid = '1721241362636-6b25c5f04b1967cd5863e485d95e3cd9-BP_JiuSpawner_16_C_1'
+       x = 99051.6;    y = 90905.8;    z = 54462.4 },
+    @{ item = 2012; ch = 5; lv = 'HYS_Item_Treasure_LuoChaPalace';
+       guid = '1721241711467-6b25c5f04b1967cd5863e485d95e3cd9-BP_JiuSpawner_09_C_1'
+       x = -11567.3;   y = 38726.4;    z = 19434.7 }
+)
+foreach ($w in $wineSpot) {
+    Add-Row $w.item $w.ch 'wine' $w.lv (NS ("place.wine." + $w.item)) $w.guid $w.x $w.y $w.z '' '' 0 ''
+}
+# No world spot: 2001 (in the bag from the start, upgrades at Shenhou) and 2024 (gauntlet reward).
+$wineNoSpot = @( @{ item = 2001; ch = 1 }, @{ item = 2024; ch = 6 } )
+foreach ($w in $wineNoSpot) {
+    Add-Row $w.item $w.ch 'wine' '' '' '' 0 0 0 '' '' 0 (NS ("info." + $w.item))
+}
+
+$wineFoodChest = @(
+    @{ item = 2309; ch = 2; lv = 'HFM02_Temple_Item_Treasure';
+       guid = '1720975686906-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_07a_C_3'
+       x = -71737.961; y = 34229;        z = -4906.891 },
+    @{ item = 2310; ch = 2; lv = 'HFM02_Village_Item_Treasure';
+       guid = '1720977042653-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1'
+       x = -40212.598; y = -20077.221;   z = 1676.970 },
+    @{ item = 2318; ch = 2; lv = 'HFM02_MountainVillage_Item_Treasure';
+       guid = '1720985632455-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_2'
+       x = -66729.438; y = 53787.543;    z = -616.314 },
+    @{ item = 2304; ch = 3; lv = 'LYS_Item_Treasure_QuietLake';
+       guid = '1721158720379-719bd9374ae623ee09ed3983024db13e-BPO_TreasureBox_05a_C_1'
+       x = 364292.188; y = -332885.875;  z = -17616.895 },
+    @{ item = 2306; ch = 3; lv = 'LYS_Item_Jianlong';
+       guid = '1709821780451-08410ba74bd7970c2709dc88f879b6cc-BPO_TreasureBox_01_C_1'
+       x = 17366.264;  y = -177740.203;  z = -17067.008 },
+    @{ item = 2311; ch = 3; lv = 'LYS_Item_Treasure_LeiYinTemple';
+       guid = '1717098241972-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_5'
+       x = -228644.797; y = -169853.141; z = -21188.984 },
+    @{ item = 2314; ch = 4; lv = 'PSD_Item_Treasure_Erceng';
+       guid = '1717168455381-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_JiaSi_07a_C_5'
+       x = 112316;     y = -32699.521;   z = 281.631 },
+    @{ item = 2319; ch = 4; lv = 'PSD_Item_Treasure_Yiceng';
+       guid = '1717165871733-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1'
+       x = 143519.391; y = -59160.012;   z = 12000.161 },
+    @{ item = 2315; ch = 4; lv = 'PSD_Item_Treasure_HuangHuaGuan';
+       guid = '1717181233984-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1'
+       x = 129339.992; y = 55508.258;    z = 33778.910 },
+    @{ item = 2317; ch = 5; lv = 'HYS_Item_Treasure_LuoChaPalace';
+       guid = '1717276370206-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1'
+       x = -3538.316;  y = 40920.320;    z = 18627.736 },
+    @{ item = 2305; ch = 5; lv = 'HYS_Item_Treasure_Ashforest';
+       guid = '1717262919565-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1'
+       x = 88402.977;  y = -106912.312;  z = 28237.408 }
+)
+foreach ($c in $wineFoodChest) {
+    Add-Row $c.item $c.ch 'chest' $c.lv (NS ("place.winefood." + $c.item)) $c.guid $c.x $c.y $c.z '' '' 0 ''
+}
+
+$wineFoodShop = @(
+    @{ item = 2316; ch = 2; shop = 2503;   goods = 250303 },   # Shizhongren
+    @{ item = 2307; ch = 3; shop = 2501;   goods = 250101 },   # Shenhou
+    @{ item = 2312; ch = 3; shop = 250102; goods = 250111 },
+    @{ item = 2022; ch = 4; shop = 250103; goods = 250106 },
+    @{ item = 2020; ch = 6; shop = 250105; goods = 250109 },
+    @{ item = 2302; ch = 6; shop = 250105; goods = 250112 },
+    @{ item = 2301; ch = 6; shop = 250106; goods = 250108 }
+)
+foreach ($s in $wineFoodShop) {
+    Add-Row $s.item $s.ch 'shop' '' (NS ("place.winefood." + $s.item)) '' 0 0 0 $s.shop $s.goods 1 (NS ("info." + $s.item))
+}
+
+# kind=bag: judged by the bag item list; the one place string here (2324, six-six village) is a
+# region hint only -- it is NOT a coordinate and gets no navigate/teleport action.
+$wineFoodBag = @(
+    @{ item = 2323; ch = 1 },   # danzhongzhu
+    @{ item = 2325; ch = 1 },   # nenyuou
+    @{ item = 2326; ch = 1 },   # tieguyinshen
+    @{ item = 2327; ch = 1 },   # qingshangu
+    @{ item = 2303; ch = 3 },   # guilei
+    @{ item = 2324; ch = 3; place = 'place.winefood.2324' },
+    @{ item = 2313; ch = 4 },   # daomadugou
+    @{ item = 2322; ch = 4 },   # shuangguanxue
+    @{ item = 2308; ch = 4 },   # bulaoteng
+    @{ item = 2320; ch = 4 },   # qingxudaoguo
+    @{ item = 2321; ch = 5 },   # huoyandantou
+    @{ item = 2328; ch = 6 },   # jiuqiuju
+    @{ item = 2329; ch = 6 }    # roujiao
+)
+foreach ($b in $wineFoodBag) {
+    $place = ''
+    if ($b.ContainsKey('place')) { $place = NS $b.place }
+    Add-Row $b.item $b.ch 'bag' '' $place '' 0 0 0 '' '' 0 (NS ("info." + $b.item))
+}
 
 # ---- write (UTF-8 NO BOM: a BOM would corrupt the first column name) ------------------------
 $enc = New-Object System.Text.UTF8Encoding($false)
