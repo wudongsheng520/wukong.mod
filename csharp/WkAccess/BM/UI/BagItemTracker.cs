@@ -667,6 +667,12 @@ public static class BagItemTracker
     /// 按物品 ID 查描述。
     /// 优先读取背包详情面板（UIBagMain.ItemDetail.TxtEffectDesc）的最终渲染文本——
     /// 游戏选中物品时会自动更新该面板（本地化已完成），GetItemDesc().Desc 为空不可用。
+    ///
+    /// <para><b>2026-10-11 加"对号"（用户报：行囊页焦点停在甲上，按 N 念出来的是乙的描述）：</b>
+    /// 面板文字只有在<b>面板自己认的物品 ID 与本次要念的 itemId 相同</b>时才采用；对不上、
+    /// 或者那个 ID 根本读不到，就把面板文字整段丢掉、直接走方案 3 查表。<b>名字与描述必须同一件</b>
+    /// 是这条链现在唯一的硬约束——为什么需要它、它根除的是哪一类毛病，见
+    /// <see cref="ReadDetailPanelItemId"/> 的说明。</para>
     /// </summary>
     public static string? ResolveItemDescription(int itemId)
     {
@@ -674,15 +680,26 @@ public static class BagItemTracker
         {
             if (itemId <= 0) return null;
 
-            // 方案 1：详情面板文本（最终显示效果）。面板是富文本控件，GetText 会带
-            // 高亮标签（<ItemDetail_Desc_KW>暴击率</>，2026-08-27 更换随身之物页 Y 键实测），
-            // 需走 CleanRichText 剥标签；行囊页纯文本过一遍无副作用。
-            var desc = B1WidgetResolvers.CleanRichText(ReadDetailPanelText("TxtEffectDesc"));
-            if (!string.IsNullOrEmpty(desc)) return desc;
+            // 对号（2026-10-11）：面板文字"是谁的"与"我们要念哪一件"是两份互不相干的状态，
+            // 中间隔着游戏自己的"选中物品"，它可能还没跟上光标——
+            //   ① 行囊页有<b>两个</b>详情面板：网格那份（ItemDetail）和"随身之物/快捷格"那一行那份
+            //      （ItemSlotDetail）。光标挪到随身行时游戏改写的是后者，ItemDetail 仍停在网格上一次
+            //      选中的那件（游戏只在"选中物品变了"时才重写它，光标挪到随身行它不动）；
+            //   ② 面板被设成"空"（-1）时 VIItemDetail.OnItemIdChange 什么都不做，旧文字照旧挂着。
+            // 这两种情况照读面板 = **名字念甲、描述念乙**。对号即可根除这一整类"串货"
+            // （商店页 2026-08-31「石中人沽取」踩的是同一个坑，那边的修法是不读面板、按 ID 重建）。
+            if (ReadDetailPanelItemId() == itemId)
+            {
+                // 方案 1：详情面板文本（最终显示效果）。面板是富文本控件，GetText 会带
+                // 高亮标签（<ItemDetail_Desc_KW>暴击率</>，2026-08-27 更换随身之物页 Y 键实测），
+                // 需走 CleanRichText 剥标签；行囊页纯文本过一遍无副作用。
+                var desc = B1WidgetResolvers.CleanRichText(ReadDetailPanelText("TxtEffectDesc"));
+                if (!string.IsNullOrEmpty(desc)) return desc;
 
-            // 方案 2：故事背景文本
-            desc = B1WidgetResolvers.CleanRichText(ReadDetailPanelText("TxtStory"));
-            if (!string.IsNullOrEmpty(desc)) return desc;
+                // 方案 2：故事背景文本
+                desc = B1WidgetResolvers.CleanRichText(ReadDetailPanelText("TxtStory"));
+                if (!string.IsNullOrEmpty(desc)) return desc;
+            }
 
             // 方案 3：回退到 GameDB（2026-08-13 修复：避凶药等物品 Desc 为空但
             // EffectDesc/BriefDesc 有内容；2026-08-13 再修：原"第一个有货就返回"导致
@@ -1392,12 +1409,7 @@ public static class BagItemTracker
     {
         try
         {
-            var topPage = GSG.UIMgr?.GetStackTopUIPage();
-            if (topPage == null) return null;
-
-            var detailField = topPage.GetType().GetField("ItemDetail",
-                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            var detail = detailField?.GetValue(topPage);
+            var detail = ReadDetailPanel();
             if (detail == null) return null;
 
             var txtField = detail.GetType().GetField(textFieldName,
@@ -1406,6 +1418,60 @@ public static class BagItemTracker
             if (txt == null) return null;
 
             return ReadTextReflect(txt);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>栈顶页的 <c>ItemDetail</c> 视图对象（行囊页 = <c>VIItemDetail</c>；读不到返回 null）。
+    /// 只取页面自己声明的那个字段，不沿继承链找——与加"对号"之前的取法逐字一致。</summary>
+    static object? ReadDetailPanel()
+    {
+        try
+        {
+            var topPage = GSG.UIMgr?.GetStackTopUIPage();
+            if (topPage == null) return null;
+
+            var detailField = topPage.GetType().GetField("ItemDetail",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            return detailField?.GetValue(topPage);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 详情面板<b>自己认的物品 ID</b>——就是它此刻显示的那一件；读不到返回 null。
+    ///
+    /// <para><b>为什么需要它（2026-10-11 用户报"行囊页焦点是甲、N 键念出来的是乙的描述"）</b>：
+    /// <see cref="ReadDetailPanelText"/> 读的是"面板上此刻的文字"，而那段文字是<b>游戏自己的选中物品</b>
+    /// 决定的（<c>UIBagMain.ShowDetail</c> ← <c>DataStore.ItemPanelDS.ActiveItem</c>，由
+    /// <c>VIItemPanel.OnAiming</c> 在"真实焦点变化"时写入），跟"我们此刻要念哪一件"是两份状态。
+    /// 只要它们没对齐，面板文字就不是这一件的——照读就是"名字念甲、描述念乙"。
+    /// 面板的 ID 与那段文字是<b>同一处回调里一起写的</b>（<c>VIItemDetail.OnItemIdChange</c> 用同一个
+    /// NewValue 既填文字又留 ID），所以拿它对一下，就能判断这段文字到底是不是这一件的。</para>
+    ///
+    /// <para><b>链路</b>（反编译实锤）：栈顶页字段 <c>ItemDetail</c>（VIItemDetail 视图）
+    /// → 字段 <c>DataStore</c>（DSItemDetail，继承 DSDetailBase）
+    /// → 公有字段 <c>ItemId</c>（GSUIBiProp&lt;int&gt;）。任一环读不到（换了页、有弹窗压在栈顶、
+    /// 游戏以后改了字段名）都返回 null，<b>调用方一律当作"对不上"</b>——宁可用表里那份糙一点的文字，
+    /// 也不念一件不属于当前焦点的东西。</para>
+    /// </summary>
+    static int? ReadDetailPanelItemId()
+    {
+        try
+        {
+            var detail = ReadDetailPanel();
+            if (detail == null) return null;
+
+            var ds = GetFieldInHierarchy(detail, "DataStore");
+            if (ds == null) return null;
+
+            return ReadBiPropInt(GetFieldInHierarchy(ds, "ItemId"));
         }
         catch
         {
