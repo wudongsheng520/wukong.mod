@@ -31,6 +31,12 @@ public static class BagItemTracker
     /// <summary>当前聚焦精魄的 ID（披挂页精魄槽/更换精魄列表，2026-08-14）</summary>
     public static int CurrentSoulSkillId => _currentSoulSkillId;
 
+    /// <summary>当前聚焦天赋的 ID（0＝此刻焦点不是天赋）。与 <see cref="ResolveCurrentName"/> 取的是
+    /// <b>同一个</b> id（同走 <see cref="CurrentTalentIdOrReload"/>：变身/rank 天赋聚焦时容器名解析不到，
+    /// 用页面上的 CurSelectedTalent 兜底），供 Y 键句尾补报"能不能学"用（见 <see cref="TalentLearnGate"/>）。</summary>
+    public static int CurrentTalentId
+        => _currentKind == BagFocusKind.Talent ? CurrentTalentIdOrReload() : 0;
+
     /// <summary>清除跟踪状态（离开行囊/披挂界面时调用，避免 Y 键读到残留对象）</summary>
     public static void Clear()
     {

@@ -548,11 +548,14 @@ internal static class KeyBindings
                 var talentName = BagItemTracker.ResolveCurrentName();
                 if (!string.IsNullOrEmpty(talentName))
                 {
+                    // 未学习的天赋再补一句"能不能学/卡在哪"（2026-10-11 用户要求，见 TalentLearnGate）：
+                    // 判断用游戏自己的 IsTalentUnlockable，与屏幕上图标亮不亮同一个函数。
+                    var gate = TalentLearnGate.Suffix(BagItemTracker.CurrentTalentId);
                     var talentDesc = BagItemTracker.ResolveCurrentDescription();
                     if (!string.IsNullOrEmpty(talentDesc))
-                        A11yTolk.Speak($"{talentName}。{talentDesc}", interrupt: true);
+                        A11yTolk.Speak($"{talentName}。{talentDesc}{gate}", interrupt: true);
                     else
-                        A11yTolk.Speak($"{talentName}。该技能没有描述", interrupt: true);
+                        A11yTolk.Speak($"{talentName}。该技能没有描述{gate}", interrupt: true);
                     return;
                 }
                 A11yTolk.Speak("当前没有可读的技能详情", interrupt: true);
@@ -659,11 +662,17 @@ internal static class KeyBindings
                 return;
             }
 
+            // 学习天赋页（在天赋树上按确定钻进来的那页，2026-10-11）：与天赋树那支同一个判据、
+            // 同一句话 —— 用户要求"两页都加"，别只有在树上才听得到能不能学。
+            var learnPageGate = GameState.IsPageOpen((int)EnPageID.LearnTalent)
+                ? TalentLearnGate.Suffix(BagItemTracker.CurrentTalentId)
+                : null;
+
             var desc = BagItemTracker.ResolveCurrentDescription();
             if (!string.IsNullOrEmpty(desc))
-                A11yTolk.Speak($"{name}。{desc}", interrupt: true);
+                A11yTolk.Speak($"{name}。{desc}{learnPageGate}", interrupt: true);
             else
-                A11yTolk.Speak($"{name}。该物品没有描述", interrupt: true);
+                A11yTolk.Speak($"{name}。该物品没有描述{learnPageGate}", interrupt: true);
         }
         catch (Exception ex)
         {
