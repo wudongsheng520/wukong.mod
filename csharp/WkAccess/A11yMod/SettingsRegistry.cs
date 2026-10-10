@@ -717,7 +717,12 @@ public static class SettingsRegistry
     }
 
     /// <summary>某一材料的来源明细（第 2 层）。顺序由 RareMaterialOverview 定：未获取在前、本图的在前（近→远）。
-    /// 商店行只给「获取方法」；其余给「导航」，本图活体额外给「传送」（与宝箱列表同一条守则）。</summary>
+    /// 动作按 kind 分流（2026-10-11 用户口径）：
+    ///   · shop —— 只给「获取方法」（酒/酒食那句「在××购买获得」也在这一支里，见 Guidance）；
+    ///   · bag（酒食）与"没有可用坐标的酒"（2001 椰子酒 / 2024 苦酒）—— 只给「详情」，念 tsv 的 `info` 列；
+    ///   · 其余（6 个酒缸 / 11 个宝箱 / 采集 / 缸 / boss）—— 「导航」，可带路的再补「传送」。
+    /// 「传送」的准入 = <see cref="RareSource.CanGuide"/>（本图活体 **或** 焊死坐标可用），
+    /// boss 仍然不给（没有可站的交互位）。</summary>
     static MenuList BuildRareSourceList(int chapter, RareMaterial m)
     {
         var entries = RareMaterialOverview.BuildResolved(chapter, m.ItemId);
@@ -744,10 +749,25 @@ public static class SettingsRegistry
                     Run = () => A11yTolk.Speak(RareMaterialOverview.Guidance(e), interrupt: true, bypassSuppress: true),
                 });
             }
+            else if (e.Kind == RareMaterialOverview.KindBag
+                     || (e.Kind == RareMaterialOverview.KindWine && !e.CanGuide))
+            {
+                // 酒食、以及没有坐标的酒：**只挂「详情」**，念 tsv 里那句定稿文案。
+                // ★ **不受 Done 拦截** —— 椰子酒开局自带（Done 从第一天起就是 true），
+                //   但"开局自带，申猴处升阶"这条提示照样要能听到（2026-10-11 用户口径）。
+                if (!string.IsNullOrEmpty(e.Info))
+                    item.Actions.Add(new MenuAction
+                    {
+                        Name = "详情",
+                        Run = () => A11yTolk.Speak(e.Info, interrupt: true, bypassSuppress: true),
+                    });
+            }
             else
             {
                 item.Actions.Add(new MenuAction { Name = "导航", Run = () => RareMaterialOverview.TryNavigate(e) });
-                if (e.Actor != null && e.Kind != RareMaterialOverview.KindBoss)
+                // 2026-10-11：这里原来是 `e.Actor != null`，酒走「焊死坐标」（子关卡没加载时枚举不到活体）
+                // 就永远挂不上「传送」。改用 CanGuide（活体 或 坐标兜底），与 TryNavigate 同一份判断。
+                if (e.CanGuide && e.Kind != RareMaterialOverview.KindBoss)
                     item.Actions.Add(new MenuAction { Name = "传送", Run = () => RareMaterialOverview.TryTeleport(e) });
             }
             list.Items.Add(item);
