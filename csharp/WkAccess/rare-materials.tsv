@@ -134,3 +134,4 @@ itemid	itemname	alias	tier	ch	kind	level	place	guid	x	y	z	shopgroup	goodsid	limi
 3962	先天锟钢		6	6	boss	MS_b01_Cpt040_seq010	隐·梅山·梅见峰（二郎显圣真君）		809063	797676	115552			0	击败后获取	603003	
 3962	先天锟钢		6	6	boss	ENDA02_Monster	花果山·石卵-石中境（大圣残躯）		-9807	-2285	6555			0	击败后获取	603002	
 3966	行蕴		5	4	collect	PSD_Item_XiShuaiDaTing	盘丝岭·盘丝洞-濯垢泉（水池）	1713446270874-aec0ca464e4370cea0146f9d1af89370-HFS_Tudipo_Yun_C_1	107512.7	-12876.9	-10663.6			0	攻略位置：濯垢泉外的水池		1400004
+2010	羔儿酿		3	2	wine	HFM02_Start_Item_Treasure	黄风岭·沙门村外-酒缸（离村外土地庙约150米）	1721234900417-6b25c5f04b1967cd5863e485d95e3cd9-BP_JiuSpawner_05_C_1	-55813.9	-64722.7	4057			0	世界拾取，拿到就一直有（酒；升阶后成干和烧）		

@@ -66,7 +66,10 @@ foreach ($l in (Get-Content -LiteralPath (Join-Path $work 'ItemDesc-flat.txt') -
 
 # The 24-item roster (quality >= 5). Names/tiers are read from ItemDesc above, not hardcoded.
 # The two gather items are not in the "material" category and must be listed explicitly.
-$roster = @(3967,3918,3925,3927,3954,3962, 3966,3926,3928,3924,3906,3917,3907,3905,3923,3961,3953,4025,3310, 1999,1998)
+# 2026-10-11: 2010 (gao-er-niang, a WINE, quality 3 = shang-pin) was added at the user's request --
+# a deliberate exception to the "quality >= 5 only" rule, so it is NOT in the quality filter
+# above; it sits in this explicit roster instead (same shape as 1998/1999).
+$roster = @(3967,3918,3925,3927,3954,3962, 3966,3926,3928,3924,3906,3917,3907,3905,3923,3961,3953,4025,3310, 1999,1998, 2010)
 $tier = @{ 1999 = 5; 1998 = 5 }
 
 # ---- map id -> chapter (decade rule, same as gen-chest-overview.ps1) -----------------------
@@ -734,6 +737,29 @@ foreach ($b in $bossDrop) {
 # the item is picked up (live save proof: 1400001/1400003/1400004 all Finished, 1400005 absent,
 # matching "four yun taken, 识蕴 not").  Task stages are one-way, so the verdict never flips back.
 Add-Row 3966 4 'collect' 'PSD_Item_XiShuaiDaTing' (NS 'place.xingyun') '1713446270874-aec0ca464e4370cea0146f9d1af89370-HFS_Tudipo_Yun_C_1' 107512.7 -12876.9 -10663.6 '' '' 0 (NS 'collect.infoGuide') '' '1400004'
+
+# ---- 6) wines: world pickups (2010 gao-er-niang, 2nd chapter) --------------------------------
+# User request 2026-10-11: "there is a tier-3 (shang-pin) wine called gao-er-niang in chapter 2,
+# add it to the chapter's rare-material overview".  Hand-written row: no offline table pairs a
+# wine with its world spot (a wine is neither a collection spawn nor a shop good nor a drop-rule
+# reward).  NOTE this file is ASCII-only on purpose -- the Chinese strings live in rare-names.tsv.
+# Identity evidence (all offline):
+#   * ItemDesc REC 450: f1=2010, name (see ItemDesc), f6=3 (shang-pin), effect f15 starts with
+#     "drink one sip" -- the wine template.  The soak items (WinePartner, ids 2301-2329) read
+#     "after drinking, for a while..." and carry f7; wines (2001-2024) carry no f7.  So 2010 is a
+#     WINE, and the community map's "jiushi" category simply lumps wines and soak items together.
+#   * Level data: BP_JiuSpawner_05_C_1 @ HFM02_Start_Item_Treasure (-55813.9,-64722.7,4057),
+#     guid 1721234900417-...-BP_JiuSpawner_05_C_1 -- and 0.8 m away sits the wine vat
+#     SM_HFM_Build_JiuGang_03_C_1.  The community point table (areas.json) names that exact spot
+#     with item 2010's name (5.1 m away; next-nearest named point is a herb node 71 m off).
+#   * Same correlation holds for the other vats, so the mapping is not a coincidence:
+#     JiuSpawner_16 @ PSD_Item_Treasure_HuangHuaGuan vs 2023 = 2.4 m,
+#     JiuSpawner_07 @ PSD_Item_Treasure_Erceng        vs 2011 = 2.3 m,
+#     JiuSpawner_09 @ HYS_Item_Treasure_LuoChaPalace  vs 2012 = 1.9 m.
+# Judge: kind=wine -> RareMaterialOverview.ResolveWineBag (the bag's wine list, by wine SERIES;
+# the scene-object state machine is useless here -- all six vats sit at
+# B1.SceneObj.Trigger.State_UnTriggered in every save we have, picked or not).
+Add-Row 2010 2 'wine' 'HFM02_Start_Item_Treasure' (NS 'wine.gaoerniang.place') '1721234900417-6b25c5f04b1967cd5863e485d95e3cd9-BP_JiuSpawner_05_C_1' -55813.9 -64722.7 4057 '' '' 0 (NS 'wine.gaoerniang.info')
 
 # ---- write (UTF-8 NO BOM: a BOM would corrupt the first column name) ------------------------
 $enc = New-Object System.Text.UTF8Encoding($false)
