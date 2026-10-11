@@ -259,6 +259,13 @@ public sealed class WkAccess : ICSharpMod
         // 那支巡检已删，改挂基类私有的 GSUIPage.OnUIPageConstruct（每个页面构造必过）。
         GSUIPageConstructPatch.Apply(_harmony);
 
+        // 场景判定改挂"全局状态机换状态那一刻"（2026-10-12 性能改造 §六·决策 2，用户拍板）：
+        // 原来 SceneMonitor 每秒读一次 BGW_GameLifeTimeMgr.IsInFSMState 判场景（全项目唯一决定
+        // GameState.Scene 的地方），现在挂 FSMRuntimeInstance_GI_Global.FreshActiveState 后置——
+        // 全局状态机每次换状态（直接触发/子图返回/启动/条件连锁）都必然过它，换状态当拍生效。
+        // 兜底：钩子没挂上或没命中过 → 那支每秒巡检照旧；命中过之后退成每 10 秒对账一次。
+        GlobalFsmStatePatch.Apply(_harmony);
+
         // 通用确认弹窗题面（2026-10-10 性能改造 §四.6·6.6）：挂 internal 的 UIConfirm 页面构造后置，
         // 订 DSConfirm.Title / Info 两个 prop——题面一写进来就念，不再每 200ms 反射读一次。
         // 选项探针照旧保留（DSConfirm 里没有"当前选中项"这个 prop）。

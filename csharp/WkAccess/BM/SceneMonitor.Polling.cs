@@ -1,6 +1,7 @@
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
+using WkAccess.A11yMod.Patches;
 using WkAccess.BM.Battle;
 using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
@@ -48,6 +49,23 @@ public static partial class SceneMonitor
     }
 
     static DateTime _lastFsmCheck = DateTime.MinValue;
+    /// <summary>全局状态机钩子的命中次数（0 = 一次都没响过 → 每秒巡检照旧跑，绝不出现"没人判场景"）。
+    /// 2026-10-12 性能改造 §六·决策 2。</summary>
+    static int _fsmHookHits;
+    static readonly DateTime _startedAt = DateTime.UtcNow;
+    static bool _hookSilentLogged;
+
+    /// <summary>全局状态机"换状态那一刻"（<c>GlobalFsmStatePatch</c> 的后置）→ 当拍重判一次场景。
+    /// 这是 2026-10-12 起场景判定的<b>主驱动</b>，替掉原来每秒读一次 FSM 的那支巡检。
+    /// <para>还没就绪（事件集/生命期管理器没拿到）时<b>不记命中</b>：让每秒巡检继续兜着，
+    /// 直到真的判过一次场景为止。</para></summary>
+    public static void NotifyFsmStateChanged()
+    {
+        if (_lifeTime == null) return;
+        ApplyFsmScene();
+        if (++_fsmHookHits == 1)
+            A11yLog.Info("[SceneMonitor] ✅ 状态机钩子已命中（场景判定改成换状态当拍生效，每秒巡检退居兜底）");
+    }
 
     public static void OnTick(float deltaTime)
     {
@@ -183,10 +201,22 @@ public static partial class SceneMonitor
 
         var now = DateTime.UtcNow;
 
-        if ((now - _lastFsmCheck).TotalSeconds >= 1.0)
+        // ── 场景判定（2026-10-12 性能改造 §六·决策 2：改挂"状态切换那一刻"）──
+        // 主驱动 = GlobalFsmStatePatch（游戏全局状态机 FreshActiveState 的后置）：
+        // 换状态当拍就把新场景写出来，不再等最多 2 秒。
+        // 这里的巡检只剩兜底两层：① 钩子没挂上 / 挂上了但一次都没命中 → 保持原来每秒一次；
+        // ② 命中过之后 → 退成每 10 秒一次对账（万一哪一版游戏里钩子不再响，最多 10 秒自愈）。
+        bool hookAlive = GlobalFsmStatePatch.Mounted && _fsmHookHits > 0;
+        if ((now - _lastFsmCheck).TotalSeconds >= (hookAlive ? 10.0 : 1.0))
         {
             _lastFsmCheck = now;
-            PollFsmState();
+            ApplyFsmScene();
+            if (!hookAlive && !_hookSilentLogged && (now - _startedAt).TotalSeconds >= 60.0)
+            {
+                _hookSilentLogged = true;
+                A11yLog.Warning("[SceneMonitor] ⚠ 状态机钩子 60 秒没命中过：场景仍在每秒巡检"
+                                + "（挂是挂上了，但那一版游戏里它没响——把日志发我）");
+            }
         }
 
         // 顶页巡检（3 秒）：2026-10-10 性能改造 §四.6·6.4 整支删除——
@@ -195,7 +225,9 @@ public static partial class SceneMonitor
         // （注意不是虚方法 OnUIPageConstructImpl：那个子类不一定会过，见补丁类注释）。
     }
 
-    static void PollFsmState()
+    /// <summary>按当前全局状态机状态判一次场景（原来叫 <c>PollFsmState</c>——它本来就只是"读一次
+    /// 状态再映射"，2026-10-12 起由"换状态那一刻"的钩子按需调用，读法一个字没改）。</summary>
+    static void ApplyFsmScene()
     {
         try
         {
@@ -217,7 +249,7 @@ public static partial class SceneMonitor
         }
         catch (Exception ex)
         {
-            A11yLog.Warning($"[SceneMonitor] PollFsmState 异常: {ex.Message}");
+            A11yLog.Warning($"[SceneMonitor] ApplyFsmScene 异常: {ex.Message}");
         }
     }
 
