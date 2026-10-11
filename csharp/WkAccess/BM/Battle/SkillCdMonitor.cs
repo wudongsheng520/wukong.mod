@@ -1,4 +1,5 @@
 using System.Threading;
+using b1.EventDelDefine;   // 2026-10-12：Del_UnitSimpleStateUpdated / Del_Param_APawn
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 
@@ -42,6 +43,34 @@ namespace WkAccess.BM.Battle;
 /// <para><b>只挂当前操控的这只 pawn</b>：变身/换角色后控的是另一只，轮询会自己追上；
 /// 关开关时除了当前 pawn，还会把上一次挂过的那只一起清（变身期间按关，原身被收起来
 /// 不在 controlled pawn 上，不清的话变回来会"还无CD"）。</para>
+///
+/// <para><b>2026-10-12（性能改造第 1.3 条）：1 秒表改事件驱动。</b>
+/// 替掉什么：原来每秒在游戏线程"先查后设"重挂 SimpleState 33，只为兜住"过场/切场景把状态清掉"。
+/// 现在改成订游戏自己的状态通知，只认"被摘"就补挂：</para>
+/// <list type="bullet">
+/// <item>事件声明 <c>b1\BUS_EventCollectionCS.cs:1623</c>
+/// （<c>public Del_UnitSimpleStateUpdated Evt_UnitSimpleStateUpdated;</c>，单位级集子；
+/// 懒建 getter 是 <c>b1\BUS_GSEventCollection.cs:11944</c>；取集子 <c>BUS_EventCollectionCS.Get(actor)</c>，
+/// 声明在同文件 <c>:3350</c>。委托 <c>b1.EventDelDefine\Del_UnitSimpleStateUpdated.cs:3</c>
+/// = <c>(EBGUSimpleState SimpleStateID, bool IsRemove = false)</c>）。</item>
+/// <item>发点 <c>b1\BUS_UnitStateSystem.cs:95</c>（<c>Evt_UnitSimpleStateUpdated.Invoke(SimpleState, IsRemove)</c>），
+/// 它上游是 <c>:30</c> 订的 <c>Evt_UnitSetSimpleState</c>。</item>
+/// <item>官方订阅范式 <c>b1\BUS_ForceFightControllerLogicComp.cs:58</c>。</item>
+/// <item>换角色/变身另订一条：<c>b1\BPS_EventCollectionCS.cs:102</c> <c>Evt_BPS_OnControlledPawnChange</c>
+/// （委托 <c>b1.EventDelDefine\Del_Param_APawn.cs</c>，载荷 = 新 pawn），
+/// 发点 <c>b1\BGUFuncLibPlayer.cs:43</c>/<c>:72</c>；取集子 <c>BPS_EventCollectionCS.GetLocal(WorldContext)</c>
+/// （同文件 <c>:289</c>）。</item>
+/// </list>
+/// <para><b>坑（关键）：我们自己 <c>BGUSetUnitSimpleState</c> 也会触发同一条广播</b>——链路是
+/// <c>b1\BGUFunctionLibraryCS.cs:4087</c> → <c>:4091</c>（<c>Evt_UnitSetSimpleState.Invoke</c>）→
+/// <c>b1\BUS_UnitStateSystem.cs:30</c>（<c>OnUnitSimpleStateSet</c>）→ <c>:95</c>
+/// （<c>Evt_UnitSimpleStateUpdated.Invoke</c>）。所以回调里<b>只对 <c>IsRemove == true</c> 反应</b>：
+/// 我们挂状态走的是 false 方向，不会被自己回灌；<see cref="Apply"/> 本身又是"先查后设"，
+/// 一跳必收敛，不会形成回写风暴。两个方向都反应就会自激。
+/// 另外该事件对<b>该单位所有</b> SimpleState 都发，必须按 stateID 过滤。</para>
+/// <para><b>兜底</b>：1 秒表整支保留，但订上事件后回调第一句就早退（<see cref="EventDriven"/> 为真），
+/// 只在"事件没订上"或"还没订到当前 pawn 的集子"时才按老办法重挂；切场景/传送落地那条
+/// <see cref="ResumeAfterSceneChange"/> 也原样保留。</para>
 /// </summary>
 public static class SkillCdMonitor
 {
@@ -50,6 +79,20 @@ public static class SkillCdMonitor
 
     /// <summary>上一次确认挂上状态的 pawn（用于①只在换人时打一条日志 ②关开关时连它一起清）。</summary>
     static AActor? _lastApplied;
+
+    // ── 2026-10-12（第 1.3 条）：事件驱动 ──────────────────────────────────────
+    static BUS_GSEventCollection? _unitCol;        // 当前已订的单位集子（按 pawn 换；Get 返回的就是它）
+    static AActor? _subscribedUnit;                // 已订在那个 pawn 上（引用比对用）
+    static Del_UnitSimpleStateUpdated? _onStateUpdated;
+    static bool _stateSubscribed;
+    static BPS_GSEventCollection? _playerCol;      // 玩家控制器那条集子（换 pawn 通知）
+    static Del_Param_APawn? _onControlledPawnChange;
+    static bool _pawnChangeSubscribed;
+    static bool _eventDriven;                      // 订上状态事件即为真 → 1 秒表早退
+    static bool _gotStateEvent;                    // 第一次真收到"被摘"广播（实机对账一行 Info）
+
+    /// <summary>本支 1 秒表是否已被游戏事件接管（SceneMonitor 的 2 秒心跳据此给它上闸）。</summary>
+    public static bool EventDriven => _eventDriven;
 
     /// <summary>技能无冷却开关（设置菜单 / Ctrl+U 共用）。默认关闭。</summary>
     public static bool Enabled;
@@ -64,7 +107,9 @@ public static class SkillCdMonitor
 
     /// <summary>启动轮询兜底定时器（游戏线程重挂状态）。
     /// 低频兜底（1s）：状态被清的时机是过场/切场景，那种时候 <see cref="SceneMonitor"/> 会即时重挂，
-    /// 平时的 1s 只是兜"变身/复活换了 pawn"这类没事件的换人。</summary>
+    /// 平时的 1s 只是兜"变身/复活换了 pawn"这类没事件的换人。
+    /// 2026-10-12：事件（<see cref="OnUnitSimpleStateUpdated"/> / <see cref="OnControlledPawnChange"/>）
+    /// 订上之后，本表回调第一句就早退——它只剩"补订"与"事件挂不上时的兜底"两件事。</summary>
     public static void TryInit()
     {
         if (_started) return;
@@ -93,6 +138,24 @@ public static class SkillCdMonitor
         _started = false;
         try { _pollTimer?.Dispose(); } catch { }
         _pollTimer = null;
+        // 2026-10-12：退订"状态被摘"与"换 pawn"两条事件（热重载防重复回写）
+        try
+        {
+            if (_stateSubscribed && _unitCol != null && _onStateUpdated != null)
+                _unitCol.Evt_UnitSimpleStateUpdated -= _onStateUpdated;
+            if (_pawnChangeSubscribed && _playerCol != null && _onControlledPawnChange != null)
+                _playerCol.Evt_BPS_OnControlledPawnChange -= _onControlledPawnChange;
+        }
+        catch { }
+        _unitCol = null;
+        _subscribedUnit = null;
+        _onStateUpdated = null;
+        _stateSubscribed = false;
+        _playerCol = null;
+        _onControlledPawnChange = null;
+        _pawnChangeSubscribed = false;
+        _eventDriven = false;
+        _gotStateEvent = false;
         // 关闭时摘掉状态，防热重载残留（新实例按 WkConfig 再贴回来）
         try
         {
@@ -104,7 +167,8 @@ public static class SkillCdMonitor
         _lastApplied = null;
     }
 
-    /// <summary>轮询兜底（游戏线程）：开启期间持续确保 33 号状态在玩家身上。</summary>
+    /// <summary>轮询兜底（游戏线程）：开启期间持续确保 33 号状态在玩家身上。
+    /// 2026-10-12：先补订事件（换 pawn / 世界刚起来没订上时靠这里），订上了就整支早退。</summary>
     public static void Poll()
     {
         try
@@ -113,9 +177,136 @@ public static class SkillCdMonitor
             if (GameState.IsTutorialMap) return;   // 教学序章没技能，别去碰（与隐身同口径）
             var player = WkUtils.GetControlledPawn();
             if (player == null || player.IsDestroyed) return;
+
+            // 事件驱动替换（第 1.3 条）：订阅幂等，换 pawn 时这里也能补上。
+            TryInitEvents(player);
+
+            // 订上了就交给事件：状态"被摘"的那一刻会当场补挂，不用每秒重查。
+            if (_eventDriven && ReferenceEquals(_subscribedUnit, player)) return;
+
+            // 兜底老路径：还没订上（事件集没就绪），照老办法先查后设
             Apply(player);
         }
         catch { }
+    }
+
+    // ════════════════ 事件订阅（2026-10-12，第 1.3 条）════════════════
+
+    /// <summary>补订两条事件（幂等）：
+    /// ① <c>BUS_EventCollectionCS.Get(player).Evt_UnitSimpleStateUpdated</c>（状态被摘的广播，b1\BUS_UnitStateSystem.cs:95）；
+    /// ② <c>BPS_EventCollectionCS.GetLocal(world).Evt_BPS_OnControlledPawnChange</c>（换角色/变身，b1\BGUFuncLibPlayer.cs:43/72）。
+    /// 哪条订不上都不影响另一条；两条都没订上时 <see cref="Poll"/> 走老办法。</summary>
+    static void TryInitEvents(AActor player)
+    {
+        SubscribeUnitStates(player);
+        SubscribePawnChange();
+    }
+
+    /// <summary>① 订当前 pawn 单位集子上的"状态被摘"通知。换 pawn（变身/换角色）时按引用比对自动重订。</summary>
+    static void SubscribeUnitStates(AActor player)
+    {
+        if (!Enabled) return;
+        if (_stateSubscribed && ReferenceEquals(_subscribedUnit, player)) return;
+
+        // 换 pawn：老的集子挂在老单位身上（它已经被收起来/销毁），退订失败也无妨
+        try
+        {
+            if (_stateSubscribed && _unitCol != null && _onStateUpdated != null)
+                _unitCol.Evt_UnitSimpleStateUpdated -= _onStateUpdated;
+        }
+        catch { }
+        _unitCol = null;
+        _onStateUpdated = null;
+        _stateSubscribed = false;
+
+        try
+        {
+            var col = BUS_EventCollectionCS.Get(player);
+            if (col == null) return;
+            _onStateUpdated = OnUnitSimpleStateUpdated;
+            col.Evt_UnitSimpleStateUpdated += _onStateUpdated;   // 只能 +=（官方 Delegate.Combine）
+            _unitCol = col;
+            _subscribedUnit = player;
+            _stateSubscribed = true;
+            _eventDriven = true;
+            A11yLog.Info("[SkillCd] ✅ 已订阅 Evt_UnitSimpleStateUpdated（单位级，只认“被摘”补挂 CancelSkillCD）");
+            // 订上那一刻立刻按老办法跑一次：GSBindProp/播发式通知值不变不回调，不能等它自己响
+            Apply(player);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SkillCd] 状态通知订阅失败（1 秒表兜底照跑）: {ex.Message}");
+        }
+    }
+
+    /// <summary>② 订"操控的 pawn 变了"（变身/换角色）。载荷直接是新 pawn，
+    /// 所以这一拍就能给新 pawn 挂状态、并把订阅搬到新单位集子上。</summary>
+    static void SubscribePawnChange()
+    {
+        if (!Enabled) return;
+        if (_pawnChangeSubscribed) return;
+        try
+        {
+            var world = WkUtils.GetWorld();
+            if (world == null) return;
+            var col = BPS_EventCollectionCS.GetLocal(world);
+            if (col == null) return;
+            _onControlledPawnChange = OnControlledPawnChange;
+            col.Evt_BPS_OnControlledPawnChange += _onControlledPawnChange;   // 只能 +=
+            _playerCol = col;
+            _pawnChangeSubscribed = true;
+            A11yLog.Info("[SkillCd] ✅ 已订阅 Evt_BPS_OnControlledPawnChange（变身/换角色即补挂）");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SkillCd] 换角色订阅失败（变身仍由 1 秒表兜底）: {ex.Message}");
+        }
+    }
+
+    /// <summary>状态广播回调（游戏线程，单位级）。<b>只对"被摘"反应</b>——见类注释那个坑：
+    /// 我们自己 <c>BGUSetUnitSimpleState</c> 也走同一广播（false 方向），
+    /// 如果两个方向都反应就会自激回写。按 stateID 过滤（该事件对该单位所有 SimpleState 都发），
+    /// 且 <see cref="Apply"/> 是"先查后设"，一跳必收敛。</summary>
+    static void OnUnitSimpleStateUpdated(EBGUSimpleState state, bool isRemove)
+    {
+        try
+        {
+            if (!Enabled || !isRemove) return;
+            if (state != EBGUSimpleState.CancelSkillCD) return;          // 按 stateID 过滤
+            var unit = _subscribedUnit;
+            if (unit == null || unit.IsDestroyed) return;
+            if (GameState.IsTutorialMap) return;                          // 教学序章不碰（与老轮询同口径）
+            if (!_gotStateEvent)
+            {
+                _gotStateEvent = true;
+                A11yLog.Info("[SkillCd] 📣 首次收到 Evt_UnitSimpleStateUpdated(IsRemove=true)：33 号状态被过场清掉 → 当拍补回");
+            }
+            Apply(unit);   // 先查后设：已经在了就原地返回（不会二次广播）
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SkillCd] 状态事件处理异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>换操控 pawn（变身/换角色）：当拍把订阅搬到新单位的集子上并挂状态。
+    /// 发点 b1\BGUFuncLibPlayer.cs:43/72。原身那一只由 <see cref="_lastApplied"/> 记账，
+    /// 关开关时照旧连它一起清（<see cref="Remove"/> 的老逻辑一个字没改）。</summary>
+    static void OnControlledPawnChange(APawn pawn)
+    {
+        try
+        {
+            if (!Enabled) return;
+            var actor = pawn as AActor;
+            if (actor == null || actor.IsDestroyed) return;
+            if (GameState.IsTutorialMap) return;
+            SubscribeUnitStates(actor);
+            Apply(actor);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SkillCd] 换角色处理异常: {ex.Message}");
+        }
     }
 
     /// <summary>挂状态（先查后设，保证层数恒为 1）。</summary>

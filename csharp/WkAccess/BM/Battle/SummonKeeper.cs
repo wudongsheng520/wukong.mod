@@ -1,4 +1,5 @@
 using System.Threading;
+using b1.EventDelDefine;   // 2026-10-12：Del_Void_SummonInstance / Del_Void_Bool / Del_Void_ServantInstance / Del_Param_APawn
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 
@@ -77,12 +78,52 @@ namespace WkAccess.BM.Battle;
 /// 上限 18 只的理由：这游戏自己认的毛猴上限就是 18（2026-09-24 用户口径），所以 18 = 填满不越界；
 /// 原定的 16 是当时保守压的。引擎侧参考值：角色总数上限 30（b.TRO.CounterCull.MaxCount），
 /// 18 只毛猴 + 怪 + 玩家会吃满"总是 Tick 的角色数"，实机若发现毛猴变傻/掉帧，就是这个数在顶。
+///
+/// <para><b>2026-10-12（性能改造第 1.6 条）：那支 1 秒表改成"事件驱动 + 低频对账"。</b>
+/// 能换的一半（都已订上，依据全是反编译实锤）：</para>
+/// <list type="bullet">
+/// <item>① "来了只新召唤物" → <c>b1\BGS_EventCollectionCS.cs:587</c>
+/// <c>Evt_RegisterServantSvr</c>（委托 <c>b1.EventDelDefine\Del_Void_ServantInstance.cs</c>
+/// = <c>(FServantInstanceBase)</c>，**能当场认领**）；发点 <c>b1\FTamerRef.cs:555</c>；
+/// 官方订阅 <c>b1\BGS_SummonManagerSystem.cs:25</c>。撤掉"扫全场找新毛猴"。</item>
+/// <item>② "被打死" → <c>b1\BGW_EventCollection.cs:1302</c> <c>Evt_BGW_OnSummonBeKilled</c>
+/// （委托 <c>Del_Void_SummonInstance.cs</c>，载荷是**整批** FSummonInstance 而不是单只）；
+/// 发点 <c>b1\FSummonInstance.cs:119</c>（<c>NotifyServantBeKilled</c>，只在
+/// <c>SkillDamage</c> 死法下由 <c>BGS_SummonManagerSystem.OnUnitDead</c> 调到）。
+/// 用途：被打死后当拍对一次账，把"毛猴减少到 N 只"这条日志与 <see cref="_lastHeldCount"/> 当拍更新。</item>
+/// <item>③ "被定身结束后寿命判定又开了" → <c>b1\BUS_EventCollectionCS.cs:953</c>
+/// <c>Evt_MarkSummonCantLifeOver</c>（委托 <c>Del_Void_Bool.cs</c>）；
+/// 发点 <c>b1\BUS_BeImmobilizedComp.cs:214</c>(true) / <c>:342</c>(false)；
+/// 官方订阅 <c>b1\BUS_SummonBehaviorComp.cs:48</c>（写点 <c>:56</c>，
+/// <c>servantInstance.bCantAliveTimeOver = bCantLifeOver;</c>）——**我们写的标记就是被这里翻回去的**。
+/// ⚠ 这条是**单位级**的（挂在召唤者身上，用 <c>BUS_EventCollectionCS.Get(...)</c> 取）；
+/// 每只毛猴的单位集子在它 <c>AfterUnitBeginPlay</c> 之后才有，所以订在
+/// <c>FServantInstanceBase.ServantEventCollection</c>（<c>b1\FServantInstanceBase.cs:212/:252</c>，
+/// protected → 改为在 <see cref="CollectMonkeys"/> 里按 servant 懒订，
+/// 见 <see cref="TrySubscribeMarkEvent"/>）。</item>
+/// <item>④ 清场：<c>b1\BGS_EventCollectionCS.cs:583</c> <c>Evt_ClearAllSummon</c>
+/// （发点 <c>b1\BIS_ResetActorManager.cs:60</c>）与 <c>b1\BUS_EventCollectionCS.cs:2469</c>
+/// <c>Evt_DestroyAllSummons</c>（发点 <c>b1\BPS_PlayerPerformSystem.cs:468</c>、
+/// <c>BUEffectDestroyAllSummons.cs:18</c>、<c>MovieInstance.cs:488</c>）——当拍作废本地账。</item>
+/// </list>
+/// <para><b>换不掉的一半（必须留低频对账）</b>：<c>b1\FSummonInstance.cs:102 DoSummonEnd()</c> 是
+/// <c>private</c>、**不发任何通知**，"整批时间到散场"完全静默；而 18 只上限又要按
+/// <c>SummonData</c> 的"老→新"顺序收人，只有 <see cref="CollectMonkeys"/> 数得准。
+/// 所以 1 秒表整支保留，只把它降级成"对账兜底"（订上事件后 <see cref="Pass"/> 的
+/// <see cref="PassReason.Periodic"/> 那一趟降到 <see cref="ReconcileIntervalMs"/>）。</para>
 /// </summary>
 public static class SummonKeeper
 {
     /// <summary>轮询间隔（毫秒）。1 秒足够：毛猴寿命是几十秒量级，晚一秒按住不会掉；
     /// 口径与 2026-08-27 给「无限隐身」做过的优化一致（250ms → 1s 低频兜底）。</summary>
     const int PollIntervalMs = 1000;
+
+    /// <summary>2026-10-12（第 1.6 条）：订上事件之后的低频对账间隔（毫秒）。
+    /// 5 秒足够——真正躲不掉的那件事是 <c>FSummonInstance.DoSummonEnd()</c> 静默散场
+    /// （见类注释"换不掉的一半"），它对"寿命"这件事没有任何时效要求；
+    /// 到上限收人有 <c>Evt_RegisterServantSvr</c> 当拍触发，不靠这一拍。
+    /// 事件没订上时仍按原来的 <see cref="PollIntervalMs"/> 走。</summary>
+    const int ReconcileIntervalMs = 5000;
 
     /// <summary>场上毛猴上限（2026-09-24 用户定稿「直接改到18个」）：超过就收回最早的几只。
     /// 为什么是 18：**这游戏自己认的毛猴上限就是 18**（用户口径），所以 18 是"填满"而不是"越界"——
@@ -108,8 +149,29 @@ public static class SummonKeeper
     static int _lastHeldCount;
     static bool _degradeLogged;
 
-    /// <summary>本轮这一趟是干什么的：周期兜底 / 开关打开 / 开关关闭。</summary>
-    enum PassReason { Periodic, Enable, Disable }
+    // ── 2026-10-12（第 1.6 条）：事件驱动 ──────────────────────────────────────
+    static BGS_GSEventCollection? _bgs;            // game state 那条集子（注册/清场）
+    static BGW_EventCollection? _bgw;              // game instance 那条集子（被打死）
+    static Del_Void_ServantInstance? _onRegisterServant;
+    /// <summary>全限定：<c>Del_Void</c> 在 <c>b1.EventDelDefine</c> 与 <c>B1UI.GSUI</c> 里同名，
+    /// 全局 using 两个命名空间都在 → 不写全名会 CS0104（2026-10-12）。</summary>
+    static b1.EventDelDefine.Del_Void? _onClearAllSummon;
+    static Del_Void_SummonInstance? _onSummonBeKilled;
+    static bool _bgsSubscribed, _bgwSubscribed;
+    static bool _eventDriven;                      // 订上注册或被打死即真 → 1 秒表降成 5 秒对账
+    static bool _gotRegisterEvent, _gotBeKilledEvent;   // 第一次真收到（实机对账各一行 Info）
+    static long _nextReconcileMs;                  // 下一次允许跑 Periodic 对账的时刻
+
+    /// <summary>已按"定身结束"订阅过 <c>Evt_MarkSummonCantLifeOver</c> 的毛猴。
+    /// 那个事件是**单位级**的，每只毛猴一条集子，所以在 <see cref="CollectMonkeys"/> 里懒订。
+    /// key 直接用 servant 引用（FServantInstanceBase 是普通 C# 对象，默认引用相等的哈希够用）。</summary>
+    static readonly Dictionary<FServantInstanceBase, Del_Void_Bool> _markHandlers = new();
+
+    /// <summary>本支 1 秒表是否已被游戏事件接管（SceneMonitor 的 2 秒心跳据此给它上闸）。</summary>
+    public static bool EventDriven => _eventDriven;
+
+    /// <summary>本轮这一趟是干什么的：周期兜底 / 开关打开 / 开关关闭 / 事件认领（注册·被杀）。</summary>
+    enum PassReason { Periodic, Enable, Disable, Claim }
 
     /// <summary>清点失败的原因（<see cref="CollectMonkeys"/> 的 out 参数）：给菜单查询挑播报用。</summary>
     enum CountFail { None, NoPlayer, NoData, NoGuid, NoInstances }
@@ -118,7 +180,9 @@ public static class SummonKeeper
     public static bool Enabled => _enabled;
 
     /// <summary>mod Init 时调用（热重载会再调一次）。启动 1 秒轮询；若配置里是开着的一开始就接管一次。
-    /// 关着的时候定时器回调第一行就返回，不投递游戏线程（零开销，同 InvisibleMonitor 的写法）。</summary>
+    /// 关着的时候定时器回调第一行就返回，不投递游戏线程（零开销，同 InvisibleMonitor 的写法）。
+    /// 2026-10-12：定时器改成"由 <see cref="OnPollTick"/> 决定这一拍跑不跑"——
+    /// 事件订上后 Periodic 降到 5 秒对账（见 <see cref="ReconcileIntervalMs"/>）。</summary>
     public static void TryInit()
     {
         _started = true;
@@ -129,17 +193,201 @@ public static class SummonKeeper
                 try
                 {
                     if (!_enabled) return;   // 关着 = 零开销
-                    FThreading.RunOnGameThread(() => Pass(PassReason.Periodic));
+                    FThreading.RunOnGameThread(OnPollTick);
                 }
                 catch { }
             }, null, PollIntervalMs, PollIntervalMs);
         }
-        A11yLog.Info("[SummonKeeper] 群殴模式轮询已启动（1000ms，关着时不投递游戏线程）");
+        A11yLog.Info("[SummonKeeper] 群殴模式轮询已启动（1000ms 心跳，关着时不投递游戏线程）");
         if (_enabled) FThreading.RunOnGameThread(() => Pass(PassReason.Enable));
     }
 
+    /// <summary>1 秒心跳到点（游戏线程）：先补订事件，再决定这一拍要不要真跑对账。
+    /// 事件订上后 Periodic 降到 <see cref="ReconcileIntervalMs"/>（5 秒）；
+    /// 事件没订上就按老口径每秒跑一次（功能一字不少）。</summary>
+    static void OnPollTick()
+    {
+        if (!_started || !_enabled) return;
+        TryInitEvents();
+        if (!_eventDriven) { Pass(PassReason.Periodic); return; }
+        long now = Environment.TickCount;
+        if (now - _nextReconcileMs < 0) return;      // 有符号减法：TickCount 回绕也不影响
+        _nextReconcileMs = now + ReconcileIntervalMs;
+        Pass(PassReason.Periodic);
+    }
+
+    // ════════════════ 事件订阅（2026-10-12，第 1.6 条）════════════════
+
+    /// <summary>补订游戏事件（幂等；世界没起来时静默返回，下一拍再试）。
+    /// 三条各自独立：哪条订不上，相关那一半就继续由 1 秒对账兜住。</summary>
+    static void TryInitEvents()
+    {
+        SubscribeBgsEvents();
+        SubscribeBgwEvents();
+    }
+
+    /// <summary>① game state 那条集子：<c>Evt_RegisterServantSvr</c>（新召唤物到场，b1\FTamerRef.cs:555）
+    /// 与 <c>Evt_ClearAllSummon</c>（清场，b1\BIS_ResetActorManager.cs:60）。</summary>
+    static void SubscribeBgsEvents()
+    {
+        if (_bgsSubscribed) return;
+        try
+        {
+            var world = WkUtils.GetWorld();
+            if (world == null) return;
+            var col = BGS_EventCollectionCS.Get(world);
+            if (col == null) return;
+            _onRegisterServant = OnRegisterServant;
+            _onClearAllSummon = OnClearAllSummon;
+            col.Evt_RegisterServantSvr += _onRegisterServant;   // 只能 +=（官方 Delegate.Combine）
+            col.Evt_ClearAllSummon += _onClearAllSummon;
+            _bgs = col;
+            _bgsSubscribed = true;
+            _eventDriven = true;
+            A11yLog.Info("[SummonKeeper] ✅ 已订阅 Evt_RegisterServantSvr / Evt_ClearAllSummon"
+                         + "（新毛猴到场即认领，替掉“扫全场找新毛猴”)");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SummonKeeper] 召唤注册订阅失败（1 秒对账兜底照跑）: {ex.Message}");
+        }
+    }
+
+    /// <summary>② game instance 那条集子：<c>Evt_BGW_OnSummonBeKilled</c>（被打死，b1\FSummonInstance.cs:119）。</summary>
+    static void SubscribeBgwEvents()
+    {
+        if (_bgwSubscribed) return;
+        try
+        {
+            var world = WkUtils.GetWorld();
+            if (world == null) return;
+            var col = BGW_EventCollection.Get(world);
+            if (col == null) return;
+            _onSummonBeKilled = OnSummonBeKilled;
+            col.Evt_BGW_OnSummonBeKilled += _onSummonBeKilled;   // 只能 +=
+            _bgw = col;
+            _bgwSubscribed = true;
+            _eventDriven = true;
+            A11yLog.Info("[SummonKeeper] ✅ 已订阅 Evt_BGW_OnSummonBeKilled（毛猴被打死当拍对账）");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SummonKeeper] 召唤被杀订阅失败（1 秒对账兜底照跑）: {ex.Message}");
+        }
+    }
+
+    /// <summary>新召唤物到场（b1\FTamerRef.cs:555 发；载荷 = <c>FServantInstanceBase</c>）。
+    /// <b>能当场认领</b>，所以撤掉"扫全场找新毛猴"：毛猴就按住 <c>bCantAliveTimeOver</c>，
+    /// 非毛猴只按老规矩记一次 resId。到上限的收人交给紧接着的一趟 Pass（要按 SummonData 的老→新顺序数）。
+    /// 注：本事件在 <c>RegisterServant</c>（b1\BGS_SummonManagerSystem.cs:47）**之前**发，
+    /// 所以这一拍 <c>CollectMonkeys</c> 里可能还看不到它——下次对账会补上，按住晚几秒不影响寿命判定。</summary>
+    static void OnRegisterServant(FServantInstanceBase servant)
+    {
+        try
+        {
+            if (!_enabled || servant == null) return;
+            if (!_gotRegisterEvent)
+            {
+                _gotRegisterEvent = true;
+                A11yLog.Info("[SummonKeeper] 📣 首次收到 Evt_RegisterServantSvr（新召唤物到场，事件驱动认领生效）");
+            }
+            int res = servant.ServantResId;
+            if (!IsMonkey(res)) { NoteOtherResId(res); return; }
+            if (servant.bCantAliveTimeOver == false) servant.bCantAliveTimeOver = true;   // 到场即按住
+            // 顺带对一次账：到上限收人要看 SummonData 的"老→新"顺序（事件载荷没有顺序）
+            _nextReconcileMs = 0;
+            Pass(PassReason.Claim);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SummonKeeper] 召唤注册处理异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>毛猴被打死（b1\FSummonInstance.cs:119 发；载荷是**整批** FSummonInstance）。
+    /// 当拍对一次账：让"毛猴减少到 N 只"这条日志与 <see cref="_lastHeldCount"/> 及时更新，
+    /// 不必等下一拍对账（原来靠每秒扫描发现"变少"）。</summary>
+    static void OnSummonBeKilled(FSummonInstance inst)
+    {
+        try
+        {
+            if (!_enabled) return;
+            if (!_gotBeKilledEvent)
+            {
+                _gotBeKilledEvent = true;
+                A11yLog.Info("[SummonKeeper] 📣 首次收到 Evt_BGW_OnSummonBeKilled（有毛猴被打死，当拍对账）");
+            }
+            _nextReconcileMs = 0;
+            Pass(PassReason.Claim);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SummonKeeper] 召唤被杀处理异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>清场（b1\BIS_ResetActorManager.cs:60 发）：换图/复位把召唤物整体清掉。
+    /// 当拍作废本地账——它们已经不在了，别把 <c>_lastHeldCount</c> 停在一个虚高的数上
+    /// （否则下一条"毛猴减少到 N 只"会按错基准）。<b>不放开任何标记</b>：清场是游戏自己拆的，
+    /// 我们的标记随对象一起消失。</summary>
+    static void OnClearAllSummon()
+    {
+        try
+        {
+            if (!_enabled) return;
+            _aliveMonkeys.Clear();
+            _markHandlers.Clear();
+            _lastHeldCount = 0;
+            _nextReconcileMs = 0;
+            A11yLog.Info("[SummonKeeper] 🗑 收到 Evt_ClearAllSummon（游戏整批清场）→ 本地毛猴账已作废");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SummonKeeper] 清场处理异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>③ "定身结束、寿命判定又开了"（b1\BUS_BeImmobilizedComp.cs:342 发 IsRemove=false 语义的
+    /// <c>false</c>）：游戏把它翻回 false，我们若还在常驻就当场按回 true。
+    /// 依据：<c>b1\BUS_SummonBehaviorComp.cs:56 servantInstance.bCantAliveTimeOver = bCantLifeOver;</c>
+    /// —— 这就是"我们写的标记被翻回去"的唯一入口。只在 <see cref="_enabled"/> 时反应；
+    /// 关开关那一趟本来就是"全部放开"，写入前再确认一次使开关语义不会被事件顶掉。</summary>
+    static void OnMarkSummonCantLifeOver(FServantInstanceBase s, bool cantLifeOver)
+    {
+        try
+        {
+            if (cantLifeOver || !_enabled) return;      // 只认"被放开"那一半
+            if (s == null) return;
+            if (s.bCantAliveTimeOver) return;           // 已经在按着了 → 什么都不做（一跳收敛）
+            s.bCantAliveTimeOver = true;
+            A11yLog.Debug("[SummonKeeper] 定身结束把标记翻回 false → 当场按回 true");
+        }
+        catch { }
+    }
+
+    /// <summary>按 servant 懒订"定身结束"那条单位级事件（每只毛猴一条集子）。
+    /// <c>FServantInstanceBase.ServantEventCollection</c> 是 protected（b1\FServantInstanceBase.cs:212），
+    /// 所以这里用 servant 自己的 <c>Owner</c>（AActor，public，同文件 :204）取集子。
+    /// 群殴模式关着时不订（零成本）；已经订过的不重订（<see cref="_markHandlers"/> 按引用记）。</summary>
+    static void TrySubscribeMarkEvent(FServantInstanceBase s)
+    {
+        if (!_enabled || s == null) return;
+        if (_markHandlers.ContainsKey(s)) return;
+        try
+        {
+            var owner = s.Owner;
+            if (owner == null || owner.IsDestroyed) return;
+            var col = BUS_EventCollectionCS.Get(owner);
+            if (col == null) return;
+            var handler = new Del_Void_Bool(v => OnMarkSummonCantLifeOver(s, v));
+            col.Evt_MarkSummonCantLifeOver += handler;   // 只能 +=（官方 Delegate.Combine）
+            _markHandlers[s] = handler;
+        }
+        catch { }
+    }
+
     /// <summary>mod DeInit 时调用。</summary>
-    /// <remarks>只停轮询，**不释放**已经按下的标记。原因：热重载（Ctrl+F5）时新实例会立刻重新接管，
+    /// <remarks>只停轮询与退订，**不释放**已经按下的标记。原因：热重载（Ctrl+F5）时新实例会立刻重新接管，
     /// 这里若先放开、游戏恰好插一帧 Tick，毛猴就当场消失（用户会以为"热重载把猴子弄没了"）。
     /// 开关关着时本来就没有标记可释放；真卸载 mod 后残留的标记会被游戏自己清场（换图/复活/过场）带走。</remarks>
     public static void Stop()
@@ -147,16 +395,48 @@ public static class SummonKeeper
         _started = false;
         try { _pollTimer?.Dispose(); } catch { }
         _pollTimer = null;
+        // 2026-10-12（第 1.6 条）：退订四条事件（注册/清场/被杀/定身结束）
+        try
+        {
+            if (_bgsSubscribed && _bgs != null)
+            {
+                if (_onRegisterServant != null) _bgs.Evt_RegisterServantSvr -= _onRegisterServant;
+                if (_onClearAllSummon != null) _bgs.Evt_ClearAllSummon -= _onClearAllSummon;
+            }
+            if (_bgwSubscribed && _bgw != null && _onSummonBeKilled != null)
+                _bgw.Evt_BGW_OnSummonBeKilled -= _onSummonBeKilled;
+        }
+        catch { }
+        _bgs = null;
+        _bgw = null;
+        _onRegisterServant = null;
+        _onClearAllSummon = null;
+        _onSummonBeKilled = null;
+        _bgsSubscribed = false;
+        _bgwSubscribed = false;
+        _eventDriven = false;
+        _gotRegisterEvent = false;
+        _gotBeKilledEvent = false;
+        _markHandlers.Clear();      // 单位级集子随单位一起没了，退订交回游戏
         A11yLog.Info("[SummonKeeper] 群殴模式轮询已停止");
     }
 
     /// <summary>开关入口（设置菜单与 Ctrl+X 共用，走 SettingsRegistry.SetBool → 这里）。
-    /// 改完立刻在游戏线程跑一趟：开 = 当场接管场上已有的毛猴；关 = 当场放开（它们按游戏自己的流程散去）。</summary>
+    /// 改完立刻在游戏线程跑一趟：开 = 当场接管场上已有的毛猴；关 = 当场放开（它们按游戏自己的流程散去）。
+    /// 2026-10-12（第 1.6 条）：开的时候顺带把事件订上（订上后 1 秒表降成 5 秒对账）。</summary>
     public static void SetEnabled(bool on)
     {
         if (_enabled == on) return;   // 值没变（冷启动贴配置值 / 菜单里设同值）→ 不重复干活
         _enabled = on;
-        try { FThreading.RunOnGameThread(() => Pass(on ? PassReason.Enable : PassReason.Disable)); }
+        _nextReconcileMs = 0;         // 这一趟之后紧接着还要跑第一趟
+        try
+        {
+            FThreading.RunOnGameThread(() =>
+            {
+                if (on) TryInitEvents();
+                Pass(on ? PassReason.Enable : PassReason.Disable);
+            });
+        }
         catch (Exception ex) { A11yLog.Warning($"[SummonKeeper] 切换异常: {ex.Message}"); }
     }
 
@@ -220,6 +500,10 @@ public static class SummonKeeper
                 SpeakAfterToggle($"已接管{held}只毛猴");
             else if (reason == PassReason.Disable && released > 0)
                 SpeakAfterToggle("毛猴已收回");
+
+            // 2026-10-12（第 1.6 条）：事件认领那一趟（Claim）不改日志口径——它复用下面那条
+            // "群殴模式按住毛猴: 本轮N只"（实机对账"新毛猴到场 → 当拍按住"就看那一行），
+            // 稳着的时候一行都不写（与老口径"静着不写"一致），不另加"只写不读"的备查探针。
 
             if (changed > 0 || released > 0)
                 A11yLog.Info($"[SummonKeeper] 群殴模式{(reason == PassReason.Disable ? "放开" : "按住")}毛猴: "
@@ -309,6 +593,10 @@ public static class SummonKeeper
                     continue;
 
                 _aliveMonkeys.Add(s);
+                // 2026-10-12（第 1.6 条）：懒订"定身结束把标记翻回去"那条单位级事件
+                // （发点 b1\BUS_BeImmobilizedComp.cs:342，写点 b1\BUS_SummonBehaviorComp.cs:56）。
+                // 群殴模式关着时本函数直接不订（TrySubscribeMarkEvent 第一句就返回）。
+                TrySubscribeMarkEvent(s);
             }
         }
         return _aliveMonkeys.Count;

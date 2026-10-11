@@ -85,18 +85,56 @@ public static class CombatGate
     /// <summary>刷新节流（毫秒）：OnTick 每 2 秒驱动，节流后约 1 秒一次。</summary>
     const int POLL_INTERVAL_MS = 1000;
 
-    /// <summary>Boss 战认人时，缓存列表认不出单位 → 要一次最新全量列表的最小间隔（2026-09-19）。
-    /// 蟋蟀刚冒出来时场景缓存（3 秒一刷）里可能还没有它，但也不能每次轮询都全量枚举。</summary>
-    const int FRESH_BOSS_SCAN_MS = 2000;
-
     /// <summary>豁免单位日志节流（毫秒）：蟋蟀在场时每 10 秒最多写一行，不刷屏。</summary>
     const int EXEMPT_LOG_INTERVAL_MS = 10000;
 
     /// <summary>"认不出是谁挑事"时，判定附近豁免单位（蟋蟀）的半径（米）。蟋蟀会飞、巡逻范围大，给得宽松。</summary>
     const double EXEMPT_NEARBY_RADIUS_M = 500.0;
 
-    /// <summary>最近一次"要最新列表认 Boss"的时刻。</summary>
-    static long _lastFreshBossScanMs;
+    // ════════════════ 2026-10-12：事件驱动（第 1.1 + 1.5 条）════════════════
+    // 替掉什么：① 1.1 那笔"认 Boss 就 cached:false 全量枚举 + 2 秒节流"（原 FRESH_BOSS_SCAN_MS，
+    //   这里连同 _lastFreshBossScanMs 一起删除）；② 1.5 进/出战斗只能靠 1 秒轮询自己算。
+    // 依据（反编译实锤，行号见 docs 与本次报告）：
+    //   · 游戏口径"正在 Boss 战"就是 BossBarInfo.Count != 0
+    //     —— b1\BPC_BattleMainInfoData.cs:160-163 IsInBossBattle() { return BossBarInfo.Count != 0; }
+    //   · 那张表在哪：b1\BPC_BattleMainInfoData.cs:38（GSBindList<UnitBarInfo> BossBarInfo）、
+    //     接口 b1\IBPC_BattleMainInfoData.cs:10；取法是玩家控制器上的
+    //     BGU_DataUtil.GetReadOnlyData<BPC_BattleMainInfoData>(控制器)
+    //     —— 游戏自己在 b1\BUS_UnitBarInfoComp.cs:139 取的就是同一个数据对象。
+    //   · 增删事件：b1\GSBindList.cs:67（OnAdd）/ :69（OnRemove）；游戏 HUD 也是订这两条
+    //     —— B1UI.GSUI\BI_UnitBarListCS.cs:70-71。
+    //   · 写点：b1\BPS_BattleMainInfoComp.cs:325（加）/ :334、:127（删），
+    //     分别由 :528 Evt_SetBossBar（**带 actor 载荷**）与 b1\BUS_UnitBarInfoComp.cs:203
+    //     Evt_TryRemoveBossBarInfo 驱动。
+    //   · 进/出战斗边沿：b1\BGW_EventCollection.cs:1500/1504，发点
+    //     b1\BGS_GlobalBattleStateSystem.cs:116/164（被 BGUChr.IsPlayerControlled() 守着）；
+    //     官方订阅 B1UI.GSUI\BIS_BossRushBattleManager.cs:40/42。
+    // 坑（写在最前面，改代码前先读）：
+    //   · 事件只能 += 不能 = （官方用 Delegate.Combine，见 :40/42 那两行）。
+    //   · 游戏的 IsInBattle 是"仇恨标志"（远处怪亮血条也置位），**不能**拿它当判据；
+    //     BUS_UnitBarInfoComp.TickIsInBattle（:265）是 private void，订不了。
+    //   · ExemptOnly/Unknown 三态与 1.5 秒粘滞是 mod 自己的政策，事件不带距离也不带单位，
+    //     事件到了只当"可能要变"的敲门砖，判据仍按老口径现算。
+    //   · 订阅成功后**立刻按老办法跑一次**（读者把静态表清过一次，不等事件也不能缺状态）。
+    static BPC_BattleMainInfoData? _bossBarData;          // 已订的那张表（换图后游戏换对象 → 引用不同即重订）
+    static bool _bossBarSubscribed;
+    static BGW_EventCollection? _battleEvents;            // 全局事件集（进/出战斗）
+    /// <summary>进/出战斗边沿（全限定：<c>Del_Void</c> 在 <c>b1.EventDelDefine</c> 与 <c>B1UI.GSUI</c> 里同名，
+    /// 不写全名会 CS0104）。</summary>
+    static b1.EventDelDefine.Del_Void? _onPlayerInBattle;
+    static b1.EventDelDefine.Del_Void? _onPlayerLeaveBattle;
+    static Action<UnitBarInfo>? _onBossBarAdd;             // b1\GSBindList.cs:67 OnAdd
+    static Action<int, UnitBarInfo>? _onBossBarRemove;     // b1\GSBindList.cs:69 OnRemove
+    static bool _battleEventsSubscribed;
+    static bool _eventDriven;                             // 任一订阅成功即为真（Poll 早退 + SceneMonitor 闸门）
+    static bool _gotBossBarEvent;                         // 第一次真收到 Boss 条增删（实机对账一行 Info）
+    static bool _gotBattleEdgeEvent;                      // 第一次真收到进/出战斗边沿（同上）
+
+    /// <summary>本支轮询是否已被游戏事件接管（SceneMonitor 的 2 秒心跳据此给全场枚举上闸）。
+    /// 订阅成功即真；失败保持 false → 老路径原样兜底，功能不会因为事件挂不上而消失。</summary>
+    public static bool EventDriven => _eventDriven;
+    /// <summary>2026-10-12 用：本类是否已经跑过至少一次"事件驱动的状态判定"（实机对账用）。</summary>
+    static bool _eventPathUsed;
     /// <summary>最近一次写"豁免单位"日志的时刻。</summary>
     static long _lastExemptLogMs;
     /// <summary>最近一次写"Boss 战标志单位"诊断日志的时刻。</summary>
@@ -110,7 +148,12 @@ public static class CombatGate
     static long _lastPollMs;
     static bool _prevActive;
 
-    /// <summary>游戏线程轮询（SceneMonitor.OnTick 调用，内部自带节流与异常保护）。</summary>
+    /// <summary>游戏线程轮询（SceneMonitor.OnTick 调用，内部自带节流与异常保护）。
+    /// <b>2026-10-12 起：订阅上游戏事件后这里整支早退</b>——进/出战斗的边沿由游戏喊
+    /// （Evt_NotifyPlayerInBattle / Evt_NotifyPlayerLeaveBattle），Boss 条增删由 BossBarInfo 的
+    /// OnAdd/OnRemove 喊，再不需要每 2 秒"读玩家 Boss 标志 + 枚举全场认人"。
+    /// 早退一律留兜底：事件没订上（_eventDriven=false）时老路径一字未改照跑——
+    /// 认不出 Boss 那笔全量枚举也就只在这种情况下发生。</summary>
     public static void Poll()
     {
         var now = (long)Environment.TickCount;
@@ -125,6 +168,16 @@ public static class CombatGate
                 return;
             }
 
+            // 兜底语义保持不变：先尝试补订（世界起来前订不上、换图后事件集换对象都靠这里）。
+            // 订阅本身是幂等的，订上之后这一句只做两次引用比对。真正的早退在下一行。
+            TryInitSubscriptions();
+
+            // ── 2026-10-12 事件驱动早退（第 1.1 + 1.5 条）──
+            // 订上了就交给事件：进/出战斗的边沿、Boss 条的增删都会当场把状态算出来。
+            // 这里不再枚举任何东西；SceneMonitor 那支 2 秒心跳也靠 EventDriven 给全场枚举上闸。
+            if (_eventDriven) return;
+
+            // ── 以下为兜底老路径（与 2026-10-12 之前逐字相同）──
             var kind = ReadCombatKind();
             if (kind != CombatKind.None)
             {
@@ -142,15 +195,284 @@ public static class CombatGate
         }
     }
 
-    /// <summary>场景切换复位（PreLoadMap 时调用）：防交战标志跨图残留导致按键长期禁用。</summary>
+    /// <summary>事件敲门砖：进/出战斗边沿或 Boss 条增删到了 → 当场按老口径算一次状态。
+    /// 判据（30 米门槛、蟋蟀/环境猎物豁免、三态认人、1.5 秒粘滞）一个字没改——
+    /// 事件不带距离也不带单位，它只是"现在可能要变"的通知，结论仍由 <see cref="ReadCombatKind"/> 现算。</summary>
+    static void EvaluateNow()
+    {
+        try
+        {
+            if (_eventPathUsed == false)
+            {
+                _eventPathUsed = true;
+                A11yLog.Info("[CombatGate] ✅ 事件驱动已接管战斗判定（全场枚举只在日志/兜底路径上出现）");
+            }
+            if (!GameState.IsInGame)
+            {
+                _lastSeenInBattleMs = 0;
+                SetActive(false, CombatKind.None);
+                return;
+            }
+            long now = Environment.TickCount;
+            var kind = ReadCombatKind();
+            if (kind != CombatKind.None)
+            {
+                _lastSeenInBattleMs = now;
+                SetActive(true, kind);
+            }
+            else if (IsActive && now - _lastSeenInBattleMs >= HYSTERESIS_MS)
+            {
+                SetActive(false, CombatKind.None);
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[CombatGate] 事件判定异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>场景切换复位（PreLoadMap 时调用）：防交战标志跨图残留导致按键长期禁用。
+    /// 2026-10-12：顺手放开对旧图那张 Boss 表/全局事件集的引用（游戏会换新对象，TryInitSubscriptions
+    /// 发现引用不同会自己重订）。<b>不动 <see cref="_eventDriven"/></b>：换图后没订上新表之前，
+    /// 兜底老路径照跑，不会出现"事件没了、轮询也停了"的空窗。</summary>
     public static void Reset()
     {
         _lastSeenInBattleMs = 0;
         _lastPollMs = 0;
+        _bossBarData = null;
+        _bossBarSubscribed = false;
+        _battleEvents = null;
+        _battleEventsSubscribed = false;
         SetActive(false, CombatKind.None);
     }
 
-    /// <summary>读当前交战状态：Boss 战 / 普通小怪战（近身才计）/ 无。</summary>
+    /// <summary>热重载/卸载退订（2026-10-12 新增）。
+    /// <b>需要 ModMain.DeInit 加一行 <c>CombatGate.Stop();</c></b>（ModMain 不在本次改造名单里，
+    /// 这里只把入口留出来；不加也能跑——下次 SceneMonitor.OnTick 会重订，
+    /// 代价是旧程序集那条回调可能多挂一轮）。</summary>
+    public static void Stop()
+    {
+        try { UnsubscribeBossBarList(); } catch { }
+        if (_battleEventsSubscribed && _battleEvents != null)
+        {
+            try
+            {
+                if (_onPlayerInBattle != null) _battleEvents.Evt_NotifyPlayerInBattle -= _onPlayerInBattle;
+                if (_onPlayerLeaveBattle != null) _battleEvents.Evt_NotifyPlayerLeaveBattle -= _onPlayerLeaveBattle;
+            }
+            catch { }
+        }
+        _onPlayerInBattle = null;
+        _onPlayerLeaveBattle = null;
+        _battleEvents = null;
+        _battleEventsSubscribed = false;
+        _eventDriven = false;      // 热重载后由新实例重订；没订上之前老路径兜底
+        _eventPathUsed = false;
+        _gotBossBarEvent = false;
+        _gotBattleEdgeEvent = false;
+    }
+
+    // ════════════════ 订阅（2026-10-12，第 1.1 + 1.5 条）════════════════
+
+    /// <summary>补订游戏事件（幂等，每 2 秒心跳里白跑两次引用比对）。两条各自独立：
+    /// 哪条订不上，哪条相关的老路径就照旧兜底，互不牵连。</summary>
+    static void TryInitSubscriptions()
+    {
+        try { SubscribeBossBarList(); } catch (Exception ex) { A11yLog.Warning($"[CombatGate] Boss 条订阅异常: {ex.Message}"); }
+        try { SubscribeBattleEdges(); } catch (Exception ex) { A11yLog.Warning($"[CombatGate] 进/出战斗订阅异常: {ex.Message}"); }
+    }
+
+    /// <summary>① 订"Boss 血条列表"的增删（第 1.1 条）。
+    /// 依据：b1\BPC_BattleMainInfoData.cs:38 声明 GSBindList&lt;UnitBarInfo&gt; BossBarInfo、
+    /// b1\GSBindList.cs:67/69 是它的 OnAdd/OnRemove 事件；游戏 HUD 就是这么订的
+    /// （B1UI.GSUI\BI_UnitBarListCS.cs:70-71）。写点在 b1\BPS_BattleMainInfoComp.cs:325（加）/
+    /// :334、:127（删），分别由 :528 Evt_SetBossBar（带 actor 载荷）与
+    /// b1\BUS_UnitBarInfoComp.cs:203 Evt_TryRemoveBossBarInfo 驱动。
+    /// 订阅成功后**立刻跑一次**（Apply() 的老办法），不等事件也不缺状态。</summary>
+    static void SubscribeBossBarList()
+    {
+        var data = ReadBossBarData();
+        if (data == null) return;                 // 还没进游戏/控制器没起来：下轮心跳再试
+        if (_bossBarSubscribed && ReferenceEquals(_bossBarData, data)) return;   // 已订且还是同一张表
+
+        // 换图/换控制器：游戏换了新的数据对象 → 释放旧引用（旧表随旧对象一起销毁，退订失败也无妨）
+        UnsubscribeBossBarList();
+
+        _onBossBarAdd = OnBossBarAdd;
+        _onBossBarRemove = OnBossBarRemove;
+        data.BossBarInfo.OnAdd += _onBossBarAdd;
+        data.BossBarInfo.OnRemove += _onBossBarRemove;
+        _bossBarData = data;
+        _bossBarSubscribed = true;
+        _eventDriven = true;
+        A11yLog.Info("[CombatGate] ✅ 已订阅 Boss 血条列表增删"
+                     + $"（BossBarInfo.OnAdd/OnRemove，当前 {data.BossBarInfo.Count} 条）——Boss 认人改事件驱动");
+
+        // 订上那一刻立刻按老办法跑一次（GSBindList 值不变不回调，不能等它自己响）
+        EvaluateNow();
+    }
+
+    /// <summary>退订 Boss 条（热重载/换表）。</summary>
+    static void UnsubscribeBossBarList()
+    {
+        if (_bossBarSubscribed && _bossBarData != null)
+        {
+            try
+            {
+                if (_onBossBarAdd != null) _bossBarData.BossBarInfo.OnAdd -= _onBossBarAdd;
+                if (_onBossBarRemove != null) _bossBarData.BossBarInfo.OnRemove -= _onBossBarRemove;
+            }
+            catch { }
+        }
+        _bossBarSubscribed = false;
+        _onBossBarAdd = null;
+        _onBossBarRemove = null;
+        _bossBarData = null;
+    }
+
+    /// <summary>② 订"玩家进/出战斗"的边沿（第 1.5 条，半能——门槛/豁免/粘滞仍是 mod 自己的政策）。
+    /// 依据：b1\BGW_EventCollection.cs:1500（Evt_NotifyPlayerInBattle）/ :1504（Evt_NotifyPlayerLeaveBattle），
+    /// 载荷为空（Del_Void）；发点 b1\BGS_GlobalBattleStateSystem.cs:116/164，
+    /// 两处都被 <c>BGUChr.IsPlayerControlled()</c> 守着（只对玩家角色发）；
+    /// 官方订阅 B1UI.GSUI\BIS_BossRushBattleManager.cs:40/42。
+    /// 注意：游戏的 IsInBattle 是"仇恨标志"（远处怪亮血条也会置位），
+    /// 所以这里**只把事件当敲门砖**，绝不用它当判据。</summary>
+    static void SubscribeBattleEdges()
+    {
+        var world = WkUtils.GetWorld();
+        if (world == null) return;
+        var col = BGW_EventCollection.Get(world);
+        if (col == null) return;
+        if (_battleEventsSubscribed && ReferenceEquals(_battleEvents, col)) return;   // 已订同一张集
+
+        if (_battleEventsSubscribed && _battleEvents != null)
+        {
+            try
+            {
+                if (_onPlayerInBattle != null) _battleEvents.Evt_NotifyPlayerInBattle -= _onPlayerInBattle;
+                if (_onPlayerLeaveBattle != null) _battleEvents.Evt_NotifyPlayerLeaveBattle -= _onPlayerLeaveBattle;
+            }
+            catch { }
+            _battleEventsSubscribed = false;
+        }
+
+        _onPlayerInBattle = OnPlayerInBattle;
+        _onPlayerLeaveBattle = OnPlayerLeaveBattle;
+        col.Evt_NotifyPlayerInBattle += _onPlayerInBattle;          // 事件只能 +=（官方用 Delegate.Combine）
+        col.Evt_NotifyPlayerLeaveBattle += _onPlayerLeaveBattle;
+        _battleEvents = col;
+        _battleEventsSubscribed = true;
+        _eventDriven = true;
+        A11yLog.Info("[CombatGate] ✅ 已订阅 Evt_NotifyPlayerInBattle / Evt_NotifyPlayerLeaveBattle"
+                     + "（进/出战斗边沿，事件驱动；距离门槛/豁免/粘滞仍按 mod 自有政策现算）");
+    }
+
+    /// <summary>游戏喊"玩家进战斗了"（BGS_GlobalBattleStateSystem.cs:116）→ 当拍算一次。</summary>
+    static void OnPlayerInBattle()
+    {
+        if (!_gotBattleEdgeEvent)
+        {
+            _gotBattleEdgeEvent = true;
+            A11yLog.Info("[CombatGate] 📣 首次收到 Evt_NotifyPlayerInBattle（进战斗边沿，事件驱动生效）");
+        }
+        EvaluateNow();
+    }
+
+    /// <summary>游戏喊"玩家脱战了"（BGS_GlobalBattleStateSystem.cs:164）→ 当拍算一次；
+    /// 1.5 秒粘滞照旧在 <see cref="EvaluateNow"/> 里生效，脱战不会当拍抖掉。</summary>
+    static void OnPlayerLeaveBattle()
+    {
+        if (!_gotBattleEdgeEvent)
+        {
+            _gotBattleEdgeEvent = true;
+            A11yLog.Info("[CombatGate] 📣 首次收到 Evt_NotifyPlayerLeaveBattle（脱战边沿，事件驱动生效）");
+        }
+        EvaluateNow();
+    }
+
+    /// <summary>Boss 血条新增（载荷 = 那条 UnitBarInfo，带 UnitGuid）→ 当拍算一次。
+    /// 依据：BPS_BattleMainInfoComp.OnSetBossBar 的 IsAdd 分支（:321-328）→ GSBindList.Add → :224 OnAdd。</summary>
+    static void OnBossBarAdd(UnitBarInfo info)
+    {
+        if (!_gotBossBarEvent)
+        {
+            _gotBossBarEvent = true;
+            A11yLog.Info("[CombatGate] 📣 首次收到 BossBarInfo.OnAdd（Boss 血条出现，事件驱动认人生效）");
+        }
+        EvaluateNow();
+    }
+
+    /// <summary>Boss 血条移除 → 当拍算一次（BPS_BattleMainInfoComp.OnSetBossBar 的删除分支 :330-337、
+    /// 以及 :127 OnTryRemoveBossBarInfo）→ GSBindList.Remove → :243 OnRemove。</summary>
+    static void OnBossBarRemove(int index, UnitBarInfo info)
+    {
+        if (!_gotBossBarEvent)
+        {
+            _gotBossBarEvent = true;
+            A11yLog.Info("[CombatGate] 📣 首次收到 BossBarInfo.OnRemove（Boss 血条消失，事件驱动认人生效）");
+        }
+        EvaluateNow();
+    }
+
+    /// <summary>读玩家控制器上那张 Boss 表（b1\BPC_BattleMainInfoData.cs:38）。
+    /// 取法与游戏自己一致（b1\BUS_UnitBarInfoComp.cs:139 取的是同一个数据对象）；
+    /// 直接用 <c>GetReadOnlyData&lt;BPC_BattleMainInfoData&gt;</c>，与 mod 里读
+    /// <c>BPC_PlayerRoleData</c> 的写法同源（BM\Navigation\MeditationOverview.cs:216）。
+    /// 读不到返回 null（调用方一律当"还没就绪"处理，下轮再试）。</summary>
+    static BPC_BattleMainInfoData? ReadBossBarData()
+    {
+        try
+        {
+            var player = WkUtils.GetControlledPawn();
+            if (player == null || player.IsDestroyed) return null;
+            var controller = player.GetController();
+            if (controller == null) return null;
+            return BGU_DataUtil.GetReadOnlyData<BPC_BattleMainInfoData>(controller);
+        }
+        catch { return null; }
+    }
+
+    /// <summary>游戏口径"正在 Boss 战" = BossBarInfo.Count != 0
+    /// （b1\BPC_BattleMainInfoData.cs:160-163 IsInBossBattle()）。读不到表返回 false
+    /// —— 与老路径"读不到玩家血条数据 → playerBossFlag=false"同口径。</summary>
+    static bool ReadBossBarActive()
+    {
+        var data = ReadBossBarData();
+        return data != null && data.BossBarInfo.Count != 0;
+    }
+
+    /// <summary>把 Boss 表里的单位解成 actor 列表（认人要用 actor 判豁免）。
+    /// UnitBarInfo 只有 UnitGuid（b1\UnitBarInfo.cs:5），走 b1\BGU_DataUtil.cs:267
+    /// <c>GetActorByGuid(WorldContext, UnitGuid)</c> 解回 actor；解不出来的那条跳过
+    /// （宁慢不错：真一个都解不出来 → 与老路径"没人认领标志"同为 Unknown）。</summary>
+    static List<AActor> ResolveBossBarActors()
+    {
+        var list = new List<AActor>();
+        try
+        {
+            var data = ReadBossBarData();
+            if (data == null) return list;
+            var world = WkUtils.GetWorld();
+            if (world == null) return list;
+            var bars = data.BossBarInfo;
+            for (int i = 0; i < bars.Count; i++)
+            {
+                var info = bars[i];
+                if (info == null || string.IsNullOrEmpty(info.UnitGuid)) continue;
+                var actor = BGU_DataUtil.GetActorByGuid(world, info.UnitGuid);
+                if (actor == null || actor.IsDestroyed) continue;
+                list.Add(actor);
+            }
+        }
+        catch { }
+        return list;
+    }
+
+    /// <summary>读当前交战状态：Boss 战 / 普通小怪战（近身才计）/ 无。
+    /// 2026-10-12：Boss 那一半（③④）改走玩家控制器上的 BossBarInfo 表
+    /// （游戏口径"正在 Boss 战"就是它非空，见 b1\BPC_BattleMainInfoData.cs:160-163），
+    /// 不再需要"认不出就全量枚举"那一笔；小怪那一半（②）口径一字未改。
+    /// 玩家自己的 PlayerInBossBattle 标志仍留着当**兜底**（Boss 表读不到时不能瞎放行）。</summary>
     static CombatKind ReadCombatKind()
     {
         var player = WkUtils.GetControlledPawn();
@@ -164,6 +486,11 @@ public static class CombatGate
             var playerBar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(player);
             playerBossFlag = playerBar != null && playerBar.PlayerInBossBattle;
         }
+
+        // ①' 2026-10-12 新口径：游戏自己那张 Boss 血条表现算（BossBarInfo.Count != 0 就是 Boss 战）。
+        //    它比"每帧同步到每个单位血条数据上的 PlayerInBossBattle"更直接，也带得出是谁在打。
+        var bossBarData = ReadBossBarData();
+        bool bossBarActive = bossBarData != null && bossBarData.BossBarInfo.Count != 0;
 
         // ② 场上怪物：Boss 条/精英条 → Boss 战；交战（IsInBattle）且近身 → 小怪战。
         //    玩家 IsInBattle 只是"仇恨"标志，远处怪亮血条也会置位——必须加距离门槛，
@@ -187,9 +514,9 @@ public static class CombatGate
         }
 
         // ③ Boss 战：认一下是谁在打——只有豁免单位（蟋蟀）挑起的，不算战斗（2026-09-19 用户需求）
-        if (playerBossFlag)
+        if (bossBarActive || playerBossFlag)
         {
-            switch (JudgeBossFight(allowFreshScan: true, logDiag: true))
+            switch (JudgeBossFight(allowFreshScan: !_eventDriven, logDiag: true))
             {
                 case BossJudge.Real:
                     return CombatKind.Boss;
@@ -221,30 +548,71 @@ public static class CombatGate
         ExemptOnly,
     }
 
-    /// <summary>Boss 战认人：场上有非豁免单位带着 Boss 战标志 → Real；只有豁免单位（蟋蟀）→ ExemptOnly；
-    /// 一个单位都没认到 → Unknown。场景缓存里没人认领标志时，allowFreshScan=true 才要一次最新全量列表（节流 2 秒）。</summary>
+    /// <summary>Boss 战认人（三态）：有非豁免单位 → Real；只有豁免单位（蟋蟀）→ ExemptOnly；
+    /// 一个都没认到 → Unknown。
+    /// <para>2026-10-12 改事件驱动：认人的数据源换成<b>玩家控制器上的 Boss 血条表</b>
+    /// （b1\BPC_BattleMainInfoData.cs:38 / :160-163）——它就是游戏口径的"正在 Boss 战"，
+    /// 而且每条带 UnitGuid，解回 actor 就能按老规矩判豁免（三态语义、蟋蟀豁免、环境猎物豁免全不变）。
+    /// 列表里那几条**天然都带着 Boss 战标志**（BPS_BattleMainInfoComp.cs:325 只往这张表里加），
+    /// 所以不再逐个去读 PlayerInBossBattle。</para>
+    /// <para>兜底：Boss 表读不到、或者表里条目解不出 actor（换图/单位已销毁）时，
+    /// 退到老路径 <see cref="ScanBossFlagUnits"/>（cached=true 场景缓存，不强制全量）。
+    /// <paramref name="allowFreshScan"/> 因为已无消费者而保留形参（调用点仍按语义传值），
+    /// 事件驱动下传 false —— 1.1 那笔"2 秒节流全量枚举"就此不再发生。</para></summary>
     static BossJudge JudgeBossFight(bool allowFreshScan, bool logDiag)
     {
-        var judge = ScanBossFlagUnits(WorldEntityScanner.GetEnemyActors(cached: true), logDiag);
+        // ① 游戏口径的 Boss 血条表（事件驱动的主力数据源）
+        var bars = ResolveBossBarActors();
+        if (bars.Count > 0)
+        {
+            var r = ScanBossUnits(bars, allFlagged: true, logDiag);
+            if (r != BossJudge.Unknown) return r;
+            // 表里有东西却一个都没解出 actor：落到下面的老路径（宁慢不错）
+        }
+
+        // ② 兜底老路径：场上带着 Boss 战标志的单位（场景缓存，不强制全量）
+        var judge = ScanBossFlagUnits(WorldEntityScanner.GetEnemyActors(cached: true), logDiag,
+                                      out bool anyFlagInFallback);
         if (judge != BossJudge.Unknown) return judge;
-        if (!allowFreshScan) return BossJudge.Unknown;
-        long now = Environment.TickCount;
-        if (now - _lastFreshBossScanMs < FRESH_BOSS_SCAN_MS) return BossJudge.Unknown;
-        _lastFreshBossScanMs = now;
-        return ScanBossFlagUnits(WorldEntityScanner.GetEnemyActors(cached: false), logDiag);
+        // 2026-10-12：认不出时不再做 cached:false 的全量枚举（原 FRESH_BOSS_SCAN_MS 节流那一笔已删）——
+        // Boss 条一到事件就把结论送来了，这里最多是"这一拍还没有人认领标志"。
+
+        // 诊断日志：Boss 表在（游戏说这是 Boss 战）但一个 actor 都没解出来、老路径也没人认领标志时，
+        // 仍按 10 秒节流留一行，免得"⚠ Boss 战认不出是谁"这种排查场景连线索都没有。
+        if (logDiag && !anyFlagInFallback && bars.Count == 0 && ReadBossBarActive() && ThrottleDiag())
+            A11yLog.Info("[CombatGate] 🔎 Boss 血条表非空但单位解不出来（guid→actor 失败，换图中？）→ 按老口径算 Boss 战");
+        return BossJudge.Unknown;
     }
 
-    /// <summary>扫一遍列表里"带着 Boss 战标志"的单位。logDiag 时按 10 秒节流写一行诊断
-    /// （把认到的单位名和是否豁免写进日志——这张表就是以后排查"到底谁在挑事"的唯一依据）。</summary>
-    static BossJudge ScanBossFlagUnits(List<AActor> list, bool logDiag)
+    /// <summary>扫一遍列表里"带着 Boss 战标志"的单位（老路径）。logDiag 时按 10 秒节流写一行诊断
+    /// （把认到的单位名和是否豁免写进日志——这张表就是以后排查"到底谁在挑事"的唯一依据）。
+    /// <paramref name="anyFlag"/> 回传"列表里到底有没有人带着标志"，供调用方区分
+    /// "没人认领"与"认了但全是豁免"。</summary>
+    static BossJudge ScanBossFlagUnits(List<AActor> list, bool logDiag, out bool anyFlag)
     {
-        bool anyFlag = false, anyReal = false;
-        string names = null;
+        var flagged = new List<AActor>();
+        anyFlag = false;
         foreach (var actor in list)
         {
             if (actor == null || actor.IsDestroyed) continue;
             var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
             if (bar == null || !bar.PlayerInBossBattle) continue;
+            anyFlag = true;
+            flagged.Add(actor);
+        }
+        return ScanBossUnits(flagged, allFlagged: false, logDiag);
+    }
+
+    /// <summary>Boss 战认人的公共尾巴：一串"正在 Boss 战"的单位里，只要有一只不豁免 → Real；
+    /// 一只都没有但 <paramref name="allFlagged"/> 为真（事件通道：调用方已确认这些条目都带着标志）→ ExemptOnly；
+    /// 列表为空 → Unknown。logDiag 时按 10 秒节流写一行"谁在挑事"的诊断。</summary>
+    static BossJudge ScanBossUnits(List<AActor> units, bool allFlagged, bool logDiag)
+    {
+        bool anyFlag = false, anyReal = false;
+        string names = null;
+        foreach (var actor in units)
+        {
+            if (actor == null || actor.IsDestroyed) continue;
             anyFlag = true;
             bool exempt = IsExemptFromCombat(actor);
             if (!exempt) anyReal = true;
@@ -257,6 +625,7 @@ public static class CombatGate
             }
             if (anyReal) break;   // 已经确定是真 Boss 战，后面的名字不用再查
         }
+        if (allFlagged && units.Count > 0) anyFlag = true;
         if (logDiag && anyFlag && ThrottleDiag())
             A11yLog.Info($"[CombatGate] 🔎 Boss 战标志单位: {names} → {(anyReal ? "判真 Boss 战" : "判豁免放行")}");
         if (anyReal) return BossJudge.Real;

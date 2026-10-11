@@ -81,6 +81,33 @@ public static class AttackAlertMonitor
     static Del_Void_ActorActorFloat? _onHurt;
     static bool _globalSubscribed;
 
+    // ── 2026-10-12 新增（第 1.2 条）：订"某个单位进战斗" ────────────────────────
+    // 替掉什么：原来靠 RefreshUnitSubs 每 3 秒（实际约 4 秒）一次 cached:false 的
+    // WorldEntityScanner.GetEnemyActors() 全量枚举，把场上所有敌人逐个补订预警事件。
+    // 依据（反编译实锤）：
+    //   · 事件声明 b1\BGS_EventCollectionCS.cs:1007
+    //     <c>public Del_UnitInBattle Evt_BGS_UnitInBattle</c>，委托
+    //     b1.EventDelDefine\Del_UnitInBattle.cs:3
+    //     = (BGUCharacterCS BGUChr, string UnitGuid, int BattleInfoExtendID, bool CanForceLeaveBattle)
+    //     —— 载荷直接带 actor，不用再全量枚举去认人；
+    //   · 发点 b1\BUS_BattleStateComp.cs:1568（只在"这一拍刚变交战"时发，天然是边沿事件）；
+    //   · 官方订阅 b1\BGS_GlobalBattleStateSystem.cs:27、b1\BUS_QuestSpawnWavesComp.cs:552；
+    //   · 取事件集 b1\BGS_GSEventCollection.cs:5511/5516
+    //     <c>BGS_GSEventCollection.Get(UObject)</c>（public static）。
+    // 顺带补的功能洞：起手回调 OnUnitCastSkill 要求"锁定目标必须是玩家"才订阅
+    // （见下面的 :502-503 判据），所以**正在打你毛猴/别的目标的怪永远不被订阅**，
+    // 它之后朝你吐弹道就会漏"弹波铃"。改成进战斗即订阅，这个洞顺带补上。
+    // 坑：这条事件对每个进战斗的单位都发（含友方/召唤物），得自己筛敌我
+    // （BGUIsEnemyTeam + BGUIsUnitDead，与 WorldEntityScanner.IsHostileAlive 同口径）。
+    static BGS_GSEventCollection? _battleEvents;          // 一条够用（game state 那条；Get 返回的就是它）
+    static Del_UnitInBattle? _onUnitInBattle;
+    static bool _battleEventsSubscribed;
+    static bool _eventDriven;                             // 订上了 → RefreshUnitSubs 早退（全场枚举消失）
+    static bool _gotUnitInBattleEvent;                    // 第一次真收到（实机对账一行 Info）
+
+    /// <summary>本支的订阅扫描是否已被游戏事件接管（SceneMonitor 的 2 秒心跳据此给全场枚举上闸）。</summary>
+    public static bool EventDriven => _eventDriven;
+
     // ── 单位级预警订阅簿（key = actor.Address 原生指针）────────
     sealed class UnitSub
     {
@@ -200,6 +227,7 @@ public static class AttackAlertMonitor
             EnsureWarningsLoaded();
             EnsureSkeletonsLoaded();   // 预警表优先、它在后：排铃时 _warnings 先查，查不到才落到 _skeletons
             SubscribeGlobal(context);
+            SubscribeUnitInBattle(context);   // 2026-10-12 第 1.2 条：订"单位进战斗"，替掉 3 秒全场枚举补订
             RefreshUnitSubs();
             EnsureBellTimer();
         }
@@ -221,6 +249,18 @@ public static class AttackAlertMonitor
             }
         }
         catch { }
+        // 2026-10-12：退订"单位进战斗"
+        try
+        {
+            if (_battleEventsSubscribed && _battleEvents != null && _onUnitInBattle != null)
+                _battleEvents.Evt_BGS_UnitInBattle -= _onUnitInBattle;
+        }
+        catch { }
+        _battleEvents = null;
+        _onUnitInBattle = null;
+        _battleEventsSubscribed = false;
+        _eventDriven = false;
+        _gotUnitInBattleEvent = false;
         foreach (var key in _unitSubs.Keys.ToList()) UnsubscribeUnit(key);
         _unitSubs.Clear();
         _lastCastMs.Clear();
@@ -263,6 +303,66 @@ public static class AttackAlertMonitor
     // _onPreciseWinPlayer 三个字段）——它只服务探针那条 🎯精确闪避窗口 日志；而那个事件自 2026-08-26
     // 起不响铃、2026-10-11 起连学习也没有了，挂着纯属白跑。
 
+    /// <summary>2026-10-12 第 1.2 条：订"某个单位进战斗"（<c>Evt_BGS_UnitInBattle</c>）。
+    /// 依据见上面「2026-10-12 新增」那段注释；订阅成功留一行 Info，失败一行 Warning。
+    /// 注意事件只能 <c>+=</c>（官方用 <c>Delegate.Combine</c>，见 BIS_BossRushBattleManager.cs:40/42）。</summary>
+    static void SubscribeUnitInBattle(UObject context)
+    {
+        if (_battleEventsSubscribed) return;
+        try
+        {
+            var col = BGS_EventCollectionCS.Get(context);
+            if (col == null) return;   // 世界还没起来：下轮心跳再试
+            _onUnitInBattle = OnUnitInBattle;
+            col.Evt_BGS_UnitInBattle += _onUnitInBattle;
+            _battleEvents = col;
+            _battleEventsSubscribed = true;
+            _eventDriven = true;
+            A11yLog.Info("[AttackAlert] ✅ 已订阅 Evt_BGS_UnitInBattle（单位进战斗即订阅预警，替掉 3 秒全场枚举）");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[AttackAlert] 单位进战斗订阅失败（老的全场枚举兜底照跑）: {ex.Message}");
+        }
+    }
+
+    /// <summary>某个单位进战斗（游戏线程回调，载荷直接带 actor）。
+    /// 发点 b1\BUS_BattleStateComp.cs:1568；声明 b1\BGS_EventCollectionCS.cs:1007。
+    /// 这里只做"当场订阅"，**不再跑任何全场枚举**：
+    ///   · 跳过玩家自己与已在册单位；
+    ///   · 自己筛敌我（这条事件对每个进战斗单位都发，含友方/召唤物/中立）——
+    ///     口径与 WorldEntityScanner.IsHostileAlive 一致：BGUIsEnemyTeam(玩家,它) 且 !BGUIsUnitDead；
+    ///     读不到玩家（还没进游戏）就先不订，等它下次真起手时由 OnUnitCastSkill 那条老路兜住。
+    ///   · 顺带补的功能洞：原先只有"锁定目标=玩家"的怪才被订阅，正在打毛猴/别的目标的怪永远漏
+    ///     —— 现在进战斗就订上，它之后朝你吐弹道就有"弹波铃"了。</summary>
+    static void OnUnitInBattle(BGUCharacterCS BGUChr, string UnitGuid, int BattleInfoExtendID, bool CanForceLeaveBattle)
+    {
+        try
+        {
+            if (!_gotUnitInBattleEvent)
+            {
+                _gotUnitInBattleEvent = true;
+                A11yLog.Info($"[AttackAlert] 📣 首次收到 Evt_BGS_UnitInBattle（单位进战斗，事件驱动补订生效）：{UnitGuid}");
+            }
+            if (!GameState.IsInGame) return;
+            var actor = BGUChr;
+            if (actor == null || actor.IsDestroyed) return;
+
+            var player = WkUtils.GetControlledPawn();
+            if (player == null || player.IsDestroyed) return;
+            if (ReferenceEquals(actor, player)) return;                  // 玩家自己
+            if (!WorldEntityScanner.IsHostileAlive(player, actor)) return;   // 友方/召唤物/中立：不订
+
+            long key = KeyOf(actor);
+            if (key == 0) return;
+            EnsureUnitSubscribed(actor, key);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[AttackAlert] 单位进战斗处理异常: {ex.Message}");
+        }
+    }
+
     /// <summary>按需订阅（起手事件回调里调用，锁定目标的攻击者立刻挂上预警事件）。</summary>
     static void EnsureUnitSubscribed(AActor actor, long key)
     {
@@ -272,7 +372,11 @@ public static class AttackAlertMonitor
 
     /// <summary>周期扫描补充订阅（3 秒节流），连续缺席 UNSUB_GRACE 次才退订（防抖动）。
     /// 2026-10-11 起它还兼管一件原先由 100ms 调度 Tick 顺手做的事：不在游戏里就整体复位
-    /// （起手账与响铃账作废）。本函数每 2 秒被 SceneMonitor 的后备表调一次，够用。</summary>
+    /// （起手账与响铃账作废）。本函数每 2 秒被 SceneMonitor 的后备表调一次，够用。
+    /// <b>2026-10-12（第 1.2 条）：订上 <c>Evt_BGS_UnitInBattle</c> 之后这里整支早退</b>——
+    /// 补订改由那条事件在"单位进战斗"当拍完成，全场枚举（这笔最贵的开销，每 3~4 秒一次
+    /// <c>cached:false</c>）从此不再发生。退订宽限记账（MissCount / LastActivity）保留：
+    /// 事件路径下不退订也不漏铃，兜底路径下照旧按老规矩收摊。</summary>
     static void RefreshUnitSubs()
     {
         var now = Environment.TickCount;
@@ -282,6 +386,12 @@ public static class AttackAlertMonitor
         // 离开游戏（回主菜单/换档）：起手账与响铃账全部作废，防串到下一场
         if (!GameState.IsInGame) { ResetBattleState(); return; }
 
+        // ── 2026-10-12 事件驱动早退（第 1.2 条）──
+        // 订上了就交给 Evt_BGS_UnitInBattle：这里不再枚举任何东西。
+        // 唯一例外见下面那行"缓存暖场"——它只在换图之后的第一拍发生一次。
+        if (_eventDriven) { WarmSceneCacheOnce(); return; }
+
+        // ── 以下为兜底老路径（与 2026-10-12 之前逐字相同）──
         List<AActor> enemies;
         // 强制枚举（默认 cached=false）：本路径是 3s 周期缓存刷新者——战斗订阅要最新，
         // 顺带把 WorldEntityScanner 的场景缓存刷新到最新，CombatGate/TryCollectBosses/菜单共用（2026-08-27）
@@ -310,6 +420,26 @@ public static class AttackAlertMonitor
                 now - kv.Value.LastActivity > UNIT_INACTIVE_MS)
                 UnsubscribeUnit(kv.Key);
         }
+    }
+
+    /// <summary>2026-10-12 补的"缓存暖场"（第 1.2 条的配套，不改任何既有文件）：
+    /// 撤掉这笔 3 秒 <c>cached:false</c> 全量枚举之后，<see cref="WorldEntityScanner"/> 的场景缓存
+    /// 就少了一个周期性刷新者（原来它的注释明写"本路径是 3s 周期缓存刷新者"，CombatGate /
+    /// TryCollectBosses / 菜单共用那份缓存）。换图时 <c>SceneMonitor</c> 会
+    /// <c>InvalidateCache()</c>，缓存因此会**空着**——这里只在这种时候各补一次强制枚举。
+    /// 判据很便宜：缓存有内容就直接返回（<c>GetEnemyActors(cached:true)</c> 在缓存为空时
+    /// 自己会重建，所以"空"只会出现在换图后的第一拍）。
+    /// <b>不改任何不在本次名单里的文件</b>，所以用这个办法而不是给 WorldEntityScanner 加属性。</summary>
+    static void WarmSceneCacheOnce()
+    {
+        try
+        {
+            if (WorldEntityScanner.GetEnemyActors(cached: true).Count > 0) return;   // 缓存在场：什么都不做
+            var enemies = WorldEntityScanner.GetEnemyActors();                        // 换图后第一拍：补一次
+            if (enemies.Count > 0)
+                A11yLog.Debug($"[AttackAlert] 场景缓存暖场（换图后补一次全量枚举，收 {enemies.Count} 个敌人）");
+        }
+        catch { }
     }
 
     /// <summary>不在游戏里（回主菜单/换档）整体复位：起手账、响铃、闸门账一律清空，表停掉。
