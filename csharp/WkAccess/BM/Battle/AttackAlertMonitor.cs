@@ -14,23 +14,21 @@ namespace WkAccess.BM.Battle;
 ///   ① 红圈铃（主力）：起手时按敌人当前 montage 名查表（优先官方红圈时刻表 attack-warnings，
 ///      无红圈数据的动画用判定框时刻表 attack-skeletons 兜底），把本动画的各段时刻排上铃，
 ///      动画钟播到"该时刻 − WARN_LEAD_MS(400ms)"就响一声"躲"；密集段（间隔&lt;0.5s）合并成一声。
-///      **红圈事件本身不响铃**（只留探针日志与保活）。
+///      **红圈事件本身不响铃**（2026-10-11 起连订阅都撤了，见下"信号"）。
 ///   ② 弹波生成铃：Evt_OnNotifyStateSpawnProjectileObj 一到（弹道出生）当场响一声"躲"，
 ///      无提前量；自带同怪 600ms 间隔 + 每招 2 声上限，且不走 350ms 全局闸。
 /// 已撤（2026-10-11，用户原话"纯多余、自作多情"，**勿恢复**）："动画不在表内就按距离响默认提前量"
 ///   的保底铃，以及"红圈真出现时补一声"的兜底铃——两条铃的共用出口 FireBeep 与配套的
 ///   _lastBellPerUnit / _bellsPerCast / LEAD_MS / PredictContact / PassCastBellCap 一并删除。
 ///
-/// 信号（全部客户端触发）：
+/// 信号（全部客户端触发。2026-10-11 起只剩这四条——红圈开始/结束、判定框开始/结束、精确闪避窗口
+///   这五条事件随探针一起**退订**了：它们既不响铃，也不再参与任何判断，挂着只是白跑回调）：
 ///   1) 全局 Evt_BGW_UnitCastSkillSuccess(attacker, skillId) —— 怪物起手放技能（排红圈铃的唯一入口）
-///   2) 单位级 Evt_AttackWarnningCheckBegin —— 游戏自带攻击预警（红光）开始（不响铃，只留探针日志）
-///   3) 单位级 Evt_SweepCheckBegin/End —— 攻击判定框开启/关闭（每段攻击都有；判定框时刻表的来源）
-///   4) 全局 GS 级 Evt_SweepCheckInPreciseDodgeRange —— 游戏自带精确闪避窗口（2026-08-25 修正：
-///      单位级从不触发，窗口在动画里位置固定；只留探针日志，2026-08-26 起不响铃）
-///   5) 全局 Evt_BGW_BeHurt —— 命中时刻（只记战斗汇总日志，不参与任何调度）
-///   6) 单位级 Evt_OnNotifyStateSpawnProjectileObj —— 弹波生成（2026-10-03 接入）。弹道出生的
+///   2) 单位级 Evt_PlayMontageCallback —— 技能 montage 的开始/结束（排铃与撤铃的真锚点，见下"时序"）
+///   3) 单位级 Evt_OnNotifyStateSpawnProjectileObj —— 弹波生成（2026-10-03 接入）。弹道出生的
 ///      实时锚点，载荷带弹道ID/飞行速度/波数/朝向；订阅按 actor 挂，天生知道是谁放的。
 ///      提前量 = 弹道飞行时间 = 距离÷速度，与红圈铃独立成账（见"弹波生成铃"段）。
+///   4) 全局 Evt_BGW_BeHurt —— 命中时刻（只记战斗汇总日志，不参与任何调度）
 ///
 /// 时序方案（预警窗口太短 16~266ms，盲人反应需 300~500ms，不能直接当提示音）：
 ///   - 排铃只认两张**官方表**（从游戏 pak 解出来的 attack-warnings 优先 / attack-skeletons 兜底）。
@@ -71,9 +69,11 @@ public static class AttackAlertMonitor
     // 2026-10-11 清理：删掉 public const int LEAD_MS = 700（"命中前 700ms 响躲音"，2026-08-22 广智
     // 锁血实测用户反应中位 ~600ms 定下来的）。它只剩"起手默认提前量保底铃"一处引用，该铃当天撤掉。
 
-    /// <summary>招式测绘探针：把预警事件全部 12 个参数 + 该怪挂起铃决策状态打进日志。
-    /// 2026-08-26 定稿：默认关闭（单铃方案已够用，探针日志极占空间）；排查时改回 true。</summary>
-    public static volatile bool ProbeEnabled = false;
+    // 2026-10-11 清理：招式测绘探针整体删除（`ProbeEnabled` 开关 + ProbeLogWarn / ProbeLogSweep /
+    // ProbeLogWarnEnd / ProbeLogSweepEnd 四条打印 + "铃→判定框"对账那一套）。它当初只为攒招式表的
+    // 数据；招式表当天删除后，探针打出来的东西同样没有任何读者——**只写不读的负资产，不留**。
+    // 连带退订了只服务它的五条事件：Evt_AttackWarnningCheckBegin/End、Evt_SweepCheckBegin/End、
+    // Evt_SweepCheckInPreciseDodgeRange（最后一条连玩家侧兜底订阅 SubscribePlayer 一起撤）。
 
     // ── 全局订阅（BGW_EventCollection 单例，与 BattleDamageMonitor 同模式）────────
     static BGW_EventCollection? _global;
@@ -81,22 +81,12 @@ public static class AttackAlertMonitor
     static Del_Void_ActorActorFloat? _onHurt;
     static bool _globalSubscribed;
 
-    // ── 玩家闪避订阅（玩家自己的 BUS 事件集合；观察"铃→闪避→命中"时间线用）────────
-    static BUS_GSEventCollection? _playerBus;
-    static long _playerBusKey;          // 玩家 actor 原生指针（换 pawn 时重订阅）
-    static b1.EventDelDefine.Del_SweepCheckInPreciseDodgeRange? _onPreciseWinPlayer;  // 精确闪避窗口：疑似从被打者(玩家)集合广播，挂一份兜底
-
     // ── 单位级预警订阅簿（key = actor.Address 原生指针）────────
     sealed class UnitSub
     {
         public long Key;
         public AActor Actor = null!;
         public BUS_GSEventCollection? Col;
-        public Del_AttackWarnningCheckBegin? OnBegin;
-        public Del_AttackWarnningCheckEnd? OnEnd;   // 预警结束（探针时间线：预警窗口实际长度）
-        public Del_SweepCheckBegin? OnSweepBegin;    // 攻击判定框开启（每段攻击都有；无红光技能主锚点）
-        public Del_SweepCheckEnd? OnSweepEnd;        // 判定框关闭（探针：判定窗口实际长度）
-        public Del_SweepCheckInPreciseDodgeRange? OnPreciseDodge;   // 游戏自带精确闪避窗口（未知攻击兜底铃）
         public Del_OnNotifyStateSpawnProjectileObj? OnSpawnBullet;   // 弹波生成（2026-10-03：弹道出生即响一声）
         public Del_PlayMontageCallback? OnMontageCb;   // 2026-10-11：动画开始/结束（替代 100ms 轮询等开播/比对换动画）
         public int LastSkill;      // 最近一次起手的技能号（动画开始事件排铃时要用；0 = 本场还没起手过）
@@ -123,19 +113,16 @@ public static class AttackAlertMonitor
         public int Skill;
         public long Cast;           // 起手 tick
         public string CastKey = ""; // 分组键："动画名#起手tick"
-        public float Pos;           // 目标判定框位置（动画秒；对账匹配用）
+        public float Pos;           // 目标判定框位置（动画秒；到点校验与日志用）
         public long FireAt;         // 计划响铃 tick（2026-10-11 起是**主**时钟：一次性定时器按它排）
         public int LeadMs;          // 提前量（统一 WARN_LEAD_MS）
-        public long FiredAt = -1;   // 实际响铃 tick（-1=未响；对账起点）
         public long MontageAddr;    // 本铃属于哪个 montage 对象（0=未知）——动画结束/打断事件按它精确撤铃
         public int ReArm;           // 到点校验发现"动画还没播到"（变速/暂停）→ 按当前播放位置重排，最多 2 次
         public int RetryCount;      // 撞车延迟重试次数（≥3 撤：防密集段乱序补响）
     }
     static readonly List<SkeletonBell> _skeletonBells = new();
-    static readonly List<SkeletonBell> _skeletonFired = new();  // 已响骨架铃记录（对账"铃→判定框"）
-    const int MAX_SKELETON_FIRED = 64;           // 对账记录上限（防超长招撑爆）
-    const int SKELETON_RECON_WINDOW_MS = 3000;   // 已响骨架铃 3s 内无判定框落地 → 提示
-    const float SKELETON_RECON_TOL_S = 0.25f;    // 对账匹配容差（表内 250ms 合并）
+    // 2026-10-11 清理：_skeletonFired（已响骨架铃记录）与 MAX_SKELETON_FIRED / SKELETON_RECON_WINDOW_MS /
+    // SKELETON_RECON_TOL_S 三个常量只服务探针的"铃→判定框"对账，随探针一并删除。
     static readonly Dictionary<string, List<List<float>>> _skeletons = new();   // 动画名 → 变体(判定框位置秒)列表
     // 预警时刻表（2026-08-26）：动画名 → 官方红圈预警时刻(秒)。BANS_GSAttackWarnning。
     // 唯一预警铃（2026-08-27 用户定稿）的主数据源：连招每段原生都有红圈，逐段提醒。
@@ -205,10 +192,7 @@ public static class AttackAlertMonitor
         try
         {
             EnsureWarningsLoaded();
-            if (ProbeEnabled)
-                A11yLog.Info($"[AttackAlert] 🧪 招式测绘探针已开启（含原生判定框/精确闪避窗口，t={Environment.TickCount}）");
             SubscribeGlobal(context);
-            SubscribePlayer();
             RefreshUnitSubs();
             EnsureBellTimer();
         }
@@ -234,13 +218,11 @@ public static class AttackAlertMonitor
         _unitSubs.Clear();
         _lastCastMs.Clear();
         _skeletonBells.Clear();
-        _skeletonFired.Clear();
         _skeletonRingsPerCast.Clear();
         _waveBellsPerCast.Clear();
         _lastWaveBellMs.Clear();
         try { _bellTimer?.Dispose(); } catch { }
         _bellTimer = null;
-        UnsubscribePlayer();
         _global = null;
         _onCast = null;
         _onHurt = null;
@@ -262,7 +244,7 @@ public static class AttackAlertMonitor
             _global.Evt_BGW_UnitCastSkillSuccess += _onCast;
             _global.Evt_BGW_BeHurt += _onHurt;
             _globalSubscribed = true;
-            A11yLog.Info("[AttackAlert] ✅ 全局事件订阅完成（起手/命中/完美闪避）");
+            A11yLog.Info("[AttackAlert] ✅ 全局事件订阅完成（起手/命中）");
         }
         catch (Exception ex)
         {
@@ -270,49 +252,9 @@ public static class AttackAlertMonitor
         }
     }
 
-    /// <summary>
-    /// 订阅玩家自己的闪避事件（纯日志，观察"铃→闪避→命中"时间线，2026-08-22 用户锁血实测需求）。
-    /// 玩家换 pawn（死亡复活等）时自动重订阅。
-    /// </summary>
-    static void SubscribePlayer()
-    {
-        try
-        {
-            var player = WkUtils.GetControlledPawn();
-            if (player == null || player.IsDestroyed) return;
-            long key = KeyOf(player);
-            if (key == 0) return;
-            if (_playerBus != null && _playerBusKey == key) return;   // 已订阅同一 pawn
-
-            UnsubscribePlayer();   // 换 pawn：退旧订新
-            var col = BUS_EventCollectionCS.Get(player);
-            if (col == null) return;
-            _playerBus = col;
-            _playerBusKey = key;
-            _onPreciseWinPlayer = (attacker, montageId, groupId, notifyId, montageTime) => OnPreciseWindow(attacker, montageId, groupId, notifyId, montageTime);
-            col.Evt_SweepCheckInPreciseDodgeRange += _onPreciseWinPlayer;   // 精确闪避窗口：攻击者集合不触发时从玩家集合兜底
-            A11yLog.Info("[AttackAlert] ✅ 玩家闪避事件订阅完成（闪避施放/闪避输入/精确闪避窗口）");
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[AttackAlert] 玩家闪避订阅失败: {ex.Message}");
-        }
-    }
-
-    static void UnsubscribePlayer()
-    {
-        try
-        {
-            if (_playerBus != null)
-            {
-                if (_onPreciseWinPlayer != null) _playerBus.Evt_SweepCheckInPreciseDodgeRange -= _onPreciseWinPlayer;
-            }
-        }
-        catch { }
-        _playerBus = null;
-        _playerBusKey = 0;
-        _onPreciseWinPlayer = null;
-    }
+    // 2026-10-11 清理：SubscribePlayer / UnsubscribePlayer 整体删除（连同 _playerBus / _playerBusKey /
+    // _onPreciseWinPlayer 三个字段）——它只服务探针那条 🎯精确闪避窗口 日志；而那个事件自 2026-08-26
+    // 起不响铃、2026-10-11 起连学习也没有了，挂着纯属白跑。
 
     /// <summary>按需订阅（起手事件回调里调用，锁定目标的攻击者立刻挂上预警事件）。</summary>
     static void EnsureUnitSubscribed(AActor actor, long key)
@@ -395,21 +337,11 @@ public static class AttackAlertMonitor
             };
             if (col != null)
             {
-                sub.OnBegin = (fromId, groupId, notifyId, weaponIdx, shapes, offset, filter, hitLv, dir, duration, anim, notifyBeginTime)
-                    => OnWarnBegin(sub, duration, fromId, groupId, notifyId, weaponIdx, shapes, offset, filter, hitLv, dir, anim, notifyBeginTime);
-                sub.OnEnd = (fromId, notifyInstId) => ProbeLogWarnEnd(sub, fromId, notifyInstId);
-                sub.OnSweepBegin = (notifyId, weaponIdx, shapes, effectIds, abnormalList, sceneItemEffectIds, hitDestructible, hitAudioId, hitFxWeight, hitCheckConf, canHitBackBullet, protectTime, anim, atkReboundAm, lowAtkRebound, sweepGroupId, fromInstId, effBefore, effAfter, notifyBeginTime)
-                    => OnSweepBegin(sub, notifyId, sweepGroupId, fromInstId, protectTime, anim, notifyBeginTime, shapes);
-                sub.OnSweepEnd = (notifyInstId, fromInstId, notifyEndTime) => ProbeLogSweepEnd(sub, notifyInstId, fromInstId, notifyEndTime);
-                sub.OnPreciseDodge = (attacker, montageId, groupId, notifyId, montageTime) => OnPreciseWindow(attacker, montageId, groupId, notifyId, montageTime);   // 兜底：个别单位若真发单位级事件，走同一处理
                 sub.OnSpawnBullet = (ref FGSProjecttileObjSpawnNSInfo info, bool needStop, EProjectileSpawnMethod method, int uid)
                     => OnBulletSpawn(sub, info, method, uid);
                 sub.OnMontageCb = (reason, montage, state) => OnMontageCallback(sub, reason, montage, state);
-                col.Evt_AttackWarnningCheckBegin += sub.OnBegin;
-                col.Evt_AttackWarnningCheckEnd += sub.OnEnd;
-                col.Evt_SweepCheckBegin += sub.OnSweepBegin;
-                col.Evt_SweepCheckEnd += sub.OnSweepEnd;
-                col.Evt_SweepCheckInPreciseDodgeRange += sub.OnPreciseDodge;
+                // 2026-10-11：红圈开始/结束、判定框开始/结束、精确闪避窗口五条订阅撤掉（它们只服务探针；
+                // "保活"这件事起手事件已经做了——每次攻击都先发 Evt_BGW_UnitCastSkillSuccess）。
                 col.Evt_OnNotifyStateSpawnProjectileObj += sub.OnSpawnBullet;   // 弹波生成铃（2026-10-03）
                 col.Evt_PlayMontageCallback += sub.OnMontageCb;                 // 动画开始/结束（2026-10-11，替代 100ms 轮询）
             }
@@ -431,11 +363,6 @@ public static class AttackAlertMonitor
         {
             if (sub.Col != null)
             {
-                if (sub.OnBegin != null) sub.Col.Evt_AttackWarnningCheckBegin -= sub.OnBegin;
-                if (sub.OnEnd != null) sub.Col.Evt_AttackWarnningCheckEnd -= sub.OnEnd;
-                if (sub.OnSweepBegin != null) sub.Col.Evt_SweepCheckBegin -= sub.OnSweepBegin;
-                if (sub.OnSweepEnd != null) sub.Col.Evt_SweepCheckEnd -= sub.OnSweepEnd;
-                if (sub.OnPreciseDodge != null) sub.Col.Evt_SweepCheckInPreciseDodgeRange -= sub.OnPreciseDodge;
                 if (sub.OnSpawnBullet != null) sub.Col.Evt_OnNotifyStateSpawnProjectileObj -= sub.OnSpawnBullet;
                 if (sub.OnMontageCb != null) sub.Col.Evt_PlayMontageCallback -= sub.OnMontageCb;
             }
@@ -630,230 +557,10 @@ public static class AttackAlertMonitor
         }
     }
 
-    static void OnWarnBegin(UnitSub sub, float duration, int fromId, int groupId, int notifyId, int weaponIdx,
-        List<FUStCheckShape> shapes, FVector offset, ESweepCheckHitFilterType filter, int hitLv, EHitActionDir dir,
-        UAnimSequenceBase? anim, float notifyBeginTime)
-    {
-        try
-        {
-            if (!GameState.IsInGame) return;
-            TouchActivity(sub.Key);
-            ProbeLogWarn(sub, duration, fromId, groupId, notifyId, weaponIdx, shapes, offset, filter, hitLv, dir, anim, notifyBeginTime);
-
-            // 2026-10-11：本回调已无调度职责——招式表（认段、学"起手→本段预警"）当天删除，
-            // "红圈到达兜底铃"更早撤掉。剩下的只有上面两行：战斗活动保活 + 探针留痕。
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[AttackAlert] 预警开始处理异常: {ex.Message}");
-        }
-    }
-
-    /// <summary>招式测绘探针（2026-08-25 升级版）：预警事件全部 12 个参数打进日志，
-    /// 并追加该怪当前全部挂起铃的决策状态（技能/段号/段内时间/距响铃剩余/状态/是否消费/预警锚点）。
-    /// 与起手/命中/铃行按时间戳对齐后，可完整复盘"每个预警匹配了哪条挂起、铃何时响、为何吞"。</summary>
-    static void ProbeLogWarn(UnitSub sub, float duration, int fromId, int groupId, int notifyId, int weaponIdx,
-        List<FUStCheckShape> shapes, FVector offset, ESweepCheckHitFilterType filter, int hitLv, EHitActionDir dir,
-        UAnimSequenceBase? anim, float notifyBeginTime)
-    {
-        if (!ProbeEnabled) return;
-        try
-        {
-            var now = Environment.TickCount;
-
-            // 该单位最近一次起手的技能号（时间线对齐用；-1 = 8 秒内没起手）
-            int skillHint = -1;
-            if (_lastCastMs.TryGetValue(sub.Key, out var lc0) && now - lc0.Cast <= WAVE_CAST_LOOKBACK_MS)
-                skillHint = lc0.Skill;
-
-            string animName = "null";
-            if (anim != null)
-            {
-                try
-                {
-                    animName = anim.GetName();
-                    if (string.IsNullOrEmpty(animName)) animName = anim.GetType().Name;
-                }
-                catch { animName = anim.GetType().Name; }
-            }
-
-            var c = System.Globalization.CultureInfo.InvariantCulture;
-            var sb = new System.Text.StringBuilder();
-            sb.Append("[AttackAlert] 📐预警参数 ").Append(sub.Name)
-              .Append(" t=").Append(now)
-              .Append(" From=").Append(fromId)
-              .Append(" Group=").Append(groupId)
-              .Append(" Notify=").Append(notifyId)
-              .Append(" Weapon=").Append(weaponIdx)
-              .Append(" Dur=").Append(duration.ToString("F3", c))
-              .Append("s Dir=").Append(dir)
-              .Append(" HitLv=").Append(hitLv)
-              .Append(" Filter=").Append(filter)
-              .Append(" Offset=(").Append(offset.X.ToString("F0", c))
-              .Append(',').Append(offset.Y.ToString("F0", c))
-              .Append(',').Append(offset.Z.ToString("F0", c))
-              .Append(") Anim=").Append(animName)
-              .Append(" NotifyBegin=").Append(notifyBeginTime.ToString("F3", c))
-              .Append(" SkillHint=").Append(skillHint)
-              .Append(" Shapes[");
-            if (shapes != null && shapes.Count > 0)
-            {
-                for (int i = 0; i < shapes.Count; i++)
-                {
-                    if (i > 0) sb.Append(" | ");
-                    var s = shapes[i];
-                    string socket = "?";
-                    try { socket = s.SocketName.ToString(); } catch { }
-                    sb.Append(s.IsCapsuleShape ? "胶囊" : "球")
-                      .Append(" R=").Append(s.Radius.ToString("F0", c))
-                      .Append(" Socket=").Append(socket)
-                      .Append(" Rot=(").Append(s.Rotation.X.ToString("F0", c))
-                      .Append(',').Append(s.Rotation.Y.ToString("F0", c))
-                      .Append(',').Append(s.Rotation.Z.ToString("F0", c))
-                      .Append(") Scale=(").Append(s.Scale.X.ToString("F2", c))
-                      .Append(',').Append(s.Scale.Y.ToString("F2", c))
-                      .Append(',').Append(s.Scale.Z.ToString("F2", c))
-                      .Append(')');
-                }
-            }
-            A11yLog.Info(sb.ToString());
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[AttackAlert] 预警参数记录异常: {ex.Message}");
-        }
-    }
-
-
-    /// <summary>判定框测绘探针（2026-08-25）：原生判定框参数 + 该怪挂起铃决策状态（与预警探针同款对齐复盘）。</summary>
-    static void ProbeLogSweep(UnitSub sub, int notifyId, int sweepGroupId, int fromInstId, float protectTime,
-        UAnimSequenceBase? anim, float notifyBeginTime, List<FUStCheckShape> shapes)
-    {
-        if (!ProbeEnabled) return;
-        try
-        {
-            var now = Environment.TickCount;
-
-            // 该单位最近一次起手的技能号（时间线对齐用；-1 = 8 秒内没起手）
-            int skillHint = -1;
-            if (_lastCastMs.TryGetValue(sub.Key, out var lc1) && now - lc1.Cast <= WAVE_CAST_LOOKBACK_MS)
-                skillHint = lc1.Skill;
-            string animName = "null";
-            if (anim != null)
-            {
-                try
-                {
-                    animName = anim.GetName();
-                    if (string.IsNullOrEmpty(animName)) animName = anim.GetType().Name;
-                }
-                catch { animName = anim.GetType().Name; }
-            }
-            var c = System.Globalization.CultureInfo.InvariantCulture;
-            var sb = new System.Text.StringBuilder();
-            sb.Append("[AttackAlert] 📐判定框参数 ").Append(sub.Name)
-              .Append(" t=").Append(now)
-              .Append(" Notify=").Append(notifyId)
-              .Append(" Group=").Append(sweepGroupId)
-              .Append(" From=").Append(fromInstId)
-              .Append(" Protect=").Append(protectTime.ToString("F3", c))
-              .Append("s Anim=").Append(animName)
-              .Append(" NotifyBegin=").Append(notifyBeginTime.ToString("F3", c))
-              .Append(" SkillHint=").Append(skillHint)
-              .Append(" Shapes=").Append(shapes != null ? shapes.Count : 0);
-            A11yLog.Info(sb.ToString());
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[AttackAlert] 判定框参数记录异常: {ex.Message}");
-        }
-    }
-
-    /// <summary>招式测绘探针：预警结束事件（From/NotifyInst 与开始行配对，观察预警窗口实际长度）。</summary>
-    static void ProbeLogWarnEnd(UnitSub sub, int fromId, int notifyInstId)
-    {
-        if (!ProbeEnabled) return;
-        try
-        {
-            A11yLog.Info($"[AttackAlert] 📐预警结束 {sub.Name} t={Environment.TickCount} From={fromId} NotifyInst={notifyInstId}");
-        }
-        catch { }
-    }
-
-    /// <summary>攻击判定框开启（每段攻击都有，2026-08-25 接入——无红光技能的原生主锚点）。
-    /// 1) 对账：本判定框是否刚被骨架铃预告过（<see cref="ReconcileSkeletonSweep"/>，验收整条管线）；
-    /// 2) 探针记录全部关键参数。
-    /// 2026-08-27 起本事件不再改期/作废任何铃；2026-10-11 撤掉默认提前量保底铃后，它也不响兜底铃；
-    /// 同日招式表删除后，原来的"学起手→判定框（RecordSweepSegment）+ 与挂起段配对"两块一并撤掉。</summary>
-    static void OnSweepBegin(UnitSub sub, int notifyId, int sweepGroupId, int fromInstId, float protectTime,
-        UAnimSequenceBase? anim, float notifyBeginTime, List<FUStCheckShape> shapes)
-    {
-        try
-        {
-            if (!GameState.IsInGame) return;
-            var now = Environment.TickCount;
-            TouchActivity(sub.Key);
-            ProbeLogSweep(sub, notifyId, sweepGroupId, fromInstId, protectTime, anim, notifyBeginTime, shapes);
-
-            // 对账：本判定框是否刚被骨架铃预告过 → 记"铃→判定框"实测间隔（验收整条管线）
-            ReconcileSkeletonSweep(sub, AnimNameOf(anim), notifyBeginTime, now);
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[AttackAlert] 判定框处理异常: {ex.Message}");
-        }
-    }
-
-    /// <summary>判定框关闭（探针时间线：与开启行配对观察判定窗口实际长度，作 SweepHitLag 默认值参考）。</summary>
-    static void ProbeLogSweepEnd(UnitSub sub, int notifyInstId, int fromInstId, float notifyEndTime)
-    {
-        if (!ProbeEnabled) return;
-        try
-        {
-            A11yLog.Info($"[AttackAlert] 📐判定框结束 {sub.Name} t={Environment.TickCount} From={fromInstId} NotifyInst={notifyInstId} NotifyEnd={notifyEndTime.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)}s");
-        }
-        catch { }
-    }
-
-    /// <summary>精确闪避窗口（游戏自带"现在闪正好"信号；2026-08-25 修正：本事件从 GS 级全局广播，
-    /// 单位级从不触发，故全局订阅 + 按攻击者归位）。职责只剩探针记录
-    /// （MontageTime = 窗口在动画里的固定位置）；2026-10-11 招式表删除后，原来的
-    /// "学起手→窗口（RecordPreciseSegment）+ 与挂起段配对"一并撤掉。
-    /// 2026-08-26 起本事件不响铃（实测窗口落在命中前 3~187ms，纯噪音，"第二反应按铃"已撤）。</summary>
-    static void OnPreciseWindow(AActor attacker, int montageId, int groupId, int notifyId, float montageTime)
-    {
-        try
-        {
-            if (!GameState.IsInGame) return;
-            var player = WkUtils.GetControlledPawn();
-            if (player == null || player.IsDestroyed) return;
-            if (ReferenceEquals(attacker, player)) return;
-            long key = KeyOf(attacker);
-            if (key == 0) return;
-            if (!_unitSubs.TryGetValue(key, out var sub)) return;   // 未订阅的怪不处理
-            TouchActivity(key);
-
-            var now = Environment.TickCount;
-            // 一铃制（2026-08-26）：不再响"第二反应按铃"（实测命中前 3~187ms，纯噪音）。
-            // 2026-10-11 起本回调只剩下面这条探针日志（学习/配对随招式表一起删除）。
-            if (ProbeEnabled)
-            {
-                var c = System.Globalization.CultureInfo.InvariantCulture;
-                var sb = new System.Text.StringBuilder();
-                sb.Append("[AttackAlert] 🎯精确闪避窗口 ").Append(sub.Name)
-                  .Append(" t=").Append(now)
-                  .Append(" Montage=").Append(montageId)
-                  .Append(" Group=").Append(groupId)
-                  .Append(" Notify=").Append(notifyId)
-                  .Append(" MontageTime=").Append(montageTime.ToString("F3", c))
-                  .Append("s");
-                A11yLog.Info(sb.ToString());
-            }
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[AttackAlert] 精确闪避处理异常: {ex.Message}");
-        }
-    }
+    // 2026-10-11 清理：OnWarnBegin（红圈开始）与 OnSweepBegin（判定框开启）两个整身删除。
+    // 它们那会儿只剩"TouchActivity 保活 + 探针打印/对账"两项；保活这件事**起手事件已经做了**
+    // （每次攻击都先发 Evt_BGW_UnitCastSkillSuccess），所以订阅、回调、还有只被它们读的
+    // ProbeLogWarn / ProbeLogSweep / ReconcileSkeletonSweep 一起撤——留着就是白跑游戏回调。
 
     static void OnBeHurt(AActor victim, AActor attacker, float dmg)
     {
@@ -1018,11 +725,9 @@ public static class AttackAlertMonitor
                     }
                 }
                 _skeletonBells.RemoveAt(i);
-                if (FireSkeletonBell(b)) RecordSkeletonFired(b, now);   // 真响了的铃才进对账
+                FireSkeletonBell(b);
             }
 
-            // 对账清理：已响骨架铃超窗仍无判定框落地 → 提示（连招打断/分支段未出招都可能，仅观察）
-            PurgeUnmatchedSkeletonFired(now);
             ArmNextBellDeadline();     // 表已空/已重排：回到"等最近的铃"或彻底停表
         }
         catch (Exception ex)
@@ -1119,13 +824,6 @@ public static class AttackAlertMonitor
         catch { return 1f; }
     }
 
-    /// <summary>事件动画名（安全取，失败返回空串）。</summary>
-    static string AnimNameOf(UAnimSequenceBase? anim)
-    {
-        if (anim == null) return "";
-        try { return anim.GetName(); } catch { return ""; }
-    }
-
     /// <summary>动画钟（2026-08-26）：读敌人当前正在播放的 montage 名字 + 播放位置（秒）+ 对象本身。
     /// 返回 (名字, 位置, ok, montage)；ok=false = 读取失败，名字空 = 当前无 montage。
     /// 2026-10-11 起多返回 montage 对象：排铃要记 montage 地址（结束事件按它撤铃）。</summary>
@@ -1149,19 +847,19 @@ public static class AttackAlertMonitor
         catch { return ("", 0, false, null); }
     }
 
-    /// <summary>骨架铃到点响（游戏线程）。守卫与普通铃一致：每招响铃上限 + 350ms 全局闸 + 同怪 900ms 闸（防叮叮叮）。
-    /// 返回 true=真响了（进对账记录），false=被守卫吞掉。</summary>
-    static bool FireSkeletonBell(SkeletonBell b)
+    /// <summary>骨架铃到点响（游戏线程）。守卫：目标仍是玩家 + 每招响铃上限 + 350ms 全局闸（撞车延后重试）。
+    /// 2026-10-11：返回值随"铃→判定框"对账一起删除（原来 true=真响了进对账记录，false=被守卫吞掉），改 void。</summary>
+    static void FireSkeletonBell(SkeletonBell b)
     {
         try
         {
-            if (!Enabled) return false;
+            if (!Enabled) return;
             var player = WkUtils.GetControlledPawn();
-            if (player == null || player.IsDestroyed) return false;
-            if (b.Actor == null || b.Actor.IsDestroyed) return false;
+            if (player == null || player.IsDestroyed) return;
+            if (b.Actor == null || b.Actor.IsDestroyed) return;
             var target = BGUFunctionLibraryCS.GetUnitLockTargetActor(b.Actor);
-            if (target != null && !ReferenceEquals(target, player)) return false;   // 目标换人 → 不响
-            if (EnvironmentScanSpeaker.IsInputPageBlocked()) return false;
+            if (target != null && !ReferenceEquals(target, player)) return;   // 目标换人 → 不响
+            if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
             // 骨架铃不走同怪 900ms 防吵闸（2026-08-26 实机修）：多段连招的后续段铃被它整段吞掉
             // （102509 排 5 段只响第 1 段，后 4 段连环吞）。骨架铃有"动画钟播到才响"的天然约束，
             // 不会连环吵；防叠音只靠 350ms 全局闸 + 每招 5 声上限（下述 PassBellGate/PassSkeletonCastCap）。
@@ -1172,18 +870,18 @@ public static class AttackAlertMonitor
                 if (++b.RetryCount >= 3)
                 {
                     A11yLog.Info($"[AttackAlert] 🔇撤铃 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s（350ms闸重试{b.RetryCount}次仍被吞，防乱序）");
-                    return false;
+                    return;
                 }
                 b.FireAt = Environment.TickCount + 120;
                 _skeletonBells.Add(b);
                 A11yLog.Info($"[AttackAlert] 🔇撞车延迟 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s（骨架铃，350ms闸，120ms后重试）");
-                return false;
+                return;
             }
             // 骨架铃独立预算 + 只算真响（2026-08-26 战测：与普通铃共预算、吞铃烧预算 → 连招第3+段全静默挨打）
             if (!PassSkeletonCastCap(b.Key, b.Cast))
             {
                 A11yLog.Info($"[AttackAlert] 🔇吞铃 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s（骨架铃，本招已达{MAX_SKELETON_RING_PER_CAST}声上限）");
-                return false;
+                return;
             }
             var ap = b.Actor.GetActorLocation();
             double az = EnvironmentScanner.RecalcAzimuth(ap);
@@ -1193,54 +891,9 @@ public static class AttackAlertMonitor
             // 2026-10-11 清理：这里原来还记一笔 _lastBellPerUnit[b.Key]（同怪最近响铃时刻）；那本账
             // 只被"红圈到达兜底铃"读，随它一起删除（红圈铃现在只靠下面这本每招计数账限流）。
             LogCombatEvent("beep");   // 骨架铃响铃（聚合，2026-08-27：每铃一条 Info 是战斗期 IO 大头）
-            return true;
+            return;
         }
-        catch { return false; }
-    }
-
-    /// <summary>真响了的骨架铃进对账记录（响铃时刻作起点，等判定框落地测间隔）。</summary>
-    static void RecordSkeletonFired(SkeletonBell b, long now)
-    {
-        b.FiredAt = now;
-        _skeletonFired.Add(b);
-        if (_skeletonFired.Count > MAX_SKELETON_FIRED) _skeletonFired.RemoveAt(0);
-    }
-
-    /// <summary>对账（2026-08-26）：判定框开启事件找最近响过的骨架铃（同动画、位置±250ms、3s 内），
-    /// 记"铃→判定框"实测间隔——骨架表整条管线（解包→查表→锚定→提前量）的验收数据。</summary>
-    static void ReconcileSkeletonSweep(UnitSub sub, string animName, float sweepPos, long now)
-    {
-        if (!ProbeEnabled) return;
-        SkeletonBell? best = null;
-        long bestLag = long.MaxValue;
-        for (int i = _skeletonFired.Count - 1; i >= 0; i--)
-        {
-            var b = _skeletonFired[i];
-            if (b.Key != sub.Key) continue;
-            if (b.CastKey.Length == 0 || !b.CastKey.StartsWith(animName + "#", StringComparison.OrdinalIgnoreCase)) continue;
-            if (Math.Abs(b.Pos - sweepPos) > SKELETON_RECON_TOL_S) continue;
-            long lag = now - b.FiredAt;
-            if (lag < 0 || lag > SKELETON_RECON_WINDOW_MS) continue;
-            if (lag < bestLag) { bestLag = lag; best = b; }
-        }
-        if (best != null)
-        {
-            _skeletonFired.Remove(best);
-            A11yLog.Info($"[AttackAlert] 🔬对账 ✅骨架铃→判定框 {bestLag}ms {sub.Name} 技能={best.Skill} 动画={animName} 位置={sweepPos:F2}s");
-        }
-    }
-
-    /// <summary>对账清理：已响骨架铃超窗仍无判定框落地 → 移除并提示（连招被打断/分支段未出招/误报都可能，仅观察）。</summary>
-    static void PurgeUnmatchedSkeletonFired(long now)
-    {
-        for (int i = _skeletonFired.Count - 1; i >= 0; i--)
-        {
-            var b = _skeletonFired[i];
-            if (now - b.FiredAt <= SKELETON_RECON_WINDOW_MS) continue;
-            _skeletonFired.RemoveAt(i);
-            if (ProbeEnabled)
-                A11yLog.Info($"[AttackAlert] 🔬对账 ⚠️骨架铃无判定框落地 {b.Name} 技能={b.Skill} 动画={b.CastKey.Split('#')[0]} 位置={b.Pos:F2}s");
-        }
+        catch { return; }
     }
 
     /// <summary>弹波生成铃（2026-10-03）：游戏在这只怪放弹波的瞬间广播本事件（载荷带弹道ID/速度/波数）。

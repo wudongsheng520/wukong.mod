@@ -490,6 +490,25 @@ internal static class BuildInfo
     /// **响铃规则一条没动**；顺带省掉"每 5 秒把 309KB 表重拼 + 写盘"那笔（实测单次 9.6ms，
     /// 且随累计招式单调变慢）。构建 0 错误 / 35 警告（比改前少 1 条 CS8604，就在被删的
     /// `LoadSegmentsFile` 里）。口径与删改清单见 docs\开发进度-攻击预警探针.md §九。
+    /// **（未发布，待用户给号）2026-10-11 第二轮：招式测绘探针整体删除**（用户原话：
+    /// 「你留一堆探针干什么？」）。理由与招式表同一条——**只写不读**：探针的存在只为攒招式表数据，
+    /// 表删了它打出来的东西再没有读者，却还要为它挂五条游戏事件、每条都跑一次托管回调。
+    /// 删除：`ProbeEnabled` 开关；`ProbeLogWarn` / `ProbeLogSweep` / `ProbeLogWarnEnd` /
+    /// `ProbeLogSweepEnd` 四条打印；"铃→判定框"对账整套（`_skeletonFired`、`MAX_SKELETON_FIRED`、
+    /// `SKELETON_RECON_WINDOW_MS`、`SKELETON_RECON_TOL_S`、`RecordSkeletonFired`、
+    /// `ReconcileSkeletonSweep`、`PurgeUnmatchedSkeletonFired`、`SkeletonBell.FiredAt`）；
+    /// 三个回调（`OnWarnBegin` 红圈开始 / `OnSweepBegin` 判定框开启 / `OnPreciseWindow` 精确闪避窗口）
+    /// 与 `AnimNameOf`；玩家侧订阅 `SubscribePlayer` / `UnsubscribePlayer` /
+    /// `_playerBus` / `_playerBusKey` / `_onPreciseWinPlayer`。
+    /// 连带**退订五条事件**：单位级 `Evt_AttackWarnningCheckBegin/End`、`Evt_SweepCheckBegin/End`、
+    /// `Evt_SweepCheckInPreciseDodgeRange`（最后一条连玩家集合上的兜底订阅一起撤）。
+    /// `FireSkeletonBell` 由 `bool` 改 `void`（返回值只喂对账）。
+    /// **为什么"保活"不需要这三条事件**：`TouchActivity` 只服务退订规则（连续缺席 3 次且 60 秒无活动），
+    /// 而每次攻击都先发 `Evt_BGW_UnitCastSkillSuccess`，那一路本来就在写活动时刻。
+    /// 现在本类订阅的全部事件只剩四条：全局 `Evt_BGW_UnitCastSkillSuccess`（起手排铃）+
+    /// `Evt_BGW_BeHurt`（只记汇总日志）；单位级 `Evt_PlayMontageCallback`（排铃/撤铃）+
+    /// `Evt_OnNotifyStateSpawnProjectileObj`（弹波铃）。构建 0 错误 / 35 警告，行为零变化。
+    /// 口径见 docs\开发进度-攻击预警探针.md §9.3；官方骨架表的验收记录见 docs\开发进度-官方骨架对账.md。
     internal const string ModVersion = "26.10.10.8";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
