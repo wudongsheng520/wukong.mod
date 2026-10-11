@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using b1.EventDelDefine;   // 2026-10-12 §2.2：Del_UnitDead / Del_Void_Actor / Del_EnterInteractActiveArea / Del_Param_APawn
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
@@ -1422,17 +1423,436 @@ public static class NavMenu
     {
         try
         {
-            RefreshEnemyLockUsable();   // 招云手势分流用（2026-09-19）：怪物锁是否还活着可用
-            RefreshNativeLockPresence(); // 原生锁标志（2026-10-05）：下键短按分流用
-            PollSlot(_landmarkLock, kind: "坐标");
-            PollSlot(_enemyLock, kind: "怪物");
-            PollSlot(_interactLock, kind: "交互物");
-            PollSlot(_storyLock, kind: "剧情");
+            if (!_eventDriven) TryInitLockEvents();
+
+            if (!_eventDriven)
+            {
+                // 事件订不上（玩家 pawn / 事件集没就绪）：老路径原样兜底（≈500ms 一趟全量判据）
+                PollAllSlots();
+                return;
+            }
+
+            SyncTargetSubs();   // 每拍纯引用比对（零 UE 调用）：槽换了/清了就换订/退订
+
+            long now = Environment.TickCount;
+            if (now - _lastSlowMs < SLOW_INTERVAL_MS) return;   // 1 秒慢表：其余判据全归事件
+            _lastSlowMs = now;
+            SlowCheck();
         }
         catch (Exception ex)
         {
             A11yLog.Warning($"[NavMenu] 锁定巡检异常: {ex.Message}");
         }
+    }
+
+    // ════════════════ 锁定目标巡检：事件主干 + 1 秒慢表（2026-10-12 性能改造 §2.2）════════════
+    // 替掉什么：原来只有一支 ≈500ms 的巡检（XInputPoller 每 15 拍 → PollLockedTarget），判据全是
+    // "再查一遍"（销毁 / 交互组件没了 / 交互计数 / 持久状态 / 挪走 50 米）。
+    // 现在：锁定那一刻起给目标挂"没了就叫我"的事件，事件一到当场解锁；换不掉的判据留给 1 秒慢表
+    // （XInputPoller 那一行本次不动，慢表仍由它驱动，只是节流到 1 秒）。
+    // 订了什么（反编译实锤见各订阅点注释）：
+    //   · 怪物槽 → 目标**自己**事件集上的 Evt_UnitDead（死亡即解锁）；
+    //   · 交互物槽 → 目标自己事件集上的 Evt_TriggerFinishInteract（被开/被交互完成）+
+    //     目标 BUC_InteractData.OnInteractUnitStatePersistentChg（门/机关/宝箱的持久状态变化）；
+    //   · 玩家 pawn 事件集上的 Evt_LeaveActiveArea（交互物走远出可交互区、或交互组件销毁）；
+    //   · 玩家集子上的 Evt_BPS_OnControlledPawnChange（换人/变身 → 玩家级订阅重挂）。
+    // 换不掉的（留 1 秒慢表）：RefreshEnemyLockUsable（招云手势分流）、RefreshNativeLockPresence
+    //   （下键短按分流）、目标销毁 → 怪先"重捕同名怪"（锁定自愈，凤翅将军换壳）其余就地解锁、
+    //   采集物/宝箱被挪走 50 米。
+    // 坑（2026-10-12 用反编译器实核，见报告）：引擎侧 AActor.OnDestroyed <b>挂不上 mod 的托管处理器</b>——
+    //   ① 它是**只读属性**（get 返回缓存的 FActorDestroyedSignature，无 setter，写不了 `+=`）；
+    //   ② 唯一入口 FDelegateBase<T>.Bind(handler) 里 LookupTable.GetFunctionAddress 要求
+    //      `del.Target as UObject` + FindFunction（即处理器必须是某个 UObject 上的原生 UFunction），
+    //      mod 的静态类不是；兜底的 BindHook 只对游戏自己
+    //      RegisterUIDelegateConvertor<Signature,Wrapper> 开过口的委托类型生效（b1\BGW_ScriptMgr.cs:70-95，
+    //      全仓没有调用点）。
+    //   ⇒ "被销毁但没死"（换图清场 / OnlyDestroyUnit）仍由慢表兜（≤1 秒）。
+    //   要即时就只有一条路：在 A11yMod\Patches\ 里给 AActor.OnDestroyed/OnEndPlay 挂一个 Harmony 后置
+    //   把"某 actor 没了"广播出来（那是别的文件的活，本次未做）。
+
+    /// <summary>锁定巡检是否已改事件主干（给 SceneMonitor 那支 2 秒心跳做闸用）。</summary>
+    public static bool EventDriven => _eventDriven;
+    static bool _eventDriven;
+    static bool _firstEventLogged;
+    /// <summary>慢表间隔（毫秒）：事件主干接管后，那一拍 1 秒才真跑一次判据。</summary>
+    const int SLOW_INTERVAL_MS = 1000;
+    static long _lastSlowMs;
+
+    /// <summary>一个锁槽的"目标级"订阅（怪物槽 / 交互物槽各一份；按 actor 引用比对自动换订）。
+    /// 委托存字段里是为了退订时能还回同一个实例。</summary>
+    sealed class SlotSub
+    {
+        public AActor? Actor;
+        public BUS_GSEventCollection? Col;
+        /// <summary>怪：单位级 Evt_UnitDead（声明 BUS_EventCollectionCS.cs:281）。</summary>
+        public Del_UnitDead? OnDead;
+        /// <summary>交互物：单位级 Evt_TriggerFinishInteract（声明 BUS_EventCollectionCS.cs:840）。</summary>
+        public Del_Void_Actor? OnFinishInteract;
+        /// <summary>交互物：BUC_InteractData 的持久状态变化（声明 BUC_InteractData.cs:233，
+        /// 官方订阅范式 BIS_PersistentECSDataSystem.cs:83-87）。</summary>
+        public BUC_InteractData? Data;
+        public Action<EBGUInteractUnitState, EBGUInteractUnitState>? OnStateChg;
+    }
+    static readonly SlotSub _enemySub = new();
+    static readonly SlotSub _interactSub = new();
+
+    // 玩家 pawn 级订阅（交互物"走远/组件销毁"那一条）
+    static BUS_GSEventCollection? _playerPawnCol;
+    static AActor? _subPawn;
+    static Del_EnterInteractActiveArea? _onLeaveActiveArea;
+    static BPS_GSEventCollection? _playerCol;
+    static Del_Param_APawn? _onPawnChange;
+
+    /// <summary>老巡检那一趟（全量判据）：既是"事件订不上"的兜底路径，也是"订上那一刻立刻按老办法跑一次"。</summary>
+    static void PollAllSlots()
+    {
+        RefreshEnemyLockUsable();    // 招云手势分流用（2026-09-19）：怪物锁是否还活着可用
+        RefreshNativeLockPresence(); // 原生锁标志（2026-10-05）：下键短按分流用
+        PollSlot(_landmarkLock, kind: "坐标");
+        PollSlot(_enemyLock, kind: "怪物");
+        PollSlot(_interactLock, kind: "交互物");
+        PollSlot(_storyLock, kind: "剧情");
+    }
+
+    /// <summary>补订事件（幂等；订不上就整支走老路径）。订上那一刻立刻按老办法跑一趟全量巡检
+    /// （老巡检能发现的问题这一拍就处理掉，不必等第一发事件）。</summary>
+    static void TryInitLockEvents()
+    {
+        if (_eventDriven) return;
+        try
+        {
+            var pawn = WkUtils.GetControlledPawn();
+            if (pawn == null || pawn.IsDestroyed) return;
+            var pawnCol = BUS_EventCollectionCS.Get(pawn);
+            if (pawnCol == null) return;   // 玩家事件集没就绪：下一拍再试（老路径兜着）
+
+            _onLeaveActiveArea ??= OnPlayerLeaveActiveArea;
+            pawnCol.Evt_LeaveActiveArea += _onLeaveActiveArea;   // 只能 +=（官方 Delegate.Combine）
+            _playerPawnCol = pawnCol;
+            _subPawn = pawn;
+            SubscribePawnChange();
+            _eventDriven = true;
+            A11yLog.Info("[NavMenu] ✅ 已订阅 Evt_LeaveActiveArea（玩家 pawn 事件集：交互物走远/组件销毁当场解锁）");
+            PollAllSlots();   // 订上那一刻立刻按老办法跑一次
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[NavMenu] 锁定事件订阅失败（≈500ms 老巡检照跑）: {ex.Message}");
+        }
+    }
+
+    /// <summary>订玩家集子上的"换 pawn"通知（声明 BPS_EventCollectionCS.cs:102，发点
+    /// BGUFuncLibPlayer.cs:43/72）：换人/变身当拍把玩家级那条订阅搬到新 pawn 的集子上。</summary>
+    static void SubscribePawnChange()
+    {
+        try
+        {
+            var world = WkUtils.GetWorld();
+            if (world == null) return;
+            var col = BPS_EventCollectionCS.GetLocal(world);
+            if (col == null) return;
+            _onPawnChange ??= OnControlledPawnChange;
+            col.Evt_BPS_OnControlledPawnChange += _onPawnChange;   // 只能 +=
+            _playerCol = col;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[NavMenu] 换 pawn 订阅失败（交互物列表事件跟着老 pawn，慢表兜底）: {ex.Message}");
+        }
+    }
+
+    /// <summary>换人/变身：把玩家 pawn 级订阅重挂到新 pawn（目标级订阅由 SyncTargetSubs 每拍比对自动跟）。</summary>
+    static void OnControlledPawnChange(APawn pawn)
+    {
+        try
+        {
+            var actor = pawn as AActor;
+            if (actor == null || actor.IsDestroyed || ReferenceEquals(actor, _subPawn)) return;
+            try
+            {
+                if (_playerPawnCol != null && _onLeaveActiveArea != null)
+                    _playerPawnCol.Evt_LeaveActiveArea -= _onLeaveActiveArea;
+            }
+            catch { }
+            _playerPawnCol = null;
+            _subPawn = null;
+            var col = BUS_EventCollectionCS.Get(actor);
+            if (col == null) return;
+            _onLeaveActiveArea ??= OnPlayerLeaveActiveArea;
+            col.Evt_LeaveActiveArea += _onLeaveActiveArea;
+            _playerPawnCol = col;
+            _subPawn = actor;
+            A11yLog.Info("[NavMenu] 🔄 操控 pawn 变了：Evt_LeaveActiveArea 已重挂到新 pawn");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[NavMenu] 换 pawn 重挂异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>按当前锁槽同步"目标级"订阅（每拍纯引用比对，零 UE 调用；只在真换目标时才碰 UE 接口）。</summary>
+    static void SyncTargetSubs()
+    {
+        SyncEnemySub(_enemyLock);
+        SyncInteractSub(_interactLock);
+    }
+
+    /// <summary>玩家 pawn 级订阅的安全网：只在 1 秒慢表那一拍问 UE（换 pawn 的即时路径是那条事件）。
+    /// 换 pawn <b>或集子实例被换掉</b>（回主菜单再进游戏那种）都要重挂，所以这里连集子一起比对。</summary>
+    static void SlowRebindPlayerPawn()
+    {
+        try
+        {
+            var pawn = WkUtils.GetControlledPawn();
+            if (pawn == null || pawn.IsDestroyed) return;
+            var col = BUS_EventCollectionCS.Get(pawn);
+            if (col == null) return;
+            if (ReferenceEquals(pawn, _subPawn) && ReferenceEquals(col, _playerPawnCol)) return;   // 同 pawn 同集子：不动
+            try
+            {
+                if (_playerPawnCol != null && _onLeaveActiveArea != null)
+                    _playerPawnCol.Evt_LeaveActiveArea -= _onLeaveActiveArea;
+            }
+            catch { }
+            _onLeaveActiveArea ??= OnPlayerLeaveActiveArea;
+            col.Evt_LeaveActiveArea += _onLeaveActiveArea;
+            _playerPawnCol = col;
+            _subPawn = pawn;
+        }
+        catch { }
+    }
+
+    /// <summary>怪物槽：订目标自己事件集上的 Evt_UnitDead（声明 BUS_EventCollectionCS.cs:281，
+    /// 发点在**被打者自己**的集合上，见 BUS_BeAttackedComp.cs:209/223；订阅范式 BUS_DeadComp.cs:99）。</summary>
+    static void SyncEnemySub(NavPoint? t)
+    {
+        var actor = t?.Actor;
+        var s = _enemySub;
+        if (ReferenceEquals(s.Actor, actor)) return;   // 没换（含两边都为空）
+        UnhookSlotSub(s);
+        if (actor == null || actor.IsDestroyed) return;
+        try
+        {
+            var col = BUS_EventCollectionCS.Get(actor);
+            if (col == null) return;
+            s.OnDead = (attacker, reason, dmgId, stiff, am, req, isDot, abnormal) => OnLockedUnitDead(reason.ToString());
+            col.Evt_UnitDead += s.OnDead;   // 只能 +=（官方 Delegate.Combine）
+            s.Col = col;
+            s.Actor = actor;
+            A11yLog.Info($"[NavMenu] ✅ 已订阅 Evt_UnitDead（怪物槽目标 {t!.Name}：死了当场解锁）");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[NavMenu] 怪物槽订阅失败（1 秒慢表照跑）: {ex.Message}");
+        }
+    }
+
+    /// <summary>交互物槽：订目标自己事件集上的 Evt_TriggerFinishInteract（声明 BUS_EventCollectionCS.cs:840，
+    /// 发点 InteractStepAction.cs:208，载荷=玩家）+ 目标 BUC_InteractData 的持久状态变化
+    /// （声明 BUC_InteractData.cs:233，setter 发起点 :60-65 → :318-322；官方订阅 BIS_PersistentECSDataSystem.cs:83-87）。
+    /// 组件读不到时只订前者（老口径：挂上时就没组件的目标不拿"组件没了"当判据）。</summary>
+    static void SyncInteractSub(NavPoint? t)
+    {
+        var actor = t?.Actor;
+        var s = _interactSub;
+        if (ReferenceEquals(s.Actor, actor)) return;
+        UnhookSlotSub(s);
+        if (actor == null || actor.IsDestroyed) return;
+        try
+        {
+            var col = BUS_EventCollectionCS.Get(actor);
+            if (col != null)
+            {
+                s.OnFinishInteract = OnLockedInteractFinished;
+                col.Evt_TriggerFinishInteract += s.OnFinishInteract;   // 只能 +=
+                s.Col = col;
+            }
+            var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
+            if (data != null)
+            {
+                s.OnStateChg = OnLockedInteractStateChanged;
+                data.OnInteractUnitStatePersistentChg += s.OnStateChg;   // 这是 C# event：+= / -= 都行
+                s.Data = data;
+            }
+            s.Actor = actor;
+            if (col != null || data != null)
+                A11yLog.Info($"[NavMenu] ✅ 已订阅交互物事件（{t!.Name}：Evt_TriggerFinishInteract"
+                             + (data != null ? " + 持久状态变化" : "（无 BUC_InteractData 组件）") + "）");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[NavMenu] 交互物槽订阅失败（1 秒慢表照跑）: {ex.Message}");
+        }
+    }
+
+    /// <summary>退一个槽的订阅（换订/解锁/停机都走它）。</summary>
+    static void UnhookSlotSub(SlotSub s)
+    {
+        try
+        {
+            if (s.Col != null)
+            {
+                if (s.OnDead != null) s.Col.Evt_UnitDead -= s.OnDead;
+                if (s.OnFinishInteract != null) s.Col.Evt_TriggerFinishInteract -= s.OnFinishInteract;
+            }
+            if (s.Data != null && s.OnStateChg != null)
+                s.Data.OnInteractUnitStatePersistentChg -= s.OnStateChg;
+        }
+        catch { }
+        s.Col = null;
+        s.Data = null;
+        s.OnDead = null;
+        s.OnFinishInteract = null;
+        s.OnStateChg = null;
+        s.Actor = null;
+    }
+
+    /// <summary>1 秒慢表：只剩换不掉的判据（其余全归事件主干）。</summary>
+    static void SlowCheck()
+    {
+        RefreshEnemyLockUsable();     // 招云手势分流：换不掉（锁槽状态 + 血条标志）
+        RefreshNativeLockPresence();  // 下键短按分流：换不掉（游戏原生锁）
+        SlowRebindPlayerPawn();       // 玩家级订阅的安全网（换 pawn 的即时路径是那条事件）
+
+        // 目标销毁 → 怪先试"重捕同名怪"（锁定自愈：凤翅将军换壳，2026-09-19），其余就地解锁。
+        // 这一条留在慢表是因为引擎侧 AActor.OnDestroyed 挂不上托管处理器（三条实核见本区段顶部注释），
+        // 1 秒内兜住。
+        SlowCheckDestroyed(_landmarkLock, isEnemySlot: false);
+        SlowCheckDestroyed(_enemyLock, isEnemySlot: true);
+        SlowCheckDestroyed(_interactLock, isEnemySlot: false);
+        SlowCheckDestroyed(_storyLock, isEnemySlot: false);
+
+        // 采集物/宝箱：被采集/打开后 actor 移到远处（偏离锁定点 >50 米），其余信号不变——老口径照搬
+        SlowCheckInteractMoved(_interactLock);
+    }
+
+    static void SlowCheckDestroyed(NavPoint? t, bool isEnemySlot)
+    {
+        var actor = t?.Actor;
+        if (t == null || actor == null) return;   // 静态坐标目标：无自动解锁（老口径）
+        try
+        {
+            if (!actor.IsDestroyed) return;
+            if (isEnemySlot && TryReacquireEnemy(t)) return;
+            AutoUnlock(t, $"{t.Name}已消失");
+        }
+        catch { }
+    }
+
+    /// <summary>交互物"被挪走 50 米"（宝箱/采集物被开走后 actor 被藏到远处）。
+    /// 组件没了 / 计数变了 / 持久状态变了那三条已经改事件，这里不再重复判。</summary>
+    static void SlowCheckInteractMoved(NavPoint? t)
+    {
+        var actor = t?.Actor;
+        if (t == null || actor == null) return;
+        try
+        {
+            if (actor.IsDestroyed) return;   // 销毁那条在上面管
+            var idata = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
+            if (idata == null) return;       // 组件没了：Evt_TriggerFinishInteract 已覆盖
+            var type = idata.InteractiveUnitCommDesc?.InteractType;
+            if (type == EInteractType.Collection || type == EInteractType.StandardObj || type == EInteractType.StrangeBox)
+            {
+                var p = actor.GetActorLocation();
+                double dx = p.X - t.X, dy = p.Y - t.Y;
+                if (System.Math.Sqrt(dx * dx + dy * dy) / 100.0 > 50.0)
+                {
+                    A11yLog.Info($"[NavMenu] 交互物自动解锁: {t.Name}（已被挪走 >50 米）");
+                    AutoUnlock(t, "已解锁");
+                }
+            }
+        }
+        catch { }
+    }
+
+    /// <summary>怪死了（目标自己集子上的 Evt_UnitDead）。
+    /// <para>口径：<b>不算 "OnlyDestroyUnit"</b>——那一条是"销毁但没死"（换图清场 / 凤翅将军换壳，
+    /// 发点见 BGW_CricketBattleMgr.cs:450、BIS_ResetActorManager.cs:394），
+    /// 前者交给慢表的"销毁→解锁"，后者交给慢表的"重捕同名怪"（锁定自愈，2026-09-19），这里不抢。
+    /// 为什么用字符串比而不是 <c>EDeadReason.OnlyDestroyUnit</c>：该枚举的声明不在现有反编译产物里
+    /// （BtlSvr.Main 只导出到一个文件），名字空间核实不到；成员名有发点实锤，故按名字比对
+    /// （lambda 的形参类型由 Del_UnitDead 推出，不写枚举类型名）。</para></summary>
+    static void OnLockedUnitDead(string reason)
+    {
+        NoteFirstLockEvent("Evt_UnitDead");
+        // 用 Contains 而不是整串相等：这个枚举的 C# 侧 ToString 格式没法离线核实（声明不在反编译产物里），
+        // 万一它带类型前缀（"EDeadReason.OnlyDestroyUnit" 之类），整串比对会失手 → 蟋蟀换壳那一拍
+        // 会把锁放掉（锁定自愈白做）。Contains 不会误伤别的死因（没有第二个死因含这个名字）。
+        if (reason.Contains("OnlyDestroyUnit")) return;
+        var t = _enemyLock;
+        if (t?.Actor == null) return;
+        if (!ReferenceEquals(t.Actor, _enemySub.Actor)) return;   // 迟到的老订阅回调不许误杀新锁
+        A11yLog.Info($"[NavMenu] 怪物锁自动解锁: {t.Name} 已死亡（{reason}）");
+        EnemyLockUsable = false;   // 招云手势分流标志当场落地，不必等慢表
+        AutoUnlock(t, "目标已击败，导航结束");
+    }
+
+    /// <summary>交互完成（目标自己集子上的 Evt_TriggerFinishInteract，载荷=玩家）。</summary>
+    static void OnLockedInteractFinished(AActor player)
+    {
+        NoteFirstLockEvent("Evt_TriggerFinishInteract");
+        var t = _interactLock;
+        if (t?.Actor == null) return;
+        if (!ReferenceEquals(t.Actor, _interactSub.Actor)) return;
+        var idata = _interactSub.Data;
+        A11yLog.Info($"[NavMenu] 交互物自动解锁: {t.Name}（交互完成事件，类型={idata?.InteractiveUnitCommDesc?.InteractType}）");
+        AutoUnlock(t, "已解锁");
+    }
+
+    /// <summary>交互物持久状态变了（开门/机关触发/收集完成）。老口径：与锁定那一刻的快照不同即解锁。</summary>
+    static void OnLockedInteractStateChanged(EBGUInteractUnitState oldValue, EBGUInteractUnitState newValue)
+    {
+        NoteFirstLockEvent("BUC_InteractData.OnInteractUnitStatePersistentChg");
+        var t = _interactLock;
+        if (t?.Actor == null) return;
+        if (!ReferenceEquals(t.Actor, _interactSub.Actor)) return;
+        A11yLog.Info($"[NavMenu] 交互物自动解锁: {t.Name}（持久状态 {oldValue}→{newValue}）");
+        AutoUnlock(t, "已解锁");
+    }
+
+    /// <summary>交互物走出可交互区（发点 BUS_InteractCompImpl.cs:475-476），或交互组件 OnEndPlay 销毁
+    /// （发点 :300-301）。<b>这是本次新增的解锁时机</b>：改造前右键锁只有"被交互/被挪走"会解锁，
+    /// 走远不解锁（用户 2026-10-12 口径：怪死、箱子被开、走远三种都要即时解锁）。</summary>
+    static void OnPlayerLeaveActiveArea(AActor unit, EInteractType type)
+    {
+        NoteFirstLockEvent("Evt_LeaveActiveArea");
+        var t = _interactLock;
+        if (t?.Actor == null || unit == null) return;
+        if (!ReferenceEquals(t.Actor, unit)) return;
+        A11yLog.Info($"[NavMenu] 交互物自动解锁: {t.Name}（离开可交互区/交互组件销毁，类型={type}）");
+        AutoUnlock(t, "已解锁");
+    }
+
+    /// <summary>第一次真收到事件留一行 Info（订阅成功 ≠ 事件真在来；只一行）。</summary>
+    static void NoteFirstLockEvent(string name)
+    {
+        if (_firstEventLogged) return;
+        _firstEventLogged = true;
+        A11yLog.Info($"[NavMenu] 📣 首次收到 {name}：锁定目标改事件驱动，1 秒慢表只剩换不掉的判据");
+    }
+
+    /// <summary>热重载/卸载退订（2026-10-12 §2.2）。
+    /// <b>待接线</b>：<c>ModMain.Stop()</c> 里补一行 <c>NavMenu.Stop();</c>（那个文件不在本次改造范围）。</summary>
+    public static void Stop()
+    {
+        UnhookSlotSub(_enemySub);
+        UnhookSlotSub(_interactSub);
+        try
+        {
+            if (_playerPawnCol != null && _onLeaveActiveArea != null)
+                _playerPawnCol.Evt_LeaveActiveArea -= _onLeaveActiveArea;
+            if (_playerCol != null && _onPawnChange != null)
+                _playerCol.Evt_BPS_OnControlledPawnChange -= _onPawnChange;
+        }
+        catch { }
+        _playerPawnCol = null;
+        _playerCol = null;
+        _onLeaveActiveArea = null;
+        _onPawnChange = null;
+        _subPawn = null;
+        _eventDriven = false;
+        _firstEventLogged = false;
+        _lastSlowMs = 0;
     }
 
     // ── 锁定怪实时位置雷达：2026-09-22 加，2026-10-08 撤 ────────────────────

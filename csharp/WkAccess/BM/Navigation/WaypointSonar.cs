@@ -1,3 +1,4 @@
+using b1.EventDelDefine;   // 2026-10-12 §2.3：Del_UnitDead / Del_Void_Actor
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
@@ -44,6 +45,20 @@ namespace WkAccess.BM.Navigation;
 /// ≠ 真实交互点，扫描用 <c>ResolveBuildingPosition</c>（读 <c>BUC_RebirthPointData.RebirthPointRebirthTrans</c>）
 /// 换过坐标、声呐没换——按代码公式反解六组数据，两点相距 <b>2.53 米</b>，站在 4 米外折算成约 35°；
 /// 怪与交互物没有那份精确坐标，两条路本来就逐位一致（同一轮日志实测重合到 0.05° 以内）。</para>
+///
+/// <para><b>"目标还在不在"改事件主干 + 1 秒对账（2026-10-12 性能改造 §2.3）</b>：挂在目标上的三条订阅
+/// （怪 → 目标自己事件集上的 <c>Evt_UnitDead</c>，声明 <c>b1\BUS_EventCollectionCS.cs:281</c>，
+/// 发点 <c>BUS_BeAttackedComp.cs:209/223</c>；交互物 → 目标自己事件集上的 <c>Evt_TriggerFinishInteract</c>，
+/// 声明 <c>:840</c>，发点 <c>InteractStepAction.cs:208</c>；交互物 → 目标
+/// <c>BUC_InteractData.OnInteractUnitStatePersistentChg</c>，声明 <c>b1\BUC_InteractData.cs:233</c>，
+/// setter 发起点 <c>:60-65</c> → <c>:318-322</c>，官方订阅 <c>BIS_PersistentECSDataSystem.cs:83-87</c>）
+/// 一到就当场停响。<b>换不掉的</b>只剩"actor 销毁 / 组件没了 / 被挪走 50 米"——销毁标志留在
+/// <see cref="Poll"/> 里当拍判（字段读，与改造前同成本；为什么 OnDestroyed 挂不上见 <see cref="Reconcile"/>
+/// 的注释），其余几条（组件没了 / 交互计数 / 持久状态 / 挪走 50 米，与事件同一套判据）留给
+/// <c>GameFrameTick</c> 上一条 <b>1 秒</b>对账（不是 <see cref="Poll"/> 那一拍；对账表里也再兜一道销毁标志）。
+/// 采集物的 <c>Evt_PlayerCollectedV2</c> <b>不订</b>：它只在 <c>CollectiontType == Item</c> 分支发
+/// （<c>BUS_CollectiontInteractComp.cs:327-332</c>），而同一拍 <c>Evt_TriggerFinishInteract</c> 已经覆盖
+/// 交互完成，还省掉一条"挂玩家身上、换人得重订"的订阅。</para>
 /// </summary>
 internal static class WaypointSonar
 {
@@ -113,6 +128,10 @@ internal static class WaypointSonar
         /// 交互物扫描的第二路（游戏交互清单 <c>InteractTracker.GetInteractables</c>）明确会给出"无组件但有交互数据"的
         /// 目标；不记的话，这类目标一挂上就会被下面那条"组件没了 = 被交互掉了"当场判死、一声都不响。</summary>
         public bool HadInteractData;
+        /// <summary>事件已宣告"这个目标没了"（死 / 交互完成 / 持久状态变化，2026-10-12 §2.3）。
+        /// 事件回调跑在游戏线程，只立旗；真正的清锚点仍由 <see cref="Poll"/>（33ms 那一拍）与
+        /// <see cref="Reconcile"/>（1 秒对账）统一走，免得两处同时改锚点/停声。</summary>
+        public bool GoneByEvent;
     }
 
     // ── 入口：退格 / 手柄 LT 短按 ─────────────────────────────────
@@ -210,6 +229,9 @@ internal static class WaypointSonar
         _anchorMapId = MapBoundsProvider.CurrentMapId();
         _lastPingMs = 0;                 // 立刻响（见上面那句注释）
         MarkerAttachedAtMs = NowMs();
+        // 2026-10-12 §2.3：改钉的那一瞬间就把"目标还在不在"的事件订阅挂到新目标上，并起 1 秒对账
+        // （换钉一个已经没了的旧目标 → 下面的 IsGone 会当场退回待命，订阅/对账也一并撤掉）。
+        if (t.Actor != null) { SubscribeTarget(kind, t.Actor); EnsureReconcile(); }
         // 兜一道：手动按退格"钉回最后扫到的那个"时，那个目标可能早就没了（被打死/被捡走/换了图）。
         // 钉一个已经不存在的目标 = 响一声就停，用户听到的是"按了有反应但位置是错的"，不如干脆不钉
         // ——退回"待命"，下一次扫到目标照样自动响（暂时开关是开着的）。
@@ -242,7 +264,12 @@ internal static class WaypointSonar
                 _mapCheckTick = 0;
                 if (MapChanged()) { ClearAnchor(); return; }          // 换图：自动解除
             }
-            if (IsGone(a)) { ClearAnchor(); return; }                // 目标没了：自动解除（停响，暂时开关保持开）
+            // 目标还在不在（2026-10-12 §2.3）：主干是挂在目标上的三条事件订阅，这里只剩两条最便宜的判据
+            // ——"事件已宣告"（字段读）与"actor 销毁标志"（字段读，成本与改造前 33ms 一拍那份相同）；
+            // 组件查询 / 挪走 50 米那两条搬到 1 秒对账表（GameFrameTick），不再每 33ms 摸 UE 接口。
+            if (a.GoneByEvent) { ClearAnchor(); return; }             // 死 / 交互完成 / 持久状态变化：当拍停响
+            var liveActor = a.Target.Actor;
+            if (liveActor != null && liveActor.IsDestroyed) { ClearAnchor(); return; }
 
             var t = a.Target;
             var player = WkUtils.GetControlledPawn()?.GetActorLocation();
@@ -329,9 +356,173 @@ internal static class WaypointSonar
     /// 约 150 米以外节拍不再变慢（继续响，不静音、不自动停）。</summary>
     const double MaxIntervalMs = 1900.0;
 
+    // ── "目标还在不在"的事件主干（2026-10-12 性能改造 §2.3）────────────────
+
+    static BUS_GSEventCollection? _subCol;
+    static Del_UnitDead? _onTargetDead;            // 怪：目标自己集子上的 Evt_UnitDead
+    static Del_Void_Actor? _onTargetFinished;      // 交互物：目标自己集子上的 Evt_TriggerFinishInteract
+    static BUC_InteractData? _subData;
+    static Action<EBGUInteractUnitState, EBGUInteractUnitState>? _onTargetStateChg;
+    static bool _firstEventLogged;
+    static bool _subLogged;                        // 订阅成功的 Info 只写第一行（换钉只留 Debug）
+    static GameFrameTick.Entry? _reconcileEntry;   // 1 秒对账（挂上目标才登记，清锚点就摘表）
+
+    /// <summary>把"目标没了"的事件挂到目标自己身上（先退订旧目标）。只订有反编译实锤的两类：
+    /// 怪 → <c>Evt_UnitDead</c>（声明 <c>b1\BUS_EventCollectionCS.cs:281</c>，发点在被打者自己的集合上，
+    /// <c>BUS_BeAttackedComp.cs:209/223</c>；订阅范式 <c>BUS_DeadComp.cs:99</c>）；
+    /// 交互物 → <c>Evt_TriggerFinishInteract</c>（声明 <c>:840</c>，发点 <c>InteractStepAction.cs:208</c>）
+    /// + <c>BUC_InteractData.OnInteractUnitStatePersistentChg</c>（声明 <c>BUC_InteractData.cs:233</c>，
+    /// setter 发起点 <c>:60-65</c> → <c>:318-322</c>）。建筑（土地庙/打坐点）不会"被拿"，
+    /// 只认销毁与换图——交给 1 秒对账与 <see cref="MapChanged"/>。</summary>
+    static void SubscribeTarget(ScanKind kind, AActor actor)
+    {
+        UnsubscribeTarget();
+        if (actor == null) return;
+        try
+        {
+            if (kind == ScanKind.Enemy || kind == ScanKind.Interact)
+            {
+                var col = BUS_EventCollectionCS.Get(actor);
+                if (col != null)
+                {
+                    var target = actor;
+                    if (kind == ScanKind.Enemy)
+                    {
+                        // 载荷里的 EDeadReason 用不上（任何死法都算"目标没了"），lambda 省掉枚举类型名
+                        // （该枚举的声明不在现有反编译产物里，见报告），形参类型由 Del_UnitDead 推出。
+                        _onTargetDead = (attacker, reason, dmgId, stiff, am, req, isDot, abnormal) => OnTargetGone(target);
+                        col.Evt_UnitDead += _onTargetDead;   // 只能 +=（官方 Delegate.Combine）
+                    }
+                    else
+                    {
+                        _onTargetFinished = _ => OnTargetGone(target);   // 载荷=玩家，用不上；只认"这个单位交互完成了"
+                        col.Evt_TriggerFinishInteract += _onTargetFinished;
+                    }
+                    _subCol = col;
+                }
+            }
+            if (kind == ScanKind.Interact)
+            {
+                var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
+                if (data != null)
+                {
+                    var target = actor;
+                    _onTargetStateChg = (oldValue, newValue) => OnTargetGone(target);
+                    data.OnInteractUnitStatePersistentChg += _onTargetStateChg;   // C# event：+= / -= 都行
+                    _subData = data;
+                }
+            }
+            if (_subCol != null || _subData != null)
+            {
+                // 订阅成功一行 Info（只第一行；之后每次换钉只留 Debug——扫目标时指针步进会一路改钉，
+                // 每步一行 Info 会把日志刷爆，与用户"这一路不写常规日志"的口径也冲突）。
+                string what = $"[路标声呐] ✅ 已订阅目标事件（{KindName(kind)}："
+                              + (kind == ScanKind.Enemy ? "Evt_UnitDead" : "Evt_TriggerFinishInteract + 持久状态变化")
+                              + "）—— 目标没了当场停响";
+                if (_subLogged) A11yLog.Debug(what);
+                else { _subLogged = true; A11yLog.Info(what); }
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[路标声呐] 目标事件订阅失败（1 秒对账照跑）: {ex.Message}");
+        }
+    }
+
+    static void UnsubscribeTarget()
+    {
+        try
+        {
+            if (_subCol != null)
+            {
+                if (_onTargetDead != null) _subCol.Evt_UnitDead -= _onTargetDead;
+                if (_onTargetFinished != null) _subCol.Evt_TriggerFinishInteract -= _onTargetFinished;
+            }
+            if (_subData != null && _onTargetStateChg != null)
+                _subData.OnInteractUnitStatePersistentChg -= _onTargetStateChg;
+        }
+        catch { }
+        _subCol = null;
+        _subData = null;
+        _onTargetDead = null;
+        _onTargetFinished = null;
+        _onTargetStateChg = null;
+    }
+
+    /// <summary>事件宣告"这个目标没了"。只在它还<b>正是当前钉着的那个</b>时生效
+    /// （换钉之后迟到的老订阅回调不许误杀新锚点）。真正的清锚点在 <see cref="Poll"/> 那一拍
+    /// ——所有锚点变更只走一个出口，免得事件回调与 33ms 循环两处同时改状态。</summary>
+    static void OnTargetGone(AActor target)
+    {
+        if (!_firstEventLogged)
+        {
+            _firstEventLogged = true;
+            A11yLog.Info("[路标声呐] 📣 首次收到目标事件：目标\"还在不在\"已由事件宣告（1 秒对账只剩换不掉的判据）");
+        }
+        var a = _anchor;
+        if (a == null || target == null) return;
+        if (!ReferenceEquals(a.Target.Actor, target)) return;
+        a.GoneByEvent = true;
+    }
+
+    /// <summary>1 秒对账登记（挂上/改钉目标时调；已在表里就什么都不做）。</summary>
+    static void EnsureReconcile()
+    {
+        if (_reconcileEntry != null) return;
+        _reconcileEntry = GameFrameTick.Register("路标声呐-目标对账", 1000, Reconcile);
+    }
+
+    static void DropReconcile()
+    {
+        if (_reconcileEntry == null) return;
+        GameFrameTick.Unregister(_reconcileEntry);
+        _reconcileEntry = null;
+    }
+
+    /// <summary>1 秒对账（游戏线程；挂在这张表上而不是 <see cref="Poll"/> 那一拍）：交互物那条走
+    /// <see cref="InteractGone"/> 的<b>全套判据</b>（组件没了 / 计数变了 / 持久状态变了 / 挪走 50 米）
+    /// ——事件主干给即时性，这份给覆盖面（事件没覆盖到的支路 1 秒内照样停；组件已经在手，多两次比较零成本）；
+    /// 另外兜一道 actor 销毁与事件旗。
+    /// <b>为什么销毁也在这张表里</b>（2026-10-12 用反编译器实核）：引擎侧 <c>AActor.OnDestroyed</c>
+    /// 挂不上托管处理器——它是只读属性（get 返回缓存的 <c>FActorDestroyedSignature</c>，无 setter，
+    /// 写不了 <c>+=</c>），而唯一入口 <c>FDelegateBase&lt;T&gt;.Bind(handler)</c> 要求处理器是某个
+    /// UObject 上的原生 UFunction（<c>LookupTable.GetFunctionAddress</c> 里
+    /// <c>target = del.Target as UObject</c> + <c>FindFunction</c>），兜底的 <c>BindHook</c> 又只对游戏
+    /// 自己 <c>RegisterUIDelegateConvertor</c> 开过口的委托类型生效（<c>b1\BGW_ScriptMgr.cs:70-95</c>，
+    /// 全仓没有调用点）。</summary>
+    static void Reconcile()
+    {
+        try
+        {
+            if (!Enabled || !_temporaryOn) return;          // 关着/待命：零工作
+            var a = _anchor;
+            if (a == null) return;
+            if (a.GoneByEvent) { ClearAnchor(); return; }   // 33ms 那一拍多半已经清了，这里补一道
+            var actor = a.Target.Actor;
+            if (actor == null) return;                      // 静态坐标目标：只认换图（Poll 里 ≈1 秒查一次图号）
+            if (actor.IsDestroyed) { ClearAnchor(); return; }
+            if (a.Kind == ScanKind.Interact && InteractGone(a, actor)) ClearAnchor();
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[路标声呐] 目标对账异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>扫描类型中文名（只用在订阅日志里）。</summary>
+    static string KindName(ScanKind kind) => kind switch
+    {
+        ScanKind.Building => "建筑",
+        ScanKind.Interact => "交互物",
+        ScanKind.Enemy => "怪物",
+        _ => kind.ToString(),
+    };
+
     // ── "目标没了"的判据 ─────────────────────────────────────────
 
-    /// <summary>钉着的目标是不是没了。actor 为 null 的静态坐标目标查不出"没了"（真没了的场景——换图——
+    /// <summary>钉着的目标是不是没了。<b>2026-10-12 §2.3 起只在"挂上那一刻"用一次</b>
+    /// （钉一个早没了的旧目标就不钉）——巡检那条已经改事件主干 + 1 秒对账。
+    /// actor 为 null 的静态坐标目标查不出"没了"（真没了的场景——换图——
     /// 由 <see cref="MapChanged"/> 兜住），一律按"还在"算。</summary>
     static bool IsGone(Anchor a)
     {
@@ -346,7 +537,8 @@ internal static class WaypointSonar
         };
     }
 
-    /// <summary>交互物"被拿/被开/被触发"了没有。
+    /// <summary>交互物"被拿/被开/被触发"了没有（<b>两个调用点</b>：挂上那一刻"先看看还在不在"，
+    /// 以及 1 秒对账那一拍保覆盖面；2026-10-12 §2.3 起 33ms 巡检不再调它——即时性由事件主干负责）。
     /// <para><b>口径 = <c>NavMenu.PollSlot</c> 的交互物那一套</b>（2026-08-09 / 08-31 / 09-25 三次实机修出来的）：
     /// 组件没了 / 交互计数变了 / 持久状态变了 / 宝箱采集物被挪走 50 米以上。</para>
     /// <para><b>为什么不用 <see cref="EnvironmentScanner.IsInteractDone"/></b>（计划稿 §3.7 原本那么写）：
@@ -365,6 +557,13 @@ internal static class WaypointSonar
         }
         if (a.InteractCounter >= 0 && idata.InteractCounter != a.InteractCounter) return true;
         if (a.InteractState.HasValue && idata.InteractUnitStatePersistent != a.InteractState.Value) return true;
+        return InteractMovedFar(a, actor, idata);
+    }
+
+    /// <summary>采集物/宝箱被采集/打开后会被挪到远处（偏离挂上时的位置 &gt;50 米）：位置判据单拎出来，
+    /// "挂上那一刻"与"1 秒对账"共用一份（与 <c>NavMenu.PollSlot</c> / 慢表那份同口径）。</summary>
+    static bool InteractMovedFar(Anchor a, AActor actor, BUC_InteractData idata)
+    {
         var type = idata.InteractiveUnitCommDesc?.InteractType;
         if (type is EInteractType.Collection or EInteractType.StandardObj or EInteractType.StrangeBox)
         {
@@ -416,13 +615,17 @@ internal static class WaypointSonar
 
     // ── 收尾 ─────────────────────────────────────────────────────
 
-    /// <summary>清锚点 + 把"最后挂上时刻"抹掉（声呐那一根不再参与 <c>\</c> 的"后挂优先"比较）。</summary>
+    /// <summary>清锚点 + 把"最后挂上时刻"抹掉（声呐那一根不再参与 <c>\</c> 的"后挂优先"比较）。
+    /// 2026-10-12 §2.3：目标级事件订阅与 1 秒对账表都在这里一起撤——清锚点全 mod 只有一个出口，
+    /// 订阅跟着它走，不会漏退。</summary>
     static void ClearAnchor()
     {
         _anchor = null;
         _anchorMapId = 0;
         _lastPingMs = 0;
         MarkerAttachedAtMs = 0;
+        UnsubscribeTarget();
+        DropReconcile();
     }
 
     static void StopSound()

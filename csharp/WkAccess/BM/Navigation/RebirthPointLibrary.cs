@@ -1,6 +1,8 @@
 using System.Collections.Generic;
+using b1.EventDelDefine;   // 2026-10-12 §2.4：Del_SetBossBar
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.A11yMod;    // 2026-10-12 §2.4：GameFrameTick（两支兜底按各自的真实间隔挂游戏每帧泵）
 using WkAccess.BM.UI;
 
 namespace WkAccess.BM.Navigation;
@@ -16,6 +18,20 @@ namespace WkAccess.BM.Navigation;
 /// 收集（2026-08-21 优化）：土地庙静态，走"进图/传送落地事件即时收集 + 60 秒兜底"
 /// （SceneMonitor 地图事件 → NotifySceneReady；OnTick → PollCollect）；Boss/精英首见位置
 /// 20 秒定期收集。全部方法仅游戏线程使用，无需加锁。
+///
+/// <para><b>2026-10-12 性能改造 §2.4：Boss/精英首见位置改血条事件驱动</b>。订
+/// <c>BPS_EventCollectionCS.cs:209 Evt_SetBossBar</c> / <c>:211 Evt_SetEilteBar</c>
+/// （<c>Del_SetBossBar</c>，载荷 = (单位 actor, 血量比例, IsAdd)），发点
+/// <c>BUS_UnitBarInfoComp.cs:528</c> / <c>:533</c>——血条"亮起"那一拍就带 actor 过来，
+/// 当场取坐标入库（口径与老枚举路径同源，仍走 <see cref="SaveBossPos"/>）。
+/// 触发口径就是游戏自己显示血条那条 <c>ShowBossBar()</c>（<c>BUS_UnitBarInfoComp.cs:507-524</c>：
+/// <c>BarType == BossBar &amp;&amp; IsInBattle &amp;&amp; !IsDead</c>）。</para>
+///
+/// <para><b>2 秒心跳（<see cref="PollCollect"/>）从此只是"补订入口"</b>：订上血条事件后整支早退，
+/// 那两级节流判断（Boss 20 秒 / 土地庙 60 秒）不再每拍做；两支兜底改挂
+/// <see cref="GameFrameTick"/>（土地庙 60 秒、Boss 枚举 20 秒），GameFrameTick 的登记项第一次立刻跑，
+/// 所以"进游戏后至少一次"的两件一次性活（全局表 <c>_globalTableOk</c>、<c>SeedFromStoryCoords()</c>）
+/// 热重载后不换图也照样有人叫。订不上事件时整支走老路径，功能不变。</para>
 /// </summary>
 public static class RebirthPointLibrary
 {
@@ -199,13 +215,29 @@ public static class RebirthPointLibrary
         }
     }
 
-    // ── 收集（游戏线程调用，2 秒节流）──
+    // ── 收集（游戏线程调用）──
 
-    /// <summary>SceneMonitor.OnTick 钩子：低频兜底（2026-08-21 优化：原每 2 秒全图扫一遍
-    /// 土地庙——庙是静态物体不会挪窝，纯属白干，是 mod 第二大常驻开销。改为：进图/传送落地
-    /// 事件即时收集（NotifySceneReady）+ 60 秒兜底；Boss 首见位置仍 20 秒定期收集
-    /// （Boss 会活动，首见位置要趁早记，20 秒足够在开打前入库）。</summary>
+    /// <summary>SceneMonitor.OnTick 钩子（2 秒一拍）：<b>2026-10-12 §2.4 起只是"事件补订入口"</b>。
+    /// 订上血条事件之后整支早退——那两级节流判断（Boss 20 秒 / 土地庙 60 秒）不再每拍做
+    /// （两支兜底改挂 GameFrameTick，各按自己的真实间隔跑）；订不上（世界/玩家集子没就绪）
+    /// 就整支走老路径 <see cref="CollectOnce"/>，功能不变。</summary>
     public static void PollCollect()
+    {
+        if (!_eventDriven && TryInitEvents())
+        {
+            // 订上那一刻立刻按老办法跑一次（Boss 首见 + 土地庙，含两件一次性活），再挂两支兜底
+            CollectOnce();
+            RegisterFallbacks();
+            return;
+        }
+        if (_eventDriven) return;   // 事件主干已接管：2 秒心跳这一拍零开销
+        CollectOnce();              // 老路径原样兜底
+    }
+
+    /// <summary>2026-08-21 优化后的老一套（原 <see cref="PollCollect"/> 的函数体）：
+    /// 土地庙静态物体不挪窝，进图/传送落地事件即时收集（NotifySceneReady）+ 60 秒兜底；
+    /// Boss/精英首见位置 20 秒定期收集（Boss 会活动，首见位置要趁早记）。</summary>
+    static void CollectOnce()
     {
         long now = Environment.TickCount;
         TryCollectBosses(now);
@@ -219,6 +251,53 @@ public static class RebirthPointLibrary
         {
             A11yLog.Warning($"[RebirthPointLibrary] 收集异常: {ex.Message}");
         }
+    }
+
+    /// <summary>两支兜底挂到游戏每帧泵上（2026-10-12 §2.4）：土地庙 60 秒、Boss/精英枚举 20 秒。
+    /// GameFrameTick 的登记项第一次立刻跑，所以那两件一次性活（全局表 / 故事坐标种子迁移）
+    /// 在订上事件那一刻就会做掉。</summary>
+    static void RegisterFallbacks()
+    {
+        _shrineFallback ??= GameFrameTick.Register("土地庙收集兜底", 60000, () =>
+        {
+            try { RebindPlayerColIfChanged(); CollectShrines(); }
+            catch (Exception ex) { A11yLog.Warning($"[RebirthPointLibrary] 土地庙兜底异常: {ex.Message}"); }
+        });
+        _bossFallback ??= GameFrameTick.Register("Boss首见兜底", 20000, () =>
+        {
+            try { CollectBossesByEnum(); }
+            catch (Exception ex) { A11yLog.Warning($"[RebirthPointLibrary] Boss 兜底异常: {ex.Message}"); }
+        });
+    }
+
+    /// <summary>玩家事件集还是不是当前那一个（回主菜单再进游戏可能换实例，那时血条事件收不到）：
+    /// 60 秒兜底那一拍顺手对一次，换了就把两条事件重挂上去（<c>_eventDriven</c> 保持 true）。</summary>
+    static void RebindPlayerColIfChanged()
+    {
+        try
+        {
+            if (!_eventDriven) return;
+            var world = WkUtils.GetWorld();
+            if (world == null) return;
+            var col = BPS_EventCollectionCS.GetLocal(world);
+            if (col == null || ReferenceEquals(col, _playerCol)) return;
+            try
+            {
+                if (_playerCol != null)
+                {
+                    if (_onBossBar != null) _playerCol.Evt_SetBossBar -= _onBossBar;
+                    if (_onEliteBar != null) _playerCol.Evt_SetEilteBar -= _onEliteBar;
+                }
+            }
+            catch { }
+            _onBossBar ??= OnSetBossBar;
+            _onEliteBar ??= OnSetEilteBar;
+            col.Evt_SetBossBar += _onBossBar;
+            col.Evt_SetEilteBar += _onEliteBar;
+            _playerCol = col;
+            A11yLog.Info("[RebirthPointLibrary] 🔄 玩家事件集换了：血条两条事件已重挂（60 秒兜底那一拍发现）");
+        }
+        catch { }
     }
 
     /// <summary>进图/传送落地即时收集（SceneMonitor 地图事件调用，2026-08-21）：
@@ -314,41 +393,156 @@ public static class RebirthPointLibrary
 
     /// <summary>Boss/精英首见位置收集（独立于土地庙：20 秒节流，SceneMonitor.OnTick 驱动）。
     /// 2026-08-21：从 CollectShrines 拆出——土地庙改事件驱动后，Boss 收集仍需低频常驻
-    /// （Boss 可能在中途剧情后刷新，没有地图事件可挂）。</summary>
+    /// （Boss 可能在中途剧情后刷新，没有地图事件可挂）。
+    /// 2026-10-12 §2.4：主通道改血条事件（<see cref="TryInitEvents"/>），这一支退成 20 秒兜底。</summary>
     static void TryCollectBosses(long now)
     {
         if (now - _lastBossCollectMs < 20000) return;
         _lastBossCollectMs = now;
         try
         {
-            bool bossChanged = false;
-            foreach (var actor in WorldEntityScanner.GetEnemyActors(cached: true))
-            {
-                if (actor == null || actor.IsDestroyed) continue;
-                try
-                {
-                    var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
-                    if (bar == null) continue;
-                    if (bar.BarType != BtlShare.EBGUBloodBarType.BossBar &&
-                        bar.BarType != BtlShare.EBGUBloodBarType.EliteBar) continue;
-                    var nm = AreasData.NormalizeName(EnemyTracker.ResolveEnemyName(actor));
-                    if (nm == "") continue;
-                    if (_bossPos.ContainsKey(nm)) continue;   // 只记首见
-                    // 原点占位单位（没出生的 Boss 挂在 (0,0,0)）不记：记了等于把该 Boss 的
-                    // 坐标钉在全世界原点，之后菜单一直报"一千多米"（2026-09-19 王灵官实测）
-                    if (!IsValidPos(actor.GetActorLocation())) continue;
-                    _bossPos[nm] = actor.GetActorLocation();
-                    bossChanged = true;
-                    A11yLog.Debug($"[RebirthPointLibrary] 记录Boss首见位置: {nm}");
-                }
-                catch { }
-            }
-            if (bossChanged) Save();
+            CollectBossesByEnum();
         }
         catch (Exception ex)
         {
             A11yLog.Warning($"[RebirthPointLibrary] Boss 收集异常: {ex.Message}");
         }
+    }
+
+    /// <summary>枚举全场景敌意单位补记首见位置（不带节流：调用方各自带自己的间隔
+    /// ——20 秒兜底表 / <see cref="TryCollectBosses"/> 的 20 秒节流）。</summary>
+    static void CollectBossesByEnum()
+    {
+        bool bossChanged = false;
+        foreach (var actor in WorldEntityScanner.GetEnemyActors(cached: true))
+        {
+            if (actor == null || actor.IsDestroyed) continue;
+            try
+            {
+                if (SaveBossPos(actor)) bossChanged = true;
+            }
+            catch { }
+        }
+        if (bossChanged) Save();
+    }
+
+    /// <summary>记一只"首见"Boss/精英的位置（2026-10-12 §2.4 从 <c>TryCollectBosses</c> 的函数体里
+    /// 原样拎出来，让血条事件与 20 秒枚举兜底走<b>同一份判据</b>）：
+    /// 血条类型必须是 Boss/精英 + 名字归一化非空 + 只记首见 + 不是原点占位单位。
+    /// 返回 true = 真记了一条。</summary>
+    static bool SaveBossPos(AActor actor)
+    {
+        var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
+        if (bar == null) return false;
+        if (bar.BarType != BtlShare.EBGUBloodBarType.BossBar &&
+            bar.BarType != BtlShare.EBGUBloodBarType.EliteBar) return false;
+        var nm = AreasData.NormalizeName(EnemyTracker.ResolveEnemyName(actor));
+        if (nm == "") return false;
+        if (_bossPos.ContainsKey(nm)) return false;   // 只记首见
+        // 原点占位单位（没出生的 Boss 挂在 (0,0,0)）不记：记了等于把该 Boss 的
+        // 坐标钉在全世界原点，之后菜单一直报"一千多米"（2026-09-19 王灵官实测）
+        if (!IsValidPos(actor.GetActorLocation())) return false;
+        _bossPos[nm] = actor.GetActorLocation();
+        A11yLog.Debug($"[RebirthPointLibrary] 记录Boss首见位置: {nm}");
+        return true;
+    }
+
+    // ════════════════ 血条事件主干（2026-10-12 性能改造 §2.4）════════════════
+
+    static bool _eventDriven;
+    static bool _firstEventLogged;
+    static BPS_GSEventCollection? _playerCol;
+    static Del_SetBossBar? _onBossBar, _onEliteBar;
+    static GameFrameTick.Entry? _shrineFallback;   // 土地庙 60 秒兜底
+    static GameFrameTick.Entry? _bossFallback;     // Boss 首见 20 秒兜底
+
+    /// <summary>血条事件主干是否已接管（给 SceneMonitor 那支 2 秒心跳做闸用，2026-10-12 §2.4）。</summary>
+    public static bool EventDriven => _eventDriven;
+
+    /// <summary>订血条"亮起"事件（幂等；订不上返回 false，由 2 秒心跳老路径兜底）。
+    /// 依据：声明 <c>b1\BPS_EventCollectionCS.cs:209 Evt_SetBossBar</c> / <c>:211 Evt_SetEilteBar</c>
+    /// （<c>Del_SetBossBar(AActor, float, bool)</c>），发点 <c>BUS_UnitBarInfoComp.cs:528</c> / <c>:533</c>
+    /// ——由血条的绑定属性变化回调 <c>OnChangeBossBarActived</c>/<c>OnChangeEilteBarActived</c> 发出
+    /// （注册点 <c>:78</c>/<c>:80</c>），载荷带单位 actor，当场就能取坐标；
+    /// 取集子走 <c>BPS_EventCollectionCS.GetLocal(WorldContext)</c>（与战斗模块同一用法）。</summary>
+    static bool TryInitEvents()
+    {
+        if (_eventDriven) return true;
+        try
+        {
+            var world = WkUtils.GetWorld();
+            if (world == null) return false;
+            var col = BPS_EventCollectionCS.GetLocal(world);
+            if (col == null) return false;   // 玩家状态还没就绪：下一次 2 秒心跳再试
+            _onBossBar ??= OnSetBossBar;
+            _onEliteBar ??= OnSetEilteBar;
+            col.Evt_SetBossBar += _onBossBar;     // 只能 +=（官方 Delegate.Combine）
+            col.Evt_SetEilteBar += _onEliteBar;
+            _playerCol = col;
+            _eventDriven = true;
+            A11yLog.Info("[RebirthPointLibrary] ✅ 已订阅 Evt_SetBossBar / Evt_SetEilteBar"
+                         + "（Boss/精英首见位置改血条事件驱动，20 秒枚举退成兜底）");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[RebirthPointLibrary] 血条事件订阅失败（2 秒心跳老路径照跑）: {ex.Message}");
+            return false;
+        }
+    }
+
+    static void OnSetBossBar(AActor actor, float percent, bool isAdd)
+        => RecordBossFirstSight(actor, isAdd, "Evt_SetBossBar");
+
+    static void OnSetEilteBar(AActor actor, float percent, bool isAdd)
+        => RecordBossFirstSight(actor, isAdd, "Evt_SetEilteBar");
+
+    /// <summary>血条亮起那一拍记首见位置。只认"亮起"（<paramref name="isAdd"/> = true）：
+    /// 灭掉那一拍（死亡/离战/玩家死亡重置）什么都不做。口径与老枚举路径同一份
+    /// （<see cref="SaveBossPos"/> 里照旧复查血条类型/名字/首见/原点）。</summary>
+    static void RecordBossFirstSight(AActor actor, bool isAdd, string evt)
+    {
+        try
+        {
+            if (!isAdd) return;
+            if (actor == null || actor.IsDestroyed) return;
+            if (!_firstEventLogged)
+            {
+                _firstEventLogged = true;
+                A11yLog.Info($"[RebirthPointLibrary] 📣 首次收到 {evt}（血条亮起）：Boss 首见位置已由血条事件驱动"
+                             + "（入库判据与 20 秒枚举兜底同一份）");
+            }
+            if (SaveBossPos(actor)) Save();
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[RebirthPointLibrary] 血条事件处理异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>热重载/卸载退订（2026-10-12 §2.4）。
+    /// <b>待接线</b>：<c>ModMain.Stop()</c> 里补一行 <c>RebirthPointLibrary.Stop();</c>
+    /// （那个文件本次不改，现在那里只调了 <c>Save(force: true)</c>）。</summary>
+    public static void Stop()
+    {
+        GameFrameTick.Unregister(_shrineFallback);
+        GameFrameTick.Unregister(_bossFallback);
+        _shrineFallback = null;
+        _bossFallback = null;
+        try
+        {
+            if (_playerCol != null)
+            {
+                if (_onBossBar != null) _playerCol.Evt_SetBossBar -= _onBossBar;
+                if (_onEliteBar != null) _playerCol.Evt_SetEilteBar -= _onEliteBar;
+            }
+        }
+        catch { }
+        _playerCol = null;
+        _onBossBar = null;
+        _onEliteBar = null;
+        _eventDriven = false;
+        _firstEventLogged = false;
     }
 
     static string ResolveName(int id)
