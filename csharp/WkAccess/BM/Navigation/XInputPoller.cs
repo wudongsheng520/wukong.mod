@@ -165,12 +165,25 @@ public static class XInputPoller
     static readonly LongWatch _leftWatch = new(), _downWatch = new(), _rightWatch = new(), _upWatch = new();
     static readonly HashSet<string> _seenDown = new();   // 每一套第一次收到"按下"留一行（取证）
     static readonly HashSet<string> _seenUp = new();     // 每一套第一次收到"松开"留一行（取证）
+    /// <summary>轴/扳机事件取证（2026-10-12 §六·决策 3 的打点）：每根轴第一次收到留一行。
+    /// <b>现在只写日志、一点行为都不改</b>——扳机照旧直读 XInput（那一套是实机验过的）。
+    /// 等日志里确认两根扳机的轴事件真的会来，才轮到"扳机改走事件、撤掉 33ms 直读"。</summary>
+    static readonly HashSet<string> _seenAnalog = new();
+    /// <summary>打点用：上一拍（上一根轴事件）里两根扳机越过阈值的状态，只在边沿各留一行。</summary>
+    static bool _analogLtDown, _analogRtDown;
+    /// <summary>轴事件打点自己出过异常（只记一次，防刷屏）。</summary>
+    static bool _analogErrLogged;
+    /// <summary>轴事件里扳机算"按下"的门槛：轴事件的 AnalogValue 是 0~1（<c>FAnalogInputEvent</c>），
+    /// 而 <see cref="TRIGGER_THRESHOLD"/>=40 是 XInput 的 0~255 口径 → 40/255≈0.157 才是同一个门槛。</summary>
+    const float ANALOG_TRIGGER_THRESHOLD = TRIGGER_THRESHOLD / 255f;
 
     // ───────── 游戏按键事件订阅（2026-10-10 起开关键的唯一输入来源）─────────
     static BGW_EventCollection? _events;
     static bool _subscribed;
     static b1.EventDelDefine.Del_Void_FKeyEvent? _onKeyDown;
     static b1.EventDelDefine.Del_Void_FKeyEvent? _onKeyUp;
+    /// <summary>轴/扳机事件（2026-10-12 §六·决策 3 打点，见 <see cref="_seenAnalog"/>）。</summary>
+    static b1.EventDelDefine.Del_Void_FAnalogInputEvent? _onAnalog;
     /// <summary>进程级槽位：放着"当前活着的那个实例的令牌"（热重载防双响，与 KeyboardPoller 同款）。</summary>
     const string SlotInstance = "WkAccess.XInputPoller.Instance";
     static readonly object _token = new();
@@ -232,12 +245,16 @@ public static class XInputPoller
             }
             _onKeyDown ??= OnKeyDown;
             _onKeyUp ??= OnKeyUp;
+            _onAnalog ??= OnAnalogInput;
             col.Evt_OnKeyDownEvent += _onKeyDown;
             col.Evt_OnKeyUpEvent += _onKeyUp;
+            col.Evt_OnAnalogInputEvent += _onAnalog;   // 2026-10-12 §六·决策 3：只打点，不改行为
             _events = col;
             _subscribed = true;
             A11yLog.Info("[XInputPoller] ✅ 开关键事件订阅完成（十字键/面键/肩键/L3/Start/Back 都走事件；"
-                         + "每一套第一次收到事件会各留一行日志，用来实机确认哪几套真的会来）");
+                         + "每一套第一次收到事件会各留一行日志，用来实机确认哪几套真的会来）"
+                         + "｜另外顺带订了轴/扳机事件（Evt_OnAnalogInputEvent），只写日志取证："
+                         + "扳机现在照旧直读 XInput，日志里看到「轴事件收到: LT/RT」才算这一路真的会来");
         }
         catch (Exception ex)
         {
@@ -253,6 +270,7 @@ public static class XInputPoller
             {
                 if (_onKeyDown != null) _events.Evt_OnKeyDownEvent -= _onKeyDown;
                 if (_onKeyUp != null) _events.Evt_OnKeyUpEvent -= _onKeyUp;
+                if (_onAnalog != null) _events.Evt_OnAnalogInputEvent -= _onAnalog;
             }
         }
         catch { }
@@ -329,6 +347,67 @@ public static class XInputPoller
         if (k.Equals(EKeys.Gamepad_Special_Right)) return "Start";
         if (k.Equals(EKeys.Gamepad_Special_Left)) return "Back";
         return null;
+    }
+
+    /// <summary>轴/扳机的中文名（轴事件打点日志用）。不是我们关心的那两根扳机 → null（连一次都不记）。</summary>
+    static string? AnalogKeyName(FKey k)
+    {
+        if (k.Equals(EKeys.Gamepad_LeftTriggerAxis) || k.Equals(EKeys.Gamepad_LeftTrigger)) return "LT(左扳机)";
+        if (k.Equals(EKeys.Gamepad_RightTriggerAxis) || k.Equals(EKeys.Gamepad_RightTrigger)) return "RT(右扳机)";
+        return null;
+    }
+
+    /// <summary>轴/扳机事件（<b>游戏线程</b>；2026-10-12 性能改造 §六·决策 3 的<b>打点</b>）。
+    /// <b>只写日志，一点行为都不改</b>：扳机与摇杆照旧由 33ms 循环直读 XInput（那一套是实机验过的）。
+    /// <para>这一路是有的（反编译实锤）：<c>b1\UInputPreProcEvent.cs:175-180</c>
+    /// （<c>OnAnalogInputEvent</c> 这个 UFunction 体内只有一句 <c>Evt_OnAnalogInputEvent(...)</c>，
+    /// 声明在 <c>BGW_EventCollection.cs:1062</c>），而且<b>游戏自己就在订它</b>——
+    /// 滑动条 <c>B1UI.GSUI\VISlider.cs:248-254</c> 拿它读轴名/轴值；
+    /// 取键取值用 <c>UGSE_UMGFuncLib.GetAnalogKey/GetAnalogValue</c>（与那里同一对函数）。</para>
+    /// <para>唯一证不到的是"<b>扳机</b>这一档会不会真的发"——那要看实机日志里有没有
+    /// 「轴事件收到(首见): LT/RT」。证到了才轮到"扳机改走事件、撤掉 33ms 直读"。</para></summary>
+    static void OnAnalogInput(FAnalogInputEvent e)
+    {
+        try
+        {
+            if (!_running) return;
+            if (!IsSlotOwner())
+            {
+                // 热重载：槽位已经是新实例的 → 旧实例立刻摘掉自己（与 OnKeyDown 同款）
+                Unbind();
+                return;
+            }
+            var key = UGSE_UMGFuncLib.GetAnalogKey(e);
+            float v = UGSE_UMGFuncLib.GetAnalogValue(e);
+            var name = AnalogKeyName(key);
+            if (name == null) return;
+            if (_seenAnalog.Add(name))
+                A11yLog.Info($"[XInputPoller] 🎮 轴事件收到(首见): {name} 值={v:0.###}"
+                             + "（这一路真的会来；扳机仍走 XInput 直读，行为未改）");
+            // 扳机的"过阈/回落到阈下"两沿各留一行（值给三位小数，够看出阈值该定在哪）
+            bool down = v >= ANALOG_TRIGGER_THRESHOLD;
+            if (name.StartsWith("LT"))
+            {
+                if (down != _analogLtDown)
+                {
+                    _analogLtDown = down;
+                    A11yLog.Info($"[XInputPoller] 🎮 轴事件: LT {(down ? "过阈(按下)" : "回落(松开)")} 值={v:0.###}");
+                }
+            }
+            else if (down != _analogRtDown)
+            {
+                _analogRtDown = down;
+                A11yLog.Info($"[XInputPoller] 🎮 轴事件: RT {(down ? "过阈(按下)" : "回落(松开)")} 值={v:0.###}");
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_analogErrLogged)
+            {
+                _analogErrLogged = true;
+                A11yLog.Warning($"[XInputPoller] 轴事件处理异常（只影响打点，扳机直读照旧）: {ex.Message}");
+            }
+        }
     }
 
     /// <summary>开关键按下（<b>游戏线程</b>：跑在游戏的输入预处理里，整体 try/catch）。
