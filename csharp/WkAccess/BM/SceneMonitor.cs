@@ -351,6 +351,10 @@ public static partial class SceneMonitor
             GuidePopboxSpeaker.NotifyPageClosed((EnPageID)pageId);
             RecheckPageShowing(pageId);   // 关页定向复查（§四.6·6.4，替掉原来 3 秒一遍的顶页巡检）
             PopupSpeaker.NotifyPageClosed((EnPageID)pageId);   // 掉落"横幅消失才念"的最准触发点（§四.6·6.1）
+            // 确认弹窗题面/选项退订（§四.6·6.6）。⚠ 2026-10-12 修：这一句原来放在下面 SetPageActive
+            // 之后、if/else 之外，于是**页面激活时也会被叫一次**，把刚在构造钩子里订上的题面 prop 与
+            // 三个选项按钮**当拍全退掉**（事件通道名存实亡）。挪进关页分支，与其它订阅型播报器一致。
+            ConfirmSpeaker.NotifyPageClosed((EnPageID)pageId);
         }
         GameState.SetPageActive(pageId, active);
         // 页面账更新之后再通知（必须在 SetPageActive 之后，否则关闭那一拍账还认为开着）：
@@ -358,7 +362,6 @@ public static partial class SceneMonitor
         BagTabAnnouncer.OnAnyPageActivityChanged();
         BagSubTabAnnouncer.OnAnyPageActivityChanged();
         MouseHoldKeys.RecheckGates();   // 输入型页面开/关 → J/K 按着的那一下立刻补松开（§四.7·7.2）
-        ConfirmSpeaker.NotifyPageClosed((EnPageID)pageId);   // 确认弹窗题面退订（§四.6·6.6）
         MenuGate.OnGateMaybeChanged();   // 页面开/关 → 门该不该自动退（§四.5·5.4）
     }
 

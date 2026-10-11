@@ -183,7 +183,10 @@ public static partial class SceneMonitor
         // 根器页朗读（2026-08-15）：2026-10-10 起 Poll 已删（见上一条注释）
 
         // 通用确认弹窗朗读（热重载兜底，2026-09-30）：重载时弹窗已经开着也能补念
-        ConfirmSpeaker.Poll();
+        // 2026-10-12 补接线：选项与题面都改事件驱动后（ConfirmSpeaker.EventDriven）这一拍不再叫它——
+        // "弹窗关掉了要复位"改由 ConfirmSpeaker.NotifyPageClosed 在关页那一刻做（最准的时点），
+        // 热重载那条腿由 ConfirmSpeaker.Stop() 复位 _eventDriven 之后照旧走这里。
+        if (!ConfirmSpeaker.EventDriven) ConfirmSpeaker.Poll();
 
         // 原生坐标库收集（2026-08-13）：2 秒节流枚举当前场景土地庙坐标入库
         RebirthPointLibrary.PollCollect();

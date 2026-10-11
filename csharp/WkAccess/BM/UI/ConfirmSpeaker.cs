@@ -34,7 +34,10 @@ namespace WkAccess.BM.UI;
 /// ② <c>GSUIPage.SetFocusWidget</c> 后置（<c>_decomp-b1ui\GSE.GSUI\GSUIPage.cs:1083</c>）——
 ///    它是"本页当前焦点控件"这本账的**唯一写点**，形参直接带 <c>Widget</c>。
 /// 订上之后 <see cref="_eventDriven"/> 置真：老的 200ms 探测路径（<see cref="ProbeOptions"/>）
-/// 整支早退不再跑，只剩"读题面"那几拍；<c>SetFocusWidget</c> 是全局后置，热重载时弹窗已开着也管用。
+/// 不再逐拍跑——那张表只剩"念题面那一句（+ 读不到时重试几拍）"的用处，念出去就自撤
+/// （<see cref="Tick"/> 首句；2026-10-12 修：原来这里是"订上就整支不起表"，
+/// 而整句朗读只在 Tick 里，结果题面一句都不念）；<c>SetFocusWidget</c> 是全局后置，
+/// 热重载时弹窗已开着也管用。
 /// 撤不掉的：**"弹窗开出来游戏一次都没给过焦点"这件事本身没有事件**
 /// （<c>DefaultBtnId</c> 值没变 → <c>GSUIBiProp.SetValue</c> 不回调 → <c>SetFocusOn</c> 一次都不发），
 /// 那个基线只能继续由 <c>DefaultBtnId</c> 静态推（<see cref="ReadDialog"/> 里那一套，一个字没改）；
@@ -117,11 +120,13 @@ public static class ConfirmSpeaker
 
     // ── 事件驱动（2026-10-12）──
     /// <summary>那支 200ms 选项探针已由事件接管（见类头注）。为真时：
-    /// ① 老探测路径 <see cref="ProbeOptions"/> 不再跑（<see cref="StartWatch"/> 也不再起表）；
-    /// ② 上层那支 2 秒心跳可按 <see cref="EventDriven"/> 跳过本类的 <see cref="Poll"/>
-    ///    （接线在上层做，本类只留这个属性）。</summary>
+    /// ① 老探测路径 <see cref="ProbeOptions"/> 不再跑（<see cref="StartWatch"/> 只放一支
+    ///    "只响一次"的表，用来念题面那一句，念完即停）；
+    /// ② 上层那支 2 秒心跳跳过本类的 <see cref="Poll"/>
+    ///    （接线已在 SceneMonitor.Polling.cs 做，2026-10-12 补）。</summary>
     static bool _eventDriven;
-    /// <summary>2 秒心跳的闸（上层接线用）：事件接管了 → 那支 2 秒兜底可以不再每拍问一次。</summary>
+    /// <summary>2 秒心跳的闸（SceneMonitor.Polling.cs 读它）：事件接管了 → 那支 2 秒兜底不再每拍问一次；
+    /// 关页复位改由 <see cref="NotifyPageClosed"/> 在关页那一刻做。</summary>
     public static bool EventDriven => _eventDriven;
     /// <summary>三个选项按钮各自的 BUI_Button 实例（订 <c>OnGSButtonFocused</c> 用）。
     /// 只在页面构造那一刻抓一次；页面关闭就退订清空（见 <see cref="NotifyPageClosed"/>）。</summary>
@@ -129,6 +134,10 @@ public static class ConfirmSpeaker
     /// <summary>三个按钮的 GSID（读不到为 -1；-1 的按钮不订阅）。</summary>
     static int _gsid1 = -1, _gsid2 = -1, _gsid3 = -1;
     static DelButtonFocused? _hBtnFocus;   // 三支订阅共用同一个处理函数
+    /// <summary>当前订阅挂在哪一页上（页面构造时记下，退订时对账；-1 = 没挂着）。
+    /// 2026-10-12：<see cref="NotifyPageClosed"/> 会被四个确认页的任意一个触发，没有它就分不清
+    /// "关的是我这一页"还是"别的确认页关了"。</summary>
+    static int _boundPageId = -1;
 
     // 2026-10-08 清理：IsDialogOpen 只读口（UIFocusBuffer 留痕用）随删存档弹窗那轮回滚
     // （f9df4e6 归档在 keep/pre-rollback-20261007）失去唯一调用者，已删；
@@ -164,7 +173,9 @@ public static class ConfirmSpeaker
     /// ② 弹窗关掉了要复位，否则题面让路会一直生效。
     /// （弹窗存续期间的细活由本类自己的 200ms 定时器做。）
     /// <para>2026-10-12：选项那一半已改事件驱动（<see cref="EventDriven"/>）——
-    /// 上层的接线可以按这个属性决定还要不要每 2 秒叫一次本方法；本方法本身签名与行为一个字没改。</para></summary>
+    /// 事件接管后上面那两条都由别的地方管了（① <see cref="Stop"/> 里复位、② <see cref="NotifyPageClosed"/>），
+    /// 所以 <c>SceneMonitor.Polling.cs</c> 现在只在 <see cref="EventDriven"/> 为假时才叫本方法；
+    /// 本方法本身签名与行为一个字没改（没订上事件时照旧每 2 秒兜着）。</para></summary>
     public static void Poll()
     {
         try
@@ -202,6 +213,7 @@ public static class ConfirmSpeaker
         try
         {
             if (page == null) return;
+            _boundPageId = (int)page.PageID;   // 退订时只认这一页（页 27/28/86/97 各是一个 id，见 NotifyPageClosed）
             var ds = ReflectCache.FieldValue(page, "DataStore");
             var title = ds?.GetType().GetField("Title", _flags)?.GetValue(ds) as GSUIBiProp<FText>;
             var info = ds?.GetType().GetField("Info", _flags)?.GetValue(ds) as GSUIBiProp<FText>;
@@ -232,15 +244,22 @@ public static class ConfirmSpeaker
         catch (Exception ex) { A11yLog.Warning($"[Confirm] 订题面失败: {ex.GetType().Name}: {ex.Message}"); }
     }
 
-    /// <summary>页面关闭（SceneMonitor.OnEvtUIActived 的 active=false 分支调用）：退订题面 + 退订选项按钮。
-    /// 原来"弹窗关掉了要复位"靠 2 秒 Poll 兜，现在关页那一刻就退订（Poll 仍留着管热重载那一条）。
+    /// <summary>页面关闭（SceneMonitor.OnEvtUIActived 的 active=false 分支调用）：退订题面 + 退订选项按钮
+    /// + <b>放下"我正在管这个弹窗"的账</b>（<see cref="Reset"/>）。
+    /// 2026-10-12：这条通道是最准的关页时刻，复位就放在这里；原来靠每 2 秒 <see cref="Poll"/>
+    /// 发现"弹窗没了"再复位，现在那一拍只在事件没接管时才叫（见 SceneMonitor.Polling.cs 的接线）。
     /// ⚠ <see cref="_eventDriven"/> <b>不复位</b>：它代表"事件这条路已经证明可用"，
     /// 复位会让 2 秒心跳把老探针又接回来（本项要的就是把它撤掉）。</summary>
     public static void NotifyPageClosed(EnPageID pageId)
     {
         if (!IsConfirmPage((int)pageId)) return;
+        // 只认"我正在管的那一页"关门：四个确认页各是一个 id，别页关门不该退掉本页的订阅
+        // （2026-10-12：脏页 86/97 与页 27/28 是同一个 DSConfirm 家族，交叉很常见）。
+        if (_boundPageId >= 0 && _boundPageId != (int)pageId) return;
+        _boundPageId = -1;
         UnbindDialogProps();
         UnbindOptionButtons();
+        Reset();
     }
 
     static void UnbindDialogProps()
@@ -264,6 +283,7 @@ public static class ConfirmSpeaker
     {
         UnbindDialogProps();
         UnbindOptionButtons();
+        _boundPageId = -1;
         try { _timer?.Dispose(); } catch { }
         _timer = null;
         _eventDriven = false;   // 热重载复位：新实例重新按"先订事件"那条路走一遍
@@ -305,9 +325,10 @@ public static class ConfirmSpeaker
         StartWatch();
     }
 
-    /// <summary>开始盯这个弹窗：清状态 + 起轮询定时器（已在跑的就重置相位）。
-    /// 2026-10-12：选项已改事件驱动（<see cref="_eventDriven"/>）时不再起表——题面靠 prop、
-    /// 选项靠焦点事件；那条"文本还没读到时逐拍重试"的路只有老模式还需要。</summary>
+    /// <summary>开始盯这个弹窗：清状态 + 起表（已在跑的就重置相位）。
+    /// 2026-10-12：选项已改事件驱动（<see cref="_eventDriven"/>）时**不再起周期表**——
+    /// 选项靠焦点事件；但题面那一次朗读仍在 <see cref="Tick"/> 里，所以放的是一支
+    /// <b>只响一次</b>的表（原来这里整支不起表，题面因此一句都不念，见方法内注释）。</summary>
     static void StartWatch()
     {
         _dialog = null;
@@ -328,7 +349,10 @@ public static class ConfirmSpeaker
         _optionSpokenTick = 0;
         _optionSpokenByFocus = false;
         _tries = 0;
-        if (_eventDriven) return;   // 事件已接管选项探测 → 不再起那支 200ms 表（替掉的就是它）
+        // 2026-10-12 修：事件接管的是"**每 200ms 重复探**选项"，不是"这一次朗读"——
+        // 整句题面只在 Tick 里念（本文件唯一的整句 Speak）。所以表照起，
+        // 由 Tick 在"题面已经念出去"之后自己把表停掉（见 Tick 首句）。
+        // 原来这里直接 return，结果选项事件一订上就再也不起表 → 弹窗题面一句都不念（静默弹窗）。
         if (_timer == null)
             _timer = new System.Threading.Timer(_ => OnTick(), null, FirstDelayMs, PollIntervalMs);
         else
@@ -379,8 +403,12 @@ public static class ConfirmSpeaker
 
     static void Tick()
     {
-        // 2026-10-12：事件接管后那支 200ms 表不该还在（StartWatch 已不再起它，这里是双保险）。
-        if (_eventDriven) { StopTimer(); }
+        // 2026-10-12 修：事件接管后这张表只为"念题面那一句 + 读不到时重试"活着——
+        // 念出去了就撤表（决策 2026-09-30：选项切换由事件/焦点链路管，不再每 200ms 探）。
+        // ⚠ 原来这里是无条件 <c>StopTimer()</c>：题面还没读到（构造后文本晚绑）时第一拍就把表杀了，
+        // 连重试机会都没有 → 改成"念过才停"。读不到文本时 Tick 里那条 RetryMaxTicks 兜底照旧
+        // （放弃时 _handling=false + StopTimer，不会把焦点链路的"让路"永久挂住）。
+        if (_eventDriven && _announced) { StopTimer(); return; }
         if (!_handling) { StopTimer(); return; }
 
         var page = _dialog ?? FindConfirmPage();
