@@ -466,6 +466,30 @@ internal static class BuildInfo
     /// 坑（勿踩回）：只认整身动画（上身/手臂槽与附加层不替换攻击动画，不能拿它撤铃）；整身动画 OnStarted
     /// 要按单位清空旧铃（同一招连放两遍 montage 是同一对象，只比地址会重复响）；到点读到"当前无 montage"
     /// 要撤铃而不是照响。口径与验收点见 docs\开发进度-攻击预警探针.md §八。
+    /// **（未发布，待用户给号）2026-10-11 招式表整支删除：数据只认官方表**（用户原话：
+    /// 「既然已经没用了，那就清理掉吧，全部以官方的数据为准」）。核账结论：Ctrl+S（原
+    /// `BM/SkillTableSyncer.cs`，2026-10-02 已移出主线）当年搬的三张表里，预警表/骨架表都是**从游戏
+    /// pak 解出来的官方静态表**（mod 只读不写），只有招式表是玩家实机学出来的；而响铃自 2026-08-27
+    /// 起只认那两张官方表，招式表最后只剩"起手时按它挂命中配对载体"这一个读点（源码原话
+    /// 「仅作命中/预警配对的学习载体，不设铃」），学到的数又只写回它自己——**只写不读**。
+    /// 而且仓库那份永远回不到开发机（构建对它是"只在目标不存在时才播种"，防覆盖刚学到的数据；
+    /// 实测当天仓库副本停在 09-30/336KB，游戏目录那份还在被写、362KB）。
+    /// 删除：数据文件 `attack-movesets.bundled.json`（仓库 + 游戏目录）、`tools/sync-movesets.ps1`；
+    /// 类 `SegmentInfo`/`SegmentRow`/`PendingAttack`，字段 `_segments(_Loaded/_Dirty)` /
+    /// `_lastSaveMs`/`_saveInFlight`/`_pending`/`_lastHitTick`/`SegmentsPath`/`BundledSegmentsPath`；
+    /// 函数 `EnsureSegmentsLoaded`/`LoadSegmentsFile`/`DataVersionOk`/`SaveSegments(Now/Soon)`/
+    /// `CaptureSegmentsSnapshot`/`BackgroundFormatAndWrite`/`WriteSegmentsFile`/`RecordSegment`/
+    /// `RecordSweepSegment`/`RecordPreciseSegment`/`LearnHitLag`/`LearnSweepHitLag`/`TimingKeyOf`/
+    /// `PurgeExpiredPending`/`AppendPendingDump`；常量 `PENDING_TTL_MS`/`HIT_WINDOW_MS`/
+    /// `WARN_HIT_WINDOW_MS`/`DEFAULT_SWEEP_HIT_LAG_MS`/`MAX_PENDING_PER_UNIT`/`COMBO_HIT_MS`/
+    /// `COMBO_FOLLOW_WINDOW_MS`/`SAVE_DEBOUNCE_MS`/`SAVE_WAIT_SYNC_MS`/`DATA_VERSION`/`DATA_HEADER_PREFIX`。
+    /// 回调瘦身：`OnWarnBegin`/`OnSweepBegin`/`OnPreciseWindow` 只剩保活 + 探针（判定框那条仍做
+    /// 骨架铃对账），`OnBeHurt` 只剩汇总日志。替换：挂起清单 → `_lastCastMs`（全类唯一读点是弹波铃
+    /// 归账，退订单位时删）。csproj 的 `<None Include>` 与"仅首次部署播种"的条件 `<Copy>`、
+    /// `tools/sync-learned.py` 清单（3 张 → 2 张）一并清理。
+    /// **响铃规则一条没动**；顺带省掉"每 5 秒把 309KB 表重拼 + 写盘"那笔（实测单次 9.6ms，
+    /// 且随累计招式单调变慢）。构建 0 错误 / 35 警告（比改前少 1 条 CS8604，就在被删的
+    /// `LoadSegmentsFile` 里）。口径与删改清单见 docs\开发进度-攻击预警探针.md §九。
     internal const string ModVersion = "26.10.10.8";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

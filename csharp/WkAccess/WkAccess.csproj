@@ -101,8 +101,8 @@
         <None Include="bundled-narrow.json" CopyToOutputDirectory="PreserveNewest" />
         <!-- 内置固定标记（如墙缝跳点提醒，随 mod 打包，重装/换机不丢） -->
         <None Include="bundled-marks.json" CopyToOutputDirectory="PreserveNewest" />
-        <!-- 内置招式表（攻击预警分段数据快照，随 mod 打包；重装/换机/云端恢复学习成果） -->
-        <None Include="attack-movesets.bundled.json" CopyToOutputDirectory="PreserveNewest" />
+        <!-- 2026-10-11：内置招式表（attack-movesets.bundled.json）已随"只认官方表"清理删除，
+             这里原来那条 <None Include> 一并撤掉。 -->
         <!-- 官方骨架表（2026-08-25：从游戏 pak 解出的 Boss 判定框时间骨架，静态数据，构建时总是覆盖） -->
         <None Include="attack-skeletons.bundled.json" CopyToOutputDirectory="PreserveNewest" />
         <!-- 官方预警表（2026-08-26：从游戏 pak 解出的官方红圈预警时刻，唯一预警铃的主数据源） -->
@@ -193,10 +193,8 @@
         <Copy SourceFiles="$(OutputPath)\bundled-narrow.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
         <!-- 内置固定标记 -->
         <Copy SourceFiles="$(OutputPath)\bundled-marks.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
-        <!-- 内置招式表：仅首次部署时播种（游戏运行时直接写这个文件固化学习成果，
-             每次构建都覆盖会抹掉刚学会的数据——2026-08-25 修；仓库同步走 tools\sync-movesets.ps1） -->
-        <Copy SourceFiles="$(OutputPath)\attack-movesets.bundled.json" DestinationFolder="$(ModFolder)"
-              Condition="!Exists('$(ModFolder)\attack-movesets.bundled.json')" />
+        <!-- 2026-10-11：内置招式表（attack-movesets.bundled.json）删除后，这里原来那条
+             "仅首次部署时播种"的条件复制（Condition="!Exists(...)"）一并撤掉——已经没有这个文件。 -->
         <!-- 官方骨架表：静态数据，每次构建覆盖 -->
         <Copy SourceFiles="$(OutputPath)\attack-skeletons.bundled.json" DestinationFolder="$(ModFolder)" />
         <!-- 官方预警表：静态数据，每次构建覆盖 -->

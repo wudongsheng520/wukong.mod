@@ -1,4 +1,4 @@
-﻿# 稳定版打包脚本（2026-08-22 建立，替代手工拼包）
+# 稳定版打包脚本（2026-08-22 建立，替代手工拼包）
 # 用法（在仓库根目录）:
 #   Set-ExecutionPolicy -Scope Process Bypass -Force; .\tools\package-stable.ps1 -Version 9.21.1
 #
@@ -9,8 +9,8 @@
 #     -p:Stable=true 现在只剩一个作用——**不把这份 DLL 部署进游戏目录**（开发机的 mod 目录留着调试版）。
 # 其余文件：加载器框架从游戏目录镜像（那是上游发过来的东西，仓库里没有）；
 # NAudio 那 4 个 DLL 与 hrtf 数据从**仓库/本次构建输出**取（不再依赖游戏目录）；
-# json/tsv/wav 数据文件从游戏目录取——游戏目录里的 attack-movesets.bundled.json 等
-# 是玩家实机跑出来的最新学习数据，比仓库副本新。
+# json/tsv/wav 数据文件从游戏目录取（清单从 csproj 的 None Include 派生）——本次构建会把它们
+# 部署到游戏目录；2026-10-11 起招式表已从工程删除，包里只剩从游戏 pak 解出来的官方静态表。
 #
 # 产物: release\WkAccess-deploy-<Version>-stable.zip
 # 结构（开箱即用，缺一不可）:
@@ -177,7 +177,7 @@ if ($hrtfFiles.Count -eq 0) { throw "HRTF 数据源里没有 wav: $hrtfSrcDir" }
 
 Copy-Item $stableDll "$modDst\WkAccess.dll" -Force
 
-# ④-a 数据文件：从游戏目录取（attack-movesets.bundled.json 是玩家实机跑出来的最新学习数据，比仓库副本新）
+# ④-a 数据文件：从游戏目录取（清单派生自 csproj 的 None Include；2026-10-11 起招式表已删除，只剩官方静态表）
 $missingSrc = New-Object System.Collections.ArrayList
 foreach ($f in $dataFiles) {
     $src = Join-Path $mod $f
