@@ -124,6 +124,9 @@ internal static class MouseHoldKeys
         catch { }
     }
 
+    /// <summary>按键事件订上了没有（2026-10-12 性能改造 §0.3：供 2 秒心跳做闸）。</summary>
+    public static bool Subscribed => _subscribed;
+
     /// <summary>订阅按键事件（SceneMonitor 每 2 秒对账调用；world = <c>WkUtils.GetWorld()</c>）。
     /// 与 <see cref="KeyboardPoller.TryInit"/> 同款：引用比对，换事件集就退掉重订。</summary>
     public static void TryInit(UObject? world)

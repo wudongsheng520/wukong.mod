@@ -193,6 +193,7 @@ public static partial class SceneMonitor
     static void OnEvtPreLoadMap(string mapName)
     {
         CombatGate.Reset();   // 战斗闸门跨图复位（2026-08-21）：防交战标志残留导致按键长期禁用
+        ResetSubscribeGates();   // 2026-10-12 §0.3：换图放行一次订阅对账（原来每 2 秒无条件重试）
         CgSpeaker.OnSceneChanged("切场景");   // CG：退订旧图的事件集 + 状态复位（2026-09-20：电影事件集随 GameState
                                               // 重建，不退订就永远攥着旧图那张哑巴集子 → CG 进闸门全瞎，详见 CgSpeaker 类注释）
         PopupSpeaker.ResetGourdBaseline();   // 切图作废葫芦基线（2026-09-09）：换角色属性未就绪会读到垃圾饮数误报
@@ -219,6 +220,7 @@ public static partial class SceneMonitor
     static void OnEvtPostLoadMapWithWorld()
     {
         A11yLog.Debug("[SceneMonitor] ✅ PostLoadMapWithWorld — 世界加载完成");
+        ResetSubscribeGates();   // 2026-10-12 §0.3：新世界放行一次订阅对账（事件集可能换了对象）
         RebirthPointLibrary.NotifySceneReady();   // 进图即收集土地庙（2026-08-21 性能优化：不再每 2 秒全图扫）
         InvisibleMonitor.ResumeAfterSceneChange();   // 隐身状态过场被清，切场景即时重设（2026-08-27）
         SkillCdMonitor.ResumeAfterSceneChange();     // 技能无冷却状态同理（2026-09-24）
@@ -232,6 +234,7 @@ public static partial class SceneMonitor
     static void OnEvtPostSeamlessTravel()
     {
         A11yLog.Debug("[SceneMonitor] ✅ PostSeamlessTravel — 无缝过渡完成");
+        ResetSubscribeGates();   // 2026-10-12 §0.3：同上
         RebirthPointLibrary.NotifySceneReady();   // 无缝过渡落地后重扫土地庙（2026-08-21）
         InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27
         SkillCdMonitor.ResumeAfterSceneChange();     // 技能无冷却同理（2026-09-24）
@@ -242,6 +245,7 @@ public static partial class SceneMonitor
     static void OnEvtOpenLevelFinished()
     {
         A11yLog.Debug("[SceneMonitor] ✅ OpenLevelFinished");
+        ResetSubscribeGates();   // 2026-10-12 §0.3：同上
         RebirthPointLibrary.NotifySceneReady();   // OpenLevel 完成后重扫土地庙（2026-08-21）
         InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27
         SkillCdMonitor.ResumeAfterSceneChange();     // 技能无冷却同理（2026-09-24）
@@ -267,6 +271,7 @@ public static partial class SceneMonitor
     static void OnEvtTeleportFinished()
     {
         A11yLog.Debug("[SceneMonitor] ⚡ TeleportFinished");
+        ResetSubscribeGates();   // 2026-10-12 §0.3：同上
         RebirthPointLibrary.NotifySceneReady();   // 传送落地后重扫土地庙（2026-08-21）
         InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27
         SkillCdMonitor.ResumeAfterSceneChange();     // 技能无冷却同理（2026-09-24）
@@ -274,7 +279,11 @@ public static partial class SceneMonitor
     }
 
     static void OnEvtPlayerPostLogin()
-        => A11yLog.Debug("[SceneMonitor] 🧑 PlayerPostLogin");
+    {
+        A11yLog.Debug("[SceneMonitor] 🧑 PlayerPostLogin");
+        // 2026-10-12 性能改造 §3.5：登录完成 → 重订经验绑定（替掉 2 秒表上那支周期维护）
+        try { SoundHintSpeaker.OnPlayerReady(); } catch (Exception ex) { A11yLog.Warning($"[SceneMonitor] SoundHint 登录重订异常: {ex.Message}"); }
+    }
 
     static void OnEvtPlayerControllerBeginPlay(BGP_PlayerControllerCS controller)
         => A11yLog.Debug("[SceneMonitor] 🎮 PlayerControllerBeginPlay");

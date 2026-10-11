@@ -154,6 +154,9 @@ internal static class KeyboardPoller
         catch { }
     }
 
+    /// <summary>按键事件订上了没有（2026-10-12 性能改造 §0.3：供 2 秒心跳做闸）。</summary>
+    public static bool Subscribed => _subscribed;
+
     /// <summary>订阅按键事件（SceneMonitor 每 2 秒对账调用；world = <c>WkUtils.GetWorld()</c>）。
     /// 拿到的事件集换了对象（换图 / 新 GameInstance）就退掉重订——与 <c>CgSpeaker.TryInit</c> 同款。</summary>
     public static void TryInit(UObject? world)

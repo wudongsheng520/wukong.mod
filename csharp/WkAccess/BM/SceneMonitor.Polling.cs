@@ -14,6 +14,80 @@ public static partial class SceneMonitor
     static Timer? _fallbackTimer;
     static bool _timerStarted;
 
+    // ── §0.3 订阅重试闸（2026-10-12 性能改造）─────────────────────────────────
+    // 这些模块的 Subscribe/TryInit 原来是"每 2 秒无条件再来一次 + 引用比对"。现在分两态：
+    //   ① 还没订上 → 1/2/4/8/16/30 秒退避重试（覆盖"mod 比世界先起来"那一段）；
+    //   ② 订上了 → 停表；只在换图/新世界那几拍被 ResetSubscribeGates() 放行一次做对账
+    //      （各模块的 TryInit 本来就是"事件集引用换了才重订"）。
+    // ⚠ 失败路径上还干着真活的（CombatGate、AttackAlertMonitor 的全场扫描那类）**不套退避**，
+    // 仍旧 2 秒一次——退避只用在"失败 = 只是没订上"的地方。
+    static readonly RetryGate _gateMonitor = new();
+    static readonly RetryGate _gateBattleDamage = new();
+    static readonly RetryGate _gateAttackAlert = new();
+    static readonly RetryGate _gateCg = new();
+    static readonly RetryGate _gateDefeat = new();
+    static readonly RetryGate _gateSoundHint = new();
+    static readonly RetryGate _gateKeyboard = new();
+    static readonly RetryGate _gateMouse = new();
+    static readonly RetryGate _gateXInput = new();
+
+    /// <summary>一个"订阅重试闸"：到点才允许再试一次；订上了就永久停表。</summary>
+    sealed class RetryGate
+    {
+        const int BaseMs = 1000, MaxMs = 30000;
+        long _nextMs;   // TickCount 口径；long.MaxValue/2 = 停表（有符号比较，TickCount 回绕也不影响）
+        int _fails;
+
+        /// <summary>到点了吗（<paramref name="nowMs"/> = Environment.TickCount）。</summary>
+        public bool Due(long nowMs) => nowMs - _nextMs >= 0;
+
+        /// <summary>订上了：不再周期性重试（对账靠换图那几拍）。</summary>
+        public void Ok() { _fails = 0; _nextMs = long.MaxValue / 2; }
+
+        /// <summary>没订上：下一拍延后 1→2→4→8→16→30 秒。</summary>
+        public void Fail(long nowMs)
+        {
+            if (_fails < 6) _fails++;
+            _nextMs = nowMs + Math.Min(BaseMs << (_fails - 1), MaxMs);
+        }
+
+        /// <summary>换图/新世界/卸载：放行一次对账。</summary>
+        public void Reset() { _fails = 0; _nextMs = 0; }
+    }
+
+    /// <summary>跑一次订阅尝试（0.3）：订上了停表，没订上按退避再来。</summary>
+    static void TrySubscribe(RetryGate gate, long nowMs, UObject? world, string warn,
+                             Action<UObject> tryInit, Func<bool> subscribed)
+    {
+        if (world == null || !gate.Due(nowMs)) return;
+        try { tryInit(world); }
+        catch (Exception ex) { A11yLog.Warning($"[SceneMonitor] {warn}: {ex.Message}"); }
+        GateTick(gate, nowMs, subscribed());
+    }
+
+    /// <summary>按"订上了没有"更新闸。</summary>
+    static void GateTick(RetryGate gate, long nowMs, bool ok)
+    {
+        if (ok) gate.Ok();
+        else gate.Fail(nowMs);
+    }
+
+    /// <summary>换图 / 新世界 / 无缝过渡 / 传送落地：把全部订阅闸放行一次。
+    /// 这些时候事件集对象可能换了（TryInit 内部按引用比对会重订），也是"订上之后"
+    /// 唯一还会去对账的时机（2026-10-12 §0.3）。</summary>
+    internal static void ResetSubscribeGates()
+    {
+        _gateMonitor.Reset();
+        _gateBattleDamage.Reset();
+        _gateAttackAlert.Reset();
+        _gateCg.Reset();
+        _gateDefeat.Reset();
+        _gateSoundHint.Reset();
+        _gateKeyboard.Reset();
+        _gateMouse.Reset();
+        _gateXInput.Reset();
+    }
+
     public static void StartFallbackTimer()
     {
         if (_timerStarted) return;
@@ -27,15 +101,14 @@ public static partial class SceneMonitor
                     // 2026-10-12 性能改造 §0.2：这一拍只取一次 World，往下传
                     // （WkUtils.GetWorld() 内部是 GCHelper.FindRef(FGlobals.GWorld)，没有缓存）
                     var world = WkUtils.GetWorld();
-                    if (!_eventsSubscribed && world != null)
-                    {
-                        TryInit(world);
-                        // 键盘按键事件（2026-10-10 §四.7·7.1）：世界还没起来时 Start 那一次订不上，
-                        // 这里补订；换图/新 GameInstance 后事件集换对象，TryInit 内部按引用比对重订
-                        KeyboardPoller.TryInit(world);
-                        MouseHoldKeys.TryInit(world);   // J/K 按住注入自己那一条链
-                        XInputPoller.TryInitKeyEvents(world);   // 手柄开关键（§四.7·7.3，同一对事件）
-                    }
+                    // §0.3：这三路（键盘/鼠标/手柄开关键）也改走"订上就停表、没订上退避、换图对账"
+                    long gateMs = Environment.TickCount;
+                    TrySubscribe(_gateKeyboard, gateMs, world, "键盘按键事件订阅失败",
+                        KeyboardPoller.TryInit, () => KeyboardPoller.Subscribed);
+                    TrySubscribe(_gateMouse, gateMs, world, "鼠标按键事件订阅失败",
+                        MouseHoldKeys.TryInit, () => MouseHoldKeys.Subscribed);
+                    TrySubscribe(_gateXInput, gateMs, world, "手柄开关键事件订阅失败",
+                        XInputPoller.TryInitKeyEvents, () => XInputPoller.Subscribed);
                     OnTick(1.0f, world);
                 });
             }
@@ -131,20 +204,44 @@ public static partial class SceneMonitor
             A11yLog.Warning($"[SceneMonitor] EnemyTracker 初始化失败: {ex.Message}");
         }
 
+        // ── 订阅重试闸（2026-10-12 性能改造 §0.3）──────────────────────────────
+        // 这几路的 TryInit 原来每 2 秒无条件再订一次、再做一次引用比对（对象根本没换）。
+        // 现在：① 还没订上 → 按 1/2/4/8/16/30 秒退避重试（覆盖"mod 比世界先起来"那一段）；
+        // ② 订上了 → 停表，只在"换图/新世界"那几拍被 ResetSubscribeGates() 放行一次做对账
+        // （TryInit 内部本来就是"引用换了才重订"）。
+        // ⚠ 失败路径上还干着真活的（CombatGate / AttackAlertMonitor 的全场扫描那一类）**不套退避**，
+        // 仍旧 2 秒一次——退避只用在"失败=只是没订上"的地方，绝不把兜底路径的节拍拉长。
+        long gateNowMs = Environment.TickCount;
+
         // 战斗伤害事件监听（BBC 事件）独立尝试初始化，内部防重
-        try
+        // （另有一笔真活：无敌/锁血锁蓝开着时它每拍要按当前 pawn 维护属性钩子，那一档照旧 2 秒直调）
+        if (BattleDamageMonitor.LockVitalsEnabled)
         {
-            if (world != null) BattleDamageMonitor.TryInit(world);
+            try
+            {
+                if (world != null) BattleDamageMonitor.TryInit(world);
+            }
+            catch (Exception ex)
+            {
+                A11yLog.Warning($"[SceneMonitor] BattleDamageMonitor 初始化失败: {ex.Message}");
+            }
         }
-        catch (Exception ex)
+        else
         {
-            A11yLog.Warning($"[SceneMonitor] BattleDamageMonitor 初始化失败: {ex.Message}");
+            TrySubscribe(_gateBattleDamage, gateNowMs, world, "BattleDamageMonitor 初始化失败",
+                BattleDamageMonitor.TryInit, () => BattleDamageMonitor.Subscribed);
         }
 
         // 攻击预警信号探针（Phase 0：全局起手/命中 + 单位级预警事件订阅，纯日志）
+        // 2026-10-12 性能改造 §1.2：它自己的 TryInit 里混着"全场枚举找新怪"那笔真活，
+        // 所以退避闸只在"事件已订上（EventDriven）"时才停表；没订上照旧 2 秒一次。
         try
         {
-            if (world != null) AttackAlertMonitor.TryInit(world);
+            if (world != null && (!AttackAlertMonitor.EventDriven || _gateAttackAlert.Due(gateNowMs)))
+            {
+                AttackAlertMonitor.TryInit(world);
+                GateTick(_gateAttackAlert, gateNowMs, AttackAlertMonitor.EventDriven);
+            }
         }
         catch (Exception ex)
         {
@@ -157,41 +254,25 @@ public static partial class SceneMonitor
         // （2026-10-08 前还有 NavMenu 那条锁怪雷达，雷达当天撤掉，需求改由战斗追踪承担）
         CombatGate.Poll();
 
-        // 提示音播报（2026-09-27 捞回，原本 2026-09-21）：内部 1 秒节流，只做"维持经验绑定订阅"一件事
+        // 提示音播报（2026-09-27 捞回，原本 2026-09-21）：2026-10-12 性能改造 §3.5 起
+        // 经验绑定改由登录/读档/换人三条通知维护；这里订那三条通知（订上就停表、没订上退避），
+        // Tick() 保留为兜底（它内部自己判 EventDriven，订上后第一句就早退）
+        TrySubscribe(_gateSoundHint, gateNowMs, world, "SoundHintSpeaker 订阅失败",
+            SoundHintSpeaker.TryInit, () => SoundHintSpeaker.EventDriven);
         SoundHintSpeaker.Tick();
 
-        // 剧情 CG 状态（2026-09-18）：订阅游戏电影事件（开始/结束），失败下轮重试；内部防重
-        try
-        {
-            if (world != null) CgSpeaker.TryInit(world);
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[SceneMonitor] CgSpeaker 初始化失败: {ex.Message}");
-        }
+        // 剧情 CG 状态（2026-09-18）：订阅游戏电影事件（开始/结束）；§0.3 起订上就不再每 2 秒重试
+        TrySubscribe(_gateCg, gateNowMs, world, "CgSpeaker 初始化失败",
+            CgSpeaker.TryInit, () => CgSpeaker.Subscribed);
         CgSpeaker.Poll();   // 超时兜底（内部 15 秒节流）：结束事件漏发时不至于把导航永久静默
 
-        // 击败播报（2026-09-04 事件驱动）：订阅原生被击杀事件，无需轮询
-        try
-        {
-            if (world != null) DefeatSpeaker.TryInit(world);
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[SceneMonitor] DefeatSpeaker 异常: {ex.Message}");
-        }
+        // 击败播报（2026-09-04 事件驱动）：订阅原生被击杀事件；§0.3 起订上就不再每 2 秒重试
+        TrySubscribe(_gateDefeat, gateNowMs, world, "DefeatSpeaker 异常",
+            DefeatSpeaker.TryInit, () => DefeatSpeaker.Subscribed);
 
-        if (!_eventsSubscribed)
-        {
-            try
-            {
-                if (world != null) TryInit(world);
-            }
-            catch (Exception ex)
-            {
-                A11yLog.Warning($"[SceneMonitor] OnTick 获取 World 失败: {ex.Message}");
-            }
-        }
+        // 场景总事件集（本类自己的订阅）：§0.3 起订上就不再每 2 秒重试
+        TrySubscribe(_gateMonitor, gateNowMs, world, "OnTick 获取 World 失败",
+            TryInit, () => _eventsSubscribed);
 
         if (!_eventsSubscribed && _lifeTime == null) return;
 

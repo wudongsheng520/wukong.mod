@@ -38,8 +38,11 @@ public static class GameFrameTick
         public int IntervalMs;
         public Action Callback = null!;
         public long NextDueMs;
-        /// <summary>第一次真跑过之后留一行日志（实机对账"到底有没有在跑"）。</summary>
+        /// <summary>第一次真跑过之后留一行日志（实机对账"到底有没有在跑"）。
+        /// 短窗口（扫描叮声那类，每次按键都新开一张）留 Quiet=true 不留，免得刷屏。</summary>
         public bool FiredLogged;
+        /// <summary>Quiet=true：不留"已接管"那行日志（见 <see cref="FiredLogged"/>）。</summary>
+        public bool Quiet;
     }
 
     const string SlotOwner = "WkAccess.GameFrameTick.Owner";
@@ -84,7 +87,8 @@ public static class GameFrameTick
     }
 
     /// <summary>登记一个"只活 <paramref name="totalMs"/> 毫秒的窗口"（扫描叮声那类
-    /// 900 毫秒内每 50ms 跟一次方位的活）：到点自己摘表，调用方不用管登记项。</summary>
+    /// 900 毫秒内每 50ms 跟一次方位的活）：到点自己摘表，调用方不用管登记项。
+    /// 想自己提前收工的（"订上了就收工"那种）用 <see cref="Register"/> 自己记登记项。</summary>
     public static void RegisterWindow(string name, int intervalMs, int totalMs, Action callback)
     {
         Entry? e = null;
@@ -94,6 +98,7 @@ public static class GameFrameTick
             Name = name,
             IntervalMs = Math.Max(1, intervalMs),
             NextDueMs = Environment.TickCount,   // 与旧 Task 循环"起来就先算一次"一致
+            Quiet = true,                        // 短窗口不留"已接管"日志（每次按键都新开一张）
             Callback = () =>
             {
                 if (Environment.TickCount - untilMs >= 0) { Unregister(e); return; }
@@ -124,6 +129,8 @@ public static class GameFrameTick
     public static void OnFrame()
     {
         if (!IsOwner()) return;   // 热重载：旧程序集的表退场
+        if (_hookFires == 0)
+            A11yLog.Info("[每帧钩子] ✅ 游戏每帧泵已生效（这是第 1 帧；下面各项第一次跑到时还会各留一行）");
         _hookFires++;
         TickDue();
     }
@@ -153,7 +160,7 @@ public static class GameFrameTick
             try
             {
                 e.Callback();
-                if (!e.FiredLogged)
+                if (!e.FiredLogged && !e.Quiet)
                 {
                     e.FiredLogged = true;
                     A11yLog.Info($"[每帧钩子] ✅ 已接管「{e.Name}」（节拍 {e.IntervalMs}ms，"

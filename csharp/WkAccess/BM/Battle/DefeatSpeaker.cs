@@ -26,6 +26,9 @@ public static class DefeatSpeaker
     static Del_Void_ActorActor? _onBeKilled;   // b1.EventDelDefine（cecilprobe 实锤，非嵌套委托）
     static bool _subscribed;
 
+    /// <summary>被击杀事件订上了没有（2026-10-12 性能改造 §0.3：供 2 秒心跳做闸）。</summary>
+    public static bool Subscribed => _subscribed;
+
     /// <summary>订阅原生被击杀事件（SceneMonitor.OnTick 驱动，内部防重）。</summary>
     public static void TryInit(UObject context)
     {

@@ -50,6 +50,9 @@ public static class BattleDamageMonitor
     static readonly int MpId = (int)EBGUAttrFloat.Mp;
     static readonly int StaminaId = (int)EBGUAttrFloat.Stamina;   // 只用来"认出体力并跳过"，不回满
 
+    /// <summary>伤害事件订上了没有（2026-10-12 性能改造 §0.3：供 2 秒心跳做"订上就不再每 2 秒重试"的闸）。</summary>
+    public static bool Subscribed => _subscribed;
+
     /// <summary>尝试订阅（与 SceneMonitor/EnemyTracker 同模式：由场景 tick 反复调用，内部防重）。
     /// 注意：本方法在游戏线程被调用（订阅事件、挂钩子都要求游戏线程）。</summary>
     public static void TryInit(UObject context)

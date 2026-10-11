@@ -87,6 +87,9 @@ public static class CgSpeaker
     /// <summary>(SequenceId, MovieId) → 唯一键：两个 int 各占 long 的一半，不会撞。</summary>
     static long PairKey(int sequenceId, int movieId) => ((long)(uint)sequenceId << 32) | (uint)movieId;
 
+    /// <summary>电影事件订上了没有（2026-10-12 性能改造 §0.3：供 2 秒心跳做"订上就不再每 2 秒重试"的闸）。</summary>
+    public static bool Subscribed => _subscribed;
+
     /// <summary>订阅游戏电影事件（SceneMonitor 每轮调用；world = WkUtils.GetWorld()）。
     /// BGS 系列事件集与 BUS/BPS 同族：一串事件挂在 GameState（BGGGameStateCS.GameEventCollection）上。
     /// 2026-09-20：除"还没订上"外，还负责**换图自愈**——拿到的集合对象不是当初订阅的那个就退掉重订

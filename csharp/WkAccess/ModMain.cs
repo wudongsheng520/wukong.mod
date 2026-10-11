@@ -262,6 +262,12 @@ public sealed class WkAccess : ICSharpMod
         // 那支巡检已删，改挂基类私有的 GSUIPage.OnUIPageConstruct（每个页面构造必过）。
         GSUIPageConstructPatch.Apply(_harmony);
 
+        // 页面"在不在台上"改订 GSUIPage.IsShowing（2026-10-12 性能改造 §3.1/3.2/3.3）：
+        // 用户协议页补播、学习天赋页详情、通关结算页三处的"页在不在台上"原来靠 2 秒档轮询，
+        // 现在订页面自己的 IsShowing（写点在"值没变就 return"的早退闸之前，开/关两向都写）。
+        // 页 53（通关结算）是 keep-alive 页、关页不重新构造，订 IsShowing 正是"连续两次通关"的正解。
+        PageShowPropPatch.Apply(_harmony);
+
         // 场景判定改挂"全局状态机换状态那一刻"（2026-10-12 性能改造 §六·决策 2，用户拍板）：
         // 原来 SceneMonitor 每秒读一次 BGW_GameLifeTimeMgr.IsInFSMState 判场景（全项目唯一决定
         // GameState.Scene 的地方），现在挂 FSMRuntimeInstance_GI_Global.FreshActiveState 后置——
@@ -273,6 +279,11 @@ public sealed class WkAccess : ICSharpMod
         // 订 DSConfirm.Title / Info 两个 prop——题面一写进来就念，不再每 200ms 反射读一次。
         // 选项探针照旧保留（DSConfirm 里没有"当前选中项"这个 prop）。
         UIConfirmPatch.Apply(_harmony);
+
+        // 确认弹窗选项的焦点事件 + 弹窗族页面"晚显示先试读一次"（2026-10-12 性能改造 §3.4 / §3.6）：
+        // 前者挂 GSUIPage.SetFocusWidget（本页焦点账的唯一写点）/ BUI_Button.OnGSButtonFocused，
+        // 后者挂 GSUIPage.OnUILateShowImpl。两个钩子各自 try/catch，挂不上只写一行警告、互不影响。
+        GSUIPageFocusAndLateShowPatch.Apply(_harmony);
 
         // 弹窗朗读的五页正文（2026-10-10 性能改造 §四.6·6.1·(4)）：各页构造/晚显示后置拿实例，
         // 订各自的数据 prop 或挂游戏自己的回调——内容一就位就念，不再靠 200ms 快检。
@@ -479,6 +490,7 @@ public sealed class WkAccess : ICSharpMod
         SummonKeeper.Stop();       // 群殴模式轮询（设置菜单 → 战斗辅助，2026-09-24）：只停轮询，不放开已按住的毛猴寿命
                                    // （热重载后新实例会立刻重新接管；放开反而会让毛猴当场消失）
         CombatTracker.Stop();      // 战斗追踪定时器（设置菜单 → 战斗辅助，2026-10-08）：停定时器，旧程序集不再开口
+        CombatGate.Stop();         // 战斗判定的事件订阅退订（2026-10-12 §1.1/1.5：Boss 血条增删 + 进出战斗边沿）
         BattleSpeaker.Stop();
         SceneMonitor.Stop();
         XInputPoller.Stop();
@@ -509,6 +521,11 @@ public sealed class WkAccess : ICSharpMod
         TeleportHelper.Stop();  // 传送延迟任务存活标志关闭（2026-08-18）
         TeleportPreloader.Abort("mod 卸载");   // 预加载挂着的流送源撤掉（2026-10-03）
         RebirthPointLibrary.Save(force: true);   // 原生坐标库落盘（2026-08-13）
+        // 2026-10-12 性能改造第 2 批：第 2 批四处订阅 + 各自的 GameFrameTick 兜底表的退订
+        // （NavMenu 那条锁事件、交互清单增量订阅、土地庙/Boss 两支兜底表）
+        try { InteractTracker.Stop(); } catch { }
+        try { NavMenu.Stop(); } catch { }
+        try { RebirthPointLibrary.Stop(); } catch { }
 #if !WKA_STABLE
         TrailRecorder.Stop(speak: false);   // 真实轨迹录制（Ctrl+Y，2026-10-06 从归档分支捞回）：卸载/热重载时把缓冲落盘
 #endif
