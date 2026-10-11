@@ -47,7 +47,20 @@ namespace WkAccess.BM.Battle;
 ///   起手事件回调里对攻击者按需订阅 + 周期扫描补充 + 连续缺席且近 60 秒无战斗活动才退订
 ///   （Boss 战保活，防漏预警）。
 ///
-/// 响铃调度：100ms 周期定时器（线程池）→ 全部状态操作回游戏线程，无锁。
+/// 时序（2026-10-11 用户要求**彻底撤掉 100ms 轮询**后重做）：
+///   开局/收局全改订阅——单位级 <c>Evt_PlayMontageCallback</c>（游戏每次播放技能 montage 时广播
+///   OnStarted / OnCompleted / OnBlendOut / OnInterrupted，见 BGS_PlayMontageProxyMgr）：
+///     · OnStarted → 当场按动画名查表排铃（**不必再轮询等动画开播**；灵虚子那类"起手事件早于
+///       动画 0~2s"由它兜住。起手时动画已经在播的，仍由起手回调自己排——同一张表、同一个排铃函数）；
+///     · OnCompleted / OnBlendOut / OnInterrupted → 按 montage 对象精确撤掉这一招的铃
+///       （**不必再轮询比对动画名**）。
+///   到点响铃：一次性定时器（<c>Timer.Change</c> 到"最近一条铃的计划时刻"，响完重排；
+///   **没铃挂着就 Change(Infinite) 停表——挂机/跑图时零唤醒**）。到点先校验一次动画钟
+///   （还是那条动画吗？播到了吗？），对不上就地撤铃、读早了按当前播放位置重排。
+///   2026-10-11 之前是 100ms 常驻周期定时器，每拍唤醒线程池线程并投递游戏线程；已整支删除。
+///   （为什么到点还得有定时器：红圈铃要求"红圈出现前 400ms"，而游戏里那个时刻**没有任何事件**——
+///   拿 3657 个动画的红圈时刻与判定框时刻对过，红圈离判定框中位数只有 0.109s、p75 0.346s，
+///   红圈自己都不够早。所以提前量只能靠推算 + 到点唤醒，事件能管的只是"开局/收局"。）
 /// 多攻击者：350ms 响铃闸统一挡（SpatialBeep 单声道，最紧急优先）；红圈铃撞闸延后 120ms 重试（至多 3 次）。
 /// </summary>
 public static class AttackAlertMonitor
@@ -88,6 +101,8 @@ public static class AttackAlertMonitor
         public Del_SweepCheckEnd? OnSweepEnd;        // 判定框关闭（探针：判定窗口实际长度）
         public Del_SweepCheckInPreciseDodgeRange? OnPreciseDodge;   // 游戏自带精确闪避窗口（未知攻击兜底铃）
         public Del_OnNotifyStateSpawnProjectileObj? OnSpawnBullet;   // 弹波生成（2026-10-03：弹道出生即响一声）
+        public Del_PlayMontageCallback? OnMontageCb;   // 2026-10-11：动画开始/结束（替代 100ms 轮询等开播/比对换动画）
+        public int LastSkill;      // 最近一次起手的技能号（动画开始事件排铃时要用；0 = 本场还没起手过）
         public string Name = "?";
         public int MissCount;      // 连续缺席计数（防抖退订）
         public long LastActivity;   // 最近一次起手/预警/命中时刻（战斗中不退订）
@@ -120,7 +135,7 @@ public static class AttackAlertMonitor
         // PassCastBellCap 一起删除（全仓已无任何读写点）。
         // 2026-10-11 清理：这里原来还有一个 Learned（"这一招是否用学习数据调度"），只在下面三处
         // 赋值（对象初始化 true、两条兜底分支 false），全仓没人读它，已删。
-        public bool NeedAnimBell; // 起手时动画尚未开播/读不到：Tick 等动画钟开播后补排骨架铃（灵虚子起手事件常早于动画 0~2s）
+        public bool NeedAnimBell; // 起手时动画尚未开播/读不到：等动画开始事件补排红圈铃（灵虚子起手事件常早于动画 0~2s）
         public bool Consumed;     // 已处理第一次命中（连招后续段不再学习）
     }
     static readonly List<PendingAttack> _pending = new();
@@ -144,10 +159,11 @@ public static class AttackAlertMonitor
         public long Cast;           // 起手 tick
         public string CastKey = ""; // 分组键："动画名#起手tick"
         public float Pos;           // 目标判定框位置（动画秒；对账匹配用）
-        public long FireAt;         // 计划响铃 tick（动画钟读不到时的墙钟兜底）
+        public long FireAt;         // 计划响铃 tick（2026-10-11 起是**主**时钟：一次性定时器按它排）
         public int LeadMs;          // 提前量（统一 WARN_LEAD_MS）
         public long FiredAt = -1;   // 实际响铃 tick（-1=未响；对账起点）
-        public int MismatchTicks;   // 连续检测到"当前 montage 已换"的次数（≥3 撤铃）
+        public long MontageAddr;    // 本铃属于哪个 montage 对象（0=未知）——动画结束/打断事件按它精确撤铃
+        public int ReArm;           // 到点校验发现"动画还没播到"（变速/暂停）→ 按当前播放位置重排，最多 2 次
         public int RetryCount;      // 撞车延迟重试次数（≥3 撤：防密集段乱序补响）
     }
     static readonly List<SkeletonBell> _skeletonBells = new();
@@ -226,8 +242,9 @@ public static class AttackAlertMonitor
     static bool _segmentsLoaded;
     static volatile bool _segmentsDirty;
 
-    // ── 调度定时器 ──
-    static Timer? _schedTimer;
+    // ── 到点响铃定时器（2026-10-11：从 100ms 常驻轮询改成"只在真有铃挂着时才跑一次"的表）──
+    // 无铃 → Change(Infinite)：表停着，一次都不醒。原 _schedTimer（100ms 周期）与 Tick() 已整支删除。
+    static Timer? _bellTimer;
 
     const int UNIT_SCAN_INTERVAL_MS = 3000;   // 订阅扫描节流
     const int UNSUB_GRACE = 3;                // 连续 3 次扫描缺席才退订
@@ -265,7 +282,7 @@ public static class AttackAlertMonitor
             SubscribeGlobal(context);
             SubscribePlayer();
             RefreshUnitSubs();
-            StartScheduler();
+            EnsureBellTimer();
         }
         catch (Exception ex)
         {
@@ -294,8 +311,8 @@ public static class AttackAlertMonitor
         _skeletonRingsPerCast.Clear();
         _waveBellsPerCast.Clear();
         _lastWaveBellMs.Clear();
-        try { _schedTimer?.Dispose(); } catch { }
-        _schedTimer = null;
+        try { _bellTimer?.Dispose(); } catch { }
+        _bellTimer = null;
         SaveSegmentsNow();
         UnsubscribePlayer();
         _global = null;
@@ -378,14 +395,18 @@ public static class AttackAlertMonitor
         SubscribeUnit(actor, key);
     }
 
-    /// <summary>周期扫描补充订阅（3 秒节流），连续缺席 UNSUB_GRACE 次才退订（防抖动）。</summary>
+    /// <summary>周期扫描补充订阅（3 秒节流），连续缺席 UNSUB_GRACE 次才退订（防抖动）。
+    /// 2026-10-11 起它还兼管两件原先由 100ms 调度 Tick 顺手做的事：不在游戏里就整体复位；
+    /// 顺手清掉超时的挂起（TTL）。本函数每 2 秒被 SceneMonitor 的后备表调一次，够用。</summary>
     static void RefreshUnitSubs()
     {
         var now = Environment.TickCount;
         if (now - _lastUnitScanMs < UNIT_SCAN_INTERVAL_MS) return;
         _lastUnitScanMs = now;
 
-        if (!GameState.IsInGame) return;
+        // 离开游戏（回主菜单/换档）：挂起与响铃账全部作废，防串到下一场
+        if (!GameState.IsInGame) { ResetBattleState(); return; }
+        PurgeExpiredPending(now);
 
         List<AActor> enemies;
         // 强制枚举（默认 cached=false）：本路径是 3s 周期缓存刷新者——战斗订阅要最新，
@@ -417,6 +438,26 @@ public static class AttackAlertMonitor
         }
     }
 
+    /// <summary>不在游戏里（回主菜单/换档）整体复位：挂起、响铃、闸门账一律清空，表停掉。
+    /// 2026-10-11 前这几行在 100ms 调度 Tick 的开头，Tick 已撤，挪到这里（3 秒节流够用）。</summary>
+    static void ResetBattleState()
+    {
+        _pending.Clear();
+        _lastHitTick.Clear();
+        _skeletonBells.Clear();
+        _waveBellsPerCast.Clear();
+        _lastWaveBellMs.Clear();
+        try { _bellTimer?.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
+    }
+
+    /// <summary>挂起攻击超时清理（起手 8 秒无结果 → 丢弃）。原先在 100ms Tick 里，现由
+    /// 3 秒的订阅扫描 + 命中回调两处顺手做（都只在有战斗事件时跑）。</summary>
+    static void PurgeExpiredPending(long now)
+    {
+        for (int i = _pending.Count - 1; i >= 0; i--)
+            if (now - _pending[i].TCast > PENDING_TTL_MS) _pending.RemoveAt(i);
+    }
+
     /// <summary>记录单位战斗活动（起手/预警/命中时调用，游戏线程）。</summary>
     static void TouchActivity(long key)
     {
@@ -446,12 +487,14 @@ public static class AttackAlertMonitor
                 sub.OnPreciseDodge = (attacker, montageId, groupId, notifyId, montageTime) => OnPreciseWindow(attacker, montageId, groupId, notifyId, montageTime);   // 兜底：个别单位若真发单位级事件，走同一处理
                 sub.OnSpawnBullet = (ref FGSProjecttileObjSpawnNSInfo info, bool needStop, EProjectileSpawnMethod method, int uid)
                     => OnBulletSpawn(sub, info, method, uid);
+                sub.OnMontageCb = (reason, montage, state) => OnMontageCallback(sub, reason, montage, state);
                 col.Evt_AttackWarnningCheckBegin += sub.OnBegin;
                 col.Evt_AttackWarnningCheckEnd += sub.OnEnd;
                 col.Evt_SweepCheckBegin += sub.OnSweepBegin;
                 col.Evt_SweepCheckEnd += sub.OnSweepEnd;
                 col.Evt_SweepCheckInPreciseDodgeRange += sub.OnPreciseDodge;
                 col.Evt_OnNotifyStateSpawnProjectileObj += sub.OnSpawnBullet;   // 弹波生成铃（2026-10-03）
+                col.Evt_PlayMontageCallback += sub.OnMontageCb;                 // 动画开始/结束（2026-10-11，替代 100ms 轮询）
             }
             _unitSubs[key] = sub;
             // Boss/头目订阅变更记 Info（诊断漏响用）；小怪 Debug 防刷屏
@@ -477,6 +520,7 @@ public static class AttackAlertMonitor
                 if (sub.OnSweepEnd != null) sub.Col.Evt_SweepCheckEnd -= sub.OnSweepEnd;
                 if (sub.OnPreciseDodge != null) sub.Col.Evt_SweepCheckInPreciseDodgeRange -= sub.OnPreciseDodge;
                 if (sub.OnSpawnBullet != null) sub.Col.Evt_OnNotifyStateSpawnProjectileObj -= sub.OnSpawnBullet;
+                if (sub.OnMontageCb != null) sub.Col.Evt_PlayMontageCallback -= sub.OnMontageCb;
             }
         }
         catch { }
@@ -498,6 +542,103 @@ public static class AttackAlertMonitor
     }
 
     // ════════════════ 事件回调（游戏线程） ════════════════
+
+    /// <summary>单位动画开始/结束（2026-10-11 接入，**替代 100ms 轮询**里"等动画开播"与"比对动画已换"两件事）。
+    /// 游戏侧来源：BGS_PlayMontageProxyMgr 为每次技能 montage 建一个 UBGUPlayMontageCallbackProxy，
+    /// 引擎回调一到就往**该单位的事件集合**广播 Evt_PlayMontageCallback(Reason, Montage, State)
+    /// （Reason：NormalSkill/ChargeSkill/EngageSkill…；State：OnStarted/OnCompleted/OnBlendOut/
+    ///  OnInterrupted/OnPlayFailed）。这里就是红圈铃的开局与收局：
+    ///   · OnStarted → 当场按动画名查表排铃（起手事件早于动画 0~2s 的招靠它兜住；起手时动画已在播的
+    ///     仍由起手回调排，两条入口同一个排铃函数、同一张表）；
+    ///   · OnCompleted/OnBlendOut/OnInterrupted → 按 montage 对象精确撤掉这一招还没响的铃。</summary>
+    static void OnMontageCallback(UnitSub sub, EMontageBindReason reason, UAnimMontage? montage, EMontageCallbackState state)
+    {
+        try
+        {
+            if (montage == null) return;
+            if (!Enabled || !GameState.IsInGame) return;
+            long mAddr = MontageKeyOf(montage);
+
+            if (state == EMontageCallbackState.OnStarted)
+            {
+                // 只认"整身动画"：上身/左臂/右臂/附加层（UpperBody/LeftArm/RightArm/Additive）是**叠加**动作，
+                // 不替换当前攻击动画，所以既不能拿它排铃、更不能拿它撤掉这招的铃（判据与游戏自己的
+                // OnMoveWithAnimMontage 同源：UGSE_AnimFuncLib.GetMontageSlotName / MontageIsValidAdditive）。
+                if (!IsFullBodyMontage(montage)) return;
+                // 本场还没起手过的单位（巡逻/待机/受击/变身动画）不排铃：那不是"在打人的动画"，排了就骗滚
+                if (sub.LastSkill <= 0) return;
+                string animName = "";
+                try { animName = montage.GetName(); } catch { }
+                if (animName.Length == 0) return;
+
+                // 新的整身动画开播 = 这只怪之前那条整身动画已经结束：它没响完的铃当场作废
+                // （连招下一段 / 被打断改招 / 同一招连着放第二遍）。这里**按单位清空**而不是"只清不同
+                // montage 的"：同一招连着放两遍时 montage 对象是同一个，只比地址会留下上一遍的铃重复响。
+                DropBellsOfUnit(sub.Key);
+
+                if (!_warnings.ContainsKey(animName) && !_skeletons.ContainsKey(animName)) return;   // 不在表内：静默
+                var (_, pos, ok, _) = CurrentMontageOf(sub.Actor);
+                float startPos = ok ? pos : 0f;
+                TouchActivity(sub.Key);
+                ScheduleSkeletonBells(sub.Key, sub.Actor, sub.Name, sub.LastSkill, animName, startPos,
+                                      Environment.TickCount, mAddr, MontageRateOf(sub.Actor));
+                // 起手时挂的"等开播"标记作罢：动画已经开播，铃排完了
+                for (int i = 0; i < _pending.Count; i++)
+                    if (_pending[i].Key == sub.Key) _pending[i].NeedAnimBell = false;
+                A11yLog.Debug($"[AttackAlert] ▶动画开始 {sub.Name} 技能={sub.LastSkill} 动画={animName} 起播={startPos:F2}s 原因={reason}");
+                return;
+            }
+
+            // 播完/淡出/被打断/播失败：这一招的铃到此为止（叠加动作不算，见上）
+            if (!IsFullBodyMontage(montage)) return;
+            DropBellsOfMontage(sub.Key, mAddr);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[AttackAlert] 动画事件处理异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>是否"整身"动画（会替换当前动画的）。叠加层（UpperBody/LeftArm/RightArm 槽、附加层）返回 false，
+    /// 它们跑起来不影响正在播的攻击动画，不能用来排铃也不能用来撤铃。读不到就按整身处理（宁可多撤少排铃）。</summary>
+    static bool IsFullBodyMontage(UAnimMontage? montage)
+    {
+        if (montage == null) return false;
+        try
+        {
+            if (UGSE_AnimFuncLib.MontageIsValidAdditive(montage)) return false;
+            var slot = UGSE_AnimFuncLib.GetMontageSlotName(montage, 0);
+            if (slot.Equals(B1GlobalFNames.UpperBody) || slot.Equals(B1GlobalFNames.LeftArm) ||
+                slot.Equals(B1GlobalFNames.RightArm)) return false;
+            return true;
+        }
+        catch { return true; }
+    }
+
+    /// <summary>撤掉该单位全部未响铃（新的整身动画开播时清旧账）。</summary>
+    static void DropBellsOfUnit(long key)
+    {
+        for (int i = _skeletonBells.Count - 1; i >= 0; i--)
+        {
+            var b = _skeletonBells[i];
+            if (b.Key != key) continue;
+            _skeletonBells.RemoveAt(i);
+            A11yLog.Debug($"[AttackAlert] ⏱撤铃 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s（已换动画）");
+        }
+    }
+
+    /// <summary>撤掉该单位这条 montage 的未响铃（动画播完/淡出/被打断）。</summary>
+    static void DropBellsOfMontage(long key, long mAddr)
+    {
+        if (mAddr == 0) return;
+        for (int i = _skeletonBells.Count - 1; i >= 0; i--)
+        {
+            var b = _skeletonBells[i];
+            if (b.Key != key || b.MontageAddr != mAddr) continue;
+            _skeletonBells.RemoveAt(i);
+            A11yLog.Debug($"[AttackAlert] ⏱撤铃 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s（动画已结束）");
+        }
+    }
 
     static void OnUnitCastSkill(AActor actor, int skillId)
     {
@@ -527,6 +668,9 @@ public static class AttackAlertMonitor
             if (key == 0) return;
             EnsureUnitSubscribed(actor, key);
             TouchActivity(key);
+            // 记住这一招的技能号：起手早于动画时，铃由"动画开始事件"补排，那时要靠它认招
+            if (_unitSubs.TryGetValue(key, out var usub)) usub.LastSkill = skillId;
+            PurgeExpiredPending(Environment.TickCount);   // 原先在 100ms Tick 里清，Tick 已撤（2026-10-11）
 
             // 新一轮起手：清掉该攻击者旧的单铃（防旧招的铃串到新攻击；一铃制）
             _skeletonBells.RemoveAll(b => b.Key == key);
@@ -562,7 +706,7 @@ public static class AttackAlertMonitor
             // 但那行日志早已不打这个字段——全项目搜过，hpTxt 只有赋值、没有任何读取点，等于每次敌人
             // 起手白读两次 GetAttrValue。要恢复这条线索，请把它真的拼进日志再提交，别再留"赋值不用"。
 
-            var (castAnim, castPos, castOk) = CurrentMontageOf(actor);
+            var (castAnim, castPos, castOk, castMontage) = CurrentMontageOf(actor);
 
             // 响铃调度（2026-08-27 用户定稿·唯一预警铃）：起手统一排"红圈铃"——动画钟按播放位置
             // 触发（免疫起手事件漂移/变速），连招每段原生红圈逐段响；学习/招式表只作后台积累。
@@ -598,7 +742,8 @@ public static class AttackAlertMonitor
                 if (_warnings.ContainsKey(castAnim) || _skeletons.ContainsKey(castAnim))
                 {
                     // 红圈表/判定框表有数据：排红圈铃（动画钟逐段触发）
-                    ScheduleSkeletonBells(key, actor, name, skillId, castAnim, castPos, nowCast);
+                    ScheduleSkeletonBells(key, actor, name, skillId, castAnim, castPos, nowCast,
+                                          MontageKeyOf(castMontage), MontageRateOf(actor));
                 }
                 // 2026-10-11 撤掉：这里原来还有一条"动画不在红圈/判定框表 → 按距离响一声默认提前量
                 // 保底铃"（12m 内 = 起手后 0.5s，更远 = 1.2s；配 LEAD_MS=700 与"太早刹车"）。
@@ -607,7 +752,8 @@ public static class AttackAlertMonitor
                 LogCombatEvent("cast");
                 return;
             }
-            // 动画未开播/读不到：挂 NeedAnimBell，Tick 等开播后按实际位置补排红圈铃（开播后不在表内则静默）
+            // 动画未开播/读不到（灵虚子起手事件常早于动画 0~2s）：挂标记，等这条动画的 OnStarted
+            // 事件（OnMontageCallback）按实际起播位置补排——2026-10-11 前靠 100ms Tick 轮询等开播，已撤
             p.NeedAnimBell = true;
             LogCombatEvent("cast");
         }
@@ -1009,6 +1155,7 @@ public static class AttackAlertMonitor
             if (key == 0) return;
             TouchActivity(key);
             var now = Environment.TickCount;
+            PurgeExpiredPending(now);   // 原先在 100ms Tick 里清，Tick 已撤（2026-10-11）：配对前先清超时挂起
 
             bool hadRecentHit = _lastHitTick.TryGetValue(key, out var lastHit) && now - lastHit < COMBO_FOLLOW_WINDOW_MS;
             bool isComboContinuation = hadRecentHit && now - lastHit < COMBO_HIT_MS;
@@ -1093,154 +1240,134 @@ public static class AttackAlertMonitor
         _aggCast = _aggHit = _aggBeep = 0;
     }
 
-    static void StartScheduler()
+    /// <summary>建表（一次性，Timeout.Infinite 起步：没铃时它永远不醒）。</summary>
+    static void EnsureBellTimer()
     {
-        if (_schedTimer != null) return;
-        _schedTimer = new Timer(_ =>
+        if (_bellTimer != null) return;
+        _bellTimer = new Timer(_ =>
         {
-            try { FThreading.RunOnGameThread(Tick); }
+            try { FThreading.RunOnGameThread(OnBellDeadline); }
             catch { }
-        }, null, 100, 100);
+        }, null, Timeout.Infinite, Timeout.Infinite);
     }
 
-    /// <summary>100ms 周期（游戏线程）：过期清理 + 到点响铃（350ms 响铃闸在响铃函数内统一挡）。
-    /// 2026-08-27 性能优化（老师方案）：原 50ms 每秒唤醒游戏线程 20 次做全量扫铃，
-    /// 预警语音对 100ms 粒度无感，减半调度开销。</summary>
-    static void Tick()
+    /// <summary>把表排到"最近一条铃的计划时刻"；一条铃都没有就停表（Change(Infinite)）。
+    /// 2026-10-11：这是全类**唯一**的定时器，且只在真挂着铃时才走——挂机/跑图/看 UI 时一次都不唤醒。</summary>
+    static void ArmNextBellDeadline()
+    {
+        if (_bellTimer == null) return;
+        try
+        {
+            long due = long.MaxValue;
+            for (int i = 0; i < _skeletonBells.Count; i++)
+                if (_skeletonBells[i].FireAt < due) due = _skeletonBells[i].FireAt;
+            if (due == long.MaxValue)
+            {
+                _bellTimer.Change(Timeout.Infinite, Timeout.Infinite);
+                return;
+            }
+            long wait = due - Environment.TickCount;
+            if (wait < 1) wait = 1;                       // 已经过点：立刻校验一次
+            if (wait > int.MaxValue - 1) wait = int.MaxValue - 1;
+            _bellTimer.Change((int)wait, Timeout.Infinite);   // 一次性：响完在下面重排
+        }
+        catch { }
+    }
+
+    /// <summary>到点（游戏线程）：逐条校验并响铃，然后重排下一拍。
+    /// 校验只有两条：① 还是这条 montage 吗（换了就撤——原来靠 100ms 轮询比对动画名，现由动画开始/
+    /// 结束事件撤，这里只兜"事件漏发"）；② 动画真的播到"目标−提前量"了吗——没播到（中途变速/暂停）
+    /// 就按当前位置重算到点时刻再等一次（最多 2 次），播到了、或动画钟读不到，就响。
+    /// 2026-10-11 前的 100ms 常驻 Tick（过期清理 + 全量扫铃 + 等开播补排 + 对账清理）已整支删除：
+    /// 过期清理挪到 RefreshUnitSubs / OnBeHurt，等开播挪到 OnMontageCallback，对账清理挪到这里。</summary>
+    static void OnBellDeadline()
     {
         try
         {
-            if (!GameState.IsInGame)
+            if (!GameState.IsInGame || _skeletonBells.Count == 0)
             {
-                _pending.Clear();      // 离开游戏：挂起全部作废
-                _lastHitTick.Clear();
-                _skeletonBells.Clear();
-                _waveBellsPerCast.Clear();
-                _lastWaveBellMs.Clear();
+                ArmNextBellDeadline();
                 return;
             }
 
-            var now = Environment.TickCount;
-
-            // 过期清理
-            for (int i = _pending.Count - 1; i >= 0; i--)
-                if (now - _pending[i].TCast > PENDING_TTL_MS) _pending.RemoveAt(i);
-
-            if (!Enabled) return;
+            long now = Environment.TickCount;
+            if (!Enabled)
+            {
+                _skeletonBells.Clear();      // 总开关关了：铃全撤，表停
+                ArmNextBellDeadline();
+                return;
+            }
 
             // 2026-10-11 撤掉：这里原来是"挂起攻击到点响铃"的循环（含 MAX_ACTIONABLE_LEAD_MS
-            // "太早刹车"与 FireBeep 调用），只服务已删除的起手默认提前量保底铃。铃现在只有红圈/
-            // 判定框表与弹波两条来源：前者在下文的骨架铃块里按动画播放位置判定，后者在弹波生成
-            // 事件回调里当场响（不经过本 Tick）。
+            // "太早刹车"与 FireBeep 调用），只服务已删除的起手默认提前量保底铃。
 
-            // 起手时动画未开播的挂起 → 补排骨架铃（2026-08-26 灵虚子修：起手事件常早于动画 0~2s，
-            // 起手时刻读不到 montage 名排不了铃；动画钟开播后首次读到即按"当前已播位置"补排，
-            // 已播过的段自动过滤，未落地的段照常提前响）。
-            for (int i = 0; i < _pending.Count; i++)
+            // 官方骨架/预警表单铃：动画钟逐段触发；350ms/每招上限在 FireSkeletonBell 内统一挡。
+            // 2026-10-11 改法：这里不再"每 100ms 全量扫一遍位置"，而是只处理"计划时刻已经到了"的铃，
+            // 到点校验一次（还是这条 montage 吗 / 播到了吗）。挂起攻击的"等动画开播"改由
+            // OnMontageCallback（动画开始事件）当场补排，本处不再需要。
+            for (int i = _skeletonBells.Count - 1; i >= 0; i--)
             {
-                var p = _pending[i];
-                if (!p.NeedAnimBell || p.Consumed) continue;
-                if (now - p.TCast < 150 || now - p.TCast > 3000) continue;   // 起手后 150ms 内不白试；3s 内等开播
-                if (!_unitSubs.TryGetValue(p.Key, out var sub) || sub.Actor == null || sub.Actor.IsDestroyed) continue;
-                var (aName, aPos, aOk) = CurrentMontageOf(sub.Actor);
-                if (!aOk || aName.Length == 0) continue;                     // 还没开播：下轮再试
-                p.NeedAnimBell = false;
-                if (!_skeletons.ContainsKey(aName) && !_warnings.ContainsKey(aName)) continue;   // 开播了但不在表内：静默
-                ScheduleSkeletonBells(p.Key, p.Actor, p.Name, p.Skill, aName, aPos, p.TCast);
-                A11yLog.Info($"[AttackAlert] ⏱补排骨架铃 {p.Name} 技能={p.Skill} 动画={aName} 当前={aPos:F2}s（起手后 {(now - p.TCast) / 1000.0:F1}s 开播）");
-            }
+                var b = _skeletonBells[i];
+                if (now < b.FireAt) continue;                       // 还没到点（表按最早一条排的，正常不会走到）
 
-            // 官方骨架/预警表单铃（一铃制：每次起手最多排一声，动画钟触发；350ms/同怪闸在 FireSkeletonBell 内统一挡）。
-            // 动画钟：优先按敌人当前 montage 实际播放位置触发（位置≥目标−提前量即响，
-            // 免疫起手事件漂移/中途变速）；墙钟 FireAt 仅作"读不到动画"时的兜底。
-            // 当前 montage 已换成别的 → 本铃所属攻击已结束，撤铃。
-            if (_skeletonBells.Count > 0)
-            {
-                var groups = new Dictionary<long, List<SkeletonBell>>();
-                for (int i = 0; i < _skeletonBells.Count; i++)
+                // ① 还是这条 montage 吗：换了说明这条攻击已经结束（动画结束事件漏发时在这里兜底）
+                var (animName, pos, ok, curMontage) = CurrentMontageOf(b.Actor);
+                if (ok)
                 {
-                    var b = _skeletonBells[i];
-                    if (!groups.TryGetValue(b.Key, out var gl)) { gl = new List<SkeletonBell>(); groups[b.Key] = gl; }
-                    gl.Add(b);
-                }
-                foreach (var kv in groups)
-                {
-                    var (animName, pos, ok) = CurrentMontageOf(kv.Value[0].Actor);
-                    if (ok && animName.Length > 0)
+                    if (animName.Length == 0)
                     {
-                        // 动画钟可用：本组一律按播放位置判定（不走墙钟）
-                        for (int i = _skeletonBells.Count - 1; i >= 0; i--)
-                        {
-                            var b = _skeletonBells[i];
-                            if (b.Key != kv.Key) continue;
-                            bool sameAnim = b.CastKey.Length > 0 &&
-                                b.CastKey.StartsWith(animName + "#", StringComparison.OrdinalIgnoreCase);
-                            if (!sameAnim)
-                            {
-                                // 动画已换：连招被打断/分支段不会落地 → 连续 3 次才撤（防瞬时换动画误撤）
-                                if (++b.MismatchTicks >= 3)
-                                {
-                                    _skeletonBells.RemoveAt(i);
-                                    A11yLog.Debug($"[AttackAlert] ⏱撤骨架铃 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s（动画已切换）");
-                                }
-                                continue;
-                            }
-                            b.MismatchTicks = 0;
-                            if (pos >= b.Pos - b.LeadMs / 1000f)
-                            {
-                                _skeletonBells.RemoveAt(i);
-                                if (FireSkeletonBell(b)) RecordSkeletonFired(b, now);   // 真响了的铃才进对账
-                            }
-                        }
-                        continue;
-                    }
-                    if (ok)
-                    {
-                        // 读到了但当前无 montage 播放：可能是动画还没开播（起手事件常早于动画 0~2s，
-                        // 幽魂实测可达 -1950ms）或已结束。墙钟到点前不撤（等开播）；
-                        // 墙钟到点后 5s 仍无动画 → 撤（3 次防抖，覆盖长蓄力招的极端漂移）。
-                        for (int i = _skeletonBells.Count - 1; i >= 0; i--)
-                        {
-                            var b = _skeletonBells[i];
-                            if (b.Key != kv.Key) continue;
-                            if (now <= b.FireAt + 5000) { b.MismatchTicks = 0; continue; }
-                            if (++b.MismatchTicks >= 3)
-                            {
-                                _skeletonBells.RemoveAt(i);
-                                A11yLog.Debug($"[AttackAlert] ⏱撤单铃 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s（动画已结束）");
-                            }
-                        }
-                        continue;
-                    }
-                    // 动画钟读不到：墙钟兜底（宁早勿静，旧行为）
-                    for (int i = _skeletonBells.Count - 1; i >= 0; i--)
-                    {
-                        var b = _skeletonBells[i];
-                        if (b.Key != kv.Key || now < b.FireAt) continue;
+                        // 读到了但当前没有 montage 在播：这条攻击的动画已经停了（结束事件漏发时兜底）
+                        // → 撤铃不响（2026-10-11 前这里会照计划响，等于对着已经收招的攻击喊"躲"）
                         _skeletonBells.RemoveAt(i);
-                        if (FireSkeletonBell(b)) RecordSkeletonFired(b, now);
+                        A11yLog.Debug($"[AttackAlert] ⏱撤铃 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s（动画已结束）");
+                        continue;
+                    }
+                    long curAddr = MontageKeyOf(curMontage);
+                    bool sameAnim = b.MontageAddr != 0 && curAddr != 0
+                        ? b.MontageAddr == curAddr
+                        : (b.CastKey.Length > 0 && b.CastKey.StartsWith(animName + "#", StringComparison.OrdinalIgnoreCase));
+                    if (!sameAnim)
+                    {
+                        _skeletonBells.RemoveAt(i);
+                        A11yLog.Debug($"[AttackAlert] ⏱撤铃 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s（动画已切换）");
+                        continue;
+                    }
+                    // ② 播到了吗：没播到（变速/暂停/读早）→ 按当前播放位置重算到点时刻，再等一次
+                    float need = b.Pos - b.LeadMs / 1000f;
+                    if (pos < need - 0.05f && b.ReArm < 2)
+                    {
+                        b.ReArm++;
+                        float rate = MontageRateOf(b.Actor);
+                        float rest = (need - pos) / (rate > 0.05f ? rate : 1f);
+                        b.FireAt = now + (long)Math.Round(Math.Max(0.05f, rest) * 1000.0);
+                        A11yLog.Debug($"[AttackAlert] ⏱铃重排 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s（动画在 {pos:F2}s，还差 {rest:F2}s，第{b.ReArm}次）");
+                        continue;
                     }
                 }
+                _skeletonBells.RemoveAt(i);
+                if (FireSkeletonBell(b)) RecordSkeletonFired(b, now);   // 真响了的铃才进对账
             }
-
-            // 波提醒（2026-08-27 移除）：用户定稿"只要一个按闪避的预警铃"，弹波提示不再响。
 
             // 对账清理：已响骨架铃超窗仍无判定框落地 → 提示（连招打断/分支段未出招都可能，仅观察）
             PurgeUnmatchedSkeletonFired(now);
+            ArmNextBellDeadline();     // 表已空/已重排：回到"等最近的铃"或彻底停表
         }
         catch (Exception ex)
         {
-            A11yLog.Warning($"[AttackAlert] 调度异常: {ex.Message}");
+            A11yLog.Warning($"[AttackAlert] 铃到点处理异常: {ex.Message}");
+            ArmNextBellDeadline();
         }
     }
 
-    /// <summary>红圈铃排程（2026-08-27 用户定稿·唯一预警铃）：一次起手把本动画的全部红圈段排上，
-    /// 动画钟逐段触发（播放位置 ≥ 红圈时刻−WARN_LEAD_MS 即响，未落地的段因动画切换自动撤）——
-    /// 免疫起手事件漂移与中途变速；连招每段原生都有红圈，逐段提醒。
+    /// <summary>红圈铃排程（2026-08-27 用户定稿·唯一预警铃）：把本动画里"还没播过"的红圈段全排上，
+    /// 每段一条铃，各带自己的计划响铃时刻（t − WARN_LEAD_MS）。排完把一次性表排到最早那一条。
+    /// 两个入口共用本函数：起手事件（动画已在播）与动画开始事件（起手早于动画 0~2s 的招）。
     /// 数据源：官方红圈时刻表（attack-warnings）优先；无红圈数据的动画用判定框时刻表兜底
-    /// （判定框与红圈成对出现、同宽，仅差 ~0.1s）。墙钟 FireAt 仅作读不到动画时的兜底。</summary>
+    /// （判定框与红圈成对出现、同宽，仅差 ~0.1s，见类头"为什么到点还得有定时器"）。
+    /// 2026-10-11：FireAt 从"墙钟兜底"升级为**主时钟**（原先只用来在动画钟读不到时兜底），
+    /// 因此这里要带上 montage 对象地址（结束/打断事件按它精确撤铃）与播放倍率（变速招按倍率折算）。</summary>
     static void ScheduleSkeletonBells(long key, AActor? actor, string name, int skill, string animName,
-        float castPos, long castTick)
+        float castPos, long castTick, long montageAddr, float rate)
     {
         try
         {
@@ -1270,8 +1397,11 @@ public static class AttackAlertMonitor
 
             int leadMs = WARN_LEAD_MS;
             long now = Environment.TickCount;
+            float useRate = rate > 0.05f ? rate : 1f;
             foreach (var t in merged)
             {
+                // 计划时刻 = 现在 + (目标时刻 − 提前量 − 当前播放位置) ÷ 倍率
+                double restS = (t - leadMs / 1000.0 - castPos) / useRate;
                 _skeletonBells.Add(new SkeletonBell
                 {
                     Key = key,
@@ -1281,13 +1411,39 @@ public static class AttackAlertMonitor
                     Cast = castTick,
                     CastKey = animName + "#" + castTick,
                     Pos = t,
-                    FireAt = now + (long)((t - castPos) * 1000.0) - leadMs,
+                    FireAt = now + (long)Math.Round(Math.Max(0.0, restS) * 1000.0),
                     LeadMs = leadMs,
+                    MontageAddr = montageAddr,
                 });
             }
+            ArmNextBellDeadline();    // 排上就立刻把表排到最早那一条（2026-10-11：表只在有铃时走）
             LogCombatEvent("beep");   // 红圈铃排铃（聚合，2026-08-27：每铃一条 Info 是战斗期 IO 大头）
         }
         catch { }
+    }
+
+    /// <summary>montage 对象身份（原生指针）。铃按它认"我属于哪一次动画播放"，动画结束/打断事件
+    /// 拿同一个值来精确撤铃（同名动画重播也不会串账：新一次播放的地址相同，但排铃时旧账已被撤）。</summary>
+    static long MontageKeyOf(UAnimMontage? montage)
+    {
+        try { return montage == null ? 0 : montage.Address.ToInt64(); }
+        catch { return 0; }
+    }
+
+    /// <summary>该单位当前 montage 的播放倍率（读不到按 1 倍）。排铃折算计时用。</summary>
+    static float MontageRateOf(AActor? actor)
+    {
+        try
+        {
+            if (actor == null || actor.IsDestroyed) return 1f;
+            var anim = actor.GetComponentByClass<USkeletalMeshComponent>()?.GetAnimInstance();
+            if (anim == null) return 1f;
+            var montage = anim.GetCurrentActiveMontage();
+            if (montage == null) return 1f;
+            float r = anim.Montage_GetPlayRate(montage);
+            return r > 0.05f ? r : 1f;
+        }
+        catch { return 1f; }
     }
 
     /// <summary>事件动画名（安全取，失败返回空串）。</summary>
@@ -1297,26 +1453,27 @@ public static class AttackAlertMonitor
         try { return anim.GetName(); } catch { return ""; }
     }
 
-    /// <summary>动画钟（2026-08-26）：读敌人当前正在播放的 montage 名字 + 播放位置（秒）。
-    /// 返回 (名字, 位置, ok)；ok=false = 反射读取失败（墙钟兜底），名字空 = 当前无 montage。</summary>
-    static (string Name, float Pos, bool Ok) CurrentMontageOf(AActor? actor)
+    /// <summary>动画钟（2026-08-26）：读敌人当前正在播放的 montage 名字 + 播放位置（秒）+ 对象本身。
+    /// 返回 (名字, 位置, ok, montage)；ok=false = 读取失败，名字空 = 当前无 montage。
+    /// 2026-10-11 起多返回 montage 对象：排铃要记 montage 地址（结束事件按它撤铃）。</summary>
+    static (string Name, float Pos, bool Ok, UAnimMontage? Montage) CurrentMontageOf(AActor? actor)
     {
         try
         {
-            if (actor == null || actor.IsDestroyed) return ("", 0, true);
+            if (actor == null || actor.IsDestroyed) return ("", 0, true, null);
             var mesh = actor.GetComponentByClass<USkeletalMeshComponent>();
-            if (mesh == null) return ("", 0, false);
+            if (mesh == null) return ("", 0, false, null);
             var anim = mesh.GetAnimInstance();
-            if (anim == null) return ("", 0, false);
+            if (anim == null) return ("", 0, false, null);
             var montage = anim.GetCurrentActiveMontage();
-            if (montage == null) return ("", 0, true);
+            if (montage == null) return ("", 0, true, null);
             string name;
             try { name = montage.GetName(); } catch { name = ""; }
-            if (name.Length == 0) return ("", 0, false);
+            if (name.Length == 0) return ("", 0, false, montage);
             float pos = anim.Montage_GetPosition(montage);
-            return (name, pos, true);
+            return (name, pos, true, montage);
         }
-        catch { return ("", 0, false); }
+        catch { return ("", 0, false, null); }
     }
 
     /// <summary>骨架铃到点响（游戏线程）。守卫与普通铃一致：每招响铃上限 + 350ms 全局闸 + 同怪 900ms 闸（防叮叮叮）。

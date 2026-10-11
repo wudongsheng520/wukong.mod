@@ -451,6 +451,21 @@ internal static class BuildInfo
     /// MAX_ACTIONABLE_LEAD_MS/MIN_UNIT_BELL_GAP_MS/MAX_BELLS_PER_CAST`、账本 `_lastBellPerUnit/_bellsPerCast`。
     /// **行为变化**：表里查不到的招从"有保底铃"变成**整招无声**（用户要的取舍，不是 bug）。
     /// 口径、删改清单与验收点见 docs\开发进度-攻击预警探针.md §七。
+    /// **（未发布，待用户给号）2026-10-11 攻击预警撤掉 100ms 轮询、改订阅动画开始/结束**（用户原话：
+    /// 「轮询是最垃圾和下贱的功能实现方式」「不要那个什么闹钟，直接订阅那个动画开始结束的」）：
+    /// 开局/收局全改订阅单位级 `Evt_PlayMontageCallback`（游戏为每次技能 montage 建的
+    /// `UBGUPlayMontageCallbackProxy` 回调 → 该单位事件集合，`OnStarted/OnCompleted/OnBlendOut/
+    /// OnInterrupted`）——"等动画开播"（原 `NeedAnimBell` + 每拍读钟）与"比对动画已换"
+    /// （原 `MismatchTicks` 连续 3 拍）两件事整支删除；到点响铃改成**只在真有铃挂着时**才走的一次性表
+    /// （`ArmNextBellDeadline` → `Timer.Change(到最近一条铃的时刻, Infinite)`，无铃即停表）。
+    /// 删除 `_schedTimer` / `StartScheduler()` / `Tick()` / `SkeletonBell.MismatchTicks`；
+    /// 过期清理与"离开游戏复位"挪到 `RefreshUnitSubs` / `OnBeHurt`，对账清理挪到 `OnBellDeadline`。
+    /// **性能账**：改前每秒 10 次线程池唤醒 + 10 次游戏线程投递（挂机也在跑）→ 改后挂机 0 次唤醒、
+    /// 战斗中每个铃 1 次。**为什么到点还得有定时器**：红圈铃要求"红圈前 400ms"，而游戏里那个时刻
+    /// 没有任何事件（3657 个动画实测：红圈离判定框中位 0.109s、p90 1.025s，红圈自己都不够早）。
+    /// 坑（勿踩回）：只认整身动画（上身/手臂槽与附加层不替换攻击动画，不能拿它撤铃）；整身动画 OnStarted
+    /// 要按单位清空旧铃（同一招连放两遍 montage 是同一对象，只比地址会重复响）；到点读到"当前无 montage"
+    /// 要撤铃而不是照响。口径与验收点见 docs\开发进度-攻击预警探针.md §八。
     internal const string ModVersion = "26.10.10.8";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
