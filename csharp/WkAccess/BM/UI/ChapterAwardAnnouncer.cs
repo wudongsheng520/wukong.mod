@@ -1,4 +1,3 @@
-using System.Threading;
 using System.Threading.Tasks;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
@@ -21,9 +20,22 @@ namespace WkAccess.BM.UI;
 /// 滚完）；奖励格子由游戏自己的焦点回调（<c>UIChapterAward.SetFocusItem</c>）驱动，
 /// 换一格念一格；翻页由 <c>UIChapterAward.OnSwitchPage</c> 驱动（奖励页念当前件、结束页念提示）；
 /// 页面存亡由构造/销毁回调驱动。挂点见 <c>A11yMod/Patches/UIChapterAward.cs</c>。
+///
+/// <para><b>2026-10-12 存亡口径第二改（任务 3.3）</b>：这页是 keep-alive 页
+/// （<c>_decomp-b1ui\B1UI.GSUI\B1GSUIMgr.cs:68</c> 页 53 <c>IsKeepAlive:true</c>）——
+/// 关页走 <c>GSE.GSUI\GSUIMgr.cs:234 HideOut()</c>、再开走 <c>:345-355 ResumeShow()</c>，
+/// <b>都不重新构造</b>。所以原来那两个"构造/销毁"钩子（<c>UIChapterAward.cs:40/41</c>）
+/// 只在首次创建来一次、关页永远不来，第二次通关全靠 2 秒轮询那支顶着。
+/// 现在改订页面的 <c>GSUIPage.IsShowing</c>（声明 <c>GSUIPage.cs:130</c>、写点 <c>:326</c>，
+/// HideOut 在 <c>:273</c> 置 false、ResumeShow 在 <c>:284</c> 置 true）：
+/// true → <see cref="TryStart"/>，false → <see cref="StopListening"/>，每次开关都准。
+/// 另挂 <c>OnUIPageHideOutImpl</c>(<c>:878</c>)/<c>OnUIPageResumeShowImpl</c>(<c>:886</c>)
+/// 做交叉校验。订法见 <c>A11yMod\Patches\GSUIPagePropWatch.cs</c>。</para>
+///
 /// （⚠ 本类仍留一个 <see cref="Poll"/> 入口，由 SceneMonitor 那支 2 秒后备表调用：该页**实测不发
-/// <c>Evt_UIActived</c>**，"页面在不在栈顶"只能靠它，见 <see cref="Poll"/> 的注释——所以别把
-/// "零定时器"读成"没有一个周期性入口"。）
+/// <c>Evt_UIActived</c>**，而且 <c>IsShowing</c> 与"是不是栈顶"<b>并不等价</b>（页 53 是 Cover 显示
+/// 类型，被别的页盖住时 <c>IsShowing</c> 仍是 true）——所以这支 2 秒对账**保留不撤**，
+/// 见 <see cref="Poll"/> 的注释。别把"零定时器"读成"没有一个周期性入口"。）
 ///
 /// 页面长相（2026-10-08 用户口述的实机口径 + 反编译 <c>UIChapterAward.OnSwitchPage</c> 对齐）：
 /// 这一个结算一共**三个弹窗**——①数据页（章节名/等级/经验/灵光点/灵蕴）②中间那一页（不用管）
@@ -76,6 +88,26 @@ public static class ChapterAwardAnnouncer
     /// 32.837/33.388 两次启动 → 34.355/34.898 两次播报）。</summary>
     static int _session;
 
+    // ── 2026-10-12：页面存亡改订 IsShowing（任务 3.3）────────────────────────
+    // 反编译实锤：GSUIPage.IsShowing 声明 GSE.GSUI\GSUIPage.cs:130、写点 :326
+    // （OnActiveShowingChange 第一句，在 :327-330 那道"值没变就 return"的早退闸之前）；
+    // keep-alive 页关/开分别走 GSUIMgr.cs:234 HideOut（→ :273 置 false）与
+    // GSUIMgr.cs:345-355 ResumeShow（→ :284 置 true）。
+
+    /// <summary>是否已改由 prop 驱动（页 53 的 <c>IsShowing</c> 订上了）。
+    /// <para><b>本类故意恒为 false</b>：页 53 是 keep-alive + Cover 页，"在不在台上"（IsShowing）
+    /// 与"是不是栈顶"（<see cref="Poll"/> 用的 <c>GetStackTopUIPage</c>）不等价 —— 被别的页盖住时
+    /// IsShowing 仍是 true。播报口径依赖的是<b>栈顶</b>（这是原来就定的口径），所以那支 2 秒对账
+    /// 不能撤，这个闸给上层做"要不要把 2 秒心跳整支关掉"的开关时也该读成 false。</para>
+    /// <para>留给后续：等实机确认 IsShowing 单独够用（被盖住那一段不会再开口），再把这里改成
+    /// <c>=&gt; _eventDriven</c>、并给 <see cref="Poll"/> 加上 <c>if (_eventDriven) return;</c>。</para></summary>
+    public static bool EventDriven => false;
+
+    static GSUIPage? _page;
+    static GSUIBiProp<bool>? _showingProp;
+    static bool _subscribed;
+    static readonly GSUIBiProp<bool>.ValueChangedHandler _hShowing = HandleShowingChanged;
+
     static readonly System.Reflection.BindingFlags _flags =
         System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
         | System.Reflection.BindingFlags.Instance;
@@ -87,8 +119,19 @@ public static class ChapterAwardAnnouncer
         else if (_active) StopListening();
     }
 
-    /// <summary>停止监听（mod 重载/卸载时调用）。</summary>
-    public static void Stop() => StopListening();
+    /// <summary>停止监听（mod 重载/卸载时调用）。退订 IsShowing，别让游戏留着 mod 的死回调。</summary>
+    public static void Stop()
+    {
+        StopListening();
+        try
+        {
+            if (_showingProp != null && _hShowing != null) _showingProp.OnValueChanged -= _hShowing;
+        }
+        catch { }
+        _showingProp = null;
+        _page = null;
+        _subscribed = false;
+    }
 
     static void StopListening()
     {
@@ -98,10 +141,14 @@ public static class ChapterAwardAnnouncer
     }
 
     /// <summary>外部轮询（SceneMonitor.OnTick 兜底调用）。
-    /// <para>这一处**不是**焦点检测，而是全 mod 统一的"页面在不在栈顶"兜底闸：
+    /// <para>这一处**不是**焦点检测，而是"页面在不在栈顶"的兜底闸：
     /// 结算页不发 <c>Evt_UIActived</c>，热重载时补丁还没挂上也能靠它把摘要念出来。
     /// 焦点/翻页/结束提示全部走游戏自己的回调（见 <c>Patches/UIChapterAward.cs</c>），
-    /// 它只比一个页面类型名。</para></summary>
+    /// 它只比一个页面类型名。</para>
+    /// <para><b>2026-10-12 保留不撤</b>：即使 <c>IsShowing</c> 已订上，这条腿仍是"栈顶"口径的
+    /// 唯一真值源（页 53 被别的页盖住时 IsShowing 仍为 true，而那时不该在听）。
+    /// <b>没有</b>加 <c>if (EventDriven) return;</c> —— 与 3.1/3.2 不同，这一处不能撤，
+    /// 理由见 <see cref="EventDriven"/>。</para></summary>
     public static void Poll()
     {
         try
@@ -118,11 +165,76 @@ public static class ChapterAwardAnnouncer
 
     // ── 游戏事件入口（补丁转发，全在游戏线程）────────────────────────────
 
-    /// <summary>页面构造好了（补丁：<c>UIChapterAward.OnUIPageConstructImpl</c> postfix）。</summary>
-    public static void NotifyPageBuilt(GSUIPage page) => TryStart();
+    /// <summary>页面构造好了 / 恢复显示（补丁：<c>UIChapterAward.OnUIPageConstructImpl</c> postfix，
+    /// 以及 keep-alive 那条 <c>OnUIPageResumeShowImpl</c> postfix）。2026-10-12 起它多做一件事：
+    /// 订页面的 <c>IsShowing</c>。重复调只订一次（<c>_subscribed</c> 闸）。</summary>
+    public static void NotifyPageBuilt(GSUIPage page)
+    {
+        try
+        {
+            if (page == null) return;
+            _page = page;
+            EnsureSubscribed();
+            TryStart();
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[ChapterAward] 订 IsShowing 异常: {ex.GetType().Name}: {ex.Message}");
+            TryStart();
+        }
+    }
 
-    /// <summary>页面销毁了（补丁：<c>UIChapterAward.OnUIPageDestructImpl</c> postfix）。</summary>
-    public static void NotifyPageTornDown(GSUIPage page) => StopListening();
+    /// <summary>恢复显示（补丁：<c>UIChapterAward.OnUIPageResumeShowImpl</c> postfix，
+    /// 由 <c>GSUIPage.cs:281</c> 调 → <c>:284</c> 才把 IsShowing 置 true）。
+    /// <b>这才是"第二次通关"的关键那一下</b>：keep-alive 页不重新构造，只有这里会来。
+    /// 只起监听、不碰订阅（订阅在 <see cref="NotifyPageBuilt"/> 里做）。</summary>
+    public static void NotifyResumed(GSUIPage page) => TryStart();
+
+    /// <summary>页面销毁了 / 关页了（补丁：<c>UIChapterAward.OnUIPageDestructImpl</c> postfix
+    /// 与交叉校验的 <c>OnUIPageHideOutImpl</c> postfix）→ 停监听并退订 IsShowing。</summary>
+    public static void NotifyPageTornDown(GSUIPage page)
+    {
+        StopListening();
+        try
+        {
+            if (_showingProp != null && _hShowing != null) _showingProp.OnValueChanged -= _hShowing;
+        }
+        catch { }
+        _showingProp = null;
+        _page = null;
+        _subscribed = false;
+    }
+
+    static void EnsureSubscribed()
+    {
+        if (_subscribed || _page == null) return;
+        _showingProp = _page.IsShowing;
+        _showingProp.OnValueChanged += _hShowing;   // 只能 +=（官方用 Delegate.Combine）
+        _subscribed = true;
+        A11yLog.Info("[ChapterAward] ✅ 已订 page53 的 IsShowing（页面存亡改走游戏自己的 prop，替掉'只有构造钩子'那一条腿）");
+
+        // 坑①：SetValue 值不变不回调（GSUIBiProp.cs:18-34）→ 订上时先读一次 .Value 自己补一次。
+        // 此时若页已经在台上（keep-alive 页 ResumeShow 之后重订），会补一次 TryStart。
+        if (_page.IsShowing.Value) TryStart();
+    }
+
+    /// <summary>IsShowing 变了：true → 起监听；false → 停监听。
+    /// <para>⚠ 坑②：<c>StartFadeOut</c>（<c>GSUIPage.cs:700-748</c>）是**先**在 <c>:709</c> 置
+    /// <c>IsShowing=false</c>、再播 0.2 秒淡出 —— 所以"已在关"比"已关"早约 0.2 秒，
+    /// 这 0.2 秒里的焦点回调不会再开口（可接受：本来就是在关页）。</para>
+    /// <para>整体 try/catch：它跑在游戏 <c>SetValue</c> 里，抛出去会把 UI 更新带崩。</para></summary>
+    static void HandleShowingChanged(ChangeReason reason, bool oldValue, bool newValue)
+    {
+        try
+        {
+            if (newValue) TryStart();
+            else StopListening();
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[ChapterAward] IsShowing 回调异常: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
 
     /// <summary>翻页了（补丁：<c>UIChapterAward.OnSwitchPage(int)</c> postfix）。
     /// 反编译实锤的页码：2＝数据页（等级动画）、<b>3＝奖励页</b>（<c>RewardCon</c> 显示、

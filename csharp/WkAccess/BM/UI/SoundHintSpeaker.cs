@@ -1,8 +1,11 @@
 using System;
 using System.Reflection;
 using System.Threading.Tasks;
+using b1.EventDelDefine;
 using b1.Plugins.AkAudio;
 using WkAccess.A11y;
+using WkAccess.A11y.UE;   // WkUtils（2026-10-12 §3.5）
+using WkAccess.A11yMod;
 
 namespace WkAccess.BM.UI;
 
@@ -80,6 +83,20 @@ namespace WkAccess.BM.UI;
 ///   剩下的不认识的（<c>EVT_ui_hud_hint_</c> / <c>EVT_hud_player_</c> / <c>EVT_ui_hint_</c> /
 ///   <c>EVT_hud_hint_</c> / <c>EVT_ui_hud_</c> 五个前缀）继续"第一次见到就记一行"，
 ///   不用专门按 Ctrl+W 抓包，打一遍游戏日志自己就把名字交出来了。
+///
+/// 2026-10-12 性能改造（本类最后一支"经验订阅维护"轮询）：原来 <see cref="Tick"/> 挂在
+/// <c>SceneMonitor</c> 的 2 秒后备表上（内部 1 秒节流），唯一做的事就是"换人/读档后重新订经验绑定"。
+/// 现在改成**三条有实锤发点的通知**来叫（见 <see cref="OnPlayerReady"/> / <see cref="TryInit"/>）：
+///   ① <c>Evt_OnPlayerPostLogin</c>（声明 <c>b1\BGW_EventCollection.cs:952</c>、发点
+///      <c>b1.GameMode\BGG_GameModeB1.cs:212</c>、官方订阅 <c>b1\BGW_GameLifeTimeMgr.cs:145</c>）——
+///      mod 侧接线在 <c>SceneMonitor.OnEvtPlayerPostLogin</c>（那个文件不归本次改造，见报告）；
+///   ② <c>Evt_PlayerDelayBeginPlayFinished</c>（声明 <c>b1\BGW_EventCollection.cs:307</c>、
+///      发点 <c>b1\BUS_MiscInitComp.cs:9</c>，最贴"读档完成/新角色就绪"）——本类自己订；
+///   ③ <c>Evt_NotifyPossessEntityChanged</c>（声明 <c>b1\BGS_EventCollectionCS.cs:831</c>、
+///      发点 <c>b1\BGUFuncLibPlayer.cs:44/:73</c>）——挂玩家 pawn / BGS 事件集，本类自己订。
+/// 坑：事件来的那一刻 <c>GSG.GamePlayer?.Actor?.Progress?.XpBind</c> 可能还是 null →
+/// 保留一次"读到 null 就下一帧再来一次"的**一次性**重试（<see cref="GameFrameTick.RegisterWindow"/>，
+/// 不是周期表）。<see cref="Tick"/> 与 2 秒表上的调用整支删掉，方法签名先留着（加早退）。
 /// </summary>
 static class SoundHintSpeaker
 {
@@ -197,6 +214,23 @@ static class SoundHintSpeaker
     static GSUIBiProp<int>? _xpBind;
     static GSUIBiProp<int>.ValueChangedHandler? _xpHandler;
 
+    // ── 事件驱动：把"重新订经验绑定"挂到三条有实锤发点的通知上（2026-10-12）─────────
+    // 依据见类头注（三处 file:line 都去反编译源码核过）。三条互不依赖：任意一条先到都能把订阅补上，
+    // HookXpBind 内部本来就是"引用不等就重订"的幂等逻辑，重复叫不会订重。
+    static bool _evtDriven;                    // 事件已接管（>=1 条订上）→ 老 2 秒路径早退
+    static BGW_EventCollection? _gwEvents;     // Evt_PlayerDelayBeginPlayFinished 所在的事件集
+    static bool _gwSubscribed;
+    static b1.EventDelDefine.Del_Void? _onDelayBeginPlayFinished;   // 全限定：Del_Void 在 b1.EventDelDefine 与 B1UI.GSUI 里各有一个，写短名会 CS0104（同 CgSpeaker.cs:85 的坑）
+    static AController? _playerEventsFor;           // 事件集是按哪个 player controller 取的（换 controller 就重订）
+    static BGS_GSEventCollection? _playerColl;      // 真正订上的那个集合对象（BGS_EventCollectionCS.Get 的返回）
+    static Del_Void_EntityEntity? _onPossessChanged;
+    static bool _playerSubscribed;
+    static GameFrameTick.Entry? _retryEntry;        // 一次性重试窗口（不是周期表）
+    static bool _retryDoneLogged;                   // "事件到了但绑定还没就绪"只记一次
+
+    /// <summary>事件已接管经验订阅（三条通知里至少订上一条）→ <see cref="Tick"/> 那支 2 秒兜底可早退。</summary>
+    public static bool EventDriven => _evtDriven;
+
     // ───────────────────────────── 挂钩 ─────────────────────────────
 
     /// <summary>挂游戏 UI 音效入口。目标类是 internal（PatchAll 挂不上），跟 CloudMoveGate/
@@ -258,13 +292,17 @@ static class SoundHintSpeaker
         A11yLog.Info($"[SoundHint] ✅ 提示音播报挂钩完成：音效入口 {n} 个（现在只念经验/游记/棍势；物品到走在面板那边）");
     }
 
-    /// <summary>热重载/卸载：退订经验绑定 + 作废在途攒稿。</summary>
+    /// <summary>热重载/卸载：退订经验绑定 + 退订三条通知 + 作废在途攒稿与一次性重试窗口。</summary>
     public static void Stop()
     {
         _alive = false;
         _mergeGen++;
         lock (_lock) _pending.Clear();
         UnhookXpBind();
+        UnsubscribeReadyEvents();
+        _retryEntry = null;     // 一次性重试窗口：登记项的令牌放掉即可（GameFrameTick.Reset 会整表清空）
+        _retryDoneLogged = false;   // 热重载复位：新实例可以再留一次"通知到了但绑定还没就绪"的痕
+        _evtDriven = false;     // 热重载复位：新实例重新按"先订事件"那条路走一遍
         _lastKillName = null;
     }
 
@@ -394,11 +432,28 @@ static class SoundHintSpeaker
         _lastKillTick = Environment.TickCount;
     }
 
-    /// <summary>每帧调用（内部 1 秒节流）：维持经验绑定订阅。</summary>
+    /// <summary>每次世界就绪时叫一次（<c>SceneMonitor.OnTick</c> 里 <c>world != null</c> 那条路）：
+    /// 订"读档完成/新角色就绪"与"玩家 pawn 换了"两条通知（引用比对、幂等）。
+    /// <para>2026-10-12 之前这里是 <see cref="Tick"/> 每 2 秒（内部 1 秒节流）跑一次维护；
+    /// 现在维护本身由下面那些事件叫，这个入口只剩"订通知"一件事，而且已经在 2 秒表上——
+    /// 不新增任何线程/表。三条通知都订上之后 <see cref="EventDriven"/> 为真，
+    /// 上层那支 2 秒心跳可以据此跳过 <see cref="Tick"/>（接线在上层，本类只留属性）。</para></summary>
+    public static void TryInit(UObject? world)
+    {
+        if (!_alive) return;
+        SubscribeReadyEvents(world);
+    }
+
+    /// <summary>每帧调用（原来内部 1 秒节流、只为"换人/读档后重新订经验绑定"）。
+    /// <b>2026-10-12 起这件事改成事件驱动</b>（见类头注与 <see cref="OnPlayerReady"/>）：
+    /// 事件接管之后本方法整支早退，什么都不做；方法签名保留是因为
+    /// <c>SceneMonitor.Polling.cs:161</c> 还在调它（调用点的删除由上层做）。
+    /// 万一三条通知一条都没订上（游戏改了事件名），这里就是退路——照老办法 1 秒节流重订一次。</summary>
     public static void Tick()
     {
         try
         {
+            if (_evtDriven) return;          // 事件已接管：不再每秒问一次
             if (!GameState.IsInGame) return;
             int now = Environment.TickCount;
             if (now - _tickAt < TickMs) return;
@@ -406,6 +461,141 @@ static class SoundHintSpeaker
             HookXpBind();
         }
         catch { }
+    }
+
+    // ───────────────────── 事件驱动：登录 / 读档完成 / 换玩家 pawn ─────────────────────
+    // 依据（逐条去反编译源码核过 file:line）：
+    //   · Evt_OnPlayerPostLogin          声明 b1\BGW_EventCollection.cs:952（Del_Void）
+    //                                    发点 b1.GameMode\BGG_GameModeB1.cs:212
+    //                                    官方订阅 b1\BGW_GameLifeTimeMgr.cs:145
+    //   · Evt_PlayerDelayBeginPlayFinished 声明 b1\BGW_EventCollection.cs:307（Del_Void）
+    //                                    发点 b1\BUS_MiscInitComp.cs:9
+    //                                    官方订阅 b1\BIS_StateMachineManager.cs:118
+    //   · Evt_NotifyPossessEntityChanged 声明 b1\BGS_EventCollectionCS.cs:831（Del_Void_EntityEntity）
+    //                                    发点 b1\BGUFuncLibPlayer.cs:44 / :73
+    // 三条都只是"叫我们一声"，真正干活的是幂等的 HookXpBind。
+
+    /// <summary>玩家登录完成（<c>Evt_OnPlayerPostLogin</c>）。<b>接线需要上层加一行</b>：
+    /// <c>SceneMonitor.OnEvtPlayerPostLogin</c> 里调 <c>SoundHintSpeaker.OnPlayerReady();</c>
+    /// （那个文件不归本次改造）。本类自己订阅不到它——那个事件集由 <c>SceneMonitor</c> 持有，
+    /// 而本类不做多余的重复订阅（同一条事件两处订＝两遍回调）。</summary>
+    public static void OnPlayerReady()
+    {
+        try
+        {
+            if (!_alive) return;
+            RetryXpBindSoon("登录完成");
+        }
+        catch (Exception ex) { A11yLog.Warning($"[SoundHint] 登录完成后的经验订阅异常: {ex.Message}"); }
+    }
+
+    /// <summary>订两条本类自己管得着的通知（幂等，引用比对；换 GameInstance/换 controller 时自愈重订）。</summary>
+    static void SubscribeReadyEvents(UObject? world)
+    {
+        // ① Evt_PlayerDelayBeginPlayFinished（GameInstance 级事件集，跨地图常驻）
+        try
+        {
+            var ev = BGW_EventCollection.Get(world);
+            if (ev != null)
+            {
+                if (!ReferenceEquals(ev, _gwEvents))
+                {
+                    if (_gwSubscribed && _gwEvents != null && _onDelayBeginPlayFinished != null)
+                        try { _gwEvents.Evt_PlayerDelayBeginPlayFinished -= _onDelayBeginPlayFinished; } catch { }
+                    _onDelayBeginPlayFinished ??= () => OnReadySignal("读档完成");
+                    ev.Evt_PlayerDelayBeginPlayFinished += _onDelayBeginPlayFinished;
+                    _gwEvents = ev;
+                    _gwSubscribed = true;
+                    _evtDriven = true;
+                    A11yLog.Info("[SoundHint] ✅ 已订 Evt_PlayerDelayBeginPlayFinished（读档完成/新角色就绪 → 重订经验绑定）");
+                }
+            }
+        }
+        catch (Exception ex) { A11yLog.Warning($"[SoundHint] 订 Evt_PlayerDelayBeginPlayFinished 失败: {ex.Message}"); }
+
+        // ② Evt_NotifyPossessEntityChanged（玩家 pawn 换了：换角色/复活/传送换 pawn）
+        try
+        {
+            var pc = WkUtils.GetPlayerController();
+            if (pc != null)
+            {
+                var col = BGS_EventCollectionCS.Get(pc);
+                if (col != null && (!ReferenceEquals(pc, _playerEventsFor) || !ReferenceEquals(col, _playerColl)))
+                {
+                    if (_playerSubscribed && _playerColl != null && _onPossessChanged != null)
+                        try { _playerColl.Evt_NotifyPossessEntityChanged -= _onPossessChanged; } catch { }
+                    _onPossessChanged ??= (a, b) => OnReadySignal("换角色/换 pawn");
+                    col.Evt_NotifyPossessEntityChanged += _onPossessChanged;
+                    _playerEventsFor = pc;
+                    _playerColl = col;
+                    _playerSubscribed = true;
+                    _evtDriven = true;
+                    A11yLog.Info("[SoundHint] ✅ 已订 Evt_NotifyPossessEntityChanged（玩家 pawn 变化 → 重订经验绑定）");
+                }
+            }
+        }
+        catch (Exception ex) { A11yLog.Warning($"[SoundHint] 订 Evt_NotifyPossessEntityChanged 失败: {ex.Message}"); }
+    }
+
+    /// <summary>退订两条通知（卸载 / 热重载；幂等）。</summary>
+    static void UnsubscribeReadyEvents()
+    {
+        try
+        {
+            if (_gwSubscribed && _gwEvents != null && _onDelayBeginPlayFinished != null)
+                _gwEvents.Evt_PlayerDelayBeginPlayFinished -= _onDelayBeginPlayFinished;
+        }
+        catch { }
+        try
+        {
+            if (_playerSubscribed && _playerColl != null && _onPossessChanged != null)
+                _playerColl.Evt_NotifyPossessEntityChanged -= _onPossessChanged;
+        }
+        catch { }
+        _gwEvents = null; _gwSubscribed = false;
+        _playerEventsFor = null; _playerColl = null; _playerSubscribed = false;
+    }
+
+    /// <summary>三条通知的公共落点：先当场试一次订经验；读到 null（换人/读档那一拍 Progress 还没建好）
+    /// 就开一个<b>一次性</b>的重试窗口，逐帧再试，订上即收工。</summary>
+    static void OnReadySignal(string why)
+    {
+        try
+        {
+            if (!_alive) return;
+            RetryXpBindSoon(why);
+        }
+        catch (Exception ex) { A11yLog.Warning($"[SoundHint] 通知处理异常（{why}）: {ex.Message}"); }
+    }
+
+    /// <summary>订一次经验绑定；读到 null 就挂一支一次性重试窗口（100ms × 最多 2 秒，
+    /// 跑在游戏线程上；订上或到点自己摘表，<b>不是周期表</b>）。
+    /// 为什么必须重试：事件来的那一刻新角色的 <c>Progress.XpBind</c> 往往还没建好，
+    /// 只试一次就丢掉的话这一局的"获得经验"整段哑巴。</summary>
+    static void RetryXpBindSoon(string why)
+    {
+        HookXpBind();                       // 先按老办法当场试一次
+        if (_xpBind != null) return;        // 订上了，收工
+        if (_retryEntry != null) return;    // 已经有一个重试窗口在跑
+        if (!_retryDoneLogged)
+        {
+            _retryDoneLogged = true;
+            A11yLog.Info($"[SoundHint] 通知到了（{why}）但经验绑定还没就绪 → 开一次性重试窗口（最多 2 秒，逐帧）");
+        }
+        long untilMs = Environment.TickCount + 2000;
+        _retryEntry = GameFrameTick.Register("SoundHint 经验绑定重试", 100, () =>
+        {
+            try
+            {
+                if (!_alive || Environment.TickCount - untilMs >= 0)
+                {
+                    GameFrameTick.Unregister(_retryEntry); _retryEntry = null; return;
+                }
+                HookXpBind();
+                if (_xpBind != null) { GameFrameTick.Unregister(_retryEntry); _retryEntry = null; }
+            }
+            catch { }
+        });
     }
 
     // ───────────────────────────── 经验：订游戏自己的绑定 ─────────────────────────────

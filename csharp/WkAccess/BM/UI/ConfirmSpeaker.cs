@@ -1,5 +1,6 @@
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.A11yMod.Patches;
 
 namespace WkAccess.BM.UI;
 
@@ -25,6 +26,19 @@ namespace WkAccess.BM.UI;
 /// 念完之后**同一个 200ms 轮询继续跑**，盯选项按钮谁被选中（<see cref="ProbeOptions"/>），
 /// 玩家左右切换时把当前选项单独念一声（用户 2026-09-30 追加要求：切换要有反馈）。
 /// **只读不写**：不碰游戏焦点、不改任何游戏状态；探针只调 Has 系方法，读不到就整个不吭声。
+///
+/// ⚠ <b>2026-10-12 性能改造：那支 200ms 选项探针已从"轮询"改成"事件"</b>（本项最后一支高频表）。
+/// 两条路都订上了（见 <see cref="NotifyPageBuilt"/> / <see cref="OnFocusWidgetChanged"/>）：
+/// ① <c>BUI_Button.OnGSButtonFocused</c>（<c>b1.UI.Comm\BUI_Button.cs:1426</c> 声明、
+///    <c>:1758</c> 唯一 invoke，由 <c>CheckHoverFocusStat</c> 写 <c>GSIsShowFocused</c> 触发）；
+/// ② <c>GSUIPage.SetFocusWidget</c> 后置（<c>_decomp-b1ui\GSE.GSUI\GSUIPage.cs:1083</c>）——
+///    它是"本页当前焦点控件"这本账的**唯一写点**，形参直接带 <c>Widget</c>。
+/// 订上之后 <see cref="_eventDriven"/> 置真：老的 200ms 探测路径（<see cref="ProbeOptions"/>）
+/// 整支早退不再跑，只剩"读题面"那几拍；<c>SetFocusWidget</c> 是全局后置，热重载时弹窗已开着也管用。
+/// 撤不掉的：**"弹窗开出来游戏一次都没给过焦点"这件事本身没有事件**
+/// （<c>DefaultBtnId</c> 值没变 → <c>GSUIBiProp.SetValue</c> 不回调 → <c>SetFocusOn</c> 一次都不发），
+/// 那个基线只能继续由 <c>DefaultBtnId</c> 静态推（<see cref="ReadDialog"/> 里那一套，一个字没改）；
+/// 顺带丢掉的还有"框架账 vs 引擎账"的一致性告警日志（纯诊断，可接受）。
 ///
 /// 两条通道不打架（各管一段，见 <see cref="OnFocusButton"/> / <see cref="TryClaimOptionSpeech"/>）：
 /// ① **整句（题面）**：本类一激活就念，不靠焦点；念出来之前先把焦点链路按住，
@@ -101,6 +115,21 @@ public static class ConfirmSpeaker
     static int _fwLast = -1;            // 框架账上一次读数（变化才打日志，防每 200ms 刷屏）
     static bool _bookLogged;            // "弹窗刚开"那行账本对照只打一次
 
+    // ── 事件驱动（2026-10-12）──
+    /// <summary>那支 200ms 选项探针已由事件接管（见类头注）。为真时：
+    /// ① 老探测路径 <see cref="ProbeOptions"/> 不再跑（<see cref="StartWatch"/> 也不再起表）；
+    /// ② 上层那支 2 秒心跳可按 <see cref="EventDriven"/> 跳过本类的 <see cref="Poll"/>
+    ///    （接线在上层做，本类只留这个属性）。</summary>
+    static bool _eventDriven;
+    /// <summary>2 秒心跳的闸（上层接线用）：事件接管了 → 那支 2 秒兜底可以不再每拍问一次。</summary>
+    public static bool EventDriven => _eventDriven;
+    /// <summary>三个选项按钮各自的 BUI_Button 实例（订 <c>OnGSButtonFocused</c> 用）。
+    /// 只在页面构造那一刻抓一次；页面关闭就退订清空（见 <see cref="NotifyPageClosed"/>）。</summary>
+    static BUI_Button? _btnW1, _btnW2, _btnW3;
+    /// <summary>三个按钮的 GSID（读不到为 -1；-1 的按钮不订阅）。</summary>
+    static int _gsid1 = -1, _gsid2 = -1, _gsid3 = -1;
+    static DelButtonFocused? _hBtnFocus;   // 三支订阅共用同一个处理函数
+
     // 2026-10-08 清理：IsDialogOpen 只读口（UIFocusBuffer 留痕用）随删存档弹窗那轮回滚
     // （f9df4e6 归档在 keep/pre-rollback-20261007）失去唯一调用者，已删；
     // _handling 仍是本类"我正在管这个弹窗"的真值。
@@ -133,7 +162,9 @@ public static class ConfirmSpeaker
     /// <summary>轮询兜底（SceneMonitor.OnTick 调用，2 秒一拍），管两条：
     /// ① 热重载时弹窗已经开着——本类静态状态是新的，激活事件早过去了；
     /// ② 弹窗关掉了要复位，否则题面让路会一直生效。
-    /// （弹窗存续期间的细活由本类自己的 200ms 定时器做。）</summary>
+    /// （弹窗存续期间的细活由本类自己的 200ms 定时器做。）
+    /// <para>2026-10-12：选项那一半已改事件驱动（<see cref="EventDriven"/>）——
+    /// 上层的接线可以按这个属性决定还要不要每 2 秒叫一次本方法；本方法本身签名与行为一个字没改。</para></summary>
     public static void Poll()
     {
         try
@@ -162,7 +193,10 @@ public static class ConfirmSpeaker
     static GSUIBiProp<FText>.ValueChangedHandler? _hDialogText;
 
     /// <summary>页面构造钩子调用（<c>A11yMod\Patches\UIConfirm.cs</c> 挂 UIConfirm.OnUIPageConstructImpl）：
-    /// 订这一页的题面 prop，并按当前值对账一次（值相等不发，不对账会漏"题面早就绑好了"那种）。</summary>
+    /// 订这一页的题面 prop，并按当前值对账一次（值相等不发，不对账会漏"题面早就绑好了"那种）。
+    /// <para>2026-10-12 起还在这里订<b>选项聚焦事件</b>（三个按钮的 <c>OnGSButtonFocused</c>）——
+    /// 页面构造时 <c>BtnConfirmRef/BtnCancelRef/BtnBackRef</c> 刚 <c>FindChildUserWidget</c> 出来
+    /// （<c>_decomp-b1ui\B1UI.GSUI\UIConfirm.cs:32/35/40</c>），是拿它们底层 <c>BUI_Button</c> 的唯一时机。</para></summary>
     public static void NotifyPageBuilt(GSUIPage? page)
     {
         try
@@ -179,17 +213,34 @@ public static class ConfirmSpeaker
             if (title != null) title.OnValueChanged += _hDialogText;
             if (info != null) info.OnValueChanged += _hDialogText;
             A11yLog.Info($"[Confirm] 已订题面: Title={title != null} Info={info != null}");
+
+            // 选项按钮名与"默认项"基线：DSConfirm 里 Title/Info/Confirm/Cancel/Back/DefaultBtnId
+            // 都是构造时就 new 好的 readonly GSUIBiProp（DSAward.cs:54 同款写法）→ 这里读得到。
+            // 顺便把三个按钮名填上，免得事件来的第一下因为名字还没读而静默（老 200ms 探针的第一拍
+            // 本来就在 Tick 里读过 ReadDialog，这里只是把它提到订阅这一刻）。
+            ReadDialog(page);
+            SubscribeOptionButtons(page);
+
             MaybeWatch();   // 订阅那一刻对账一次（题面已经写好的情况）
+
+            // 订上那一刻按老办法跑一次（"先订事件，再当场对一次账"）：
+            // 这一下既能把"游戏构造时就已经把焦点放在某个按钮上"的情况立成基线
+            // （写入 _selObserved，免得后面第一下切换被当成"刚开那一拍"静默掉），
+            // 也不起表——它就是老探针函数本身，只是调用点从 200ms 定时器换成"订阅这一刻"。
+            if (_eventDriven) ProbeOptions(page);
         }
         catch (Exception ex) { A11yLog.Warning($"[Confirm] 订题面失败: {ex.GetType().Name}: {ex.Message}"); }
     }
 
-    /// <summary>页面关闭（SceneMonitor.OnEvtUIActived 的 active=false 分支调用）：退订题面。
-    /// 原来"弹窗关掉了要复位"靠 2 秒 Poll 兜，现在关页那一刻就退订（Poll 仍留着管热重载那一条）。</summary>
+    /// <summary>页面关闭（SceneMonitor.OnEvtUIActived 的 active=false 分支调用）：退订题面 + 退订选项按钮。
+    /// 原来"弹窗关掉了要复位"靠 2 秒 Poll 兜，现在关页那一刻就退订（Poll 仍留着管热重载那一条）。
+    /// ⚠ <see cref="_eventDriven"/> <b>不复位</b>：它代表"事件这条路已经证明可用"，
+    /// 复位会让 2 秒心跳把老探针又接回来（本项要的就是把它撤掉）。</summary>
     public static void NotifyPageClosed(EnPageID pageId)
     {
         if (!IsConfirmPage((int)pageId)) return;
         UnbindDialogProps();
+        UnbindOptionButtons();
     }
 
     static void UnbindDialogProps()
@@ -212,8 +263,10 @@ public static class ConfirmSpeaker
     public static void Stop()
     {
         UnbindDialogProps();
+        UnbindOptionButtons();
         try { _timer?.Dispose(); } catch { }
         _timer = null;
+        _eventDriven = false;   // 热重载复位：新实例重新按"先订事件"那条路走一遍
         _dialog = null;
         _handling = false;
         _announced = false;
@@ -252,7 +305,9 @@ public static class ConfirmSpeaker
         StartWatch();
     }
 
-    /// <summary>开始盯这个弹窗：清状态 + 起轮询定时器（已在跑的就重置相位）。</summary>
+    /// <summary>开始盯这个弹窗：清状态 + 起轮询定时器（已在跑的就重置相位）。
+    /// 2026-10-12：选项已改事件驱动（<see cref="_eventDriven"/>）时不再起表——题面靠 prop、
+    /// 选项靠焦点事件；那条"文本还没读到时逐拍重试"的路只有老模式还需要。</summary>
     static void StartWatch()
     {
         _dialog = null;
@@ -273,6 +328,7 @@ public static class ConfirmSpeaker
         _optionSpokenTick = 0;
         _optionSpokenByFocus = false;
         _tries = 0;
+        if (_eventDriven) return;   // 事件已接管选项探测 → 不再起那支 200ms 表（替掉的就是它）
         if (_timer == null)
             _timer = new System.Threading.Timer(_ => OnTick(), null, FirstDelayMs, PollIntervalMs);
         else
@@ -323,6 +379,8 @@ public static class ConfirmSpeaker
 
     static void Tick()
     {
+        // 2026-10-12：事件接管后那支 200ms 表不该还在（StartWatch 已不再起它，这里是双保险）。
+        if (_eventDriven) { StopTimer(); }
         if (!_handling) { StopTimer(); return; }
 
         var page = _dialog ?? FindConfirmPage();
@@ -470,7 +528,85 @@ public static class ConfirmSpeaker
         // 所以定案：**主判据保持引擎账（UMG 真实焦点），框架账做兜底 + 每拍交叉核对**，
         // 两者一旦不一致日志里会带 ⚠ 标记——那时再拿日志来调整。
         int sel = eng >= 0 ? eng : fw;
-        if (sel < 0) return;   // 两本账都判不出来 → 等下一拍
+        AnnounceSelection(sel);
+    }
+
+    /// <summary>2026-10-12：从 <c>GSUIPage.SetFocusWidget</c> 的后置（<see cref="ConfirmFocusPatch"/>）进来的
+    /// "框架刚把本页焦点控件换成这个了"。它是那本焦点账的**唯一写点**，所以这里的 <paramref name="widget"/>
+    /// 就是权威答案（<c>GSUIPage.cs:1101 FocusWidget = Widget</c>）。
+    ///
+    /// <para>为什么还要在方法体内自查两道闸：<c>SetFocusWidget</c> 前置有
+    /// ①输入模式 <c>GameOnly</c> 直接 return（<c>:1085</c>）、②<c>Widget == FocusWidget</c> 不进分支（<c>:1095</c>）——
+    /// 后置是"方法跑完了"才进，可这两条闸都不能替我们回答"这一页是哪个页面/这个控件是谁"，
+    /// 所以照样用<b>页面实例比对</b>而不是 GSID 去锚（换图/换实例后 GSID 可能重号）。</para>
+    ///
+    /// <para>本项确实<b>撤不掉</b>的那一条（见类头注）：弹窗开出来游戏一次都没给过焦点时，
+    /// 这里一次都不会被叫到——那个基线只能继续由 <c>DefaultBtnId</c> 静态推。</para></summary>
+    public static void OnFocusWidgetChanged(GSUIPage? page, object? widget)
+    {
+        try
+        {
+            if (page == null || widget == null) return;
+            if (!IsConfirmPage(page.PageID)) return;
+            var dlg = _dialog ?? FindConfirmPage();
+            if (dlg == null || !ReferenceEquals(page, dlg)) return;   // 不是我们正在管的这一页实例
+            _dialog = dlg;
+
+            int idx = SelOfWidget(widget);
+            if (idx < 0) return;   // 焦点落在别的控件上（对我们判断选项没意义）
+
+            // 框架账（权威）+「框架账变化才打一行」的账本对照：这里不再去读引擎账——
+            // 事件驱动的意义就是"问一次游戏，不是每 200ms 问一遍 Has 系方法"。
+            bool firstBook = !_bookLogged;
+            if (firstBook || idx != _fwLast)
+            {
+                LogBooks(idx, idx, firstBook);
+                _bookLogged = true;
+                _fwLast = idx;
+            }
+
+            _selObserved = true;    // 框架账给了权威答案 → 不再走"第一拍算不算刚开"那套猜测
+            AnnounceSelection(idx);
+        }
+        catch (Exception ex) { A11yLog.Warning($"[Confirm] 焦点事件处理异常: {ex.Message}"); }
+    }
+
+    /// <summary>焦点控件是不是本页三个选项按钮之一（按<b>控件引用</b>比对，不靠 GSID）：
+    /// 返回 0=确定 1=取消 2=返回 -1=不是。
+    /// 框架给回来的可能是包一层包装的实例（<c>GetFocusWidgetBtn()</c> 那本是 <c>BUI_Button</c>，
+    /// 页面字段里是 <c>UUserWidget</c>），所以包装不同名时退一步用 GSID 比
+    /// （只在这个弹窗自己的按钮之间比，不会跨页误判）。</summary>
+    static int SelOfWidget(object widget)
+    {
+        try
+        {
+            if (widget is not UUserWidget w) return -1;
+            var page = _dialog;
+            if (page == null) return -1;
+            var c = ReflectCache.FieldValue(page, "BtnConfirmRef") as UUserWidget;
+            var x = ReflectCache.FieldValue(page, "BtnCancelRef") as UUserWidget;
+            var b = ReflectCache.FieldValue(page, "BtnBackRef") as UUserWidget;
+
+            if (ReferenceEquals(w, c)) return 0;
+            if (ReferenceEquals(w, x)) return 1;
+            if (b != null && ReferenceEquals(w, b)) return 2;
+
+            int g = Gsid(w);
+            if (g < 0) return -1;
+            if (c != null && g == Gsid(c)) return 0;
+            if (x != null && g == Gsid(x)) return 1;
+            if (b != null && g == Gsid(b)) return 2;
+        }
+        catch { }
+        return -1;
+    }
+
+    /// <summary>"当前选中是谁"变了的收尾：<b>判据一个字没改</b>（原来是 <see cref="ProbeOptions"/> 里的那一段），
+    /// 只是把两条通道（200ms 探针 / 焦点事件）收进同一个函数——
+    /// 谁先看到谁出声，600ms 同名回声去重照旧（<see cref="TryClaimOptionSpeech"/>）。</summary>
+    static void AnnounceSelection(int sel)
+    {
+        if (sel < 0) return;
 
         // 基线由 ReadDialog 按 DefaultBtnId 算好（照抄游戏规则：0 → 确定，其余 → 取消），
         // 所以这里不再"开头三拍看引擎读到谁"去猜。四种收尾：
@@ -512,10 +648,125 @@ public static class ConfirmSpeaker
             A11yLog.Info($"[Confirm] 选项切换: {name}（窗口内刚念过，本类让路）");
             return;
         }
-        // 引擎账读不到、靠框架账填出来的，日志里标一下：对照实测就是看这个
-        string via = eng >= 0 ? "" : "（框架账，引擎读不到）";
-        A11yLog.Info($"[Confirm] 选项切换: {name}{via}");
+        A11yLog.Info($"[Confirm] 选项切换: {name}");
         A11yTolk.Speak(name!, interrupt: true);
+    }
+
+    // ── 选项聚焦事件订阅（2026-10-12，替掉那支 200ms 探针）────────────────────────
+    // 依据（全部去反编译源码核过）：
+    //   · BUI_Button.OnGSButtonFocused 声明 b1.UI.Comm\BUI_Button.cs:1426（DelButtonFocused(int GSID)，
+    //     委托本体 b1.UI.Comm\DelButtonFocused.cs:3）；唯一 invoke 在 :1758——
+    //     GSIsShowFocused.OnValueChanged 里，由 CheckHoverFocusStat(:2376) → :2415
+    //     GSIsShowFocused.SetValue(...) 触发。也就是说它天然只在"焦点框真显示出来"时才响。
+    //   · 页面自己去调 SetFocusOn 的地方：_decomp-b1ui\B1UI.GSUI\UIConfirm.cs:89-102
+    //     OnChangeDefaultBtnId（值变了才发，见 ReadDialog 里那条"值没变不回调"）。
+    // ⚠ 拿按钮实例只能在页面构造那一刻：UIConfirm.cs:32/35/40 FindChildUserWidget 出来的
+    //   UUserWidget 就是 BtnConfirmRef 等；底层 BUI_Button 走 GetBUIButton()（拿不到就直接当
+    //   BUI_Button 试一次——两种都失败说明这一版游戏换了包装，退回 ② 那条框架事件即可）。
+    // 读 GSID 读不到（-1）的按钮不订阅：那种情况下按 0/1/2 的固定号去认反而会认错。
+
+    /// <summary>订三个选项按钮的聚焦事件（页面构造时调）。全成功才算事件接管
+    /// （<see cref="_eventDriven"/>），否则继续走老 200ms 探针——"能撤的撤、撤不掉的留兜底"。</summary>
+    static void SubscribeOptionButtons(GSUIPage page)
+    {
+        UnbindOptionButtons();
+        try
+        {
+            _hBtnFocus ??= OnOptionButtonFocused;
+            int got = 0, tried = 0;
+            _gsid1 = BindButton(AsButton(ReflectCache.FieldValue(page, "BtnConfirmRef")), 0, ref _btnW1, ref got, ref tried);
+            _gsid2 = BindButton(AsButton(ReflectCache.FieldValue(page, "BtnCancelRef")), 1, ref _btnW2, ref got, ref tried);
+            _gsid3 = BindButton(AsButton(ReflectCache.FieldValue(page, "BtnBackRef")), 2, ref _btnW3, ref got, ref tried);
+
+            if (tried > 0 && got == tried)
+            {
+                _eventDriven = true;
+                A11yLog.Info($"[Confirm] ✅ 已订选项聚焦事件（OnGSButtonFocused ×{got}，GSID="
+                             + $"{_gsid1}/{_gsid2}/{_gsid3}）→ 200ms 选项探针停用，改由焦点事件驱动");
+            }
+            else if (got > 0)
+            {
+                // 只订上一部分：不置 _eventDriven（老探针继续兜着），但已订上的照样出声
+                // （回声去重会挡住重复播报，见 AnnounceSelection）。
+                A11yLog.Warning($"[Confirm] 选项聚焦事件只订上 {got}/{tried} 个（GSID 读不到的那几个不订），"
+                                + "200ms 探针继续兜底");
+            }
+            else
+            {
+                A11yLog.Warning("[Confirm] 选项聚焦事件一个都没订上（取不到 BtnConfirmRef/BtnCancelRef 或它们不是 BUI_Button）"
+                                + "→ 选项切换仍走 200ms 探针");
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[Confirm] 订选项聚焦事件失败（选项切换仍走 200ms 探针）: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>订一个按钮的聚焦事件。返回它的 GSID（-1 = 没订）。
+    /// <paramref name="got"/><paramref name="tried"/> 用 ref 累加：只有"该有的按钮全订上"才关掉老探针。</summary>
+    static int BindButton(BUI_Button? btn, int idx, ref BUI_Button? slot, ref int got, ref int tried)
+    {
+        if (btn == null) return -1;
+        tried++;
+        int gsid = Gsid(btn);
+        if (gsid < 0) return -1;   // 读不到 GSID：不订（宁可让老探针兜，也别按序号猜）
+        try
+        {
+            btn.OnGSButtonFocused += _hBtnFocus;
+            slot = btn;
+            got++;
+            A11yLog.Info($"[Confirm] ✅ 已订按钮聚焦事件: {NameOf(idx)} GSID={gsid}");
+            return gsid;
+        }
+        catch { return -1; }
+    }
+
+    /// <summary>退订三个选项按钮（关页 / 卸载 / 重订前；幂等）。</summary>
+    static void UnbindOptionButtons()
+    {
+        try { if (_btnW1 != null && _hBtnFocus != null) _btnW1.OnGSButtonFocused -= _hBtnFocus; } catch { }
+        try { if (_btnW2 != null && _hBtnFocus != null) _btnW2.OnGSButtonFocused -= _hBtnFocus; } catch { }
+        try { if (_btnW3 != null && _hBtnFocus != null) _btnW3.OnGSButtonFocused -= _hBtnFocus; } catch { }
+        _btnW1 = _btnW2 = _btnW3 = null;
+        _gsid1 = _gsid2 = _gsid3 = -1;
+    }
+
+    /// <summary>页面字段是 <c>UUserWidget</c>，聚焦事件在它的底层 <c>BUI_Button</c> 上
+    /// （<c>UIConfirm.cs:33 BtnConfirm = new VIButtonBaseV2(BtnConfirmRef, …)</c> 那一层）。
+    /// 先试 <c>GetBUIButton()</c>，拿不到就直接当 <c>BUI_Button</c> 用一次（两种都失败返回 null）。</summary>
+    static BUI_Button? AsButton(object? v)
+    {
+        if (v is not UUserWidget w) return null;
+        if (v is BUI_Button b0) return b0;
+        try
+        {
+            var mi = ReflectCache.Method(v.GetType(), "GetBUIButton") ?? ReflectCache.Method(v.GetType(), "GetBUIButton", flatten: true);
+            if (mi != null && mi.GetParameters().Length == 0) return mi.Invoke(v, null) as BUI_Button;
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>某个选项按钮刚被聚焦（<c>OnGSButtonFocused(int GSID)</c>，游戏线程）。
+    /// 三个按钮共用这一个处理函数——按 GSID 认，所以不用把"哪个按钮对应哪一声"记在订阅里
+    /// （页面实例复用、按钮重建都不会认错）。</summary>
+    static void OnOptionButtonFocused(int gsid)
+    {
+        try
+        {
+            if (!_handling) return;   // 本类没在管这个弹窗（读不到数据/不是那四页）→ 什么都不做
+            var page = _dialog ?? FindConfirmPage();
+            if (page == null) return;
+            _dialog = page;
+            int idx = gsid >= 0 && gsid == _gsid1 ? 0
+                    : gsid >= 0 && gsid == _gsid2 ? 1
+                    : gsid >= 0 && gsid == _gsid3 ? 2 : -1;
+            if (idx < 0) return;
+            _selObserved = true;   // 事件就是"焦点真的过去了"的实锤 → 不走"第一拍算不算刚开"那套猜测
+            AnnounceSelection(idx);
+        }
+        catch (Exception ex) { A11yLog.Warning($"[Confirm] 按钮聚焦事件处理异常: {ex.Message}"); }
     }
 
     /// <summary>选项序号 → 中文（只用于日志）。</summary>

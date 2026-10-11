@@ -87,12 +87,16 @@ public static class PopupSpeaker
 
     /// <summary>页面激活事件通道（SceneMonitor.OnEvtUIActived 调用）。2026-10-10 起它还兼两件事：
     /// ① 顺带对一次订阅（换图/新 GameInstance 后的重订点）；② 开/续"页面激活窗口表"——
-    /// 窗口内才有 200ms 的通用兜底路径，没有页面激活时这支表根本不存在。</summary>
+    /// 窗口内才有 200ms 的通用兜底路径，没有页面激活时这支表根本不存在。
+    /// <para><b>2026-10-12 收窄</b>：窗口只在"弹窗族页"激活时才开（原来任何页面激活都开 20 秒的表，
+    /// 开背包/开设置也白开）；已经在窗口里的时候就只"续"——续之前复用同一个
+    /// <see cref="IsPopupFamilyAtPage"/> 判据（见它自己的注释：弹窗关页那一刻必须放行，
+    /// 否则"成对激活"的收尾那次会续不上）。</para></summary>
     public static void NotifyPageActivated(EnPageID pageId)
     {
         if (!_running) return;
         EnsureSubscriptions();
-        OpenActivationWindow();
+        if (IsPopupFamilyAtPage(pageId)) OpenActivationWindow();
         if (!_popupPages.Contains(pageId)) return;
         if (_noTextPages.Contains(pageId)) return;   // 无文本动画容器：不占优先位（2026-08-12）
         _lastActivatedId = (int)pageId;   // 记录最近激活（FindPopupPage 优先找它）
@@ -211,6 +215,31 @@ public static class PopupSpeaker
     static GSUIBiProp<DSGuide.AUpdateGroupGuideState>.ValueChangedHandler? _hGuideGroup;
     static GSUIBiProp<DSGuide.AUpdateNodeGuideState>.ValueChangedHandler? _hGuideNode;
 
+    // ── (5) 补上白名单还缺的两支 prop（2026-10-12 收窄本项第三件）──
+    // 目标：`DSAward.AwardList`（声明 _decomp-b1ui\B1UI.GSUI\DSAward.cs:54，写点 :80
+    // DoASetAwardList，类型 GSUIBiProp<List<ItemOne>>）与 `DSDropSpecial.DropData`
+    // （声明 DSDropSpecial.cs:32，写点 :46 DoASetDropData，类型 GSUIBiProp<ItemOne>）。
+    // 这两支是"内容刚被写进数据"的敲门声，比"页面控件树里能读到字"早——所以订上它们之后，
+    // 通用路（那支 20 秒窗口表）就只剩"真·未知弹窗"要兜了。
+    //
+    // ⚠ 为什么走反射而不是直接写 `GSUIBiProp<ItemOne>`：`ItemOne` 这个类型在本地两份反编译
+    //   源码里都查不到（UIDropSpecial.cs 的注释里已经记过同一件事，见 Patches\UIDropSpecial.cs:14），
+    //   写不出编译期类型实参。而 `GSUIBiProp<T>.OnValueChanged` 是**公开委托字段**
+    //   （_decomp-b1ui\b1\GSUIBiProp.cs:7），所以照 GSDObject.cs:92 那套 Delegate.Combine 的
+    //   口径，用反射往那个字段上 **Combine** 一个 `ValueChangedHandler` 委托即可——
+    //   ⚠ 只能 Combine、不能直接 SetValue 覆盖：那个字段上已经挂着官方
+    //   `BindValueToCustom` 留下的回调（UIAward.cs:49 / UIDropSpecial.cs:51），覆盖＝把游戏自己
+    //   的 UI 刷新回调抹掉（本仓铁律：prop 只能 +=）。值类型 T 是什么在这里不影响回调
+    //   （回调里一个字都不读参数，只是"有人在门上敲了一下"）。
+    sealed class ContentPropBinding
+    {
+        public object Store = null!;          // DS 实例（退订时按它减）
+        public System.Reflection.FieldInfo? Field;   // prop 字段（OnValueChanged 从它取现值）
+        public Delegate? Handler;             // 订上去的那个委托（退订用同一个实例）
+    }
+    static readonly List<ContentPropBinding> _contentProps = new();
+    static Type? _contentHandlerType;         // GSUIBiProp<>.ValueChangedHandler 的开放泛型定义（缓存）
+
     /// <summary>启动（SceneMonitor.Start 调用）。2026-10-10 起本类**没有常驻定时器**了：
     /// 这里只置令牌、清状态，并补订一次游戏 prop（世界还没起来就等下一次页面激活事件重试）。</summary>
     public static void Start()
@@ -246,6 +275,7 @@ public static class PopupSpeaker
         UnsubscribeCommTips();
         UnsubscribeSimpleTips();
         UnsubscribeGuide();
+        UnsubscribePageContentProps();
         UnhookGourdContainer();
         try
         {
@@ -257,8 +287,9 @@ public static class PopupSpeaker
 
     // ─────────────── 页面激活窗口表（替掉原来的无条件 200ms 轮询）───────────────
 
-    /// <summary>任何页面激活都开/续一次窗口：窗口内 200ms 一拍跑通用兜底路径，过期自动关表。
-    /// 没有页面激活时，这支表根本不存在（连 Timer 对象都没有）。</summary>
+    /// <summary>任何"弹窗族页"激活都开/续一次窗口：窗口内 200ms 一拍跑通用兜底路径，过期自动关表。
+    /// 没有弹窗族页面激活时，这支表根本不存在（连 Timer 对象都没有）。
+    /// 2026-10-12 收窄：开表前提从"任何页面"改成"弹窗族页面"（<see cref="IsPopupFamilyAtPage"/>）。</summary>
     static void OpenActivationWindow()
     {
         _windowUntil = Environment.TickCount + WindowMs;
@@ -267,8 +298,36 @@ public static class PopupSpeaker
         A11yLog.Debug($"[Popup] 页面激活窗口表开启（{WindowMs / 1000}s 无激活即自动关表）");
     }
 
+    /// <summary>这一拍值不值得干活：<b>有没有弹窗族的页面在台上</b>。
+    /// 判据一律走 <see cref="GameState.IsPageOpen"/>（纯托管账、锁内 HashSet 查询，不碰引擎）——
+    /// 常驻页 <c>MDropMain</c>/<c>Award</c> 也算弹窗族（掉落槽位是瞬态，见 §四.6·6.1(3)），
+    /// 它们恒在显示列表，所以这条闸不会把掉落面板的敲门声挡掉。</summary>
+    static bool AnyPopupFamilyOpen()
+    {
+        try
+        {
+            foreach (var p in _popupPages)
+                if (GameState.IsPageOpen((int)p)) return true;
+        }
+        catch { }
+        return false;
+    }
+
+    /// <summary>这次页面事件该不该让它开/续窗口：事件里的页本身是弹窗族，
+    /// <b>或者</b>此刻台上还留着弹窗族的页。
+    /// <para>为什么"事件里的页本身"要单独放行：关页那一刻（<c>active=false</c>，
+    /// <c>SceneMonitor.OnEvtUIActived</c>）正是"横幅消失才念掉落"的最准触发点
+    /// （<see cref="NotifyPageClosed"/> 走的就是这条路）——那一拍台上的弹窗族页已经没了，
+    /// 只看 <see cref="AnyPopupFamilyOpen"/> 会把这次续窗拦掉，常驻页与真实弹窗
+    /// "成对激活"的收尾就断在这里。</para></summary>
+    static bool IsPopupFamilyAtPage(EnPageID pageId)
+        => _popupPages.Contains(pageId) || AnyPopupFamilyOpen();
+
     /// <summary>窗口内一拍（Timer 线程 → 游戏线程）：通用兜底 TryAnnounce + 掉落敲一下 +
-    /// 待念队列检查（横幅走了就开口）。</summary>
+    /// 待念队列检查（横幅走了就开口）。
+    /// <para>2026-10-12：把上面的判据在窗口内也复用一次（第一道便宜闸，跑在投递之前）——
+    /// 窗口期内玩家可能早把弹窗关掉去开背包了，那一拍就不必再往游戏线程上投。
+    /// 这一道只挡"整支都没人看"的空转：<b>常驻页在台上就算有弹窗族</b>，所以掉落敲门声不受影响。</para></summary>
     static void OnWindowTick()
     {
         try
@@ -280,6 +339,7 @@ public static class PopupSpeaker
                 A11yLog.Debug("[Popup] 页面激活窗口表已关（20s 无页面激活）");
                 return;
             }
+            if (!AnyPopupFamilyOpen() && !IsBannerShowing()) return;   // 没人看 → 这一拍不投递
             FThreading.RunOnGameThread(() =>
             {
                 try
@@ -292,6 +352,124 @@ public static class PopupSpeaker
                 catch { }
             });
         }
+        catch { }
+    }
+
+    // ─────────────── 页面"晚显示"钩子（2026-10-12，收窄本项的第三件）───────────────
+    // 挂 GSUIPage.OnUILateShowImpl 后置（声明 _decomp-b1ui\GSE.GSUI\GSUIPage.cs:759，
+    // 调用点 :501 —— 页面第 2 帧 OnInitWidget 之后），见 A11yMod\Patches\GSUIPageFocusAndLateShow.cs。
+    // 命中弹窗族就先试读一次：通用路径原来最早也要等 200ms 那一拍，现在省掉这段延迟
+    // （⚠ 白名单五页各自的 prop/钩子照旧是主路径，这一条只是"早看一眼"）。
+    // 注意它够不着"实测 6~17 秒晚绑定"那种情况（页面第 2 帧就来），20 秒上界一个字没动。
+
+    /// <summary>某个页面刚跑完 <c>OnUILateShowImpl</c>（页面第 2 帧）。命中弹窗族就立刻按通用路径试读一次，
+    /// 并把本页的数据 prop 补订上（页 42/17 的 <c>AwardList</c>/<c>DropData</c>，见
+    /// <see cref="SubscribePageContentProps"/>——那里说明为什么走反射）。</summary>
+    public static void NotifyPageLateShown(GSUIPage? page)
+    {
+        try
+        {
+            if (!_running || page == null) return;
+            var id = (EnPageID)page.PageID;
+            if (!IsPopupFamilyAtPage(id)) return;
+            SubscribePageContentProps(page);
+            TryAnnounce();   // 第 2 帧读到内容的情况很少（多数是晚绑定）→ 读不到什么都不做，
+                             // 交给刚订上的 prop、白名单页各自的钩子、以及那支窗口表。
+        }
+        catch { }
+    }
+
+    // ─────────────── 页 42/17 的数据 prop（补上白名单还缺的两支，2026-10-12）───────────────
+
+    /// <summary>订这一页 DataStore 上的"内容 prop"。目前只认页 42（<c>UIAward</c>，字段
+    /// <c>AwardData</c> → <c>AwardList</c>，<c>_decomp-b1ui\B1UI.GSUI\UIAward.cs:15/49</c>）
+    /// 与页 17（<c>UIDropSpecial</c>，字段 <c>SpecialData</c> → <c>DropData</c>）。
+    /// <para><c>DSAward</c> 是服务级单例（<c>UIAward.cs:38 GSG.DStoreSvc.GetDSAward()</c>），
+    /// DS 换实例就退旧订新——照 <see cref="EnsureDropPanelSubscription"/> 的口径。</para></summary>
+    static void SubscribePageContentProps(GSUIPage page)
+    {
+        try
+        {
+            string? storeField = (EnPageID)page.PageID switch
+            {
+                EnPageID.Award => "AwardData",
+                EnPageID.DropSpecial => "SpecialData",
+                _ => null,
+            };
+            if (storeField == null) return;
+
+            var store = ReflectCache.FieldValue(page, storeField);
+            if (store == null) return;
+            if (_contentProps.Count > 0 && ReferenceEquals(_contentProps[0].Store, store)) return;   // 已订过这一份 DS
+
+            UnsubscribePageContentProps();
+            _contentHandlerType ??= typeof(GSUIBiProp<object>).GetNestedType("ValueChangedHandler");
+            if (_contentHandlerType == null)
+            {
+                A11yLog.Warning("[Popup] 找不到 GSUIBiProp<>.ValueChangedHandler，Award/DropSpecial 内容敲门声没订上（本项无兜底，仅晚 ≤200ms）");
+                return;
+            }
+
+            int n = 0;
+            foreach (var f in store.GetType().GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+            {
+                if (f.Name != "AwardList" && f.Name != "DropData") continue;
+                var prop = f.GetValue(store);
+                if (prop == null) continue;
+                var propHandlerField = prop.GetType().GetField("OnValueChanged");
+                if (propHandlerField == null) continue;
+                var ht = _contentHandlerType.MakeGenericType(f.FieldType.GetGenericArguments()[0]);
+                // ⚠ 别写 `this: null` 这种命名实参：语言版本不够（CS1026），传位置实参即可。
+                var h = Delegate.CreateDelegate(ht, null, GetContentChangedMethod());
+                // ⚠ Combine 而不是赋值：这一步必须保住官方自己的订阅（BindValueToCustom 也是 Combine）。
+                var cur = propHandlerField.GetValue(prop) as Delegate;
+                propHandlerField.SetValue(prop, Delegate.Combine(cur, h));
+                _contentProps.Add(new ContentPropBinding { Store = store, Field = f, Handler = h });
+                n++;
+            }
+            if (n > 0)
+                A11yLog.Info($"[Popup] ✅ 已订 {store.GetType().Name} 的内容敲门声（{n} 支：{storeField}.AwardList/DropData）");
+            else
+                A11yLog.Warning($"[Popup] {store.GetType().Name} 上没找到 AwardList/DropData 字段，内容敲门声没订上（本项无兜底，仅晚 ≤200ms）");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[Popup] 订 Award/DropSpecial 内容 prop 失败（本项无兜底，仅晚 ≤200ms）: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>退订那两支内容 prop（卸载/换 DS/重订前；幂等）。</summary>
+    static void UnsubscribePageContentProps()
+    {
+        foreach (var b in _contentProps)
+        {
+            try
+            {
+                var prop = b.Field?.GetValue(b.Store);
+                var f = prop?.GetType().GetField("OnValueChanged");
+                if (f == null || b.Handler == null) continue;
+                var cur = f.GetValue(prop) as Delegate;
+                if (cur == null) continue;
+                f.SetValue(prop, Delegate.Remove(cur, b.Handler));
+            }
+            catch { }
+        }
+        _contentProps.Clear();
+    }
+
+    /// <summary>回调目标方法（<see cref="ContentPropChanged"/>）——它三个形参都是 <c>object</c>，
+    /// 直接绑到任意 <c>ValueChangedHandler</c> 上（委托形参逆变，绑定时只按签名兼容匹配；
+    /// 我们一个参数都不读，所以 T 是什么不影响）。</summary>
+    static System.Reflection.MethodInfo GetContentChangedMethod()
+        => typeof(PopupSpeaker).GetMethod(nameof(ContentPropChanged),
+               System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+
+    /// <summary>内容刚被写进 DS（页 42 的奖励列表 / 页 17 的特殊掉落）→ 立刻按通用路径读一次并念。
+    /// 与白名单页各自的钩子（<c>Patches\UIAward.cs</c> / <c>Patches\UIDropSpecial.cs</c>）
+    /// 同一个瞬间，重复叫不会重念（<see cref="TryAnnounce"/> 里有文本去重）。</summary>
+    static void ContentPropChanged(object? reason, object? oldValue, object? newValue)
+    {
+        try { if (_running && IsSlotOwner()) NotifyPageContentReady(); }
         catch { }
     }
 
@@ -929,7 +1107,10 @@ public static class PopupSpeaker
         return false;
     }
 
-    static void TryAnnounce()
+    /// <summary>通用兜底路径：找弹窗页 → 读文本 → 念。返回值 = <b>这一拍真的把内容念出去了</b>。
+    /// <para>2026-10-12 起返回 bool：给"晚显示那一帧先试读一次"（<see cref="NotifyPageLateShown"/>）当判据——
+    /// 真读到并念了就不用再等 200ms 那一拍；读到空/占位符（晚绑定）照旧返回 false，窗口表接着重试。</para></summary>
+    static bool TryAnnounce()
     {
         var page = FindPopupPage();
         if (page == null)
@@ -938,12 +1119,12 @@ public static class PopupSpeaker
             // 连续采集同一种药材只读第一次）。原来这一步在 FastPoll 里，2026-10-10 起没有轮询了，
             // 就并回 TryAnnounce 自己。
             _lastSeenText = null;
-            return;
+            return false;
         }
         // 掉落组（UIMDropMain）不在这里读：由 <see cref="DropKnock"/> 单独负责
         // （2026-09-28 回退到最原始的面板路 + 横幅让路：横幅在屏上就把话攒着，等横幅消失再念）。
         // 这里保留早退：避免 BuildText 走通用字段兜底把面板文字又念一遍（重复播报）。
-        if ((EnPageID)page.PageID == EnPageID.MDropMain) return;
+        if ((EnPageID)page.PageID == EnPageID.MDropMain) return false;
         var text = BuildText();
         if (string.IsNullOrEmpty(text))
         {
@@ -958,7 +1139,7 @@ public static class PopupSpeaker
                 A11yLog.Info($"[Popup] 页面 {page.GetType().Name} (ID={page.PageID}) 在显示中但未读到文本（字段/控件树皆空）");
             }
             _lastSeenText = null;
-            return;
+            return false;
         }
         // 内容未绑定：读到处设计器占位符（"标题"/"引导文本本本本"/DropSpecial 残留"名字名字"等）
         // → 不设防重，等窗口表下一拍重试（2026-08-12 重写：原 500ms×4 次重试预算不够 DropSpecial
@@ -966,13 +1147,13 @@ public static class PopupSpeaker
         if (IsPlaceholder(text))
         {
             _lastSeenText = null;
-            return;
+            return false;
         }
-        if (text == _lastSeenText) return;   // 内容没变 → 不重读（防同一条反复念）
+        if (text == _lastSeenText) return false;   // 内容没变 → 不重读（防同一条反复念）
         // 界面提示去重（2026-09-27）：阻塞式提示页（ID=40）的文字两条路都能拿到——CommTipsSpeaker
         // 挂 GSB1UIUtil.ShowCommTips 拿的是**调用时的 FText 原话**（提示刚发出就念），本类读的是
         // 页面控件树（下一轮轮询才看到）。谁先念都会记在它那儿，这里问一句，防同一条念两遍。
-        if (CommTipsSpeaker.WasJustAnnounced(text)) { _lastSeenText = text; return; }
+        if (CommTipsSpeaker.WasJustAnnounced(text)) { _lastSeenText = text; return true; }
         _lastSeenText = text;
         A11yLog.Info($"[Popup] 朗读: {text}");
         // 复查记录（Ctrl+L）：只记"游戏自己冒出来的弹窗"（掉落面板/奖励/特殊掉落/教学弹窗等）。
@@ -980,6 +1161,7 @@ public static class PopupSpeaker
         SpeechHistory.Add(text);
         // 2026-10-07 改走被动播报通道：游戏自己弹出来的东西＝被抢断就再也听不到的"被动播报"
         PassiveSpeech.Announce(text);
+        return true;
     }
 
     // ─────────────── 掉落面板朗读（2026-08-12 建 → 2026-09-21 停用 → 2026-09-28 回退重启）───────────────
