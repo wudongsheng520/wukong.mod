@@ -245,4 +245,39 @@ if (extend != null && !string.IsNullOrEmpty(extend.UnitName)) return extend.Unit
 判断方法：跑 `unit-names-dump.txt` 的 D 段（进游戏按一次下键导出），看"最终会念"那一列。
 
 
+## 九、2026-10-11：石敢当那只"没名字的同族" → 资产词 `shigandang → 石敢当`
+
+用户口径：「**我下键怎么扫到一个妖王？怎么解析不出名字？**」（放完六颗佛头眼珠、石敢当被召唤出来之后下键扫怪）
+
+实机日志（`WkAccess.log`，2026-10-11）：
+
+```
+12:23:28.195 [EnemyTracker] 资产名认不出（走等级兜底词）: Unit_HFM_shigandang_tttb_C
+12:24:32.313 [Scan] 怪物扫描: 敌人列表=2 半径60米内=2: 妖王@10m(100%)(res=202202 Unit_HFM_shigandang_tttb_C) | 佛头山@15m(100%)
+```
+
+* **念「妖王」是因为血条类型 = `None`、品质档 = `NormalBoss`**（`UnnamedWord` 先看血条，
+  血条没点亮才退回品质档），不是扫描或打印坏了：名字落到兜底词时 `DescribeEnemy` 才会补
+  `(res=xxxx 类名)` 那截后缀——**后缀本身就是"没解析出名字"的信号**。
+* **前六级名字源对这一个一个都没命中**（`unit-names-dump.txt` 2026-10-02 导出，第 851/852 行）：
+  * 第 851 行 `A 20220201 202202 UnitBattleInfoExtendDesc.20220201.UnitName key NormalBoss None`
+    —— 官方扩展表**有 `UnitName` 字段，但那是个指向空词条的 key**（最后一列 key 解析结果为空），
+    zh 文本里没有这条；这条链的纪律是"解析不出来绝不把 key 念出去"（见第三节那次念出
+    `UnitBattleInfoExtendDesc.418301.UnitName` 的事故）。
+  * 第 852 行 `D 202202 NormalBoss None （无→怪物）` —— 卡名 / B2D / 扩展表 / 手工表 / 资产名
+    **五列全空**（导出当天写的判决是「怪物」，2026-10-08 起同样情形念「妖王」）。
+* **同族另一只（正式那只）是有名字的**：`2205`，影神图卡名就是「石敢当」（清单第 743/744 行；
+  死亡配置资产落在 `Enemy/HFM/HFM_ShiGanDang_01/`）。用户扫到的是 **202202** 这个变体
+  （类名里的 `_tttb_`）。**别把两者当成一个 resId 去补。**
+* **修法**：`EnemyTracker._assetWords` 加一条 **`shigandang → 石敢当`**（按类名整词命中，同族变体一起有名字；
+  词表是 `OrdinalIgnoreCase`，小写键照样命中 `Unit_HFM_shigandang_tttb_C`）。中文名取游戏自己的词，
+  两处实锤：影神图那张卡的卡名「石敢当」、UI 词表 `f1=1505 f3="石敢当"`
+  （`docs/audio/uiword-table-dump.txt`）。
+* 顺带解释同一时刻的另一串日志：战斗追踪每 3 秒喊的
+  「这一场没扫到 Boss/头目级单位（小怪混战？血条数据没被点亮？）」也是同一根因
+  ——官方表里这只单位血条类型就是 `None`，不是战斗追踪坏了。
+* 台账口径不变：**认不出物种的一律不写**；这条之所以能写，是因为"石敢当"是游戏自己用过的词
+  （影神图卡名 + UI 词表），且类名整词 `shigandang` 就是它。
+
+
 

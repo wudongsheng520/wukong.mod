@@ -340,6 +340,16 @@ public static class EnemyTracker
         //   PSD_YouYan（幽眼 0 次）、GYCY_YanJianXi（6006，只有资产名）、HFM_ShiTongLing（石统领/童铃 0 次）、
         //   HFM_ShanZhen 与 HYS_Shanzhen（山魈 0 次、山神 37 次但 ShanZhen 对不上）。
         //   —— 这些一律走等级兜底词（妖王/头目/小妖），**不编名字**。
+        // ── 2026-10-11 五次补充：石敢当那只"没名字的同族" ─────────────────────────────────
+        // 实机日志 12:24:32 `妖王@10m(100%)(res=202202 Unit_HFM_shigandang_tttb_C)`（用户放完六颗佛头眼珠、
+        // 石敢当被召唤出来之后下键扫怪）。影神图里那只石敢当是 **resId 2205**（卡名就叫「石敢当」），
+        // 这只是 **202202**，同族变体，前六级名字源全空：
+        //   影神图卡无条目 / B2D 无条目 / 官方扩展表 `UnitBattleInfoExtendDesc.20220201.UnitName`
+        //   是个**指向空词条的 key**（zh 文本里没这条）/ 血条类型 None（`unit-names-dump.txt` 852 行
+        //   的判决：卡名+B2D+扩展表+手工表+资产名五列全空，故当时念「怪物」，2026-10-08 起念「妖王」）。
+        // 中文名取游戏自己的词：影神图那张卡的卡名就是「石敢当」，UI 词表亦有
+        // `f1=1505 f3="石敢当"`（`docs/audio/uiword-table-dump.txt`）。按类名整词命中，同族变体一起有名字。
+        { "shigandang", "石敢当" }, // Unit_HFM_shigandang_tttb_C（resId 202202，血条 None、品质 NormalBoss）
     };
 
     /// <summary>按物种词表翻译一段资产名/类名文本（整词匹配，长词优先）。认不出返回 null。
