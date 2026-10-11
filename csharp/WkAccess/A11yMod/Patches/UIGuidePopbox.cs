@@ -58,7 +58,6 @@ internal static class GuidePopboxPatch
                 return false;
             }
             harmony.Patch(target, postfix: new HarmonyMethod(postfix));
-            A11yLog.Info($"[GuidePopbox] ✅ 已挂：{PageTypeName}.{targetName}（{label}）");
             return true;
         }
         catch (Exception ex)

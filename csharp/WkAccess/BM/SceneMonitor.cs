@@ -46,6 +46,11 @@ public static partial class SceneMonitor
         EnPageID.CollectionMain,                 // 影神图（游记 → 影神图，Y 键读名字/诗/故事，2026-09-20）
     };
 
+    /// <summary>本次会话里"未知页面"已经记过日志的页面号（2026-10-12）。原来每次激活都记一行，
+    /// 同一页反复开关就是同一句话刷屏（实机新存档 12 分钟里 GuideNormal 记了 4 次、AnimShowBlock 5 次）——
+    /// 排查"这是不是个没适配的弹窗"只需要第一次那条，之后静默。</summary>
+    static readonly HashSet<EnPageID> _unknownPageLogged = new();
+
     // ── 公开 API ──
 
     /// <summary>尝试从 GameInstance 上下文初始化事件订阅。</summary>
@@ -316,7 +321,10 @@ public static partial class SceneMonitor
         if (active)
         {
             if (!_knownPages.Contains((EnPageID)pageId))
-                A11yLog.Info($"[SceneMonitor] 🔔 未知页面激活: {(EnPageID)pageId} (ID={pageId}) ← 新弹窗候选");
+            {
+                if (_unknownPageLogged.Add((EnPageID)pageId))   // 同一个未知页只记第一次（2026-10-12）
+                    A11yLog.Info($"[SceneMonitor] 🔔 未知页面激活: {(EnPageID)pageId} (ID={pageId}) ← 新弹窗候选");
+            }
             else
                 A11yLog.Debug($"[SceneMonitor] 📄 UI打开: {(EnPageID)pageId} (ID={pageId})");
             PageHintDetector.NotifyPageActivated((EnPageID)pageId);

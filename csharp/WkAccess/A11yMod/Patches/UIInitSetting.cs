@@ -63,7 +63,6 @@ internal static class InitSettingPatch
                 return false;
             }
             harmony.Patch(target, postfix: new HarmonyMethod(postfix));
-            A11yLog.Info($"[SliderPage] ✅ 已挂：{PageTypeName}.{targetName}（{label}）");
             return true;
         }
         catch (Exception ex)

@@ -236,8 +236,8 @@ public static class BattleDamageMonitor
     {
         try
         {
-            // 诊断日志（前几条，确认钩子真的会响）：把 attrId 打出来，和两条的编号对照
-            if (_probeLogs < 6)
+            // 诊断日志（第一次回调留一条，确认钩子真的会响）：把 attrId 打出来，和两条的编号对照
+            if (_probeLogs < 1)
             {
                 _probeLogs++;
                 A11yLog.Info($"[LockVitals] 钩子回调: attrId={attrId} {oldValue:F0}→{newValue:F0}（血={HpId} 气力={MpId}）");

@@ -45,7 +45,6 @@ internal static class BIGourdPatch
             var postfix = AccessTools.Method(typeof(BIGourdPatch), hookName);
             if (postfix == null) { A11yLog.Warning($"[Gourd] 找不到自身 {hookName}，钩子「{label}」未挂"); return false; }
             harmony.Patch(target, postfix: new HarmonyMethod(postfix));
-            A11yLog.Info($"[Gourd] ✅ 已挂：BI_GourdCS.{targetName}（{label}）");
             return true;
         }
         catch (Exception ex)

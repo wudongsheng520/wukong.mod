@@ -41,7 +41,6 @@ internal static class UICommTipsPatch
             var postfix = AccessTools.Method(typeof(UICommTipsPatch), hookName);
             if (postfix == null) { A11yLog.Warning($"[CommTips] 找不到自身 {hookName}，钩子「{label}」未挂"); return false; }
             harmony.Patch(target, postfix: new HarmonyMethod(postfix));
-            A11yLog.Info($"[CommTips] ✅ 已挂：{PageTypeName}.{targetName}（{label}）");
             return true;
         }
         catch (Exception ex)

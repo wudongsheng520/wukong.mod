@@ -60,7 +60,6 @@ internal static class BagMainPatch
                 return false;
             }
             harmony.Patch(target, postfix: new HarmonyMethod(postfix));
-            A11yLog.Info($"[BagMain] ✅ 已挂：{PageTypeName}.{targetName}（{label}）");
             return true;
         }
         catch (Exception ex)

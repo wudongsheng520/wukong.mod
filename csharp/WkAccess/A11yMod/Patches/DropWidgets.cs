@@ -62,7 +62,6 @@ internal static class DropWidgetsPatch
             var postfix = AccessTools.Method(typeof(DropWidgetsPatch), nameof(H_ContentWritten));
             if (postfix == null) { A11yLog.Warning($"[Drop] 找不到自身 {nameof(H_ContentWritten)}，钩子「{label}」未挂"); return false; }
             harmony.Patch(target, postfix: new HarmonyMethod(postfix));
-            A11yLog.Info($"[Drop] ✅ 已挂：{widgetType.Name}.{targetName}（{label}）");
             return true;
         }
         catch (Exception ex)

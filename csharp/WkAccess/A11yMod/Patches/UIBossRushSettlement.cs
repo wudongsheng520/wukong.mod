@@ -69,7 +69,6 @@ internal static class BossRushSettlementPatch
                 return false;
             }
             harmony.Patch(target, postfix: new HarmonyMethod(postfix));
-            A11yLog.Info($"[BossRushSettle] ✅ 已挂：{targetType.Name}.{targetName}（{label}）");
             return true;
         }
         catch (Exception ex)

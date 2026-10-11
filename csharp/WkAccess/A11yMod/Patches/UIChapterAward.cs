@@ -65,7 +65,6 @@ internal static class ChapterAwardPatch
                 return false;
             }
             harmony.Patch(target, postfix: new HarmonyMethod(postfix));
-            A11yLog.Info($"[通关结算] ✅ 已挂：UIChapterAward.{targetName}（{label}）");
             return true;
         }
         catch (Exception ex)

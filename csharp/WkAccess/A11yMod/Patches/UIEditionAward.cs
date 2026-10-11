@@ -66,7 +66,6 @@ internal static class EditionAwardPatch
                 return false;
             }
             harmony.Patch(target, postfix: new HarmonyMethod(postfix));
-            A11yLog.Info($"[EditionAward] ✅ 已挂：{targetType.Name}.{targetName}（{label}）");
             return true;
         }
         catch (Exception ex)

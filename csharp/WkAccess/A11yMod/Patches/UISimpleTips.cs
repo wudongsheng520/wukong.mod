@@ -40,7 +40,6 @@ internal static class UISimpleTipsPatch
             var postfix = AccessTools.Method(typeof(UISimpleTipsPatch), hookName);
             if (postfix == null) { A11yLog.Warning($"[SimpleTips] 找不到自身 {hookName}，钩子「{label}」未挂"); return false; }
             harmony.Patch(target, postfix: new HarmonyMethod(postfix));
-            A11yLog.Info($"[SimpleTips] ✅ 已挂：{PageTypeName}.{targetName}（{label}）");
             return true;
         }
         catch (Exception ex)

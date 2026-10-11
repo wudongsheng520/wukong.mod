@@ -128,7 +128,11 @@ public static class PopupSpeaker
     const int WindowMs = 20_000;
     const int WindowTickMs = 200;
 
-    static long _lastEmptyTextDiagTick; // "页面在但读不到文本"诊断节流（3s，2026-09-20）
+    /// <summary>"页面在显示中但读不到文本"诊断：本次会话里已经记过的页面号（2026-10-12）。
+    /// 原来按 3 秒节流，同一个页面（如教学页 ID=65，正文在官方引导表里、本页字段本来就是空的）
+    /// 反复记同一句，实机 12 分钟记了 9 行——改成每个页面号只记一次，仍然抓得住
+    /// "弹窗一字不念且日志无痕"那种真故障（2026-09-20 加这条诊断的起因）。</summary>
+    static readonly HashSet<int> _emptyTextLogged = new();
 
     // ── 掉落：防哑巴保险改成"入队时起一支一次性 20 秒延时"（不是周期表）──
     static System.Threading.Timer? _dropGuardTimer;
@@ -1131,11 +1135,11 @@ public static class PopupSpeaker
             // 无内容：展示结束（掉落组复位——同内容新掉落重新朗读，2026-08-12 用户反馈
             // 连续采集同药材只读第一次）或内容未绑定（教学弹窗晚绑定，窗口表下一拍再试）
             // 2026-09-20 追加诊断：白名单弹窗页"明明在显示却一直读不到文本"原来完全静默
-            // （再入轮回弹窗一字不念、日志也没有任何痕迹）→ 节流 3s 留一条痕，便于区分
+            // （再入轮回弹窗一字不念、日志也没有任何痕迹）→ 留一条痕，便于区分
             // "页面没被兜底路径看见"与"看见了但字段读空"。
-            if (Environment.TickCount - _lastEmptyTextDiagTick >= 3000)
+            // 2026-10-12：节流从"每 3 秒"改成"每个页面号一次"（上面那支 HashSet）。
+            if (_emptyTextLogged.Add(page.PageID))   // 同一个页面号只记一次（2026-10-12）
             {
-                _lastEmptyTextDiagTick = Environment.TickCount;
                 A11yLog.Info($"[Popup] 页面 {page.GetType().Name} (ID={page.PageID}) 在显示中但未读到文本（字段/控件树皆空）");
             }
             _lastSeenText = null;

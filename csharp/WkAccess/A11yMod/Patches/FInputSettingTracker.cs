@@ -57,7 +57,6 @@ internal static class InputSettingTrackerPatch
                 return false;
             }
             harmony.Patch(target, postfix: new HarmonyMethod(postfix));
-            A11yLog.Info("[输入类型] ✅ 已挂：FInputSettingTracker.FGamepadTracker.Apply()");
             return true;
         }
         catch (Exception ex)

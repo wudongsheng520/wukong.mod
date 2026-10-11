@@ -44,7 +44,6 @@ internal static class UIGuideNormalPatch
             var postfix = AccessTools.Method(typeof(UIGuideNormalPatch), hookName);
             if (postfix == null) { A11yLog.Warning($"[GuideNormal] 找不到自身 {hookName}，钩子「{label}」未挂"); return false; }
             harmony.Patch(target, postfix: new HarmonyMethod(postfix));
-            A11yLog.Info($"[GuideNormal] ✅ 已挂：{PageTypeName}.{targetName}（{label}）");
             return true;
         }
         catch (Exception ex)

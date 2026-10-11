@@ -86,7 +86,6 @@ internal static class LearnLegacyPatch
                 return false;
             }
             harmony.Patch(target, postfix: new HarmonyMethod(postfix));
-            A11yLog.Info($"[LearnLegacy] ✅ 已挂：{typeName}.{targetName}（{label}）");
             return true;
         }
         catch (Exception ex)

@@ -42,7 +42,6 @@ internal static class UIDropSpecialPatch
             var postfix = AccessTools.Method(typeof(UIDropSpecialPatch), hookName);
             if (postfix == null) { A11yLog.Warning($"[DropSpecial] 找不到自身 {hookName}，钩子「{label}」未挂"); return false; }
             harmony.Patch(target, postfix: new HarmonyMethod(postfix));
-            A11yLog.Info($"[DropSpecial] ✅ 已挂：{PageTypeName}.{targetName}（{label}）");
             return true;
         }
         catch (Exception ex)

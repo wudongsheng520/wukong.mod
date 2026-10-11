@@ -72,7 +72,6 @@ internal static class WeaponBuildPatch
                 return false;
             }
             harmony.Patch(target, postfix: new HarmonyMethod(postfix));
-            A11yLog.Info($"[WeaponBuild] ✅ 已挂：UIWeaponBuild.{targetName}（{label}）");
             return true;
         }
         catch (Exception ex)
