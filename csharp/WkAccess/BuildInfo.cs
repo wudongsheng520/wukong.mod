@@ -442,6 +442,15 @@ internal static class BuildInfo
     ///    上一件物品的效果。
     /// **待实机验收**：① 酒类概览已实机过一轮（用户 2026-10-11 原话「那个酒类概览测试通过了」）；
     /// ② 那次实机正是触发它的那次，改完**尚未复听**；③ 尚未实机听过。
+    /// **（未发布，待用户给号）2026-10-11 攻击预警铃砍掉两条自作多情的兜底**（用户当天定稿原话：
+    /// 「纯多余、自作多情」）——响铃从此**只有两条来源**：① 红圈/判定框查表铃（起手读当前动画名查表，
+    /// 动画钟播到"该时刻 − 400ms"响）；② 弹波生成铃（弹道出生当场响）。
+    /// 撤掉：动画不在表内时"按距离响默认提前量"的保底铃、红圈真出现时"补一声"的兜底铃，以及它们的
+    /// 专用件——函数 `FireBeep/HasBellWithin/PredictContact/AnchorOf/PassCastBellCap`、字段
+    /// `PendingAttack.BeepAt/BeepKind/WarnMs/SweepMs/PreciseMs`、常量 `LEAD_MS/PRECISE_HIT_LAG_MS/
+    /// MAX_ACTIONABLE_LEAD_MS/MIN_UNIT_BELL_GAP_MS/MAX_BELLS_PER_CAST`、账本 `_lastBellPerUnit/_bellsPerCast`。
+    /// **行为变化**：表里查不到的招从"有保底铃"变成**整招无声**（用户要的取舍，不是 bug）。
+    /// 口径、删改清单与验收点见 docs\开发进度-攻击预警探针.md §七。
     internal const string ModVersion = "26.10.10.8";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
