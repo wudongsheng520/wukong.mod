@@ -24,20 +24,19 @@ public static partial class SceneMonitor
             {
                 FThreading.RunOnGameThread(() =>
                 {
-                    if (!_eventsSubscribed)
+                    // 2026-10-12 性能改造 §0.2：这一拍只取一次 World，往下传
+                    // （WkUtils.GetWorld() 内部是 GCHelper.FindRef(FGlobals.GWorld)，没有缓存）
+                    var world = WkUtils.GetWorld();
+                    if (!_eventsSubscribed && world != null)
                     {
-                        var world = WkUtils.GetWorld();
-                        if (world != null)
-                        {
-                            TryInit(world);
-                            // 键盘按键事件（2026-10-10 §四.7·7.1）：世界还没起来时 Start 那一次订不上，
-                            // 这里补订；换图/新 GameInstance 后事件集换对象，TryInit 内部按引用比对重订
-                            KeyboardPoller.TryInit(world);
-                            MouseHoldKeys.TryInit(world);   // J/K 按住注入自己那一条链
-                            XInputPoller.TryInitKeyEvents(world);   // 手柄开关键（§四.7·7.3，同一对事件）
-                        }
+                        TryInit(world);
+                        // 键盘按键事件（2026-10-10 §四.7·7.1）：世界还没起来时 Start 那一次订不上，
+                        // 这里补订；换图/新 GameInstance 后事件集换对象，TryInit 内部按引用比对重订
+                        KeyboardPoller.TryInit(world);
+                        MouseHoldKeys.TryInit(world);   // J/K 按住注入自己那一条链
+                        XInputPoller.TryInitKeyEvents(world);   // 手柄开关键（§四.7·7.3，同一对事件）
                     }
-                    OnTick(1.0f);
+                    OnTick(1.0f, world);
                 });
             }
             catch (Exception ex)
@@ -67,7 +66,9 @@ public static partial class SceneMonitor
             A11yLog.Info("[SceneMonitor] ✅ 状态机钩子已命中（场景判定改成换状态当拍生效，每秒巡检退居兜底）");
     }
 
-    public static void OnTick(float deltaTime)
+    /// <summary>2 秒心跳。<paramref name="world"/> 由调用方（后备定时器）取一次传进来——
+    /// 2026-10-12 性能改造 §0.2：原来这一拍自己直接取 5 次 <c>WkUtils.GetWorld()</c>（无缓存）。</summary>
+    public static void OnTick(float deltaTime, UObject? world)
     {
         // 滑块界面检测（亮度调整）：2026-10-10 性能改造删掉这里的 Poll——
         // 改由 UIInitSetting.ShowBriAnim / ShowPbSettingAnim 两个后置补丁驱动（§四.6·6.3）
@@ -133,7 +134,6 @@ public static partial class SceneMonitor
         // 战斗伤害事件监听（BBC 事件）独立尝试初始化，内部防重
         try
         {
-            var world = WkUtils.GetWorld();
             if (world != null) BattleDamageMonitor.TryInit(world);
         }
         catch (Exception ex)
@@ -144,7 +144,6 @@ public static partial class SceneMonitor
         // 攻击预警信号探针（Phase 0：全局起手/命中 + 单位级预警事件订阅，纯日志）
         try
         {
-            var world = WkUtils.GetWorld();
             if (world != null) AttackAlertMonitor.TryInit(world);
         }
         catch (Exception ex)
@@ -164,7 +163,6 @@ public static partial class SceneMonitor
         // 剧情 CG 状态（2026-09-18）：订阅游戏电影事件（开始/结束），失败下轮重试；内部防重
         try
         {
-            var world = WkUtils.GetWorld();
             if (world != null) CgSpeaker.TryInit(world);
         }
         catch (Exception ex)
@@ -176,7 +174,6 @@ public static partial class SceneMonitor
         // 击败播报（2026-09-04 事件驱动）：订阅原生被击杀事件，无需轮询
         try
         {
-            var world = WkUtils.GetWorld();
             if (world != null) DefeatSpeaker.TryInit(world);
         }
         catch (Exception ex)
@@ -188,7 +185,6 @@ public static partial class SceneMonitor
         {
             try
             {
-                var world = WkUtils.GetWorld();
                 if (world != null) TryInit(world);
             }
             catch (Exception ex)

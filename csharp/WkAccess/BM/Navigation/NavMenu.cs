@@ -1944,22 +1944,14 @@ public static class NavMenu
     {
         int gen = EnvironmentScanSpeaker.SpeechGen;   // 捕获代际（2026-08-30：双击取消后旧循环不再盘方向）
         SpatialBeep.PlayRadar(az, dist);
-        System.Threading.Tasks.Task.Run(() =>
+        // 2026-10-12 性能改造 §4.4：原来是 Task.Run 里一支"900 毫秒 / 每 50ms"的循环，
+        // 每一拍还要投一趟游戏线程——现在登记到游戏每帧泵上按 50ms 节流（本来就在游戏线程上），
+        // 窗口 900 毫秒到点自动摘表。代际判据原样保留（旧叮不许劫持新方位）。
+        GameFrameTick.RegisterWindow("[近距叮声] 方位跟随（50ms，窗口 900ms）", 50, 900, () =>
         {
-            try
-            {
-                var sw = System.Diagnostics.Stopwatch.StartNew();
-                while (sw.ElapsedMilliseconds < 900)
-                {
-                    if (gen != EnvironmentScanSpeaker.SpeechGen) return;
-                    double a = 0;
-                    // UE 接口只能在游戏线程调用（2026-08-09 修复：后台线程碰 UE API 有崩溃风险）
-                    FThreading.RunOnGameThread(() => a = EnvironmentScanner.RecalcAzimuth(targetPos));
-                    SpatialBeep.UpdateAzimuth(a, dist);
-                    System.Threading.Thread.Sleep(50);
-                }
-            }
-            catch { }
+            if (gen != EnvironmentScanSpeaker.SpeechGen) return;
+            double a = EnvironmentScanner.RecalcAzimuth(targetPos);
+            SpatialBeep.UpdateAzimuth(a, dist);
         });
     }
 

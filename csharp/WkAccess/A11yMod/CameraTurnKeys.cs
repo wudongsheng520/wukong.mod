@@ -177,7 +177,9 @@ internal static class CameraTurnKeys
         //   ChapterMovie(54) 章节影片、SeqMediaPlayer(58) 演出播放器、EndCredits(71) 片尾。
     };
 
-    static volatile Thread? _thread;
+    /// <summary>这一拍在"游戏每帧泵"上的登记项（<b>2026-10-12 性能改造 §4.1</b>：
+    /// 原来这里是一支 30ms 的空转线程，线程已撤）。</summary>
+    static GameFrameTick.Entry? _tickEntry;
     static volatile bool _running;
     /// <summary>这一轮"手还按着、已经转过"（轮询线程据此决定松手后要不要再跑一趟游戏线程收尾）。</summary>
     static volatile bool _burst;
@@ -213,15 +215,17 @@ internal static class CameraTurnKeys
         _noControllerWarned = false;
         _blockedPageMs.Clear();
         _autoUnblocked.Clear();
-        _thread = new Thread(Loop) { IsBackground = true, Name = "CameraTurnKeys" };
-        _thread.Start();
+        // 2026-10-12 §4.1：不再起线程——登记到"游戏每帧泵"上，按 30ms 节流（原来是 30ms 空转线程）。
+        // 没按键时这一拍只做一次布尔判断（与旧版"醒来发现没事干就睡回去"等价，但不占线程）。
+        _tickEntry = GameFrameTick.Register("[镜头键] 方向键转镜头（30ms）", PollMs, TickFromHook);
         A11yLog.Info("[镜头键] ✅ 启动（游戏内战斗主界面：← → 左右转镜头，↑ ↓ 抬头低头，按住连续转）");
     }
 
     public static void Stop()
     {
         _running = false;
-        _thread = null;
+        GameFrameTick.Unregister(_tickEntry);   // 2026-10-12 §4.1：从每帧泵上摘掉
+        _tickEntry = null;
         _burst = false;   // 镜头输入是每拍现加的，停轮询即可，不需要"补松开"
         _seekTarget = null;
         _seekDone = null;
@@ -250,26 +254,29 @@ internal static class CameraTurnKeys
         A11yLog.Info("[镜头键] 自动转向：把镜头转到目标身上（回车锁定被游戏拒绝时的补救）");
     }
 
-    static void Loop()
+    /// <summary>游戏每帧泵上的一拍（<b>2026-10-12 性能改造 §4.1</b>：原来是 30ms 线程里的循环体，
+    /// 每拍还要 <c>FThreading.RunOnGameThread</c> 把 <see cref="Tick"/> 投到游戏线程；
+    /// 现在这一拍本来就在游戏线程上，直接调、连投递都没有）。
+    /// <para>节拍与旧的 <c>Thread.Sleep(PollMs)</c> 逐字一致（由 <see cref="GameFrameTick"/> 按
+    /// <see cref="PollMs"/> 节流）；那个"没按键就什么都不做"的空转省法原样保留——本方法在游戏线程上，
+    /// 但过闸要拷一份可见页面快照，能不拷就不拷。</para>
+    /// <para>热重载：旧程序集的那张表已被 <c>GameFrameTick</c> 的实例令牌挡住，不会双份转镜头。</para></summary>
+    static void TickFromHook()
     {
-        var me = Thread.CurrentThread;
-        while (_running && ReferenceEquals(me, _thread))
+        if (!_running) return;
+        try
         {
-            try
+            // 没按键、也没有没结账的一轮、也没在自动转向 → 这一拍什么都不做：
+            // 过闸要拷一份可见页面快照（GameState.VisiblePages 内部 ToArray + 锁），
+            // 空转会把游戏线程的页面锁白抢 33 次/秒（同 MouseHoldKeys 的省法）。
+            if (AnyArrowDown() || _burst || _seekTarget != null)
             {
-                // 没按键、也没有没结账的一轮、也没在自动转向 → 这一拍什么都不做：
-                // 过闸要拷一份可见页面快照（GameState.VisiblePages 内部 ToArray + 锁），
-                // 30ms 空转会把游戏线程的页面锁白抢 33 次/秒（同 MouseHoldKeys 的省法）。
-                if (AnyArrowDown() || _burst || _seekTarget != null)
-                {
-                    try { FThreading.RunOnGameThread(Tick); } catch { }
-                }
+                Tick();
             }
-            catch (Exception ex)
-            {
-                A11yLog.Warning($"[镜头键] 轮询异常: {ex.Message}");
-            }
-            Thread.Sleep(PollMs);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[镜头键] 轮询异常: {ex.Message}");
         }
     }
 

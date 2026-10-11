@@ -186,25 +186,20 @@ public static class EnvironmentScanSpeaker
         // 空转会把别人的叮声拖到自己这个方位上（2026-09-23 M2）。
         if (SpatialBeep.PlayScan(kind, t.Azimuth, t.Distance))
         {
-            // 叮：约 1 秒，期间每 50ms 重算方位（转视角声音跟着动）
+            // 叮：约 1 秒，期间每 50ms 重算方位（转视角声音跟着动）。
+            // 2026-10-12 性能改造 §4.4：原来是 Task.Run 里一支"900 毫秒 / 每 50ms"的循环，
+            // 每一拍还要 FThreading.RunOnGameThread 投一趟游戏线程——现在登记到游戏每帧泵上按
+            // 50ms 节流，本来就在游戏线程上（投递与后台线程都省掉）；窗口 900 毫秒到点自动摘表。
             var targetPos = t.Position;
-            Task.Run(() =>
+            GameFrameTick.RegisterWindow("[扫描叮声] 方位跟随（50ms，窗口 900ms）", 50, 900, () =>
             {
-                try
+                // 已被新扫描顶替 / mod 已卸载 → 立刻摘表闭嘴（防旧叮声劫持新方位，2026-08-11）
+                if (gen != SpeechGen || !_alive)
                 {
-                    var sw = Stopwatch.StartNew();
-                    while (sw.ElapsedMilliseconds < 900)
-                    {
-                        // 已被新扫描顶替 / mod 已卸载 → 闭嘴（防旧叮声劫持新方位，2026-08-11）
-                        if (gen != SpeechGen || !_alive) return;
-                        double az = 0;
-                        // UE 接口只能在游戏线程调用（2026-08-09 修复：后台线程碰 UE API 有崩溃风险）
-                        FThreading.RunOnGameThread(() => az = EnvironmentScanner.RecalcAzimuth(targetPos));
-                        SpatialBeep.UpdateAzimuth(az, t.Distance);
-                        Thread.Sleep(50);
-                    }
+                    return;
                 }
-                catch { }
+                double az = EnvironmentScanner.RecalcAzimuth(targetPos);
+                SpatialBeep.UpdateAzimuth(az, t.Distance);
             });
         }
 

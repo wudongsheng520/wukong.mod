@@ -75,6 +75,9 @@ public sealed class WkAccess : ICSharpMod
         DebugCommands.PrintModBuildInfo();
         NoteLeftoverInstance();
         _alive = true;   // 热重载复位生命周期标志
+        // 2026-10-12 性能改造 §第 4 批：每帧泵的登记表清空并认领本实例（热重载后旧表作废，
+        // 否则两个程序集各泵一张表 —— 转镜头会转两倍快）。必须早于下面各处 Start/Register。
+        GameFrameTick.Reset();
 
         KeyTable.Init();              // 装配键位表（内部调 KeyBindings.RegisterAll）；
                                       // "搬家"后全部键盘键位的唯一真相源，2026-10-11。
@@ -321,6 +324,16 @@ public sealed class WkAccess : ICSharpMod
         //   git show 4e7749f:csharp/WkAccess/BM/UI/DropLedger.cs      （记账本 + 听锣取便签，09-27~09-28）
         DropWidgetsPatch.Apply(_harmony);
 
+        // 游戏自己的"每帧泵"（2026-10-12 性能改造 §第 4 批）：挂 BGW_EnhancedInputMgrV2.OnTickWithGroup
+        // ——它由 BGWGameInstanceCS.TickAllGameInstComp(DeltaSeconds, 1024) 每帧泵一次。
+        // 手柄/声呐的 33ms 节拍、方向键转镜头 30ms、导航跟人 200ms、扫描"叮"方位跟随 50ms
+        // 全部登记到这张表上，各自那支线程整支撤掉。必须在 StartDriver 之前挂。
+        GameFrameTickPatch.Apply(_harmony);
+
+        // 谁来驱动那张表：钩子在 → 它驱动（零线程）；挂不上/10 秒不响 → 自动起一支
+        // 33ms 兜底泵线程（功能一个不少，只是没省下线程）。放在全部补丁挂完之后。
+        GameFrameTick.StartDriver();
+
         A11yLog.Info($"{ModNameFull} Init END.");
     }
 
@@ -470,7 +483,10 @@ public sealed class WkAccess : ICSharpMod
         SceneMonitor.Stop();
         XInputPoller.Stop();
         MouseHoldKeys.Stop();   // J/K 鼠标注入停（2026-10-10 §四.7·7.2 起是事件驱动，停时会把按着的左/右键松开，2026-10-03）
-        CameraTurnKeys.Stop();  // 方向键转镜头轮询停（镜头输入是每拍现加的，无需补松开，2026-10-04）
+        CameraTurnKeys.Stop();  // 方向键转镜头（2026-10-12 §4.1 起挂在游戏每帧泵上：摘表即可，2026-10-04）
+        // 2026-10-12 性能改造 §第 4 批：停掉兜底泵（如果它在跑）并放掉本实例的表——
+        // 下一个实例（热重载）会自己 Reset 认领，这里只是让旧的那张表立刻安静。
+        GameFrameTick.StopPump();
         KeyboardPoller.Stop();   // 键盘键位退订停（2026-10-10 §四.7·7.1 起是事件驱动；这一路只认按下沿，不需要补松开）
         MenuGate.Stop();         // 门自动退出的一次性确认延时放掉（2026-10-10 改事件触发后新增）
         SpatialBeep.Stop();

@@ -99,8 +99,17 @@ public static class XInputPoller
     /// 与类型一 RB 那条同一个量级（<see cref="RB_TAP_MS"/>），判定做在松开那一下。</summary>
     const long LT_TAP_MS = 400;
 
-    static volatile Thread? _thread;
+    /// <summary>这一拍的登记项（<b>2026-10-12 性能改造 §第 4 批</b>：原来这里是一支
+    /// <c>Thread(Loop)</c> 的 33ms 线程，现在登记到游戏每帧泵上——线程已撤）。</summary>
+    static GameFrameTick.Entry? _tickEntry;
     static volatile bool _running;
+    /// <summary>上一拍的手柄原始状态（扳机沿、组合闸门判定用）。原来是循环里的局部变量，
+    /// 2026-10-12 循环改成"每帧泵上的一拍"，它跟着变成常驻字段，语义（"上一拍"）与原来一致。</summary>
+    static XINPUT_STATE _prevPad;
+    static bool _hasPrevPad;
+    /// <summary>上一拍在不在游戏内：把"离开游戏内"那一段一次性清账压成只做一次
+    /// （旧版是每 300ms 醒来重做一遍）。</summary>
+    static bool _wasInGame = true;
     // 2026-10-11 清理：十字四键原来的 _leftDownAt/_downDownAt/_rightDownAt/_upDownAt（旧轮询的
     // "长按起算点"）已删——那次读 wButtons 在 dc14d78 换成了游戏按键事件 + LongWatch 一次性看门狗，
     // 起算点由看门狗自己管（按下那一下 Arm、到点才判、返回 false 就重挂），这四个字段从那天起只写不读。
@@ -202,21 +211,21 @@ public static class XInputPoller
         // 2026-10-10：权威档位不再靠每秒巡检读，启动后补读一次（一次性，替掉原来最迟 1 秒才换口径那段）
         FThreading.RunOnGameThread(GamepadScheme.RefreshNow);
         try { AppDomain.CurrentDomain.SetData(SlotInstance, _token); } catch { }
-        _thread = new Thread(Loop)
-        {
-            IsBackground = true,
-            Name = "XInputPoller",
-        };
-        _thread.Start();
+        // 2026-10-12 §第 4 批：不再起线程——登记到"游戏每帧泵"上，按 33ms 节流跑 <see cref="Tick"/>。
+        // 节拍与旧的 Thread.Sleep(33) 同款；钩子万一挂不上，GameFrameTick 会自动退化成
+        // 一支 33ms 兜底泵线程驱动同一张表，这里一个字都不用改。
+        _tickEntry = GameFrameTick.Register("[手柄/声呐] 扳机直读 + 声呐 + 锁定巡检（33ms）", 33, Tick);
         // 开关键的按键事件订阅（2026-10-10 §四.7·7.3）：世界还没起来就等 SceneMonitor 的 2 秒对账重试
         try { FThreading.RunOnGameThread(() => TryInitKeyEvents(WkUtils.GetWorld())); } catch { }
-        A11yLog.Debug("[XInputPoller] ✅ 启动（四套导航按键 + 摇杆/扳机直读；开关键改由按键事件驱动）");
+        A11yLog.Debug("[XInputPoller] ✅ 启动（四套导航按键 + 摇杆/扳机直读；开关键改由按键事件驱动；"
+                      + "33ms 节拍改由游戏每帧泵驱动，不再自起线程）");
     }
 
     public static void Stop()
     {
         _running = false;
-        _thread = null;
+        GameFrameTick.Unregister(_tickEntry);   // 2026-10-12 §第 4 批：从每帧泵上摘掉这一拍
+        _tickEntry = null;
         StopAllWatches();
         ClearHeldAll();
         Unbind();
@@ -916,30 +925,41 @@ public static class XInputPoller
     /// <summary>日志用：当前输入类型的组合静默闸门是哪个键（类型一 RT / 类型二 LT）。</summary>
     static string DescribeChordKey(bool typeA) => typeA ? "类型一闸门=RT" : "类型二闸门=LT";
 
-    static void Loop()
+    /// <summary>这一拍跑一次（游戏线程）。<b>2026-10-12 性能改造 §第 4 批</b>：原来是
+    /// <c>while(...) { … Thread.Sleep(33); }</c> 那支自己起的线程，现在由 <see cref="GameFrameTick"/>
+    /// 按 33ms 节流在游戏每帧泵上调用——节拍口径不变（声呐响铃、组合静默闸门的判定一个字没改），
+    /// 省掉的是"每拍往游戏线程投一趟"的跨线程往返与那支线程本身。
+    /// 钩子万一挂不上，<see cref="GameFrameTick"/> 会退化成 33ms 兜底泵线程，这里一个字都不用改。</summary>
+    public static void Tick()
     {
-        // 线程身份校验：热重载/重复 Start 后旧线程检测到被替换，下一轮自己退出（防双线程双播报）
-        var me = Thread.CurrentThread;
-        var prev = default(XINPUT_STATE);
-        bool hasPrev = false;
-        while (_running && ReferenceEquals(me, _thread))
+        if (!_running) return;
+
+        // 非游戏内（主菜单/加载）：把"按着"的账、长按看门狗、组合闸门一并作废。
+        // 旧版是每 300ms 醒来重做一遍；现在只在"刚离开游戏内"那一拍做一次（同一件事，不重复做）。
+        if (!GameState.IsInGame)
         {
-            // 省电优化：非游戏内（主菜单/加载）降低轮询频率
-            if (!GameState.IsInGame)
+            if (_wasInGame)
             {
-                Thread.Sleep(300);
-                hasPrev = false;
+                _wasInGame = false;
+                _hasPrevPad = false;
                 // 2026-10-10 §四.7·7.3：开关键的"按着"账与长按看门狗一并作废（与 hasPrev 同款基线复位）
                 ClearHeldAll();
                 StopAllWatches();
+                _chordGate = false;
+                _comboPrevMask = 0;
+                _ltDownAt = 0;
+                _ltChordDuringHold = false;
+                _rtDownNow = false;
                 // 2026-10-05：出游戏内（加载/主菜单/回标题）时把属性菜单收掉——
-                // 那一拍下面的"离开披挂页自动关闭"也不会跑，不收就会把菜单状态带过场景。
+                // 下面是"离开披挂页自动关闭"那一段，出游戏内之后不再跑，不收就会把菜单状态带过场景。
                 if (PlayerAttrMenu.IsOpen) PlayerAttrMenu.Close();
-                continue;
             }
+            return;
+        }
+        _wasInGame = true;
 
-            try
-            {
+        try
+        {
                 // 2026-10-05 修复（用户实机：不接手柄时键盘 L 呼不出属性菜单＋切到根器页菜单不关）：
                 // 这一段原来整个包在"XInput 读到了手柄"里面，于是**没手柄时下半段那些与手柄无关的
                 // 每拍活计全都停摆**——属性菜单自动关闭、锁定目标巡检、声呐一个都不跑；键盘侧功能于是
@@ -990,9 +1010,9 @@ public static class XInputPoller
                     // 类型二 LT+任意键、类型一 RT+任意键（放法术/技能/法宝那几种组合键）
                     // 同时按住期间 mod 全部静默（长按/短按/扫描/菜单/状态查询都不触发）。
                     bool ltDown = st.Gamepad.bLeftTrigger >= TRIGGER_THRESHOLD;
-                    bool ltWas = hasPrev && prev.Gamepad.bLeftTrigger >= TRIGGER_THRESHOLD;
+                    bool ltWas = _hasPrevPad && _prevPad.Gamepad.bLeftTrigger >= TRIGGER_THRESHOLD;
                     bool rtDown = st.Gamepad.bRightTrigger >= TRIGGER_THRESHOLD;
-                    bool rtWas = hasPrev && prev.Gamepad.bRightTrigger >= TRIGGER_THRESHOLD;
+                    bool rtWas = _hasPrevPad && _prevPad.Gamepad.bRightTrigger >= TRIGGER_THRESHOLD;
                     bool chordDown = typeA ? rtDown : ltDown;      // 闸门键当前按住？
                     bool chordWas = typeA ? rtWas : ltWas;         // 闸门键上一帧按住？
                     // 事件那边要用它（类型一：RT 按着时 L3 让给游戏 = 放法宝）；33ms 的陈旧无妨，
@@ -1015,7 +1035,7 @@ public static class XInputPoller
                         if (_startHeld) comboMask |= 0x100;
                         if (_backHeld) comboMask |= 0x200;
                     }
-                    bool comboRising = hasPrev && (comboMask & ~_comboPrevMask) != 0;
+                    bool comboRising = _hasPrevPad && (comboMask & ~_comboPrevMask) != 0;
 
                     // 组合进入判定（顺序无竞态）：闸门键按下时已有组合键按住，或组合键按下时闸门键已按住
                     if (chordDown && !chordWas && comboMask != 0) _chordGate = true;
@@ -1055,14 +1075,14 @@ public static class XInputPoller
                     if (!chordDown && comboMask == 0) _chordGate = false;
                     _comboPrevMask = comboMask;
 
-                    prev = st;
-                    hasPrev = true;
+                    _prevPad = st;
+                    _hasPrevPad = true;
                 }
-                else if (hasPrev || _chordGate)
+                else if (_hasPrevPad || _chordGate)
                 {
                     // 手柄掉了（拔线/休眠/换档位）：边沿基线作废，免得重连后第一拍把
                     // "上次的按键"当成一直按着（会把长按判定直接点着）；组合闸门一并作废。
-                    hasPrev = false;
+                    _hasPrevPad = false;
                     _chordGate = false;
                     _comboPrevMask = 0;
                     // LT 短按（路标声呐）的记账一并作废：拔线时按着的那个 LT 不该在重连后被凑成"短按一下"
@@ -1079,9 +1099,11 @@ public static class XInputPoller
                 // 手柄只是它们的另一个输入源；跟着手柄一起停摆，键盘玩家就整个功能失灵。
 
                 // 路标声呐（2026-10-09 用户需求）：跟方位 / 算节拍 / 响铃 / 盯"目标还在不在"。
-                // 33ms 一拍（比计划要的 50ms 方位刷新还密）；要读 UE 接口，必须走游戏线程。
+                // 33ms 一拍（比计划要的 50ms 方位刷新还密）。
                 // 放在这一段（而不是"有手柄"那一段）是必须的：键盘玩家按退格启停声呐，一样得响。
-                FThreading.RunOnGameThread(WaypointSonar.Poll);
+                // 2026-10-12 §0.1：声呐关着时连这一句都不进来（原来每拍无条件投一趟，
+                // 关着声呐也在往游戏线程跑空趟）；判据只读 mod 自己的字段，不碰 UE。
+                if (WaypointSonar.NeedsTick) WaypointSonar.Poll();
 
                 // 输入类型（2026-10-06；2026-10-10 性能改造 §四.5·5.3）：原来这里每 30 拍
                 // （≈1s）投一趟 GamepadScheme.Poll 读权威档位——整支删掉，改成挂游戏自己的
@@ -1091,7 +1113,7 @@ public static class XInputPoller
                 if (++_pollTick >= 15)
                 {
                     _pollTick = 0;
-                    FThreading.RunOnGameThread(NavMenu.PollLockedTarget);
+                    NavMenu.PollLockedTarget();
                 }
 
                 // 门自动退出（2026-10-05 用户要求）：2026-10-10 性能改造 §四.5·5.4 起**不再巡检**——
@@ -1119,8 +1141,6 @@ public static class XInputPoller
             {
                 A11yLog.Warning($"[XInputPoller] 轮询异常: {ex.Message}");
             }
-            Thread.Sleep(33);
-        }
     }
 
     [DllImport("xinput1_4.dll")]

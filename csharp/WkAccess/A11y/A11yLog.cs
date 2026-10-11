@@ -38,8 +38,12 @@ public class A11yLog
     static LogType _fileMinLevel = LogType.Debug;
     // 2026-10-11 清理：这里原来还有一个 _filePath（"当前日志文件路径"），只在下面两处赋值、
     // 全仓没有任何一处读它（日志文件名在 OpenWriter 那一刻就定死了，后面不需要再回查），已删。
-    /// <summary>500ms 定时冲刷（2026-08-27 性能优化：关 AutoFlush 后批量落盘，替代每行同步 flush）。</summary>
+    /// <summary>500ms 定时冲刷（2026-08-27 性能优化：关 AutoFlush 后批量落盘，替代每行同步 flush）。
+    /// <b>2026-10-12 性能改造 §0.4</b>：空缓冲时不再每 500 毫秒空敲一次盘——见 <see cref="_dirty"/>。</summary>
     static System.Threading.Timer? _flushTimer;
+    /// <summary>缓冲区里有还没落盘的行（2026-10-12 §0.4）。只有真写过行才置位，
+    /// <see cref="Flush"/> 落盘后清掉；空闲期（日志不动）那一支 500ms 表因此只做一次布尔判断。</summary>
+    static volatile bool _dirty;
     /// <summary>是否有可用控制台句柄（GUI 宿主无控制台时 Console 写很慢，直接短路）。</summary>
     static bool _hasConsole;
     /// <summary>当前控制台颜色（换色缓存：颜色没变就不调 ForegroundColor/ResetColor，2026-08-27）。</summary>
@@ -91,6 +95,7 @@ public class A11yLog
             {
                 _fileWriter.WriteLine($"--- Session start @ {DateTime.Now:yyyy-MM-dd HH:mm:ss} ---");
             }
+            _dirty = true;   // 上面那几行开场白也要落盘（2026-10-12 §0.4）
         }
 
         _flushTimer = new System.Threading.Timer(_ =>
@@ -123,14 +128,16 @@ public class A11yLog
         catch { return null; }
     }
 
-    /// <summary>立即冲刷文件缓冲（定时器/Deinit/Error 路径调用）。</summary>
+    /// <summary>立即冲刷文件缓冲（定时器/Deinit/Error 路径调用）。
+    /// <b>2026-10-12 §0.4</b>：没有新行时连锁都不进（原来每 500 毫秒无条件 Flush 一次空缓冲）。</summary>
     public static void Flush()
     {
         try
         {
+            if (!_dirty) return;   // 没新内容：空转期的定时器开销归零
             lock (_fileLock)
             {
-                try { _fileWriter?.Flush(); } catch { }
+                try { _fileWriter?.Flush(); _dirty = false; } catch { }
             }
         }
         catch { }
@@ -246,9 +253,14 @@ public class A11yLog
             lock (_fileLock)
             {
                 _fileWriter?.WriteLine(line);
+                _dirty = true;   // 2026-10-12 §0.4：有内容才让 500ms 表真去敲盘
 
                 // Error 立即落盘（关键日志不丢）；其余由 500ms 定时冲刷批量写（2026-08-27）
-                if (type == LogType.Error) _fileWriter?.Flush();
+                if (type == LogType.Error)
+                {
+                    _fileWriter?.Flush();
+                    _dirty = false;
+                }
                 // 2026-09-30：原来这里每 200 行查一次文件大小、超 5MB 就把末尾 1MB
                 // 读出来整份重写（游戏线程上的同步读+写，周期性卡顿）。改成启动时轮换后，
                 // 写入路径不再有任何文件大小检查。

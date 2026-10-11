@@ -218,8 +218,15 @@ internal static class WaypointSonar
 
     // ── 每拍（游戏线程，33ms）────────────────────────────────────
 
-    /// <summary>跟方位、算节拍、响铃、盯"目标还在不在"。由 <c>XInputPoller</c> 每拍经游戏线程调用
-    /// （那段"与有没有手柄无关"的记账，键盘玩家照跑）。</summary>
+    /// <summary>这一拍值不值得跑：声呐开着（或临时开着）且钉着目标。
+    /// <b>2026-10-12 性能改造 §0.1</b>：以前不论开关，<c>XInputPoller</c> 每拍都无条件投一趟
+    /// <see cref="Poll"/>（关着的时候进去第一句就 return，可跨线程往返已经发生）。
+    /// 现在投递方先问这一句——只读 mod 自己的字段，一个 UE 接口都不碰。</summary>
+    public static bool NeedsTick => Enabled && _temporaryOn && _anchor != null;
+
+    /// <summary>跟方位、算节拍、响铃、盯"目标还在不在"。由 <c>XInputPoller</c> 每拍调用
+    /// （那段"与有没有手柄无关"的记账，键盘玩家照跑）。<b>2026-10-12 §第 4 批</b>起那一拍
+    /// 已经跑在游戏线程上（游戏每帧泵按 33ms 节流），所以这里是直调、不再有跨线程投递。</summary>
     public static void Poll()
     {
         try

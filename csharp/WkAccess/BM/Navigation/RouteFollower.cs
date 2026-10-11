@@ -48,7 +48,17 @@ internal static class RouteFollower
 {
     static readonly object Lock = new();
     static volatile bool _running;
-    static volatile Thread? _thread;   // 2026-09-18：加 volatile——跟随线程/收尾都要读它判"我是否还是当前路线线程"
+    /// <summary>本次导航的会话令牌（<b>2026-10-12 性能改造 §4.2</b>：原来这里是"跟随线程"这个引用，
+    /// 用来判"我是否还是当前路线线程"——线程撤了，改由令牌认：<c>Stop</c>/<c>StopIfOwner</c>/新导航
+    /// 把它清成 null 或换成新对象，旧的那一拍自己安静退场，杜绝双份播报/双份解锁。</summary>
+    static volatile object? _session;
+    /// <summary>这一拍在游戏每帧泵上的登记项（随会话起、随会话收）。</summary>
+    static GameFrameTick.Entry? _tickEntry;
+    /// <summary>剧情 CG 期间是否已挂起（原来是跟随循环里的局部变量 <c>cgPaused</c>，现改成跨拍字段）。</summary>
+    static bool _cgPaused;
+    /// <summary>下一次允许跑的时刻（TickCount）：偏离重规划后的静默期用
+    /// （原来那句 <c>Thread.Sleep(2000)</c>，现在换成时间闸，不占线程）。</summary>
+    static long _nextStepAtMs;
     static volatile bool _stop;   // 2026-08-11：volatile——跟随线程无锁读、游戏线程锁内写，防热重载/停止时序读到旧值
 
     // 当前路线（世界坐标路径点）
@@ -382,6 +392,7 @@ internal static class RouteFollower
     public static void StartFollowTo(string name, float goalX, float goalY, float goalZ, object? owner = null, FVector? backup = null, float arriveRadiusM = 0f)
     {
         float arriveOverride = arriveRadiusM > 0f ? arriveRadiusM * 100f : 0f;
+        bool startFollow = false;   // 2026-10-12 §4.2：FollowMain 现在当拍跑，必须"出锁再叫"（见方法尾）
         lock (Lock)
         {
             _owner = owner;
@@ -441,9 +452,13 @@ internal static class RouteFollower
             _cgStartDistCm = -1f;
             _finalX = goalX; _finalY = goalY; _finalZ = goalZ;
             NavigationBeacon.ResetRoute();   // 声呐信标：全新路线重置锚点（2026-09-03）
-            _thread = new Thread(FollowMain) { IsBackground = true, Name = "RouteFollow" };
-            _thread.Start();
+            // 2026-10-12 性能改造 §4.2：不再起跟随线程——起步（首次寻路 + 起步播报）照旧一次性做完，
+            // 之后的"每 200ms 一拍"登记到游戏每帧泵上（见 FollowMain 末尾与 FollowStep）。
+            // ⚠ 必须出了这把锁再叫：FollowMain 里有 FThreading.RunOnGameThread（不在游戏线程时会等
+            // 游戏线程），而它自己的收尾路径要拿同一把锁——持锁等 = 死锁。
+            startFollow = true;
         }
+        if (startFollow) FThreading.RunOnGameThread(FollowMain);
     }
 
     /// <summary>玩家主动向当前目标重新询问一次路线（2026-09-16 用户要求，触发方式：导航中双击左摇杆）。
@@ -470,7 +485,9 @@ internal static class RouteFollower
             if (owner == null || !_running || !ReferenceEquals(_owner, owner)) return;
             _stop = true;
             _running = false;
-            _thread = null;
+            _session = null;   // 2026-10-12 §4.2：作废这一拍（原 _thread = null）
+            GameFrameTick.Unregister(_tickEntry);
+            _tickEntry = null;
             _owner = null;
             _backupGoal = null;   // 备用坐标一次性（2026-08-14）
             // 声呐信标：只挂起本次路线，绝不动 Ctrl+A 总开关（2026-09-18 修复）。
@@ -490,7 +507,9 @@ internal static class RouteFollower
         {
             _stop = true;
             _running = false;
-            _thread = null;
+            _session = null;   // 2026-10-12 §4.2：作废这一拍（原 _thread = null）
+            GameFrameTick.Unregister(_tickEntry);
+            _tickEntry = null;
             _owner = null;
             _backupGoal = null;   // 备用坐标一次性（2026-08-14）
             NavigationBeacon.SuspendRoute();   // 同上：路线级停止只挂起，不动 Ctrl+A 总开关（2026-09-18）
@@ -546,12 +565,41 @@ internal static class RouteFollower
                 if (startLine != null) A11yTolk.Speak(startLine, interrupt: false);
             }
 
-            // 3) 跟随循环
-            // 线程身份校验（2026-08-11 高危修复）：热重载 Stop() 只置旗子不 Join，旧线程若卡在
-            // 游戏线程队列里醒来时可能已被新线程顶替（_thread 已指向新线程）——校验"我还是当前
-            // 线程"才继续跑，否则安静退出，杜绝双线程双播报/双解锁。
-            bool cgPaused = false;   // 剧情 CG 期间是否已挂起（2026-09-18）：与 CG 闸门配对，防重复挂起/漏恢复
-            while (!_stop && ReferenceEquals(Thread.CurrentThread, _thread))
+            // 3) 跟随的每一拍（2026-10-12 性能改造 §4.2）
+            // 原来这里是一支跟随线程里的 while 循环 + Thread.Sleep(200)；现在把循环体原样搬进
+            // FollowStep，由游戏每帧泵按 200ms 节流调用——节拍、判据、播报一个字没改，
+            // 省掉的是那支线程与"每拍往游戏线程投一趟"的往返。
+            // 会话令牌（替原来的"线程身份校验"）：Stop/StopIfOwner/新导航 换掉它，旧的那一拍自己退场。
+            _session = new object();
+            _cgPaused = false;   // 剧情 CG 挂起状态复位（原来是循环里的局部变量）
+            _nextStepAtMs = 0;
+            _tickEntry = GameFrameTick.Register("[路线跟随] 每 200ms 一拍", 200, FollowStep);
+            A11yLog.Debug("[路线跟随] ✅ 已交给游戏每帧泵驱动（200ms 一拍，不再自起跟随线程）");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[路线跟随] 起步异常: {ex}");
+            lock (Lock) { _running = false; _owner = null; _session = null; }
+        }
+    }
+
+    /// <summary>跟随的每一拍（游戏每帧泵按 200ms 节流；原来这支线程的循环体逐字搬进来）。
+    /// 三处阻塞改成"拍与拍之间"：<c>Thread.Sleep(200)</c> → 由 200ms 节拍本身承担；
+    /// CG 分支的 <c>Sleep(600)</c> 与偏离确认窗口的 <c>Sleep(100)</c> → 直接返回、下一拍再看；
+    /// 偏离重规划后的 <c>Sleep(2000)</c> → <see cref="_nextStepAtMs"/> 时间闸。
+    /// 循环里的 <c>continue</c> → <c>return</c>，<c>break</c> → 收尾后 return。</summary>
+    static void FollowStep()
+    {
+        var session = _session;
+        if (session == null) return;      // 已被 Stop/新导航接管：收尾归它，这里一个字都不碰
+        if (_stop) { FinishFollow(session); return; }
+        if (_nextStepAtMs != 0)
+        {
+            if (Environment.TickCount - _nextStepAtMs < 0) return;   // 静默期没到（原 Sleep(2000)）
+            _nextStepAtMs = 0;
+        }
+        try
+        {
             {
                 // 剧情 CG 闸门（2026-09-18 用户定稿）：CG 期间导航"暂停"——整轮静默（不读坐标、不播报、
                 // 不重规划、不判到达，线程保活）+ 声呐挂起（连正在响的那一声一起掐掉），别盖住 CG。
@@ -561,19 +609,18 @@ internal static class RouteFollower
                 // （战斗闸门 2026-10-07 已整段撤掉，这里只剩 CG 这一道。）
                 if (CgSpeaker.IsInCg)
                 {
-                    if (!cgPaused)
+                    if (!_cgPaused)
                     {
-                        cgPaused = true;
+                        _cgPaused = true;
                         _cgStartDistCm = _lastGoalDistCm;   // 记住进 CG 那一刻离目标多远（CG 结束比对）
                         NavigationBeacon.SuspendRoute();   // 声呐立即挂起（含停掉专用声道正在响的样本）
                         A11yLog.Info("[路线跟随] 进入剧情CG：导航挂起（声呐停、播报静默，CG 结束自动恢复）");
                     }
-                    Thread.Sleep(600);
-                    continue;
+                    return;   // 2026-10-12 §4.2：原来是 Thread.Sleep(600) + continue —— 下一拍（200ms 后）再看
                 }
-                if (cgPaused)
+                if (_cgPaused)
                 {
-                    cgPaused = false;
+                    _cgPaused = false;
                     NavigationBeacon.ResetRoute();   // CG 里角色可能被演出挪走：重置声呐锚点，按当前进度重新起叮
                     // 2026-09-19（王灵官实测）：CG 里剧情可能把玩家送去下一站/另一片地图。若 CG 结束时
                     // 离目标比 CG 开始时远了 100m 以上，那就不是"走偏"而是"剧情推进"——不恢复导航
@@ -587,7 +634,7 @@ internal static class RouteFollower
                         A11yLog.Warning($"[路线跟随] 剧情CG结束：玩家被剧情挪走"
                                         + $"（{_cgStartDistCm / 100f:F0}m -> {nowDist / 100f:F0}m），导航不恢复（不播报）");
                         try { AutoStopped?.Invoke("剧情推进"); } catch { }
-                        break;
+                        FinishFollow(session); return;
                     }
                     // 用户要求（2026-09-18）：CG 打断后恢复时，直接对目标重新问一次路、刷新路线——不播报。
                     // 复用"玩家主动重询"那条通道（失败保持原路线继续跟随，不会把导航问没了）。
@@ -618,7 +665,7 @@ internal static class RouteFollower
                     // （本来就是每 200ms 取一次玩家坐标），一次投递都不多花。
                     NavigationBeacon.RefreshUiGate();
                 });
-                if (_path.Count == 0) break;
+                if (_path.Count == 0) { FinishFollow(session); return; }   // 2026-10-12 §4.2：原 break
 
                 // 跳点标记提醒（2026-08-17）：附近有用户标记（如墙缝"向前跳跃"）→ 播报提示。
                 if (hasPos) RouteMarks.CheckNearby(pos);
@@ -642,7 +689,7 @@ internal static class RouteFollower
                     else
                     {
                         A11yLog.Warning("[路线跟随] 切换目标后重规划失败，停止");
-                        break;
+                        FinishFollow(session); return;
                     }
                 }
 
@@ -693,7 +740,7 @@ internal static class RouteFollower
                     {
                         A11yLog.Warning($"[路线跟随] 接力收工（第{_interimHops}段，距{_targetName}还有 {toFinal / 100f:F0}m，无进展）");
                         SpeakNoPath(pos, new FVector(_finalX, _finalY, _finalZ));
-                        break;
+                        FinishFollow(session); return;
                     }
                     A11yLog.Info($"[路线跟随] 接力第{_interimHops}段落脚点到（距{_targetName}还有 {toFinal / 100f:F0}m），再问一次路");
                     _interimMode = false;
@@ -701,7 +748,7 @@ internal static class RouteFollower
                     if (!ComputeRoute(pos, fromInterimArrival: true, reason: "接力到达"))
                     {
                         A11yLog.Warning("[路线跟随] 接力再问失败，停止");
-                        break;   // ComputeRoute 内部已播"没有可走路径"
+                        FinishFollow(session); return;   // ComputeRoute 内部已播"没有可走路径"
                     }
                     if (!_interimMode)
                         A11yTolk.Speak($"路通了，继续前往{_targetName}", interrupt: false);
@@ -761,7 +808,7 @@ internal static class RouteFollower
                         if (!ComputeRoute(pos, reason: "接力点下一段"))
                         {
                             A11yLog.Warning("[接力点] 下一段规划失败，停止");
-                            break;
+                            FinishFollow(session); return;
                         }
                         replanned = true;   // 本轮跳过偏离检查（新路径以当前位置为起点）
                         near = NearestIndex(pos);
@@ -782,7 +829,7 @@ internal static class RouteFollower
                         // 到达点坐标（2026-09-27 诊断）：盘丝洞叠层图上核对"报到达的地方跟目标是不是同一层"
                         A11yLog.Warning($"[路线跟随] 已到达 人=({pos.X:F0},{pos.Y:F0},{pos.Z:F0}) 目标=({_goalX:F0},{_goalY:F0},{_goalZ:F0}) 高差={(pos.Z - _goalZ) / 100f:F1}m" + (cacheEndGate ? $" 折线末点=({_cacheEndPt.X:F0},{_cacheEndPt.Y:F0},{_cacheEndPt.Z:F0}) 平面差={endPlanCm / 100f:F1}m" : ""));
                         try { Arrived?.Invoke(_targetName); } catch { }
-                        break;
+                        FinishFollow(session); return;
                     }
                 }
                 // 内置折线末端闸门拦下了到达（2026-09-27）：提示一次就走完最后几米，别让人以为导航卡了
@@ -812,7 +859,7 @@ internal static class RouteFollower
                         if (!ComputeRoute(pos, reason: "截断续航"))
                         {
                             A11yLog.Warning("[路线跟随] 截断续航重规划失败，停止");
-                            break;
+                            FinishFollow(session); return;
                         }
                         near = NearestIndex(pos);
                         walked = _cumCm[near];
@@ -859,13 +906,12 @@ internal static class RouteFollower
                     {
                         _offRouteSince = 0L;
                         _offRouteCount = 0;
-                        continue;
+                        return;   // 2026-10-12 §4.2：原 continue —— 这一拍收工，下一拍再看
                     }
                     // 确认窗口：持续不足 3.5 秒 → 继续观察，不重规划
                     if (Environment.TickCount - _offRouteSince < OffRouteConfirmMs)
                     {
-                        Thread.Sleep(100);
-                        continue;
+                        return;   // 2026-10-12 §4.2：原 Thread.Sleep(100) + continue —— 下一拍（200ms 后）再看
                     }
                     // 确认偏离 → 重规划
                     _offRouteCount++;
@@ -873,7 +919,7 @@ internal static class RouteFollower
                     {
                         A11yTolk.Speak("当前位置离路线太远，无法导航，请返回道路上再试", true);
                         A11yLog.Warning("[路线跟随] 连续偏离 3 次，停止跟随");
-                        break;
+                        FinishFollow(session); return;
                     }
                     // 内置路线续接（2026-09-29）：人还在这条内置折线的管辖里（本次导航用过折线、目标没换）
                     // → 由 ComputeRoute 播报"带你回到路线上最近的点…"，这里别先叠一句"正在重新规划"。
@@ -882,13 +928,13 @@ internal static class RouteFollower
                     if (!ComputeRoute(pos, reason: toCache ? "偏离回到内置路线" : "偏离重规划"))
                     {
                         A11yLog.Warning("[路线跟随] 重规划失败，停止");
-                        break;
+                        FinishFollow(session); return;
                     }
                     _offRouteSince = 0L;
                     _offRouteStartProgress = 0f;
                     _endReplanCount = 0;   // 偏离重规划=全新路线，截断续航计数清零
-                    Thread.Sleep(2000);
-                    continue;
+                    _nextStepAtMs = Environment.TickCount + 2000;   // 2026-10-12 §4.2：原 Thread.Sleep(2000) 的静默期（时间闸，不占线程）
+                    return;   // 2026-10-12 §4.2：原 continue —— 这一拍收工，下一拍再看
                 }
                 // 未偏离：清空偏离状态
                 _offRouteSince = 0L;
@@ -976,34 +1022,39 @@ internal static class RouteFollower
                     NavigationBeacon.Update(_path, _cumCm, walked, pos, yaw, new FVector(_goalX, _goalY, _goalZ));
                 }
 
-                Thread.Sleep(200);   // 循环周期（600→200 于 2026-09-14：让声呐真按 500ms 出声）
+                // 2026-10-12 §4.2：原这里是 Thread.Sleep(200)（循环周期 600→200 于 2026-09-14，
+                // 让声呐真按 500ms 出声）——现在这一拍由游戏每帧泵按 200ms 节流，节拍不变、不占线程。
             }
         }
         catch (Exception ex)
         {
             A11yLog.Error($"[路线跟随] 异常: {ex}");
+            FinishFollow(session);
         }
-        finally
+    }
+
+    /// <summary>导航收尾（原来的 <c>finally</c> 块，2026-10-12 §4.2 搬成方法：一拍式调用里
+    /// "退出"分好几种，收尾集中在这里）。
+    /// <b>只在自己仍是会话主人时做</b>（2026-09-18 的高危修复口径）：<c>StopIfOwner</c> 打旗/换令牌后，
+    /// 旧的那一拍最多还要 200ms 才轮到，这期间玩家若已重新发起导航，旧的再挂起信标、清
+    /// <c>_running/_owner</c>，就会连新路线一起干掉（新导航没叮声）。</summary>
+    static void FinishFollow(object session)
+    {
+        if (!ReferenceEquals(_session, session)) return;   // 已被新会话接管：一个字都不碰
+        GameFrameTick.Unregister(_tickEntry);   // 2026-10-12 §4.2：从每帧泵上摘掉这一拍
+        _tickEntry = null;
+        _session = null;
+        NavigationBeacon.SuspendRoute();   // 声呐信标挂起（2026-09-03）：导航结束/这一路退出后不再响
+        _narrowWarnSide = 0;               // 窄桥纠偏状态复位（2026-09-26）
+        _cacheRouteNarrow = false;         // 内置折线到达闸门复位（2026-09-27）
+        _cacheGateSpoke = false;
+        _cachePath = null;                 // 内置折线续接状态复位（2026-09-29）
+        _cacheGoal = default;
+        lock (Lock)
         {
-            // 收尾只在自己仍是"当前路线线程"时做（2026-09-18）：StopIfOwner 打旗/清 _thread 后，
-            // 旧线程最多还要 200ms（循环周期）才醒过来。这期间玩家若已重新发起导航，
-            // 旧线程再挂起信标、清 _running/_owner，就会连新路线一起干掉（新导航没叮声）。
-            // 循环条件（上面 while）早就用同一个 _thread 引用判定，这里补齐同一套判定。
-            if (ReferenceEquals(Thread.CurrentThread, _thread))
-            {
-                NavigationBeacon.SuspendRoute();   // 声呐信标挂起（2026-09-03）：导航结束/线程退出后不再响
-                _narrowWarnSide = 0;               // 窄桥纠偏状态复位（2026-09-26）
-                _cacheRouteNarrow = false;         // 内置折线到达闸门复位（2026-09-27）
-                _cacheGateSpoke = false;
-                _cachePath = null;                 // 内置折线续接状态复位（2026-09-29）
-                _cacheGoal = default;
-                lock (Lock)
-                {
-                    _running = false;
-                    _owner = null;   // 导航结束：发起者解除绑定
-                    _backupGoal = null;   // 备用坐标一次性（2026-08-14）
-                }
-            }
+            _running = false;
+            _owner = null;   // 导航结束：发起者解除绑定
+            _backupGoal = null;   // 备用坐标一次性（2026-08-14）
         }
     }
 
