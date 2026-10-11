@@ -72,6 +72,14 @@ public static class DefeatSpeaker
             if (bar.BarType != BtlShare.EBGUBloodBarType.BossBar &&
                 bar.BarType != BtlShare.EBGUBloodBarType.EliteBar) return;
 
+            // 2026-10-12：把"谁被打死了"当场转给这两个模块——此刻死者本人在手上，是唯一不需要
+            // 再去找它的时机。
+            //   · 战斗闸门：把死者记进"刚死的别算数"名单并立刻重算（否则尸体在缓存里还报"在交战"，
+            //     事件驱动下再没人重算，闸门就挂着"在战斗中"下不来）。
+            //   · 战斗追踪：念的正是它 → 当场收工（原来尸体还在缓存里的那 21 秒会一直念它方位）。
+            try { CombatGate.NotifyUnitKilled(victim); } catch { }
+            try { CombatTracker.NotifyUnitKilled(victim); } catch { }
+
             string name = EnvironmentScanner.ResolveUnitName(victim, out _);
             // 2026-10-08：名字链不再返回「怪物」，没真名时给的是等级兜底词（妖王/头目/小妖）——
             // 那就照念等级词（跟下键扫怪同一口径），只有 NPC 路径（任务人物没查出来）才退回「头目」。

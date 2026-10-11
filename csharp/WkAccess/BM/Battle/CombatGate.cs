@@ -126,6 +126,10 @@ public static class CombatGate
     static Action<UnitBarInfo>? _onBossBarAdd;             // b1\GSBindList.cs:67 OnAdd
     static Action<int, UnitBarInfo>? _onBossBarRemove;     // b1\GSBindList.cs:69 OnRemove
     static bool _battleEventsSubscribed;
+    /// <summary>③ 血条亮起/灭掉那两条事件（Boss + 头目），2026-10-12 补，见 <see cref="SubscribeBarActiveEvents"/>。</summary>
+    static BPS_GSEventCollection? _barEvents;
+    static b1.EventDelDefine.Del_SetBossBar? _onSetBossBar, _onSetEilteBar;
+    static bool _barEventsSubscribed;
     static bool _eventDriven;                             // 任一订阅成功即为真（Poll 早退 + SceneMonitor 闸门）
     static bool _gotBossBarEvent;                         // 第一次真收到 Boss 条增删（实机对账一行 Info）
     static bool _gotBattleEdgeEvent;                      // 第一次真收到进/出战斗边沿（同上）
@@ -147,6 +151,15 @@ public static class CombatGate
     static long _lastSeenInBattleMs;
     static long _lastPollMs;
     static bool _prevActive;
+
+    /// <summary>刚被击败的 Boss/头目（2026-10-12）。事件驱动之后战斗判定"只在事件来时重算"，
+    /// 而被击败那一拍它的血条数据仍然报"在交战"、尸体还会在敌人缓存里留一会儿
+    ///（实机牯护院死后 21 秒才从缓存里消失）——重算一旦落在这一段窗口里，闸门就会一直挂着
+    /// "在战斗中"下不来，直到下一个事件（可能永远不来）。所以击杀当拍把死者记这儿，
+    /// 重算时按引用跳过，<see cref="KilledIgnoreMs"/> 过后自动失效。</summary>
+    static readonly List<(AActor Actor, long Until)> _recentlyKilled = new();
+    /// <summary>死者"不算数"的时长：比死亡动画加尸体消失（实机 21 秒里前 ~1 秒是关键窗口）宽得多。</summary>
+    const int KilledIgnoreMs = 8000;
 
     /// <summary>游戏线程轮询（SceneMonitor.OnTick 调用，内部自带节流与异常保护）。
     /// <b>2026-10-12 起：订阅上游戏事件后这里整支早退</b>——进/出战斗的边沿由游戏喊
@@ -220,8 +233,14 @@ public static class CombatGate
                 _lastSeenInBattleMs = now;
                 SetActive(true, kind);
             }
-            else if (IsActive && now - _lastSeenInBattleMs >= HYSTERESIS_MS)
+            else if (IsActive)
             {
+                // 2026-10-12：事件路径**当场落闸**，不等 1.5 秒粘滞。
+                // 粘滞原来是给"轮询"防抖的（2 秒一拍之间抖一下不算脱战），可它要生效必须有
+                // "下一次重算"——事件路径没有下一次：实机 06:39:55 牯护院被打死那一拍，
+                // 重算时尸体还报"在交战" → 判成在战斗，之后再没事件来，闸门就一直挂着。
+                // 代价：真抖一下（Boss 转阶段那种）会多一进一出两行日志；2026-10-07 起这道闸
+                // 已经不再挡任何按键，抖动的后果仅此而已。
                 SetActive(false, CombatKind.None);
             }
         }
@@ -229,6 +248,39 @@ public static class CombatGate
         {
             A11yLog.Warning($"[CombatGate] 事件判定异常: {ex.Message}");
         }
+    }
+
+    /// <summary>有 Boss/头目被击败（<see cref="WkAccess.BM.Battle.DefeatSpeaker"/> 转来）：
+    /// 记下死者并当场重算一次。为什么非要它不可：见 <see cref="_recentlyKilled"/>——
+    /// "尸体还算在交战"这段窗口里如果没人重算，闸门会一直挂着；这条通知正好在击杀那一毫秒到。</summary>
+    public static void NotifyUnitKilled(AActor victim)
+    {
+        try
+        {
+            if (victim == null) return;
+            long now = Environment.TickCount;
+            for (int i = _recentlyKilled.Count - 1; i >= 0; i--)
+            {
+                var (a, until) = _recentlyKilled[i];
+                if (until <= now || a == null || a.IsDestroyed) _recentlyKilled.RemoveAt(i);
+            }
+            _recentlyKilled.Add((victim, now + KilledIgnoreMs));
+            EvaluateNow();
+        }
+        catch { }
+    }
+
+    /// <summary>这只单位最近刚被打死（还在 <see cref="KilledIgnoreMs"/> 窗口里）→ 重算时不算它。</summary>
+    static bool IsRecentlyKilled(AActor actor)
+    {
+        if (_recentlyKilled.Count == 0) return false;
+        long now = Environment.TickCount;
+        for (int i = 0; i < _recentlyKilled.Count; i++)
+        {
+            var (a, until) = _recentlyKilled[i];
+            if (until > now && ReferenceEquals(a, actor)) return true;
+        }
+        return false;
     }
 
     /// <summary>场景切换复位（PreLoadMap 时调用）：防交战标志跨图残留导致按键长期禁用。
@@ -243,6 +295,9 @@ public static class CombatGate
         _bossBarSubscribed = false;
         _battleEvents = null;
         _battleEventsSubscribed = false;
+        _barEvents = null;
+        _barEventsSubscribed = false;
+        _recentlyKilled.Clear();   // 旧图的单位引用不跨图留（新图另有新对象）
         SetActive(false, CombatKind.None);
     }
 
@@ -253,6 +308,7 @@ public static class CombatGate
     public static void Stop()
     {
         try { UnsubscribeBossBarList(); } catch { }
+        try { UnsubscribeBarActiveEvents(); } catch { }
         if (_battleEventsSubscribed && _battleEvents != null)
         {
             try
@@ -280,7 +336,72 @@ public static class CombatGate
     {
         try { SubscribeBossBarList(); } catch (Exception ex) { A11yLog.Warning($"[CombatGate] Boss 条订阅异常: {ex.Message}"); }
         try { SubscribeBattleEdges(); } catch (Exception ex) { A11yLog.Warning($"[CombatGate] 进/出战斗订阅异常: {ex.Message}"); }
+        try { SubscribeBarActiveEvents(); } catch (Exception ex) { A11yLog.Warning($"[CombatGate] 血条事件订阅异常: {ex.Message}"); }
     }
+
+    /// <summary>③ 订"Boss/头目血条亮起（灭掉）"这两条事件。
+    /// <para><b>为什么非订不可</b>：头目（EliteBar）战既不会往 BossBarInfo 那张表里加条目
+    ///（那张表只收 Boss 条，见 SubscribeBossBarList 的依据），游戏那条 Evt_NotifyPlayerInBattle
+    /// 实机也没为它发过——实机 06:37:06 牯护院亮头目条开打，闸门直到 06:39:55 它被打死那一拍
+    /// 才第一次"进入战斗"，整场头目战都没算战斗（战斗追踪因此一句方位都没念）；
+    /// 而这两条血条事件同一场里是**真的来了**（RebirthPointLibrary 06:37:06.226
+    /// 「首次收到 Evt_SetEilteBar」就是它）。订上 = "血条亮起来/灭掉了 → 重算一次"，
+    /// 头目战照样进战斗，打死那一拍也会重算（配合 <see cref="_recentlyKilled"/> 落闸）。</para>
+    /// <para>依据：声明 <c>b1\BPS_EventCollectionCS.cs:209/211</c>（<c>Del_SetBossBar</c>，
+    /// 载荷 = (单位 actor, 血量比例, IsAdd)），发点 <c>b1\BUS_UnitBarInfoComp.cs:528</c>/<c>:533</c>；
+    /// 取集子 <c>BPS_EventCollectionCS.GetLocal(world)</c>——与 RebirthPointLibrary 同一张集子、同一个委托。
+    /// 事件只当敲门砖，判据（30 米门槛/豁免/三态）一个字没改。</para></summary>
+    static void SubscribeBarActiveEvents()
+    {
+        var world = WkUtils.GetWorld();
+        if (world == null) return;                       // 世界没起来：下轮心跳再试
+        var col = BPS_EventCollectionCS.GetLocal(world);
+        if (col == null) return;
+        if (_barEventsSubscribed && ReferenceEquals(_barEvents, col)) return;   // 已订同一张集
+
+        if (_barEventsSubscribed && _barEvents != null)
+        {
+            try
+            {
+                if (_onSetBossBar != null) _barEvents.Evt_SetBossBar -= _onSetBossBar;
+                if (_onSetEilteBar != null) _barEvents.Evt_SetEilteBar -= _onSetEilteBar;
+            }
+            catch { }
+            _barEventsSubscribed = false;
+        }
+
+        _onSetBossBar ??= OnBarActived;
+        _onSetEilteBar ??= OnBarActived;
+        col.Evt_SetBossBar += _onSetBossBar;                 // 事件只能 +=（官方用 Delegate.Combine）
+        col.Evt_SetEilteBar += _onSetEilteBar;
+        _barEvents = col;
+        _barEventsSubscribed = true;
+        _eventDriven = true;
+        A11yLog.Info("[CombatGate] ✅ 已订阅 Evt_SetBossBar / Evt_SetEilteBar"
+                     + "（血条亮起/灭掉即重算战斗判定——头目战原来整场漏判）");
+    }
+
+    /// <summary>退订血条两条事件（热重载/换图换集子）。</summary>
+    static void UnsubscribeBarActiveEvents()
+    {
+        if (_barEventsSubscribed && _barEvents != null)
+        {
+            try
+            {
+                if (_onSetBossBar != null) _barEvents.Evt_SetBossBar -= _onSetBossBar;
+                if (_onSetEilteBar != null) _barEvents.Evt_SetEilteBar -= _onSetEilteBar;
+            }
+            catch { }
+        }
+        _barEventsSubscribed = false;
+        _barEvents = null;
+        _onSetBossBar = null;
+        _onSetEilteBar = null;
+    }
+
+    /// <summary>Boss/头目血条亮起或灭掉 → 当拍算一次。IsAdd=false（死亡/离战/玩家死亡重置）
+    /// 同样要算——那正是"这一场可能结束了"的时刻。</summary>
+    static void OnBarActived(AActor actor, float percent, bool isAdd) => EvaluateNow();
 
     /// <summary>① 订"Boss 血条列表"的增删（第 1.1 条）。
     /// 依据：b1\BPC_BattleMainInfoData.cs:38 声明 GSBindList&lt;UnitBarInfo&gt; BossBarInfo、
@@ -500,6 +621,7 @@ public static class CombatGate
         foreach (var actor in WorldEntityScanner.GetEnemyActors(cached: true))
         {
             if (actor == null || actor.IsDestroyed) continue;
+            if (IsRecentlyKilled(actor)) continue;   // 刚被打死的（尸体还在缓存里）不算"还在交战"
             var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
             if (bar != null && bar.PlayerInBossBattle) continue;   // Boss 战单位单独处理（见 ③，要认人）
             if (!playerPos.HasValue) continue;
@@ -610,9 +732,12 @@ public static class CombatGate
     {
         bool anyFlag = false, anyReal = false;
         string names = null;
+        int live = 0;   // 排除"已销毁 + 刚被打死"之后还剩几条：全被排掉时不能再说"有人认领标志"
         foreach (var actor in units)
         {
             if (actor == null || actor.IsDestroyed) continue;
+            if (IsRecentlyKilled(actor)) continue;   // 刚死的 Boss 还挂在表里/缓存里 → 不算它
+            live++;
             anyFlag = true;
             bool exempt = IsExemptFromCombat(actor);
             if (!exempt) anyReal = true;
@@ -625,7 +750,7 @@ public static class CombatGate
             }
             if (anyReal) break;   // 已经确定是真 Boss 战，后面的名字不用再查
         }
-        if (allFlagged && units.Count > 0) anyFlag = true;
+        if (allFlagged && live > 0) anyFlag = true;
         if (logDiag && anyFlag && ThrottleDiag())
             A11yLog.Info($"[CombatGate] 🔎 Boss 战标志单位: {names} → {(anyReal ? "判真 Boss 战" : "判豁免放行")}");
         if (anyReal) return BossJudge.Real;

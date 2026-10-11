@@ -138,6 +138,27 @@ public static class CombatTracker
         if (!on) ResetFight();
     }
 
+    /// <summary>念的这只被击败了（<see cref="DefeatSpeaker"/> 转来，2026-10-12）：当场收工。
+    /// <para>由来：战斗判定改成事件驱动之后，牯护院死后尸体还在敌人缓存里，本模块把它当
+    /// "本场 Boss"又念了 21 秒方位——而"它被击败了"这件事 mod 在击杀那一毫秒就已经收到
+    ///（<c>Evt_BGW_BeKilled</c>，击败播报就靠它），只是没人拿它来收工。</para>
+    /// <para>只清"这一场念的是谁"，不结束整场：小怪还在打、或者又上来一只，下一跳照旧认人
+    ///（<see cref="Best"/> 那边还会把血量 0 的尸体一起排掉，两道一起才保证不再念它）。</para></summary>
+    public static void NotifyUnitKilled(AActor victim)
+    {
+        try
+        {
+            if (victim == null || _boss == null) return;
+            if (!ReferenceEquals(victim, _boss)) return;
+            _boss = null;
+            _bossName = "";
+            // 顺手把"这一场没扫到 Boss"那行诊断压掉：原因我们刚刚亲眼看到了（它被打死了），
+            // 再写一行"小怪混战？血条数据没被点亮？"只会误导排查。击杀本身 DefeatSpeaker 已经记了。
+            _silentLogged = true;
+        }
+        catch { }
+    }
+
     /// <summary>启动 3 秒一跳的定时器（<c>ModMain.Init</c> 调用；热重载会重新调一次）。
     /// 关着的时候回调第一句就 return：不投递游戏线程、不碰任何 UE 接口，等于零开销。</summary>
     public static void TryInit()
@@ -326,6 +347,12 @@ public static class CombatTracker
                 if (!flag) continue;
             }
             else if (rank < 2) continue;    // 小妖（EnemyBar）不进播报：小怪混战一句不念，老规矩
+
+            // 2026-10-12：刚死的尸体不算。敌人缓存里死亡单位还会留一会儿（实机牯护院 06:39:55
+            // 被打死、06:40:17 才从缓存里消失，中间 21 秒它一直被当成"本场 Boss"反复念方位）。
+            // 血条被点亮的单位血量读成 0 就是死了/正在死 → 直接跳过；条型没点亮（None）的**不走这条**
+            // （那类单位血量和条型是一起没点亮的，0 是常态，见 BloodPercent 的注释）。
+            if (!unlit && BloodPercent(bar) <= 0f) continue;
 
             // 带 Boss 战标志的不必再问"在不在打"（标志本身就说明这一场 Boss 战正在打）；
             // 没带标志的头目/精英必须正在交战，免得把站在旁边、还没招惹你的头目念出来。

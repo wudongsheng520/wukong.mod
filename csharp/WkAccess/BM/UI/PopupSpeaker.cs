@@ -174,13 +174,19 @@ public static class PopupSpeaker
     static string? _progressLogTag;      // "med"=打坐 / "level"=升级（日志口径沿用 [Meditation]/[LevelUp]）
     const int ProgressCoalesceMs = 60;   // 同一次奖励里几根 prop 先后到达 → 攒 60ms 合成一句
 
-    // ── (2) 喝葫芦：订葫芦控件那条属性通知（2026-10-10）──
-    // 游戏自己的用法见 b1.UI\BI_GourdCS.cs:50（OnUIConstruct 里
-    // AttrContainer = B1GSUIActorMgr.Get(this).GetBattleData<DS_IBUC_AttrContainer>(B1ActorTag.CurPlayerActor)，
-    // 然后 BindFloatAttrsOnSetIdxValue(OnBindOnSetIdxValueChange)；:188 用 UnBind 解除，
-    // :169 判 186 == AttrId 就是饮数）。声明在 b1.UI\DS_IBUC_AttrContainer.cs:25 / 解除 :40。
-    static DS_IBUC_AttrContainer? _gourdContainer;
-    static int _gourdBindIdx = -1;
+    // ── (2) 喝葫芦：订玩家属性容器上那条属性通知 ──
+    // 判据与游戏自己一致（b1.UI\BI_GourdCS.cs:169 判 186 == AttrId 就是饮数）。
+    // ⚠ 2026-10-12 改订对象：原来订的是**葫芦控件里那个 DS 容器**
+    //（BI_GourdCS.cs:50 AttrContainer = B1GSUIActorMgr.Get(this).GetBattleData<DS_IBUC_AttrContainer>(…)
+    // → DS_IBUC_AttrContainer.cs:27 Data.FloatAttrs.BindOnSetIdxValue）。盘上留着的六个会话日志里
+    // 那条回调**一次都没来过**（既没有「播报: 回复生命X，剩余Y次」，也没有「跳过异常读数」——
+    // 判据挡掉会留痕，什么都没留＝回调压根没响）。而锁血那条路
+    //（BattleDamageMonitor.cs:195 取 BGU_DataUtil.GetReadOnlyData<BUC_AttrContainer>(玩家 pawn)
+    // → BUC_AttrContainer.cs:283 订阅的是**同一个** FloatAttrs.OnSetIdxValue 事件）实机是活的：
+    // 日志里有「钩子回调: attrId=…」（17 个不同 attrId）和 38 次「回满血量」。
+    // 两条路取的容器在 b1\BGU_DataUtil.cs:43-46 是**同一个调用**，差别只可能在 actor——
+    // 控件那次解析没拿到玩家本体。所以直接取玩家 pawn 的容器（那个时机由控件构造钩子给）。
+    static BUC_AttrContainer? _gourdContainer;
     static Action<int, float, float>? _gourdHandler;
     static System.Threading.Timer? _gourdTimer;    // 一次性：变化后 200ms 读回复量（不是周期表）
     static float _gourdPrevHp, _gourdPrevMp;       // "喝之前"的血/气力（变化那一拍抓）
@@ -847,24 +853,23 @@ public static class PopupSpeaker
         TryAnnounce();
     }
 
-    /// <summary>挂上葫芦的属性通知（<c>BI_GourdCS.OnUIConstruct</c> 后置补丁调用，见
-    /// <c>Patches\BIGourdCS.cs</c>）：喝一口看的就是这条（游戏自己也是这么用的，
-    /// <c>b1.UI\BI_GourdCS.cs:50</c>）。换了容器（换 pawn / 重进战斗 HUD）就退旧订新。</summary>
-    public static void HookGourdContainer(DS_IBUC_AttrContainer? container)
+    /// <summary>挂上葫芦那条属性通知（<c>BI_GourdCS.OnUIConstruct</c> 后置补丁调用，见
+    /// <c>Patches\BIGourdCS.cs</c>——那个时机正好是"战斗 HUD 刚重建、玩家本体在手边"）。
+    /// 取玩家 pawn 的属性容器（与锁血同一条，实机证到会响）；换容器（换 pawn/重进战斗 HUD）就退旧订新。</summary>
+    public static void HookGourdContainer()
     {
         try
         {
-            if (container == null)
-            {
-                A11yLog.Warning("[Gourd] 葫芦属性容器为空，本项没订上（无兜底，等容器重建时再订）");
-                return;
-            }
+            var player = WkUtils.GetControlledPawn();
+            if (player == null || player.IsDestroyed) return;   // 还没就绪：等下一次 HUD 重建
+            var container = BGU_DataUtil.GetReadOnlyData<BUC_AttrContainer>(player);
+            if (container == null) return;
             if (ReferenceEquals(container, _gourdContainer)) return;
             UnhookGourdContainer();
             _gourdHandler ??= OnGourdAttrChanged;
-            _gourdBindIdx = container.BindFloatAttrsOnSetIdxValue(_gourdHandler);
+            container.BindOneValueChanged(_gourdHandler);
             _gourdContainer = container;
-            A11yLog.Info("[Gourd] ✅ 已订葫芦属性变化（饮数=BloodBottomNum）");
+            A11yLog.Info("[Gourd] ✅ 已订葫芦属性变化（饮数=BloodBottomNum，订在玩家属性容器上）");
         }
         catch (Exception ex) { A11yLog.Warning($"[Gourd] 订葫芦属性失败: {ex.Message}"); }
     }
@@ -874,18 +879,18 @@ public static class PopupSpeaker
     {
         try
         {
-            if (_gourdContainer != null && _gourdHandler != null && _gourdBindIdx >= 0)
-                _gourdContainer.UnBindFloatAttrsOnSetIdxValue(_gourdBindIdx, _gourdHandler);
+            if (_gourdContainer != null && _gourdHandler != null)
+                _gourdContainer.UnBindOneValueChanged(_gourdHandler);
         }
         catch { }
         _gourdContainer = null;
-        _gourdBindIdx = -1;
         try { _gourdTimer?.Dispose(); } catch { }
         _gourdTimer = null;
     }
 
     /// <summary>场景切换/换玩家角色时作废葫芦订阅（SceneMonitor 调用，2026-09-09 建；
-    /// 2026-10-10 起属性变化改订 prop，这里只退订——属性容器挂在 pawn 上，换 pawn 就是换了容器）。
+    /// 2026-10-10 起属性变化改订游戏自己的属性通知，2026-10-12 起订的是**玩家 pawn 的容器**，
+    /// 这里只退订——容器挂在 pawn 上，换 pawn 就是换了容器）。
     /// 换图/换 pawn 瞬间新角色的属性绑定未就绪，BloodBottomNum 会读到垃圾值——2026-09-05
     /// 实测 -1、2026-09-09 实测 0（跨图传送土地庙时）→ 误判"喝了一口"播假"剩余X次"。
     /// （原来还要清一份"饮数基线"快照，随轮询表一起删了：现在判据是 prop 回调里的"饮数下降"。）</summary>

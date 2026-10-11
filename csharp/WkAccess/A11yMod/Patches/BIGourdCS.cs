@@ -4,21 +4,17 @@ using WkAccess.BM.UI;
 namespace WkAccess.A11yMod.Patches;
 
 /// <summary>
-/// 葫芦控件（<c>BI_GourdCS</c>）的属性通知钩子（2026-10-10 性能改造 §四.6·6.1(2)）：
-/// 喝葫芦播报原来靠 200ms 轮询读 <c>BloodBottomNum</c> 猜"喝没喝"，现在改成游戏自己那条通知。
+/// 葫芦控件（<c>BI_GourdCS</c>）的构造/销毁钩子（2026-10-10 建，2026-10-12 改用途）：
+/// 喝葫芦播报靠游戏自己的属性通知（饮数 = <c>BloodBottomNum</c>，判据见
+/// <c>b1.UI\BI_GourdCS.cs:169</c> 的 <c>186 == AttrId</c>）。
 ///
-/// <para><b>游戏自己就是这么用的</b>（反编译实锤 <c>b1.UI\BI_GourdCS.cs</c>）：
-/// <c>:37 OnUIConstruct</c> 里 <c>:42-43</c>
-/// <c>AttrContainer = B1GSUIActorMgr.Get(this).GetBattleData&lt;DS_IBUC_AttrContainer&gt;(B1ActorTag.CurPlayerActor)</c>、
-/// <c>:50 NumBindIdx = AttrContainer.BindFloatAttrsOnSetIdxValue(OnBindOnSetIdxValueChange)</c>，
-/// 回调 <c>:167-177</c> 里 <c>186 == AttrId</c> 就是饮数；<c>:183 OnUIDestruct</c> 里
-/// <c>:188 UnBindFloatAttrsOnSetIdxValue(NumBindIdx, …)</c> 解除。
-/// 通知本身声明在 <c>b1.UI\DS_IBUC_AttrContainer.cs:25</c>、解除 <c>:40</c>。</para>
-///
-/// <para>容器只能从 UI 侧拿（它的构造要一个 <c>AActor</c>，且 Mod 里没有 <c>B1GSUIActorMgr</c> 的
-/// widget 上下文）→ 所以挂在控件构造上：后置里反射取它的私有 <c>AttrContainer</c> 字段，
-/// 交给 <see cref="PopupSpeaker.HookGourdContainer"/> 订；控件销毁时退订
-/// （<c>PopupSpeaker.ResetGourdBaseline</c> 那条路也会退，换 pawn 时不会订在死对象上）。</para>
+/// <para><b>为什么还留着这两个钩子，而不是去订控件手里的容器</b>：控件手上的那个
+/// <c>AttrContainer</c>（<c>b1.UI\BI_GourdCS.cs:50</c> 从 <c>B1GSUIActorMgr</c> 取
+/// <c>GetBattleData&lt;DS_IBUC_AttrContainer&gt;(B1ActorTag.CurPlayerActor)</c>）实机上订了不响——
+/// 六个会话的日志里那条回调一次都没来过（详见 <c>PopupSpeaker</c> 里那段注释）；
+/// 而<b>玩家 pawn 的属性容器</b>（锁血订的那条）实机证到会响。两个钩子现在只当"时机"用：
+/// 控件构造 = 战斗 HUD 刚重建、玩家本体就在手边，此刻让播报侧去订 pawn 的容器；
+/// 控件销毁 = 退订。</para>
 ///
 /// <para><c>BI_GourdCS</c> 是 public 类 → 直接用 <c>typeof</c>。挂法照 <see cref="WeaponBuildPatch"/>：
 /// 自己 try/catch，挂不上只写一行警告（本项无兜底）。</para>
@@ -54,15 +50,11 @@ internal static class BIGourdPatch
         }
     }
 
-    /// <summary>控件构造完（游戏刚把 AttrContainer 拿好）→ 取它的容器交给我们订。</summary>
-    static void H_Construct(BI_GourdCS __instance)
+    /// <summary>控件构造完（战斗 HUD 刚重建、玩家本体在手边）→ 让播报侧去订玩家属性容器。</summary>
+    static void H_Construct()
     {
-        try
-        {
-            var container = AccessTools.Field(__instance.GetType(), "AttrContainer")?.GetValue(__instance) as DS_IBUC_AttrContainer;
-            PopupSpeaker.HookGourdContainer(container);
-        }
-        catch (Exception ex) { A11yLog.Warning($"[Gourd] 取 AttrContainer 异常: {ex.GetType().Name}: {ex.Message}"); }
+        try { PopupSpeaker.HookGourdContainer(); }
+        catch (Exception ex) { A11yLog.Warning($"[Gourd] 订葫芦属性异常: {ex.GetType().Name}: {ex.Message}"); }
     }
 
     /// <summary>控件销毁 → 退订（幂等；换 pawn / 重进战斗 HUD 时会重建控件）。</summary>
