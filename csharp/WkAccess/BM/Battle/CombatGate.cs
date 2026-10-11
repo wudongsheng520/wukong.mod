@@ -97,6 +97,12 @@ public static class CombatGate
     // 依据（反编译实锤，行号见 docs 与本次报告）：
     //   · 游戏口径"正在 Boss 战"就是 BossBarInfo.Count != 0
     //     —— b1\BPC_BattleMainInfoData.cs:160-163 IsInBossBattle() { return BossBarInfo.Count != 0; }
+    //     ⚠ 这个游戏口径**只认 Boss 条**：头目/精英条进的是并列的另一张表 EliteBarInfo
+    //     （b1\BPC_BattleMainInfoData.cs:41），所以 IsInBossBattle() 对头目战恒 false、
+    //     头目单位的 PlayerInBossBattle 也就恒 false。2026-10-12 第三轮实机（打广智：
+    //     头目条 07:31:53.596 亮起、事件也收到了，可闸门整场没进战斗、战斗追踪一声不响）
+    //     就是踩在这里——**事件补了，判据却没把 EliteBarInfo 算进去**。本类读表一律
+    //     "Boss 表 + 头目表"两张一起读（见 ReadBossBarActive / ResolveBossBarActors）。
     //   · 那张表在哪：b1\BPC_BattleMainInfoData.cs:38（GSBindList<UnitBarInfo> BossBarInfo）、
     //     接口 b1\IBPC_BattleMainInfoData.cs:10；取法是玩家控制器上的
     //     BGU_DataUtil.GetReadOnlyData<BPC_BattleMainInfoData>(控制器)
@@ -125,6 +131,11 @@ public static class CombatGate
     static b1.EventDelDefine.Del_Void? _onPlayerLeaveBattle;
     static Action<UnitBarInfo>? _onBossBarAdd;             // b1\GSBindList.cs:67 OnAdd
     static Action<int, UnitBarInfo>? _onBossBarRemove;     // b1\GSBindList.cs:69 OnRemove
+    /// <summary>头目那张表（<c>EliteBarInfo</c>）的增删——2026-10-12 第三轮实机补。
+    /// 它和 Boss 表是**两张并列的表**（b1\BPC_BattleMainInfoData.cs:38/41），
+    /// 写点 b1\BPS_BattleMainInfoComp.cs:OnSetEilteBar（加/删），由 :533 Evt_SetEilteBar 驱动。</summary>
+    static Action<UnitBarInfo>? _onEliteBarAdd;
+    static Action<int, UnitBarInfo>? _onEliteBarRemove;
     static bool _battleEventsSubscribed;
     /// <summary>③ 血条亮起/灭掉那两条事件（Boss + 头目），2026-10-12 补，见 <see cref="SubscribeBarActiveEvents"/>。</summary>
     static BPS_GSEventCollection? _barEvents;
@@ -163,8 +174,8 @@ public static class CombatGate
 
     /// <summary>游戏线程轮询（SceneMonitor.OnTick 调用，内部自带节流与异常保护）。
     /// <b>2026-10-12 起：订阅上游戏事件后这里整支早退</b>——进/出战斗的边沿由游戏喊
-    /// （Evt_NotifyPlayerInBattle / Evt_NotifyPlayerLeaveBattle），Boss 条增删由 BossBarInfo 的
-    /// OnAdd/OnRemove 喊，再不需要每 2 秒"读玩家 Boss 标志 + 枚举全场认人"。
+    /// （Evt_NotifyPlayerInBattle / Evt_NotifyPlayerLeaveBattle），Boss/头目血条表的增删由
+    /// BossBarInfo / EliteBarInfo 的 OnAdd/OnRemove 喊，再不需要每 2 秒"读玩家 Boss 标志 + 枚举全场认人"。
     /// 早退一律留兜底：事件没订上（_eventDriven=false）时老路径一字未改照跑——
     /// 认不出 Boss 那笔全量枚举也就只在这种情况下发生。</summary>
     public static void Poll()
@@ -346,7 +357,12 @@ public static class CombatGate
     /// 才第一次"进入战斗"，整场头目战都没算战斗（战斗追踪因此一句方位都没念）；
     /// 而这两条血条事件同一场里是**真的来了**（RebirthPointLibrary 06:37:06.226
     /// 「首次收到 Evt_SetEilteBar」就是它）。订上 = "血条亮起来/灭掉了 → 重算一次"，
-    /// 头目战照样进战斗，打死那一拍也会重算（配合 <see cref="_recentlyKilled"/> 落闸）。</para>
+    /// 打死那一拍也会重算（配合 <see cref="_recentlyKilled"/> 落闸）。</para>
+    /// <para><b>2026-10-12 第三轮实机（打广智）教训</b>：只补事件不够——判据（
+    /// <see cref="ReadBossBarActive"/> / <see cref="ResolveBossBarActors"/>）当时只读 BossBarInfo，
+    /// 头目条亮起时重算仍然找不到任何人，而事件路径**当场落闸、不会再看第二次**，于是整场静默。
+    /// 现在判据把 EliteBarInfo 一起读（并且另外订了那张表的 OnAdd/OnRemove，顺序上更稳：
+    /// 事件先到、表后写，订表才能保证重算时条目已经在表里）。</para>
     /// <para>依据：声明 <c>b1\BPS_EventCollectionCS.cs:209/211</c>（<c>Del_SetBossBar</c>，
     /// 载荷 = (单位 actor, 血量比例, IsAdd)），发点 <c>b1\BUS_UnitBarInfoComp.cs:528</c>/<c>:533</c>；
     /// 取集子 <c>BPS_EventCollectionCS.GetLocal(world)</c>——与 RebirthPointLibrary 同一张集子、同一个委托。
@@ -403,12 +419,14 @@ public static class CombatGate
     /// 同样要算——那正是"这一场可能结束了"的时刻。</summary>
     static void OnBarActived(AActor actor, float percent, bool isAdd) => EvaluateNow();
 
-    /// <summary>① 订"Boss 血条列表"的增删（第 1.1 条）。
-    /// 依据：b1\BPC_BattleMainInfoData.cs:38 声明 GSBindList&lt;UnitBarInfo&gt; BossBarInfo、
+    /// <summary>① 订"Boss 血条列表 + 头目血条列表"的增删（第 1.1 条）。
+    /// 依据：b1\BPC_BattleMainInfoData.cs:38/41 声明并列两张表
+    /// GSBindList&lt;UnitBarInfo&gt; <c>BossBarInfo</c> / <c>EliteBarInfo</c>、
     /// b1\GSBindList.cs:67/69 是它的 OnAdd/OnRemove 事件；游戏 HUD 就是这么订的
-    /// （B1UI.GSUI\BI_UnitBarListCS.cs:70-71）。写点在 b1\BPS_BattleMainInfoComp.cs:325（加）/
-    /// :334、:127（删），分别由 :528 Evt_SetBossBar（带 actor 载荷）与
-    /// b1\BUS_UnitBarInfoComp.cs:203 Evt_TryRemoveBossBarInfo 驱动。
+    /// （B1UI.GSUI\BI_UnitBarListCS.cs:70-71）。写点在 b1\BPS_BattleMainInfoComp.cs:325（Boss 加）/
+    /// :334、:127（Boss 删）与 OnSetEilteBar（头目 加/删），分别由 :528 Evt_SetBossBar（带 actor 载荷）、
+    /// b1\BUS_UnitBarInfoComp.cs:203 Evt_TryRemoveBossBarInfo 与 :533 Evt_SetEilteBar 驱动。
+    /// <b>2026-10-12 第三轮补头目表</b>：头目条永远不会进 BossBarInfo，只订 Boss 表就永远等不到头目战。
     /// 订阅成功后**立刻跑一次**（Apply() 的老办法），不等事件也不缺状态。</summary>
     static void SubscribeBossBarList()
     {
@@ -421,19 +439,24 @@ public static class CombatGate
 
         _onBossBarAdd = OnBossBarAdd;
         _onBossBarRemove = OnBossBarRemove;
+        _onEliteBarAdd = OnEliteBarAdd;
+        _onEliteBarRemove = OnEliteBarRemove;
         data.BossBarInfo.OnAdd += _onBossBarAdd;
         data.BossBarInfo.OnRemove += _onBossBarRemove;
+        data.EliteBarInfo.OnAdd += _onEliteBarAdd;
+        data.EliteBarInfo.OnRemove += _onEliteBarRemove;
         _bossBarData = data;
         _bossBarSubscribed = true;
         _eventDriven = true;
-        A11yLog.Info("[CombatGate] ✅ 已订阅 Boss 血条列表增删"
-                     + $"（BossBarInfo.OnAdd/OnRemove，当前 {data.BossBarInfo.Count} 条）——Boss 认人改事件驱动");
+        A11yLog.Info("[CombatGate] ✅ 已订阅 Boss/头目血条列表增删"
+                     + $"（BossBarInfo + EliteBarInfo 的 OnAdd/OnRemove，当前 {data.BossBarInfo.Count}"
+                     + $" / {data.EliteBarInfo.Count} 条）——Boss/头目认人改事件驱动");
 
         // 订上那一刻立刻按老办法跑一次（GSBindList 值不变不回调，不能等它自己响）
         EvaluateNow();
     }
 
-    /// <summary>退订 Boss 条（热重载/换表）。</summary>
+    /// <summary>退订 Boss/头目血条列表（热重载/换表）。</summary>
     static void UnsubscribeBossBarList()
     {
         if (_bossBarSubscribed && _bossBarData != null)
@@ -442,12 +465,16 @@ public static class CombatGate
             {
                 if (_onBossBarAdd != null) _bossBarData.BossBarInfo.OnAdd -= _onBossBarAdd;
                 if (_onBossBarRemove != null) _bossBarData.BossBarInfo.OnRemove -= _onBossBarRemove;
+                if (_onEliteBarAdd != null) _bossBarData.EliteBarInfo.OnAdd -= _onEliteBarAdd;
+                if (_onEliteBarRemove != null) _bossBarData.EliteBarInfo.OnRemove -= _onEliteBarRemove;
             }
             catch { }
         }
         _bossBarSubscribed = false;
         _onBossBarAdd = null;
         _onBossBarRemove = null;
+        _onEliteBarAdd = null;
+        _onEliteBarRemove = null;
         _bossBarData = null;
     }
 
@@ -535,6 +562,30 @@ public static class CombatGate
         EvaluateNow();
     }
 
+    /// <summary>头目血条新增（EliteBarInfo.OnAdd，写点 BPS_BattleMainInfoComp.OnSetEilteBar）→ 当拍算一次。
+    /// 订表本身（而不是只订 Evt_SetEilteBar）是因为**顺序**：事件先到、表后写，事件那一拍重算时
+    /// 表里可能还没这条，判据又会落空；订表则保证"条已经在表里了"才重算。</summary>
+    static void OnEliteBarAdd(UnitBarInfo info)
+    {
+        if (!_gotBossBarEvent)
+        {
+            _gotBossBarEvent = true;
+            A11yLog.Info("[CombatGate] 📣 首次收到 EliteBarInfo.OnAdd（头目血条出现，事件驱动认人生效）");
+        }
+        EvaluateNow();
+    }
+
+    /// <summary>头目血条移除（EliteBarInfo.OnRemove）→ 当拍算一次（"这一场可能结束了"的时刻）。</summary>
+    static void OnEliteBarRemove(int index, UnitBarInfo info)
+    {
+        if (!_gotBossBarEvent)
+        {
+            _gotBossBarEvent = true;
+            A11yLog.Info("[CombatGate] 📣 首次收到 EliteBarInfo.OnRemove（头目血条消失，事件驱动认人生效）");
+        }
+        EvaluateNow();
+    }
+
     /// <summary>读玩家控制器上那张 Boss 表（b1\BPC_BattleMainInfoData.cs:38）。
     /// 取法与游戏自己一致（b1\BUS_UnitBarInfoComp.cs:139 取的是同一个数据对象）；
     /// 直接用 <c>GetReadOnlyData&lt;BPC_BattleMainInfoData&gt;</c>，与 mod 里读
@@ -554,18 +605,22 @@ public static class CombatGate
     }
 
     /// <summary>游戏口径"正在 Boss 战" = BossBarInfo.Count != 0
-    /// （b1\BPC_BattleMainInfoData.cs:160-163 IsInBossBattle()）。读不到表返回 false
-    /// —— 与老路径"读不到玩家血条数据 → playerBossFlag=false"同口径。</summary>
+    /// （b1\BPC_BattleMainInfoData.cs:160-163 IsInBossBattle()）。
+    /// <b>2026-10-12 第三轮扩口径</b>：头目/精英那张并列表 <c>EliteBarInfo</c> 也算——
+    /// 算"有没有一场要打的架"，头目和妖王在用户眼里是同一回事（战斗追踪的等阶表里
+    /// EliteBar 本来就是第 2 档，见 <c>CombatTracker.BarRank</c>）；只认 Boss 表的话
+    /// 头目战整场没有判据可用。读不到表返回 false。</summary>
     static bool ReadBossBarActive()
     {
         var data = ReadBossBarData();
-        return data != null && data.BossBarInfo.Count != 0;
+        return data != null && (data.BossBarInfo.Count != 0 || data.EliteBarInfo.Count != 0);
     }
 
-    /// <summary>把 Boss 表里的单位解成 actor 列表（认人要用 actor 判豁免）。
+    /// <summary>把 Boss/头目两张表里的单位解成 actor 列表（认人要用 actor 判豁免）。
     /// UnitBarInfo 只有 UnitGuid（b1\UnitBarInfo.cs:5），走 b1\BGU_DataUtil.cs:267
     /// <c>GetActorByGuid(WorldContext, UnitGuid)</c> 解回 actor；解不出来的那条跳过
-    /// （宁慢不错：真一个都解不出来 → 与老路径"没人认领标志"同为 Unknown）。</summary>
+    /// （宁慢不错：真一个都解不出来 → 与老路径"没人认领标志"同为 Unknown）。
+    /// 两张表合起来读：Boss 条（<c>BossBarInfo</c>）+ 头目条（<c>EliteBarInfo</c>）。</summary>
     static List<AActor> ResolveBossBarActors()
     {
         var list = new List<AActor>();
@@ -575,18 +630,25 @@ public static class CombatGate
             if (data == null) return list;
             var world = WkUtils.GetWorld();
             if (world == null) return list;
-            var bars = data.BossBarInfo;
-            for (int i = 0; i < bars.Count; i++)
-            {
-                var info = bars[i];
-                if (info == null || string.IsNullOrEmpty(info.UnitGuid)) continue;
-                var actor = BGU_DataUtil.GetActorByGuid(world, info.UnitGuid);
-                if (actor == null || actor.IsDestroyed) continue;
-                list.Add(actor);
-            }
+            AddBarActors(world, data.BossBarInfo, list);
+            AddBarActors(world, data.EliteBarInfo, list);
         }
         catch { }
         return list;
+    }
+
+    /// <summary>把一张血条表里的条目解成 actor，追加进 <paramref name="list"/>（同一只不重复加）。</summary>
+    static void AddBarActors(UWorld world, GSBindList<UnitBarInfo> bars, List<AActor> list)
+    {
+        for (int i = 0; i < bars.Count; i++)
+        {
+            var info = bars[i];
+            if (info == null || string.IsNullOrEmpty(info.UnitGuid)) continue;
+            var actor = BGU_DataUtil.GetActorByGuid(world, info.UnitGuid);
+            if (actor == null || actor.IsDestroyed) continue;
+            if (list.Contains(actor)) continue;
+            list.Add(actor);
+        }
     }
 
     /// <summary>读当前交战状态：Boss 战 / 普通小怪战（近身才计）/ 无。
@@ -608,10 +670,11 @@ public static class CombatGate
             playerBossFlag = playerBar != null && playerBar.PlayerInBossBattle;
         }
 
-        // ①' 2026-10-12 新口径：游戏自己那张 Boss 血条表现算（BossBarInfo.Count != 0 就是 Boss 战）。
+        // ①' 2026-10-12 新口径：游戏自己那两张血条表算（Boss 条 + 头目条非空 = 有一场架要打）。
         //    它比"每帧同步到每个单位血条数据上的 PlayerInBossBattle"更直接，也带得出是谁在打。
-        var bossBarData = ReadBossBarData();
-        bool bossBarActive = bossBarData != null && bossBarData.BossBarInfo.Count != 0;
+        //    2026-10-12 第三轮：**头目条（EliteBarInfo）必须一起算**——游戏自己的 IsInBossBattle()
+        //    只认 Boss 条，头目战靠它永远认不出来（实机打广智：头目条亮起、事件收到，闸门却整场没进战斗）。
+        bool bossBarActive = ReadBossBarActive();
 
         // ② 场上怪物：Boss 条/精英条 → Boss 战；交战（IsInBattle）且近身 → 小怪战。
         //    玩家 IsInBattle 只是"仇恨"标志，远处怪亮血条也会置位——必须加距离门槛，
