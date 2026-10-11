@@ -160,6 +160,12 @@ public static class AttackAlertMonitor
     const int WAVE_CAST_LOOKBACK_MS = 8000;  // 归账用：弹波铃认最近 8s 内的起手（对 _lastCastMs 的窗口）
 
     static bool _warningsLoaded;  // 预警表一次性载入守卫（同上）
+    // 2026-10-11 补回：骨架表自己的载入守卫。原先那行 EnsureSkeletonsLoaded() 是挂在"招式表加载"
+    // 函数里的（借 _segmentsLoaded 当守卫），招式表整支删除时它跟着一起没了 → 兜底表从此一条也没载入
+    // （实机日志：11:13 那场还有「🗂 官方骨架表: 4811 条」，11:26 起只剩「🚨 预警表: 3984 条」）。
+    // 兜底表必须在场：骨架表 4838 条里有 1173 个动画不在预警表内，缺了它这些招整招不响铃
+    // （二郎神 AM_mgd_erlangshen_01_atk_18/23/58/72 等）。现在它独立成表、独立守卫。
+    static bool _skeletonsLoaded;
 
     // 2026-09-28 清理：删除"起手→命中"学习库（原 _timings / TimingEntry / LearnTiming /
     // SaveTimingsNow / EnsureTimingsLoaded / SaveTimingsSoon / TimingsPath）——它只写不读。
@@ -192,6 +198,7 @@ public static class AttackAlertMonitor
         try
         {
             EnsureWarningsLoaded();
+            EnsureSkeletonsLoaded();   // 预警表优先、它在后：排铃时 _warnings 先查，查不到才落到 _skeletons
             SubscribeGlobal(context);
             RefreshUnitSubs();
             EnsureBellTimer();
@@ -1004,6 +1011,8 @@ public static class AttackAlertMonitor
     /// JSONL {"k":"1024_102432","v":"1.931:2.071:3.467:4.433|…"}，v=变体列表，变体=判定框位置(动画秒)冒号分隔。</summary>
     static void EnsureSkeletonsLoaded()
     {
+        if (_skeletonsLoaded) return;
+        _skeletonsLoaded = true;   // 只载入一次：静态表文件，会话内不会变（2026-08-26 治每 2s 重读刷屏）
         try
         {
             var path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "attack-skeletons.bundled.json");
