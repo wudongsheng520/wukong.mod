@@ -1,5 +1,6 @@
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using b1.EventDelDefine;   // 2026-10-12：Del_Param_APawn（"操控 pawn 变了"）
 
 namespace WkAccess.BM.UI;
 
@@ -185,13 +186,31 @@ public static class PopupSpeaker
     // → BUC_AttrContainer.cs:283 订阅的是**同一个** FloatAttrs.OnSetIdxValue 事件）实机是活的：
     // 日志里有「钩子回调: attrId=…」（17 个不同 attrId）和 38 次「回满血量」。
     // 两条路取的容器在 b1\BGU_DataUtil.cs:43-46 是**同一个调用**，差别只可能在 actor——
-    // 控件那次解析没拿到玩家本体。所以直接取玩家 pawn 的容器（那个时机由控件构造钩子给）。
+    // 控件那次解析没拿到玩家本体。所以直接取玩家 pawn 的容器。
+    // 2026-10-12 第二轮实机：热加载后仍然没播报。日志给的原因不是"订错对象"，是"订得太晚"——
+    // 这一版的订阅只挂在"葫芦控件构造"一个时机上，而热加载时控件早就构造完了（本局 07:13:08 热加载，
+    // 第一次「已订」是 07:19:46，中间六分半钟压根没订上；那段时间喝的葫芦对播报来说等于没发生）。
+    // 修法：把"订一次"从独木桥改成挂在已有的对账点上——① Mod 启动/每次页面激活（EnsureSubscriptions）；
+    // ② 游戏自己的 Evt_BPS_OnControlledPawnChange（变身/换角色/过场换人）；③ 控件构造照旧保留。
+    // 三处都只是"对一次账"，引用没变直接返回，没有定时器。
     static BUC_AttrContainer? _gourdContainer;
     static Action<int, float, float>? _gourdHandler;
     static System.Threading.Timer? _gourdTimer;    // 一次性：变化后 200ms 读回复量（不是周期表）
     static float _gourdPrevHp, _gourdPrevMp;       // "喝之前"的血/气力（变化那一拍抓）
     static int _gourdDrinkLeft;                    // 喝完之后剩余饮数
     static long _lastGourdSkipLogTick;             // 垃圾读数跳过日志节流（2026-09-09）
+    /// <summary>饮数那条属性的编号（186）。<c>BI_GourdCS.cs:169</c> 自己判的是同一个数。</summary>
+    const int GourdDrinkId = (int)EBGUAttrFloat.BloodBottomNum;
+    /// <summary>本次订阅是否已经留过"回调真的到达"那一行（每次订上新容器清零）。
+    /// 2026-10-12 加：这一版之前，回调入口一行日志都没有——"没订上"和"订上了但判据挡掉"
+    /// 在日志里长得一模一样（都是什么都没有）。加这一行之后一眼能分清。</summary>
+    static bool _gourdCallbackSeen;
+    // ── 订游戏自己的"操控 pawn 变了"（变身/换角色/过场换人，2026-10-12）──
+    // 换 pawn 就是换属性容器；光靠"控件构造 / 页面激活"那几次对账，换 pawn 那一刻可能正好
+    // 不在对账点上（本例：控件那次构造落在过场里）。模式照 SkillCdMonitor.SubscribePawnChange。
+    static BPS_GSEventCollection? _gourdPawnCol;
+    static Del_Param_APawn? _gourdPawnHandler;
+    static bool _gourdPawnSubscribed;
     /// <summary>变化后等这么久再读血量/气力：治疗还没落地，同一拍读会读成 0（只报剩余）。</summary>
     const int GourdReplyDelayMs = 200;
 
@@ -287,6 +306,7 @@ public static class PopupSpeaker
         UnsubscribeGuide();
         UnsubscribePageContentProps();
         UnhookGourdContainer();
+        UnsubscribeGourdPawnChange();
         try
         {
             if (ReferenceEquals(AppDomain.CurrentDomain.GetData(SlotInstance), _token))
@@ -486,11 +506,16 @@ public static class PopupSpeaker
     // ─────────────── 订阅（一律 prop.OnValueChanged += handler；值相等不发 → 订时对账）───────────────
 
     /// <summary>换图 / 新 GameInstance 后的重订点（引用比对、幂等）。
-    /// 调用点：<see cref="NotifyPageActivated"/>（每次页面激活都顺带对一次）与 <see cref="Start"/>。</summary>
+    /// 调用点：<see cref="NotifyPageActivated"/>（每次页面激活都顺带对一次）与 <see cref="Start"/>。
+    /// <para>2026-10-12 加葫芦两件：<b>订游戏自己那条"操控 pawn 变了"</b>（变身/换角色，换 pawn 就是换容器），
+    /// 以及<b>顺带对一次葫芦容器</b>——原来只在"葫芦控件构造"那一刻订，热加载时控件早构造完了，
+    /// 于是热加载后要一直等到下一次 HUD 重建才订得上（本局实测差六分半钟）。</para></summary>
     static void EnsureSubscriptions()
     {
         SubscribeProgress();
         EnsureDropPanelSubscription();
+        SubscribeGourdPawnChange();
+        HookGourdContainer();
     }
 
     // ── (1) 打坐 + 升级 ──────────────────────────────────────────────────────
@@ -853,15 +878,18 @@ public static class PopupSpeaker
         TryAnnounce();
     }
 
-    /// <summary>挂上葫芦那条属性通知（<c>BI_GourdCS.OnUIConstruct</c> 后置补丁调用，见
-    /// <c>Patches\BIGourdCS.cs</c>——那个时机正好是"战斗 HUD 刚重建、玩家本体在手边"）。
-    /// 取玩家 pawn 的属性容器（与锁血同一条，实机证到会响）；换容器（换 pawn/重进战斗 HUD）就退旧订新。</summary>
+    /// <summary>订/对一次葫芦属性通知（幂等：引用没变直接返回）。
+    /// 调用点三处，都是"世界变了"的那一刻，没有定时器：
+    /// ① <c>EnsureSubscriptions</c>（Mod 启动 + 每次页面激活都顺带对一次）；
+    /// ② <c>Evt_BPS_OnControlledPawnChange</c>（变身/换角色/过场换人）；
+    /// ③ <c>BI_GourdCS</c> 构造钩子（战斗 HUD 刚重建，见 <c>Patches\BIGourdCS.cs</c>）。
+    /// 取玩家 pawn 的属性容器（与锁血同一条；游戏自己的血葫芦条也是订这个容器上的同一个事件）。</summary>
     public static void HookGourdContainer()
     {
         try
         {
             var player = WkUtils.GetControlledPawn();
-            if (player == null || player.IsDestroyed) return;   // 还没就绪：等下一次 HUD 重建
+            if (player == null || player.IsDestroyed) return;   // 还没就绪：等下一个时机
             var container = BGU_DataUtil.GetReadOnlyData<BUC_AttrContainer>(player);
             if (container == null) return;
             if (ReferenceEquals(container, _gourdContainer)) return;
@@ -869,9 +897,59 @@ public static class PopupSpeaker
             _gourdHandler ??= OnGourdAttrChanged;
             container.BindOneValueChanged(_gourdHandler);
             _gourdContainer = container;
+            _gourdCallbackSeen = false;   // 新订阅：第一条回调到达时留一行，证明这条通道真的通
             A11yLog.Info("[Gourd] ✅ 已订葫芦属性变化（饮数=BloodBottomNum，订在玩家属性容器上）");
         }
         catch (Exception ex) { A11yLog.Warning($"[Gourd] 订葫芦属性失败: {ex.Message}"); }
+    }
+
+    /// <summary>订游戏自己的"操控 pawn 变了"（变身/换角色/过场换人；载荷＝新 pawn）。
+    /// 换 pawn 就是换容器，当拍重订；模式照 <c>SkillCdMonitor.SubscribePawnChange</c>，
+    /// 集子取法 <c>BPS_EventCollectionCS.GetLocal(world)</c>（与战斗模块同一用法，只能 +=）。</summary>
+    static void SubscribeGourdPawnChange()
+    {
+        if (_gourdPawnSubscribed) return;
+        try
+        {
+            var world = WkUtils.GetWorld();
+            if (world == null) return;              // 世界还没起来：等下次页面激活再对一次
+            var col = BPS_EventCollectionCS.GetLocal(world);
+            if (col == null) return;
+            _gourdPawnHandler = OnGourdControlledPawnChange;
+            col.Evt_BPS_OnControlledPawnChange += _gourdPawnHandler;
+            _gourdPawnCol = col;
+            _gourdPawnSubscribed = true;
+            A11yLog.Info("[Gourd] ✅ 已订操控 pawn 变化（变身/换角色即重订葫芦容器）");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[Gourd] 订操控 pawn 变化失败（葫芦仍由启动/页面激活/控件构造三处对账）: {ex.Message}");
+        }
+    }
+
+    /// <summary>退订"操控 pawn 变了"（卸载/热重载；幂等）。</summary>
+    static void UnsubscribeGourdPawnChange()
+    {
+        try
+        {
+            if (_gourdPawnSubscribed && _gourdPawnCol != null && _gourdPawnHandler != null)
+                _gourdPawnCol.Evt_BPS_OnControlledPawnChange -= _gourdPawnHandler;
+        }
+        catch { }
+        _gourdPawnCol = null;
+        _gourdPawnHandler = null;
+        _gourdPawnSubscribed = false;
+    }
+
+    /// <summary>换操控 pawn（变身/换角色/过场换人）：当拍对一次葫芦容器（换 pawn 就是换容器）。</summary>
+    static void OnGourdControlledPawnChange(APawn pawn)
+    {
+        try
+        {
+            if (!_running || !IsSlotOwner()) return;
+            HookGourdContainer();
+        }
+        catch { }
     }
 
     /// <summary>退订葫芦属性（卸载 / 换容器 / 换 pawn 时；幂等）。</summary>
@@ -910,19 +988,38 @@ public static class PopupSpeaker
         try
         {
             if (!_running || !IsSlotOwner()) return;
-            if (attrId != (int)EBGUAttrFloat.BloodBottomNum) return;   // 186=饮数（BI_GourdCS.cs:169 同款判定）
+
+            // 到达确认（每次订上新容器只留一行）：2026-10-12 之前回调入口一行日志都没有，
+            // "压根没订上"和"订上了但被判据挡掉"在日志里长得一样（都是什么都没有）→ 分不清。
+            if (!_gourdCallbackSeen)
+            {
+                _gourdCallbackSeen = true;
+                A11yLog.Info($"[Gourd] 📣 属性回调已到达（首条: attrId={attrId} {oldValue:F0}→{newValue:F0}，"
+                             + $"饮数={GourdDrinkId}）——订阅是通的");
+            }
+
+            if (attrId != GourdDrinkId) return;   // 186=饮数（BI_GourdCS.cs:169 同款判定）
             if (!GameState.IsInGame) return;
             if (newValue >= oldValue) return;   // 上升/持平：补充或没喝，不算喝
 
+            // ── 到这一行就是"真喝了一口"：下面每一条早退都留痕（原来这两条是静默返回）──
             var player = WkUtils.GetControlledPawn();
-            if (player == null || player.IsDestroyed) return;
+            if (player == null || player.IsDestroyed)
+            {
+                A11yLog.Warning("[Gourd] 饮数下降（喝了一口）但取不到玩家本体，这一次不播");
+                return;
+            }
             float hp, mp;
             try
             {
                 hp = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.Hp);
                 mp = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.Mp);
             }
-            catch { return; }
+            catch (Exception ex)
+            {
+                A11yLog.Warning($"[Gourd] 饮数下降（喝了一口）但读不到血量/气力: {ex.GetType().Name}: {ex.Message}");
+                return;
+            }
 
             int drink = (int)System.Math.Round(newValue);
             // 饮数不可能为负：-1／0 是场景切换、玩家未就绪时的垃圾读数；血量 ≤ 0 同属未就绪。
