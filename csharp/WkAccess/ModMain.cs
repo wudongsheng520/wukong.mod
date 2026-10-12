@@ -506,7 +506,8 @@ public sealed class WkAccess : ICSharpMod
         KeyboardPoller.Stop();   // 键盘键位退订停（2026-10-10 §四.7·7.1 起是事件驱动；这一路只认按下沿，不需要补松开）
         MenuGate.Stop();         // 门自动退出的一次性确认延时放掉（2026-10-10 改事件触发后新增）
         SpatialBeep.Stop();
-        SpatialBeep.StopDodgeDedicated();   // 攻击预警第四路声道停（2026-10-13）：旧程序集不再出声
+        // 攻击预警那一声不另停：它和扫描共用同一个 _player，上面那一行已经把它停掉了（2026-10-13 同日返工，
+        // 原来的第四条声道已撤——见 SpatialBeep.PlayDodge）
         EnvironmentScanSpeaker.Stop();   // 扫描后台任务（叮声循环/延迟播报）存活标志关闭（2026-08-11）
         TalentOverviewSpeaker.Stop();    // 灵光点修正任务存活标志关闭（2026-08-11）
         EditionAwardSpeaker.Stop();

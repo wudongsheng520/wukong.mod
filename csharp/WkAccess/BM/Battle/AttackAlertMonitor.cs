@@ -1023,8 +1023,8 @@ public static class AttackAlertMonitor
             var ap = b.Actor.GetActorLocation();
             double az = EnvironmentScanner.RecalcAzimuth(ap);
             double dist = DistanceToPlayerM(b.Actor);
-            // 2026-10-13：PlayDodge 内部已改道第四条独立声道（1224.wav，见 SpatialBeep.PlayDodgeDedicated），
-            // 这里不用动——它不再跟三类扫描音抢共享声道，所以扫描的叮不会再把这一声掐掉。
+            // 2026-10-13：PlayDodge 换了音色（1224.wav，0.5 秒），调用点这里不用动——响的还是共享那条
+            // 声道（当天先开过"第四条独立声道"、用户当天拍板撤掉，口径见 SpatialBeep.PlayDodge）。
             if (SpatialBeep.IsReady) SpatialBeep.PlayDodge(az, dist);
             else A11yTolk.Speak("躲", interrupt: true);
             // 2026-10-11 清理：这里原来还记一笔 _lastBellPerUnit[b.Key]（同怪最近响铃时刻）；那本账
@@ -1093,7 +1093,7 @@ public static class AttackAlertMonitor
             _lastWaveBellMs[sub.Key] = now;
             var ap = actor.GetActorLocation();
             double az = EnvironmentScanner.RecalcAzimuth(ap);
-            // 2026-10-13：同骨架铃——PlayDodge 已改道第四条独立声道（1224.wav）。
+            // 2026-10-13：同骨架铃——PlayDodge 里换成了 1224.wav 音色（共享声道，见 SpatialBeep.PlayDodge）。
             if (SpatialBeep.IsReady) SpatialBeep.PlayDodge(az, dist);
             else A11yTolk.Speak("躲", interrupt: true);
             LogCombatEvent("beep");
