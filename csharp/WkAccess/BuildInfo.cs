@@ -509,6 +509,28 @@ internal static class BuildInfo
     /// `Evt_BGW_BeHurt`（只记汇总日志）；单位级 `Evt_PlayMontageCallback`（排铃/撤铃）+
     /// `Evt_OnNotifyStateSpawnProjectileObj`（弹波铃）。构建 0 错误 / 35 警告，行为零变化。
     /// 口径见 docs\开发进度-攻击预警探针.md §9.3；官方骨架表的验收记录见 docs\开发进度-官方骨架对账.md。
+    /// **（未发布，待用户给号）2026-10-13 新热键：询问一次气力与神力**（用户原话：
+    /// 「我现在想加一个新热键，手柄的话就是双击x键，输入类型一的手柄的话就是双击那个疾奔键，
+    /// 好像是rb来着，键盘的话就是p键，按下后，可以像按手柄x键和键盘h键那样询问一次气力和神力，
+    /// 然后播报出来，就比如：气力45%这样」）。三处入口、一个动作：
+    /// 键盘 <c>P</c>（`kb.speak.staminaEnergy`，守卫与 `H` 同款）、手柄**双击 `X`**（输入类型二）／
+    /// **双击 `RB`**（输入类型一，两下都得是短按 ≤400ms）。
+    /// **属性取号（反编译实锤，不是猜的）**：气力 = `Stamina`(158)/`StaminaMax`(8)——游戏屏幕上那行
+    /// 「气力」就是它（词表 108=气力），游戏自己的气力组件也写死 158（`b1\BUS_StaminaComp.cs:66`）、
+    /// 绿条绑同一对（`b1.UI\DSPlayerBar.cs:21`）；神力 = `CurEnergy`(188)/`TransEnergyMax`——
+    /// 变身那条"神通力"，游戏自己的神力条绑这对号（`b1.UI\DSTransCS.cs:18`，变化处理
+    /// `BI_TransCS.cs:154-160` 写死 188）。
+    /// **实现**：`BM\Battle\BattleStatusReader.ReadStaminaEnergy()`（两个百分比，0-100 夹住；
+    /// 上限 ≤0 的那条返回 null）→ `BattleSpeaker.OnStaminaEnergyKeyShortPress`（拼话与播报，
+    /// 交互守卫与单击那条一字不差）→ 键盘走 `KeyboardHotkeys.SpeakStaminaEnergy`，
+    /// 手柄走 `XInputPoller.StatusKeyReleased` 里新加的"两次有效松开 ≤ 500ms = 双击"判定。
+    /// **两条口径都是用户当天在两个方案里选的**：① **双击第一下不拦**（第一下照念全量状态、
+    /// 随即被气力/神力那句打断）——换来单击状态播报零延迟，那是最高频的键；
+    /// ② **神力上限为 0 就不念那一段**（还没解锁变身/精魄那类能力），与葫芦剩余同一口径，
+    /// 绝不念成「神力0%」；两条都读不到才说"无法读取玩家状态"。
+    /// 双击窗口取 500ms（左摇杆双击那一档；十字键那三个是 400ms）。
+    /// 键位表（`docs\键位配置表-20261011.md` §二/§四）与键盘表
+    /// （`docs\键盘键位表-20261003.md` §二十五）已同步。构建 0 错误 / 35 警告。
     internal const string ModVersion = "26.10.10.8";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

@@ -95,6 +95,10 @@ public static class XInputPoller
     const long DOUBLE_PRESS_MS = 400;   // 双击阈值（两次松开间隔 ≤400ms=双击：对应锁的传送询问，08.22.5）
     const long L3_DOUBLE_MS = 500;   // 左摇杆双击窗口（2026-09-16：导航中双击=主动重询路线）
     const long RB_TAP_MS = 400;   // 类型一：RB（疾奔键）算"短按"的上限——按住超过它=在疾奔，松手不念状态
+    /// <summary>状态键双击窗口（2026-10-13）：两次"有效松开"间隔 ≤ 它 = 双击 → 改念气力/神力。
+    /// 取 500ms：与左摇杆双击（<see cref="L3_DOUBLE_MS"/>）同一档，比十字键那三个的 400ms 宽松一点
+    /// ——状态查询用不着手那么快，双击太紧反而按不出来。</summary>
+    const long STATUS_DOUBLE_MS = 500;
     /// <summary>LT 算"短按"的上限（2026-10-09 路标声呐）：按住超过它一律不算（类型一按住 LT 是在舞棍花）。
     /// 与类型一 RB 那条同一个量级（<see cref="RB_TAP_MS"/>），判定做在松开那一下。</summary>
     const long LT_TAP_MS = 400;
@@ -129,6 +133,10 @@ public static class XInputPoller
     /// <summary>LT 按下时刻（2026-10-09 路标声呐）：松开时按按住时长与"按住期间碰没碰别的键"区分
     /// "干净地短按一下"与"在放组合键/在舞棍花"，0=这一轮没记到按下沿（当长按处理，不算短按）。</summary>
     static long _ltDownAt;
+    /// <summary>状态键（类型二 X / 类型一 RB）最近一次"有效松开"时刻：0 = 没有待判定的前一按。
+    /// 2026-10-13 起用于双击判定——双击改念气力/神力（<see cref="StatusKeyReleased"/>）。</summary>
+    static long _xReleasedAt;
+    static long _rbReleasedAt;
     /// <summary>这一轮 LT 按住期间碰过别的键没有（组合键集合里出现任意一位就算）：
     /// 碰过 = 那是在放法术/技能/拍照那类组合，松手绝不当成"短按一下"（2026-10-09）。</summary>
     static bool _ltChordDuringHold;
@@ -882,7 +890,12 @@ public static class XInputPoller
     /// 守卫：组合静默闸门；输入型页面打开时不响应；教学序章地图不响应；
     /// 剧情菜单打开时不响应（菜单契约：只有上下/A/长按上有效，其余按键全部忽略——2026-08-11 排查补齐）；
     /// "面前有交互物就静默"那条守卫在 BattleSpeaker 内（游戏线程）——类型二是因为 X 就是
-    /// 交互键才需要它，类型一的 RB 照走同一条路（用户 2026-10-06 要求参照类型二）。</summary>
+    /// 交互键才需要它，类型一的 RB 照走同一条路（用户 2026-10-06 要求参照类型二）。
+    /// <para><b>2026-10-13 双击</b>（用户原话「手柄的话就是双击x键，输入类型一的手柄的话就是
+    /// 双击那个疾奔键，好像是rb来着」）：同一个松开沿上再看一眼"上一次有效松开是不是就在
+    /// <see cref="STATUS_DOUBLE_MS"/> 之内"——是就是双击，改念气力/神力百分比
+    /// （<see cref="BattleSpeaker.OnStaminaEnergyKeyShortPress"/>），单击那套一字未动。
+    /// 类型一的"短按"判定对两下都生效（RB 按住那两下本来就按 statusUp 拦掉了）。</para></summary>
     static void StatusKeyReleased(bool typeA, long rbHeldMs)
     {
         string statusKey = typeA ? "RB" : "X";
@@ -890,11 +903,25 @@ public static class XInputPoller
         if (statusUp)
         {
             bool inputBlocked = EnvironmentScanSpeaker.IsInputPageBlocked();
+            bool storyMenu = NavMenu.CurrentMode == NavMenu.Mode.Selecting
+                             || NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm;
+            long now = Environment.TickCount;
+            // 双击 = 两次"有效松开"间隔 ≤ STATUS_DOUBLE_MS（与十字键那三个双击同一把尺子：
+            // 松到松，不是按到按）。2026-10-13 用户要求：双击改念气力/神力。
+            // **第一下不拦**（用户在"不延迟"与"第一下等 0.4 秒"里选了前者）——所以双击时会先
+            // 听到半句全量状态、随即被气力/神力那句打断，换来的是单击状态播报零延迟。
+            long lastRelease = typeA ? _rbReleasedAt : _xReleasedAt;
+            bool isDouble = lastRelease != 0 && now - lastRelease <= STATUS_DOUBLE_MS;
+            // 长按/组合闸门/输入页/教学/剧情菜单里的松开不参与双击计时（照抄十字键那三个，
+            // 防跨场景误判：菜单里那一下不该和回来后的第一下凑成"双击"）。
+            long stamp = (!_chordGate && !inputBlocked && !GameState.IsTutorialMap && !storyMenu) ? now : 0;
+            if (typeA) _rbReleasedAt = stamp; else _xReleasedAt = stamp;
+
             if (_chordGate)
             {
                 A11yLog.Debug($"[XInputPoller] {statusKey} 键忽略: 组合静默闸门（{DescribeChordKey(typeA)}）");
             }
-            else if (NavMenu.CurrentMode == NavMenu.Mode.Selecting || NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
+            else if (storyMenu)
             {
                 A11yLog.Debug($"[XInputPoller] {statusKey} 键忽略: 剧情菜单/传送确认打开");
             }
@@ -905,6 +932,14 @@ public static class XInputPoller
             else if (GameState.IsTutorialMap)
             {
                 A11yLog.Debug($"[XInputPoller] {statusKey} 键忽略: 教学序章地图");
+            }
+            else if (isDouble)
+            {
+                // 交互守卫只跟"交互键"走（用户 2026-10-06 口径，2026-10-13 的新查询照走同一条）：
+                // 类型二的状态键 X 就是交互键 → 套守卫；类型一的 RB 是疾奔键 → 不套。
+                bool isInteractKey = !typeA;
+                A11yLog.Info($"[XInputPoller] {statusKey} 键双击（气力/神力查询，输入类型{(typeA ? "一" : "二")}）");
+                FThreading.RunOnGameThread(() => BattleSpeaker.OnStaminaEnergyKeyShortPress(isInteractKey));
             }
             else
             {
@@ -953,6 +988,10 @@ public static class XInputPoller
                 _ltDownAt = 0;
                 _ltChordDuringHold = false;
                 _rtDownNow = false;
+                // 2026-10-13：状态键的双击计时一并作废（不然"上把退出前按的那一下"可能和
+                // 回来后的第一下凑成双击，念出气力/神力而不是全量状态）。
+                _xReleasedAt = 0;
+                _rbReleasedAt = 0;
                 // 2026-10-05：出游戏内（加载/主菜单/回标题）时把属性菜单收掉——
                 // 下面是"离开披挂页自动关闭"那一段，出游戏内之后不再跑，不收就会把菜单状态带过场景。
                 if (PlayerAttrMenu.IsOpen) PlayerAttrMenu.Close();

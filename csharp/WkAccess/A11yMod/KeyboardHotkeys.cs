@@ -133,6 +133,17 @@ internal static class KeyboardHotkeys
         BattleSpeaker.OnStatusKeyShortPress(isInteractKey: false);
     }
 
+    /// <summary>P：询问一次气力与神力（百分比，"气力45%，神力80%"）——手柄那两下的键盘等价键
+    /// （2026-10-13 用户要求「键盘的话就是p键」，手柄是双击 X / 双击 RB）。
+    /// 守卫与 H 完全同一套（<see cref="WorldKeyOk"/>）；P 不是游戏的交互键，所以不套交互守卫。
+    /// 神力上限为 0（还没解锁变身/精魄那类能力）时那一段不念，只念气力。</summary>
+    public static void SpeakStaminaEnergy()
+    {
+        Fire("P 气力神力");
+        if (!WorldKeyOk("P 气力神力")) return;
+        BattleSpeaker.OnStaminaEnergyKeyShortPress(isInteractKey: false);
+    }
+
     // ── 锁定 / 解锁（只有一个入口：回车）──────────────────────
     // 2026-10-04 用户要求统一入口，分两步走完：
     //   ① 先加回车的三类分发（见 LockScannedTarget）；

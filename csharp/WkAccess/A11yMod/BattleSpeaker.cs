@@ -9,6 +9,8 @@ namespace WkAccess.A11yMod;
 /// 战斗辅助播报编排：
 /// 1) X 键单击（键盘上还有 H 键，同一个入口）= 播报自己状态（血量/蓝量/棍势/葫芦剩余）；
 ///    交互守卫（面前 5 米有交互物）静默透传。
+/// 1.5) 手柄双击 X / 双击 RB（键盘上还有 P 键，2026-10-13 新加）= 只播报气力/神力百分比
+///    （<see cref="OnStaminaEnergyKeyShortPress"/>，同一条交互守卫）。
 /// 2) 双方伤害实时播报：合并窗口（直接伤害 150ms 累计一次 interrupt；玩家受击同窗口）。
 ///    玩家受击另加"连续同值"检测（2026-08-13）：中毒/灼烧持续掉血时开头播报"连续受击"、
 ///    结束后汇总"共受击X血"，逐跳"受击3"不再刷屏；稀疏/异值受击完全走原窗口，手感不变。
@@ -384,6 +386,54 @@ public static class BattleSpeaker
         catch (Exception ex)
         {
             A11yLog.Error($"[BattleSpeaker] 异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>「双击 X（输入类型二）/ 双击 RB（输入类型一）/ 键盘 P」这一下：只念气力与神力的百分比。
+    /// <para>用户 2026-10-13 原话：「可以像按手柄x键和键盘h键那样询问一次气力和神力，然后播报出来，
+    /// 就比如：气力45%这样」。念法 = <c>气力45%，神力80%</c>（两段都有才念两段）。</para>
+    /// <para>守卫与 <see cref="OnStatusKeyShortPress"/> 一字不差：类型二那两下的键就是交互键
+    /// （X），面前有可交互物就静默透传；类型一的 RB 与键盘 P 不套交互守卫。</para>
+    /// <para><b>神力上限为 0 就不念那一段</b>（还没解锁变身/精魄那类能力时 <c>TransEnergyMax</c> = 0），
+    /// 与葫芦剩余那条同一口径：宁可少一段，绝不念成「神力0%」。两段都读不到才说"无法读取玩家状态"。</para>
+    /// <para><b>双击的第一下不拦</b>（用户 2026-10-13 在两个方案里选了"不延迟"）：第一下照走全量状态播报，
+    /// 所以双击时会先听到半句状态、随即被这一句打断；换来的是单击状态播报零延迟。</para></summary>
+    public static void OnStaminaEnergyKeyShortPress(bool isInteractKey)
+    {
+        try
+        {
+            if (isInteractKey && BattleStatusReader.HasInteractableNearby())
+            {
+                A11yLog.Debug("[BattleSpeaker] 守卫：附近有交互物，交互键透传（气力/神力查询静默）");
+                return;
+            }
+
+            var st = BattleStatusReader.ReadStaminaEnergy();
+            if (st == null)
+            {
+                A11yTolk.Speak("无法读取玩家状态", interrupt: true);
+                return;
+            }
+
+            var s = st.Value;
+            var parts = new List<string>();
+            if (s.StaminaPct is int sp) parts.Add($"气力{sp}%");
+            if (s.EnergyPct is int ep) parts.Add($"神力{ep}%");
+            if (parts.Count == 0)
+            {
+                // 两条上限都是 0（气力还没就绪 / 神力还没解锁）：不念空话，也不留静默出口
+                A11yLog.Info("[BattleSpeaker] 气力与神力都读不到（上限 ≤ 0），本次只提示读不到");
+                A11yTolk.Speak("无法读取玩家状态", interrupt: true);
+                return;
+            }
+
+            var text = string.Join("，", parts);
+            A11yLog.Debug($"[BattleSpeaker] 气力/神力: {text}");
+            A11yTolk.Speak(text, interrupt: true);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[BattleSpeaker] 气力/神力播报异常: {ex.Message}");
         }
     }
 

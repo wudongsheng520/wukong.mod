@@ -5,8 +5,8 @@ using WkAccess.BM.Navigation;
 namespace WkAccess.BM.Battle;
 
 /// <summary>
-/// 战斗状态读取：玩家三围（血量/法力/棍势）+ 交互守卫查询。
-/// 供 X 键查询（BattleSpeaker）使用。
+/// 战斗状态读取：玩家三围（血量/法力/棍势）+ 气力/神力 + 交互守卫查询。
+/// 供状态键查询（BattleSpeaker）使用。
 /// </summary>
 public static class BattleStatusReader
 {
@@ -46,6 +46,53 @@ public static class BattleStatusReader
             A11yLog.Warning($"[BattleStatusReader] 读取玩家状态异常: {ex.Message}");
             return null;
         }
+    }
+
+    /// <summary>气力/神力的百分比快照（2026-10-13 新热键用：手柄双击 X / 双击 RB、键盘 P）。
+    /// <para><b>气力</b> = <c>EBGUAttrFloat.Stamina</c>(158) / <c>StaminaMax</c>(8)：
+    /// 就是游戏屏幕上那行「气力」（词表 108=气力，见 docs\披挂页玩家属性菜单校准-20261011.md §2.1）；
+    /// 游戏自己的气力组件认的也是 158（<c>b1\BUS_StaminaComp.cs:66</c>）。</para>
+    /// <para><b>神力</b> = <c>EBGUAttrFloat.CurEnergy</c>(188) / <c>TransEnergyMax</c>：
+    /// 变身用的那条"神通力"，游戏自己的神力条绑的就是这两个号
+    /// （<c>b1.UI\DSTransCS.cs:18</c>，变化处理 <c>b1.UI\BI_TransCS.cs:154-160</c> 写死 188）。</para>
+    /// <para>两个百分比都可能为 <c>null</c>：气力 = 上限读不到，神力 = 上限为 0
+    /// （还没解锁变身/精魄那类能力）→ 调用方省略那一段，绝不念成「神力0%」。</para></summary>
+    public struct StaminaEnergyStatus
+    {
+        public int? StaminaPct;
+        public int? EnergyPct;
+    }
+
+    /// <summary>读当前操控 pawn 的气力/神力百分比（返回 null = 玩家不可用）。</summary>
+    public static StaminaEnergyStatus? ReadStaminaEnergy()
+    {
+        try
+        {
+            var player = WkUtils.GetControlledPawn();
+            if (player == null || player.IsDestroyed) return null;
+            return new StaminaEnergyStatus
+            {
+                StaminaPct = PercentOf(BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.Stamina),
+                                       BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.StaminaMax)),
+                EnergyPct = PercentOf(BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.CurEnergy),
+                                      BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.TransEnergyMax)),
+            };
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[BattleStatusReader] 读取气力/神力异常: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>百分比（0-100 四舍五入，夹在 0-100 内防切图时读到负数）；上限 &lt;= 0 = 这条读不到 → null。</summary>
+    static int? PercentOf(float cur, float max)
+    {
+        if (!(max > 0f)) return null;
+        float pct = cur / max * 100f;
+        if (pct < 0f) pct = 0f;
+        if (pct > 100f) pct = 100f;
+        return (int)System.Math.Round(pct);
     }
 
     /// <summary>面前 InteractGuardRadiusM 内是否有可交互物（X 键交互守卫）。

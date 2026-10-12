@@ -436,8 +436,8 @@ public static class SettingsRegistry
         _groups.Add(KeyGroup);
     }
 
-    /// <summary>「键位设置」组的条目 = 键位表里"玩家可改"的那些键（按表的登记顺序：扫描 6 → 播报 5 →
-    /// 菜单与操作 9），末尾再挂一条「键位恢复默认」。
+    /// <summary>「键位设置」组的条目 = 键位表里"玩家可改"的那些键（按表的登记顺序：扫描 6 → 播报 6 →
+    /// 菜单与操作 9，播报那一组 2026-10-13 多了一条 P＝气力/神力），末尾再挂一条「键位恢复默认」。
     ///
     /// <para><b>条目播报</b>：名字取键位表里的中文名，值是当前键（<c>ValueProvider</c> 现读，
     /// 改完立刻变），位置序号由 <see cref="SettingGroup.HideItemIndex"/> 关掉
