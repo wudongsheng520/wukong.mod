@@ -86,3 +86,16 @@ docs(DLL): 添加 GameDLL 类导航文档
 lua(WkUIHook): 更新读屏焦点跟随逻辑
 chore: 忽略 mod 文件夹软连接
 ```
+
+## 附件区（`release/`，不进 git）
+
+`release/` 已在 `.gitignore` 里（只留打包脚本与发布产物在本地）。
+
+> **`release/操作键位说明.txt` 由用户手工维护：未经用户明确允许，不要修改这个文件**
+> ——措辞、格式、错别字、条目增删都别动（2026-10-13 用户明确要求）。
+> 它随包发布，并作为 `WkAccess-keybindings.txt` 单独挂在 GitHub Releases（项目的"云端附件区"）上，
+> 上传命令见 `tools\release-upload.ps1` 头部的 `-ExtraFile 'release\操作键位说明.txt=WkAccess-keybindings.txt'`
+> （远端名必须纯 ASCII，否则会被 GitHub 改名成 `default.txt`）。
+> 用户改完这份文件并要求"同步到云"时：把本地这份**原样**（字节一致）传到对应 release 上
+> ——GitHub 没有"替换附件内容"的接口，只能先删旧附件、再传同名新附件。
+
