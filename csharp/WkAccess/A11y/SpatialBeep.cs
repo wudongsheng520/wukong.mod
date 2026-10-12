@@ -67,6 +67,40 @@ public static class SpatialBeep
     static SpatialPingProvider? _markerProvider;
     static readonly object _markerLock = new object();
 
+    // 攻击预警"躲"音专用声道（2026-10-13 用户需求，计划 docs\攻击预警提示音-实施计划.md）：**第四路**，
+    // 独立播放器，与共享声道（三类扫描/近距叮）、信标声道、路标声呐声道四方互不抢占、可同时响。
+    // 音效是 1224.wav（用户给的素材，砍掉拖尾只留 0.5 秒）：**独立字段，绝不跟别的样本共用**。
+    // 换这一路的病根：老路子走共享 _player（PlayCore 里 `_player.Stop()`），战斗中一按扫描，
+    // 扫描的"叮"就把正在响的"躲"音掐掉，反过来也一样。
+    static float[]? _sampleDodge;                 // 攻击预警音效（1224.wav），null 则回退合成"躲"音 _pingDodge
+    static WaveOutEvent? _dodgePlayer;
+    static SpatialPingProvider? _dodgeProvider;
+    static readonly object _dodgeLock = new object();
+
+    /// <summary>攻击预警提示音音量（0~100，<b>默认 50</b>，与另两路的 100 不同——为什么见 <see cref="DodgeGain"/>）。
+    /// 运行时真值在这里，元数据/持久化在 SettingsRegistry（唯一真相源）。</summary>
+    static int _dodgeVolume = 50;
+
+    /// <summary>攻击预警提示音音量（0~100）：面板读它显示（与 <c>WaypointSonar.Volume</c> 同款）。</summary>
+    public static int DodgeVolume => _dodgeVolume;
+
+    /// <summary>这一路的<b>总增益</b>（线性，写死；= 10^(15/20) × 2 = 11.2468）。
+    /// <para><b>为什么是这个数</b>：用户 2026-10-13 听完四档增益对比后定「加15分贝的那个，且在设置菜单里是
+    /// 50 的档位」——即 <b>音量条 50 档 = +15.00 dB</b>。音量条走的是 <c>gainScale</c>（vol/100），
+    /// 50 档要得 ×5.6234 ⇒ 100 档 = ×11.2468（+21.02 dB，玩家嫌小还能再往上拧）；0 档 = 彻底静音。</para>
+    /// <para><b>为什么走 compress 而不是 gainScale</b>：<see cref="SpatialPingProvider.SetTargetCore"/> 里
+    /// <c>_gainScale</c> 被夹在 0~1（既有一路都 ≤1），而 <c>compress</c>（"整条曲线压缩系数"）是允许 >1 的
+    /// 现成口子——路标声呐用它把整条曲线压矮（0.85），这里反过来把它抬起来。<b>形状不变</b>：还是每米 −6%、
+    /// 地板同比例（<see cref="DodgeGainFloor"/>），只是整条曲线变高。</para>
+    /// <para><b>代价是量过的、也跟用户讲明了</b>：1224 过 HRTF 全 72 方位最差峰值 0.4816（-6.35 dBFS），
+    /// 乘这个增益后是 +8.62 dBFS ⇒ 最差方位削波 8.6 dB（现状那个合成躲音本来就削 4.5 dB）。
+    /// 账在计划文档 §二，用户明确要这个响度。</para></summary>
+    const double DodgeGain = 2.0 * 5.623413251903491;
+
+    /// <summary>这一路的"最轻档"（距离地板增益）：与另三路同形——<c>0.2 × 总增益</c>。
+    /// 这样"远端贴到地板"的距离仍精确落在同一处，只是整条曲线按 <see cref="DodgeGain"/> 抬高。</summary>
+    const double DodgeGainFloor = 0.2 * DodgeGain;
+
     /// <summary>路标声呐音量（0~100，默认 100）：乘在已有的距离衰减之上（与三类扫描音量同款做法，计划 §3.1）。
     /// 运行时真值在这里，元数据/持久化在 SettingsRegistry（唯一真相源）。
     /// <para>2026-10-09 这路上改了三回（以现在为准）：① 先按实机"远距离听不清"改成**响度不随距离衰减**
@@ -138,6 +172,8 @@ public static class SpatialBeep
             }
             // 路标声呐专用声道初始化（2026-10-09）：第三路独立设备，与上面两路互不抢占
             EnsureMarkerChannel();
+            // 攻击预警专用声道初始化（2026-10-13）：第四路独立设备，与上面三路互不抢占
+            EnsureDodgeChannel();
             A11yLog.Info($"[SpatialBeep] ✅ HRIR 加载完成（{AZ_COUNT} 方位），引擎就绪");
             return true;
         }
@@ -155,11 +191,16 @@ public static class SpatialBeep
         PlayCore(_ping, azimuthDeg, distMeters, 0.15);
     }
 
-    /// <summary>攻击预警"躲"音（学习数据调度，命中前 lead 时刻）：高频短促，从攻击者方向传来。</summary>
+    /// <summary>攻击预警"躲"音（学习数据调度，命中前 lead 时刻）：从攻击者方向传来。
+    /// <para><b>2026-10-13 起整个改道</b>（用户需求：换音色 1224 + 开第四条独立通道；口径与实测账见
+    /// <c>docs\攻击预警提示音-实施计划.md</c>）：本方法只剩一个转发壳，实体在
+    /// <see cref="PlayDodgeDedicated"/>——走 <c>_dodgePlayer</c>，不再跟三类扫描音抢共享 <c>_player</c>。
+    /// <b>为什么保留这个名字不删</b>：两个调用点（<c>AttackAlertMonitor</c> 的骨架铃与弹波铃）继续用同一个
+    /// 入口；回退链（没音效文件 → 合成"躲"音）在实体方法里面，而"音量调到 0"是彻底不响，
+    /// 不会再掉回共享声道出声。</para></summary>
     public static void PlayDodge(double azimuthDeg, double distMeters)
     {
-        if (_pingDodge == null) return;
-        PlayCore(_pingDodge, azimuthDeg, distMeters, 0.2);
+        PlayDodgeDedicated(azimuthDeg, distMeters);
     }
 
     // ── 三类扫描（2026-09-23 M2，计划 §5.1~5.3）────────────────────────
@@ -435,6 +476,88 @@ public static class SpatialBeep
         lock (_markerLock)
         {
             try { _markerPlayer?.Stop(); } catch { }
+        }
+    }
+
+    // ── 攻击预警声道（2026-10-13 用户需求，计划 docs\攻击预警提示音-实施计划.md）────────────────
+    //
+    // 用途：把"敌人要打你了"这一下"躲"音从共享声道里搬出来——原来它跟三类扫描音、近距叮挤一条
+    // （PlayCore 每次开播都 `_player.Stop()`），战斗中一按扫描就把预警音掐掉。现在第四路独立。
+    // 音效 1224.wav 由用户提供（原是 0.99 秒的 ogg，实测"开头就是最响的一下、后面 0.6 秒是几乎听不见的
+    // 拖尾"，按"要干脆和明显"砍到 0.5 秒）；文件缺失时回退合成"躲"音，保证框架在没素材的机器上照样能听。
+
+    /// <summary>补建攻击预警声道（幂等）。老静态状态经热重载上来时 _dodgePlayer 还不存在，
+    /// 不补的话预警音会整个哑掉（"敌人要打我却不响"）。</summary>
+    static void EnsureDodgeChannel()
+    {
+        lock (_dodgeLock)
+        {
+            if (_dodgePlayer != null) return;
+            try { _dodgePlayer?.Stop(); _dodgePlayer?.Dispose(); } catch { }   // 防御性：与上面三条声道同款写法
+            try { _dodgePlayer = new WaveOutEvent(); } catch { }
+        }
+    }
+
+    /// <summary>加载攻击预警音效（可选，<c>1224.wav</c>，放在 mod 目录根）。失败/不存在 → 返回 false，
+    /// 播放时自动回退合成"躲"音。<b>独立字段</b>（见上面那段注释，绝不与别的样本共用）。</summary>
+    public static bool TryLoadDodgeSample(string path)
+    {
+        var s = LoadSampleFile(path);
+        _sampleDodge = s;
+        if (s == null) return false;
+        A11yLog.Info($"[SpatialBeep] 攻击预警音效加载完成: {Path.GetFileName(path)}，样本={s.Length}");
+        return true;
+    }
+
+    /// <summary>攻击预警提示音音量（0~100，默认 50）。由 SettingsRegistry 统一调用（面板/持久化）。</summary>
+    public static void SetDodgeVolume(int percent)
+    {
+        _dodgeVolume = Math.Max(0, Math.Min(100, percent));
+    }
+
+    /// <summary>攻击预警专用播放：走 <c>_dodgePlayer</c>，不跟另外三条声道抢。
+    /// 返回"是不是真的响了"（音量为 0 / 引擎没就绪 → false）。
+    /// <para><b>增益</b>：走 <c>compress</c> 那条路（见 <see cref="DodgeGain"/>），音量条仍是 <c>gainScale</c>；
+    /// 但<b>只有 1224.wav 在的时候才抬</b>——回退的合成"躲"音本来就响（实测最差方位已削 4.5 dB），
+    /// 再乘 11 倍会削成一片噪声，所以回退时 compress = 1.0（等于老行为，只是换了条声道）。</para>
+    /// <para>方向性照旧交给 HRTF；<b>不做方位跟随</b>——老的 PlayDodge 也不跟，本次不动这个行为。</para></summary>
+    public static bool PlayDodgeDedicated(double azimuthDeg, double distMeters)
+    {
+        int vol = _dodgeVolume;
+        if (vol <= 0) return false;                                   // 静音：连播放器都不占
+        EnsureDodgeChannel();
+        if (_dodgePlayer == null || _hrirs == null) return false;
+        bool custom = _sampleDodge != null;
+        var tone = _sampleDodge ?? _pingDodge;                        // 没音效文件 → 回退合成"躲"音
+        if (tone == null) return false;
+        double gain = custom ? DodgeGain : 1.0;
+        lock (_dodgeLock)
+        {
+            try
+            {
+                _dodgeProvider = new SpatialPingProvider(_hrirs, tone);
+                // 地板同比例抬高（保持"每米 −6%、远端贴地板的距离"与另三路同形）；
+                // 回退合成音那一支的 compress = 1.0，地板就是老行为那个 0.2。
+                _dodgeProvider.SetTarget(azimuthDeg, distMeters, custom ? DodgeGainFloor : 0.2, vol / 100.0, gain);
+                _dodgePlayer.Stop();
+                _dodgePlayer.Init(_dodgeProvider);
+                _dodgePlayer.Play();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                A11yLog.Error($"[SpatialBeep] 攻击预警 Play 异常: {ex.Message}");
+                return false;
+            }
+        }
+    }
+
+    /// <summary>停攻击预警声道（卸载 / 热重载时调；不停的话旧程序集还在响）。</summary>
+    public static void StopDodgeDedicated()
+    {
+        lock (_dodgeLock)
+        {
+            try { _dodgePlayer?.Stop(); } catch { }
         }
     }
 

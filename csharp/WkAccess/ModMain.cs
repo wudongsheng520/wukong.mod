@@ -99,6 +99,10 @@ public sealed class WkAccess : ICSharpMod
         // 内容 = 用户在 12 个候选里选定的第 9 个（0.800 秒）；以后换音效丢同名文件覆盖即可，不用改代码。
         // 少了这一行不会报错，但声呐会退回合成音——所以"响的不是这个音"时先看日志里有没有这一行成功。
         SpatialBeep.TryLoadMarkerSample(Path.Combine(modDir, "lubiao.wav"));
+        // 攻击预警音效（2026-10-13 用户需求，计划 docs\攻击预警提示音-实施计划.md）：文件名 1224.wav，
+        // 内容 = 用户给的素材砍掉拖尾只留 0.5 秒（保持原始电平；+15 dB 那档增益写在代码里，
+        // 音量条 50 档 = 用户听着正好的响度）。缺失时回退合成"躲"音——"响的不是这个音"时先看日志有没有这一行。
+        SpatialBeep.TryLoadDodgeSample(Path.Combine(modDir, "1224.wav"));
         // 复查播报记录（F3 设置菜单 → 首页「复查记录」）：读回 mod 目录"复查记录.txt"
         // （热重载/重装 mod 都不丢，2026-09-21 用户方案）。必须早于下面各处播报，否则开局那几句会记不上。
         SpeechHistory.Init(modDir);
@@ -502,6 +506,7 @@ public sealed class WkAccess : ICSharpMod
         KeyboardPoller.Stop();   // 键盘键位退订停（2026-10-10 §四.7·7.1 起是事件驱动；这一路只认按下沿，不需要补松开）
         MenuGate.Stop();         // 门自动退出的一次性确认延时放掉（2026-10-10 改事件触发后新增）
         SpatialBeep.Stop();
+        SpatialBeep.StopDodgeDedicated();   // 攻击预警第四路声道停（2026-10-13）：旧程序集不再出声
         EnvironmentScanSpeaker.Stop();   // 扫描后台任务（叮声循环/延迟播报）存活标志关闭（2026-08-11）
         TalentOverviewSpeaker.Stop();    // 灵光点修正任务存活标志关闭（2026-08-11）
         EditionAwardSpeaker.Stop();

@@ -240,6 +240,19 @@ public static class SettingsRegistry
         // 名字以前看着"有代码读"，其实是日志前缀 "[AttackAlert] " 命中的。
         Bool(battle, "battle.attackAlert", "攻击预警提示音", true,
             () => AttackAlertMonitor.Enabled, AttackAlertMonitor.SetEnabled);
+        // 攻击预警提示音音量（2026-10-13 用户需求，计划 docs\攻击预警提示音-实施计划.md）：
+        // 1224.wav 换上来之后，这一路有了自己的独立声道（第四路，见 SpatialBeep.PlayDodgeDedicated），
+        // 于是配一个 0~100 的音量条。**默认 50，不是别的路的 100**：用户听完四档增益对比后定
+        // 「加15分贝的那个，且在设置菜单里是50的档位」——50 档就是他听着正好的响度（实得 +15.00 dB），
+        // 嫌小可以往上拧到 100（+21.02 dB），0 档彻底静音（连播放器都不占）。
+        // ★ **本条是故意插队的**。此前两轮定过"新条目一律加末尾、不许插队，盲人靠第几条记路径"
+        //   （见下面「战斗追踪」与「路标声呐」两处注释里那句一模一样的话）。2026-10-13 用户明确要求
+        //   "紧贴在「攻击预警提示音」下面"，所以**破例一次**，序号整体后移一位：
+        //   本条 = 第 9；伤害播报 9→10；环境生物扫描 10→11；战斗追踪 11→12。
+        //   下一个改这个菜单的人：别把这条挪到末尾（那等于又把序号打乱一次），也别拿"不许插队"来纠正它。
+        Int(battle, "battle.attackAlertVolume", "攻击预警提示音音量",
+            50, 0, 100, 1, "%",
+            () => SpatialBeep.DodgeVolume, v => SpatialBeep.SetDodgeVolume(v));
         Bool(battle, "battle.damageSpeech", "伤害播报", true,
             () => BattleSpeaker.Enabled, BattleSpeaker.SetEnabled);
         Bool(battle, "battle.scanAmbient", "环境生物扫描", false,
