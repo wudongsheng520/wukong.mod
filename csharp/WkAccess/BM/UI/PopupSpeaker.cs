@@ -191,8 +191,8 @@ public static class PopupSpeaker
     // 这一版的订阅只挂在"葫芦控件构造"一个时机上，而热加载时控件早就构造完了（本局 07:13:08 热加载，
     // 第一次「已订」是 07:19:46，中间六分半钟压根没订上；那段时间喝的葫芦对播报来说等于没发生）。
     // 修法：把"订一次"从独木桥改成挂在已有的对账点上——① Mod 启动/每次页面激活（EnsureSubscriptions）；
-    // ② 游戏自己的 Evt_BPS_OnControlledPawnChange（变身/换角色/过场换人）；③ 控件构造照旧保留。
-    // 三处都只是"对一次账"，引用没变直接返回，没有定时器。
+    // ② 游戏自己的 Evt_OnControlledPawnChange_Local（每次换 possess 的 pawn：变身进出/换角色/过场换人）；
+    // ③ 控件构造照旧保留。三处都只是"对一次账"，引用没变直接返回，没有定时器。
     static BUC_AttrContainer? _gourdContainer;
     static Action<int, float, float>? _gourdHandler;
     static System.Threading.Timer? _gourdTimer;    // 一次性：变化后 200ms 读回复量（不是周期表）
@@ -208,8 +208,20 @@ public static class PopupSpeaker
     // ── 订游戏自己的"操控 pawn 变了"（变身/换角色/过场换人，2026-10-12）──
     // 换 pawn 就是换属性容器；光靠"控件构造 / 页面激活"那几次对账，换 pawn 那一刻可能正好
     // 不在对账点上（本例：控件那次构造落在过场里）。模式照 SkillCdMonitor.SubscribePawnChange。
+    // ⚠ 2026-10-12 17:5x 换事件（第四轮实机：打完小头目后喝葫芦又不播了）：
+    //   原来订的 `Evt_BPS_OnControlledPawnChange`（GSDel_Param_APawn）**只在"游戏新生成一个
+    //   pawn 并 possess"那一刻发**——全仓发点只有 `b1\BGUFuncLibPlayer.cs:43/72` 两处
+    //   （`SpwanAndPossesPlayerContrlledPawn*`）。换回**已经存在的**那个 pawn（变身结束、
+    //   过场结束换回本体）**不发**这条事件 → 容器还指着那个已经交出去的 pawn 的容器，
+    //   回调再也来不了，喝葫芦就静音了（本局 17:53:59 变身进场订上了 188 0→150 那个新容器，
+    //   17:54:22 打死浪里个波、17:54:30 换回本体，之后再没有「已订」——同刻 InteractTracker
+    //   那行是"对账发现"：它订的是同一条事件、同样没收到，靠自己的 2 秒对账才补上）。
+    //   改订 `Evt_OnControlledPawnChange_Local`（GSDel_Param_Actor_Actor）：发点是玩家控制器
+    //   原生的 `OnPossessedPawnChanged`（`b1\BGP_PlayerControllerCS.cs:313` Bind → `:458` Invoke），
+    //   **每次 pawn 指针变化都发**，载荷是（旧 pawn, 新 pawn）——spawn 那条路也包含在内
+    //   （`Possess` 先发生，事件后发）。取容器直接用载荷里的新 pawn，不再去问被 possess 的控制器。
     static BPS_GSEventCollection? _gourdPawnCol;
-    static Del_Param_APawn? _gourdPawnHandler;
+    static Del_Param_Actor_Actor? _gourdPawnHandler;
     static bool _gourdPawnSubscribed;
     /// <summary>变化后等这么久再读血量/气力：治疗还没落地，同一拍读会读成 0（只报剩余）。</summary>
     const int GourdReplyDelayMs = 200;
@@ -507,7 +519,8 @@ public static class PopupSpeaker
 
     /// <summary>换图 / 新 GameInstance 后的重订点（引用比对、幂等）。
     /// 调用点：<see cref="NotifyPageActivated"/>（每次页面激活都顺带对一次）与 <see cref="Start"/>。
-    /// <para>2026-10-12 加葫芦两件：<b>订游戏自己那条"操控 pawn 变了"</b>（变身/换角色，换 pawn 就是换容器），
+    /// <para>2026-10-12 加葫芦两件：<b>订游戏自己那条"操控 pawn 变了"</b>（每次换 possess 的 pawn，
+    /// 换 pawn 就是换容器；用的 <c>Evt_OnControlledPawnChange_Local</c>，见字段块里那段说明），
     /// 以及<b>顺带对一次葫芦容器</b>——原来只在"葫芦控件构造"那一刻订，热加载时控件早构造完了，
     /// 于是热加载后要一直等到下一次 HUD 重建才订得上（本局实测差六分半钟）。</para></summary>
     static void EnsureSubscriptions()
@@ -881,14 +894,15 @@ public static class PopupSpeaker
     /// <summary>订/对一次葫芦属性通知（幂等：引用没变直接返回）。
     /// 调用点三处，都是"世界变了"的那一刻，没有定时器：
     /// ① <c>EnsureSubscriptions</c>（Mod 启动 + 每次页面激活都顺带对一次）；
-    /// ② <c>Evt_BPS_OnControlledPawnChange</c>（变身/换角色/过场换人）；
+    /// ② <c>Evt_OnControlledPawnChange_Local</c>（每次换 possess 的 pawn：变身进出/换角色/过场换人）；
     /// ③ <c>BI_GourdCS</c> 构造钩子（战斗 HUD 刚重建，见 <c>Patches\BIGourdCS.cs</c>）。
-    /// 取玩家 pawn 的属性容器（与锁血同一条；游戏自己的血葫芦条也是订这个容器上的同一个事件）。</summary>
-    public static void HookGourdContainer()
+    /// 取玩家 pawn 的属性容器（与锁血同一条；游戏自己的血葫芦条也是订这个容器上的同一个事件）。
+    /// <param name="pawn">事件载荷里的新 pawn；不传就现问 <c>GetControlledPawn()</c>。</param></summary>
+    public static void HookGourdContainer(APawn? pawn = null)
     {
         try
         {
-            var player = WkUtils.GetControlledPawn();
+            var player = pawn ?? WkUtils.GetControlledPawn();
             if (player == null || player.IsDestroyed) return;   // 还没就绪：等下一个时机
             var container = BGU_DataUtil.GetReadOnlyData<BUC_AttrContainer>(player);
             if (container == null) return;
@@ -903,9 +917,10 @@ public static class PopupSpeaker
         catch (Exception ex) { A11yLog.Warning($"[Gourd] 订葫芦属性失败: {ex.Message}"); }
     }
 
-    /// <summary>订游戏自己的"操控 pawn 变了"（变身/换角色/过场换人；载荷＝新 pawn）。
-    /// 换 pawn 就是换容器，当拍重订；模式照 <c>SkillCdMonitor.SubscribePawnChange</c>，
-    /// 集子取法 <c>BPS_EventCollectionCS.GetLocal(world)</c>（与战斗模块同一用法，只能 +=）。</summary>
+    /// <summary>订游戏自己的"操控 pawn 变了"（每次换 possess 的 pawn：变身进出/换角色/过场换人；
+    /// 载荷＝旧 pawn、新 pawn）。换 pawn 就是换属性容器，当拍重订；模式照
+    /// <c>SkillCdMonitor.SubscribePawnChange</c>，集子取法 <c>BPS_EventCollectionCS.GetLocal(world)</c>
+    /// （＝控制器的 <c>EventCollection</c>，<c>BPS_EventCollectionCS.cs:289</c> 经 PlayerState 取同一个对象）。</summary>
     static void SubscribeGourdPawnChange()
     {
         if (_gourdPawnSubscribed) return;
@@ -915,11 +930,11 @@ public static class PopupSpeaker
             if (world == null) return;              // 世界还没起来：等下次页面激活再对一次
             var col = BPS_EventCollectionCS.GetLocal(world);
             if (col == null) return;
-            _gourdPawnHandler = OnGourdControlledPawnChange;
-            col.Evt_BPS_OnControlledPawnChange += _gourdPawnHandler;
+            _gourdPawnHandler = OnGourdPossessChanged;
+            col.Evt_OnControlledPawnChange_Local += _gourdPawnHandler;
             _gourdPawnCol = col;
             _gourdPawnSubscribed = true;
-            A11yLog.Info("[Gourd] ✅ 已订操控 pawn 变化（变身/换角色即重订葫芦容器）");
+            A11yLog.Info("[Gourd] ✅ 已订操控 pawn 变化（每次换 possess 的 pawn 都重订葫芦容器：变身进出/换角色/过场换人）");
         }
         catch (Exception ex)
         {
@@ -933,7 +948,7 @@ public static class PopupSpeaker
         try
         {
             if (_gourdPawnSubscribed && _gourdPawnCol != null && _gourdPawnHandler != null)
-                _gourdPawnCol.Evt_BPS_OnControlledPawnChange -= _gourdPawnHandler;
+                _gourdPawnCol.Evt_OnControlledPawnChange_Local -= _gourdPawnHandler;
         }
         catch { }
         _gourdPawnCol = null;
@@ -941,13 +956,16 @@ public static class PopupSpeaker
         _gourdPawnSubscribed = false;
     }
 
-    /// <summary>换操控 pawn（变身/换角色/过场换人）：当拍对一次葫芦容器（换 pawn 就是换容器）。</summary>
-    static void OnGourdControlledPawnChange(APawn pawn)
+    /// <summary>换 possess 的 pawn（变身进出/换角色/过场换人）：当拍对一次葫芦容器。
+    /// 直接用载荷里的新 pawn 取容器——控制器此刻的 <c>GetControlledPawn()</c> 未必已经切过去。</summary>
+    static void OnGourdPossessChanged(AActor oldPawn, AActor newPawn)
     {
         try
         {
             if (!_running || !IsSlotOwner()) return;
-            HookGourdContainer();
+            if (newPawn == null || newPawn.IsDestroyed) return;    // 退 possess：没有"新容器"这回事
+            if (ReferenceEquals(newPawn, oldPawn)) return;
+            HookGourdContainer(newPawn as APawn);
         }
         catch { }
     }
