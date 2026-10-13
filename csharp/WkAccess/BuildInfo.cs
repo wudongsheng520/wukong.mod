@@ -686,6 +686,16 @@ internal static class BuildInfo
     /// `[InvisibleMonitor] 开关开：补挂隐身层 Imperceptible 无→有，CantBeBaseTarget 无→有`。
     /// 覆盖边界（整张状态表被整体替换的静默清层仍未覆盖）与实机验证口径见
     /// `docs\隐身开关失效-排查与修复-20261013.md`。构建 0 错误 / 35 警告。
+    /// **（未发布）2026-10-13 撤掉「进入剧情CG」播报**（用户原话：「直接不要进入剧情cg这个播报了，
+    /// 只是不要播报而已」）。缘由是当天击败横幅的第一次实机验收：22:11:52 打死百眼魔君那一拍，
+    /// `CgSpeaker` 的「进入剧情CG」与 `DefeatBannerSpeaker` 的「已击败，妖王 · 百眼魔君」相隔
+    /// **16 毫秒**、**都是抢断式**（`A11yTolk.Speak(…, interrupt: true)`）开口 —— 两个抢断式撞在同一拍
+    /// 必然丢一句，实机结果是耳朵里"完全是静的"（横幅那句一个字没出来，只在复查记录里留了痕；
+    /// 同一拍 `[Cg]` 与 `[DefeatBanner] 🔊` 两行日志都在，Tolk 调用也都没报失败）。
+    /// 改法：`OnMovieBegin` 只留记账与日志（日志末尾补注"（不播报）"），删掉唯一那次开口；
+    /// **CG 状态判定、导航静默、声呐挂起、超时复位一字未动**，也不动击败横幅那条路
+    /// （它的通道与文案按 docs\击败横幅-原生接入-实施计划-20261013.md 保持原样）。
+    /// 顺带把这次事故记进该计划文档的验收一节；构建 0 错误。
     internal const string ModVersion = "26.10.13";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

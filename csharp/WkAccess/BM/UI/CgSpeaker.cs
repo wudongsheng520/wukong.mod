@@ -37,7 +37,8 @@ namespace WkAccess.BM.UI;
 /// 原先还有"战斗静默（CombatGate）照旧，两者互不影响"这一句——**2026-10-07 按盲人玩家反馈，
 /// 战斗那道静默已整段撤掉**（战斗中导航/声呐照常），现在导航只剩 CG 这一道闸。
 ///
-/// 播报：进 CG 念"进入剧情CG"（保持原样，只在最外层进时念一次）；结束不播报；不提示能否跳过。
+/// 播报：**一个字都不播**——「进入剧情CG」那句 2026-10-13 按用户拍板整条撤掉（理由见
+/// <see cref="OnMovieBegin"/> 的注释）；CG 结束不播报；不提示能否跳过。
 /// 兜底：切场景复位 + 超时强制复位（防事件漏发把导航永久静默）。
 ///
 /// 2026-09-20 实机修复（用户反馈"CG 里声呐照叮"）：**电影事件集挂在 GameState 上，随地图重建**——
@@ -175,8 +176,17 @@ public static class CgSpeaker
         Reset("mod 卸载");
     }
 
-    /// <summary>CG 开始：最外层进时播报"进入剧情CG"（用户要求保持原样）。
-    /// 来源 = MovieInstance/MovieState_Idle.Enter（电影实例真的开始播那一步）。</summary>
+    /// <summary>CG 开始：只记账 + 写一行日志，**不播报**（2026-10-13 用户拍板撤掉「进入剧情CG」）。
+    /// 来源 = MovieInstance/MovieState_Idle.Enter（电影实例真的开始播那一步）。
+    ///
+    /// <para><b>为什么撤掉这句</b>（2026-10-13 22:11:52 实机）：击杀百眼魔君那一拍，本句与击败横幅
+    /// （<c>BM\Battle\DefeatBannerSpeaker</c>）相隔 <b>16 毫秒</b>、都是抢断式（<c>interrupt: true</c>）
+    /// 开口 —— 两个抢断式撞在同一拍必然丢一句，实机结果是人耳里"完全是静的"（横幅那句话一个字都没出来，
+    /// 只在复查记录里留了痕）。"游戏自己要说的话"（击败横幅／已击败 XX）比这句背景提示重要，
+    /// 所以用户拍板（原话"直接不要进入剧情cg这个播报了，只是不要播报而已"）：**这句整条不要**。
+    /// CG 状态判定、导航静默、声呐挂起、超时复位等一切照旧——本方法只少了那一次开口。</para>
+    ///
+    /// <para>2026-09-18 起这句一直是"用户要求保持原样"的；2026-10-13 因上面那次撞车撤销。</para></summary>
     static void OnMovieBegin(int sequenceId, int movieId)
     {
         bool first;
@@ -187,7 +197,7 @@ public static class CgSpeaker
             activeCount = _active.Count;
             _lastBeginTick = (long)Environment.TickCount;
             _warnedLong = false;
-            first = activeCount == 1;   // 之前没有别的 CG 在放 → 这是第一段（播报时机）
+            first = activeCount == 1;   // 之前没有别的 CG 在放 → 这是第一段（只影响日志怎么写）
             IsInCg = true;
         }
         if (!first)
@@ -195,9 +205,7 @@ public static class CgSpeaker
             A11yLog.Info($"[Cg] 又一段 CG 开始（seq={sequenceId}, movie={movieId}，当前 {activeCount} 段在放）");
             return;
         }
-        A11yLog.Info($"[Cg] 进入剧情CG（seq={sequenceId}, movie={movieId}）");
-        try { A11yTolk.Speak("进入剧情CG", interrupt: true); }
-        catch (Exception ex) { A11yLog.Warning($"[Cg] 播报异常: {ex.Message}"); }
+        A11yLog.Info($"[Cg] 进入剧情CG（seq={sequenceId}, movie={movieId}）（不播报）");
     }
 
     /// <summary>CG 结束：不播报（用户要求），只在最后一段退出时解除导航静默。
