@@ -298,6 +298,10 @@ public sealed class WkAccess : ICSharpMod
         UISimpleTipsPatch.Apply(_harmony);   // 简单提示
         UIGuideNormalPatch.Apply(_harmony);  // 普通引导（DSGuide 两支状态 prop）
 
+        // 击败横幅"真弹了"那一拍（2026-10-13）：挂 UI_Defeated.PlayAnimation 后置，
+        // 兜底 + 照读控件上那两块字（横幅播报主路是原生事件 Evt_DefeatedStateChange，见补丁类注释）。
+        UIDefeatedPlayPatch.Apply(_harmony);
+
         // 根器页（页 31）六改（2026-10-08）：原来 200ms 轮询"选中根器/参悟选项光标变了没"，
         // 改挂游戏自己的回调（SelectedLegacyItemIdx / IsActiveDisplayMode / VILegacyDetail.CustomWidgetNav）。
         // 这两个页面类型是游戏程序集里的 internal 类，补丁按全名在运行期找（见补丁类注释）。

@@ -89,7 +89,8 @@ public static class NavMenu
                 if (NameHits(_storyLock, defeatedName))
                 {
                     A11yLog.Info($"[NavMenu] {defeatedName} 已击败：剧情锁收工");
-                    // 名字不重复念：DefeatSpeaker 3.5 秒后自己会播"已击败 XXX"
+                    // 名字不重复念：交给 DefeatSpeaker.Defeated 的那句只是"目标已击败，导航结束"，
+                    // 击败横幅那句由 DefeatBannerSpeaker 按游戏横幅播（2026-10-13 起）
                     AutoUnlock(_storyLock, "目标已击败，导航结束");
                 }
                 if (NameHits(_enemyLock, defeatedName))

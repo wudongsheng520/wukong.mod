@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using b1.EventDelDefine;     // Del_DefeatedStateChange（GSDel_DefeatedStateChange 里包着的那个多播委托）
 using b1.Localization;       // ToFText() / ToFTextRemoveRich()——游戏自己那两条取词链
 using WkAccess.A11y;         // A11yLog / SpeechHistory / A11yTolk
@@ -7,51 +6,55 @@ using WkAccess.A11y.UE;      // WkUtils.GetWorld()
 namespace WkAccess.BM.Battle;
 
 /// <summary>
-/// 击败横幅（原生）接入 —— 计划 <c>docs\击败横幅-原生接入-实施计划-20261013.md</c>。
+/// 击败横幅（原生）播报 —— 计划 <c>docs\击败横幅-原生接入-实施计划-20261013.md</c>。
 ///
-/// <para><b>这条事件就是横幅的源头</b>（2026-10-13 反编译实锤，见计划 §2.4）：
-/// 游戏自己的 <c>b1.BPS_BattleMainInfoComp.OnAttach()</c> 订的就是它 ——
-/// <c>BPS_EventCollectionCS.GetLocal(Owner).Evt_DefeatedStateChange += new Del_DefeatedStateChange(OnDefeatedStateChange)</c>；
-/// 回调里把载荷两件（<c>ExtendID</c> / <c>DefeatUITriggerType</c>）写进战斗数据仓，
-/// 再把 <c>KillSlowDownState</c> 置真→假，<c>B1UI.GSUI.UIManaged.OnKillSlowDownStateChange</c>
-/// 收到真值就 <c>ShowPage(24)</c> + <c>UI_Defeated.PlayAnimation()</c>。
-/// 所以：<b>事件里的 <c>DefeatedId</c> 与屏幕上那块横幅查表用的是同一把钥匙</b>
-/// ——名字不用猜、也不必 3.5 秒硬等。</para>
+/// <para><b>一条规则：游戏弹横幅才有声，屏幕上是什么字就念什么字。</b>
+/// 老那套"猜名字 + 3.5 秒硬等 + 进被动队列"已按用户 2026-10-13 的要求整体撤掉
+/// （<see cref="DefeatSpeaker"/> 只剩"谁死了"的登记，不再开口）。</para>
 ///
-/// <para><b>当前阶段（Step 1）</b>：只订、只记日志、<b>不出声</b>；现有
-/// <see cref="DefeatSpeaker"/>（<c>Evt_BGW_BeKilled</c> 那条，管导航"打完收工"/战斗闸门/战斗追踪）
-/// 一个字没改。等实机日志确认这条事件真会响、且拼出来的字与屏幕逐字一致（Step 2），
-/// 再把 <see cref="SpeakEnabled"/> 翻成 true 由它开口（Step 3）。</para>
+/// <para><b>两条路，同一个判断，同一个 id 2 秒内只开口一次</b>：</para>
+/// <list type="number">
+/// <item><b>主路（快）= 原生事件 <c>Evt_DefeatedStateChange</c></b>：游戏自己的
+/// <c>b1.BPS_BattleMainInfoComp.OnAttach()</c> 订的就是它，回调里把 <c>ExtendID</c> 写进数据仓并点
+/// <c>KillSlowDownState</c> → <c>UIManaged.ShowPage(24)</c> + <c>UI_Defeated.PlayAnimation()</c>。
+/// 事件里的 <c>DefeatedId</c> 与横幅查表用的是同一把钥匙，所以这一路在横幅画出来之前就到。</item>
+/// <item><b>兜底 + 校对（准）= <c>UI_Defeated.PlayAnimation</c> 后置补丁</b>
+/// （<c>A11yMod\Patches\UIDefeatedPlay.cs</c>）：横幅真弹那一拍，直接把控件上两块字读出来
+/// ——屏幕原文，连"词条覆盖了单位名"都不用我们复现。主路没响时由它开口；主路响了它只补一行校对日志。</item>
+/// </list>
+///
+/// <para><b>不播报的三种情况</b>（与游戏 <c>UI_Defeated.PlayAnimation</c> 的 <c>HidePage(24)</c> 逐条对齐）：
+/// ① 配置表里没这一行；② <c>DefeatUIShowType = None</c>（26 行，屏幕没字）；
+/// ③ 连战模式下查不到连战配置。这三种一律只写一行 🔇 日志。</para>
 /// </summary>
 public static class DefeatBannerSpeaker
 {
-    /// <summary>Step 3 的开关：false = 只记日志（Step 1/2）；true = 事件时刻直接开口。
-    /// （计划 §八：Step 1「只记日志的探针」→ Step 2 逐字对齐 → Step 3 才翻这里。
-    /// 用 static readonly 而不是 const：const 会让编译器把下面的开口块判成"无法访问的代码"。）
-    /// 2026-10-13 开工时 = <b>false</b>。</summary>
-    static readonly bool SpeakEnabled = false;
-
-    /// <summary>同一 id 这么近再来一次就是同一拍双事件，只认第一次。</summary>
+    /// <summary>同一个 id 这么近再来一次就是同一拍双事件/双通道，只开口一次。</summary>
     const int DedupMs = 2000;
 
     /// <summary>普通横幅副行 = 控件 <c>BUI_Defeated.TxtCompleted</c> 设计稿写死的「已击败」，
-    /// 词表同一条：<c>EUIWordID.END_LEVEL_PASS_BOSS_1</c> = 1236（数值已用 ilspycmd 核过）。</summary>
-    const int SubTextWordId = (int)EUIWordID.END_LEVEL_PASS_BOSS_1;
+    /// 词表同一条：<c>EUIWordID.END_LEVEL_PASS_BOSS_1</c> = 1236（数值已用 ilspycmd 核过）。
+    /// <b>用 static readonly 不用 const</b>：仓库既有约定（见 <c>BM\UI\PageHintDetector.cs:22-25</c>）——
+    /// 加载器用 Cecil 读 mod 元数据时，const 若要解析游戏枚举会因程序集藏在 pak 里而报错。</summary>
+    static readonly int SubTextWordId = (int)EUIWordID.END_LEVEL_PASS_BOSS_1;
 
     /// <summary>连战横幅副行 = 代码改写的那条（<c>UI_Defeated.cs:191</c>）：
-    /// <c>TxtCompleted?.SetText(GetUIWordDescFText(EUIWordID.BOSS_DEFEATED_COMPLETEDTXT))</c> = 2431「已击破」。</summary>
-    const int BossRushSubTextWordId = (int)EUIWordID.BOSS_DEFEATED_COMPLETEDTXT;
+    /// <c>TxtCompleted?.SetText(GetUIWordDescFText(EUIWordID.BOSS_DEFEATED_COMPLETEDTXT))</c> = 2431「已击破」。
+    /// 同样 static readonly，理由见上。</summary>
+    static readonly int BossRushSubTextWordId = (int)EUIWordID.BOSS_DEFEATED_COMPLETEDTXT;
 
     static BPS_GSEventCollection? _col;
     static Del_DefeatedStateChange? _handler;
     static bool _subscribed;
     static bool _firstHitLogged;
 
-    // 同一拍双事件去重（游戏线程单线程，不用锁）
+    // 同一拍去重 + 校对（游戏线程单线程，不用锁）
     static int _lastId = int.MinValue;
     static int _lastAtMs;
+    static string _lastSource = "";
+    static string _lastSpokenMain = "";
 
-    /// <summary>订上了没有（供 SceneMonitor 的订阅闸判"停表还是退避重试"）。</summary>
+    /// <summary>原生事件订上了没有（供 SceneMonitor 的订阅闸判"停表还是退避重试"）。</summary>
     public static bool Subscribed => _subscribed;
 
     /// <summary>订原生击败横幅事件（<c>SceneMonitor.OnTick</c> 驱动；内部防重，事件集换了自动重订）。</summary>
@@ -68,8 +71,7 @@ public static class DefeatBannerSpeaker
             col.Evt_DefeatedStateChange += _handler;  // 只能 +=（官方 Delegate.Combine）
             _col = col;
             _subscribed = true;
-            A11yLog.Info("[DefeatBanner] ✅ 已订阅 Evt_DefeatedStateChange（击败横幅原生事件）"
-                         + (SpeakEnabled ? "" : "——Step 1 探针：只记日志，不出声"));
+            A11yLog.Info("[DefeatBanner] ✅ 已订阅 Evt_DefeatedStateChange（击败横幅原生事件 = 播报主路）");
         }
         catch (Exception ex)
         {
@@ -83,6 +85,8 @@ public static class DefeatBannerSpeaker
         try { Unsubscribe(); } catch { }
         _firstHitLogged = false;
         _lastId = int.MinValue;
+        _lastSource = "";
+        _lastSpokenMain = "";
     }
 
     static void Unsubscribe()
@@ -96,91 +100,127 @@ public static class DefeatBannerSpeaker
         _handler = null;
     }
 
-    /// <summary>横幅事件回调（游戏线程；带 <c>DefeatedId</c> = 横幅查表钥匙 + 触发类型）。
-    /// Step 1/2 只写日志；Step 3 起由它开口。</summary>
+    /// <summary>主路：原生事件（横幅还没画，先到）。</summary>
     static void OnDefeatedStateChange(int defeatedId, BtlB1.EDefeatUITriggerType trigger)
     {
         try
         {
-            int nowMs = Environment.TickCount;
-            if (defeatedId == _lastId && nowMs - _lastAtMs < DedupMs)
-            {
-                A11yLog.Info($"[DefeatBanner] 🔁 id={defeatedId} {DedupMs / 1000} 秒内重复到达（同一拍双事件）→ 忽略");
-                return;
-            }
-            _lastId = defeatedId;
-            _lastAtMs = nowMs;
-
-            if (!_firstHitLogged)
-            {
-                _firstHitLogged = true;
-                A11yLog.Info("[DefeatBanner] 📣 首次收到原生 Evt_DefeatedStateChange"
-                             + "——横幅源头这条事件在实机上确实会响（计划 §八 Step 1 通过判据）");
-            }
-
-            bool bossRush = B1Global.GIsBossRushMode && trigger == BtlB1.EDefeatUITriggerType.BossRush;
-            string prefix, name, sub, origin, note = "";
-
-            if (bossRush)
-            {
-                // 连战分支：与 UI_Defeated.cs:140-208 SetDefeatSlowTimeInfoBossRush 同源
-                var br = BGW_GameDB.GetBossRushConfigDesc(defeatedId);
-                if (br == null)
-                {
-                    A11yLog.Info($"[DefeatBanner] 🔇 id={defeatedId} 触发={trigger}({(int)trigger}) 连战配置查不到"
-                                 + "（原生 UI_Defeated 也是 HidePage(24)）→ 不出声");
-                    return;
-                }
-                prefix = Text(br.UnitDefeatType);
-                name = NameOf(br.UIwordID, br.ExtendID, ref note);
-                sub = WordOr(BossRushSubTextWordId, "已击破");
-                origin = $"连战 FUStBossRushConfigDesc(ExtendID={br.ExtendID})";
-            }
-            else
-            {
-                // 常规分支：与 UI_Defeated.cs:70-131 PlayAnimation 同源
-                var d = BGW_GameDB.GetSlowTimeConfigDescByExtendID(defeatedId);
-                if (d == null)
-                {
-                    A11yLog.Info($"[DefeatBanner] 🔇 id={defeatedId} 触发={trigger}({(int)trigger}) 配置表里没有这一行"
-                                 + "（原生 UI_Defeated 也是 HidePage(24)）→ 不出声");
-                    return;
-                }
-                if (d.DefeatUIShowType == BtlB1.EDefeatUIShowType.None)
-                {
-                    A11yLog.Info($"[DefeatBanner] 🔇 id={defeatedId} 触发={trigger}({(int)trigger}) 展示=None"
-                                 + "（原生 HidePage(24)：屏幕上没字）→ 不出声");
-                    return;
-                }
-                prefix = Text(d.UnitDefeatedType);
-                name = NameOf(d.UIWordId, defeatedId, ref note);
-                sub = WordOr(SubTextWordId, "已击败");
-                origin = $"配置行 ID={d.ID} 展示={d.DefeatUIShowType} 触发={d.TriggerType}";
-            }
-
-            string main = prefix + name;          // 屏幕上那块主行（未抛光，逐字）
-            string speak = Compose(sub, main);    // 朗读句（只抛标点，不改字）
-            string screen = BannerSnapshot();
-            string store = StoreCrossCheck(defeatedId);
-
-            A11yLog.Info($"[DefeatBanner] 📣 id={defeatedId} 触发={trigger}({(int)trigger})"
-                         + $" 连战模式={(bossRush ? "是" : "否")}｜{origin}"
-                         + $"｜前缀='{prefix}' 名字='{name}'{note}"
-                         + $"｜屏幕主行='{main}' 副行='{sub}'｜{screen}｜{store}"
-                         + $"｜整句='{speak}'");
-
-            if (!SpeakEnabled) return;
-
-            // Step 3：事件时刻直接开口（抢断式），不再走 3.5 秒延迟、不进被动队列。
-            SpeechHistory.Add(speak);
-            A11yLog.Info($"[DefeatBanner] 🔊 已念：{speak}");
-            try { A11yTolk.Speak(speak, interrupt: true); }
-            catch (Exception ex) { A11yLog.Warning($"[DefeatBanner] 开口异常: {ex.Message}"); }
+            Evaluate(defeatedId, trigger, "事件", null, null);
         }
         catch (Exception ex)
         {
             A11yLog.Warning($"[DefeatBanner] 事件处理异常: {ex.Message}");
         }
+    }
+
+    /// <summary>兜底 + 校对：横幅控件刚摆好那一拍（<c>UIDefeatedPlayPatch</c> 后置里调的）。
+    /// 钥匙从游戏数据仓拿（游戏自己的处理函数刚写进去的那两个值），文字用控件原文。</summary>
+    public static void OnBannerPlayed(string widgetMain, string widgetSub)
+    {
+        try
+        {
+            var world = WkUtils.GetWorld();
+            if (world == null) return;
+            var store = B1GSUIActorMgr.Get(world)?.GetBattleData<DS_IBPC_BattleMainInfoData>(B1ActorTag.PlayerController);
+            if (store == null) return;
+            Evaluate(store.GetExtendIDForDefeatedUI(), store.GetDefeatUITriggerType(), "横幅控件", widgetMain, widgetSub);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[DefeatBanner] 横幅控件回调异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>两条路共用的唯一判断 + 唯一开口处。
+    /// <paramref name="widgetMain"/>/<paramref name="widgetSub"/> 只有"横幅控件"那条路才给
+    /// ——给了就用屏幕原文，没给就按配置表拼（两者本来就该逐字一致，日志里会对着比）。</summary>
+    static void Evaluate(int defeatedId, BtlB1.EDefeatUITriggerType trigger, string source,
+                         string? widgetMain, string? widgetSub)
+    {
+        int nowMs = Environment.TickCount;
+        if (defeatedId == _lastId && nowMs - _lastAtMs < DedupMs)
+        {
+            // 同一拍两条路都到了（或游戏自己发了两次）：不再开口，但屏幕原文照记——这就是逐字校对那一行。
+            if (!string.IsNullOrEmpty(widgetMain))
+            {
+                bool same = widgetMain == _lastSpokenMain;
+                A11yLog.Info($"[DefeatBanner] 🧾 id={defeatedId} 来源=横幅控件 控件主行原文='{widgetMain}'"
+                             + $" 控件副行原文='{widgetSub}'｜本拍已由「{_lastSource}」播报过：{(same ? "逐字一致 ✓" : $"与念过的 '{_lastSpokenMain}' 不一致 ✗")}");
+            }
+            else
+            {
+                A11yLog.Info($"[DefeatBanner] 🔁 id={defeatedId} 来源={source} {DedupMs / 1000} 秒内重复到达 → 不重复开口");
+            }
+            return;
+        }
+        _lastId = defeatedId;
+        _lastAtMs = nowMs;
+        _lastSource = source;
+
+        if (!_firstHitLogged && source == "事件")
+        {
+            _firstHitLogged = true;
+            A11yLog.Info("[DefeatBanner] 📣 首次收到原生 Evt_DefeatedStateChange"
+                         + "——横幅源头这条事件在实机上确实会响（计划 §八 Step 1 通过判据）");
+        }
+
+        bool bossRush = B1Global.GIsBossRushMode && trigger == BtlB1.EDefeatUITriggerType.BossRush;
+        string prefix, name, sub, origin, note = "";
+
+        if (bossRush)
+        {
+            // 连战分支：与 UI_Defeated.cs:140-208 SetDefeatSlowTimeInfoBossRush 同源
+            var br = BGW_GameDB.GetBossRushConfigDesc(defeatedId);
+            if (br == null)
+            {
+                A11yLog.Info($"[DefeatBanner] 🔇 来源={source} id={defeatedId} 触发={trigger}({(int)trigger})"
+                             + " 连战配置查不到（原生 UI_Defeated 也是 HidePage(24)）→ 不播报");
+                return;
+            }
+            prefix = Text(br.UnitDefeatType);
+            name = NameOf(br.UIwordID, br.ExtendID, ref note);
+            sub = WordOr(BossRushSubTextWordId, "已击破");
+            origin = $"连战 FUStBossRushConfigDesc(ExtendID={br.ExtendID})";
+        }
+        else
+        {
+            // 常规分支：与 UI_Defeated.cs:70-131 PlayAnimation 同源
+            var d = BGW_GameDB.GetSlowTimeConfigDescByExtendID(defeatedId);
+            if (d == null)
+            {
+                A11yLog.Info($"[DefeatBanner] 🔇 来源={source} id={defeatedId} 触发={trigger}({(int)trigger})"
+                             + " 配置表里没有这一行（原生 UI_Defeated 也是 HidePage(24)）→ 不播报");
+                return;
+            }
+            if (d.DefeatUIShowType == BtlB1.EDefeatUIShowType.None)
+            {
+                A11yLog.Info($"[DefeatBanner] 🔇 来源={source} id={defeatedId} 触发={trigger}({(int)trigger}) 展示=None"
+                             + "（原生 HidePage(24)：屏幕上没字）→ 不播报");
+                return;
+            }
+            prefix = Text(d.UnitDefeatedType);
+            name = NameOf(d.UIWordId, defeatedId, ref note);
+            sub = WordOr(SubTextWordId, "已击败");
+            origin = $"配置行 ID={d.ID} 展示={d.DefeatUIShowType} 触发={d.TriggerType}";
+        }
+
+        // 文字优先级：屏幕上那两块字（控件原文）> 按同一张表拼。
+        bool fromWidget = !string.IsNullOrEmpty(widgetMain);
+        string main = fromWidget ? widgetMain! : prefix + name;
+        if (!string.IsNullOrEmpty(widgetSub)) sub = widgetSub!;
+        string speak = Compose(sub, main);
+
+        A11yLog.Info($"[DefeatBanner] 🔊 来源={source} id={defeatedId} 触发={trigger}({(int)trigger})"
+                     + $" 连战模式={(bossRush ? "是" : "否")}｜{origin}"
+                     + $"｜前缀='{prefix}' 名字='{name}'{note}"
+                     + $"｜屏幕主行='{main}' 副行='{sub}'（文字来源={(fromWidget ? "控件原文" : "配置表")}）"
+                     + $"｜{BannerSnapshot()}｜{StoreCrossCheck(defeatedId, source)}"
+                     + $"｜已念='{speak}'");
+
+        _lastSpokenMain = main;
+        SpeechHistory.Add(speak);      // 复查记录 Ctrl+L：被别的播报掐了还能翻到
+        try { A11yTolk.Speak(speak, interrupt: true); }
+        catch (Exception ex) { A11yLog.Warning($"[DefeatBanner] 开口异常: {ex.Message}"); }
     }
 
     /// <summary>前缀走游戏那条取词链（<c>UI_Defeated.cs:104</c> 用的同一个 <c>ToFText()</c>）：
@@ -234,33 +274,19 @@ public static class DefeatBannerSpeaker
         return string.IsNullOrEmpty(w) ? fallback : w;
     }
 
-    /// <summary>拼朗读句：先副行后主行（屏幕上副行在下、主行在上，这样更顺耳）——
-    /// 「已击败，妖王，黄风大圣」。只动标点、不动字：<c> · </c> 讲成停顿；
-    /// 日志里照旧打印未抛光的屏幕原文，供逐字核对（计划 §四）。</summary>
+    /// <summary>拼朗读句：屏幕上副行在下、主行在上，先念副行更好懂——「已击败，妖王 · 黄风大圣」。
+    /// **只加一个断句逗号，一个字的原文都不改**（用户 2026-10-13 拍板：文字按游戏的来，
+    /// 所以原来设想过的"把 · 讲成停顿"那套抛光已删）。</summary>
     static string Compose(string sub, string main)
     {
-        string m = Polish(main);
-        if (string.IsNullOrEmpty(m)) return sub;
-        if (string.IsNullOrEmpty(sub)) return m;
-        return sub + "，" + m;
-    }
-
-    static string Polish(string s)
-    {
-        if (string.IsNullOrEmpty(s)) return "";
-        s = Regex.Replace(s, "<[^<>]*>", "");        // 残留富文本标签：屏幕不显示，读屏会念出来
-        s = Regex.Replace(s, @"\s*·\s*", "，");       // 「妖王 · 黄风大圣」→「妖王，黄风大圣」
-        s = Regex.Replace(s, @"\s+", " ");
-        s = Regex.Replace(s, @"\s*，\s*", "，");
-        s = Regex.Replace(s, "，{2,}", "，");
-        return s.Trim(' ', '，');
+        if (string.IsNullOrEmpty(main)) return sub;
+        if (string.IsNullOrEmpty(sub)) return main;
+        return sub + "，" + main;
     }
 
     /// <summary>这一拍横幅在屏幕上的旁证（只是快照，不作判据）：
     /// ① 页面 24 实例在不在 —— 游戏自己那拍就是这么查的（<c>UIManaged.cs:707</c>；页面隐藏后实例可能仍在）；
-    /// ② mod 那本页面账（<c>Evt_UIActived</c> 维护，可能慢一拍）。
-    /// <para>顺序说明：游戏自己的 <c>BPS_BattleMainInfoComp</c> 在 PlayerController 挂载时就订了（比本模块早），
-    /// 多播按订阅顺序回调 ⇒ 本回调跑到时，它那句 <c>ShowPage(24)</c> 已经执行过。</para></summary>
+    /// ② mod 那本页面账（<c>Evt_UIActived</c> 维护，可能慢一拍）。</summary>
     static string BannerSnapshot()
     {
         string inst;
@@ -274,24 +300,25 @@ public static class DefeatBannerSpeaker
 
     /// <summary>对账：游戏自己的处理函数（<c>BPS_BattleMainInfoComp.OnDefeatedStateChange</c>）收到这一拍后，
     /// 会把同一个 <c>ExtendID</c> 写进战斗数据仓 —— 这里读回来比一比：
-    /// 相等 ⇒ 我们与游戏看到的是同一封电报、用的是同一把钥匙（横幅一定按这个 id 查表）；
-    /// 不等 ⇒ 有问题，按计划 §九排查。整块包在 try 里，读不到就只留一行说明。</summary>
-    static string StoreCrossCheck(int defeatedId)
+    /// 相等 ⇒ 我们与游戏看到的是同一封电报、用的是同一把钥匙（横幅一定按这个 id 查表）。
+    /// 从"事件"那条路进来时它必然是刚写完的值；从"横幅控件"那条路进来时它就是我们自己的输入。</summary>
+    static string StoreCrossCheck(int defeatedId, string source)
     {
         try
         {
             var world = WkUtils.GetWorld();
-            if (world == null) return " 数据仓=（世界已没）";
+            if (world == null) return "数据仓=（世界已没）";
             var store = B1GSUIActorMgr.Get(world)?.GetBattleData<DS_IBPC_BattleMainInfoData>(B1ActorTag.PlayerController);
-            if (store == null) return " 数据仓=null";
+            if (store == null) return "数据仓=null";
             int storeId = store.GetExtendIDForDefeatedUI();
+            if (source != "事件") return $"数据仓ExtendID={storeId}";
             return storeId == defeatedId
-                ? $" 数据仓ExtendID={storeId}（与事件一致 ✓）"
-                : $" 数据仓ExtendID={storeId}（与事件不一致 ✗）";
+                ? $"数据仓ExtendID={storeId}（与事件一致 ✓）"
+                : $"数据仓ExtendID={storeId}（与事件不一致 ✗）";
         }
         catch (Exception ex)
         {
-            return $" 数据仓读取失败({ex.GetType().Name})";
+            return $"数据仓读取失败({ex.GetType().Name})";
         }
     }
 }
