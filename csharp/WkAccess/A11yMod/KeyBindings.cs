@@ -43,7 +43,8 @@ namespace WkAccess.A11yMod;
 /// <para><b>2026-10-03 键盘适配（用户键位表）：导航/扫描/锁定/传送/状态这一整套搬回键盘</b>，
 /// 一字一句都对着用户给的表：<c>O</c> 可交互物扫描、<c>U</c> 建筑扫描、<c>I</c> 怪物扫描（反向都加 Shift）、
 /// <c>\</c> 锁定目标朝向、<c>G</c> 锁定目标血量、<c>H</c> 自身状态、
-/// <c>P</c> 气力/神力（2026-10-13 追加，=手柄双击 X／双击 RB）、<c>Alt+O/U/I</c> 锁定/解锁（**2026-10-04 删除**，
+/// <c>Shift+H</c> 气力/神力（2026-10-13 追加时是 <c>P</c>；同日用户报"P 撞游戏的拍照键"改成 <c>Shift+H</c>，
+/// =手柄双击 X／双击 RB）、<c>Alt+O/U/I</c> 锁定/解锁（**2026-10-04 删除**，
 /// 锁定统一到 <c>回车</c>）、
 /// <c>Alt+Shift+O/U/I</c> 传送到那个锁、<c>Alt+Enter</c> 解锁全部、<c>Alt+\</c> 声呐信标、
 /// <c>Shift+\</c> 当前坐标、<c>F2</c> 剧情站点菜单、门内 <c>↑↓</c> 翻站 / <c>→</c> 传送询问 / <c>E</c> 确认 /
@@ -104,7 +105,7 @@ internal static class KeyBindings
     {
         // ══ 以下 21 条 = 玩家能在「键位设置」里改的那些（F3 → 键位设置 → 分类顺序照下面走）════
         // 登记顺序 = 菜单里的显示顺序（用户 2026-10-11 定稿：扫描 6 → 播报 6 → 菜单与操作 9，
-        // 播报那一组 2026-10-13 多了一条 P＝气力/神力），
+        // 播报那一组 2026-10-13 多了一条 Shift+H＝气力/神力），
         // 不是按"键"归堆、也不是按历史改动顺序。同一物理键上的多条靠修饰键区分，
         // 取"先登记先赢"——所以带修饰键的写在裸键后面，**裸键那一条必须明写"不许按"**
         // （上面类注释那段：写漏了就会把后面的组合键整条盖住）。
@@ -136,10 +137,19 @@ internal static class KeyBindings
                      shift: KeyTable.Req.No, alt: KeyTable.Req.No);
         KeyTable.Add("kb.speak.coords", "报当前坐标", EKeys.Backslash, KeyboardHotkeys.SpeakCoords,
                      shift: KeyTable.Req.Yes);
-        // H 自身状态（=手柄那一下：类型二 X / 类型一 RB）
-        KeyTable.Add("kb.speak.status", "报自己状态", EKeys.H, KeyboardHotkeys.SpeakSelfStatus);
-        // P 气力/神力（=手柄双击 X / 双击 RB，2026-10-13 用户点名的新热键）
-        KeyTable.Add("kb.speak.staminaEnergy", "报气力神力", EKeys.P, KeyboardHotkeys.SpeakStaminaEnergy);
+        // H 自身状态（=手柄那一下：类型二 X / 类型一 RB）。
+        // 2026-10-13 同日：气力/神力热键从 P 改绑到 Shift+H（用户报"P 与游戏的拍照键冲突"），
+        // 于是 H 这个物理键上挂了两行 → 裸键这一条必须明写"不许按 Shift"（上面类注释那段的老坑：
+        // 全 Any 的裸键排在前面会把后面的 Shift+H 整条盖住，`KeyTable.SelfCheck` 也会报警）。
+        // 代价只有一个、且与 O/U/I 的正反向同款：**按着 Shift（疾跑）时按 H 念的是气力/神力，
+        // 不再念全量状态**；裸按 H 一字未变。想查全量状态就松开 Shift 再按。
+        KeyTable.Add("kb.speak.status", "报自己状态", EKeys.H, KeyboardHotkeys.SpeakSelfStatus,
+                     shift: KeyTable.Req.No);
+        // Shift+H 气力/神力（=手柄双击 X / 双击 RB，2026-10-13 用户点名的新热键）。
+        // **先给的 P、同日改到这里**：P 在 `_DS`/`_MH` 那两组 IMC 变体里是**拍照模式的键**
+        // （`docs\键盘键位表-20261003.md` §七 记过"只有拍照模式的 P"），玩家一按就把相机举起来。
+        KeyTable.Add("kb.speak.staminaEnergy", "报气力神力", EKeys.H, KeyboardHotkeys.SpeakStaminaEnergy,
+                     shift: KeyTable.Req.Yes);
         KeyTable.Add("kb.speak.vitals", "报锁定目标血量", EKeys.G, KeyboardHotkeys.SpeakLockVitals);
         // N 朗读当前物品/装备/技能描述（手柄 Y 键的键盘等价键，同一段实现）。
         // 键位表原本写的是 V，实机核对游戏自带键位后改成 N：游戏世界里 V = 棍花、界面里 V = 排序

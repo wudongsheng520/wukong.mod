@@ -48,7 +48,8 @@ public static class BattleStatusReader
         }
     }
 
-    /// <summary>气力/神力的百分比快照（2026-10-13 新热键用：手柄双击 X / 双击 RB、键盘 P）。
+    /// <summary>气力/神力的百分比快照（2026-10-13 新热键用：手柄双击 X / 双击 RB、键盘 Shift+H
+    /// ——键盘那头当天先给的 P、同日因撞游戏拍照键改绑）。
     /// <para><b>气力</b> = <c>EBGUAttrFloat.Stamina</c>(158) / <c>StaminaMax</c>(8)：
     /// 就是游戏屏幕上那行「气力」（词表 108=气力，见 docs\披挂页玩家属性菜单校准-20261011.md §2.1）；
     /// 游戏自己的气力组件认的也是 158（<c>b1\BUS_StaminaComp.cs:66</c>）。</para>

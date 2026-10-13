@@ -125,7 +125,11 @@ internal static class KeyboardHotkeys
     /// 类型二手柄是 X（交互键）、类型一手柄是 RB（疾奔键短按），2026-10-06 起）。
     /// <para>交互守卫不套：H 不是游戏的交互键（键盘交互是 E）。原来套着是当初它跟手柄 X 共用
     /// 那一段时留下的；用户 2026-10-06 定口径"交互静默只跟交互键走"，键盘这边随之松开
-    /// ——站在宝箱跟前按 H 现在也念状态。</para></summary>
+    /// ——站在宝箱跟前按 H 现在也念状态。</para>
+    /// <para><b>2026-10-13 起 H 这个物理键上还有一条 Shift+H</b>（气力/神力，见
+    /// <see cref="SpeakStaminaEnergy"/>）：本条的出厂要求因此明写 <c>shift: Req.No</c>
+    /// （<c>KeyBindings</c> 那份登记注释里解释了为什么必须写），
+    /// <b>按着 Shift（疾跑）时按 H 念的是气力/神力</b>，裸按 H 一字未变。</para></summary>
     public static void SpeakSelfStatus()
     {
         Fire("H 自身状态");
@@ -133,14 +137,17 @@ internal static class KeyboardHotkeys
         BattleSpeaker.OnStatusKeyShortPress(isInteractKey: false);
     }
 
-    /// <summary>P：询问一次气力与神力（百分比，"气力45%，神力80%"）——手柄那两下的键盘等价键
-    /// （2026-10-13 用户要求「键盘的话就是p键」，手柄是双击 X / 双击 RB）。
-    /// 守卫与 H 完全同一套（<see cref="WorldKeyOk"/>）；P 不是游戏的交互键，所以不套交互守卫。
-    /// 神力上限为 0（还没解锁变身/精魄那类能力）时那一段不念，只念气力。</summary>
+    /// <summary>Shift+H：询问一次气力与神力（百分比，"气力45%，神力80%"）——手柄那两下的键盘等价键
+    /// （2026-10-13 用户要求的"新热键"，手柄是双击 X / 双击 RB）。
+    /// <b>当天先给的 P，同日按用户要求改到 Shift+H</b>（原话："这个按键和游戏的拍照按键冲突了，
+    /// 玩家建议改到 shift+h"；P 在 <c>_DS</c>/<c>_MH</c> 两组 IMC 变体里正是拍照键）。
+    /// 守卫与 <see cref="SpeakSelfStatus"/> 完全同一套（<see cref="WorldKeyOk"/>）；
+    /// 不是游戏的交互键，所以不套交互守卫。神力上限为 0（还没解锁变身/精魄那类能力）时那一段不念，
+    /// 只念气力。</summary>
     public static void SpeakStaminaEnergy()
     {
-        Fire("P 气力神力");
-        if (!WorldKeyOk("P 气力神力")) return;
+        Fire("Shift+H 气力神力");
+        if (!WorldKeyOk("Shift+H 气力神力")) return;
         BattleSpeaker.OnStaminaEnergyKeyShortPress(isInteractKey: false);
     }
 

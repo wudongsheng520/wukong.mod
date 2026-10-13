@@ -650,6 +650,26 @@ internal static class BuildInfo
     /// 与本地逐个 MD5 一致：zip `0BF1589D…`、键位表 `1E706AB8…`）。`release\操作键位说明.txt` 一字未动。
     /// ★ 打包只把 `bin` 里那份产物换成稳定版，**游戏目录里仍是调试版**（`-p:Stable=true` 不部署，
     ///   快捷键/路线录制那几路开发键照旧可用，`Ctrl+Shift+Y` 清空轨迹也仍在调试版里）。
+    /// **（未发布）2026-10-13 气力/神力热键改绑：键盘 `P` → `Shift+H`**（用户原话：
+    /// 「键位是按 p 键，但这个按键和游戏的拍照按键冲突了，玩家建议改到 shift+h，你改一下吧」；
+    /// 同一句里还问"这功能是不是还没加进设置菜单的键位设置"——**答案是早就加了**，见下面 ③）。
+    /// ① **冲突是真的**：`P` 在 `_DS` / `_MH` 那两组 IMC 变体里就是**拍照模式**的键
+    ///    （`docs\键盘键位表-20261003.md` §七 老早就记着"只有拍照模式的 `P`"），按一下 mod 念一句、
+    ///    游戏同时把相机举起来。`Shift+H` 两头都不占：世界那张表 21 条里没有一条 `Shift`+字母，
+    ///    `H` 本身列在"其余全部干净"里；界面里的 `H`（确认/标记）与 `IMC_GSUI_TOP` 的滚轮 `Shift`
+    ///    组合都在 `WorldKeyOk` 的"输入页静默"外面。
+    /// ② **做法**：`H` 这个物理键上挂两行，裸键明写排掉 Shift——`kb.speak.status` 补
+    ///    `shift: KeyTable.Req.No`、`kb.speak.staminaEnergy` = `H` + `shift: KeyTable.Req.Yes`
+    ///    （`KeyTable.Add` 的 `shift:` 参数；写法与 `O`/`Shift+O` 同款，`KeyTable.SelfCheck` 的遮蔽检查
+    ///    就是盯这个）。**代价一条、与 `O`/`U`/`I` 的 Shift 反向同款：按着 `Shift`（疾跑）时按 `H`
+    ///    念的是气力/神力，不再念全量状态**；裸按 `H` 一字未变（松手再按即可查全量）。
+    /// ③ **设置菜单「键位设置」不用动**：`kb.speak.staminaEnergy` 出厂就是 `playerEditable: true`，
+    ///    v26.10.13 起随 `KeyTable` 进菜单第 9 组（那一组是 `KeyTable.Entries` 现算的，
+    ///    见 `SettingsRegistry.BuildKeyItems`），改绑后菜单里念作「报气力神力 Shift+H键」，
+    ///    玩家还能自己再改（`KeyCapture` 收"一个修饰键 + 一个主键"，`Shift+H` 在支持范围内）。
+    /// ④ 手柄那两下（双击 `X` / 双击 `RB`）一个字没动；日志前缀跟着键位走（`[键位] Shift+H 气力神力`）。
+    ///    三份文档同步：键位表 §二/§四/开头追记、键盘表 §二十五（新增 §8 记沿革）、实施计划 §十之二。
+    ///    `release\操作键位说明.txt` 按老规矩**不动**（用户手工维护；它第 28 行那条 `P` 需要用户自己改）。
     internal const string ModVersion = "26.10.13";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
