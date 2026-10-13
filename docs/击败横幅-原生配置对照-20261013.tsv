@@ -1,0 +1,79 @@
+ID	展示	触发	前缀	UIWordId	词条文案	单位名	横幅主行	横幅副行
+100201	None	Cpg		1501	小狼	狼斥候		
+100301	Defeat	Dead	头目 · 	0		广谋	头目 · 广谋	已击败
+100801	None	Seq		0		白衣秀士		
+101101	Defeat	Dead	头目 · 	0		广智	头目 · 广智	已击败
+102301	LevelPass	Seq	妖王 · 	0		金池长老	妖王 · 金池长老	已击败
+102401	Defeat	Dead		0		幽魂	幽魂	已击败
+102501	Defeat	Dead	妖王 · 	0		灵虚子	妖王 · 灵虚子	已击败
+102801	None	Seq		0		白衣秀士		
+103101	LevelPass	Seq	妖王 · 	0		黑熊精	妖王 · 黑熊精	已击败
+103701	Defeat	Seq	妖王 · 	0		黑风大王	妖王 · 黑风大王	已击败
+199901	None	Seq		0		二郎神		
+200101	Defeat	Seq	头目 · 	0		“虎先锋”	头目 · “虎先锋”	已击败
+200201	None	Seq		0		阴兵 · 马天霸		
+200202	None	Seq		0				
+201101	LevelPass	Seq	妖王 · 	0		黄风大圣	妖王 · 黄风大圣	已击败
+201201	Defeat	Dead	妖王 · 	0		石先锋	妖王 · 石先锋	已击败
+201401	Defeat	Dead	头目 · 	0		沙大郎	头目 · 沙大郎	已击败
+201701	None	Seq		0		翠笠武师		
+201901	None	Seq		0		黄袍员外		
+202201	Defeat	Seq	妖王 · 	0		虎先锋	妖王 · 虎先锋	已击败
+202501	Defeat	Seq	头目 · 	1506	沙国王父子	沙二郎	头目 · 沙国王父子	已击败
+210201	Defeat	Dead	头目 · 	0		疯虎	头目 · 疯虎	已击败
+220501	Defeat	Dead	妖王 · 	0		石敢当	妖王 · 石敢当	已击败
+300501	Defeat	Dead	头目 · 	0		不能	头目 · 不能	已击败
+301201	Defeat	Dead	头目 · 	0		不白	头目 · 不白	已击败
+301202	None	Cpg		0		不白		
+301301	None	Dead		0		赤尻马猴		
+301303	Defeat	Seq	头目 · 	0		赤尻马猴	头目 · 赤尻马猴	已击败
+301401	None	Seq		0		辰龙		
+301601	Defeat	Seq	妖王 · 	0		小黄龙	妖王 · 小黄龙	已击败
+301901	Defeat	Seq	妖王 · 	0		魔将·妙音	妖王 · 魔将·妙音	已击败
+302001	Defeat	Dead	头目 · 	0		魔将·劫波	头目 · 魔将·劫波	已击败
+302101	Defeat	Seq	头目 · 	0		无量蝠	头目 · 无量蝠	已击败
+302201	Defeat	Dead	头目 · 	0		魔将·莲眼	头目 · 魔将·莲眼	已击败
+302301	Defeat	Seq	妖王 · 	0		亢金龙	妖王 · 亢金龙	已击败
+302501	Defeat	Seq	妖王 · 	0		小骊龙	妖王 · 小骊龙	已击败
+302801	Defeat	Dead	头目 · 	0		不空	头目 · 不空	已击败
+302901	Defeat	Seq	妖王 · 	0		青背龙	妖王 · 青背龙	已击败
+340101	Defeat	Seq	妖王 · 	0		亢金星君	妖王 · 亢金星君	已击败
+380001	LevelPass	Seq	妖王 · 	0		黄眉	妖王 · 黄眉	已击败
+390001	None	Seq		0		黄眉		
+390101	Defeat	Seq	妖王 · 	0		赤髯龙	妖王 · 赤髯龙	已击败
+400501	Defeat	Cpg	头目 · 	1503	云里雾 · 雾里云	云里雾	头目 · 云里雾 · 雾里云	已击败
+401901	Defeat	Seq	头目 · 	1507	急如火 · 快如风	快如风	头目 · 急如火 · 快如风	已击败
+402001	None	Cpg		0		皓斧力士		
+405301	Defeat	Dead	头目 · 	0		赤金战车	头目 · 赤金战车	已击败
+411001	LevelPass	Seq	妖王 · 	0		璧水金睛兽	妖王 · 璧水金睛兽	已击败
+412101	None	Seq		0		大石敢当		
+416301	Defeat	Dead	头目 · 	0		浪波波	头目 · 浪波波	已击败
+431101	None	Seq		0		靡道人		
+440101	None	Seq		0		红孩儿		
+440201	Defeat	Cpg	头目 · 	1502	兴烘掀 · 掀烘兴	兴烘掀	头目 · 兴烘掀 · 掀烘兴	已击败
+440501	LevelPass	Seq	妖王 · 	0		夜叉王	妖王 · 夜叉王	已击败
+440701	Defeat	Seq	妖王 · 	0		火焰山土地	妖王 · 火焰山土地	已击败
+470501	Defeat	Seq		0		步云鹿	步云鹿	已击败
+470601	LevelPass	Seq	妖王 · 	0		晦月魔君	妖王 · 晦月魔君	已击败
+470602	None	Seq		0		晦月魔君		
+470701	Defeat	Seq		0		金甲犀	金甲犀	已击败
+471201	Defeat	Seq		0		王灵官	王灵官	已击败
+471301	Defeat	Seq		0		碧臂螂	碧臂螂	已击败
+488801	Defeat	Seq	头目 · 	0		右手虫	头目 · 右手虫	已击败
+499901	Defeat	Dead	妖王 · 	0		毒敌大王	妖王 · 毒敌大王	已击败
+500102	None	Seq		0		黑手道人		
+500103	None	Seq		0		黑手道人		
+500301	Defeat	Seq		0		猪八戒	猪八戒	已击败
+500302	None	Seq		0		猪八戒		
+500501	LevelPass	Seq	妖王 · 	0		百眼魔君	妖王 · 百眼魔君	已击败
+500801	Defeat	Seq	妖王 · 	0		紫蛛儿	妖王 · 紫蛛儿	已击败
+500912	Defeat	Seq	头目 · 	0		靡道人	头目 · 靡道人	已击败
+501401	Defeat	Seq	头目 · 	0		二姐	头目 · 二姐	已击败
+502001	Defeat	Dead	头目 · 	0		百足虫	头目 · 百足虫	已击败
+540602	None	Seq		0		怪茧		
+600101	LevelPass	Seq	妖王 · 	0		蝜蝂	妖王 · 蝜蝂	已击败
+600102	None	Seq		0		蝜蝂		
+700101	None	Seq		0		大圣残躯		
+740101	None	Seq		0		石猿		
+800001	None	Seq		0		二郎显圣真君		
+50030101	None	Seq		0				
