@@ -1,4 +1,4 @@
-# 稳定版打包脚本（2026-08-22 建立，替代手工拼包）
+﻿# 稳定版打包脚本（2026-08-22 建立，替代手工拼包）
 # 用法（在仓库根目录）:
 #   Set-ExecutionPolicy -Scope Process Bypass -Force; .\tools\package-stable.ps1 -Version 9.21.1
 #
