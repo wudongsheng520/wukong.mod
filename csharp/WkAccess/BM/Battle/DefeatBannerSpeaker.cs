@@ -14,14 +14,20 @@ namespace WkAccess.BM.Battle;
 ///
 /// <para><b>两条路，同一个判断，同一个 id 2 秒内只开口一次</b>：</para>
 /// <list type="number">
-/// <item><b>主路（快）= 原生事件 <c>Evt_DefeatedStateChange</c></b>：游戏自己的
+/// <item><b>原生事件 <c>Evt_DefeatedStateChange</c>（上游）</b>：游戏自己的
 /// <c>b1.BPS_BattleMainInfoComp.OnAttach()</c> 订的就是它，回调里把 <c>ExtendID</c> 写进数据仓并点
 /// <c>KillSlowDownState</c> → <c>UIManaged.ShowPage(24)</c> + <c>UI_Defeated.PlayAnimation()</c>。
-/// 事件里的 <c>DefeatedId</c> 与横幅查表用的是同一把钥匙，所以这一路在横幅画出来之前就到。</item>
-/// <item><b>兜底 + 校对（准）= <c>UI_Defeated.PlayAnimation</c> 后置补丁</b>
-/// （<c>A11yMod\Patches\UIDefeatedPlay.cs</c>）：横幅真弹那一拍，直接把控件上两块字读出来
-/// ——屏幕原文，连"词条覆盖了单位名"都不用我们复现。主路没响时由它开口；主路响了它只补一行校对日志。</item>
+/// 事件里的 <c>DefeatedId</c> 与横幅查表用的是同一把钥匙。</item>
+/// <item><b>横幅控件那一拍</b>（<c>A11yMod\Patches\UIDefeatedPlay.cs</c> 后置 <c>UI_Defeated.PlayAnimation</c>）：
+/// 横幅真弹那一刻，直接把控件上两块字读出来 —— 屏幕原文，连"词条覆盖了单位名"都不用我们复现。</item>
 /// </list>
+///
+/// <para><b>谁先到（2026-10-13 想清楚的一条实机顺序）</b>：多播委托按<u>订阅顺序</u>回调，
+/// 而游戏那个组件在 PlayerController 挂载时就订了（比本模块早）；更要紧的是它**在自己那个回调体内同步**
+/// 就把横幅弹掉了（<c>SetValue(true)</c> → <c>OnKillSlowDownStateChange</c> → <c>PlayAnimation()</c>）。
+/// 所以正常情况下<b>先到的是"横幅控件"那条路</b>，它念的就是屏幕原文；事件那条路随后到达时，
+/// 因为同一个 id 2 秒内只开口一次，只留一行痕迹（那行同时证明这条事件确实响了）。
+/// 先后不影响结果：谁先到谁开口，文字都按屏幕来。</para>
 ///
 /// <para><b>不播报的三种情况</b>（与游戏 <c>UI_Defeated.PlayAnimation</c> 的 <c>HidePage(24)</c> 逐条对齐）：
 /// ① 配置表里没这一行；② <c>DefeatUIShowType = None</c>（26 行，屏幕没字）；
@@ -137,32 +143,43 @@ public static class DefeatBannerSpeaker
     static void Evaluate(int defeatedId, BtlB1.EDefeatUITriggerType trigger, string source,
                          string? widgetMain, string? widgetSub)
     {
+        // "这条原生事件到底会不会响"要单独留证：游戏自己的处理函数比我们订得早，
+        // 它体内就把横幅弹了（见类注释）⇒ 本方法常常是"横幅控件"那条路先进来，
+        // 所以这行必须放在去重判断**之前**，否则首次证据会被去重吃掉。
+        if (source == "事件" && !_firstHitLogged)
+        {
+            _firstHitLogged = true;
+            A11yLog.Info("[DefeatBanner] 📣 首次收到原生 Evt_DefeatedStateChange"
+                         + "——横幅源头这条事件在实机上确实会响（计划 §八 Step 1 通过判据）");
+        }
+
         int nowMs = Environment.TickCount;
         if (defeatedId == _lastId && nowMs - _lastAtMs < DedupMs)
         {
-            // 同一拍两条路都到了（或游戏自己发了两次）：不再开口，但屏幕原文照记——这就是逐字校对那一行。
+            // 同一拍两条路都到了（或游戏自己发了两次）：不再开口，但要留痕——
+            // ① 带控件原文的（横幅那条路后到）：跟念过的逐字比一行；
+            // ② 不带原文的（事件那条路后到）：说明这一拍已经处理过。
             if (!string.IsNullOrEmpty(widgetMain))
             {
                 bool same = widgetMain == _lastSpokenMain;
-                A11yLog.Info($"[DefeatBanner] 🧾 id={defeatedId} 来源=横幅控件 控件主行原文='{widgetMain}'"
+                A11yLog.Info($"[DefeatBanner] 🧾 id={defeatedId} 来源={source} 控件主行原文='{widgetMain}'"
                              + $" 控件副行原文='{widgetSub}'｜本拍已由「{_lastSource}」播报过：{(same ? "逐字一致 ✓" : $"与念过的 '{_lastSpokenMain}' 不一致 ✗")}");
+            }
+            else if (!string.IsNullOrEmpty(_lastSpokenMain))
+            {
+                A11yLog.Info($"[DefeatBanner] 🔁 来源={source} id={defeatedId}"
+                             + $" {DedupMs / 1000} 秒内重复到达，本拍已由「{_lastSource}」播报过 → 不重复开口");
             }
             else
             {
-                A11yLog.Info($"[DefeatBanner] 🔁 id={defeatedId} 来源={source} {DedupMs / 1000} 秒内重复到达 → 不重复开口");
+                A11yLog.Info($"[DefeatBanner] 🔁 来源={source} id={defeatedId}"
+                             + " 这一拍已经判过（结论见上一行：没有横幅/不播报）→ 不重复开口");
             }
             return;
         }
         _lastId = defeatedId;
         _lastAtMs = nowMs;
         _lastSource = source;
-
-        if (!_firstHitLogged && source == "事件")
-        {
-            _firstHitLogged = true;
-            A11yLog.Info("[DefeatBanner] 📣 首次收到原生 Evt_DefeatedStateChange"
-                         + "——横幅源头这条事件在实机上确实会响（计划 §八 Step 1 通过判据）");
-        }
 
         bool bossRush = B1Global.GIsBossRushMode && trigger == BtlB1.EDefeatUITriggerType.BossRush;
         string prefix, name, sub, origin, note = "";

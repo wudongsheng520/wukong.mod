@@ -16,10 +16,11 @@ namespace WkAccess.A11yMod.Patches;
 /// <para>这是"一切以游戏为准"的最紧口径：屏幕上是哪几个字，念的就是哪几个字
 /// ——连"词条覆盖了单位名"（沙二郎→沙国王父子）这种事都不用我们复现，直接读现成的。</para>
 ///
-/// <para><b>它不是主路径的替代，而是兜底 + 文字校对</b>：主路径是原生事件
-/// <c>Evt_DefeatedStateChange</c>（更快，横幅画出来之前就到）。两条路都进
-/// <see cref="DefeatBannerSpeaker"/> 同一份判断，同一个 id 2 秒内只开口一次；
-/// 被去重的那一路照样把控件原文写进日志，供逐字核对。</para>
+/// <para><b>它和原生事件那条路的关系</b>：两条路都装着，谁先到谁开口，同一个 id 2 秒内只开口一次。
+/// 按实机顺序，<b>通常是这条先到</b>——游戏自己的 <c>BPS_BattleMainInfoComp</c> 订事件比 mod 早，
+/// 而它在自己那个回调体内就同步把横幅弹了（<c>KillSlowDownState</c> 置真 → <c>UIManaged</c> 收到 →
+/// <c>ShowPage(24)</c> + <c>PlayAnimation()</c>），我们的事件回调排在它后面。
+/// 所以在实机上"念的就是屏幕原文"是常态；事件那条路随后到达时只留一行"已播报过"的痕迹。</para>
 ///
 /// <para>挂法与同目录其它手工补丁一致（自己 try/catch，挂不上只写一行警告）：
 /// 属性式 <c>[HarmonyPatch]</c> 一旦找不到目标，会连累 <c>PatchAll()</c> 后面所有补丁；
