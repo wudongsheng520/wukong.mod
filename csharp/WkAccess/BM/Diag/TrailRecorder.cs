@@ -9,7 +9,7 @@ namespace WkAccess.BM.Diag;
 
 /// <summary>
 /// 真实轨迹录制器（开发工具，2026-09-25 用户方案）：<c>Ctrl+Y</c> 开/关，<c>Ctrl+Shift+Y</c> 清空全部轨迹
-/// （2026-10-13 用户口径；另挂一个兜底别名 <c>Shift+Y</c>，理由见 <see cref="ClearAll"/>）。
+/// （2026-10-13 用户口径；当天一度另挂兜底别名 <c>Shift+Y</c>，同一天又按用户要求撤掉，见 <see cref="ClearAll"/>）。
 ///
 /// **干什么**：和"路线录制"（Ctrl+E，记的是 mod 问出来的导航路线）不同——这个记的是**玩家真实走过的位置**。
 /// 打开后每 <see cref="SampleIntervalMs"/> 毫秒采一个玩家坐标（含朝向），直到再按 Ctrl+Y 关掉。
@@ -130,17 +130,18 @@ internal static class TrailRecorder
         if (speak) A11yTolk.Speak($"停止录制轨迹，共{_points}点，{(int)Math.Round(lenM)}米", true);
     }
 
-    /// <summary>Ctrl+Shift+Y（兜底别名 Shift+Y）：<b>清空全部轨迹</b>——把 trail-record.jsonl 整份删掉，
+    /// <summary>Ctrl+Shift+Y：<b>清空全部轨迹</b>——把 trail-record.jsonl 整份删掉，
     /// 正在录就先停掉再清，播报清掉了几段、多少点。
     /// <para><b>为什么改成"清空全部"</b>（2026-10-13 用户要求）：「录制实时轨迹那个 Ctrl+Shift+Y 的
     /// 清空所有刚录制的轨迹的功能没了，帮我加回来」。本条原叫 <c>DeleteLast</c>——只删"刚才那一段"、
     /// 要连按才清得空；用户口径是"清空所有"，所以整份清掉，一次到位。</para>
-    /// <para><b>为什么另挂一个 Shift+Y</b>：2026-10-13 11:01:13.487 的实机日志里，用户按下的那一下被读成
-    /// <c>「Y 按下但修饰键组合没有绑定（Shift=是 Ctrl=否 Alt=否）」</c>——严格组合 Ctrl+Shift+Y 没配上，
-    /// 于是"按了没反应"。修饰键是在派发那一瞬间现读的（<c>KeyboardPoller.cs:251</c>，
-    /// 同文件 <c>:257</c> 那行就是这条日志），Ctrl 那一拍没读到就会掉到"什么都不做"。
-    /// 给同一个动作再挂一条只要求 Shift 的别名，Ctrl 丢了也照样清得掉；两条互斥（别名明写 <c>ctrl: No</c>），
-    /// 不会把 Ctrl+Y（开/关）或 Ctrl+Shift+Y 抢掉。</para></summary>
+    /// <para><b>2026-10-13 挂过又撤掉的兜底别名 Shift+Y</b>：11:01:13.487 那条实机日志
+    /// <c>「Y 按下但修饰键组合没有绑定（Shift=是 Ctrl=否 Alt=否）」</c> 说明严格组合 Ctrl+Shift+Y 会因为
+    /// "Ctrl 那一拍没读到"而落空（修饰键是派发那一瞬间现读的，<c>KeyboardPoller.cs:251</c>，
+    /// 同文件 <c>:257</c> 就是这条日志），当天为此给 <see cref="ClearAll"/> 再挂了一条只要求 Shift 的别名；
+    /// 随后用户要求撤掉——裸 Shift+Y 少一道修饰键、更容易被顺手按到，而这一按是**不可撤销的整份清空**。
+    /// 现在清空只剩 Ctrl+Shift+Y 一条（<c>KeyBindings.cs</c> 的 <c>kb.diag.trailClear</c>）；万一以后又发现
+    /// Ctrl 那一拍读不到，别再挂裸 Shift 别名，改成换成不带 Ctrl 的另一个独立键。</para></summary>
     public static void ClearAll()
     {
         bool wasRecording = Enabled;
