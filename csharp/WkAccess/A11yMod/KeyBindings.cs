@@ -224,12 +224,17 @@ internal static class KeyBindings
         //                   CG 恢复重询/接力换段/截断续航/偏离重规划）整条落 route-record.jsonl
         //   Ctrl+Shift+E  = 清空 route-record.jsonl（计数归零 + 删文件）
         //   Ctrl+Y        = 真实轨迹录制开/关：20Hz 录玩家**真实走过**的坐标+朝向 → trail-record.jsonl
-        //   Ctrl+Shift+Y  = 删掉"刚才那一段"轨迹（正在录就先停再删；连按可把文件删空）
-        // 组合键用"按没按着 Shift"互相区分，两条各管一件事（老那套靠加载器修饰键精确匹配，
+        //   Ctrl+Shift+Y  = 清空**全部**轨迹（正在录就先停再清，播报清掉了几段/几点；2026-10-13 用户口径）
+        //   Shift+Y       = 同上，兜底别名：修饰键是派发那一瞬间现读的，Ctrl 那一拍没读到就什么都没有
+        //                   （2026-10-13 11:01:13 实机日志实证：Ctrl+Shift+Y 被读成 Shift=是/Ctrl=否 →
+        //                   落到 KeyboardPoller 的"没有绑定，按设计什么都不做"，用户报"功能没了"）
+        // 组合键用"按没按着 Shift"互相区分，各管一件事（老那套靠加载器修饰键精确匹配，
         // 现在由 KeyboardPoller 在同一拍读 Ctrl/Shift，语义一致）。
         // **前一条必须明写 shift: No**（2026-10-11 修正）：不然"Ctrl+E"会把"Ctrl+Shift+E"整条吃掉
         // （只写 ctrl: Yes 不等于"另一个不许按"——漏了这一笔，两条组合键就并成一条了）。
-        // 游戏自己的 IMC 里没有 Ctrl+E / Ctrl+Y（只有裸 LeftControl），不会抢游戏功能。
+        // 同理 2026-10-13 新加的 Shift+Y 别名必须明写 ctrl: No，否则它会把 Ctrl+Shift+Y 也认下来
+        // （Match 是"从前往后取第一条匹配的"）。
+        // 游戏自己的 IMC 里没有 Ctrl+E / Ctrl+Y / Shift+Y（只有裸 LeftControl），不会抢游戏功能。
         // **只在调试版存在**：稳定版（-p:Stable=true）定义 WKA_STABLE，本块整个不编译，
         // 玩家包里没有这两个键，tools\package-stable.ps1 的第 ⑨ 道自检也按类型名断言它们不在包里。
         // 不进改键界面（playerEditable: false）。
@@ -240,8 +245,10 @@ internal static class KeyBindings
                      ctrl: KeyTable.Req.Yes, shift: KeyTable.Req.Yes, playerEditable: false);
         KeyTable.Add("kb.diag.trailRecord", "Ctrl+Y", EKeys.Y, TrailRecorder.Toggle,
                      ctrl: KeyTable.Req.Yes, shift: KeyTable.Req.No, playerEditable: false);
-        KeyTable.Add("kb.diag.trailDeleteLast", "Ctrl+Shift+Y", EKeys.Y, TrailRecorder.DeleteLast,
+        KeyTable.Add("kb.diag.trailClear", "Ctrl+Shift+Y", EKeys.Y, TrailRecorder.ClearAll,
                      ctrl: KeyTable.Req.Yes, shift: KeyTable.Req.Yes, playerEditable: false);
+        KeyTable.Add("kb.diag.trailClearShift", "Shift+Y", EKeys.Y, TrailRecorder.ClearAll,
+                     ctrl: KeyTable.Req.No, shift: KeyTable.Req.Yes, playerEditable: false);
 #endif
 
         // J / K 已在上面的表中登记（按住型）；方向键转镜头那一路仍由 A11yMod/CameraTurnKeys.cs

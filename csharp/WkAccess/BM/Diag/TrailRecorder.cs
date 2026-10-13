@@ -8,7 +8,8 @@ using WkAccess.BM.Navigation;
 namespace WkAccess.BM.Diag;
 
 /// <summary>
-/// 真实轨迹录制器（开发工具，2026-09-25 用户方案）：<c>Ctrl+Y</c> 开/关，<c>Ctrl+Shift+Y</c> 删除刚才这一次。
+/// 真实轨迹录制器（开发工具，2026-09-25 用户方案）：<c>Ctrl+Y</c> 开/关，<c>Ctrl+Shift+Y</c> 清空全部轨迹
+/// （2026-10-13 用户口径；另挂一个兜底别名 <c>Shift+Y</c>，理由见 <see cref="ClearAll"/>）。
 ///
 /// **干什么**：和"路线录制"（Ctrl+E，记的是 mod 问出来的导航路线）不同——这个记的是**玩家真实走过的位置**。
 /// 打开后每 <see cref="SampleIntervalMs"/> 毫秒采一个玩家坐标（含朝向），直到再按 Ctrl+Y 关掉。
@@ -96,7 +97,7 @@ internal static class TrailRecorder
             Enabled = false;
             return;
         }
-        A11yLog.Info($"[轨迹录制] 开（Ctrl+Y 关 / Ctrl+Shift+Y 删刚才这段）→ {FilePath}");
+        A11yLog.Info($"[轨迹录制] 开（Ctrl+Y 关 / Ctrl+Shift+Y 清空全部）→ {FilePath}");
         A11yTolk.Speak("开始录制轨迹", true);
     }
 
@@ -129,66 +130,51 @@ internal static class TrailRecorder
         if (speak) A11yTolk.Speak($"停止录制轨迹，共{_points}点，{(int)Math.Round(lenM)}米", true);
     }
 
-    /// <summary>Ctrl+Shift+Y：删掉"刚才的录制"（文件里最后一段 start..stop）。
-    /// 正在录就先停掉再删这一段；再按一次删掉上一段，一直按可把文件删空。播报删了几个点。</summary>
-    public static void DeleteLast()
+    /// <summary>Ctrl+Shift+Y（兜底别名 Shift+Y）：<b>清空全部轨迹</b>——把 trail-record.jsonl 整份删掉，
+    /// 正在录就先停掉再清，播报清掉了几段、多少点。
+    /// <para><b>为什么改成"清空全部"</b>（2026-10-13 用户要求）：「录制实时轨迹那个 Ctrl+Shift+Y 的
+    /// 清空所有刚录制的轨迹的功能没了，帮我加回来」。本条原叫 <c>DeleteLast</c>——只删"刚才那一段"、
+    /// 要连按才清得空；用户口径是"清空所有"，所以整份清掉，一次到位。</para>
+    /// <para><b>为什么另挂一个 Shift+Y</b>：2026-10-13 11:01:13.487 的实机日志里，用户按下的那一下被读成
+    /// <c>「Y 按下但修饰键组合没有绑定（Shift=是 Ctrl=否 Alt=否）」</c>——严格组合 Ctrl+Shift+Y 没配上，
+    /// 于是"按了没反应"。修饰键是在派发那一瞬间现读的（<c>KeyboardPoller.cs:251</c>，
+    /// 同文件 <c>:257</c> 那行就是这条日志），Ctrl 那一拍没读到就会掉到"什么都不做"。
+    /// 给同一个动作再挂一条只要求 Shift 的别名，Ctrl 丢了也照样清得掉；两条互斥（别名明写 <c>ctrl: No</c>），
+    /// 不会把 Ctrl+Y（开/关）或 Ctrl+Shift+Y 抢掉。</para></summary>
+    public static void ClearAll()
     {
         bool wasRecording = Enabled;
-        if (wasRecording) StopCore("删除前先停", speak: false);
+        if (wasRecording) StopCore("清空前先停", speak: false);
 
-        int points = 0;
+        int segs = 0, points = 0;
         try
         {
             if (!File.Exists(FilePath))
             {
-                A11yLog.Info("[轨迹录制] 删除：没有轨迹文件");
-                A11yTolk.Speak("没有可删除的轨迹", true);
+                A11yLog.Info("[轨迹录制] 清空：没有轨迹文件");
+                A11yTolk.Speak("没有可清空的轨迹", true);
                 return;
             }
 
-            var lines = File.ReadAllLines(FilePath);
-            int start = -1;
-            for (int i = lines.Length - 1; i >= 0; i--)
+            foreach (var line in File.ReadAllLines(FilePath))
             {
-                if (lines[i].IndexOf("\"e\":\"start\"", StringComparison.Ordinal) >= 0) { start = i; break; }
+                if (line.IndexOf("\"e\":\"start\"", StringComparison.Ordinal) >= 0) segs++;
+                else if (line.IndexOf("\"i\":", StringComparison.Ordinal) >= 0) points++;
             }
 
-            if (start < 0)
-            {
-                // 没有段头（异常残留文件）：整份删掉
-                File.Delete(FilePath);
-                A11yLog.Info("[轨迹录制] 删除：无段头，整份删除");
-                A11yTolk.Speak("已删除轨迹文件", true);
-                return;
-            }
-
-            for (int i = start; i < lines.Length; i++)
-            {
-                if (lines[i].IndexOf("\"i\":", StringComparison.Ordinal) >= 0) points++;
-            }
-
-            var keep = new string[start];
-            Array.Copy(lines, keep, start);
-            if (keep.Length == 0)
-            {
-                File.Delete(FilePath);   // 只剩这一段 → 文件直接删掉，不留空文件
-            }
-            else
-            {
-                File.WriteAllLines(FilePath, keep, new UTF8Encoding(false));
-            }
+            File.Delete(FilePath);
         }
         catch (Exception ex)
         {
-            A11yLog.Warning($"[轨迹录制] 删除失败: {ex.Message}");
-            A11yTolk.Speak("删除轨迹失败", true);
+            A11yLog.Warning($"[轨迹录制] 清空失败: {ex.Message}");
+            A11yTolk.Speak("清空轨迹失败", true);
             return;
         }
 
-        A11yLog.Info($"[轨迹录制] 已删除刚才这一段（{points} 点）{(wasRecording ? "，录制已停止" : "")}");
+        A11yLog.Info($"[轨迹录制] 已清空全部轨迹（{segs} 段 / {points} 点）{(wasRecording ? "，录制已停止" : "")}");
         A11yTolk.Speak(wasRecording
-            ? $"已停止并删除刚才的轨迹，共{points}点"
-            : $"已删除刚才的轨迹，共{points}点", true);
+            ? $"已停止并清空全部轨迹，共{segs}段{points}点"
+            : $"已清空全部轨迹，共{segs}段{points}点", true);
     }
 
     // ── 采样 ────────────────────────────────────────────────────────────────
