@@ -26,6 +26,7 @@ public static partial class SceneMonitor
     static readonly RetryGate _gateAttackAlert = new();
     static readonly RetryGate _gateCg = new();
     static readonly RetryGate _gateDefeat = new();
+    static readonly RetryGate _gateDefeatBanner = new();   // 击败横幅原生事件（2026-10-13，独立一条闸）
     static readonly RetryGate _gateSoundHint = new();
     static readonly RetryGate _gateKeyboard = new();
     static readonly RetryGate _gateMouse = new();
@@ -82,6 +83,7 @@ public static partial class SceneMonitor
         _gateAttackAlert.Reset();
         _gateCg.Reset();
         _gateDefeat.Reset();
+        _gateDefeatBanner.Reset();
         _gateSoundHint.Reset();
         _gateKeyboard.Reset();
         _gateMouse.Reset();
@@ -272,6 +274,12 @@ public static partial class SceneMonitor
         // 击败播报（2026-09-04 事件驱动）：订阅原生被击杀事件；§0.3 起订上就不再每 2 秒重试
         TrySubscribe(_gateDefeat, gateNowMs, world, "DefeatSpeaker 异常",
             DefeatSpeaker.TryInit, () => DefeatSpeaker.Subscribed);
+
+        // 击败横幅（2026-10-13，计划《击败横幅-原生接入-实施计划-20261013》Step 1）：
+        // 另订游戏原生 Evt_DefeatedStateChange（横幅真正的上游，载荷 DefeatedId = 横幅查表钥匙）。
+        // 独立一条闸，与上面 _gateDefeat（Evt_BGW_BeKilled 那条）互不影响；当前只记日志不出声。
+        TrySubscribe(_gateDefeatBanner, gateNowMs, world, "DefeatBannerSpeaker 异常",
+            DefeatBannerSpeaker.TryInit, () => DefeatBannerSpeaker.Subscribed);
 
         // 场景总事件集（本类自己的订阅）：§0.3 起订上就不再每 2 秒重试
         TrySubscribe(_gateMonitor, gateNowMs, world, "OnTick 获取 World 失败",

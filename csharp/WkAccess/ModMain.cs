@@ -488,6 +488,7 @@ public sealed class WkAccess : ICSharpMod
         BattleDamageMonitor.Stop();
         AttackAlertMonitor.Stop();   // 攻击预警信号探针（Phase 0）：退订全局+单位级事件
         DefeatSpeaker.Stop();   // 击败播报（2026-09-03）：退订事件 + 清空关注表
+        DefeatBannerSpeaker.Stop();   // 击败横幅原生事件探针（2026-10-13）：退订 Evt_DefeatedStateChange
         CgSpeaker.Stop();   // 剧情 CG 状态（2026-09-18）：退订游戏电影事件 + 复位（防热重载后残留"CG 中"把导航静默死）
         InvisibleMonitor.Stop();   // 无限隐身轮询（2026-08-16）：停轮询并移除隐身状态
         SkillCdMonitor.Stop();     // 技能无冷却轮询（设置菜单 → 战斗辅助，2026-09-24）：停轮询并摘掉 33 号状态
