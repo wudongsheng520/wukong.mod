@@ -640,6 +640,16 @@ internal static class BuildInfo
     ///   **不进本包**：它整个在 `#if !WKA_STABLE` 里，稳定包不编译 `TrailRecorder`（打包自检也断言类型名不在）。
     /// **待实机验收**：① 性能改造后的帧率/卡顿体感与"页面播报是否真的当拍就念"；
     /// ② 气力/神力热键（P / 双击 X / 双击 RB）；③ 菜单第 9 条音量条 +「躲」音；④ 头目战战斗追踪是否出声。
+    /// **发版尾账（2026-10-13 当天办完）**：`tools\package-stable.ps1 -Version 26.10.13` 打出
+    /// `release\WkAccess-deploy-26.10.13-stable.zip`（2,704,362 字节；脚本自检 184 个条目逐个比 MD5、
+    /// 「无 6 个开发功能类型名」、运行时文件齐全三道全过；打包后再独立复核一遍：包内清单 183 个文件
+    /// MD5 全对、DLL=稳定版构建产物 910,848 字节、story.json/bundled-paths.json/1224.wav 与仓库一致、
+    /// 不含任何玩家数据与录制文件）。已推 `dev` 分支与标签 `v26.10.13`（标签按老规矩指向发布版本号提交
+    /// `1e7e695`），并上传云端附件区 https://github.com/wuyu890chat/wukong.mod/releases/tag/v26.10.13
+    /// （zip + `WkAccess-keybindings.txt`=用户定稿的 `release\操作键位说明.txt`，两个附件下载回来后
+    /// 与本地逐个 MD5 一致：zip `0BF1589D…`、键位表 `1E706AB8…`）。`release\操作键位说明.txt` 一字未动。
+    /// ★ 打包只把 `bin` 里那份产物换成稳定版，**游戏目录里仍是调试版**（`-p:Stable=true` 不部署，
+    ///   快捷键/路线录制那几路开发键照旧可用，`Ctrl+Shift+Y` 清空轨迹也仍在调试版里）。
     internal const string ModVersion = "26.10.13";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
