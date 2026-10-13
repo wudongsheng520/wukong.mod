@@ -70,7 +70,12 @@ namespace WkAccess.BM.Battle;
 /// 另外该事件对<b>该单位所有</b> SimpleState 都发，必须按 stateID 过滤。</para>
 /// <para><b>兜底</b>：1 秒表整支保留，但订上事件后回调第一句就早退（<see cref="EventDriven"/> 为真），
 /// 只在"事件没订上"或"还没订到当前 pawn 的集子"时才按老办法重挂；切场景/传送落地那条
-/// <see cref="ResumeAfterSceneChange"/> 也原样保留。</para>
+/// <see cref="ResumeAfterSceneChange"/> 也原样保留。
+/// <para><b>⚠ 2026-10-13 补救</b>：<see cref="SetEnabled"/>（开关打开）与
+/// <see cref="ResumeAfterSceneChange"/>（过场/传送落地）原来都转发给会早退的 <see cref="Poll"/>，
+/// 于是这两拍一起被那句早退吃掉——<b>打开开关不挂状态</b>（隐身那边同一处回归，
+/// 用户实机报出来的；见 <c>docs\隐身开关失效-排查与修复-20261013.md</c>）。现在改走
+/// <see cref="ReapplyNow"/>（无条件重挂）。</para>
 /// </summary>
 public static class SkillCdMonitor
 {
@@ -97,11 +102,14 @@ public static class SkillCdMonitor
     /// <summary>技能无冷却开关（设置菜单 / Ctrl+U 共用）。默认关闭。</summary>
     public static bool Enabled;
 
-    /// <summary>技能无冷却开关设置（设置菜单/快捷键共用入口）：开 → 游戏线程挂状态，关 → 摘状态。</summary>
+    /// <summary>技能无冷却开关设置（设置菜单/快捷键共用入口）：开 → 游戏线程挂状态，关 → 摘状态。
+    /// <b>2026-10-13：开这一支改走 <see cref="ReapplyNow"/></b>——原来转发的 <see cref="Poll"/>
+    /// 在"事件已订上"时会早退，"把开关打开"这一拍就什么都没干（与
+    /// <see cref="InvisibleMonitor"/> 同一处回归，见那个类的 <c>ReapplyNow</c> 注释）。</summary>
     public static void SetEnabled(bool on)
     {
         Enabled = on;
-        if (on) FThreading.RunOnGameThread(Poll);
+        if (on) FThreading.RunOnGameThread(() => ReapplyNow("开关开"));
         else FThreading.RunOnGameThread(Remove);
     }
 
@@ -126,11 +134,36 @@ public static class SkillCdMonitor
         A11yLog.Debug("[SkillCd] ✅ 技能无冷却轮询已启动 (1000ms)");
     }
 
-    /// <summary>切场景/传送落地后即时重挂（SceneMonitor 事件回调调用，与隐身同一批调用点）。</summary>
+    /// <summary>切场景/传送落地后即时重挂（SceneMonitor 事件回调调用，与隐身同一批调用点）。
+    /// <b>2026-10-13：改走 <see cref="ReapplyNow"/></b>——原来转发给会早退的 <see cref="Poll"/>，
+    /// 事件订上之后这四个调用点其实一直是空转。</summary>
     public static void ResumeAfterSceneChange()
     {
         if (!Enabled) return;
-        try { FThreading.RunOnGameThread(Poll); } catch { }
+        try { FThreading.RunOnGameThread(() => ReapplyNow("过场/传送落地")); } catch { }
+    }
+
+    /// <summary><b>无条件</b>重挂一次 33 号状态（"开关刚打开"与"过场/传送落地"这两拍走这里）。
+    /// 2026-10-13：与 <see cref="InvisibleMonitor.ReapplyNow"/> 同一处回归——
+    /// <see cref="Poll"/> 在"事件已订上 + 还是这个 pawn"时整支早退，而
+    /// <see cref="SetEnabled"/> 与 <see cref="ResumeAfterSceneChange"/> 当时都转发给它，
+    /// 于是<b>菜单里把技能无冷却打开这一下也被吞了</b>（开关显示开、33 号状态没挂上，且一声不响）。
+    /// 1 秒表（<see cref="Poll"/>）的早退原样保留，这条强制路径不构成新一轮轮询。</summary>
+    public static void ReapplyNow(string why)
+    {
+        try
+        {
+            if (!Enabled) return;
+            if (GameState.IsTutorialMap) return;
+            var player = WkUtils.GetControlledPawn();
+            if (player == null || player.IsDestroyed) return;
+            TryInitEvents(player);   // 顺带补订（世界刚起来 / 刚换了 pawn）
+            Apply(player);           // 先查后设；真补上了它自己会留一行 Info
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SkillCd] 强制重挂异常（{why}）: {ex.Message}");
+        }
     }
 
     public static void Stop()
@@ -182,6 +215,8 @@ public static class SkillCdMonitor
             TryInitEvents(player);
 
             // 订上了就交给事件：状态"被摘"的那一刻会当场补挂，不用每秒重查。
+            // ⚠ 只在这里早退 = 只给 1 秒表省事；"开关打开 / 过场落地"走 ReapplyNow，**不**经过这一句
+            // （2026-10-13 修的回归：那两拍原来也走这里，于是被这句一起吃掉）。
             if (_eventDriven && ReferenceEquals(_subscribedUnit, player)) return;
 
             // 兜底老路径：还没订上（事件集没就绪），照老办法先查后设

@@ -670,6 +670,22 @@ internal static class BuildInfo
     /// ④ 手柄那两下（双击 `X` / 双击 `RB`）一个字没动；日志前缀跟着键位走（`[键位] Shift+H 气力神力`）。
     ///    三份文档同步：键位表 §二/§四/开头追记、键盘表 §二十五（新增 §8 记沿革）、实施计划 §十之二。
     ///    `release\操作键位说明.txt` 按老规矩**不动**（用户手工维护；它第 28 行那条 `P` 需要用户自己改）。
+    /// **（未发布）2026-10-13 修复：隐身开关打开不生效（用户报"我开了隐身，跑图时怪还打我"）**。
+    /// 根因是 2026-10-12 第 1.4 条（`bc34895`）那次事件驱动改造留下的回归——
+    /// `InvisibleMonitor.PollInvisible` 在"事件已订上 + 还是这个 pawn"时整支早退，
+    /// 而 `SetInvisible`（开关打开）与 `ResumeAfterSceneChange`（过场/传送落地那四处调用点）
+    /// 当时都**转发给这个会早退的方法**，于是这两拍一起被吃掉：菜单里把隐身打开，身上一层状态都没挂，
+    /// 而且一声不响（`ApplyInvisible` 不留日志）。实机日志实锤：`14:21:33 [Settings] battle.invisible = True`
+    /// 之后两分半钟没有任何挂层动作（14:21:55 进战斗、怪开打），直到 `14:24:06` 游戏自己摘了一次
+    /// `CantBeBaseTarget`（坠落保护那套）才被"被摘就补挂"的回调**顺带**补上两层。
+    /// 修法 = 新增 `InvisibleMonitor.ReapplyNow(why)`（无条件先查后设 + 顺带补订），
+    /// `SetInvisible(true)` 与 `ResumeAfterSceneChange` 改走它；**1 秒表的早退一字未动（没有恢复轮询）**，
+    /// 新增强制路径只在"动开关 / 过场落地"各跑一次。顺带修掉同源的第二处：`SkillCdMonitor`
+    /// （`SetEnabled`/`ResumeAfterSceneChange` 同样转发给会早退的 `Poll`）——"技能无冷却"开关打开同样无效；
+    /// `SummonKeeper` 无此问题（它直接调 `Pass`）。新增一行诊断（只在真缺层时 Info）：
+    /// `[InvisibleMonitor] 开关开：补挂隐身层 Imperceptible 无→有，CantBeBaseTarget 无→有`。
+    /// 覆盖边界（整张状态表被整体替换的静默清层仍未覆盖）与实机验证口径见
+    /// `docs\隐身开关失效-排查与修复-20261013.md`。构建 0 错误 / 35 警告。
     internal const string ModVersion = "26.10.13";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

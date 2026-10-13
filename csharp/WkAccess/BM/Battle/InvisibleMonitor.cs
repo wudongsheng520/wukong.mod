@@ -29,6 +29,11 @@ namespace WkAccess.BM.Battle;
 /// 一跳必收敛，两个方向都反应就会自激回写风暴。该事件对该单位所有 SimpleState 都发，必须按 stateID 过滤。</para>
 /// <para><b>兜底</b>：1 秒表整支保留，订上事件后回调第一句就早退（<see cref="EventDriven"/> 为真），
 /// 只在"事件没订上 / 还没订到当前 pawn"时按老办法重设；<see cref="ResumeAfterSceneChange"/> 原样保留。</para>
+/// <para><b>⚠ 2026-10-13 补救（用户报"开了隐身、跑图时怪还打我"）</b>：上面那句"兜底"当时只想到了 1 秒表，
+/// 却让 <see cref="SetInvisible"/>（开关打开）与 <see cref="ResumeAfterSceneChange"/>（过场/传送落地）
+/// 也受了同一句早退的连累——<b>它们转发给 PollInvisible，而 PollInvisible 在事件订上后会整支早退，
+/// 于是"打开开关"这一拍根本没挂状态</b>。现在这两拍改走 <see cref="ReapplyNow"/>（无条件重设）。
+/// 排查过程与实机日志见 <c>docs\隐身开关失效-排查与修复-20261013.md</c>。</para>
 /// </summary>
 public static class InvisibleMonitor
 {
@@ -52,11 +57,14 @@ public static class InvisibleMonitor
     /// <summary>本支 1 秒表是否已被游戏事件接管（SceneMonitor 的 2 秒心跳据此给它上闸）。</summary>
     public static bool EventDriven => _eventDriven;
 
-    /// <summary>无限隐身开关设置（设置菜单/快捷键共用入口）：开丢游戏线程重设、关移除隐身。</summary>
+    /// <summary>无限隐身开关设置（设置菜单/快捷键共用入口）：开丢游戏线程重设、关移除隐身。
+    /// <b>2026-10-13：开这一支改走 <see cref="ReapplyNow"/></b>——原来转发的
+    /// <see cref="PollInvisible"/> 在"事件已订上"时会早退，于是"把开关打开"这一拍什么都没干
+    /// （详见 <see cref="ReapplyNow"/> 的注释）。</summary>
     public static void SetInvisible(bool on)
     {
         InvisibleEnabled = on;
-        if (on) FThreading.RunOnGameThread(PollInvisible);
+        if (on) FThreading.RunOnGameThread(() => ReapplyNow("开关开"));
         else FThreading.RunOnGameThread(RemoveInvisible);
     }
 
@@ -80,12 +88,58 @@ public static class InvisibleMonitor
     }
 
     /// <summary>切场景/传送落地后即时重设隐身状态（SceneMonitor 事件回调调用；
-    /// 2026-08-27：状态被清的时机就是切场景，事件驱动替代高频轮询）。</summary>
+    /// 2026-08-27：状态被清的时机就是切场景，事件驱动替代高频轮询）。
+    /// <b>2026-10-13：改走 <see cref="ReapplyNow"/></b>——同上，原来转发给会早退的
+    /// <see cref="PollInvisible"/>，这四个调用点（PostLoadMapWithWorld / PostSeamlessTravel /
+    /// OpenLevelFinished / TeleportFinished）在事件订上之后其实一直是空转。</summary>
     public static void ResumeAfterSceneChange()
     {
         if (!InvisibleEnabled) return;
-        try { FThreading.RunOnGameThread(PollInvisible); } catch { }
+        try { FThreading.RunOnGameThread(() => ReapplyNow("过场/传送落地")); } catch { }
     }
+
+    /// <summary><b>无条件</b>重设一次隐身层（"开关刚打开"与"过场/传送落地"这两拍走这里）。
+    ///
+    /// <para><b>为什么非有这一条不可（2026-10-13 修的回归；用户报"我开了隐身，跑图时怪还打我"）</b>：
+    /// 第 1.4 条事件驱动改造给 <see cref="PollInvisible"/> 加了一句
+    /// <c>if (_eventDriven &amp;&amp; ReferenceEquals(_subscribedUnit, player)) return;</c>，
+    /// 而当时 <see cref="SetInvisible"/> 与 <see cref="ResumeAfterSceneChange"/> 都是"转发给 PollInvisible"，
+    /// 于是这两拍被那句早退一起吃掉了：<b>菜单里把开关打开，身上一层状态都没挂</b>——
+    /// 开关显示"开"、怪照打，而且一声不响（<see cref="ApplyInvisible"/> 不留日志，日志里看不出任何异常）。
+    /// 实机日志实锤（2026-10-13 当天一局）：<c>14:21:33 [Settings] battle.invisible = True</c> 之后
+    /// 两分半钟没有任何挂层动作（期间 14:21:55 进战斗、怪开始打人），直到 <c>14:24:06</c> 游戏自己
+    /// 摘了一次 <c>CantBeBaseTarget</c>（坠落保护那套 set/remove）才被广播"顺带"补上两层。</para>
+    ///
+    /// <para>早退本身是为了"事件订上后别再每秒重查"，那只该留给 1 秒表；<b>开关与过场这两拍本来就低频，
+    /// 而且正是"状态很可能不在"的时刻</b>，没有理由省这一下。1 秒表（<see cref="PollInvisible"/>）
+    /// 的早退原样保留——这条强制路径不是新一轮轮询，只在用户动开关 / 过场落地时各跑一次。</para></summary>
+    public static void ReapplyNow(string why)
+    {
+        try
+        {
+            if (!InvisibleEnabled) return;
+            if (GameState.IsTutorialMap) return;
+            var player = WkUtils.GetControlledPawn();
+            if (player == null || player.IsDestroyed) return;
+            TryInitEvents(player);   // 顺带补订（世界刚起来 / 刚换了 pawn）
+            bool hadImp = BGUFunctionLibraryCS.BGUHasUnitSimpleState(player, EBGUSimpleState.Imperceptible);
+            bool hadCbt = BGUFunctionLibraryCS.BGUHasUnitSimpleState(player, EBGUSimpleState.CantBeBaseTarget);
+            ApplyInvisible(player);
+            bool nowImp = BGUFunctionLibraryCS.BGUHasUnitSimpleState(player, EBGUSimpleState.Imperceptible);
+            bool nowCbt = BGUFunctionLibraryCS.BGUHasUnitSimpleState(player, EBGUSimpleState.CantBeBaseTarget);
+            if (!hadImp || !hadCbt)
+                A11yLog.Info($"[InvisibleMonitor] {why}：补挂隐身层 Imperceptible {Mark(hadImp)}→{Mark(nowImp)}，"
+                             + $"CantBeBaseTarget {Mark(hadCbt)}→{Mark(nowCbt)}");
+            else
+                A11yLog.Debug($"[InvisibleMonitor] {why}：两层都在，无需重挂");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[InvisibleMonitor] 强制重设隐身异常（{why}）: {ex.Message}");
+        }
+    }
+
+    static string Mark(bool on) => on ? "有" : "无";
 
     public static void Stop()
     {
@@ -135,6 +189,8 @@ public static class InvisibleMonitor
             TryInitEvents(player);
 
             // 订上了就交给事件：隐身层"被摘"的那一刻会当场补挂，不用每秒重查。
+            // ⚠ 只在这里早退 = 只给 1 秒表省事；"开关打开 / 过场落地"走 ReapplyNow，**不**经过这一句
+            // （2026-10-13 修的回归：那两拍原来也走这里，于是被这句一起吃掉）。
             if (_eventDriven && ReferenceEquals(_subscribedUnit, player)) return;
 
             // 兜底老路径：还没订上（事件集没就绪），照老办法先查后设
