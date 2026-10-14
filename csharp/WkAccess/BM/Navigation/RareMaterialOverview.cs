@@ -1257,13 +1257,31 @@ public static class RareMaterialOverview
         }
     }
 
+    /// <summary>只写在场景物状态机里、死亡单位台账**永远没有**的 boss 键。
+    /// 2026-10-14：语料 106 份存档实测，这两个键在那一轮回之前**每一份**都不存在，
+    /// 从它自己那档起恒为 `Performer.State_Completed`，而影神图卡（602007 / 602003）
+    /// 就在同一个窗口由 0 翻 1 ⇒ 是真·击杀翻转，不是"非等待型演员一出生就 Completed"：
+    ///   UGuid.BYS.HMS.02   花果山·石子（关卡 BYS_Monster_heimoshou；`.01` 是先前那次见面）
+    ///   UGuid.BYS.TangLang 花果山·碧臂螂（关卡 BYS_Monster_Tanglang）
+    /// 这两只 boss 是场景物演员，游戏不给它们写 `DeadUnitData`，所以台账那句
+    /// 「表里没这个键 = 默认活着」对它们没有意义，必须让 ② 状态机兜底接管。
+    /// **不许**把摆放位 guid 混进来：TAMER 演员是非等待型，一出生就是 Completed
+    /// （用户存档实测：燧先锋的摆放位 guid 已是 Completed，而那只 boss 本轮回根本没打过）。
+    /// 键的来路见 tools\gen-rare-materials.ps1 的 $bossStateKey 注释。</summary>
+    static readonly HashSet<string> SmOnlyBossKeys = new(StringComparer.Ordinal)
+    {
+        "UGuid.BYS.HMS.02",     // 石子
+        "UGuid.BYS.TangLang",   // 碧臂螂
+    };
+
     /// <summary>boss：「**这一轮回**打没打过」的权威判据是游戏自己的**死亡单位台账**
     /// （`EnvironmentScanner.IsUnitDead` → 存档 `LevelArchiveBaseData.DeadUnitData`），
     /// 它进轮回整表重建 ⇒ 按本轮回。tsv 的 guid 列就是那个 `UGuid.<图>.<代号>` 场景物键
     /// （27 条带键的行已逐条在成品存档里核到：键同时存在于状态机与死亡台账）。
     ///
     /// 优先级（2026-10-01 重写）：
-    ///   ① 有键 → 问死亡台账：死了 = 本轮回已击败；活着 = 本轮回未击败。**这是终审。**
+    ///   ① 有键 → 问死亡台账：死了 = 本轮回已击败；活着 = 本轮回未击败。**这是终审**——
+    ///      例外只有 <see cref="SmOnlyBossKeys"/> 里那几个"游戏压根不写台账"的场景物键。
     ///   ② 台账读不到（世界没就绪/接口异常）→ 退回场景物状态机的
     ///      `Performer.State_Completed`/`State_Waiting`（有键且状态机有记录时才有意义）。
     ///   ③ 两者都拿不到 → 问影神图，但**只用来生成"历史上击败过"的说明**，
@@ -1294,11 +1312,15 @@ public static class RareMaterialOverview
         {
             // ① 死亡单位台账（权威，按本轮回）
             bool? dead = string.IsNullOrEmpty(s.Guid) ? null : EnvironmentScanner.IsUnitDead(world, s.Guid);
-            if (dead.HasValue)
+            // 台账"说活着"对场景物键是假信号（表里没这个键就默认活着；见 SmOnlyBossKeys），
+            // 那几个键必须交给 ② 状态机去判。
+            bool ledgerFinal = dead.HasValue && (dead.Value || !SmOnlyBossKeys.Contains(s.Guid));
+            if (ledgerFinal)
             {
+                bool isDead = dead.GetValueOrDefault();
                 s.Known = true;
-                s.Done = dead.Value;
-                s.Bought = s.Done ? 1 : 0;
+                s.Done = isDead;
+                s.Bought = isDead ? 1 : 0;
                 A11yLog.Info($"[RareMaterialOverview] boss 按死亡台账判定: {s.Place} id={s.Guid} "
                              + $"→ {(s.Done ? "本轮回已击败" : "本轮回未击败")}");
                 // 台账说没死，就别再拿影神图往上贴金了；死了才顺手记一句历史
@@ -1306,7 +1328,7 @@ public static class RareMaterialOverview
                 return;
             }
 
-            // ② 兜底：场景物状态机（只在台账读不到时走）
+            // ② 兜底：场景物状态机（台账读不到时走；SmOnlyBossKeys 那几个键台账只会说"活着"，也走这里）
             if (!string.IsNullOrEmpty(s.Guid))
             {
                 var smd = BGU_DataUtil.GetGameInstanceReadonlyData<IBIC_StateMachineData, BIC_StateMachineData>(world);

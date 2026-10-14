@@ -660,6 +660,97 @@ $bossStateKey = @{
     'boss.suixianfeng'      = '1714507806378-719bd9374ae623ee09ed3983024db13e-TAMER_hys_shixianfeng_02_C_8'
     'boss.suitongling'      = '1706805878970-DESKTOP-GSDCSVP-A1795E7D4C778FBA4D98F5BFFC21491F-TAMER_HFM_ShiTongLing_02a_C_3'
     'boss.huolingyuanmu'    = '1711138879479-9e32b8e14da7f3bc483c9f9afabc8e60-TAMER_hys_huolingsha_01_C_1'
+    # 2026-10-14: the rest of the boss rows that used to read "state unknown". Same two-leg
+    # method as the YeHuoJing trio above, but anchored on the JOURNAL CARD: for every boss the
+    # 1st-cycle per-boss checkpoint corpus (_saves-probe\<1st-cycle boss-checkpoint corpus>) contains a window where
+    # that boss's card goes 0/None -> stage 1, and whatever boss-shaped key the save gains in that
+    # very window is that boss's record. Every name below was then cross-checked against the level
+    # or the actor coordinate the tsv row already carries.
+    #   boss.huangmei      card 303004 flips at ch3-folder-20 -> ch4-folder-00; the window adds
+    #     LYS.HuangMei.Small and LYS.HuangMei.Big (the fight's two phases; rooms 3001/3002 of the
+    #     game's own boss-room table). Small is the phase-1 key, and the two never appear apart.
+    #   boss.dashigandang  card 603001 flips at ch6-folder-11 -> 12; the only UGuid.* that window adds is
+    #     SL.sgd (sgd = ShiGanDang); the other 43 rows are player/trash units.
+    #   boss.bishuijinjingshou  card 703001 flips at ch5-folder-15 -> 16; the window adds exactly one row:
+    #     BSD.JJS (room 7001 of the boss-room table lists the same key).
+    #   boss.chongzongbing card 402009 flips at ch4-folder-10 -> 11; that window adds PSD.JCZB, and the
+    #     actor dump puts TAMER_psd_jiachongzongbing_02_C_1 0.0 m from this row's own coordinates
+    #     -- the unit spawned there is the "jia" (fake) insect general, and "jczb" is that unit's
+    #     asset prefix (00Main/VFX/Characters/PSD/PSD_jiachongzongbing/...).
+    #   boss.monv          the same window adds no UGuid.* naming a mushroom, but the actor dump puts
+    #     TAMER_psd_zhusun_03_C_1 8.4 m from this row's coordinates (zhusun = a fungus), and that
+    #     ACTOR PLACEMENT guid is what the ledger gains -- the same shape as boss.jiuyelingzhijing.
+    #     PSD.WLG (also new in that window) was rejected: "wlg" is WangLingGuan's asset prefix
+    #     (00Main/VFX/Cutscenes/PSD/NG_psd_wlg_*), i.e. a chapter-4 cutscene flag, not a mushroom kill.
+    #   boss.shifu         card 502003 flips at ch5-folder-04 -> 05; window adds HYS.HMS.Outside (HMS is
+    #     this row's own level, HYS_Monster_HMS). HYS.HMS.Inside belongs to an earlier story beat.
+    #   boss.yunliwu       card 502004 flips TWICE, in two independent playthroughs inside the corpus
+    #     (ch5-folder-05 -> 06 and ch5-folder-07 -> 08); both windows add exactly HYS.YunLiWu + HYS.WuLiYun.
+    #     The pair is one fight, so either key flips with the kill; two windows agreeing is why this
+    #     one is trusted even though the first of them is a 27-row batch.
+    #   boss.qingbeilong   card 302004 flips at ch3-folder-07 -> 08; window adds LYS.JianLong.Fight, which
+    #     the chest overview has already used since 2026-10-01 (ChestOverview.ArenaBossKey) -- an
+    #     independent third leg.
+    #   boss.huoyanshantudi card 503002 flips at ch5-folder-08 -> 09 and that window adds exactly one row:
+    #     HYS.TuDi.YS. Room 5004 also lists HYS.TuDiGong, but a 100%-cleared save keeps TuDiGong
+    #     Waiting forever (the warning at the top of _saves-probe\rare-gen\fill-boss-keys.ps1) while
+    #     TuDi.YS is the one that flips.
+    #   boss.yechawang / boss.honghaier  cards 503004/503003 both flip at ch5-folder-17 -> ch6-folder-00 and
+    #     that window adds exactly HYS.YeChaWang + HYS.HongHaiEr: a two-key/two-boss window, matched
+    #     by name (the two are the same fight).
+    #   boss.wanglingguan  card 602001 flips at ch6-folder-01 -> 02; exactly one new row: BYS.WLG.01
+    #     (room 9801 lists the same key).
+    #   boss.dutongling    card 602006 flips at ch6-folder-03 -> 04; that window adds BYS.Shitongling.01
+    #     through .04 together (four instances of the same headman). The row carries .01; all four
+    #     flip in the same window in every corpus playthrough, so .01 is a faithful proxy.
+    #   boss.langbobo      card 602008 flips at ch6-folder-07 -> 08; one new row: SZLC.Wa.01 (room 9804).
+    #   boss.jinjiaxi      card 602002 flips at ch6-folder-06 -> 07; one new row: BYS.Xiniu (room 9802).
+    #   boss.buyunlu       card 602004 flips at ch6-folder-08 -> 09; one new row: BYS.Xuelu (room 9803).
+    #   boss.jiruhuokuairufeng  card 502001 flips at ch5-folder-05 -> 06 (a 27-row batch); that window
+    #     adds HYS.JiRuHuo01 + HYS.KuaiRuFeng01, exactly the pair room 5002 lists, and this row is it.
+    #   boss.xinghongxian  card 502005 flips at ch5-folder-14 -> 15; window adds HYS.XianGongXing +
+    #     HYS.XingGongXian (room 7002 lists both spellings; one fight, one pair).
+    #   boss.erlang        card 603003 flips at ch6-folder-12 -> 13; window adds EndB.YangJian (plus its
+    #     FTXD/CGTW/DWTW/GMTW/ZZTW sub-objects). YangJian is the boss's other name.
+    #   boss.shizi / boss.biyuanlang  cards 602007 / 602003 flip at ch6-folder-10 -> 11 and ch6-folder-09 -> 10,
+    #     and those two windows add NOTHING to the death ledger: both bosses are scene-object
+    #     performers, so the game records them in the state machine only.
+    #       boss.shizi      -> UGuid.BYS.HMS.02 (HMS = the level this row already carries,
+    #                          BYS_Monster_heimoshou / TAMER_szlc_hms_C; .01 is the earlier meeting)
+    #       boss.biyuanlang -> UGuid.BYS.TangLang (the row's level is BYS_Monster_Tanglang)
+    #     Both are absent in every save of the playthrough up to their own checkpoint and Completed
+    #     from it onwards (corpus ids 94/95), so they are genuine kill transitions, not the
+    #     "a non-waiting performer is born Completed" trap. That trap is real for ACTOR PLACEMENT
+    #     guids: in the player's own save the SuiXianFeng placement guid reads Completed although
+    #     that boss has never been killed this cycle (card 502008 absent). That is exactly why
+    #     ResolveBoss consults the state machine only for the keys listed in
+    #     RareMaterialOverview.SmOnlyBossKeys, and those two names are the whole list.
+    #   NOT filled on purpose: boss.dashengcanqu (the final boss). Its arena keys MGD.JSDS / .P2 are
+    #     already Completed in the ch6-folder-12 save of the corpus -- they open the arena, they do not
+    #     record the kill -- and the corpus holds no save written after that fight, so there is no
+    #     transition to pin. Leave it unknown until a before/after pair exists (same rule as above).
+    'boss.huangmei'            = 'UGuid.LYS.HuangMei.Small'
+    'boss.dashigandang'        = 'UGuid.SL.sgd'
+    'boss.bishuijinjingshou'   = 'UGuid.BSD.JJS'
+    'boss.chongzongbing'       = 'UGuid.PSD.JCZB'
+    'boss.monv'                = '1716412099559-b70e6a6d4943ee22a64b37bbb5f220d6-TAMER_psd_zhusun_03_C_1'
+    'boss.shifu'               = 'UGuid.HYS.HMS.Outside'
+    'boss.yunliwu'             = 'UGuid.HYS.YunLiWu'
+    'boss.qingbeilong'         = 'UGuid.LYS.JianLong.Fight'
+    'boss.huoyanshantudi'      = 'UGuid.HYS.TuDi.YS'
+    'boss.yechawang'           = 'UGuid.HYS.YeChaWang'
+    'boss.honghaier'           = 'UGuid.HYS.HongHaiEr'
+    'boss.wanglingguan'        = 'UGuid.BYS.WLG.01'
+    'boss.dutongling'          = 'UGuid.BYS.Shitongling.01'
+    'boss.langbobo'            = 'UGuid.SZLC.Wa.01'
+    'boss.jinjiaxi'            = 'UGuid.BYS.Xiniu'
+    'boss.buyunlu'             = 'UGuid.BYS.Xuelu'
+    'boss.jiruhuokuairufeng'   = 'UGuid.HYS.JiRuHuo01'
+    'boss.xinghongxian'        = 'UGuid.HYS.XianGongXing'
+    'boss.erlang'              = 'UGuid.EndB.YangJian'
+    # state-machine-only keys (see RareMaterialOverview.SmOnlyBossKeys)
+    'boss.shizi'               = 'UGuid.BYS.HMS.02'
+    'boss.biyuanlang'          = 'UGuid.BYS.TangLang'
 }
 # Journal card id (ResB1.CardDesc.Id) per boss -> the game's own "have I beaten this thing" ledger.
 # 2026-09-28 night: RoleDataCS.f8 RoleCollection.f1 MonsterCollectionList is the monster journal
