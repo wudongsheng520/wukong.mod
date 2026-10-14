@@ -43,7 +43,7 @@ itemid	itemname	alias	tier	ch	kind	level	place	guid	x	y	z	shopgroup	goodsid	limi
 3310	虚空结		5	3	chest	LYS_Item_Treasure_Forest	小西天·苦海南岸	1721144407643-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_1	39405.113	-27289.666	-11572.93			0			
 3310	虚空结		5	5	chest	HYS_Item_Treasure_LuoChaPalace	火焰山·清凉坡	1721165270677-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_1	27329.557	-17438.064	6448.102			0			
 3962	先天锟钢		6	5	chest	HYS_Item_Treasure_LuoChaPalace	火焰山·清凉坡	1721165270677-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_1	27329.557	-17438.064	6448.102			0			
-3310	虚空结		5	5	chest	HYS_Item_Treasure_HeavenRoad	火焰山·罗刹宫	1721170659811-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	11812.775	26057.596	36678.625			0			
+3310	虚空结		5	5	chest	HYS_Item_Treasure_HeavenRoad	火焰山·火燎三关	1721170659811-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	11812.775	26057.596	36678.625			0			
 3953	细金线		5	5	chest	HYS_Item_Treasure_HeavenRoad	火焰山·清凉坡	1721170938399-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_2	11730.72	-15681.249	26555.441			0			
 3961	金趁心		5	5	chest	BSD02_Item_Treasure	隐·璧水洞·火燎二关	1721229401880-719bd9374ae623ee09ed3983024db13e-BPO_TreasureBox_03a_C_1	127276.156	-53279.863	27901.889			0			
 1998	三冬虫		5	2	shop		申猴处（六六村·如意画轴）		0	0	0	250102	250110	1	1500 灵蕴，击败黄风大圣后解锁		
