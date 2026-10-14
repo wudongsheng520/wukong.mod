@@ -629,6 +629,37 @@ $bossStateKey = @{
     # NOTE: the namespace does NOT match the level asset (HFM_DuJiaoXIan_Seq_Enter vs UGuid.LSH.*),
     # which is why the before/after pair above -- not the name -- is what pins it.
     'boss.fuban' = 'UGuid.LSH.DuJiaoXian'
+    # 2026-10-14: the three YeHuoJing (3905) sources -- SuiXianFeng / SuiTongLing / HuoLingYuanMu.
+    # These three are plain TAMER_* unit actors, so the game keys their death record by the ACTOR
+    # PLACEMENT guid (same shape as boss.jiuyelingzhijing above), never by a UGuid.* name. That is
+    # why the official room table (FUStBossRoomConfigDesc) has no key for them and why every earlier
+    # "UGuid.*" hunt came up empty for this chapter's bosses. Keys pinned 2026-10-14 by the 006
+    # chapter-5 progress corpus (journal-card flip = ground truth for "killed between these two
+    # saves") plus the repo's own actor dump (_saves-probe\audit\all-guids-dedup.jsonl, the same dump
+    # the coordinate column came from) and the realtime-backup diff of the player's own kill:
+    #   boss.suixianfeng  : card 502008 absent at 11 SuiXianFeng -> stage 1 at 12 HuoLingYuanMu, and
+    #     the death ledger gains EXACTLY ONE row in that window: this guid. The actor sits 0.0 m from
+    #     the row coordinates (-2302.6, 17796.6, 34235.4), i.e. the coordinates ARE this actor.
+    #   boss.huolingyuanmu: card 502014 absent at 12 -> stage 1 at 13, ledger gains EXACTLY ONE row:
+    #     this guid; the actor sits 0.2 m (x/y) from the row coordinates. Independent third leg: the
+    #     player's own live run (RealtimeBackup 19-10-33 -> ArchiveSaveFile.6.sav 19-22-18, kill
+    #     logged by the mod at 19:22:16.999 as the ONLY boss kill of that window) adds exactly this
+    #     guid and nothing else in the UGuid/placement namespace.
+    #   boss.suitongling  : card 502009 absent at 05 -> stage 1 at 06. That ledger window is a batch
+    #     (27 rows), so it is NOT a unique pin -- the second leg is the state machine: the key has no
+    #     record at 05 and reads Performer.State_Completed from 06 on, and the actor name
+    #     (ShiTongLing) + level (HYS_Monster_LavaPavement) + the coordinate row (38903/11977/7189,
+    #     already matched to TAMER_HFM_ShiTongLing_02a_C in docs 12.5) all agree. Present in the
+    #     player's live save, where this boss is killed -- so the in-game check below covers it.
+    # All three guids are byte-identical in the corpus save, the player's live save and the actor
+    # dump (authored placement ids, not per-machine generated ones).
+    # ACCEPTANCE (2026-10-14, not yet run in game): open the chapter-5 overview; the mod must log
+    #   "[RareMaterialOverview] boss <death-ledger verdict>" lines reading "defeated this cycle" for
+    # HuoLingYuanMu and SuiTongLing (both killed this cycle). A wrong key cannot say "not defeated"
+    # for a boss the player has actually killed, so a mismatch shows up immediately.
+    'boss.suixianfeng'      = '1714507806378-719bd9374ae623ee09ed3983024db13e-TAMER_hys_shixianfeng_02_C_8'
+    'boss.suitongling'      = '1706805878970-DESKTOP-GSDCSVP-A1795E7D4C778FBA4D98F5BFFC21491F-TAMER_HFM_ShiTongLing_02a_C_3'
+    'boss.huolingyuanmu'    = '1711138879479-9e32b8e14da7f3bc483c9f9afabc8e60-TAMER_hys_huolingsha_01_C_1'
 }
 # Journal card id (ResB1.CardDesc.Id) per boss -> the game's own "have I beaten this thing" ledger.
 # 2026-09-28 night: RoleDataCS.f8 RoleCollection.f1 MonsterCollectionList is the monster journal
