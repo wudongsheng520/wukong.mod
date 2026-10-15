@@ -280,4 +280,115 @@ if (extend != null && !string.IsNullOrEmpty(extend.UnitName)) return extend.Unit
   （影神图卡名 + UI 词表），且类名整词 `shigandang` 就是它。
 
 
+## 十、2026-10-15：「空单位」——不是怪，是游戏自己的占位单位（归入环境单位）
+
+用户反馈（原话大意）：**第六章花果山，猪八戒肚子里打螳螂那关、还有水帘洞里，下键会扫到一个叫
+「空单位」的怪物**；分不清它是会主动攻击的怪还是环境怪，要求先排查。排查完用户拍板：
+**「直接把这些空单位也纳入环境列表里吧」**。
+
+### 10.1 结论
+
+它是**游戏自己的占位单位**（不是新内容、更不是设计出来给玩家打的怪），全游戏只有 7 个投放点，
+其中花果山 4 个正好落在用户说的两处。它**不会主动打人**：没有任何网格/动画/音效/AI 资产，
+也没有死亡表现配置。它之所以被下键扫到，是因为它**带着一条"精英血条"的战斗信息扩展表记录**，
+撞上了我们"按血条口径收敌人"的判据。**「空单位」这三个字是 Mod 自己起的**，游戏里没有这个词。
+
+### 10.2 它是什么（证据）
+
+* **内部身份**：tamer 资源是 `/Game/00Main/Design/Units/GYCY/Tamer_gycy_emptyunit`，
+  它 spawn 的单位蓝图是 `/Game/00Main/Design/Units/GYCY/Unit_emptyunit`（类名 `Unit_emptyunit_C`），
+  GUID 字符串写死为 **`UGuid.PSD.EmptyUnit`**。
+* **全 pak 只有两个空单位资产**（`pakdata/saved-官方数据/filelist.txt`，502,366 行全表只有这 4 条命中）：
+  `.../GYCY/Tamer_gycy_emptyunit.uasset/.uexp` 与 `.../GYCY/Unit_emptyunit.uasset/.uexp`
+  —— 没有骨骼网格、没有动画、没有 AI 行为树、没有音效。
+* **蓝图是空壳**：`PakNav --export "b1/Content/00Main/Design/Units/GYCY/Unit_emptyunit" ".*"` 导出的
+  每个组件 `props=0`，SCS 里只有一个 `DefaultSceneRoot`（没有 `CharacterMesh0` 的网格赋值、
+  没有 `AIControllerClass`、没有行为树）。tamer 上的 `Mesh` 属性 = `0`。
+* **游戏自己的表里没有它**：
+  * 动画清单 `csharp/WkAccess/_extract/montages-all.txt`：螳螂（`SZLC_tanglang`）有 74 条攻击/受击/死亡
+    动画，`emptyunit` **0 条**；
+  * 死亡表现表 `FUStUnitDeadDesc`（354 条，ID 就是 ExtendId）里有 `471301`（螳螂）等，
+    **没有任何以 4191 / 1402 / 1000 / 4190 / 1400 开头的条目**；
+  * 我们的出招数据 `attack-skeletons.bundled.json` / `attack-warnings.bundled.json` 里
+    `4191` / `1402` / `140200` / `140201` / `419101` 全部 **0 命中**；
+  * zh 本地化文本里搜「空单位」**0 命中** —— 所以这个名字只可能来自 `EnemyTracker._resIdFallback`。
+* **它本来是干嘛的**：游戏拿 `UGuid.PSD.EmptyUnit` 当"这一格没有单位"的占位 key。
+  同样的字符串出现在 `FUStAiConversationContentDesc`（AI 对话表）里，猪八戒那些语音事件的"说话人"
+  就是它 —— 台词没有实体说话人时用它占位。
+
+### 10.3 它摆在哪（两份官方摆位表全表反查）
+
+`GMMapStaticData.json`（运行时口径）与 `GMMapStaticDataLocal.json`（本地化口径）里，
+`CategoryName = "Tamer Gycy Emptyunit"` 的条目一共 7 条：
+
+| 表 | 地图 | ResId | ExtendId | 条数 |
+|---|---|---|---|---|
+| `GMMapStaticData.json` | 10 黑风山 / 30 小西天 / 40 盘丝岭 | `1000` | `100001` | 3 |
+| `GMMapStaticData.json` | 98 花果山 | `4191` | `419101` | 4 |
+| `GMMapStaticDataLocal.json` | 10 / 30 / 40 | `1000` | `100001` | 3 |
+| `GMMapStaticDataLocal.json` | 98 花果山 | `1402` | `140201` | 1 |
+
+**关键核对：`ResId` 全局唯一性**——两份表里 `1000` / `4191` / `1402` 三个号**只挂在这一个 tamer 上**，
+没有任何真怪在用（`ResId=1000` 全表 3 条、`4191` 全表 4 条，`CategoryName` 全是这一个）。
+所以把这三个号当"环境单位"收掉是零误伤的。
+
+**花果山那 4 个的坐标**（按关卡文件归属）：
+
+| 关卡文件 | 坐标 | 现场 |
+|---|---|---|
+| `BYS_Monster_Tanglang` | `(-31007.8, 141278.6, 112480.9)` 等 3 个（互相差 14 厘米） | 打螳螂那关（猪八戒肚子里）；离螳螂本体 `TAMER_szlc_tanglang01` 平面 **12.3 米**、高 34.5 米 |
+| `BYS_Monster_Houshan` | `(-79672.0, 221701.3, 20927.7)` | 水帘洞后山；离「水帘洞-峰回路」土地庙平面 **220 米** |
+| `BYS_BR_tanglang`（复战·螳螂） | 与上面两个各差约 1 米 | 复战关卡 |
+| `BYS_BR_lz_tanglang`（连战·螳螂） | 同上 | 连战关卡 |
+
+章节号依据 `AreasData.cs:35-40`（98 = 花果山）；关卡引用是用 pak 解出来的 umap 二进制里
+搜 `Tamer_gycy_emptyunit` 得到的（`paknav/out/umap-all/*.umap`）。
+
+### 10.4 为什么下键会扫到它（根因）
+
+1. 游戏的战斗信息扩展表里有它的条目 `419101`：**品质 `CoreElite`、血条 `EliteBar`、名字字段为空**
+   （`unit-names-dump.txt:257-258`；`1402/140201` 同款在 `:903-904`）。
+2. `WorldEntityScanner.GetEnemyActors()` 收敌人的判据是"有 `BUC_UnitBarInfoData` 组件 +
+   `BloodBarPercent > 0` + `BarType ∈ {BossBar, EnemyBar, EliteBar}`" —— 它全中，于是混进敌人列表。
+3. 名字链四级（影神图卡 → B2D → 扩展表 → 手工表）全空 → 落到 `EnemyTracker._resIdFallback`，
+   而我们 2026-10-08 给它写的名字就是「**空单位**」（`EnemyTracker.cs:196-197` 附近）。
+   于是下键播报、`AttackAlertMonitor`、`CombatGate` 全把它当真怪处理。
+
+### 10.5 处置（2026-10-15）
+
+* `EnemyTracker.IsAmbientPrey`：`1000 or 4191 or 1402` → `true`（第三个 ID 是同一单位的别名，
+  一并收，免得哪天游戏报 1402 时又漏）。落点同 4499 大铁球那套：
+  **① 下键扫怪默认不列（Ctrl+Q 可含）；② 不进战斗闸门；③ 不排起手预警铃。**
+* 新增 `EnemyTracker.IsPlaceholderUnit(resId)`：只用于把日志里的豁免原因说准
+  （`CombatGate` 的豁免日志现在会写"占位空单位"，而不是笼统的"猎场猎物"）。
+* `EnemyTracker._resIdFallback` 补 `{ 1402, "空单位" }`：万一走 Ctrl+Q 或别的路径念到它，
+  不至于念成"头目"。
+* `EnemyTracker._ambientAssetWords` 加 `emptyunit`：**第二道按类名的兜底**（`Unit_emptyunit_C`）。
+  理由：同一个 tamer 在两个版本的数据里编号不一致（4191 / 1402），万一运行时读到别的号或读不到号，
+  ID 表就漏；`emptyunit` 是游戏自己的资产名整词，全游戏只有那两个蓝图，不会误伤。
+
+### 10.6 没验证的部分（诚实清单）
+
+* **实机没有验证过它到底会不会被游戏标成敌对**。本次全是离线数据判定（pak 清单 + 官方表 +
+  蓝图导出），没有玩家侧日志。判据里"它不会主动打人"的支撑是"没有任何攻击/动画/死亡配置"，
+  以及它压根就是"空"的占位设计。
+* **没有拿到反馈者的 `WkAccess.log`**：那行 `[Scan] 怪物扫描: …` 会带 `(res=4191 Unit_emptyunit_C)`
+  后缀，本来能一次坐实编号。以后再有类似反馈，先要这行日志。
+* 关卡里摆这种空 tamer 的**设计意图**（是不是给后续事件换成真怪/真 NPC 的坑位）只能推断：
+  螳螂关那 3 个紧贴战场、后山那个与 `TAMER_NPC_ZhuBaJie_01B_Guibei` 同一个子关。
+
+### 10.7 复现命令
+
+```powershell
+# 1) 两份官方摆位表全表反查（按 CategoryName 含 emptyunit 过滤）
+python -c "..."   # 见本节的表；核心是遍历 JSON 取 ResId/CategoryName/MapId
+# 2) 全 pak 资产清单里找 emptyunit（只有 4 条）
+Select-String -Path pakdata\saved-官方数据\filelist.txt -Pattern 'emptyunit'
+# 3) 关卡引用（哪个 umap 里摆了它）
+#    paknav\out\umap-all\*.umap 二进制里搜 ASCII 'Tamer_gycy_emptyunit'
+# 4) 蓝图导出（看它是不是空壳）
+dotnet E:\mod\paknav\PakNav.dll --export "b1/Content/00Main/Design/Units/GYCY/Unit_emptyunit" ".*"
+```
+
+
 
