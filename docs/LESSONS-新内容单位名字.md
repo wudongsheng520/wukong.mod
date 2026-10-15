@@ -288,8 +288,8 @@ if (extend != null && !string.IsNullOrEmpty(extend.UnitName)) return extend.Unit
 
 ### 10.1 结论
 
-它是**游戏自己的占位单位**（不是新内容、更不是设计出来给玩家打的怪），全游戏只有 7 个投放点，
-其中花果山 4 个正好落在用户说的两处。它**不会主动打人**：没有任何网格/动画/音效/AI 资产，
+它是**游戏自己的占位单位**（不是新内容、更不是设计出来给玩家打的怪），运行时摆位表里全游戏只有
+7 个投放点（黑风山 / 小西天 / 盘丝岭各 1 个 + 花果山 4 个），其中花果山那 4 个正好落在用户说的两处。它**不会主动打人**：没有任何网格/动画/音效/AI 资产，
 也没有死亡表现配置。它之所以被下键扫到，是因为它**带着一条"精英血条"的战斗信息扩展表记录**，
 撞上了我们"按血条口径收敌人"的判据。**「空单位」这三个字是 Mod 自己起的**，游戏里没有这个词。
 
@@ -298,8 +298,9 @@ if (extend != null && !string.IsNullOrEmpty(extend.UnitName)) return extend.Unit
 * **内部身份**：tamer 资源是 `/Game/00Main/Design/Units/GYCY/Tamer_gycy_emptyunit`，
   它 spawn 的单位蓝图是 `/Game/00Main/Design/Units/GYCY/Unit_emptyunit`（类名 `Unit_emptyunit_C`），
   GUID 字符串写死为 **`UGuid.PSD.EmptyUnit`**。
-* **全 pak 只有两个空单位资产**（`pakdata/saved-官方数据/filelist.txt`，502,366 行全表只有这 4 条命中）：
-  `.../GYCY/Tamer_gycy_emptyunit.uasset/.uexp` 与 `.../GYCY/Unit_emptyunit.uasset/.uexp`
+* **全 pak 只有两个空单位资产**（`pakdata/saved-官方数据/filelist.txt` 502,366 行全表只有 5 行命中：
+  `Tamer_gycy_emptyunit.uasset` / `.uexp`（204127-204128）、`Unit_emptyunit.uasset` / `.uexp`
+  （204250-204252，其中 `.uexp` **同一路径重复列了两次**）→ 去重后只有 **2 个资产**）
   —— 没有骨骼网格、没有动画、没有 AI 行为树、没有音效。
 * **蓝图是空壳**：`PakNav --export "b1/Content/00Main/Design/Units/GYCY/Unit_emptyunit" ".*"` 导出的
   每个组件 `props=0`，SCS 里只有一个 `DefaultSceneRoot`（没有 `CharacterMesh0` 的网格赋值、
@@ -318,8 +319,8 @@ if (extend != null && !string.IsNullOrEmpty(extend.UnitName)) return extend.Unit
 
 ### 10.3 它摆在哪（两份官方摆位表全表反查）
 
-`GMMapStaticData.json`（运行时口径）与 `GMMapStaticDataLocal.json`（本地化口径）里，
-`CategoryName = "Tamer Gycy Emptyunit"` 的条目一共 7 条：
+`GMMapStaticData.json`（运行时口径）里 `CategoryName = "Tamer Gycy Emptyunit"` 的条目一共 7 条；
+`GMMapStaticDataLocal.json`（本地化口径）里同一批单位只有 4 条，且花果山那个换了编号：
 
 | 表 | 地图 | ResId | ExtendId | 条数 |
 |---|---|---|---|---|
@@ -332,17 +333,23 @@ if (extend != null && !string.IsNullOrEmpty(extend.UnitName)) return extend.Unit
 没有任何真怪在用（`ResId=1000` 全表 3 条、`4191` 全表 4 条，`CategoryName` 全是这一个）。
 所以把这三个号当"环境单位"收掉是零误伤的。
 
-**花果山那 4 个的坐标**（按关卡文件归属）：
+**花果山那 4 个的坐标（每一关各 1 个，1:1 对得上）**：
 
 | 关卡文件 | 坐标 | 现场 |
 |---|---|---|
-| `BYS_Monster_Tanglang` | `(-31007.8, 141278.6, 112480.9)` 等 3 个（互相差 14 厘米） | 打螳螂那关（猪八戒肚子里）；离螳螂本体 `TAMER_szlc_tanglang01` 平面 **12.3 米**、高 34.5 米 |
-| `BYS_Monster_Houshan` | `(-79672.0, 221701.3, 20927.7)` | 水帘洞后山；离「水帘洞-峰回路」土地庙平面 **220 米** |
-| `BYS_BR_tanglang`（复战·螳螂） | 与上面两个各差约 1 米 | 复战关卡 |
-| `BYS_BR_lz_tanglang`（连战·螳螂） | 同上 | 连战关卡 |
+| `BYS_Monster_Tanglang` | `(-31007.8, 141278.6, 112480.9)` | 主线打螳螂那关（用户说的"猪八戒肚子里"）；离螳螂本体 `TAMER_szlc_tanglang01` 平面 **12.3 米**、高 34.5 米 |
+| `BYS_Monster_Houshan` | `(-79672.0, 221701.3, 20927.7)` | 水帘洞后山；离「水帘洞-峰回路」土地庙平面 **220 米**、高 98 米（离水帘洞入口 958 米） |
+| `BYS_BR_tanglang`（复战·螳螂） | `(-31002.8, 141278.6, 112480.9)` | 复战关卡：和主线那处只差 **5 厘米**（同一处战场的关卡变体） |
+| `BYS_BR_lz_tanglang`（连战·螳螂） | `(-31016.8, 141278.6, 112480.9)` | 连战关卡：同上，差 **9 厘米** |
 
-章节号依据 `AreasData.cs:35-40`（98 = 花果山）；关卡引用是用 pak 解出来的 umap 二进制里
-搜 `Tamer_gycy_emptyunit` 得到的（`paknav/out/umap-all/*.umap`）。
+**注意别把这三个螳螂关的投放点当成"同一关里摆了三个"**：`bys-grep-broad.jsonl` /
+`bys-grep-anchors.jsonl` 的逐关 dump 显示**每个关卡文件里只有 1 个** `Tamer_gycy_emptyunit_C`，
+三个坐标分属主线关 / 复战关 / 连战关（GUID 也能看出来：主线那个是 `1720732235264-Win7Base-Pc-…`，
+复战/连战那两个是同一批导入的 `1733177148880-…` / `1733177166631-…`）。
+
+章节号依据 `AreasData.cs:35-40`（98 = 花果山）；关卡归属是用 pak 解出来的 umap 二进制里
+搜 `Tamer_gycy_emptyunit`、再与官方摆位表的 4 个 GUID/坐标逐个对上得到的
+（`paknav/out/umap-all/*.umap` + `paknav/out/bys-grep-broad.jsonl`）。
 
 ### 10.4 为什么下键会扫到它（根因）
 
@@ -351,8 +358,9 @@ if (extend != null && !string.IsNullOrEmpty(extend.UnitName)) return extend.Unit
 2. `WorldEntityScanner.GetEnemyActors()` 收敌人的判据是"有 `BUC_UnitBarInfoData` 组件 +
    `BloodBarPercent > 0` + `BarType ∈ {BossBar, EnemyBar, EliteBar}`" —— 它全中，于是混进敌人列表。
 3. 名字链四级（影神图卡 → B2D → 扩展表 → 手工表）全空 → 落到 `EnemyTracker._resIdFallback`，
-   而我们 2026-10-08 给它写的名字就是「**空单位**」（`EnemyTracker.cs:196-197` 附近）。
+   而我们 2026-10-08 给它写的名字就是「**空单位**」（`EnemyTracker.cs:200-202`）。
    于是下键播报、`AttackAlertMonitor`、`CombatGate` 全把它当真怪处理。
+   （第 2 步"它的血条真被点亮"只有用户反馈这一个来源，没有玩家日志，见 10.6。）
 
 ### 10.5 处置（2026-10-15）
 
@@ -375,14 +383,14 @@ if (extend != null && !string.IsNullOrEmpty(extend.UnitName)) return extend.Unit
 * **没有拿到反馈者的 `WkAccess.log`**：那行 `[Scan] 怪物扫描: …` 会带 `(res=4191 Unit_emptyunit_C)`
   后缀，本来能一次坐实编号。以后再有类似反馈，先要这行日志。
 * 关卡里摆这种空 tamer 的**设计意图**（是不是给后续事件换成真怪/真 NPC 的坑位）只能推断：
-  螳螂关那 3 个紧贴战场、后山那个与 `TAMER_NPC_ZhuBaJie_01B_Guibei` 同一个子关。
+  螳螂关那处紧贴战场（平面 12.3 米）、后山那个与 `TAMER_NPC_ZhuBaJie_01B_Guibei` 同一个子关。
 
 ### 10.7 复现命令
 
 ```powershell
 # 1) 两份官方摆位表全表反查（按 CategoryName 含 emptyunit 过滤）
 python -c "..."   # 见本节的表；核心是遍历 JSON 取 ResId/CategoryName/MapId
-# 2) 全 pak 资产清单里找 emptyunit（只有 4 条）
+# 2) 全 pak 资产清单里找 emptyunit（5 行 / 去重后 2 个资产）
 Select-String -Path pakdata\saved-官方数据\filelist.txt -Pattern 'emptyunit'
 # 3) 关卡引用（哪个 umap 里摆了它）
 #    paknav\out\umap-all\*.umap 二进制里搜 ASCII 'Tamer_gycy_emptyunit'
