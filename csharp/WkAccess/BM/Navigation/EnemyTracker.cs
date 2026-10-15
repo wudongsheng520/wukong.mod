@@ -237,7 +237,9 @@ public static class EnemyTracker
     ///   **不受影响的部分**：名字照旧念「空单位」（见上面的手工表）、受击照旧配对。
     ///   排查证据（关卡引用、坐标、pak 清单、编号反查）见 docs/LESSONS-新内容单位名字.md 第十节。
     /// 用途：① CombatGate 判"算不算战斗"；② 下键怪物扫描判"扫不扫"（Ctrl+Q 开关）；
-    ///   ③ AttackAlertMonitor 不给它排起手预警铃（它本来也没有官方预警动画）。</summary>
+    ///   ③ AttackAlertMonitor 不给它排起手预警铃（它本来也没有官方预警动画）；
+    ///   ④ CombatTracker 不把它当"本场该念的那只"（2026-10-15 补：占位空单位也是 `EliteBar`，
+    ///   跟螳螂「碧臂螂」同档，同档比距离 → 它离得近就会把战斗中每 3 秒一次的播报抢走）。</summary>
     public static bool IsAmbientPrey(int resId) => resId switch
     {
         4180 or 4181 or 4182 or 4183 or 4184 or 4185 => true,

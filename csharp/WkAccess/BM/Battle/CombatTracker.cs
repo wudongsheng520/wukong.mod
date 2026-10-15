@@ -30,7 +30,9 @@ namespace WkAccess.BM.Battle;
 ///    头目/精英 <c>EliteBar</c>；小妖 <c>EnemyBar</c> 与血条没点亮的 <c>None</c> 不进播报
 ///    （小妖混战一句不念，老规矩）。条型判据与全项目同源（<c>AttackAlertMonitor.IsBigUnit</c>／
 ///    <c>DefeatSpeaker</c>／<c>StoryData</c>／<c>WorldEntityScanner</c> 都按 BossBar/EliteBar
-///    判 Boss/头目级）。
+///    判 Boss/头目级）。**2026-10-15 起环境单位先被剔掉**（<see cref="EnemyTracker.IsAmbientPrey"/>，
+///    含占位空单位 1000/4191/1402、猎场猎物、机关大铁球）：它们跟 CombatGate／下键扫描用同一张表，
+///    否则第六章花果山打螳螂那关的占位空单位（同为 `EliteBar`）离得近就会把话筒抢走、反复念「空单位」。
 ///    <c>BUC_UnitBarInfoData.PlayerInBossBattle</c>（＝游戏每帧同步的"HUD 顶部大血条正在显示"，
 ///    与 <see cref="CombatGate"/> 是同一个字段）现在只当**入场券**：带它的单位不必再问"在不在打"，
 ///    没带它的头目/精英必须 <see cref="WorldEntityScanner.IsUnitInBattle"/> 为真（免得把站在旁边、
@@ -332,6 +334,14 @@ public static class CombatTracker
             if (actor == null || actor.IsDestroyed) continue;
             var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
             if (bar == null) continue;
+
+            // 2026-10-15：环境单位不当"本场该念的那只"——跟 CombatGate / 下键扫描用同一张表
+            // （EnemyTracker.IsAmbientPrey，含占位空单位 1000/4191/1402、猎场猎物、机关大铁球）。
+            // 起因：第六章花果山打螳螂那关的占位空单位也是 `EliteBar`，跟螳螂「碧臂螂」(4713) **同档**，
+            // 同档比距离（见 Best 的排序）→ 它离玩家近就会把话筒抢走，战斗中反复念「空单位」。
+            // 下键已经不列它了，这里不滤掉就自相矛盾。
+            int resId = (actor as BGUCharacterCS)?.GetResID() ?? 0;
+            if (EnemyTracker.IsAmbientPrey(resId) || EnemyTracker.IsAmbientPreyByName(actor)) continue;
 
             bool flag;
             try { flag = bar.PlayerInBossBattle; } catch { flag = false; }
