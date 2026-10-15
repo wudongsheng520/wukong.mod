@@ -193,8 +193,13 @@ public static class EnemyTracker
         { 4441, "阴阳鱼" },        // 死亡+受击配置都在 Enemy/HYS/HYS_TuDi_01（火焰山土地公）；locres「阴阳鱼」3 次
         { 4442, "阴阳鱼" },        // 同上（土地公那一对阴阳鱼，30 万血；2026-09-20 曾被坐标兜底借成「火焰山土地」）
         { 7002, "大圣残躯" },      // 受击配置 = Enemy/MGD/MGD_JSDS（＝7001 大圣残躯同族），阶段体照念本体名
+        // 2026-10-15 核对（两份官方摆位表全表反查，`ResId` 全局唯一性已确认）：1000 / 4191 / 1402
+        //   三个 ID 在 GMMapStaticData.json 与 GMMapStaticDataLocal.json 里**只挂在 Tamer Gycy Emptyunit
+        //   这一个 tamer 上**（1000 三处：黑风山 map10 / 小西天 map30 / 盘丝岭 map40；4191 四处、1402 一处：
+        //   都是花果山 map98 的同一个占位单位，两张表编号不一致）——没有任何真怪在用这三个号。
         { 1000, "空单位" },        // GM 表 CategoryName = Gycy Emptyunit（占位空单位，游戏没给它名字）
         { 4191, "空单位" },        // 同上：Tamer_gycy_emptyunit（实机日志 2026-10-08 07:04 `Unit_emptyunit_C`）
+        { 1402, "空单位" },        // **同一单位的别名ID**：GMMapStaticDataLocal 把 map98 那个记作 1402/140201
         { 3500, "弥勒" },          // GM 表 CategoryName = Lys Mile；locres「弥勒」12 次
         { 3999, "土地公" },        // GM 表 CategoryName = Lys Tudi；locres「土地公」15 次
     };
@@ -216,6 +221,19 @@ public static class EnemyTracker
     ///   ② 下键扫怪默认不列它（想把环境/机关单位也列出来，按 Ctrl+Q）。
     /// **不受影响的部分**：名字照旧念「大铁球」（见上面的手工表）、受击照旧配对、该挨的打照挨
     ///   （豁免的只是"这算不算一场战斗"，不是"它打不着你"）。
+    /// **2026-10-15 加入第三类「占位空单位」——第六章花果山打螳螂那关（猪八戒肚子里）与水帘洞后山
+    ///   反复扫到的那个「空单位」（1000 / 4191 / 1402）**：用户 2026-10-15 实机反馈后排查确认，
+    ///   它是游戏自己的占位单位（GUID `UGuid.PSD.EmptyUnit`，tamer `Tamer_gycy_emptyunit` 生成
+    ///   `Unit_emptyunit`），**不会主动打人、也不是给玩家打的怪**：全 pak 里跟它有关的资产只有
+    ///   `Design/Units/GYCY/Tamer_gycy_emptyunit.*` 与 `.../Unit_emptyunit.*` 两个蓝图（没有网格/动画/
+    ///   音效/AI 行为树），unit 蓝图导出属性全为空壳（无 mesh、无 AIController、无 BT），游戏的动画表里
+    ///   没有它、死亡表现表 `FUStUnitDeadDesc` 没有它、我们的出招数据里也没有它。
+    ///   它却带着战斗信息扩展表条目（419101：`CoreElite` + `EliteBar`、名字字段为空）→ 会被
+    ///   <see cref="WorldEntityScanner.GetEnemyActors"/> 的"血条口径"收进敌人列表，于是下键扫怪、
+    ///   CombatGate、AttackAlertMonitor 全把它当真怪对待。放进这张表只为两件事（同 4499 大铁球）：
+    ///   ① 下键扫怪默认不列它（要含它按 Ctrl+Q）；② 不让它把 mod 推进战斗闸门。
+    ///   **不受影响的部分**：名字照旧念「空单位」（见上面的手工表）、受击照旧配对。
+    ///   排查证据（关卡引用、坐标、pak 清单、编号反查）见 docs/LESSONS-新内容单位名字.md 第十节。
     /// 用途：① CombatGate 判"算不算战斗"；② 下键怪物扫描判"扫不扫"（Ctrl+Q 开关）；
     ///   ③ AttackAlertMonitor 不给它排起手预警铃（它本来也没有官方预警动画）。</summary>
     public static bool IsAmbientPrey(int resId) => resId switch
@@ -223,8 +241,15 @@ public static class EnemyTracker
         4180 or 4181 or 4182 or 4183 or 4184 or 4185 => true,
         4718 => true,   // 青蛙 UNIT_szlc_Bullfrog_02_C（用户 2026-09-21 实机确认不会打人）
         4499 => true,   // 大铁球 Unit_HYS_BallForRound_C（2026-09-29；会打人，但属"机关"——只为不触发战斗闸门）
+        1000 or 4191 or 1402 => true,   // 占位空单位 Tamer_gycy_emptyunit（2026-10-15；三个号只挂这一个 tamer）
         _ => false,
     };
+
+    /// <summary>「占位空单位」专项判据（2026-10-15）：`Tamer_gycy_emptyunit`（GUID `UGuid.PSD.EmptyUnit`）
+    /// 的三个编号 1000 / 4191 / 1402——两份官方摆位表全表反查过，这三个号**只挂这一个 tamer**。
+    /// 只用于把日志里的豁免原因说准（"占位空单位"而不是笼统的"猎场猎物"）；
+    /// "算不算环境单位"仍统一走 <see cref="IsAmbientPrey"/>（含本判据那三个号）。</summary>
+    public static bool IsPlaceholderUnit(int resId) => resId is 1000 or 4191 or 1402;
 
     /// <summary>环境生物「资产词表」——**第二判据**（2026-09-23 补老鼠）：
     /// resId 不在上表、又拿不到 resId 的同批 2.0 猎场野生动物，靠资产名里的整词认。
@@ -236,6 +261,11 @@ public static class EnemyTracker
     static readonly HashSet<string> _ambientAssetWords = new(StringComparer.OrdinalIgnoreCase)
     {
         "mouse",   // UNIT_szlc_mouse_01_C（2026-09-23 用户实机确认：跟鸡/兔子/青蛙同批，是环境怪，不会打人）
+        // 2026-10-15：占位空单位（`Unit_emptyunit_C` / `Tamer_gycy_emptyunit_C`）再加一道按类名的兜底——
+        // 它的 resId 在两个版本的游戏数据里编号不一致（4191 / 1402），万一运行时读到别的号或读不到号，
+        // 上面那张 ID 表就漏；类名里的 `emptyunit` 是游戏自己的资产名，整词匹配不会误伤（全 pak 只有
+        // 这两个 emptyunit 蓝图，见 filelist 里 Design/Units/GYCY/ 那两条）。
+        "emptyunit",
     };
 
     static readonly HashSet<string> _ambientNameLogged = new(StringComparer.Ordinal);

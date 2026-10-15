@@ -896,6 +896,7 @@ public static class CombatGate
 
     /// <summary>环境生物判定（2026-09-20，神之猎场猎物）：三条判据任一命中即豁免。
     ///   ① 已知环境猎物单位ID（<see cref="EnemyTracker.IsAmbientPrey"/>）——精确，零误伤；
+    ///      （2026-10-15 起这张表还含占位空单位 1000/4191/1402 与机关大铁球 4499，日志里按名分原因）
     ///   ② 游戏口径敌我：玩家和它**不在敌对阵营**（BGUFunctionLibraryCS.BGUIsEnemyTeam 为 false）
     ///      ——通用兜底，以后游戏再往地图上撒环境生物（鸟/兽/虫）也能自动认出来；
     ///   ③ 资产名里的物种词命中环境生物词表（<see cref="EnemyTracker.IsAmbientPreyByName"/>，
@@ -907,7 +908,11 @@ public static class CombatGate
         try
         {
             int resId = (actor as BGUCharacterCS)?.GetResID() ?? 0;
-            if (EnemyTracker.IsAmbientPrey(resId)) { why = "猎场猎物"; return true; }
+            if (EnemyTracker.IsAmbientPrey(resId))
+            {
+                why = EnemyTracker.IsPlaceholderUnit(resId) ? "占位空单位" : "猎场猎物";
+                return true;
+            }
             // 第二判据（2026-09-23 补老鼠）：拿不到 resId 的同批 2.0 猎场野生动物，按资产名认
             if (EnemyTracker.IsAmbientPreyByName(actor)) { why = "猎场野生动物"; return true; }
 
