@@ -374,6 +374,15 @@ if (extend != null && !string.IsNullOrEmpty(extend.UnitName)) return extend.Unit
 * `EnemyTracker._ambientAssetWords` 加 `emptyunit`：**第二道按类名的兜底**（`Unit_emptyunit_C`）。
   理由：同一个 tamer 在两个版本的数据里编号不一致（4191 / 1402），万一运行时读到别的号或读不到号，
   ID 表就漏；`emptyunit` 是游戏自己的资产名整词，全游戏只有那两个蓝图，不会误伤。
+* **`CombatTracker.Best()` 也剔掉环境单位**（2026-10-15 复查时发现的第 4 个消费点）：
+  战斗追踪是"战斗中每 3 秒念一次存活目标"，它走的是 `WorldEntityScanner.GetEnemyActors()`
+  **直接取列表**，此前不看 `IsAmbientPrey`。而占位空单位跟螳螂「碧臂螂」(resId 4713) **同为
+  `EliteBar`**（`unit-names-dump.txt` 两条都在同一档），`Best()` 同档比平面距离 —— 它离玩家近
+  就会把话筒抢走，**打螳螂时照样反复念「空单位」**。下键都已经不列它了，这里不滤掉就自相矛盾，
+  所以一并按同一张表跳过（环境单位永远不会是"这一场要打的那只"）。
+
+**处置后仍会念到「空单位」的场合**（刻意保留）：按 Ctrl+Q 打开环境生物扫描时，下键/锁定/传送
+目标名照旧念「空单位」（名字表 `_resIdFallback` 里 1000/4191/1402 都在）。
 
 ### 10.6 没验证的部分（诚实清单）
 
