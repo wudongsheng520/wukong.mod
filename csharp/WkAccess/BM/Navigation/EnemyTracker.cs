@@ -230,7 +230,9 @@ public static class EnemyTracker
     ///   没有它、死亡表现表 `FUStUnitDeadDesc` 没有它、我们的出招数据里也没有它。
     ///   它却带着战斗信息扩展表条目（419101：`CoreElite` + `EliteBar`、名字字段为空）→ 会被
     ///   <see cref="WorldEntityScanner.GetEnemyActors"/> 的"血条口径"收进敌人列表，于是下键扫怪、
-    ///   CombatGate、AttackAlertMonitor 全把它当真怪对待。放进这张表只为两件事（同 4499 大铁球）：
+    ///   CombatGate、AttackAlertMonitor 全把它当真怪对待（"它这颗血条真被游戏点亮了"这一环是
+    ///   **用户反馈 + 数据推断**，没拿到玩家侧 `WkAccess.log`；判"它不会打人"靠的是没有任何攻击/动画/
+    ///   死亡配置）。放进这张表只为两件事（同 4499 大铁球）：
     ///   ① 下键扫怪默认不列它（要含它按 Ctrl+Q）；② 不让它把 mod 推进战斗闸门。
     ///   **不受影响的部分**：名字照旧念「空单位」（见上面的手工表）、受击照旧配对。
     ///   排查证据（关卡引用、坐标、pak 清单、编号反查）见 docs/LESSONS-新内容单位名字.md 第十节。
