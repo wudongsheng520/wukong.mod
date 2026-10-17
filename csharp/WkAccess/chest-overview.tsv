@@ -115,7 +115,7 @@ ch	bucket	lv	nm	guid	x	y	z	map
 4	chapter	PSD_Item_Treasure_Yiceng	盘丝岭·上层	1719500607702-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_07a_C_1	138134.625	-60763.27	7942.651	40
 2	chapter	HFM02_Village_Item_Treasure	黄风岭·不济谷	1720887531197-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	-25175.988	-9404.925	4333.092	20
 2	chapter	HFM02_Village_Item_Treasure	黄风岭·村口	1720887611528-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_0	-41384.379	-27405.76	2415.132	20
-2	chapter	HFM02_Village_Item_Treasure	黄风岭·井底	1720898451540-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_06_C_2	-40688.754	-36132.031	2193.315	20
+2	chapter	HFM02_Village_Item_Treasure	黄风岭·井口	1720898451540-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_06_C_2	-40688.754	-36132.031	2193.315	20
 2	chapter	HFM02_Cave_Item_Treasure	黄风岭·寺门	1720901292213-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_04a_C_1	-49309.836	21882.07	-1693.848	20
 4	chapter	PSD_Item_Treasure_StartVillage	盘丝岭·朱家大院	1720907059480-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_4	96239.141	-85876.227	28929.436	40
 4	chapter	PSD_Item_Treasure_Yiceng	盘丝岭·中层	1720907513032-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_1	128222.945	-68331.359	12960.701	40
