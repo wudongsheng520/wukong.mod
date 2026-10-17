@@ -42,7 +42,8 @@ namespace WkAccess.A11yMod;
 ///
 /// <para><b>2026-10-03 键盘适配（用户键位表）：导航/扫描/锁定/传送/状态这一整套搬回键盘</b>，
 /// 一字一句都对着用户给的表：<c>O</c> 可交互物扫描、<c>U</c> 建筑扫描、<c>I</c> 怪物扫描（反向都加 Shift）、
-/// <c>\</c> 锁定目标朝向、<c>G</c> 锁定目标血量、<c>H</c> 自身状态、
+/// <c>\</c> 锁定目标朝向、<c>Y</c> 锁定目标血量（2026-10-15 由 <c>G</c> 挪来——<c>G</c> 撞游戏的
+/// 召唤筋斗云/上下坐骑，见 <see cref="RegisterAll"/> 里那一段）、<c>H</c> 自身状态、
 /// <c>Shift+H</c> 气力/神力（2026-10-13 追加时是 <c>P</c>；同日用户报"P 撞游戏的拍照键"改成 <c>Shift+H</c>，
 /// =手柄双击 X／双击 RB）、<c>Alt+O/U/I</c> 锁定/解锁（**2026-10-04 删除**，
 /// 锁定统一到 <c>回车</c>）、
@@ -150,7 +151,20 @@ internal static class KeyBindings
         // （`docs\键盘键位表-20261003.md` §七 记过"只有拍照模式的 P"），玩家一按就把相机举起来。
         KeyTable.Add("kb.speak.staminaEnergy", "报气力神力", EKeys.H, KeyboardHotkeys.SpeakStaminaEnergy,
                      shift: KeyTable.Req.Yes);
-        KeyTable.Add("kb.speak.vitals", "报锁定目标血量", EKeys.G, KeyboardHotkeys.SpeakLockVitals);
+        // Y 报锁定目标血量（2026-10-15 由 G 挪过来，玩家反馈"按 G 会同时召唤筋斗云"）。
+        // 冲突是真的，解包实锤：`IMC_Ride` 里 `G` = `IA_B1RideMount`（上/下坐骑，筋斗云那套骑乘动作）
+        // ——§七 那份 IMC 核对表早就记着"骑乘上下文 G = 上/下坐骑"（2026-10-03 当时选择保留 G），
+        // 直到玩家在第六章实际踩上才报回来。**换 `Y` 而不是别的键**：
+        // 世界里游戏一个键都没绑 Y（`IMC_Move`/`IMC_Skill`/`IMC_SpellAndUseItem`/`IMC_Ride` 等逐个核过），
+        // 唯一挨着的是界面上下文 `IMC_GSUI` 的 `IA_GSUITips`（提示）——它被 `WorldKeyOk` 那道
+        // "输入型页面静默"挡在外面（与 `H`=界面里确认、`O`/`U`/`I`=GM 上下文同一套口径）。
+        // 唯一一处要按修饰键要求的地方：**这个物理键上还挂着调试版的两条 `Ctrl+Y`**
+        // （真实轨迹录制，下面 `#if !WKA_STABLE` 那一段）——裸键必须明写 `ctrl: Req.No`，
+        // 否则全 `Any` 的它排在前面会把 `Ctrl+Y` / `Ctrl+Shift+Y` 整条盖住（`SelfCheck` 的遮蔽检查
+        // 也专盯这个，写法与 `O`/`\`/`回车`/`E`/`Tab` 同款）。`Shift`/`Alt` 不排：Y 上没有别的条目，
+        // 保住"按着 Shift 疾跑时也能按"这条 2026-10-06 的老口径。
+        KeyTable.Add("kb.speak.vitals", "报锁定目标血量", EKeys.Y, KeyboardHotkeys.SpeakLockVitals,
+                     ctrl: KeyTable.Req.No);
         // N 朗读当前物品/装备/技能描述（手柄 Y 键的键盘等价键，同一段实现）。
         // 键位表原本写的是 V，实机核对游戏自带键位后改成 N：游戏世界里 V = 棍花、界面里 V = 排序
         // （Enhanced Input 的 IMC_Skill / IMC_GSUI 实锤），按 V 会一边念描述一边把背包排序。
@@ -257,6 +271,18 @@ internal static class KeyBindings
                      ctrl: KeyTable.Req.Yes, shift: KeyTable.Req.No, playerEditable: false);
         KeyTable.Add("kb.diag.trailClear", "Ctrl+Shift+Y", EKeys.Y, TrailRecorder.ClearAll,
                      ctrl: KeyTable.Req.Yes, shift: KeyTable.Req.Yes, playerEditable: false);
+
+        // ── 开发功能：主线串链录制（F4 / Shift+F4，2026-10-15，第一章「主线地图网」）──
+        // 干的事见 docs\第一章主线地图网-规划.md：F4 弹线路菜单 → ↑↓ 选 → **回车**开跑；
+        // Shift+F4 立刻停；退格取消；ESC 关门。跑批本体在 BM\Diag\MainLineChainRecorder.cs。
+        // **裸 F4 必须明写 shift: No**（2026-10-11 那条老坑）：不写的话"全 Any"的 F4 会把
+        // Shift+F4 整条盖住，停止键当场失效（同 Ctrl+E / Ctrl+Shift+E 那对的处理）。
+        // 它还会往 KeyBindings.OnEnterOrClearReview 的分发链里加一支（排在"世界里锁定目标"之前）、
+        // 往 ↑↓ 与退格/ESC 各加一支——都只在菜单开着时响应，别的时候一个字节都不动。
+        KeyTable.Add("kb.diag.chainMenu", "F4 主线串链", EKeys.F4, MainLineChainRecorder.OnHotkey,
+                     shift: KeyTable.Req.No, playerEditable: false);
+        KeyTable.Add("kb.diag.chainStop", "Shift+F4 停止串链", EKeys.F4, MainLineChainRecorder.RequestStop,
+                     shift: KeyTable.Req.Yes, playerEditable: false);
 #endif
 
         // J / K 已在上面的表中登记（按住型）；方向键转镜头那一路仍由 A11yMod/CameraTurnKeys.cs
@@ -285,7 +311,10 @@ internal static class KeyBindings
     /// <para>为什么这一个键要管复查门：2026-10-02 撤掉 Ctrl+L 之后，设置菜单首页那条「复查记录」
     /// （<see cref="SettingsRegistry"/> 里 EnterAction 调 ReviewMode.Toggle）是**唯一**的开门入口，
     /// 而菜单自己在复查门开着时是拒绝打开的（互斥，<see cref="SettingsMenu.Open"/>）。
-    /// 不放这一手，进了复查就只能靠热重载（Ctrl+R）或重启游戏出来。</para>
+    /// 不放这一手，进了复查就只能靠热重载（**Ctrl+F5**，B1CSharpLoader 的那一下；
+    /// 2026-10-15 更正：这里原写成 Ctrl+R，而仓库里 Ctrl+F5 共 11 处（BuildInfo 2 / ModMain /
+    /// SpatialBeep 2 / SpeechHistory / SettingsRegistry 2 / BattleDamageMonitor / SummonKeeper 2），
+    /// 按多数口径改回来）或重启游戏出来。</para>
     /// <para>口径：这一下是"关一眼复查"，会语音播报"复查关闭"，不会静默改状态；
     /// 复查记录本身（内存 + 复查记录.txt）一条不丢。</para></summary>
     static void OnMenuKey()
@@ -328,6 +357,10 @@ internal static class KeyBindings
             }
             if (ReviewMode.IsOpen) { A11yLog.Info("[键位] ESC 关复查门"); ReviewMode.Toggle(); return; }
             if (SettingsMenu.IsOpen) { A11yLog.Info("[键位] ESC 关设置菜单"); SettingsMenu.Close(); return; }
+#if !WKA_STABLE
+            // 串链菜单（开发功能，F4）：开着就关掉这个门（与上面两扇"门开着就关"同口径）
+            if (MainLineChainRecorder.HandleEscape()) return;
+#endif
         }
         catch (Exception ex) { A11yLog.Error($"[键位] ESC 处理异常: {ex.Message}"); }
     }
@@ -339,6 +372,10 @@ internal static class KeyBindings
     /// —— 设置菜单那一支不记（它自己的动作日志已经够用），免得方向键把日志刷满。</para></summary>
     static void OnUpKey()
     {
+        // 串链菜单（开发功能，F4）：开着时整表归它；没开返回 false，下面一个字不变
+#if !WKA_STABLE
+        if (MainLineChainRecorder.HandleUp()) return;
+#endif
         if (ReviewMode.IsOpen) { A11yLog.Info("[键位] ↑ 复查上一条"); ReviewMode.Prev(); return; }
         if (SettingsMenu.IsOpen) { SettingsMenu.OnUp(); return; }
         if (PlayerAttrMenu.IsOpen) { A11yLog.Info("[键位] ↑ 属性菜单上一项"); PlayerAttrMenu.OnUp(); return; }
@@ -349,6 +386,9 @@ internal static class KeyBindings
     /// <summary>↓：同 ↑ 的四级分发（复查下一条 / 菜单下一项 / 属性菜单下一项 / 剧情下一站）。</summary>
     static void OnDownKey()
     {
+#if !WKA_STABLE
+        if (MainLineChainRecorder.HandleDown()) return;   // 串链菜单（同 ↑）
+#endif
         if (ReviewMode.IsOpen) { A11yLog.Info("[键位] ↓ 复查下一条"); ReviewMode.Next(); return; }
         if (SettingsMenu.IsOpen) { SettingsMenu.OnDown(); return; }
         if (PlayerAttrMenu.IsOpen) { A11yLog.Info("[键位] ↓ 属性菜单下一项"); PlayerAttrMenu.OnDown(); return; }
@@ -453,6 +493,11 @@ internal static class KeyBindings
             if (SettingsMenu.IsOpen) { SettingsMenu.OnEnter(); return; }
             if (NavMenu.CurrentMode == NavMenu.Mode.Selecting) { NavMenu.OnConfirm(); return; }
             if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm) { NavMenu.OnTeleportConfirm(); return; }
+#if !WKA_STABLE
+            // 串链菜单（开发功能，F4）：必须排在**下面"世界里锁定目标"之前**——菜单开着时回车是
+            // "开跑"，不是"锁定刚扫到的目标"（返回 false = 菜单没开，这一下照旧往下走去锁目标）。
+            if (MainLineChainRecorder.HandleEnter()) return;
+#endif
             // 四扇门都不开：世界里回车 = 锁定刚扫到的目标（见 KeyboardHotkeys.LockScannedTarget）
             KeyboardHotkeys.LockScannedTarget();
         }

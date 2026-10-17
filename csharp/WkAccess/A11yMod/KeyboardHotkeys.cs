@@ -113,11 +113,15 @@ internal static class KeyboardHotkeys
         NavMenu.OnUpShortPress();
     }
 
-    /// <summary>G：播报锁定目标的血量（口径与 <c>NavMenu.SpeakTarget</c> 那条实时播报一字不差）。</summary>
+    /// <summary>Y：播报锁定目标的血量（口径与 <c>NavMenu.SpeakTarget</c> 那条实时播报一字不差）。
+    /// <b>2026-10-15 由 <c>G</c> 挪过来</b>：玩家反馈按 <c>G</c> 会同时"召唤筋斗云"
+    /// （解包实锤 <c>IMC_Ride</c> 里 <c>G</c> = <c>IA_B1RideMount</c> = 上/下坐骑）；
+    /// <c>Y</c> 在游戏世界里没被绑过，界面里那条 <c>IA_GSUITips</c>（提示）由这里的
+    /// <see cref="WorldKeyOk"/> 挡在输入型页面之外。键位本身玩家仍可自定义。</summary>
     public static void SpeakLockVitals()
     {
-        Fire("G 锁定目标血量");
-        if (!WorldKeyOk("G 锁定目标血量")) return;
+        Fire("Y 锁定目标血量");
+        if (!WorldKeyOk("Y 锁定目标血量")) return;
         NavMenu.SpeakLockVitals();
     }
 

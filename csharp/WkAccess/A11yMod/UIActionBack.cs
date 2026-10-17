@@ -4,6 +4,9 @@ using WkAccess.A11y;
 using WkAccess.BM;
 using WkAccess.BM.Navigation;   // WaypointSonar（路标声呐，2026-10-09）
 using WkAccess.BM.UI;   // ReviewMode（复查门）
+#if !WKA_STABLE
+using WkAccess.BM.Diag;   // 主线串链录制（F4 菜单，开发功能，稳定版整块不编译）
+#endif
 
 namespace WkAccess.A11yMod;
 
@@ -68,6 +71,12 @@ internal static class UIActionBack
     {
         try
         {
+#if !WKA_STABLE
+            // ⓪ 串链菜单（开发功能，F4，2026-10-15）：开着时退格 = 取消这个菜单
+            //    （规划 §4.4.1 的键位口径：回车开跑 / 退格取消 / ESC 关门 / Shift+F4 停止）。
+            //    排在"mod 自己的门"之前：它一开门就整表归它，别的门这时本来也开不了（互斥）。
+            if (MainLineChainRecorder.HandleBackspace()) return;
+#endif
             // ① mod 自己的门
             if (ReviewMode.IsOpen) { A11yLog.Info("[返回键] 退格 关复查门"); ReviewMode.Toggle(); return; }
             if (SettingsMenu.IsOpen) { SettingsMenu.OnBack(); return; }   // 设置菜单自己的"逐层退"，行为不变

@@ -1862,7 +1862,8 @@ public static class NavMenu
     // 为什么撤（用户 2026-10-08 需求）：它绑在 <c>_enemyLock</c> 锁槽上，而锁槽就是"锁定即导航"
     // 那一套的门票——只想听方位/距离也得先锁一只怪，一锁上 RouteFollower 立刻开始带路导航，
     // 不值当；怪被销毁重建时锁还会断，雷达跟着哑。
-    // **按键那一路一行没动**：\（<see cref="OnUpShortPress"/>）、G（<see cref="SpeakLockVitals"/>）、
+    // **按键那一路一行没动**：\（<see cref="OnUpShortPress"/>）、Y（<see cref="SpeakLockVitals"/>，
+    // 2026-10-15 由 G 挪到 Y——G 撞游戏的召唤筋斗云/上下坐骑）、
     // 手柄短按上键/下键（<see cref="SpeakCurrentLockLive"/> / <see cref="SpeakEnemyLocked"/>）
     // 照旧按需念方位/距离/血量；<see cref="SpeakTarget"/> 与 <see cref="PollLockedTarget"/> 的
     // 巡检/自动解锁也原样保留。
@@ -2116,7 +2117,8 @@ public static class NavMenu
     // 2026-08-30 方案二重新启用：导航到达后交互锁保留，短按右键 = 复读锁定宝箱实时方位/距离，
     // 不再走扫描循环（XInputPoller 锁定时分流到本方法）。
 
-    /// <summary>键盘 G：只念锁定目标的血量（2026-10-03 用户键位表）。
+    /// <summary>键盘 Y：只念锁定目标的血量（2026-10-03 用户键位表；**2026-10-15 由 `G` 挪到 `Y`**
+    /// ——玩家反馈 `G` 撞游戏的"召唤筋斗云/上下坐骑"，见 `KeyBindings.RegisterAll` 那一段）。
     /// 血量口径与 <see cref="SpeakTarget"/> 那条实时播报路一字不差（血条被游戏点亮时用血条字段，
     /// 第六章花果山那类没点亮的走属性 Hp/HpMax）；锁的是静态目标（土地庙/剧情站）没有活体就直说
     /// "没有血量"，读不到就直说"读不到"——按了键必须有回音，静默会被当成键坏了。
@@ -2125,12 +2127,12 @@ public static class NavMenu
     /// 键盘回车锁怪原生成功时 mod 不装槽，以前这里会报"没有锁定目标"，用户实测就是这个问题。
     /// 口径上"你自己装的槽"优先于"游戏锁的那只"：两个都锁着且不是同一只时，报你要求装的那只。</para>
     /// <para>为什么和"\"（短按上键那套）分开：上键那套是方位+距离为主（导航中还是路线引导），
-    /// G 只管血条这一个数，打 Boss 时要的是"还剩多少"，不该夹带方位词。</para></summary>
+    /// Y 只管血条这一个数，打 Boss 时要的是"还剩多少"，不该夹带方位词。</para></summary>
     public static void SpeakLockVitals()
     {
         try
         {
-            var t = CurrentLock() ?? NativeLockPoint("G 键血量");
+            var t = CurrentLock() ?? NativeLockPoint("Y 键血量");
             if (t == null) { Speak("没有锁定的目标", true); return; }
             var actor = t.Actor;
             if (actor == null || actor.IsDestroyed) { Speak($"{t.Name}，没有血量", true); return; }
@@ -2141,7 +2143,7 @@ public static class NavMenu
             if (hpPct < 0) Speak($"{t.Name}，血量读不到", true);
             else Speak($"{t.Name}，血量{hpPct:F0}%", true);
         }
-        catch (Exception ex) { A11yLog.Warning($"[NavMenu] G 键血量播报异常: {ex.Message}"); }
+        catch (Exception ex) { A11yLog.Warning($"[NavMenu] Y 键血量播报异常: {ex.Message}"); }
     }
 
     /// <summary>短按上键（Idle）：导航中 → 路线朝向引导；没在导航 → 播报当前锁定目标的实时方位/距离。
@@ -2247,7 +2249,7 @@ public static class NavMenu
     /// 是个一次性的只读快照（名字 + Actor，坐标由 <see cref="SpeakTarget"/> 现取）。所以原生锁
     /// 被游戏自己放掉、怪死了、换锁了，下一次按键现读就是 null 或新目标，**没有状态要维护**。</para>
     /// <para><paramref name="why"/> = 哪个入口来的，只进日志：日志里那句带上"锁定方式"
-    /// （Manual/自动锁/技能锁），排查"G 报的到底是不是我锁的那只"时一眼能看出来。
+    /// （Manual/自动锁/技能锁），排查"Y 报的到底是不是我锁的那只"时一眼能看出来。
     /// 游戏没锁人 / 锁的那只已经没了 → null（调用方照旧报"没有锁定目标"）。</para></summary>
     static NavPoint? NativeLockPoint(string why)
     {
