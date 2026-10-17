@@ -1,0 +1,122 @@
+{
+  "chapter": 1,
+  "chapterName": "黑风山",
+  "dir": "第一章-黑风山",
+  "generatedAt": "2026-10-15 22:33",
+  "generator": "tools/export-chapter-model.js",
+  "sourceDir": "E:\\Steam\\steamapps\\common\\BlackMythWukong\\b1\\Binaries\\Win64\\CSharpLoader\\Mods\\WkAccess",
+  "source": {
+    "story.json": {
+      "bytes": 236201,
+      "sha256": "D328FA373F1485D9076613A8F7064F86D55EE915C352767005A9252158F36D10"
+    },
+    "bundled-paths.json": {
+      "bytes": 243927,
+      "sha256": "1F97F3799A05C1F3D3611FD61D429225717B4547D92C52A4F77D81A028F5B200"
+    }
+  },
+  "counts": {
+    "stations": 31,
+    "edges": 30,
+    "edgeNumbers": [
+      1,
+      6,
+      7,
+      20,
+      21,
+      24,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51,
+      52
+    ],
+    "stationsWithEdges": 30,
+    "components": 3,
+    "zeroStations": [
+      "通往黑风洞外"
+    ],
+    "leafStations": [
+      "桃儿坡",
+      "色蕴",
+      "黑风山大钟-第一座",
+      "赤髯龙",
+      "袁守诚（葫芦仙人）",
+      "波里个浪",
+      "黑风山大钟-第二座",
+      "旧观音禅院-正殿",
+      "金池长老",
+      "黑熊精"
+    ],
+    "directedSinks": [],
+    "onewayEdges": []
+  },
+  "maps": [
+    {
+      "map": "/Game/00Main/Maps/HFS01/HFS01_PersistentLevel",
+      "count": 29
+    },
+    {
+      "map": "/Game/00Main/Maps/HFS01_OldGYCY_YKX/HFS01_Old_GYCY_YKX_PersistentLevel",
+      "count": 1
+    }
+  ],
+  "components": [
+    [
+      "桃儿坡",
+      "苍狼林-前山",
+      "牯护院",
+      "色蕴",
+      "苍狼林-林外",
+      "广智",
+      "黑风山大钟-第一座",
+      "赤髯龙",
+      "幽魂",
+      "观音禅院门口（从广智或者幽魂处导航可达）",
+      "苍狼林-观音禅院",
+      "灵虚子",
+      "翠竹林-后山",
+      "打坐点（旁边找马哥）",
+      "翠竹林-蛇径（从打坐点处导航可达，中途注意多用二段跳）",
+      "袁守诚（葫芦仙人）",
+      "波里个浪",
+      "广谋",
+      "黑风山大钟-第二座",
+      "翠竹林-白雾泽（从广谋处沿内置路线可到达）",
+      "申猴",
+      "白衣秀士",
+      "黑风山大钟-第三座",
+      "黑风洞-洞内",
+      "黑风大王（先开门，导航路线截断往前走两步刷新路线能续上）",
+      "黑风洞-洞外",
+      "黑风洞-见谛峰",
+      "黑熊精"
+    ],
+    [
+      "旧观音禅院-正殿",
+      "金池长老"
+    ],
+    [
+      "通往黑风洞外"
+    ]
+  ]
+}
