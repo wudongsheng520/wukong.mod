@@ -12,6 +12,20 @@
         <ModFolder>$(GameFolder)\b1\Binaries\Win64\CSharpLoader\Mods\$(AssemblyName)</ModFolder>
     </PropertyGroup>
 
+    <!-- 数据文件同步开关（2026-10-16 事故后新增，默认 false ＝ 构建时**不碰**游戏目录里的数据文件）：
+         这批数据（story.json / bundled-paths.json / areas.json / bundled-marks.json / …）在游戏目录里是
+         **持续人工维护**的那一份（串链/追加工具只往游戏目录写），仓库里那份是事后写回的镜像。
+         2026-10-16 18:59 一次普通构建走了「仓库 → bin（CopyToOutputDirectory）→ 游戏目录（CopyToModsFolder）」
+         这条路，把仓库里那份旧的 bundled-paths.json（28 条）和 story.json 拷回游戏目录，
+         把当时最新的 **90 条内置路线** 和当天刚加的章节站点全盖掉了（已从 _backup 逐字节复原，见
+         _tools\restore-clobbered-data.js / sync-data-to-repo.js）。所以给「bin → 游戏目录」那道拷贝加闸：
+           · 普通构建（dotnet build / csharp\build.ps1）：只更新 DLL 与钩子，不碰游戏目录里的数据文件；
+           · 真要按仓库那份覆盖游戏目录：dotnet build -p:SyncData=true（覆盖前先确认仓库那份是最新的）；
+           · 发布打包不受影响：tools\package-stable.ps1 的数据文件是从**游戏目录**取的（其第 ④-a 步）。 -->
+    <PropertyGroup>
+        <SyncData Condition="'$(SyncData)' == ''">false</SyncData>
+    </PropertyGroup>
+
     <!-- 稳定版开关（tools\package-stable.ps1 传 -p:Stable=true）：
          ① 定义 WKA_STABLE：编译期整个排除开发用的"路线录制"（Ctrl+E，BM\Diag\RouteRecorder.cs，
             录 NavMesh 问出来的规划路径，用来把断口处的走法固化成内置路线）与"真实轨迹录制"
@@ -21,7 +35,9 @@
          普通构建（不带 -p:Stable=true）行为完全不变。
          2026-10-02：五个开发功能曾整块移出主线（归档在分支 archive/dev-features-20261002），
          这一层随之删掉；2026-10-06 按用户要求把其中"路线录制/真实轨迹录制"两个捞回主线，
-         于是 WKA_STABLE 定义与这两条 Compile Remove 一起恢复（其余三个仍在归档分支）。 -->
+         于是 WKA_STABLE 定义与这两条 Compile Remove 一起恢复（其余三个仍在归档分支）。
+         2026-10-15：主线串链录制（F4/Shift+F4，BM\Diag\MainLineChainRecorder.cs）是同日新写的
+         开发工具（第一章「主线地图网」的采集工具），一并按同一道闸处理。 -->
     <PropertyGroup Condition="'$(Stable)' == 'true'">
         <DefineConstants>$(DefineConstants);WKA_STABLE</DefineConstants>
     </PropertyGroup>
@@ -29,6 +45,8 @@
     <ItemGroup Condition="'$(Stable)' == 'true'">
         <Compile Remove="BM\Diag\RouteRecorder.cs" />
         <Compile Remove="BM\Diag\TrailRecorder.cs" />
+        <!-- 2026-10-15 主线串链录制（F4 菜单 + Shift+F4 停止，第一章「主线地图网」）：同待遇 -->
+        <Compile Remove="BM\Diag\MainLineChainRecorder.cs" />
     </ItemGroup>
 
     <ItemDefinitionGroup>
@@ -180,30 +198,31 @@
             <HrtfFiles Include="$(OutputPath)\hrtf\*.wav" />
         </ItemGroup>
         <Copy SourceFiles="@(HrtfFiles)" DestinationFolder="$(ModFolder)\hrtf" SkipUnchangedFiles="true" />
-        <!-- 地图静态数据 -->
-        <Copy SourceFiles="$(OutputPath)\areas.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+        <!-- 地图静态数据（Condition 见文件头部 SyncData 说明：默认不覆盖游戏目录里的数据文件） -->
+        <Copy SourceFiles="$(OutputPath)\areas.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" Condition="'$(SyncData)' == 'true'" />
         <!-- 打坐点坐标兜底表（静态数据，每次构建覆盖） -->
-        <Copy SourceFiles="$(OutputPath)\meditation-coords.bundled.json" DestinationFolder="$(ModFolder)" />
+        <Copy SourceFiles="$(OutputPath)\meditation-coords.bundled.json" DestinationFolder="$(ModFolder)" Condition="'$(SyncData)' == 'true'" />
         <!-- 剧情路线表 -->
-        <Copy SourceFiles="$(OutputPath)\story.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+        <Copy SourceFiles="$(OutputPath)\story.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" Condition="'$(SyncData)' == 'true'" />
         <!-- 章节宝箱清单（静态数据，每次构建覆盖） -->
-        <Copy SourceFiles="$(OutputPath)\chest-overview.tsv" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+        <Copy SourceFiles="$(OutputPath)\chest-overview.tsv" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" Condition="'$(SyncData)' == 'true'" />
         <!-- 本章稀罕材料清单（静态数据，每次构建覆盖；构建时拷一次进 Mods 目录即可） -->
-        <Copy SourceFiles="$(OutputPath)\rare-materials.tsv" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+        <Copy SourceFiles="$(OutputPath)\rare-materials.tsv" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" Condition="'$(SyncData)' == 'true'" />
         <!-- 内置固定路线 -->
-        <Copy SourceFiles="$(OutputPath)\bundled-paths.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+        <Copy SourceFiles="$(OutputPath)\bundled-paths.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" Condition="'$(SyncData)' == 'true'" />
         <!-- 窄桥中线表（过桥提示） -->
-        <Copy SourceFiles="$(OutputPath)\bundled-narrow.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+        <Copy SourceFiles="$(OutputPath)\bundled-narrow.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" Condition="'$(SyncData)' == 'true'" />
         <!-- 内置固定标记 -->
-        <Copy SourceFiles="$(OutputPath)\bundled-marks.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+        <Copy SourceFiles="$(OutputPath)\bundled-marks.json" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" Condition="'$(SyncData)' == 'true'" />
         <!-- 2026-10-11：内置招式表（attack-movesets.bundled.json）删除后，这里原来那条
              "仅首次部署时播种"的条件复制（Condition="!Exists(...)"）一并撤掉——已经没有这个文件。 -->
         <!-- 官方骨架表：静态数据，每次构建覆盖 -->
-        <Copy SourceFiles="$(OutputPath)\attack-skeletons.bundled.json" DestinationFolder="$(ModFolder)" />
+        <Copy SourceFiles="$(OutputPath)\attack-skeletons.bundled.json" DestinationFolder="$(ModFolder)" Condition="'$(SyncData)' == 'true'" />
         <!-- 官方预警表：静态数据，每次构建覆盖 -->
-        <Copy SourceFiles="$(OutputPath)\attack-warnings.bundled.json" DestinationFolder="$(ModFolder)" />
+        <Copy SourceFiles="$(OutputPath)\attack-warnings.bundled.json" DestinationFolder="$(ModFolder)" Condition="'$(SyncData)' == 'true'" />
         <!-- 官方土地庙坐标表：静态数据，每次构建覆盖 -->
-        <Copy SourceFiles="$(OutputPath)\shrine-coords.bundled.json" DestinationFolder="$(ModFolder)" />
+        <Copy SourceFiles="$(OutputPath)\shrine-coords.bundled.json" DestinationFolder="$(ModFolder)" Condition="'$(SyncData)' == 'true'" />
+        <Message Text="SyncData != true：已跳过数据文件同步（游戏目录里的 story.json / bundled-paths.json 等保持原样；要按仓库那份覆盖请加 -p:SyncData=true）" Importance="High" Condition="'$(SyncData)' != 'true'" />
         <!-- 声呐信标自定义导航音效（2026-09-03）：可选，缺失时回退合成"叮" -->
         <Copy SourceFiles="$(OutputPath)\ypdh.wav" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
         <!-- 路标声呐音效（2026-10-09）：同上，可选 -->
