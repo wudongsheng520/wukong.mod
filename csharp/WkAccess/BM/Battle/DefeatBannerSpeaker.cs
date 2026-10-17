@@ -236,7 +236,10 @@ public static class DefeatBannerSpeaker
 
         _lastSpokenMain = main;
         SpeechHistory.Add(speak);      // 复查记录 Ctrl+L：被别的播报掐了还能翻到
-        try { A11yTolk.Speak(speak, interrupt: true); }
+        // 2026-10-17：不再直接抢断开口，改走"横幅占用闸"（<see cref="BannerHold"/>）——
+        // 横幅开口期间其余播报全被压住，念完（NVDA 哨子回调＝真念完）再按原顺序补念；
+        // 拿不到哨子回执时改看"页面 24 收起"事件 + 一支一次性护栏表，全程没有轮询。
+        try { BannerHold.SpeakBanner(speak); }
         catch (Exception ex) { A11yLog.Warning($"[DefeatBanner] 开口异常: {ex.Message}"); }
     }
 

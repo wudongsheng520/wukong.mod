@@ -92,6 +92,94 @@ public static class A11yTolk
     /// <summary>全局播报静音闸（设置菜单开门时置 true，其余播报闭嘴；菜单自己的播报走 bypassSuppress）。</summary>
     public static volatile bool Suppressed;
 
+    // ── 击败横幅"占用闸"（2026-10-17，用户要求：任何播报都得先给击败横幅让路）──────────
+    // 口径：横幅开口那一拍关闸 → 横幅**真念完**才放行。占用期间别人的播报一律**压着**（不是丢掉），
+    // 放行时按原顺序补念（用户 2026-10-17 选的是"全等"：连「躲」也等，不设豁免）。
+    // 开闸/放闸的判据全部是事件：哨子回调（真念完）／页面 24 收起（游戏事件）/ 一支一次性护栏表，
+    // **没有任何轮询**。关闸的编排在 A11y\BannerHold.cs，本类只负责"压住 + 放行"。
+    //
+    // 为什么闸装在这里：全 Mod 的 Tolk 开口只有 Speak 这一个出口（Tolk_Speak 全仓只在本类调），
+    // 抓这里等于把 124 处抢断式开口一网打尽——只在 DefeatBannerSpeaker 里删掉某一句，
+    // 只能治那一个症状（2026-10-13 撤「进入剧情CG」就是这么治的）。
+    static volatile bool _holdActive;
+    static readonly List<HeldLine> _heldLines = new();
+    static readonly object _heldLock = new();
+    const int HeldCap = 20;      // 压着的上限：万一放行事件永远不来，别把内存撑爆
+    static int _heldDropped;     // 因上限被丢掉的条数（诊断）
+
+    /// <summary>压住的一条：原样记住，补念时按原顺序、按原来的静音豁免口径放出去。</summary>
+    readonly struct HeldLine
+    {
+        public readonly string Text;
+        public readonly bool BypassSuppress;
+        public HeldLine(string text, bool bypassSuppress) { Text = text; BypassSuppress = bypassSuppress; }
+    }
+
+    /// <summary>横幅占用中吗（诊断/别的模块问话用）。</summary>
+    public static bool HoldActive => _holdActive;
+
+    /// <summary>此刻压着几条（诊断）。</summary>
+    public static int HeldCount { get { lock (_heldLock) return _heldLines.Count; } }
+
+    /// <summary>关闸（<see cref="BannerHold"/> 在横幅开口前调）。</summary>
+    public static void BeginHold() => _holdActive = true;
+
+    /// <summary>放闸：占用期间压住的按原顺序补念——<b>第一条抢断式、其余排队式</b>，
+    /// 否则一串补念会互相掐掉，只剩最后一句听得见。</summary>
+    public static void EndHold(string reason)
+    {
+        List<HeldLine> batch;
+        int dropped;
+        lock (_heldLock)
+        {
+            _holdActive = false;
+            batch = new List<HeldLine>(_heldLines);
+            _heldLines.Clear();
+            dropped = _heldDropped;
+            _heldDropped = 0;
+        }
+        A11yLog.Info($"{Prefix} 🔓 放闸（{reason}）"
+                     + (batch.Count == 0
+                        ? "：占用期间没有播报被压住"
+                        : $"：补念压住的 {batch.Count} 条" + (dropped > 0 ? $"（另有 {dropped} 条因上限被丢）" : "")));
+        // Tolk 那条路一直是游戏线程在用（见 PassiveSpeech.SpeakViaTolk 的注释）；
+        // 而放闸的触发点有三个不在游戏线程（哨子回调线程 / 两张一次性表，只有页面事件那条在），
+        // 所以整批补念先挪回游戏线程再开口。
+        try { FThreading.RunOnGameThread(() => FlushHeld(batch)); }
+        catch { FlushHeld(batch); }
+    }
+
+    /// <summary>把压住的一批按原顺序补念（第一条抢断式、其余排队式）。</summary>
+    static void FlushHeld(List<HeldLine> batch)
+    {
+        for (int i = 0; i < batch.Count; i++)
+        {
+            try { Speak(batch[i].Text, interrupt: i == 0, bypassSuppress: batch[i].BypassSuppress); }
+            catch { }
+        }
+    }
+
+    /// <summary>丢掉压着的、不放念（mod 卸载/热重载用：旧程序集不再开口）。</summary>
+    public static void AbandonHold(string reason)
+    {
+        int n;
+        lock (_heldLock) { _holdActive = false; n = _heldLines.Count; _heldLines.Clear(); _heldDropped = 0; }
+        if (n > 0) A11yLog.Info($"{Prefix} 🔓 放弃放闸（{reason}）：丢掉压住的 {n} 条");
+    }
+
+    /// <summary>压住一条（占用期内 <see cref="Speak"/> 的入口）。</summary>
+    static void HoldLine(string text, bool bypassSuppress)
+    {
+        bool dropped;
+        lock (_heldLock)
+        {
+            dropped = false;
+            if (_heldLines.Count >= HeldCap) { _heldLines.RemoveAt(0); _heldDropped++; dropped = true; }
+            _heldLines.Add(new HeldLine(text, bypassSuppress));
+        }
+        A11yLog.Info($"{Prefix} ⏸ 横幅占用中，压住不念{(dropped ? $"（已达上限 {HeldCap}，最旧一条被丢）" : "")}: \"{Head(text)}\"");
+    }
+
     static void EnsureLoaded()
     {
         if (_loaded) return;
@@ -203,7 +291,7 @@ public static class A11yTolk
     public static bool IsLikelySpeaking
         => _spokenOnce && Environment.TickCount - _busyUntilMs < 0;
 
-    public static void Speak(string text, bool interrupt = false, bool bypassSuppress = false)
+    public static void Speak(string text, bool interrupt = false, bool bypassSuppress = false, bool bypassBannerHold = false)
     {
         if (string.IsNullOrEmpty(text)) return;
         if (Suppressed && !bypassSuppress)
@@ -211,6 +299,15 @@ public static class A11yTolk
             // 2026-09-23：静音闸挡下的播报原来完全没痕迹——日志照写"朗读"，实际一个字没出，
             // 事后查不出"当时到底念没念"。补一条留痕（Info 级，菜单期间最多一条一条列）。
             A11yLog.Info($"{Prefix} 🔇 静音闸挡下（设置菜单开着，未出声）: \"{Head(text)}\"");
+            return;
+        }
+
+        // 击败横幅占用闸（2026-10-17）：占用期间别人的播报一律压着不念，放行时补念。
+        // 横幅自己那一句不走这里（BannerHold 走直连哨子通道），真走 Tolk 老路时带 bypassBannerHold。
+        // 位置在静音闸**之后**：设置菜单开着时照旧"挡下 + 留痕"，不改成压着（行为与改动前一致）。
+        if (_holdActive && !bypassBannerHold)
+        {
+            HoldLine(text, bypassSuppress);
             return;
         }
 

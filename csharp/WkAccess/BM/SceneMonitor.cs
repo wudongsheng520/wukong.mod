@@ -365,6 +365,10 @@ public static partial class SceneMonitor
             ConfirmSpeaker.NotifyPageClosed((EnPageID)pageId);
         }
         GameState.SetPageActive(pageId, active);
+        // 击败横幅占用闸（2026-10-17）：页面 24 收起 = "横幅从屏幕上没了"的游戏事件。
+        // 只在"拿不到哨子回执"的退化路线上当放行判据（哨子可用时以哨子为准），
+        // 但订阅点放这里——页面开/关只有这一条总入口，以后别的模块要用也不必再各订一份。
+        BannerHold.NotifyPageActive((EnPageID)pageId, active);
         // 页面账更新之后再通知（必须在 SetPageActive 之后，否则关闭那一拍账还认为开着）：
         // 一级页签的"离开背包复位 / 再进背包同分类补播一次"靠这句（2026-10-10 §四.5·5.1）
         BagTabAnnouncer.OnAnyPageActivityChanged();

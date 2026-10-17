@@ -37,8 +37,12 @@ namespace WkAccess.BM.UI;
 /// 原先还有"战斗静默（CombatGate）照旧，两者互不影响"这一句——**2026-10-07 按盲人玩家反馈，
 /// 战斗那道静默已整段撤掉**（战斗中导航/声呐照常），现在导航只剩 CG 这一道闸。
 ///
-/// 播报：**一个字都不播**——「进入剧情CG」那句 2026-10-13 按用户拍板整条撤掉（理由见
-/// <see cref="OnMovieBegin"/> 的注释）；CG 结束不播报；不提示能否跳过。
+/// 播报（2026-10-17 定稿）：**只有游戏表认作"剧情过场"的才播「进入剧情CG」**，判据是游戏自己的
+/// 过场表 <c>FUStMovieSequenceDesc.SequenceType == StorySequence</c>（见 <see cref="OnMovieBegin"/>）；
+/// 土地庙上香、打坐、NPC 那类交互演出（<c>InteractorSequence</c>）一律不播——**不用维护任何 id 清单**。
+/// 2026-10-13 那次"整条撤掉"是当时的权宜之计（与击败横幅 16 毫秒撞车，见 <see cref="OnMovieBegin"/>）；
+/// 现在撞车由 <see cref="BannerHold"/> 的"横幅占用闸"从根上解决，所以这句恢复播报。
+/// CG 结束不播报；不提示能否跳过。
 /// 兜底：切场景复位 + 超时强制复位（防事件漏发把导航永久静默）。
 ///
 /// 2026-09-20 实机修复（用户反馈"CG 里声呐照叮"）：**电影事件集挂在 GameState 上，随地图重建**——
@@ -176,17 +180,29 @@ public static class CgSpeaker
         Reset("mod 卸载");
     }
 
-    /// <summary>CG 开始：只记账 + 写一行日志，**不播报**（2026-10-13 用户拍板撤掉「进入剧情CG」）。
+    /// <summary>CG 开始：记账 + 日志 + **按游戏表决定播不播**。
     /// 来源 = MovieInstance/MovieState_Idle.Enter（电影实例真的开始播那一步）。
     ///
-    /// <para><b>为什么撤掉这句</b>（2026-10-13 22:11:52 实机）：击杀百眼魔君那一拍，本句与击败横幅
-    /// （<c>BM\Battle\DefeatBannerSpeaker</c>）相隔 <b>16 毫秒</b>、都是抢断式（<c>interrupt: true</c>）
-    /// 开口 —— 两个抢断式撞在同一拍必然丢一句，实机结果是人耳里"完全是静的"（横幅那句话一个字都没出来，
-    /// 只在复查记录里留了痕）。"游戏自己要说的话"（击败横幅／已击败 XX）比这句背景提示重要，
-    /// 所以用户拍板（原话"直接不要进入剧情cg这个播报了，只是不要播报而已"）：**这句整条不要**。
-    /// CG 状态判定、导航静默、声呐挂起、超时复位等一切照旧——本方法只少了那一次开口。</para>
+    /// <para><b>播报判据（2026-10-17 定稿，用户要求：土地庙上香不播、其他游戏剧情要播）</b>：
+    /// 查游戏自己的过场表 <c>BGW_GameDB.GetMovieSequenceDesc(sequenceId).SequenceType</c>，
+    /// 只有 <c>BtlB1.ESequenceType.StorySequence</c> 才播「进入剧情CG」。这是**表里的数据**，
+    /// 不是按 id 段猜、也不是按时间窗猜：
+    /// · 土地庙上香那批是 <c>InteractorSequence</c>——seq 由 <c>BUIARebirthPoint</c> 自己造：
+    ///   <c>关卡Id × 1000000 + (0 首次 / 1 之后)</c>（反编译实锤），表里对应资源是
+    ///   <c>…/Sequence/RebirthPoint/…CMG_*_RebirthPoint_0000_00/01</c>；实机日志对得上：
+    ///   05:41:12「土地庙，上香」→ seq=20000000/20000001（表里类型=2）。
+    /// · 剧情过场是 <c>StorySequence</c>：同一份日志里 05:39:49「黄风庙井，跳入」→ seq=20220056
+    ///   （表里类型=1，描述「龙在渊-入井见虎」）；拨浪鼓那段 seq=20220057（描述「龙在渊-小孩跳井」）同理。
+    /// 枚举值来自游戏程序集元数据：<c>BtlB1.ESequenceType { None=0, StorySequence=1, InteractorSequence=2 }</c>。
+    /// 全表 476 条里类型2 共 47 条，清一色是复活点/土地庙那类；剧情过场 420 条都是类型1。</para>
     ///
-    /// <para>2026-09-18 起这句一直是"用户要求保持原样"的；2026-10-13 因上面那次撞车撤销。</para></summary>
+    /// <para><b>为什么 2026-10-13 撤过、现在又加回来</b>：那次击杀百眼魔君时本句与击败横幅
+    /// （<c>DefeatBannerSpeaker</c>）相隔 <b>16 毫秒</b>、两个抢断式撞在同一拍必丢一句，实机结果
+    /// 是横幅那句话一个字都没出来。当时的处置是把这一句整条撤掉——只治了一个症状。
+    /// 2026-10-17 起横幅有了自己的"占用闸"（<see cref="BannerHold"/>）：横幅开口期间任何播报
+    /// （包括本句）都被压住、念完再补念，所以这句可以放心恢复，不需要再为它开特例。</para>
+    ///
+    /// <para>CG 状态判定、导航静默、声呐挂起、超时复位等一切照旧，本次只改"播不播"。</para></summary>
     static void OnMovieBegin(int sequenceId, int movieId)
     {
         bool first;
@@ -205,7 +221,36 @@ public static class CgSpeaker
             A11yLog.Info($"[Cg] 又一段 CG 开始（seq={sequenceId}, movie={movieId}，当前 {activeCount} 段在放）");
             return;
         }
-        A11yLog.Info($"[Cg] 进入剧情CG（seq={sequenceId}, movie={movieId}）（不播报）");
+
+        // 播不播由游戏表说了算（见方法注释）。查不到表（理论上不会：MovieInstance.Create 拿不到
+        // 表就不会建实例、也就不会发这个事件）时按"不播"处理，只留一行日志说明，绝不猜。
+        BtlB1.ESequenceType? kind = SequenceKindOf(sequenceId);
+        if (kind == BtlB1.ESequenceType.StorySequence)
+        {
+            A11yLog.Info($"[Cg] 进入剧情CG（seq={sequenceId}, movie={movieId}，表里类型=StorySequence）→ 播报");
+            try { A11yTolk.Speak("进入剧情CG", interrupt: true); }
+            catch (Exception ex) { A11yLog.Warning($"[Cg] 播报异常: {ex.Message}"); }
+        }
+        else
+        {
+            A11yLog.Info($"[Cg] 进入剧情CG（seq={sequenceId}, movie={movieId}，"
+                         + $"表里类型={(kind == null ? "查不到" : kind.ToString())}）→ 不播报");
+        }
+    }
+
+    /// <summary>这句 seq 在游戏过场表里的类型（查不到/异常一律返回 null = 不播报）。</summary>
+    static BtlB1.ESequenceType? SequenceKindOf(int sequenceId)
+    {
+        try
+        {
+            var desc = BGW_GameDB.GetMovieSequenceDesc(sequenceId);
+            return desc?.SequenceType;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[Cg] 过场表查询异常 seq={sequenceId}: {ex.Message}");
+            return null;
+        }
     }
 
     /// <summary>CG 结束：不播报（用户要求），只在最后一段退出时解除导航静默。

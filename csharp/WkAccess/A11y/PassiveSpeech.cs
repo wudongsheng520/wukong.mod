@@ -50,10 +50,17 @@ public static class PassiveSpeech
     static bool _probeStarted;        // 后台探测线程是否已起（一个程序集只起一次）
     static Timer? _watchdog;
 
+    /// <summary>击败横幅占用期（2026-10-17，见 <see cref="BannerHold"/>）：本通道一条都不开。
+    /// 必堵这里：本通道是**绕过 <see cref="A11yTolk.Speak"/> 直接对 NVDA 开口**的，
+    /// 不堵它，横幅念到一半就会被一条掉落/战斗追踪掐掉（那是最典型的"横幅被抢"）。
+    /// 放行由 <see cref="SetBannerHold"/> 负责，即时唤醒，不靠轮询发现。</summary>
+    static volatile bool _held;
+
     static bool _inFlight;            // 有一条被动播报正占着喇叭（直连通道里）
     static int _inFlightAt;           // 它是什么时候开口的（TickCount，看门狗/问话用）
     static string _inFlightText = ""; // 它是什么（给估算兜底 + 日志）
     static bool _interrupted;         // 这条占着喇叭期间，有没有主动播报来抢断
+    static string _interruptReason = "";   // 抢断来自谁（只用于日志措辞：按键播报／击败横幅）
     static int _noMarkStreak;         // 连续"哨子没响且无抢断"的次数
     static bool _markEverWorked;      // 第一句由哨子确认（打一条 Info 给实机核对）
     static bool _retrySavedLogged;    // "重发救回一句"是否已经打过 Info（每局最多一条）
@@ -130,9 +137,41 @@ public static class PassiveSpeech
     {
         try
         {
-            lock (_lock) { if (_inFlight) _interrupted = true; }
+            lock (_lock) { if (_inFlight) { _interrupted = true; _interruptReason = "按键播报"; } }
         }
         catch { }
+    }
+
+    /// <summary>击败横幅要抢断（<see cref="BannerHold"/> 调，在它 cancelSpeech **之前**调）。
+    /// 与 <see cref="NotifyActiveInterrupt"/> 同一件事，只是把归因写成"击败横幅"，
+    /// 免得日志把横幅抢断说成"被按键播报掐断"，也免得把它算成"哨子不灵"（连着三次会误停用直连）。</summary>
+    public static void NotifyBannerInterrupt()
+    {
+        try
+        {
+            lock (_lock) { if (_inFlight) { _interrupted = true; _interruptReason = "击败横幅"; } }
+        }
+        catch { }
+    }
+
+    /// <summary>击败横幅占用闸（2026-10-17，见 <see cref="BannerHold"/>）：开＝本通道一条都不开；
+    /// 关＝立刻唤醒后台线程继续（<c>_wake.Set()</c>，不是等下一轮 500 毫秒兜底）。</summary>
+    public static void SetBannerHold(bool on)
+    {
+        _held = on;
+        if (!on)
+        {
+            try { _wake.Set(); } catch { }
+        }
+    }
+
+    /// <summary>把直连能力探测踢起来（后台线程，幂等）。给 <see cref="BannerHold"/> 用：
+    /// 横幅要靠"哨子回报真念完"才能精确放行；万一这次会话还没被动播报过、探测还没跑，
+    /// 就先踢一脚——本局那次仍走退化路线（页面收起），下一次横幅就能吃到哨子。</summary>
+    public static void EnsureDirectProbe()
+    {
+        if (!_alive) return;
+        StartWorker();
     }
 
     /// <summary>热重载/卸载（ModMain.DeInit 调用）：旧程序集不再开口。记录文件不动。</summary>
@@ -171,6 +210,10 @@ public static class PassiveSpeech
 
         while (_alive && NvdaDirect.DirectOn)
         {
+            // 击败横幅占用期（2026-10-17）：一条都不开——开新句会把横幅掐掉。
+            // 放行时 SetBannerHold(false) 会 _wake.Set()，这里是即时醒来；500 毫秒只是原有兜底。
+            if (_held) { _wake.WaitOne(500); continue; }
+
             string? text;
             lock (_lock)
             {
@@ -182,6 +225,7 @@ public static class PassiveSpeech
                     _inFlightAt = Environment.TickCount;
                     _inFlightText = text;
                     _interrupted = false;
+                    _interruptReason = "";
                 }
                 else
                 {
@@ -219,7 +263,8 @@ public static class PassiveSpeech
     {
         var r = NvdaDirect.SpeakWithEndMark(text, out int elapsed, out int err, out int attempts);
         bool interrupted;
-        lock (_lock) interrupted = _interrupted;
+        string why;
+        lock (_lock) { interrupted = _interrupted; why = _interruptReason.Length != 0 ? _interruptReason : "按键播报"; }
 
         switch (r)
         {
@@ -247,7 +292,7 @@ public static class PassiveSpeech
             case NvdaDirect.SpeakResult.NoMark:
                 if (interrupted)
                 {
-                    A11yLog.Info($"{Prefix} ⚡被动播报被按键播报掐断（哨子没响，期间有抢断）: \"{Head(text)}\"");
+                    A11yLog.Info($"{Prefix} ⚡被动播报被{why}掐断（哨子没响，期间有抢断）: \"{Head(text)}\"");
                     _noMarkStreak = 0;
                     break;
                 }
@@ -266,7 +311,7 @@ public static class PassiveSpeech
             case NvdaDirect.SpeakResult.Cancelled:
                 _noMarkStreak = 0;
                 A11yLog.Warning($"{Prefix} ⚡这一句在开口前被掐掉（返回码 {err}，重发 {attempts} 次都没成"
-                                + (interrupted ? "，期间有抢断" : "")
+                                + (interrupted ? $"，期间有{why}抢断" : "")
                                 + $"）→ 这一句改走 Tolk，哨子通道继续用: \"{Head(text)}\"");
                 SpeakViaTolk(text);
                 break;

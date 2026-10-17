@@ -104,6 +104,11 @@ public static class NvdaDirect
     [DllImport(DllName, ExactSpelling = true, CallingConvention = CallingConvention.StdCall)]
     static extern int nvdaController_setOnSsmlMarkReachedCallback(OnSsmlMarkReached? callback);
 
+    /// <summary>掐掉当前朗读（同一个桥 DLL 的导出，Tolk 的 NVDA 驱动内部用的也是它，见类注释）。
+    /// 击败横幅抢断用（<see cref="BannerHold"/>）：横幅要"立刻出声"，不能排在正在念的那句后面。</summary>
+    [DllImport(DllName, ExactSpelling = true, CallingConvention = CallingConvention.StdCall)]
+    static extern int nvdaController_cancelSpeech();
+
     // ── 能力探测（只在被动播报的后台线程上跑一次）──────────────────────────
     static readonly object _probeLock = new object();
     static bool _probed;
@@ -169,6 +174,20 @@ public static class NvdaDirect
         _directOn = false;
         _probeNote = $"已停用（{reason}）";
     }
+
+    /// <summary>立刻掐掉 NVDA 正在念的那句（击败横幅抢断用，2026-10-17）。
+    /// 没直连时返回 false，调用方走 Tolk 老路（老路的 interrupt 自己会清队）。</summary>
+    public static bool CancelSpeech()
+    {
+        if (!_directOn) return false;
+        try { return nvdaController_cancelSpeech() == 0; }
+        catch { return false; }
+    }
+
+    /// <summary>有一条"最高优先"的话正在抢（击败横幅，见 <see cref="BannerHold"/>）。
+    /// 别人正卡在"被掐了就重发"的循环里时它置真 → **立刻放弃重发**：
+    /// 否则横幅开口后 150 毫秒，那一句的重发就会把横幅掐掉（2026-10-17 实机前推演出的唯一一个洞）。</summary>
+    public static volatile bool YieldToPriority;
 
     /// <summary>把原生回调槽清空（热重载/卸载时调，别让旧程序集的回调还挂在桥里）。</summary>
     public static void ClearCallback()
@@ -251,6 +270,12 @@ public static class NvdaDirect
             attempts++;
             r = TrySpeakOnce(ssml, out errorCode);
             if (r != SpeakResult.Cancelled || attempts >= MaxAttempts) break;
+            // 横幅正在抢（见 YieldToPriority）：这一句不再重发，免得把横幅掐掉。
+            if (YieldToPriority)
+            {
+                A11yLog.Debug($"{Prefix} 弃重发：击败横幅正在占用喇叭（返回码 {errorCode}），这一句交给调用方处理");
+                break;
+            }
             LogRetry(attempts, errorCode);
             Thread.Sleep(RetryDelayMs);
         }

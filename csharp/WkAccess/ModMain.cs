@@ -493,6 +493,7 @@ public sealed class WkAccess : ICSharpMod
         AttackAlertMonitor.Stop();   // 攻击预警信号探针（Phase 0）：退订全局+单位级事件
         DefeatSpeaker.Stop();   // 击败播报（2026-09-03）：退订事件 + 清空关注表
         DefeatBannerSpeaker.Stop();   // 击败横幅原生事件探针（2026-10-13）：退订 Evt_DefeatedStateChange
+        BannerHold.Stop();   // 击败横幅占用闸（2026-10-17）：废止在飞的哨子/护栏回调 + 丢掉压着的播报
         CgSpeaker.Stop();   // 剧情 CG 状态（2026-09-18）：退订游戏电影事件 + 复位（防热重载后残留"CG 中"把导航静默死）
         InvisibleMonitor.Stop();   // 无限隐身轮询（2026-08-16）：停轮询并移除隐身状态
         SkillCdMonitor.Stop();     // 技能无冷却轮询（设置菜单 → 战斗辅助，2026-09-24）：停轮询并摘掉 33 号状态
@@ -539,6 +540,7 @@ public sealed class WkAccess : ICSharpMod
         try { RebirthPointLibrary.Stop(); } catch { }
 #if !WKA_STABLE
         TrailRecorder.Stop(speak: false);   // 真实轨迹录制（Ctrl+Y，2026-10-06 从归档分支捞回）：卸载/热重载时把缓冲落盘
+        MainLineChainRecorder.Stop();       // 主线串链录制（F4，2026-10-15）：旧程序集不许再往下传送玩家
 #endif
         GuideTipSpeaker.Stop();   // 教学提示条朗读（ID=65）：卸载后旧代码不再开口（2026-09-21）
         SoundHintSpeaker.Stop();  // 提示音播报（经验/游记/棍势，2026-09-27 捞回）：退订经验绑定 + 作废在途攒稿
