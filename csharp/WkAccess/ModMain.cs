@@ -6,7 +6,7 @@ using WkAccess.A11yMod.Patches;
 using WkAccess.BM;
 using WkAccess.BM.Battle;
 #if !WKA_STABLE
-using WkAccess.BM.Diag;   // 真实轨迹录制（Ctrl+Y，开发功能，稳定版整块不编译）
+using WkAccess.BM.Diag;   // 真实轨迹录制（Ctrl+Z，开发功能，稳定版整块不编译）
 #endif
 using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
@@ -539,7 +539,7 @@ public sealed class WkAccess : ICSharpMod
         try { NavMenu.Stop(); } catch { }
         try { RebirthPointLibrary.Stop(); } catch { }
 #if !WKA_STABLE
-        TrailRecorder.Stop(speak: false);   // 真实轨迹录制（Ctrl+Y，2026-10-06 从归档分支捞回）：卸载/热重载时把缓冲落盘
+        TrailRecorder.Stop(speak: false);   // 真实轨迹录制（Ctrl+Z，2026-10-06 从归档分支捞回）：卸载/热重载时把缓冲落盘
         MainLineChainRecorder.Stop();       // 主线串链录制（F4，2026-10-15）：旧程序集不许再往下传送玩家
 #endif
         GuideTipSpeaker.Stop();   // 教学提示条朗读（ID=65）：卸载后旧代码不再开口（2026-09-21）

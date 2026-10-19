@@ -2,7 +2,7 @@ using UnrealEngine.InputCore;
 using WkAccess.A11y;
 using WkAccess.BM;
 #if !WKA_STABLE
-using WkAccess.BM.Diag;   // 路线录制 / 真实轨迹录制（Ctrl+E / Ctrl+Y，开发功能，稳定版整块不编译）
+using WkAccess.BM.Diag;   // 路线录制 / 真实轨迹录制（Ctrl+E / Ctrl+Z，开发功能，稳定版整块不编译）
 #endif
 using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
@@ -100,7 +100,7 @@ internal static class KeyBindings
     /// 动作照旧排队到游戏线程（<c>KeyboardPoller</c> 里调 <c>Utils.TryRunOnGameThread</c>），线程亲和性不变。</para>
     ///
     /// <para><b>本轮哪些不给玩家改</b>（计划 §六）：与游戏撞车那 8 键（回车三条、方向键、退格、ESC、E）
-    /// 与开发键（<c>Ctrl+E</c>/<c>Ctrl+Y</c> 四路）登记成 <c>playerEditable: false</c>——
+    /// 与开发键（<c>Ctrl+E</c>/<c>Ctrl+Z</c> 四路）登记成 <c>playerEditable: false</c>——
     /// 功能一字不改，只是不进「键位设置」界面。</para></summary>
     public static void RegisterAll()
     {
@@ -158,10 +158,11 @@ internal static class KeyBindings
         // 世界里游戏一个键都没绑 Y（`IMC_Move`/`IMC_Skill`/`IMC_SpellAndUseItem`/`IMC_Ride` 等逐个核过），
         // 唯一挨着的是界面上下文 `IMC_GSUI` 的 `IA_GSUITips`（提示）——它被 `WorldKeyOk` 那道
         // "输入型页面静默"挡在外面（与 `H`=界面里确认、`O`/`U`/`I`=GM 上下文同一套口径）。
-        // 唯一一处要按修饰键要求的地方：**这个物理键上还挂着调试版的两条 `Ctrl+Y`**
-        // （真实轨迹录制，下面 `#if !WKA_STABLE` 那一段）——裸键必须明写 `ctrl: Req.No`，
-        // 否则全 `Any` 的它排在前面会把 `Ctrl+Y` / `Ctrl+Shift+Y` 整条盖住（`SelfCheck` 的遮蔽检查
-        // 也专盯这个，写法与 `O`/`\`/`回车`/`E`/`Tab` 同款）。`Shift`/`Alt` 不排：Y 上没有别的条目，
+        // 唯一一处要按修饰键要求的地方：**这个物理键上曾经还挂着调试版的两条 `Ctrl+Y`**
+        // （真实轨迹录制；2026-10-19 按用户要求整对挪到 `Ctrl+Z` / `Ctrl+Shift+Z`，见下面那段注释）。
+        // 那一笔 `ctrl: Req.No` 留着不撤：Y 上没有别的条目，撤了也只是让"Ctrl+Y 也报血量"，
+        // 而万一以后开发键挪回 Y，这条又会救一次命（`SelfCheck` 的遮蔽检查专盯这个，写法与
+        // `O`/`\`/`回车`/`E`/`Tab` 同款）。`Shift`/`Alt` 不排：Y 上没有别的条目，
         // 保住"按着 Shift 疾跑时也能按"这条 2026-10-06 的老口径。
         KeyTable.Add("kb.speak.vitals", "报锁定目标血量", EKeys.Y, KeyboardHotkeys.SpeakLockVitals,
                      ctrl: KeyTable.Req.No);
@@ -247,18 +248,26 @@ internal static class KeyBindings
         //   Ctrl+E        = 路线录制开/关：mod 每次问出并采纳的导航路线（发起导航/切换目标/玩家重询/
         //                   CG 恢复重询/接力换段/截断续航/偏离重规划）整条落 route-record.jsonl
         //   Ctrl+Shift+E  = 清空 route-record.jsonl（计数归零 + 删文件）
-        //   Ctrl+Y        = 真实轨迹录制开/关：20Hz 录玩家**真实走过**的坐标+朝向 → trail-record.jsonl
-        //   Ctrl+Shift+Y  = 清空**全部**轨迹（正在录就先停再清，播报清掉了几段/几点；2026-10-13 用户口径）
+        //   Ctrl+Z        = 真实轨迹录制开/关：20Hz 录玩家**真实走过**的坐标+朝向 → trail-record.jsonl
+        //   Ctrl+Shift+Z  = 清空**全部**轨迹（正在录就先停再清，播报清掉了几段/几点；2026-10-13 用户口径）
+        // **2026-10-19 用户要求把这一对从 `Ctrl+Y` / `Ctrl+Shift+Y` 挪到 `Z`**（原话「录制实时轨迹的那个
+        // 功能又出问题了…你先把那个录制实时轨迹的功能移到 ctrl+z，ctrl+shift+z 是删除所有录制的轨迹」）。
+        // 为什么 Z 能接：① mod 自己的键位表里 Z 一个条目都没有（`KeyTable.cs:382` 只有名字映射），
+        // 不会像 Y 那样跟"报锁定目标血量"抢同一个物理键、也不必再靠 `ctrl: No` 互相让路；
+        // ② 游戏里裸 Z 是"劈棍式"（Z/X/C = 劈棍/立棍/戳棍），但**带 Ctrl 的组合游戏不认**
+        // ——与"游戏裸 E = 交互、而 Ctrl+E 用了大半年没冲突"同一条口径（IMC 的组合键要求是严格的）。
+        // 实机第一次按的时候留意一下：万一真在战斗里把姿态切了，说明这一版 IMC 不严格，
+        // 那就换一个不挂任何世界动作的键（改这一处 + `TrailRecorder` 里的提示字即可）。
         // 2026-10-13 当天曾给 ClearAll 再挂一条"只要求 Shift"的兜底别名 Shift+Y（起因：11:01:13 实机日志里
         // Ctrl+Shift+Y 被读成 Shift=是/Ctrl=否 而落空），**同一天又按用户要求撤掉**——裸 Shift+Y 少一道修饰键、
-        // 更容易被顺手按到，而这一按是不可撤销的整份清空。现在清空只剩 Ctrl+Shift+Y 一条。
+        // 更容易被顺手按到，而这一按是不可撤销的整份清空。现在清空只剩 `Ctrl+Shift+Z` 一条（当时叫 Ctrl+Shift+Y）。
         // 组合键用"按没按着 Shift"互相区分，各管一件事（老那套靠加载器修饰键精确匹配，
         // 现在由 KeyboardPoller 在同一拍读 Ctrl/Shift，语义一致）。
         // **前一条必须明写 shift: No**（2026-10-11 修正）：不然"Ctrl+E"会把"Ctrl+Shift+E"整条吃掉
         // （只写 ctrl: Yes 不等于"另一个不许按"——漏了这一笔，两条组合键就并成一条了）。
         // 同理，任何"只要求 Shift"的别名都必须明写 ctrl: No，否则它会把 Ctrl+Shift+X 也认下来
         // （Match 是"从前往后取第一条匹配的"）——这条是 2026-10-13 那条 Shift+Y 别名留下的教训（同日已撤）。
-        // 游戏自己的 IMC 里没有 Ctrl+E / Ctrl+Y（只有裸 LeftControl），不会抢游戏功能。
+        // 游戏自己的 IMC 里没有 Ctrl+E / Ctrl+Z（只有裸 LeftControl），不会抢游戏功能。
         // **只在调试版存在**：稳定版（-p:Stable=true）定义 WKA_STABLE，本块整个不编译，
         // 玩家包里没有这两个键，tools\package-stable.ps1 的第 ⑨ 道自检也按类型名断言它们不在包里。
         // 不进改键界面（playerEditable: false）。
@@ -267,9 +276,9 @@ internal static class KeyBindings
                      ctrl: KeyTable.Req.Yes, shift: KeyTable.Req.No, playerEditable: false);
         KeyTable.Add("kb.diag.routeClear", "Ctrl+Shift+E", EKeys.E, RouteRecorder.Clear,
                      ctrl: KeyTable.Req.Yes, shift: KeyTable.Req.Yes, playerEditable: false);
-        KeyTable.Add("kb.diag.trailRecord", "Ctrl+Y", EKeys.Y, TrailRecorder.Toggle,
+        KeyTable.Add("kb.diag.trailRecord", "Ctrl+Z", EKeys.Z, TrailRecorder.Toggle,
                      ctrl: KeyTable.Req.Yes, shift: KeyTable.Req.No, playerEditable: false);
-        KeyTable.Add("kb.diag.trailClear", "Ctrl+Shift+Y", EKeys.Y, TrailRecorder.ClearAll,
+        KeyTable.Add("kb.diag.trailClear", "Ctrl+Shift+Z", EKeys.Z, TrailRecorder.ClearAll,
                      ctrl: KeyTable.Req.Yes, shift: KeyTable.Req.Yes, playerEditable: false);
 
         // ── 开发功能：主线串链录制（F4 / Shift+F4，2026-10-15，第一章「主线地图网」）──

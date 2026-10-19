@@ -8,11 +8,13 @@ using WkAccess.BM.Navigation;
 namespace WkAccess.BM.Diag;
 
 /// <summary>
-/// 真实轨迹录制器（开发工具，2026-09-25 用户方案）：<c>Ctrl+Y</c> 开/关，<c>Ctrl+Shift+Y</c> 清空全部轨迹
-/// （2026-10-13 用户口径；当天一度另挂兜底别名 <c>Shift+Y</c>，同一天又按用户要求撤掉，见 <see cref="ClearAll"/>）。
+/// 真实轨迹录制器（开发工具，2026-09-25 用户方案）：<c>Ctrl+Z</c> 开/关，<c>Ctrl+Shift+Z</c> 清空全部轨迹
+/// （2026-10-13 用户口径；**2026-10-19 用户要求整对从 <c>Ctrl+Y</c> / <c>Ctrl+Shift+Y</c> 挪到 <c>Z</c>**，
+/// 原话「录制实时轨迹的那个功能又出问题了…你先把那个录制实时轨迹的功能移到 ctrl+z，ctrl+shift+z 是删除所有
+/// 录制的轨迹」——键位定义在 <c>KeyBindings.cs</c> 的 <c>kb.diag.trailRecord</c> / <c>kb.diag.trailClear</c>）。
 ///
 /// **干什么**：和"路线录制"（Ctrl+E，记的是 mod 问出来的导航路线）不同——这个记的是**玩家真实走过的位置**。
-/// 打开后每 <see cref="SampleIntervalMs"/> 毫秒采一个玩家坐标（含朝向），直到再按 Ctrl+Y 关掉。
+/// 打开后每 <see cref="SampleIntervalMs"/> 毫秒采一个玩家坐标（含朝向），直到再按 Ctrl+Z 关掉。
 /// 目的：NavMesh 走不通/折线串层的地方（如盘丝洞那几层上下叠着的地图），让玩家自己走一遍、
 /// 把真实轨迹录下来，事后照落点/转折固化成 <c>bundled-paths.json</c> 的接力点链或内置折线。
 /// 跳跃也会被完整录下来：20Hz 采样，下落 16 米约 1 秒 → 十几个点的 Z 一路下降，落点一目了然。
@@ -60,7 +62,7 @@ internal static class TrailRecorder
     static string FilePath => Path.Combine(
         AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "trail-record.jsonl");
 
-    /// <summary>Ctrl+Y：开/关。开时新起一段（接着往文件后面追加，不覆盖以前的）。</summary>
+    /// <summary>Ctrl+Z：开/关。开时新起一段（接着往文件后面追加，不覆盖以前的）。</summary>
     public static void Toggle()
     {
         if (Enabled) Stop();
@@ -97,11 +99,11 @@ internal static class TrailRecorder
             Enabled = false;
             return;
         }
-        A11yLog.Info($"[轨迹录制] 开（Ctrl+Y 关 / Ctrl+Shift+Y 清空全部）→ {FilePath}");
+        A11yLog.Info($"[轨迹录制] 开（Ctrl+Z 关 / Ctrl+Shift+Z 清空全部）→ {FilePath}");
         A11yTolk.Speak("开始录制轨迹", true);
     }
 
-    /// <summary>Ctrl+Y 关（也由 mod 卸载/热重载调用）：落盘并停止。
+    /// <summary>Ctrl+Z 关（也由 mod 卸载/热重载调用）：落盘并停止。
     /// 热重载时传 <paramref name="speak"/>=false，免得卸载瞬间还开口。</summary>
     public static void Stop(bool speak = true)
     {
@@ -130,9 +132,9 @@ internal static class TrailRecorder
         if (speak) A11yTolk.Speak($"停止录制轨迹，共{_points}点，{(int)Math.Round(lenM)}米", true);
     }
 
-    /// <summary>Ctrl+Shift+Y：<b>清空全部轨迹</b>——把 trail-record.jsonl 整份删掉，
+    /// <summary>Ctrl+Shift+Z：<b>清空全部轨迹</b>——把 trail-record.jsonl 整份删掉，
     /// 正在录就先停掉再清，播报清掉了几段、多少点。
-    /// <para><b>为什么改成"清空全部"</b>（2026-10-13 用户要求）：「录制实时轨迹那个 Ctrl+Shift+Y 的
+    /// <para><b>为什么是"清空全部"</b>（2026-10-13 用户要求）：「录制实时轨迹那个 Ctrl+Shift+Y 的
     /// 清空所有刚录制的轨迹的功能没了，帮我加回来」。本条原叫 <c>DeleteLast</c>——只删"刚才那一段"、
     /// 要连按才清得空；用户口径是"清空所有"，所以整份清掉，一次到位。</para>
     /// <para><b>2026-10-13 挂过又撤掉的兜底别名 Shift+Y</b>：11:01:13.487 那条实机日志
@@ -140,7 +142,8 @@ internal static class TrailRecorder
     /// "Ctrl 那一拍没读到"而落空（修饰键是派发那一瞬间现读的，<c>KeyboardPoller.cs:251</c>，
     /// 同文件 <c>:257</c> 就是这条日志），当天为此给 <see cref="ClearAll"/> 再挂了一条只要求 Shift 的别名；
     /// 随后用户要求撤掉——裸 Shift+Y 少一道修饰键、更容易被顺手按到，而这一按是**不可撤销的整份清空**。
-    /// 现在清空只剩 Ctrl+Shift+Y 一条（<c>KeyBindings.cs</c> 的 <c>kb.diag.trailClear</c>）；万一以后又发现
+    /// <para><b>2026-10-19 换成 Ctrl+Shift+Z</b>（同上「又出问题了」那次）：键位改成 Z 之后，清空只剩
+    /// <c>Ctrl+Shift+Z</c> 一条（<c>KeyBindings.cs</c> 的 <c>kb.diag.trailClear</c>）；万一以后又发现
     /// Ctrl 那一拍读不到，别再挂裸 Shift 别名，改成换成不带 Ctrl 的另一个独立键。</para></summary>
     public static void ClearAll()
     {

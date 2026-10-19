@@ -23,7 +23,7 @@ namespace WkAccess.A11yMod;
 /// 玩家一改键就是"按了没反应"），这次一并铲掉。</para>
 ///
 /// <para><b>本轮谁在表里、谁不给改</b>（计划 §六）：与游戏撞车的那批（<c>回车</c> 的三条、方向键、退格、
-/// ESC、<c>E</c>）与开发键（<c>Ctrl+E</c>/<c>Ctrl+Y</c> 四路）照旧登记在表里、功能一个字不改，
+/// ESC、<c>E</c>）与开发键（<c>Ctrl+E</c>/<c>Ctrl+Z</c> 四路）照旧登记在表里、功能一个字不改，
 /// 但 <see cref="Entry.PlayerEditable"/> 为假 → 不进「键位设置」界面。手柄那两路（<c>XInputPoller</c>
 /// 与加载器的 <c>Y</c>）不在本表：键位归游戏，本轮不开放。</para>
 ///
