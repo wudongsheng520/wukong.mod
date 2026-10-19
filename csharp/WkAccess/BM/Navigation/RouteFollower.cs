@@ -763,6 +763,9 @@ internal static class RouteFollower
                 // 接力改动过 _goal*（换回真目标或换到新落脚点）→ 距离重新算一次，
                 // 否则会拿"旧落脚点"的近距离误报"已到达"（2026-09-19）
                 goalDist = DistanceCm(pos, new FVector(_goalX, _goalY, _goalZ));
+                // 纵向距离（2026-10-19）：上面那条是**平面**距离，叠层地图里"人在楼下、目标在楼上"也能算 0 ——
+                // 下面到达判定必须同时看这一条，否则浮屠界/盘丝洞会报假到达（见 ArriveZCm 的注释）
+                float goalZCm = Math.Abs(pos.Z - _goalZ);
                 // 记下"到真目标多远"（接力模式取真目标），进 CG 时快照、CG 结束比对用（2026-09-19）
                 _lastGoalDistCm = _interimMode
                     ? DistanceCm(pos, new FVector(_finalX, _finalY, _finalZ))
@@ -781,7 +784,7 @@ internal static class RouteFollower
                 float endPlanCm = cacheEndGate ? DistanceCm(pos, _cacheEndPt) : 0f;
                 float endZCm = cacheEndGate ? Math.Abs(pos.Z - _cacheEndPt.Z) : 0f;
                 bool endHit = cacheEndGate && endPlanCm < CacheArriveEndCm && endZCm < CacheArriveZCm;
-                if (goalDist < arriveCm && (!cacheEndGate || endHit || goalDist < CacheArriveGoalCm))
+                if (goalDist < arriveCm && goalZCm < ArriveZCm && (!cacheEndGate || endHit || goalDist < CacheArriveGoalCm))
                 {
                     // ── 接力点链：到了一个点就自动换下一个（2026-09-20 用户方案）──
                     if (_relayActive && !_interimMode && _relayList != null && _relayList.Count > 0)
@@ -833,15 +836,26 @@ internal static class RouteFollower
                     }
                 }
                 // 内置折线末端闸门拦下了到达（2026-09-27）：提示一次就走完最后几米，别让人以为导航卡了
-                else if (cacheEndGate && goalDist < arriveCm && !_cacheGateSpoke)
+                // 2026-10-19：纵向闸门（ArriveZCm）拦下的到达也从这里播——两种拦法对用户是同一句话
+                else if (goalDist < arriveCm && !_cacheGateSpoke && (cacheEndGate || goalZCm >= ArriveZCm))
                 {
                     _cacheGateSpoke = true;
-                    // 高差超限 = 人已经站在目标的同一平面位置、但在上一层/下一层（盘丝洞实测症状）
-                    string dir = endZCm >= CacheArriveZCm
-                        ? (pos.Z > _cacheEndPt.Z ? "，目标在你下方" : "，目标在你上方")
-                        : "";
-                    A11yLog.Warning($"[路线跟随] 内置折线末端闸门：人=({pos.X:F0},{pos.Y:F0},{pos.Z:F0}) 折线末点=({_cacheEndPt.X:F0},{_cacheEndPt.Y:F0},{_cacheEndPt.Z:F0}) 平面差 {endPlanCm / 100f:F1}m 高差 {endZCm / 100f:F1}m（目标 {goalDist / 100f:F0}m），到末点再报到达");
-                    A11yTolk.Speak($"还没到{_targetName}{dir}，继续朝信标走", interrupt: false);
+                    if (goalZCm >= ArriveZCm)
+                    {
+                        // 平面已经贴到目标、但差着几十米高 = 人在楼上/楼下（浮屠界 09:18:43 实测 66.1m）
+                        string vdir = pos.Z > _goalZ ? "，目标在你下方" : "，目标在你上方";
+                        A11yLog.Warning($"[路线跟随] 到达纵向闸门：人=({pos.X:F0},{pos.Y:F0},{pos.Z:F0}) 目标=({_goalX:F0},{_goalY:F0},{_goalZ:F0}) 平面差 {goalDist / 100f:F1}m 高差 {goalZCm / 100f:F1}m（阈值 {ArriveZCm / 100f:F0}m），不报到达");
+                        A11yTolk.Speak($"还没到{_targetName}{vdir}，继续朝信标走", interrupt: false);
+                    }
+                    else
+                    {
+                        // 高差超限 = 人已经站在目标的同一平面位置、但在上一层/下一层（盘丝洞实测症状）
+                        string dir = endZCm >= CacheArriveZCm
+                            ? (pos.Z > _cacheEndPt.Z ? "，目标在你下方" : "，目标在你上方")
+                            : "";
+                        A11yLog.Warning($"[路线跟随] 内置折线末端闸门：人=({pos.X:F0},{pos.Y:F0},{pos.Z:F0}) 折线末点=({_cacheEndPt.X:F0},{_cacheEndPt.Y:F0},{_cacheEndPt.Z:F0}) 平面差 {endPlanCm / 100f:F1}m 高差 {endZCm / 100f:F1}m（目标 {goalDist / 100f:F0}m），到末点再报到达");
+                        A11yTolk.Speak($"还没到{_targetName}{dir}，继续朝信标走", interrupt: false);
+                    }
                 }
                 // 路线走完但目标未到（截断路径）：自动续航（2026-08-15 实测：苍狼林林外约 200m 处
                 // NavMesh 瓦片按玩家位置流式加载，超范围寻路被截断，玩家走到截断处需手动重开导航）。
@@ -1095,6 +1109,16 @@ internal static class RouteFollower
     const float CacheArriveEndCm = 300f;   // 内置折线：离折线末点 3m 以内才算到
     const float CacheArriveZCm = 400f;     // 且高差 ≤4m（防上下层同平面位置的假到达）
     const float CacheArriveGoalCm = 200f;  // 兜底：已贴到目标 2m 内也算到（比主判定更紧，不冲突）
+    /// <summary>「到目标」的纵向闸门（2026-10-19 加，8m）：<c>goalDist</c> 与 <c>CacheArriveGoalCm</c> 全是**平面**
+    /// 距离，叠层图上会把人判成"已经到了"。起因＝2026-10-19 09:18:43 实机（浮屠界-下层 → 浮屠界-上层那条 1168m
+    /// 螺旋 #118）：人还在 -403 那一层、目标在三层 -337，日志先按末端闸门拦了一次
+    /// <c>「内置折线末端闸门：… 平面差 2.1m 高差 65.0m」</c>，200 毫秒后却
+    /// <c>「已到达 人=(84194,65263,-40293) 目标=(84130,65154,-33687) 高差=-66.1m 平面差=1.3m」</c>
+    /// ——1.3m ≤ <c>CacheArriveGoalCm</c> 的 2m 兜底把 66 米高差放行了。用户原话「他说我到了，其实还没有到，
+    /// 真实目的地在我头上六十多米」。
+    /// 阈值取 8m：真到过点的实测高差是 0.03~1.6m，站点坐标自身的 z 误差见过 3.6m，两头加起来 5.2m；
+    /// 而盘丝洞/浮屠界的层间距是 10~33m，8m 挡得住叠层假到达、放得过这些真误差。</summary>
+    const float ArriveZCm = 800f;
     static bool _cacheRouteNarrow;         // 本次导航用过内置折线（用过就整段收紧到达判定）
     /// <summary>内置路线续接的"走到头了"门槛（2026-09-29）：玩家离折线末点 15m 以内就判折线走完，
     /// 续接让位给正常收尾（末端闸门 / 截断续航换 NavMesh 小腿）。</summary>
@@ -1992,9 +2016,10 @@ internal static class RouteFollower
         return path.Count >= 2;
     }
 
-    /// <summary>折线上离 pos 最近的点（2026-09-29，内置路线续接用）：2D 投影到线段，z 按同一比例
-    /// 在两端之间插值。与 <see cref="ProjectPolyline"/> 同口径（都用 2D 投影算偏离量），区别是这里
-    /// 要把落点坐标本身算出来（接回点要用）。返回 false = 折线点不足。</summary>
+    /// <summary>折线上离 pos 最近的点（2026-09-29，内置路线续接用）：投影到线段，z 按同一比例
+    /// 在两端之间插值。**三维选段**（2026-10-19 改，与 <see cref="ProjectPolyline"/> 同批）：
+    /// 浮屠界那种螺旋上，同一平面位置上下叠着两段（差 33.6m），2D 选段会把人接回上一层去。
+    /// 返回 false = 折线点不足。</summary>
     static bool ProjectNearestPoint(List<FVector> line, FVector pos, out FVector proj, out int segIdx, out float offCm)
     {
         proj = default; segIdx = -1; offCm = 0f;
@@ -2012,12 +2037,13 @@ internal static class RouteFollower
                 else if (t > 1f) t = 1f;
             }
             float fx = line[i].X + ax * t, fy = line[i].Y + ay * t;
-            float dx = pos.X - fx, dy = pos.Y - fy;
-            float d = (float)Math.Sqrt(dx * dx + dy * dy);
+            float fz = line[i].Z + (line[i + 1].Z - line[i].Z) * t;
+            float dx = pos.X - fx, dy = pos.Y - fy, dz = pos.Z - fz;
+            float d = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
             if (d < best)
             {
                 best = d;
-                proj = new FVector(fx, fy, line[i].Z + (line[i + 1].Z - line[i].Z) * t);
+                proj = new FVector(fx, fy, fz);
                 segIdx = i;
             }
         }
@@ -2274,10 +2300,15 @@ internal static class RouteFollower
     }
 
     /// <summary>
-    /// 沿路投影（2026-09-08 重写偏离判定）：玩家位置向折线作垂直投影（2D，与累计距离同口径），
-    /// 输出 沿路进度 progressCm（落点距路径首端的累计距离）与 垂直偏离 offCm。
+    /// 沿路投影（2026-09-08 重写偏离判定）：玩家位置向折线作垂直投影，输出 沿路进度 progressCm
+    /// （落点距路径首端的累计距离）与 偏离量 offCm。
     /// 稀疏内置路线（寺门↔入口这类几百米长直段没有中间点）下，走路段中点时"距最近顶点"就
     /// 会超过 18m——旧判定把正常走路误判成偏离，每 3.5 秒重规划一次，判定必须用投影。
+    /// <para><b>2026-10-19 改三维</b>（原来只有 2D）：浮屠界「下层→上层」那条 1168m 螺旋里，同一平面位置
+    /// 上下叠着两段（相差 33.6m），2D 投影会挑中另一层的那一段——实测 09:15:23 起开始走、才 35 秒就报
+    /// <c>「到点播报（第 87/121 点，沿线 843m）」</c>，而同一时刻 <c>「进度: 剩余1100m」</c>（NearestIndex 是
+    /// 三维的，只走了 68m）。两个口径打架，播出来的方位是"另一层那段路"的方位 → 玩家照着走就是撞墙。
+    /// 三维之后同一平面位置的上下两层靠 Z 分开（同 <see cref="NearestIndex"/> 2026-09-26 那次改动）。</para>
     /// </summary>
     static void ProjectPolyline(List<FVector> path, FVector pos, out float progressCm, out float offCm)
     {
@@ -2299,8 +2330,9 @@ internal static class RouteFollower
                 else if (t > 1f) t = 1f;
             }
             float fx = path[i].X + ax * t, fy = path[i].Y + ay * t;
-            float dx = pos.X - fx, dy = pos.Y - fy;
-            float d = (float)Math.Sqrt(dx * dx + dy * dy);
+            float fz = path[i].Z + (path[i + 1].Z - path[i].Z) * t;
+            float dx = pos.X - fx, dy = pos.Y - fy, dz = pos.Z - fz;
+            float d = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
             if (d < bestOff)
             {
                 bestOff = d;
