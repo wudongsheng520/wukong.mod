@@ -13,6 +13,8 @@ namespace WkAccess.BM.Navigation;
 /// 流程：播"正在前往XX" → 约 0.8s 后坐标瞬移（BGUSetActorLocation，游戏官方封装，同图有效）
 ///      → 落地核验（2026-08-19：瞬移后确认玩家真离开原地，没走就自动补踢，最多3次）
 ///      → 静置约 1.8s → 播"已到达XX" → 交给 NavMenu 解除导航。
+/// 2026-10-20 起**怪物传送**是另一条更短的线：不预载、不等那 0.8s，按下就搬人；
+/// "已到达"也只等 400ms（用户实机反馈"秒传了、可播报姗姗来迟"），且不念"正在前往"。
 ///
 /// 2026-09-24 落点统一（用户要求"所有传送都改交互点锚点"）：
 ///   ① 落点计算收到本类里做（原先只有锁定点传送走锚点、剧情站点传送走固定 2 米偏移）：
@@ -48,6 +50,11 @@ public static class TeleportHelper
 {
     const int PreDelayMs = 800;     // "正在前往" → 第一次坐标瞬移（模拟过场开始）
     const int PostDelayMs = 1800;   // 坐标就位 → "已到达"（场景加载 + 落地稳定）
+    /// <summary>怪物传送的"已到达"延时（2026-10-20 用户实机反馈："怪物秒传了，但我都把怪物打死了，
+    /// 播报才姗姗来迟"）。怪物传送本来就不预载、不跨区，1.8 秒只是在拖播报；
+    /// 400 毫秒刚好够第一跳落地（搬人任务 `Task.Delay(0)` + 下一帧执行），又不会让人先砍两刀才听见。
+    /// 落地核验/补踢照旧跑（500ms 一次、最多 3 次），只是播报不再等它——报错的位置由那几条日志兜着。</summary>
+    const int MonsterArriveDelayMs = 400;
     const int VerifyGapMs = 500;    // 每次瞬移后核验落地的间隔（2026-08-19）
     const int ArriveThresholdM = 200;  // 距目标 ≤ 此值 = 已落地（容忍坐标兜底误差）
     const int MovedThresholdM = 150;   // 距瞬移前位置 ≥ 此值 = 已离开原地
@@ -67,9 +74,19 @@ public static class TeleportHelper
     /// interactTarget（2026-09-19 加，2026-09-24 起要求所有入口都传）：
     ///   ① 落点：它带交互数据就用游戏自己的交互锚点 + 游戏配置算落点（见类注释 ①，统一后的主路径）；
     ///   ② 朝向：落地后自动转向它的交互点（游戏要求"人在它正面 90° 内"才给交互提示，盲人没法自己转）。
-    /// offsetCm：只在"拿不到交互锚点"时生效的固定偏移（默认 2 米；活体敌人由调用方给 5 米）。
+    /// offsetCm：只在"拿不到交互锚点"时生效的固定偏移（默认 2 米；活体敌人由调用方给 2 米）。
+    /// monsterTeleport（2026-10-20 用户拍板）：**怪物传送专用**——
+    ///   ① 不放流送源、不预载（用户原话："我既然扫到了怪物，就说明它在我附近，大概率不需要预加载"）；
+    ///   ② 连"正在前往"后的那 0.8 秒停顿也省掉，按下就搬人（"直接传送"）；
+    ///   ③ 落点固定 2 米（调用方 offsetCm 给 200，见 NavMenu.LockedTargetOffsetCm）；
+    ///   ④ 不念"正在前往"，"已到达"只等 400ms（<see cref="MonsterArriveDelayMs"/>）——
+    ///      2026-10-20 实机反馈"秒传了，可我都把怪打死了播报才来"。
+    /// 其余传送（剧情站/宝箱/交互物）一个字不变：照样预载、照样 0.8 秒。
+    /// 道理：预载是给"跨区传送"防摔虚空用的（2026-09-30 / 10-03 实录），战斗中的怪物就在同一片
+    /// 已加载的地面上，那 2 秒纯属白等——2026-10-20 用户实机抱怨"传送要等两秒"就是它。
     /// </summary>
-    public static void StartTeleport(string name, float x, float y, float z, float offsetCm = 200f, AActor? interactTarget = null)
+    public static void StartTeleport(string name, float x, float y, float z, float offsetCm = 200f,
+                                    AActor? interactTarget = null, bool monsterTeleport = false)
     {
         try
         {
@@ -79,8 +96,11 @@ public static class TeleportHelper
             // 落地之后流送源再多留 2 秒才撤（撤早了目的地那几块地会被卸回去）。
             // 返回 null = 读现场异常，本次不预载（放源失败返回的是"已完成的任务"：马上搬人，
             // 并由预载那边念"正在前往"）→ 一切照旧，包含下面那句"正在前往"。
-            var preload = TeleportPreloader.Arm(name, x, y, z);
+            // **怪物传送例外（2026-10-20）**：不放源、不等，见方法注释。
+            var preload = monsterTeleport ? null : TeleportPreloader.Arm(name, x, y, z);
             bool preloading = preload != null;
+            // 怪物传送连"咻之前那 0.8 秒"也省掉：用户要的是"直接传送"（2026-10-20）。
+            int preDelay = monsterTeleport ? 0 : PreDelayMs;
 
             var pawn = WkUtils.GetControlledPawn();
             if (pawn == null || pawn.IsDestroyed)
@@ -94,10 +114,11 @@ public static class TeleportHelper
             float landX = x, landY = y, landZ = z;
             bool anchorLanding = false;
             float offset = offsetCm;
-            // 调用方给 ≥4 米的避让偏移 = 活体敌人（NavMenu.LockedTargetOffsetCm 的 5 米口径）：
+            // 活体敌人（怪物/Boss）：以前靠"调用方给 ≥4 米的避让偏移"反推，2026-10-20 怪物落点收到 2 米后
+            // 这个反推就不成立了，改成显式标记（monsterTeleport），旧口径留作兼容：
             // 这类目标默认不参与"贴到物件正前方"（大个子身体半径远超 3 米，贴上去会卡住，2026-09-19 实锤）；
             // 例外与"落空兜底绝不踢到它身上"都靠这个标记，所以提到方法作用域（2026-09-29）。
-            bool liveEnemy = offsetCm >= 400f;
+            bool liveEnemy = monsterTeleport || offsetCm >= 400f;
             try
             {
                 var ppos = pawn.GetActorLocation();
@@ -115,7 +136,9 @@ public static class TeleportHelper
             A11yLog.Info($"[传送] 开始: {name} @ ({x:F0},{y:F0},{z:F0}) 落点偏移{offset / 100.0:F1}米"
                          + (anchorLanding ? $"（锚点落点 {landX:F0},{landY:F0},{landZ:F0}）" : ""));
             // 预载时"正在前往XX"由 TeleportPreloader 在"可以搬人"的那一刻念（免得玩家干等几秒听不到动静）。
-            if (!preloading) Speak($"正在前往{name}");
+            // 怪物传送（2026-10-20）：**这句不念**——它是秒传，紧接着就是"已到达"，两句抢断式开口撞在一起
+            // 只会听见半句"正在前往…"被掐掉；直接等 400ms 报"已到达"更干净。
+            if (!preloading && !monsterTeleport) Speak($"正在前往{name}");
 
             // 坐标瞬移（延时后执行，先播"正在前往"再咻）+ 落地核验/自动补踢（2026-08-19）
             System.Threading.Tasks.Task.Run(async () =>
@@ -124,7 +147,7 @@ public static class TeleportHelper
                 {
                     // 预载：先等目的地地面加载好（至少 2 秒、按距离递增、最多 8 秒），再走原来的节奏
                     if (preload != null) await preload;
-                    await System.Threading.Tasks.Task.Delay(PreDelayMs);
+                    await System.Threading.Tasks.Task.Delay(preDelay);   // 怪物传送 = 0（2026-10-20）
                     if (!_alive) return;   // mod 已卸载/重载：放弃执行（2026-08-18）
 
                     // 瞬移前的玩家位置（"是否真的落地"的判定基准）
@@ -259,8 +282,9 @@ public static class TeleportHelper
                 try
                 {
                     // 预载：与搬人那条线等同一个等待任务，两条线的相对节奏（咻 → 1.8 秒 → 已到达）不变
+                    // 怪物传送（2026-10-20）：只有 400ms——秒传之后马上报，别等玩家把怪打完才出声。
                     if (preload != null) await preload;
-                    await System.Threading.Tasks.Task.Delay(PreDelayMs + PostDelayMs);
+                    await System.Threading.Tasks.Task.Delay(monsterTeleport ? MonsterArriveDelayMs : preDelay + PostDelayMs);
                     if (!_alive) return;   // mod 已卸载/重载：放弃执行（2026-08-18）
                     FThreading.RunOnGameThread(() =>
                     {

@@ -43,7 +43,9 @@ namespace WkAccess.BM.Navigation;
 /// 所以"咻"和"已到达"之间的 1.8 秒不受影响，只是整体往后挪了几秒。
 /// <see cref="Arm"/> 只有读现场出异常时才返回 null（那两条线各多一次 null 判断，传送与以前完全一样）；
 /// 放源失败走的是"返回一个已完成的任务"，即马上搬人。
-/// <b>不做用户开关</b>（2026-10-03 用户定）：它跟落点计算、落地补踢同级，属于传送机制本身。</para>
+/// <b>不做用户开关</b>（2026-10-03 用户定）：它跟落点计算、落地补踢同级，属于传送机制本身。
+/// <b>2026-10-20：怪物传送不调它</b>——怪就在同一片已加载的战斗区里，用户要"按下就传、落在怪 2 米内"，
+/// 那 2 秒只留给跨区传送（见 <see cref="TeleportHelper.StartTeleport"/> 的 monsterTeleport 参数）。</para>
 /// </summary>
 public static class TeleportPreloader
 {

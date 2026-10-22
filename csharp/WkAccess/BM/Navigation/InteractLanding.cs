@@ -190,6 +190,12 @@ public static class InteractLanding
         double sepZCm = Math.Abs(info.Anchor.Z - info.ActorPos.Z);
         bool anchorDetached = sepCm >= DETACH_BODY_CM || sepZCm >= DETACH_BODY_CM;
 
+        // 2026-10-20（怪物传送落点收到 2 米）：活体 + 锚点就贴在它身体上 = 没有"单独摆的站人点"可贴，
+        // 直接交回调用方的固定 2 米落点。在这之前这里会走下面的"来向那侧"，距离按 Activable×0.8
+        // 放大到 4~5 米（clamp 到 MAX_CM=500）——那正是"传到了却打不着"的根，5 米超出近战范围。
+        // 锚点单独摆开的活体（蟋蟀那种击杀点，2026-09-29 的悬空教训）照旧走下面的分支，不受影响。
+        if (liveEnemy && !anchorDetached) return false;
+
         // 旧的落点在不在怪物身上也一样安全？——"锚点=它身体中心"的活体不许贴（2026-09-19 卡死）
         bool nearAllowed = info.InteractCm > 0 && (!liveEnemy || anchorDetached);
 

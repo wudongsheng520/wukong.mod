@@ -168,8 +168,9 @@ public static class NavMenu
     /// 剧情来源时此值为 null，走 _menuChapter/_sel）。所有退出确认的路径（A键/长按上/开背包/战斗开始）
     /// 都必须清空，防止下次剧情传送误判来源。</summary>
     static NavPoint? _teleportPending;
-    /// <summary>本次锁定点传送是否按"大个子活体"给远落点（2026-09-19）：下键怪物锁来的为 true →
-    /// 落点退 5 米，别落在怪身上卡住（凤翅将军实测）。与 _teleportPending 同生命周期。</summary>
+    /// <summary>本次锁定点传送是否来自"下键怪物锁"（2026-09-19）：为 true 即按怪物传送处理 ——
+    /// **不预载、2 米落点**（2026-10-20 起落点不再退 5 米，见 <see cref="LockedTargetOffsetCm"/>）。
+    /// 与 _teleportPending 同生命周期。</summary>
     static bool _teleportPendingFar;
 
     // ── 四个独立锁定槽（互不冲突：长按哪里锁定，就长按哪里解锁）──
@@ -802,7 +803,7 @@ public static class NavMenu
         var pending = _teleportPending;
         if (pending != null)
         {
-            bool farLanding = _teleportPendingFar;   // 下键怪物锁：落点按"大个子活体"退 5 米
+            bool farLanding = _teleportPendingFar;   // 下键怪物锁 → 怪物传送（不预载、2 米落点，2026-10-20）
             _teleportPending = null;   // 先清：确认态必定退出（无论取消/确认/失败）
             _teleportPendingFar = false;
             if (!_teleportChoice)
@@ -875,36 +876,43 @@ public static class NavMenu
     /// ① 手柄询问后确认（原来的唯一调用点）；② 键盘免询问直传（<see cref="OnCurrentLockTeleportRequest"/>，
     /// 2026-10-03 是 Alt+Shift+I/U/O，2026-10-04 统一成 Shift+回车，见 <see cref="RequestLockTeleport"/>）。
     /// 校验已在调用方做完（存活/同图），这里只管落点与发动：
-    /// <para>落点偏移（2026-09-19 改）：**只在拿不到交互锚点时生效**的兜底值——
-    /// 活体敌人（怪物/Boss）退 5 米，其余（交互物/NPC/建筑）保持 2 米。
-    /// 起因：凤翅将军（第六章巨型蟋蟀）锁它传送到 2 米，直接落在它背上卡住动不了、交互键也没反应——
-    /// 活体目标的 Z 是它身上的高度、XY 是它的身体中心，而大个子身体半径远超 2 米。
-    /// 交互物/NPC 不能跟着放大：5 米会超出它们自己的交互距离（2026-09-04 已从 8 米收到 2 米的经验）。</para>
+    /// <para>落点偏移（2026-10-20 改）：**一律 2 米**，怪物传送也一样（见 <see cref="LockedTargetOffsetCm"/>）；
+    /// 这个值只在拿不到交互锚点时生效，有锚点的目标照旧按游戏配置算。</para>
+    /// <para>怪物传送额外走"快通道"（2026-10-20）：不预载、不等 0.8 秒——它就在同一片已加载的战斗区里，
+    /// 预载那 2 秒是给跨区传送防摔虚空用的（见 <see cref="TeleportHelper.StartTeleport"/> 的 monsterTeleport）。</para>
+    /// <para>历史：2026-09-19 曾因为凤翅将军（第六章巨型蟋蟀）贴 2 米卡在它身上，把所有活体一律推到 5 米；
+    /// 2026-10-20 用户拍板改回 2 米——落点自 2026-09-24 起已统一走"交互锚点 + 游戏配置"那套算法，
+    /// 不再是"从模型原点硬退固定米数"，而 5 米让普攻够不着（"传到了却打不着"）。</para>
     /// <para>交互落点（2026-09-19 二改，2026-09-24 统一）：目标带交互数据时用游戏自己的"交互锚点 + 范围 R×0.8"
     /// 算落点，比从模型原点退固定米数准（R 小的时候原方案反而站范围外），且落空会自动改保底落点。
     /// 该计算已收进 TeleportHelper.StartTeleport（所有传送入口共用），这里只要把 actor 传下去。</para></summary>
     static void StartLockTeleport(NavPoint pending, bool farLanding, float tx, float ty, float tz)
     {
         A11yLog.Info($"[NavMenu] 锁定点传送执行: {pending.Name} ({(pending.Actor != null ? "实时目标" : "静态坐标")})");
-        float offsetCm = LockedTargetOffsetCm(pending, farLanding);
-        TeleportHelper.StartTeleport(pending.Name, tx, ty, tz, offsetCm, pending.Actor);
+        float offsetCm = LockedTargetOffsetCm(pending, farLanding, out bool monster);
+        // 怪物传送（2026-10-20 用户拍板）：不预载、不停顿、落在它 2 米内（见 TeleportHelper 的 monsterTeleport）。
+        // 别的锁（建筑/交互物/NPC/静态坐标）照旧走预载那条老路。
+        TeleportHelper.StartTeleport(pending.Name, tx, ty, tz, offsetCm, pending.Actor, monsterTeleport: monster);
     }
 
-    /// <summary>锁定点传送的落点偏移（厘米）：活体敌人（怪物/Boss）退 500=5 米，
-    /// 其余（交互物/NPC/建筑/静态坐标）保持 200=2 米。
-    /// 走 5 米的两条路（任一满足）：① 下键怪物锁来的（farLanding，2026-09-19 用户明确要求）；
-    /// ② 目标身上挂着血条数据（怪物/Boss 的指纹，防别的入口锁到怪时还按 2 米落）。
-    /// 2026-09-19 起因：凤翅将军（第六章巨型蟋蟀）锁它传送 2 米，人直接落在它背上卡死、交互键无反应——
-    /// 活体目标的坐标是它的身体中心 + 它所在的高度，大个子身体半径远超 2 米，
-    /// 落点必须躲开它的碰撞体；而交互物（宝箱/采集/NPC）反过来怕远，5 米会超出它们自己的交互距离。</summary>
-    static float LockedTargetOffsetCm(NavPoint p, bool farLanding)
+    /// <summary>锁定点传送的落点偏移（厘米）：**一律 200 = 2 米**（2026-10-20 改），
+    /// 同时把"这是不是一次怪物传送"交出去（它决定要不要预载、要不要停 0.8 秒）。
+    /// <para>历史（为什么以前是 5 米）：2026-09-19 凤翅将军（第六章巨型蟋蟀）锁它传送到 2 米，
+    /// 人直接落在它背上卡死、交互键无反应——活体目标的坐标是它的身体中心 + 它所在的高度，
+    /// 大个子身体半径远超 2 米。当时的办法是把所有活体一律推到 5 米外。
+    /// 2026-10-20 用户拍板改回 2 米，理由是那之后落点已经统一走
+    /// <see cref="InteractLanding"/> 那套"交互锚点 + 游戏配置"的算法（2026-09-24 统一），
+    /// 不再是"从模型原点硬退固定米数"；而且 5 米让普攻够不着——"传到了却打不着"的直接原因。</para>
+    /// <para>判定"是不是怪物"沿用老口径（任一满足）：① 下键怪物锁来的（farLanding）；
+    /// ② 目标身上挂着血条数据（怪物/Boss 的指纹，防别的入口锁到怪时当成静态点）。</para></summary>
+    static float LockedTargetOffsetCm(NavPoint p, bool farLanding, out bool monster)
     {
-        if (farLanding) return 500f;
+        monster = farLanding;
         try
         {
-            if (p.Actor != null && !p.Actor.IsDestroyed &&
+            if (!monster && p.Actor != null && !p.Actor.IsDestroyed &&
                 BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(p.Actor) != null)
-                return 500f;
+                monster = true;
         }
         catch { }
         return 200f;
@@ -985,8 +993,7 @@ public static class NavMenu
             return;
         }
         A11yLog.Debug("[NavMenu] 怪物传送询问");
-        // 落点按"大个子活体"退 5 米（2026-09-19 用户要求）：怪的身体中心 + 它所在高度，
-        // 2 米落点会直接落在怪身上卡住（凤翅将军实测）。
+        // 怪物传送（2026-10-20 用户拍板）：落点 2 米、不预载、按下就搬人（见 TeleportHelper 的 monsterTeleport）。
         RequestLockTeleport(_enemyLock, farLanding: true);
     }
 
@@ -999,7 +1006,7 @@ public static class NavMenu
     /// 一个锁都没有 → 明确出声"没有锁定的目标，先按回车锁定"（用户要的"只在锁定状态下生效"）。</para>
     ///
     /// <para><b>免询问直传</b>：与原 Alt+Shift+I/U/O 同款（<c>instant: true</c>），
-    /// 校验一条不少（已消失/已击败/跨图 → 出声拦下）。怪物槽落点仍退 5 米。</para>
+    /// 校验一条不少（已消失/已击败/跨图 → 出声拦下）。怪物槽落点 2 米、且不预载（2026-10-20）。</para>
     ///
     /// <para><b>剧情站不一样</b>：锁的是剧情站（<c>_storyLock</c>）时走 <see cref="TryTeleportStation"/>
     /// ——那条路会**重新解析站点**（Boss 出生后能拿到真身坐标）并按 <c>st.Pos</c> 的可信度做同图判定，
@@ -1033,7 +1040,7 @@ public static class NavMenu
     }
 
     /// <summary>传送询问共用逻辑（2026-08-23 初版，08.22.4 抽取复用）：存活校验 → 实时坐标 → 同图判定 → 进入传送确认态。
-    /// farLanding（2026-09-19）= 落点退 5 米（怪物锁），否则按目标类型自动判（见 LockedTargetOffsetCm）。
+    /// farLanding（2026-09-19 加，2026-10-20 改口径）= 怪物传送（2 米落点 + 不预载），否则按目标类型自动判（见 LockedTargetOffsetCm）。
     /// instant（2026-10-03）= 免询问直传（键盘专用，原 Alt+Shift+I/U/O，2026-10-04 起统一为 Shift+回车
     /// 走 <see cref="OnCurrentLockTeleportRequest"/>）：同样的校验照做，过了就直接
     /// <see cref="StartLockTeleport"/>，不进入 <see cref="Mode.TeleportConfirm"/>——组合键本身就是"想清楚了"的动作，
