@@ -10,13 +10,19 @@ namespace WkAccess.BM.Battle;
 /// <summary>
 /// 攻击预警提示音（响铃版）。
 ///
-/// 响铃来源（2026-10-11 用户定稿·**只有两条**，别再自作多情加第三条）：
+/// 响铃来源（2026-10-11 用户定稿"只有两条"，2026-10-19 用户点名加了第三条表）：
 ///   ① 红圈铃（主力）：起手时按敌人当前 montage 名查表（优先官方红圈时刻表 attack-warnings，
 ///      无红圈数据的动画用判定框时刻表 attack-skeletons 兜底），把本动画的各段时刻排上铃，
 ///      动画钟播到"该时刻 − WARN_LEAD_MS(400ms)"就响一声"躲"；密集段（间隔&lt;0.5s）合并成一声。
 ///      **红圈事件本身不响铃**（2026-10-11 起连订阅都撤了，见下"信号"）。
 ///   ② 弹波生成铃：Evt_OnNotifyStateSpawnProjectileObj 一到（弹道出生）当场响一声"躲"，
 ///      无提前量；自带同怪 600ms 间隔 + 每招 2 声上限，且不走 350ms 全局闸。
+///   ③ 弹道表铃（2026-10-19 加，用户原话「先试试看加表吧」）：①②两张表**都没有**这个动画时，
+///      查 pak 解出来的**弹道生成时刻表** attack-waves，在"生成时刻 − 400ms"排铃。
+///      只管 Boss/头目级（小怪的弹道招照旧只靠出生铃，免得一段变两声）。
+///      这类招的伤害源是弹本身、判定框挂在弹上，所以红圈/判定框表里天然没有它们
+///      （亢金星君 50 个招里有 24 个是这一类，她一场 21 分钟放了 327 次弹道）。
+///      **不叠声**：表铃真响过之后 1.5 秒内的那声出生铃会被压掉，同一招只提醒一次、但早了 400ms。
 /// 已撤（2026-10-11，用户原话"纯多余、自作多情"，**勿恢复**）："动画不在表内就按距离响默认提前量"
 ///   的保底铃，以及"红圈真出现时补一声"的兜底铃——两条铃的共用出口 FireBeep 与配套的
 ///   _lastBellPerUnit / _bellsPerCast / LEAD_MS / PredictContact / PassCastBellCap 一并删除。
@@ -146,6 +152,7 @@ public static class AttackAlertMonitor
         public long MontageAddr;    // 本铃属于哪个 montage 对象（0=未知）——动画结束/打断事件按它精确撤铃
         public int ReArm;           // 到点校验发现"动画还没播到"（变速/暂停）→ 按当前播放位置重排，最多 2 次
         public int RetryCount;      // 撞车延迟重试次数（≥3 撤：防密集段乱序补响）
+        public bool FromWaves;      // 这条铃来自弹道生成时刻表（2026-10-19）：响过就压掉紧随的出生铃
     }
     static readonly List<SkeletonBell> _skeletonBells = new();
     // 2026-10-11 清理：_skeletonFired（已响骨架铃记录）与 MAX_SKELETON_FIRED / SKELETON_RECON_WINDOW_MS /
@@ -155,6 +162,12 @@ public static class AttackAlertMonitor
     // 唯一预警铃（2026-08-27 用户定稿）的主数据源：连招每段原生都有红圈，逐段提醒。
     // 实测预警→判定框仅 ~100ms（给明眼玩家的最后闪红），盲人铃需提前 WARN_LEAD_MS 响。
     static readonly Dictionary<string, List<List<float>>> _warnings = new();   // 动画名 → 变体(官方预警时刻秒)列表
+    // 弹道生成时刻表（2026-10-19 用户要求"先试试看加表"）：动画名 → 该动画里弹道出生的时刻(秒)。
+    // 来源＝pak 解出来的 attack-waves.bundled.json（官方数据，不是本机学的）。**只在"两张表都没有这个
+    // 动画"、且攻击者是 Boss/头目级**时才用它排铃：这些招的伤害源是弹本身、判定框挂在弹上，所以红圈表
+    // 与判定框表里根本没有它们（亢金星君 50 个招里有 24 个是这一类；她一场 21 分钟放 327 次弹道，
+    // 那些招此前一声表铃都没有）。铃的时刻 = 生成时刻 − WARN_LEAD_MS（与红圈铃同一个提前量）。
+    static readonly Dictionary<string, List<List<float>>> _waves = new();
     const int WARN_LEAD_MS = 400;   // 唯一预警铃提前量：红圈出现前 400ms 响（≈判定框前 500ms，落在已验证 500~700ms 区间）
     const float MERGE_GAP_S = 0.5f; // 密集段合并阈值（2026-08-27 用户反馈"响几声没规律"）：间隔 <0.5s 的连续红圈段
                                     // 合并成一声（取组内第一段）——350ms 内玩家只能按一次闪避，逐段响是噪音且必撞闸乱序。
@@ -193,6 +206,11 @@ public static class AttackAlertMonitor
     // 兜底表必须在场：骨架表 4838 条里有 1173 个动画不在预警表内，缺了它这些招整招不响铃
     // （二郎神 AM_mgd_erlangshen_01_atk_18/23/58/72 等）。现在它独立成表、独立守卫。
     static bool _skeletonsLoaded;
+    static bool _wavesLoaded;     // 弹道生成时刻表一次性载入守卫（2026-10-19）
+    // 弹道表铃"真响过"的账（2026-10-19）：压掉同一次出手里紧跟着的那声"弹波出生铃"——
+    // 表已经在弹道出生前 400ms 提醒过，出生时再响一次就成了同一招两声，玩家会以为有两波。
+    static readonly Dictionary<long, long> _lastWaveTableRingMs = new();
+    const int WAVE_TABLE_SUPPRESS_MS = 1500;   // 最近 1.5 秒内响过弹道表铃 → 这一声出生铃就不响了
 
     // 2026-09-28 清理：删除"起手→命中"学习库（原 _timings / TimingEntry / LearnTiming /
     // SaveTimingsNow / EnsureTimingsLoaded / SaveTimingsSoon / TimingsPath）——它只写不读。
@@ -226,6 +244,7 @@ public static class AttackAlertMonitor
         {
             EnsureWarningsLoaded();
             EnsureSkeletonsLoaded();   // 预警表优先、它在后：排铃时 _warnings 先查，查不到才落到 _skeletons
+            EnsureWavesLoaded();       // 2026-10-19：再往后一张——两张表都没有的弹道招用它（只对 Boss/头目级）
             SubscribeGlobal(context);
             SubscribeUnitInBattle(context);   // 2026-10-12 第 1.2 条：订"单位进战斗"，替掉 3 秒全场枚举补订
             RefreshUnitSubs();
@@ -507,6 +526,7 @@ public static class AttackAlertMonitor
         catch { }
         _unitSubs.Remove(key);
         _lastCastMs.Remove(key);   // 退订即忘掉起手账（2026-10-11：原来那份挂起清单是随表清空的）
+        _lastWaveTableRingMs.Remove(key);   // 2026-10-19：弹道表铃的"刚响过"账一并忘掉（防 actor 地址复用串账）
         A11yLog.Debug($"[AttackAlert] 📴 退订单位: {sub.Name}");
     }
 
@@ -558,7 +578,8 @@ public static class AttackAlertMonitor
                 // montage 的"：同一招连着放两遍时 montage 对象是同一个，只比地址会留下上一遍的铃重复响。
                 DropBellsOfUnit(sub.Key);
 
-                if (!_warnings.ContainsKey(animName) && !_skeletons.ContainsKey(animName)) return;   // 不在表内：静默
+                if (!_warnings.ContainsKey(animName) && !_skeletons.ContainsKey(animName) &&
+                    !_waves.ContainsKey(animName)) return;   // 不在表内：静默
                 var (_, pos, ok, _) = CurrentMontageOf(sub.Actor);
                 float startPos = ok ? pos : 0f;
                 TouchActivity(sub.Key);
@@ -671,9 +692,10 @@ public static class AttackAlertMonitor
 
             if (castOk && castAnim.Length > 0)
             {
-                if (_warnings.ContainsKey(castAnim) || _skeletons.ContainsKey(castAnim))
+                if (_warnings.ContainsKey(castAnim) || _skeletons.ContainsKey(castAnim) || _waves.ContainsKey(castAnim))
                 {
                     // 红圈表/判定框表有数据：排红圈铃（动画钟逐段触发）
+                    // 2026-10-19：两张表都没有、但弹道表有（Boss/头目级的弹道招）也走这里，见排铃函数
                     ScheduleSkeletonBells(key, actor, name, skillId, castAnim, castPos, nowCast,
                                           MontageKeyOf(castMontage), MontageRateOf(actor));
                 }
@@ -890,12 +912,22 @@ public static class AttackAlertMonitor
             // 转身动画（Turn_*）不是攻击：不给铃，防骗滚（2026-08-27 灵虚子 102553 实测）
             if (animName.IndexOf("Turn_", StringComparison.OrdinalIgnoreCase) >= 0) return;
             List<float>? positions = null;
+            bool fromWaves = false;
             if (_warnings.TryGetValue(animName, out var wVariants) && wVariants.Count > 0)
                 positions = wVariants[0];
             else if (_skeletons.TryGetValue(animName, out var skVariants) && skVariants.Count > 0)
             {
                 // 无红圈数据：判定框时刻兜底（黑风大王等动画不带 BANS_GSAttackWarnning）
                 positions = skVariants[0];
+            }
+            else if (_waves.TryGetValue(animName, out var wvVariants) && wvVariants.Count > 0 && IsBigUnit(actor))
+            {
+                // 两张表都没有（2026-10-19）：弹道生成时刻表兜底，铃打在"生成前 WARN_LEAD_MS"。
+                // 这类招的伤害源是弹本身、判定框挂在弹上，红圈/判定框表里根本没有它们，而弹波出生铃
+                // 又没有提前量（弹速很快时来不及）。**只给 Boss/头目级**：小怪的弹道招一直靠出生铃，
+                // 加表会让小怪的同一招从一声变两声，先不动它们。
+                positions = wvVariants[0];
+                fromWaves = true;
             }
             if (positions == null || positions.Count == 0) return;
 
@@ -929,8 +961,12 @@ public static class AttackAlertMonitor
                     FireAt = now + (long)Math.Round(Math.Max(0.0, restS) * 1000.0),
                     LeadMs = leadMs,
                     MontageAddr = montageAddr,
+                    FromWaves = fromWaves,
                 });
             }
+            if (fromWaves)
+                A11yLog.Info($"[AttackAlert] 🌊波表铃 {name} 技能={skill} 动画={animName} 排 {merged.Count} 段"
+                             + $"（弹道生成时刻表，起播 {castPos:F2}s）");
             ArmNextBellDeadline();    // 排上就立刻把表排到最早那一条（2026-10-11：表只在有铃时走）
             LogCombatEvent("beep");   // 红圈铃排铃（聚合，2026-08-27：每铃一条 Info 是战斗期 IO 大头）
         }
@@ -1029,6 +1065,7 @@ public static class AttackAlertMonitor
             else A11yTolk.Speak("躲", interrupt: true);
             // 2026-10-11 清理：这里原来还记一笔 _lastBellPerUnit[b.Key]（同怪最近响铃时刻）；那本账
             // 只被"红圈到达兜底铃"读，随它一起删除（红圈铃现在只靠下面这本每招计数账限流）。
+            if (b.FromWaves) _lastWaveTableRingMs[b.Key] = Environment.TickCount;   // 2026-10-19：这一声已经提前 400ms 提醒过
             LogCombatEvent("beep");   // 骨架铃响铃（聚合，2026-08-27：每铃一条 Info 是战斗期 IO 大头）
             return;
         }
@@ -1073,6 +1110,13 @@ public static class AttackAlertMonitor
             long castTick = 0;
             if (_lastCastMs.TryGetValue(sub.Key, out var cast) && now - cast.Cast <= WAVE_CAST_LOOKBACK_MS)
                 castTick = cast.Cast;
+            // 2026-10-19：这一次出手刚才已经响过"弹道表铃"（表里预测的生成时刻 − 400ms），
+            // 出生这一拍就不再响第二声——否则同一招两声，玩家会当成两波都要躲。
+            if (_lastWaveTableRingMs.TryGetValue(sub.Key, out var wt) && now - wt < WAVE_TABLE_SUPPRESS_MS)
+            {
+                A11yLog.Info($"[AttackAlert] 🔇吞弹波铃 {sub.Name} 弹道ID={pid}（{now - wt}ms 前已响过弹道表铃）");
+                return;
+            }
             if (_lastWaveBellMs.TryGetValue(sub.Key, out var lastTick) && now - lastTick < WAVE_BELL_MIN_GAP_MS)
             {
                 A11yLog.Info($"[AttackAlert] 🔇吞弹波铃 {sub.Name} 弹道ID={pid}（同怪{WAVE_BELL_MIN_GAP_MS}ms闸）");
@@ -1183,6 +1227,52 @@ public static class AttackAlertMonitor
         catch (Exception ex)
         {
             A11yLog.Warning($"[AttackAlert] 骨架表加载失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>弹道生成时刻表加载（2026-10-19）：attack-waves.bundled.json，
+    /// JSONL {"k":"动画名","v":"t1:t2:..."}，v=该动画里弹道出生的时刻(动画秒)。
+    /// 只在红圈表与判定框表都没有这个动画时被查（见排铃函数），且只对 Boss/头目级生效。
+    /// 受击/死亡动画过滤与另两张表同口径。</summary>
+    static void EnsureWavesLoaded()
+    {
+        if (_wavesLoaded) return;
+        _wavesLoaded = true;   // 只载入一次：静态表文件，会话内不会变
+        try
+        {
+            var path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "attack-waves.bundled.json");
+            if (!File.Exists(path)) { A11yLog.Info("[AttackAlert] 🌊 弹道表: 无文件（跳过，第三张表不参与）"); return; }
+            int filtered = 0;
+            foreach (var line in File.ReadAllLines(path, System.Text.Encoding.UTF8))
+            {
+                if (string.IsNullOrWhiteSpace(line) || !line.TrimStart().StartsWith("{")) continue;
+                string? k = ExtractStr(line, "\"k\":");
+                string? v = ExtractStr(line, "\"v\":");
+                if (string.IsNullOrEmpty(k) || string.IsNullOrEmpty(v)) continue;
+                if (k!.IndexOf("_bh_", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    k.IndexOf("_die_", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                // 这张表是"弹道出生时刻"，入场/死亡/走路这几类动画也可能带弹道（入场特效、尸块），
+                // 但它们不是"要躲的攻击"——对 Boss/头目级排铃会变成"一上场就响一声躲"（2026-10-19 加过滤）。
+                string lk = k.ToLowerInvariant();
+                if (lk.Contains("_enter") || lk.Contains("enter_") || lk.Contains("_die") ||
+                    lk.Contains("_bwalk") || lk.Contains("_walk") || lk.Contains("_run"))
+                { filtered++; continue; }
+                var lst = new List<float>();
+                foreach (var p in v!.Split(':'))
+                    if (float.TryParse(p, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var f) && f > 0.05f)
+                        lst.Add(f);
+                if (lst.Count == 0) continue;
+                var variants = new List<List<float>> { lst };
+                if (!_waves.TryGetValue(k!, out var existing) || existing[0].Count < variants[0].Count)
+                    _waves[k!] = variants;
+            }
+            if (_waves.Count > 0)
+                A11yLog.Info($"[AttackAlert] 🌊 弹道表: {_waves.Count} 条已载入（两张表都没有的弹道招，只对 Boss/头目级）"
+                             + (filtered > 0 ? $"（过滤入场/死亡/走路 {filtered} 条）" : ""));
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[AttackAlert] 弹道表加载失败: {ex.Message}");
         }
     }
 

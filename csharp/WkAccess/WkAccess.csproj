@@ -125,6 +125,10 @@
         <None Include="attack-skeletons.bundled.json" CopyToOutputDirectory="PreserveNewest" />
         <!-- 官方预警表（2026-08-26：从游戏 pak 解出的官方红圈预警时刻，唯一预警铃的主数据源） -->
         <None Include="attack-warnings.bundled.json" CopyToOutputDirectory="PreserveNewest" />
+        <!-- 官方弹道生成时刻表（2026-10-19：从游戏 pak 解出的 attack-waves = 各动画里"弹道出生"的时刻。
+             只在红圈表/判定框表都没有这个动画、且攻击者是 Boss/头目级时用来排铃：这类招的伤害源是弹本身、
+             判定框挂在弹上，另两张表天然没有它们） -->
+        <None Include="attack-waves.bundled.json" CopyToOutputDirectory="PreserveNewest" />
         <!-- 官方土地庙坐标表（2026-08-26：从游戏 pak 官方表 TBShrineShowNpcConfigDesc 提取的
              RebirthPointId→世界坐标，开局即用，未游览过的地图也有坐标；进图后实测坐标自动覆盖） -->
         <None Include="shrine-coords.bundled.json" CopyToOutputDirectory="PreserveNewest" />
