@@ -763,6 +763,23 @@ internal static class BuildInfo
     /// 打包口径：`tools\package-stable.ps1 -Version 26.10.19`；稳定包**不含**路线录制（Ctrl+E）、
     /// 真实轨迹录制（Ctrl+Z）、主线串链录制（F4）三个开发功能（`WKA_STABLE` 编译期排除），
     /// 游戏目录里那份调试版不受影响。
+    /// **（未发布，待用户给号）2026-10-22 位移窗铃：给"身体撞过来"的招补一声"叮"**
+    /// （用户原话：「他好像有一个远距离冲撞的招式，攻击预警好像无法及时提醒我躲避」）。
+    /// 查 pak 实锤：青背龙（3029/302901，动画集 `LYS_WuDuLong_03A`）的远距离冲撞是
+    /// `AM_LYS_WuDuLong_03A_Atk_05`：全长 9.35 秒，红圈排在 **2.200/2.333/2.600/2.733**，
+    /// 判定排在 2.333/2.733/3.133/5.967 ⇒ 第一声表铃要等到 **1.80 秒** 才响，而身体位移在这段
+    /// 静默期里已经开始；且这招伤害是"撞/推"（碰撞位移），表里红圈时刻与"撞上你"没有固定对应。
+    /// 全 19 个攻击动画里**只有它**挂了 `BANS_GSCloseHitMove`（关闭碰撞位移窗口，全游戏 274 处用）
+    /// + `BANS_GSCollisionResponseToChannel`，音效含 `act_body_fly`/`act_body_land`/`xuanzhuan`。
+    /// 本轮加第四类铃「位移窗铃」：订阅单位事件 `Evt_SetIsEnableCollisionHitMove`，只认
+    /// `ECollisionHitMoveEnableReqType.BANS_CloseHitMove`（该通知窗口一开就广播，反编译
+    /// `BANS_GSCloseHitMove.GSNotifyBeginCS` → `BUS_CollisionHitMoveComp`），**纯事件、零轮询**。
+    /// 音色按用户口径统一：**也用 1224.wav**（与"躲"同音色同声道），只靠时机区分——早响=它动了，
+    /// 紧贴判定=现在翻滚。守卫：只给 Boss/头目级、锁定目标必须是玩家、
+    /// 起手距离 ≥4 米（贴脸有表铃）、同怪 800ms 间隔、且 350ms 内刚响过"躲"就让路（共享声道）。
+    /// 前摇很长的招**不受影响**：这条只跟着"位移窗口"，跟动画长度无关；表铃一个字没改。
+    /// 构建 0 错误。**待实机验收**：青背龙冲撞时是否先听到一声"叮"（方位对不对）、
+    /// 会不会在其他招上误响（日志 `🏃位移窗铃` / `🔇吞位移铃` 各有明确理由）。
     internal const string ModVersion = "26.10.19";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

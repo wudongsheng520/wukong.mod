@@ -122,6 +122,7 @@ public static class AttackAlertMonitor
         public BUS_GSEventCollection? Col;
         public Del_OnNotifyStateSpawnProjectileObj? OnSpawnBullet;   // 弹波生成（2026-10-03：弹道出生即响一声）
         public Del_PlayMontageCallback? OnMontageCb;   // 2026-10-11：动画开始/结束（替代 100ms 轮询等开播/比对换动画）
+        public Del_SetIsEnableCollisionHitMove? OnHitMove;   // 2026-10-22：位移窗（BANS_GSCloseHitMove）开启
         public int LastSkill;      // 最近一次起手的技能号（动画开始事件排铃时要用；0 = 本场还没起手过）
         public string Name = "?";
         public int MissCount;      // 连续缺席计数（防抖退订）
@@ -212,6 +213,22 @@ public static class AttackAlertMonitor
     static readonly Dictionary<long, long> _lastWaveTableRingMs = new();
     const int WAVE_TABLE_SUPPRESS_MS = 1500;   // 最近 1.5 秒内响过弹道表铃 → 这一声出生铃就不响了
 
+    // ── 位移窗铃（2026-10-22，冲撞类招式）────────────────────────────
+    // 起因：青背龙「远距离冲撞」实测提醒不及时。查 pak：他那一招是 AM_LYS_WuDuLong_03A_Atk_05，
+    // 全长 9.35 秒，红圈排在 2.200 秒、判定排在 2.333 秒——**第一声铃要到 1.80 秒才响**，而它的
+    // 身体位移在这段静默期里早就开始了；且这招的伤害是"撞到/推到"（碰撞位移），表里的红圈时刻
+    // 跟"撞上你"没有固定对应关系。全 19 招里只有这一招挂了 BANS_GSCloseHitMove（关闭碰撞位移的窗口，
+    // 全游戏 274 处用到；青背龙这一招另有 BANS_GSCollisionResponseToChannel）。
+    // 这条铃的锚点因此不是"起手"，也不是"表里的时刻"，而是**游戏自己那个位移窗口打开的瞬间**：
+    // BANS_GSCloseHitMove 一开始就广播 Evt_SetIsEnableCollisionHitMove(…, BANS_CloseHitMove, uid)
+    // （反编译 BANS_GSCloseHitMove.GSNotifyBeginCS → BUS_CollisionHitMoveComp.OnSetIsEnableCollisionHitMove），
+    // 纯事件、零轮询。音色按用户 2026-10-22 口径「统一所有音色」：与"躲"同为 1224.wav，
+    // 只靠时机区分——早响 = 它开始动了（给方向，让你先转向/后撤），紧贴判定的 = 现在翻滚。
+    // 只给 Boss/头目级、且**起手时离你 ≥4 米**才响（近身的招表铃已经够用，免得白吵）。
+    static readonly Dictionary<long, long> _lastMoveBellMs = new();   // unitKey → 最近位移窗铃 tick
+    const int MOVE_BELL_MIN_GAP_MS = 800;     // 同怪两铃最小间隔（一次冲撞里可能开两个窗口）
+    const double MOVE_BELL_MIN_DIST_M = 4.0;  // 起手距离下限（米）：贴脸放招不响
+
     // 2026-09-28 清理：删除"起手→命中"学习库（原 _timings / TimingEntry / LearnTiming /
     // SaveTimingsNow / EnsureTimingsLoaded / SaveTimingsSoon / TimingsPath）——它只写不读。
     // 2026-10-11 清理：招式表整套一并删除（_segments / SegmentInfo / attack-movesets.bundled.json
@@ -287,6 +304,7 @@ public static class AttackAlertMonitor
         _skeletonRingsPerCast.Clear();
         _waveBellsPerCast.Clear();
         _lastWaveBellMs.Clear();
+        _lastMoveBellMs.Clear();   // 2026-10-22：位移窗铃的同怪间隔账一并清
         try { _bellTimer?.Dispose(); } catch { }
         _bellTimer = null;
         _global = null;
@@ -469,6 +487,7 @@ public static class AttackAlertMonitor
         _skeletonBells.Clear();
         _waveBellsPerCast.Clear();
         _lastWaveBellMs.Clear();
+        _lastMoveBellMs.Clear();
         try { _bellTimer?.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
     }
 
@@ -496,10 +515,12 @@ public static class AttackAlertMonitor
                 sub.OnSpawnBullet = (ref FGSProjecttileObjSpawnNSInfo info, bool needStop, EProjectileSpawnMethod method, int uid)
                     => OnBulletSpawn(sub, info, method, uid);
                 sub.OnMontageCb = (reason, montage, state) => OnMontageCallback(sub, reason, montage, state);
+                sub.OnHitMove = (isEnable, reqType, reqId) => OnCloseHitMove(sub, reqType);
                 // 2026-10-11：红圈开始/结束、判定框开始/结束、精确闪避窗口五条订阅撤掉（它们只服务探针；
                 // "保活"这件事起手事件已经做了——每次攻击都先发 Evt_BGW_UnitCastSkillSuccess）。
                 col.Evt_OnNotifyStateSpawnProjectileObj += sub.OnSpawnBullet;   // 弹波生成铃（2026-10-03）
                 col.Evt_PlayMontageCallback += sub.OnMontageCb;                 // 动画开始/结束（2026-10-11，替代 100ms 轮询）
+                col.Evt_SetIsEnableCollisionHitMove += sub.OnHitMove;           // 位移窗（2026-10-22，冲撞类招式）
             }
             _unitSubs[key] = sub;
             // Boss/头目订阅变更记 Info（诊断漏响用）；小怪 Debug 防刷屏
@@ -521,12 +542,14 @@ public static class AttackAlertMonitor
             {
                 if (sub.OnSpawnBullet != null) sub.Col.Evt_OnNotifyStateSpawnProjectileObj -= sub.OnSpawnBullet;
                 if (sub.OnMontageCb != null) sub.Col.Evt_PlayMontageCallback -= sub.OnMontageCb;
+                if (sub.OnHitMove != null) sub.Col.Evt_SetIsEnableCollisionHitMove -= sub.OnHitMove;
             }
         }
         catch { }
         _unitSubs.Remove(key);
         _lastCastMs.Remove(key);   // 退订即忘掉起手账（2026-10-11：原来那份挂起清单是随表清空的）
         _lastWaveTableRingMs.Remove(key);   // 2026-10-19：弹道表铃的"刚响过"账一并忘掉（防 actor 地址复用串账）
+        _lastMoveBellMs.Remove(key);        // 2026-10-22：位移窗铃的同怪间隔账同理
         A11yLog.Debug($"[AttackAlert] 📴 退订单位: {sub.Name}");
     }
 
@@ -1145,6 +1168,61 @@ public static class AttackAlertMonitor
         catch (Exception ex)
         {
             A11yLog.Warning($"[AttackAlert] 弹波铃异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>位移窗铃（2026-10-22）：单位一开「关闭碰撞位移」窗口（BANS_GSCloseHitMove）就响一声"叮"。
+    /// 这一声的意思是"它开始动了"，方位按该单位给；与"躲"分工见常量段注释。
+    /// 守卫与其他铃同口径：只认锁定目标=玩家的 Boss/头目、环境生物不响、页面被挡不响。</summary>
+    static void OnCloseHitMove(UnitSub sub, ECollisionHitMoveEnableReqType reqType)
+    {
+        try
+        {
+            // 只认这一种请求类型：别的（Dead/Buff/AnimSync/Interact…）都不是"冲撞开局"
+            if (reqType != ECollisionHitMoveEnableReqType.BANS_CloseHitMove) return;
+            if (!Enabled || !GameState.IsInGame) return;
+            var actor = sub.Actor;
+            if (actor == null || actor.IsDestroyed) return;
+            TouchActivity(sub.Key);
+            if (!IsBigUnit(actor)) return;   // 只给 Boss/头目（小怪用这条会吵）
+            if (EnemyTracker.IsAmbientPrey((actor as BGUCharacterCS)?.GetResID() ?? 0) ||
+                EnemyTracker.IsAmbientPreyByName(actor)) return;
+            var player = WkUtils.GetControlledPawn();
+            if (player == null || player.IsDestroyed) return;
+            var target = BGUFunctionLibraryCS.GetUnitLockTargetActor(actor);
+            if (target != null && !ReferenceEquals(target, player)) return;   // 打别人 → 不响
+            if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
+
+            double dist = DistanceToPlayerM(actor);
+            long now = Environment.TickCount;
+            if (dist >= 0 && dist < MOVE_BELL_MIN_DIST_M)
+            {
+                A11yLog.Info($"[AttackAlert] 🔇吞位移铃 {sub.Name} 距={dist:F1}m（近身，表铃已覆盖）");
+                return;
+            }
+            if (_lastMoveBellMs.TryGetValue(sub.Key, out var last) && now - last < MOVE_BELL_MIN_GAP_MS)
+            {
+                A11yLog.Info($"[AttackAlert] 🔇吞位移铃 {sub.Name}（同怪{MOVE_BELL_MIN_GAP_MS}ms闸）");
+                return;
+            }
+            // 刚响过"躲"就别掐它（共享声道，Play 会把它 Stop 掉）
+            if (_lastBellMs != 0 && now - _lastBellMs < BELL_GATE_MS)
+            {
+                A11yLog.Info($"[AttackAlert] 🔇吞位移铃 {sub.Name}（{now - _lastBellMs}ms 前刚响过躲铃）");
+                return;
+            }
+            _lastMoveBellMs[sub.Key] = now;
+            var ap = actor.GetActorLocation();
+            double az = EnvironmentScanner.RecalcAzimuth(ap);
+            // 2026-10-22 用户口径「统一所有音色，都用我那个自定义的音色」：这条也用 1224.wav 那条
+            // （与"躲"同音色、同声道）。区分只靠时机：早响的那声是"它动了"，紧贴判定的那声是"躲"。
+            if (SpatialBeep.IsReady) SpatialBeep.PlayDodge(az, dist);
+            else A11yTolk.Speak("它动了", interrupt: true);
+            A11yLog.Info($"[AttackAlert] 🏃位移窗铃 {sub.Name} 距={dist:F1}m 请求={reqType}");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[AttackAlert] 位移窗铃异常: {ex.Message}");
         }
     }
 
