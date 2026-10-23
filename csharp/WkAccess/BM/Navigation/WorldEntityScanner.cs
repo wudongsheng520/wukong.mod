@@ -39,6 +39,10 @@ public static class WorldEntityScanner
         _cacheInteractables = null;
         _cacheEnemies = null;
         _cacheLandmarks = null;
+        // 2026-10-23：boss 房间闸门的缓存也跨图重来（万一这张图读不到房间表，下一张图再试）
+        _roomByGuid = null;
+        _roomMapFailed = false;
+        _roomLogged.Clear();
     }
 
     /// <summary>确保缓存有效（一次全量枚举按组件分流三类；跨图保护：地图名变化自动失效）。</summary>
@@ -92,6 +96,8 @@ public static class WorldEntityScanner
                                 bt == BtlShare.EBGUBloodBarType.EnemyBar ||
                                 bt == BtlShare.EBGUBloodBarType.EliteBar)
                             {
+                                // 2026-10-23：同一场 boss 战里"还没上场的那具身体"不进列表（白衣秀士两条）
+                                if (IsDormantBossBody(actor, out _)) continue;
                                 enemies.Add(actor);
                                 // 任务 NPC（如马面，EnemyBar）兼挂交互组件时并入交互物列表供右键扫描；
                                 // BossBar/EliteBar 是 boss/精英，归下键怪物扫描，不进右键交互物（2026-09-05 修虎先锋误报）
@@ -118,6 +124,8 @@ public static class WorldEntityScanner
                             && HasPlayerPawn() && playerPawn is AActor pawnActor
                             && actor is BGUCharacterCS chrAct && IsHostileAlive(pawnActor, chrAct))
                         {
+                            // 2026-10-23：同一条闸门（没血条口径的单位也会是 boss 战的第二具身体）
+                            if (IsDormantBossBody(actor, out _)) continue;
                             enemies.Add(actor);
                             continue;
                         }
@@ -216,6 +224,136 @@ public static class WorldEntityScanner
             return Math.Max(0f, Math.Min(100f, hp / max * 100f));
         }
         catch { return -1f; }
+    }
+
+    // ── boss 战"一房多具身体"闸门（2026-10-23，起因：白衣秀士扫到两个）─────────────────────
+    // 玩家反馈（实机）：打白衣秀士时下键扫到两个「白衣秀士」，一个在打、一个是这个 boss 的二阶段，
+    // 锁定目标被干扰。机制：这 boss 的两具身体**同时存在**，都带血条、都敌对，mod 原来的口径
+    // （有血条 / 敌对且活着）两条都收 → 扫怪两条、回车可能锁到还没上场的那具（游戏挑目标有
+    // "看得见 + CameraLockDist + 不可锁定状态"几道闸，拒锁后 mod 会转镜头 → 重锁 → 退强行锁定 +
+    // 带路导航，玩家听到"强行锁定成功"却打不到）。
+    //
+    // 判据只用游戏自己的数据与函数，不猜名字、不猜距离（2026-10-23 反编译核对）：
+    //   ① 一场 boss 战 = 一个 boss 房间：官方表 `FUStBossRoomConfigDesc`（`BGW_GameDB` 启动时缓存成
+    //      「关卡 → {房间ID: GUID 列表}」，一个房间列着这场战会出场的**全部身体**）。
+    //      解表核对（`pakdata\raw\FUStBossRoomConfigDesc.data`）：85 个房间 / 103 个 GUID；
+    //      白衣秀士 = 房间 1002（关卡 10 黑风山）= `UGuid.HFS.Baiyi0` + `UGuid.HFS.BaiyiT2` 两具。
+    //      同表里还有别的"一房多具"：黑熊精 XiongR0/XiongX0、红孩儿+夜叉王、石猿+MGD.JSDS.P2、
+    //      道士 DaoShi.Fight/Daoshi.P2；也有**两具同时上场**的（云里雾/雾里云、兴烘掀/掀烘兴）——
+    //      所以闸门不能是"一个房间只留一具"，只能看"这一具此刻在不在战斗"。
+    //   ② 在不在战斗：原生函数 `BGUIsUnitInBattle`（游戏自己维护的每单位战斗状态；游戏的 boss 房间
+    //      状态也是拿这个口径在 `BGS_GlobalBattleStateSystem.OnUnitInBattle` 里按 GUID 逐个置位的）。
+    //   ③ 单位 GUID：`BGU_DataUtil.GetActorGuid`（= `BUC_GuidData.GetFinalGuid`，与房间表里那些
+    //      `UGuid.*` 键、与游戏 `Evt_BGS_UnitInBattle` 载荷里的 UnitGuid 是同一套字符串）。
+    //
+    // 规则：这具属于"一房多具"的房间 + 同房间有别的活体已经在战斗 + 它自己没在战斗 ⇒ 还没上场，
+    // 敌人列表不收它——下键扫怪、回车/长按锁定、传送、带路导航、战斗播报读的都是这一份列表。
+    //   · 同场多 boss（两具都进战斗）→ 两具都放行，一点不受影响；
+    //   · 战斗没开始（房间里谁都没进战斗）→ 老行为不变，站桩的 boss 照样能扫；
+    //   · 一阶段被打死/退战 → 二阶段上场时自己会进战斗 → 自动放行（一阶段尸体血量为 0 本来就被滤掉）。
+    // 任何一步读不到（没有房间表 / 拿不到 GUID / 查不到房间）一律返回 false：宁可多扫，不可把真怪滤掉。
+
+    static Dictionary<string, List<string>>? _roomByGuid;   // 单位 GUID → 同房间全部身体 GUID
+    static readonly HashSet<string> _roomLogged = new(StringComparer.Ordinal);
+    static bool _roomMapFailed;
+    static int _roomMapRetryAt;   // 建表失败后最早再试的时刻（纯限流，不是轮询：只在扫怪时被问到才看）
+
+    /// <summary>GUID → 同房间全部身体（只收"一房多具"的房间，单身体房间没必要掺和）。
+    /// 第一次用到时建一次并缓存；<see cref="InvalidateCache"/>（换图）时重来。
+    /// 建表失败（例如游戏 DB 还没初始化）不永久拉黑：隔 60 秒再试一次，免得整张图都吃不到这道闸。</summary>
+    static Dictionary<string, List<string>>? RoomByGuid()
+    {
+        if (_roomByGuid != null) return _roomByGuid;
+        if (_roomMapFailed && unchecked(Environment.TickCount - _roomMapRetryAt) < 0) return null;
+        try
+        {
+            var rooms = BGW_GameDB.GetAllBossRoomsInAllLevel();
+            if (rooms == null)
+            {
+                _roomMapFailed = true;
+                _roomMapRetryAt = unchecked(Environment.TickCount + 60000);
+                return null;
+            }
+
+            var map = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            int multi = 0;
+            foreach (var kv in rooms)
+            {
+                var list = kv.Value;
+                if (list == null || list.Count < 2) continue;
+                multi++;
+                foreach (var g in list)
+                {
+                    if (string.IsNullOrEmpty(g)) continue;
+                    if (!map.ContainsKey(g)) map.Add(g, list);
+                }
+            }
+            _roomByGuid = map;
+            A11yLog.Info($"[Scan] boss 房间表：房间 {rooms.Count} 个（一房多具 {multi} 个），GUID 索引 {map.Count} 条");
+        }
+        catch (Exception ex)
+        {
+            _roomMapFailed = true;
+            _roomMapRetryAt = unchecked(Environment.TickCount + 60000);
+            A11yLog.Warning($"[Scan] boss 房间表读不到（这一分钟先不放闸，稍后自动再试）: {ex.Message}");
+        }
+        return _roomByGuid;
+    }
+
+    /// <summary>这具身体是不是"同一场 boss 战里还没上场的那具"（判据见本节头注释）。
+    /// true = 该从敌人列表里挡掉；<paramref name="fighting"/> 只是给日志/播报用的"谁在打"。</summary>
+    public static bool IsDormantBossBody(AActor? actor, out string? fighting)
+    {
+        fighting = null;
+        try
+        {
+            if (actor == null || actor.IsDestroyed) return false;
+            var map = RoomByGuid();
+            if (map == null || map.Count == 0) return false;
+
+            string guid = BGU_DataUtil.GetActorGuid(actor);
+            if (string.IsNullOrEmpty(guid)) return false;
+            if (!map.TryGetValue(guid, out var members) || members == null) return false;
+
+            // ① 它自己在战斗 → 它就是"当前这具"，放行
+            if (InBattle(actor)) return false;
+
+            // ② 同房间有没有别的活体已经在战斗（有 → 这场战开打了，它还没上场）
+            var world = WkUtils.GetWorld();
+            if (world == null) return false;
+            foreach (var g in members)
+            {
+                if (string.IsNullOrEmpty(g) || string.Equals(g, guid, StringComparison.Ordinal)) continue;
+                AActor? other = null;
+                try { other = BGU_DataUtil.GetActorByGuid(world, g); } catch { }
+                if (other == null || other.IsDestroyed) continue;
+                try { if (BGUFunctionLibraryCS.BGUIsUnitDead(other)) continue; } catch { }
+                if (!InBattle(other)) continue;
+
+                fighting = $"{ActorLabel(other)}（{g}）";
+                if (_roomLogged.Add(guid))
+                    A11yLog.Info($"[Scan] boss 房间闸门：挡下 {ActorLabel(actor)}（{guid}）"
+                                 + $"——同一场 boss 战的 {fighting} 正在战斗，这具还没上场");
+                return true;
+            }
+            return false;
+        }
+        catch (Exception ex)
+        {
+            // 只记一次：异常时按"放行"处理（门坏了不能把真怪一起关掉）
+            if (_roomLogged.Add("闸门异常")) A11yLog.Warning($"[Scan] boss 房间闸门异常（按放行处理）: {ex.Message}");
+            return false;
+        }
+    }
+
+    static bool InBattle(AActor unit)
+    {
+        try { return BGUFunctionLibraryCS.BGUIsUnitInBattle(unit); } catch { return false; }
+    }
+
+    static string ActorLabel(AActor a)
+    {
+        try { return $"{a.GetName()} [{WkUtils.GetClassName(a)}]"; } catch { return "?"; }
     }
 
 }

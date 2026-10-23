@@ -98,6 +98,18 @@ internal static class GameTargetLock
                 return;
             }
 
+            // 2026-10-23：扫完之后才开打（或扫的时候还是另一阶段）——目标可能已经成了"同一场 boss 战里
+            // 还没上场的那具"（白衣秀士两条：人形 / 二阶段身体）。这种情况直接说清楚，**不锁、不转镜头、
+            // 不强行锁定**：硬锁只会被游戏拒（看不见/太远/不可锁定），然后白转一秒镜头、再把带路导航
+            // 带到一具打不到的身体上。判据见 WorldEntityScanner.IsDormantBossBody（游戏 boss 房间表 +
+            // 原生 BGUIsUnitInBattle）。
+            if (WorldEntityScanner.IsDormantBossBody(target, out _))
+            {
+                A11yLog.Info($"[锁定] {name} 还没上场（同一场 boss 战里另一具身体正在战斗）→ 不锁、不转向");
+                Speak($"{name}还没上场");
+                return;
+            }
+
             var cur = LockedActor(pawn);
             bool nativeOnTarget = ReferenceEquals(cur, target);
             bool forcedOnTarget = NavMenu.IsEnemyLockedOn(target);
@@ -167,6 +179,14 @@ internal static class GameTargetLock
         try
         {
             if (target == null || target.IsDestroyed) { Speak($"{name}已经没了"); return; }
+
+            // 2026-10-23：转向那一秒里这场 boss 战可能刚好换了阶段——目标成了"还没上场的那具"就不再重试
+            if (WorldEntityScanner.IsDormantBossBody(target, out _))
+            {
+                A11yLog.Info($"[锁定] 转向后 {name} 已经成了「还没上场的那具」（同场另一具身体在战斗）→ 放弃重锁");
+                Speak($"{name}还没上场");
+                return;
+            }
             ClearForeignLock(pawn, target);      // 转向期间游戏可能又自己锁上了别的
             double meters = DistanceMeters(pawn, target);
             if (TryLock(pawn, target, name))
