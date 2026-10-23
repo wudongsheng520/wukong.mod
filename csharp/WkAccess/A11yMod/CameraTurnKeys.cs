@@ -119,7 +119,11 @@ internal static class CameraTurnKeys
 
     /// <summary>引擎给 <c>AddYawInput/AddPitchInput</c> 再乘的那一遍遗留缩放（实测 2.5，见类注释）。
     /// 只给下面"自动转向"的那道 P 控制用：按 <c>误差 ÷ 2.5</c> 喂，就不会一脚转过头。</summary>
-    const float EngineInputScale = 2.5f;
+    internal const float EngineInputScale = 2.5f;
+
+    /// <summary><b>自动寻路</b>（<see cref="AutoPath"/>，2026-10-24）那一档转速：屏幕上的实际角度/秒。
+    /// 就是"方向键转镜头"那一档（<see cref="YawDegPerSec"/> × 引擎缩放），用户口径「照方向键那一档」。</summary>
+    internal const float AutoSpeedDegPerSec = YawDegPerSec * EngineInputScale;
 
     /// <summary>自动转向的到位容差：偏航 2.5°、俯仰 3°。这个精度足够让怪落进视口（视场远大于此），
     /// 再紧就是白转——镜头本身也不是一帧到位的。</summary>
@@ -288,6 +292,7 @@ internal static class CameraTurnKeys
         _recenter = false;
         _blockedPageMs.Clear();
         _autoUnblocked.Clear();
+        AutoPath.ResetRuntime();   // 自动寻路（2026-10-24）：热重载/重进游戏不复用上一次的"接管/退出"状态
         // 2026-10-12 §4.1：不再起线程——登记到"游戏每帧泵"上，按 30ms 节流（原来是 30ms 空转线程）。
         // 没按键时这一拍只做一次布尔判断（与旧版"醒来发现没事干就睡回去"等价，但不占线程）。
         _tickEntry = GameFrameTick.Register("[镜头键] 方向键转镜头（30ms）", PollMs, TickFromHook);
@@ -303,6 +308,7 @@ internal static class CameraTurnKeys
         _seekTarget = null;
         _seekDone = null;
         _recenter = false;
+        AutoPath.ResetRuntime();   // 同上：卸载时把自动寻路的运行时状态一起清掉
     }
 
     /// <summary>把镜头转向 <paramref name="target"/>（一次性），转到位/超时/被闸拦下之后
@@ -346,6 +352,9 @@ internal static class CameraTurnKeys
     {
         try
         {
+            // 自动寻路（2026-10-24）：分号键也是"玩家自己转镜头"的一次（计划 §三），
+            // 先让它退场，免得回中转到一半又被拽回信标方向（两个写镜头的东西不并存）。
+            AutoPath.NotePlayerTurnedCamera("按了视角回中");
             // 自动转向（回车锁定被拒后的补救）在进行中：让它转完，别两个动作抢镜头
             if (_seekTarget != null)
             {
@@ -357,7 +366,7 @@ internal static class CameraTurnKeys
                 A11yLog.Info("[镜头键] 视角回中：开关关着（F3 →「界面显示」→「视角回中」）");
                 return;
             }
-            if (!Allowed(out string why, recenter: true))
+            if (!Allowed(out string why, CameraUser.Recenter))
             {
                 A11yLog.Info($"[镜头键] 视角回中：这一下不回中 —— {why}"
                              + $"｜台上：[{PageList(GameState.VisiblePages)}]");
@@ -429,7 +438,7 @@ internal static class CameraTurnKeys
                 FinishRecenter(false, $"滑了 {RecenterTimeoutMs / 1000.0:F1} 秒还没到位");
                 return;
             }
-            if (!Allowed(out string why, recenter: true))
+            if (!Allowed(out string why, CameraUser.Recenter))
             {
                 FinishRecenter(false, $"不转了：{why}");
                 return;
@@ -506,8 +515,10 @@ internal static class CameraTurnKeys
     /// 判据与 <c>GameTargetLock.HasManualLock</c> 同一个数据源（<c>BGUGetTargetInfo</c>），
     /// 但**不区分锁定方式**：手动锁、技能自动锁、剧情强锁都算——只要游戏把镜头交给某个目标，
     /// 回中就该让路（用户 2026-10-23 口径"如果是原生锁定的话，就不回中"）。
-    /// 拿不到/出异常一律按"没锁"处理：宁可让玩家回中一次，也不要因为读不到状态就把功能焊死。</summary>
-    static string? NativeLockName(AActor pawn)
+    /// 拿不到/出异常一律按"没锁"处理：宁可让玩家回中一次，也不要因为读不到状态就把功能焊死。
+    /// <para>2026-10-24 起 <see cref="AutoPath"/> 也调它（自动寻路遇到原生锁定就退场）——
+    /// 两处必须是<b>同一份判据</b>，否则会出现"回中让路、自动寻路却还在抢镜头"。</para></summary>
+    internal static string? NativeLockName(AActor pawn)
     {
         try
         {
@@ -534,7 +545,9 @@ internal static class CameraTurnKeys
             // 没按键、也没有没结账的一轮、也没在自动转向/视角回中 → 这一拍什么都不做：
             // 过闸要拷一份可见页面快照（GameState.VisiblePages 内部 ToArray + 锁），
             // 空转会把游戏线程的页面锁白抢 33 次/秒（同 MouseHoldKeys 的省法）。
-            if (AnyArrowDown() || _burst || _seekTarget != null || _recenter)
+            // 2026-10-24：自动寻路接管期间也要每拍跑（信标不动、没人按键时它才是主角）。
+            // <see cref="AutoPath.Armed"/> 只读几个 bool，没导航时一眼就过，不会白拷页面清单。
+            if (AnyArrowDown() || _burst || _seekTarget != null || _recenter || AutoPath.Armed)
             {
                 Tick();
             }
@@ -558,6 +571,31 @@ internal static class CameraTurnKeys
             // 自动转向优先独占这一拍：它自己会算该往哪转，玩家的方向键在这期间让位
             // （玩家一按方向键就交还控制，见 StepSeek）。
             if (_seekTarget != null) { StepSeek(); return; }
+
+            // ── 自动寻路（2026-10-24 用户需求，模块见 <see cref="AutoPath"/>）──────────────────
+            // 位置在这里、在方向键之前：它平时是"没人按键"的那一路，只有玩家真按了方向键才让位。
+            // 上面的视角回中与自动转向**优先于它**：那两个是"玩家刚按的那一下"和"锁定补救"，
+            // 都是一次性动作，等它们做完再回来跟信标（用户口径：强行锁定不退出，只让这一秒）。
+            if (AutoPath.Armed)
+            {
+                if (AnyArrowDown())
+                {
+                    // 第 9 条：玩家自己按方向键 = 交还控制（静默退出），下面照常替他转这一下
+                    AutoPath.NotePlayerTurnedCamera("按了方向键");
+                }
+                else if (!Allowed(out _, CameraUser.AutoPath))
+                {
+                    // 页面/开关挡着（菜单、CG、窗口不在前台…）：这一拍**不写镜头，但不算退出**——
+                    // 只有战斗/原生锁定/玩家转镜头才退，玩家关掉菜单回来它接着跟。
+                }
+                else
+                {
+                    var apPc = WkUtils.GetPlayerController() as APlayerController;
+                    var apPawn = WkUtils.GetControlledPawn();
+                    // Step 返回 false = 它没东西可跟（信标没响/锚点太旧）：落到下面"没按方向键就收工"
+                    if (apPc != null && apPawn != null && AutoPath.Step(apPc, apPawn)) return;
+                }
+            }
 
             bool left = KeyDown(VK_LEFT), right = KeyDown(VK_RIGHT);
             bool up = KeyDown(VK_UP), down = KeyDown(VK_DOWN);
@@ -761,15 +799,42 @@ internal static class CameraTurnKeys
         return deg;
     }
 
+    /// <summary>"这一拍是谁想写镜头"（决定过<see cref="Allowed"/>时查哪个开关；页面类闸门三家共用）。
+    /// 自动寻路 2026-10-24 加入时把原来那个 <c>bool recenter</c> 参数换成了它——
+    /// 再来一个写镜头的功能时，只加一个枚举值，不用再加一个 bool 参数。</summary>
+    enum CameraUser
+    {
+        /// <summary>方向键转镜头（开关「界面显示」→「方向键转镜头」）。</summary>
+        Arrows,
+        /// <summary>分号键视角回中（开关「界面显示」→「视角回中」）。</summary>
+        Recenter,
+        /// <summary>自动寻路跟信标（开关「导航辅助」→「自动寻路」）。</summary>
+        AutoPath,
+    }
+
     /// <summary>此刻能不能转（闸表见类注释，顺序与那里一一对应）。
     /// <paramref name="why"/> 是给日志用的中文理由。
-    /// <para><paramref name="recenter"/> = 这次是「视角回中」那条路：它有自己的开关
-    /// （<see cref="RecenterEnabled"/>），不受「方向键转镜头」那个开关影响，其余闸门完全共用。</para></summary>
-    static bool Allowed(out string why, bool recenter = false)
+    /// <para><paramref name="user"/> = 这一拍是谁想写镜头：三家各有自己的开关，其余闸门完全共用
+    /// （「页面」这一层是不许任何东西偷偷动镜头的底线，不按功能分家）。</para></summary>
+    static bool Allowed(out string why, CameraUser user = CameraUser.Arrows)
     {
         why = "";
-        bool on = recenter ? RecenterEnabled : Enabled;
-        if (!on) { why = recenter ? "视角回中开关关着" : "开关关着"; return false; }
+        bool on = user switch
+        {
+            CameraUser.Recenter => RecenterEnabled,
+            CameraUser.AutoPath => AutoPath.Enabled,
+            _ => Enabled,
+        };
+        if (!on)
+        {
+            why = user switch
+            {
+                CameraUser.Recenter => "视角回中开关关着",
+                CameraUser.AutoPath => "自动寻路开关关着",
+                _ => "开关关着",
+            };
+            return false;
+        }
         if (!GameState.IsInGame) { why = "非游戏内（主菜单/加载）"; return false; }
 
         // 游戏自己的"输入态"判据（同 KeyFocusReclaim.IsUiInputMode 抄的那一句 GSUIPage.cs:199）：

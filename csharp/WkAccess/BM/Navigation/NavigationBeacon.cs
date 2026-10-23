@@ -81,6 +81,20 @@ internal static class NavigationBeacon
 
     private static long _lastDiagnosticLog;
 
+    // ── 自动寻路（2026-10-24）读的"信标这一拍瞄哪儿"快照 ──────────────────────────────
+    //
+    // 为什么要把锚点**公开一份**：自动寻路要转的是"和'叮'同一个点"，而"叮"落在哪儿只有这里知道
+    // （窄桥走中线、平时按弯道/直路前探 12 米、还会随进度一档档往前挪）。让它自己再算一遍几何 =
+    // 两份逻辑迟早分叉，分叉的症状就是"听见右前方、镜头却往左转"。
+    //
+    // 只发布"这一拍真正拿去出声的那一个点"（就在 PlaySampleDedicated 前面一步），所以
+    // **有声必有锚点、锚点必与最近一声同源**；两次响铃之间锚点不动——正是用户要的"信标每次位移，
+    // 镜头跟着走"（一档一档跟，不是每帧新算）。
+    private static FVector _anchorPos;
+    private static bool _hasAnchorPos;
+    private static long _anchorPosMs;
+    private static bool _anchorNarrow;
+
     public static bool IsEnabled
     {
         get
@@ -101,6 +115,7 @@ internal static class NavigationBeacon
             {
                 _lastPing = 0L;
                 SpatialBeep.StopDedicated();
+                _hasAnchorPos = false;   // 自动寻路：没声呐就没有锚点可跟
             }
             else
             {
@@ -109,6 +124,10 @@ internal static class NavigationBeacon
             }
         }
         A11yLog.Info(enabled ? "[NavigationBeacon] 音频导航已开启" : "[NavigationBeacon] 音频导航已关闭");
+        // 2026-10-24：声呐是「自动寻路」的前提，关掉它自动寻路跟着关（用户口径第 5 条：
+        // 要玩家再手动开一次，不做"声呐回来它自己回来"）。菜单与 Alt+\ 两条路都经过这里，
+        // 所以挂在这一个点上，不需要两个调用方各记一遍。
+        AutoPath.OnBeaconChanged(enabled);
     }
 
     public static void ResetRoute()
@@ -123,6 +142,7 @@ internal static class NavigationBeacon
             _routeSignature = 0;
             _lastPing = 0L;
             _lastDiagnosticLog = 0L;
+            _hasAnchorPos = false;   // 自动寻路：换了路线，旧锚点立刻作废（等第一声重新锚定）
         }
     }
 
@@ -141,7 +161,48 @@ internal static class NavigationBeacon
             _routeSuspended = true;
             _lastPlayerProgress = 0f;
             _lastPing = 0L;
+            _hasAnchorPos = false;   // 自动寻路：路线挂起 = 没有锚点，不算退出（挂起结束自动重锚定）
             SpatialBeep.StopDedicated();
+        }
+    }
+
+    /// <summary>取"信标这一拍瞄的那个点"（自动寻路用，2026-10-24）。
+    /// 返回 false = 还没有锚点（没导航/没开声呐/刚重置/页面闸关着）。
+    /// <c>ageMs</c> 是这个锚点多久以前算的——调用方拿它判"太旧了就别硬转"。
+    /// <c>narrow</c> = 这一点是窄桥中线（只给日志看）。</summary>
+    public static bool TryGetAnchor(out FVector pos, out long ageMs, out bool narrow)
+    {
+        lock (Sync)
+        {
+            pos = _anchorPos;
+            narrow = _anchorNarrow;
+            long now = DateTime.UtcNow.Ticks / 10000;
+            ageMs = _hasAnchorPos ? now - _anchorPosMs : long.MaxValue;
+            return _hasAnchorPos;
+        }
+    }
+
+    /// <summary>锚点还新鲜吗（自动寻路每拍的"值不值得动手"判据之一，见 <c>AutoPath.Armed</c>）。
+    /// 只读一把短锁、不拷任何列表——镜头泵 33 拍/秒调它，必须便宜。</summary>
+    public static bool HasFreshAnchor(long maxAgeMs)
+    {
+        lock (Sync)
+        {
+            if (!_hasAnchorPos) return false;
+            return DateTime.UtcNow.Ticks / 10000 - _anchorPosMs <= maxAgeMs;
+        }
+    }
+
+    /// <summary>发布"这一拍拿去出声的那个点"（只能在 <see cref="Update"/> 里、紧挨着
+    /// <c>PlaySampleDedicated</c> 之前调——保证有声必有锚点，且与最近一声是同一个点）。</summary>
+    private static void PublishAnchor(FVector pos, bool narrow)
+    {
+        lock (Sync)
+        {
+            _anchorPos = pos;
+            _hasAnchorPos = true;
+            _anchorNarrow = narrow;
+            _anchorPosMs = DateTime.UtcNow.Ticks / 10000;
         }
     }
 
@@ -203,6 +264,7 @@ internal static class NavigationBeacon
             }
             double narrowAz = NormalizeClockwise(Math.Atan2(narrowAnchor.Y - player.Y, narrowAnchor.X - player.X) * 180.0 / Math.PI - yaw);
             double narrowDist = DistanceCm(player, narrowAnchor) / 100.0;
+            PublishAnchor(narrowAnchor, narrow: true);   // 自动寻路：桥上跟的就是"桥面中线前方 3.5 米"这一点
             SpatialBeep.PlaySampleDedicated(narrowAz, narrowDist);
             lock (Sync)
             {
@@ -279,6 +341,7 @@ internal static class NavigationBeacon
         }
         double num8 = NormalizeClockwise(Math.Atan2(b.Y - player.Y, b.X - player.X) * 180.0 / Math.PI - yaw);
         double num9 = DistanceCm(player, b) / 100.0;
+        PublishAnchor(b, narrow: false);   // 自动寻路：与这一声"叮"完全同一个点（计划 §三"瞄准点"）
         SpatialBeep.PlaySampleDedicated(num8, num9);
         lock (Sync)
         {
