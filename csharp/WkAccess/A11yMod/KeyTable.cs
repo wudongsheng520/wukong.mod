@@ -327,6 +327,7 @@ internal static class KeyTable
         return name switch
         {
             "Backslash" => "反斜杠键",
+            "Semicolon" => "分号键",   // 2026-10-23「视角回中」的出厂键（播报成"分号键"而不是"Semicolon键"）
             "BackSpace" => "退格键",
             "Enter" => "回车键",
             "Escape" => "Esc键",

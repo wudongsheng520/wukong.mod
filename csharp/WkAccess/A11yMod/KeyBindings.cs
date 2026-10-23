@@ -194,6 +194,19 @@ internal static class KeyBindings
         // 注入之后由挂在 BI_ShortcutItemCS.UpdateGrid 上的补丁念出选中格，见 MouseHoldKeys/QuickItemSelectPatch。
         KeyTable.Add("kb.item.wheelUp", "丹药格往前", EKeys.PageUp, MouseHoldKeys.WheelUp);
         KeyTable.Add("kb.item.wheelDown", "丹药格往后", EKeys.PageDown, MouseHoldKeys.WheelDown);
+        // ;（分号）= 视角回中（2026-10-23 用户需求：「按一下把镜头转回角色正前方」）。
+        // 键位沿革：用户最初提的是**大小写切换键**，实机前改成右边 L 的这颗分号——理由是本 mod
+        // 不给系统留副作用：CapsLock 按一下会把系统大写状态翻一次（键盘灯变），用户不要这个。
+        // 为什么 `;` 干净：① 游戏本体没用它——`E:\mod\_tools\out-imc` 那份 20 个 IMC 的 dump 里
+        // 一条 `Semicolon` 都没有（世界里/界面里/骑乘/GM 全查过）；② mod 自己的表里也没有别的条目占它
+        // （`KeyTable.cs` 只有名字映射，没有绑定）；③ 玩家可改，嫌不顺手的自己在「键位设置」里换。
+        // 不写修饰键要求（全 Any）：这是 2026-10-06 的老口径「按着 Shift 疾跑时也要能按」；
+        // 这颗键上没有别的条目，不存在遮蔽问题（`SelfCheck` 的遮蔽检查会替这条兜底）。
+        KeyTable.Add("kb.camera.recenter", "视角回中", EKeys.Semicolon, CameraTurnKeys.RequestRecenter);
+        // Shift+`;` 在 UE 里可能被报成 `:`（`EKeys.Colon`）——同功能的别名，不进「键位设置」。
+        // 为什么要防这一手、以及它为什么在玩家改键后自动失效，见 OnShiftSemicolonRecenter 的注释。
+        KeyTable.Add("kb.camera.recenter.colon", "视角回中（Shift+分号）", EKeys.Colon,
+                     OnShiftSemicolonRecenter, playerEditable: false);
 
         // ══ 以下 = 不开放给玩家改的键（与游戏撞车的那批 + 开发键）════
         // 功能一字不改，只是 playerEditable: false → 不进「键位设置」界面。
@@ -533,6 +546,28 @@ internal static class KeyBindings
             SpeakCurrentItemDescription();
         }
         catch (Exception ex) { A11yLog.Error($"[键位] N 处理异常: {ex.Message}"); }
+    }
+
+    /// <summary>「视角回中」在 `:`（Shift+分号）上的别名——只在主键位还绑在分号键上时才认。
+    ///
+    /// <para><b>为什么需要它</b>：UE 的按键事件里，可打印字符有可能按"打出来的那个字符"报键
+    /// （`FInputKeyManager` 先查字符表）。`EKeys.Colon` 在游戏键表里**确实存在**，所以 Shift+`;`
+    /// 有被报成 `Colon` 的可能；而玩家赶路时本来就一直按着 Shift，这一下要是不认，
+    /// 表现就是"跑着按分号没反应"。反过来 `EKeys.Pipe` 在这份绑定里**根本不存在**
+    /// （20 个 IMC 与键表都查过），所以 Shift+`\` 一直报的还是 `Backslash`——
+    /// 10-22 的日志里那行「按下: Shift+Backslash」就是实锤。</para>
+    ///
+    /// <para>它是一条<b>别名</b>：不进「键位设置」（`playerEditable: false`）；玩家把「视角回中」
+    /// 改到别的键上之后，这里第一句就返回，别名自动失效，不会留一个按了还会动的幽灵键。</para></summary>
+    static void OnShiftSemicolonRecenter()
+    {
+        try
+        {
+            var e = KeyTable.Get("kb.camera.recenter");
+            if (e == null || !e.Key.Equals(EKeys.Semicolon)) return;   // 玩家改键了：别名失效
+            CameraTurnKeys.RequestRecenter();
+        }
+        catch (Exception ex) { A11yLog.Error($"[键位] Shift+分号回中异常: {ex.Message}"); }
     }
 
     /// <summary>朗读当前聚焦背包物品/装备的描述（实时查询，感知当前界面类型）</summary>

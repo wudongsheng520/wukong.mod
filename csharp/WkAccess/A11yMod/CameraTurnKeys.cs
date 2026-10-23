@@ -27,6 +27,14 @@ namespace WkAccess.A11yMod;
 /// **没有**任何绑定（用户 2026-09-21 实机确认），所以这一个键不会从游戏手里抢走什么；
 /// ← → ↑ 在 mod 里也只有"门开着"的时候有活（菜单翻项/传送确认选边），门都会被下面的守卫挡住。</para>
 ///
+/// <para><b>2026-10-23 追加：分号键 = 视角回中</b>（<see cref="RequestRecenter"/>）。用户原话
+/// 「按一下把视角回中」；键位从最初说的大小写切换键改成分号键（<c>CapsLock</c> 会翻系统大写状态，
+/// 用户不愿留这个副作用），并登记进「键位设置」可改。口径三条全是用户当天定的：
+/// ① 「中」= 角色此刻的正前方（偏航取角色朝向）；② 俯仰回到游戏默认视角（控制器俯仰 0°，
+/// 相机组件另带 -10°，依据见 <see cref="HomePitch"/> 的解包记录）；③ <b>游戏原生锁定时不回中</b>
+/// （镜头归游戏，硬拉会打架），只念一句「原生锁定中」。动作形态：用户选「快速滑过去约 0.4 秒」，
+/// 不瞬移。开关在「界面显示」组里单开一条。</para>
+///
 /// <para><b>守卫（用户 2026-10-04 原话："只能在游戏的战斗主界面中生效……不要在浏览菜单
 /// 或者跳焦点的时候触发了"）</b>——下面每一条都是"有一丝不该转的迹象就不转"：
 /// <list type="number">
@@ -125,6 +133,48 @@ internal static class CameraTurnKeys
     /// <summary>自动转向过程中每多少毫秒留一行"还差多少度"。</summary>
     const long SeekLogMs = 300;
 
+    // ── 视角回中（2026-10-23 用户需求：默认分号键；走同一个 30ms 泵、同一套闸）─────────────
+
+    /// <summary>回中的目标俯仰：**游戏自己那个默认视角**的控制器俯仰（= 0°）。
+    ///
+    /// <para><b>依据是 2026-10-23 解包查到的，不是猜的</b>：玩家角色蓝图
+    /// <c>b1/Content/00Main/BPLibrary/UnitBase/BP_PlayerBase.uasset</c> 里，相机组件 <c>FollowCamera</c>
+    /// 挂在弹簧臂 <c>CameraBoom1</c> 下面，它自己的相对旋转是 <c>P=-10 Y=0 R=0</c>——
+    /// 也就是说<b>"镜头略微往下看角色"那 10° 是相机组件自带的</b>，控制器俯仰给 0 就是游戏的默认取景
+    /// （世界里的视线俯仰 = 控制器俯仰 + 这个 -10°）。同一份解包里相机管理器
+    /// <c>BP_B1PlayerCameraManager</c> 的俯仰范围是 <c>ViewPitchMin=-80 / ViewPitchMax=50</c>，
+    /// 说明日志里那种 -12° 根本不是相机管理器卡出来的。</para>
+    ///
+    /// <para><b>为什么不是历史日志里那个 -12</b>：日志里静止俯仰确实老在 -12.3~-13.3 一带，但同一批日志
+    /// 里还有一条反证——10-22 23:51:15.872 按 ↓ 压到 -18.3° 之后，<b>67 毫秒</b>后下一次按下时起点
+    /// 已经回到 -12.6°；而 10-23 00:08 那场从 -1.7° 一路按到 -11.1°，两次之间<b>一点回弹都没有</b>。
+    /// 只在"压得更低"时才回弹、在更高处不动 —— 那是**向下的软下限**，不是"默认值"。
+    /// 把俯仰拉到 -12 等于把镜头压到下限上（世界视角约 -22°），比游戏默认取景低一截。</para>
+    ///
+    /// <para>实测要觉得偏高/偏低，改这一个数：日志里每次回中都打着"俯仰 A° → B°"的精确值。</para></summary>
+    const float HomePitch = 0f;
+
+    /// <summary>回中滑过去的缓出时间常数（毫秒）：每拍走掉剩余误差的 <c>1-e^(-dt/tau)</c>，
+    /// 30ms 一拍 ≈ 28%。<b>它只决定"多快"，不决定"准不准"</b>——闭环每拍重新量误差，
+    /// 所以哪怕引擎那 ×2.5 的缩放估偏了，也只是多走两拍（见 <see cref="StepRecenter"/>）。
+    /// 用户 2026-10-23 选的是"快速滑过去约 0.4 秒"：180° 实测大约 0.4–0.5 秒。</summary>
+    const float RecenterTauMs = 90f;
+
+    /// <summary>回中时单拍的角速度上限（度/秒）：只用来压住"一上来那一下别太猛"
+    /// （不然 180° 的第一拍就要走 47°，看着像瞬移而不是滑）。</summary>
+    const float RecenterMaxDegPerSec = 900f;
+
+    /// <summary>回中最多滑多久（毫秒）：超了就收手并留一行日志（镜头被演出/其它系统接管时别硬顶）。</summary>
+    const int RecenterTimeoutMs = 1200;
+
+    /// <summary>回中的到位容差：偏航 1.5°、俯仰 2.5°（比自动转向那套更严一点——回中是"归位"，
+    /// 差一点点玩家听得出来方向还偏着）。</summary>
+    const float RecenterYawTol = 1.5f;
+    const float RecenterPitchTol = 2.5f;
+
+    /// <summary>回中过程中每多少毫秒留一行"还差多少度"。</summary>
+    const long RecenterLogMs = 200;
+
     /// <summary>总开关（F3 →「界面显示」→「方向键转镜头」；默认开，2026-10-04）。
     /// 只读 + 私有 setter：唯一入口是 <see cref="SetEnabled"/>（同 <c>KeyFocusReclaim.TwinEnabled</c> 的写法）。
     /// 关掉 = 方向键立刻恢复"游戏里什么也不做"，与加这个功能之前完全一致。</summary>
@@ -135,6 +185,17 @@ internal static class CameraTurnKeys
     {
         Enabled = on;
         A11yLog.Info($"[镜头键] 方向键转镜头：{(on ? "开" : "关")}");
+    }
+
+    /// <summary>「视角回中」总开关（F3 →「界面显示」→「视角回中」，默认开，2026-10-23）。
+    /// 与 <see cref="Enabled"/> 分开：方向键转镜头关掉不影响分号键回中（两件事，各自能单独关）。</summary>
+    public static bool RecenterEnabled { get; private set; } = true;
+
+    public static void SetRecenterEnabled(bool on)
+    {
+        RecenterEnabled = on;
+        if (!on) _recenter = false;   // 关掉那一刻正在滑的也立刻停（下一拍不会再推进）
+        A11yLog.Info($"[镜头键] 视角回中：{(on ? "开" : "关")}");
     }
 
     /// <summary>mod 那份"输入型页面"清单（<see cref="EnvironmentScanSpeaker.IsInputPageBlocked"/>，两个月实机养出来的）
@@ -207,12 +268,24 @@ internal static class CameraTurnKeys
     static long _seekStartMs;
     static long _seekLogMs;
 
+    /// <summary>正在视角回中（<see cref="RequestRecenter"/> 起手，<see cref="StepRecenter"/> 每拍推进）。
+    /// volatile：泵上的 <see cref="TickFromHook"/> 要先看它再决定这一拍要不要干活。</summary>
+    static volatile bool _recenter;
+    static long _recenterStartMs;      // 起手时刻（收尾算耗时）
+    static long _recenterLastMs;       // 上一拍推进的时刻（算 dt）
+    static long _recenterLogMs;        // 上一行"还差多少度"
+    static float _recenterYaw0;        // 起手时的偏航（收尾对账）
+    static float _recenterPitch0;      // 起手时的俯仰（收尾对账）
+    static bool _noRecenterWarned;     // "拿不到控制器"只警告一次
+
     public static void Start()
     {
         if (_running) return;
         _running = true;
         _burst = false;
         _noControllerWarned = false;
+        _noRecenterWarned = false;
+        _recenter = false;
         _blockedPageMs.Clear();
         _autoUnblocked.Clear();
         // 2026-10-12 §4.1：不再起线程——登记到"游戏每帧泵"上，按 30ms 节流（原来是 30ms 空转线程）。
@@ -229,6 +302,7 @@ internal static class CameraTurnKeys
         _burst = false;   // 镜头输入是每拍现加的，停轮询即可，不需要"补松开"
         _seekTarget = null;
         _seekDone = null;
+        _recenter = false;
     }
 
     /// <summary>把镜头转向 <paramref name="target"/>（一次性），转到位/超时/被闸拦下之后
@@ -254,6 +328,197 @@ internal static class CameraTurnKeys
         A11yLog.Info("[镜头键] 自动转向：把镜头转到目标身上（回车锁定被游戏拒绝时的补救）");
     }
 
+    /// <summary>视角回中（2026-10-23 用户需求，默认分号键、可在「键位设置」改键）：
+    /// 把镜头转回"<b>角色正前方 + 游戏默认俯仰</b>"。
+    ///
+    /// <para><b>口径（三条都是用户 2026-10-23 当天定的）</b>：
+    /// ① 「中」= 角色此刻的朝向（<c>GetActorRotation().Yaw</c>），不是世界正北、也不是"上次手动转之前"；
+    /// ② 俯仰回 <see cref="HomePitch"/>（= 0° = 游戏默认取景；"略微往下看角色"那 10° 是相机组件自带的）；
+    /// ③ <b>游戏原生锁定时不回中</b>——镜头归游戏，硬拉会跟它打架、还可能把锁弄丢，只念一句「原生锁定中」。</para>
+    ///
+    /// <para><b>怎么动</b>：不瞬移（用户选"快速滑过去约 0.4 秒"）。起手只记账，真正的转动在
+    /// <see cref="StepRecenter"/> 的 30ms 闭环里——与 <see cref="SeekTo"/> 走同一个泵、同一套闸。
+    /// **为什么不让这里直接 <c>SetControlRotation</c> 一下到位**：那一下确实能转（传送转向交互点验证过），
+    /// 但用户要的是"滑过去"；而闭环用的是实测在转的 <c>AddYawInput</c>，还自带"喂多了自己往回走"的纠偏。</para>
+    ///
+    /// <para>跑在游戏线程（热键回调本来就在游戏线程上），所以这里直接写字段，不加锁。</para></summary>
+    public static void RequestRecenter()
+    {
+        try
+        {
+            // 自动转向（回车锁定被拒后的补救）在进行中：让它转完，别两个动作抢镜头
+            if (_seekTarget != null)
+            {
+                A11yLog.Info("[镜头键] 视角回中：正在自动转向（锁定补救），这一下不回中");
+                return;
+            }
+            if (!RecenterEnabled)
+            {
+                A11yLog.Info("[镜头键] 视角回中：开关关着（F3 →「界面显示」→「视角回中」）");
+                return;
+            }
+            if (!Allowed(out string why, recenter: true))
+            {
+                A11yLog.Info($"[镜头键] 视角回中：这一下不回中 —— {why}"
+                             + $"｜台上：[{PageList(GameState.VisiblePages)}]");
+                return;
+            }
+
+            var pc = WkUtils.GetPlayerController() as APlayerController;
+            var pawn = WkUtils.GetControlledPawn();
+            if (pc == null || pawn == null)
+            {
+                if (!_noRecenterWarned)
+                {
+                    _noRecenterWarned = true;
+                    A11yLog.Warning("[镜头键] 视角回中：拿不到玩家控制器/角色，这一下不回中");
+                }
+                return;
+            }
+
+            // ③ 原生锁定 → 让路（用户口径）
+            string? locked = NativeLockName(pawn);
+            if (locked != null)
+            {
+                Speak("原生锁定中");
+                A11yLog.Info($"[镜头键] 视角回中：游戏原生锁着 {locked}，不回中（镜头归游戏）");
+                return;
+            }
+
+            EndBurst();                       // 手还按着方向键就先把那一轮结账
+            _noRecenterWarned = false;
+
+            long now = Clock.ElapsedMilliseconds;
+            _recenterYaw0 = YawOf(pc);
+            _recenterPitch0 = PitchOf(pc);
+            float wantYaw = 0f;
+            try { wantYaw = pawn.GetActorRotation().Yaw; } catch { }
+
+            _recenterLastMs = now;
+            _recenterLogMs = now;
+            _recenterStartMs = now;
+            _recenter = true;
+
+            Speak("视角回中");
+            A11yLog.Info($"[镜头键] 视角回中：开始｜角色朝向={Wrap180(wantYaw):F1}° 目标俯仰={HomePitch:F1}°"
+                         + $"｜现在 偏航={Wrap180(_recenterYaw0):F1}° 俯仰={Wrap180(_recenterPitch0):F1}°"
+                         + $"（还差 {Wrap180(wantYaw - _recenterYaw0):F1}° / {Wrap180(HomePitch - _recenterPitch0):F1}°）");
+        }
+        catch (Exception ex)
+        {
+            _recenter = false;
+            A11yLog.Warning($"[镜头键] 视角回中异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>视角回中的一拍：算出"还差多少度"，按缓出曲线喂一段，差得够小就收工。
+    ///
+    /// <para><b>每拍都重新量</b>（闭环），并且<b>目标是每拍现读的角色朝向</b>——玩家要是边走边按，
+    /// 镜头跟着他此刻的正前方走，不会追着一个过期的角度。俯仰目标固定 <see cref="HomePitch"/>。</para>
+    ///
+    /// <para><b>喂多少</b>：<c>剩余误差 × (1-e^(-dt/tau))</c>，再除以引擎那 ×2.5 的遗留缩放
+    /// （偏航 +2.5、俯仰 -2.5，所以俯仰的符号要反着写，同 <see cref="Tick"/>）；
+    /// 单拍再压一个 <see cref="RecenterMaxDegPerSec"/> 上限，免得 180° 的第一拍直接跳过去。</para></summary>
+    static void StepRecenter()
+    {
+        try
+        {
+            long now = Clock.ElapsedMilliseconds;
+            if (now - _recenterStartMs > RecenterTimeoutMs)
+            {
+                FinishRecenter(false, $"滑了 {RecenterTimeoutMs / 1000.0:F1} 秒还没到位");
+                return;
+            }
+            if (!Allowed(out string why, recenter: true))
+            {
+                FinishRecenter(false, $"不转了：{why}");
+                return;
+            }
+
+            var pc = WkUtils.GetPlayerController() as APlayerController;
+            var pawn = WkUtils.GetControlledPawn();
+            if (pc == null || pawn == null)
+            {
+                FinishRecenter(false, "拿不到控制器或角色");
+                return;
+            }
+
+            float wantYaw = YawOf(pc);
+            try { wantYaw = pawn.GetActorRotation().Yaw; } catch { }
+            var rot = pc.GetControlRotation();
+            float yawErr = Wrap180(wantYaw - rot.Yaw);
+            float pitchErr = Wrap180(HomePitch - rot.Pitch);
+
+            if (Math.Abs(yawErr) <= RecenterYawTol && Math.Abs(pitchErr) <= RecenterPitchTol)
+            {
+                FinishRecenter(true, $"已回中（偏航还差 {yawErr:F1}°、俯仰还差 {pitchErr:F1}°）");
+                return;
+            }
+
+            float dtMs = now - _recenterLastMs;
+            _recenterLastMs = now;
+            if (dtMs < 0f) dtMs = 0f;
+            if (dtMs > MaxStepMs) dtMs = MaxStepMs;
+
+            float k = 1f - (float)Math.Exp(-dtMs / RecenterTauMs);   // 缓出：越接近目标走得越慢
+            float cap = RecenterMaxDegPerSec * dtMs / 1000f;         // 单拍最多走这么多度
+
+            float yawStep = Math.Min(Math.Abs(yawErr) * k, cap);
+            if (yawStep > 0.05f) pc.AddYawInput(yawStep / EngineInputScale * Math.Sign(yawErr));
+
+            float pitchStep = Math.Min(Math.Abs(pitchErr) * k, cap);
+            if (pitchStep > 0.05f) pc.AddPitchInput(-pitchStep / EngineInputScale * Math.Sign(pitchErr));  // 引擎乘 -2.5：抬头=负
+
+            if (now - _recenterLogMs >= RecenterLogMs)
+            {
+                _recenterLogMs = now;
+                A11yLog.Info($"[镜头键] 回中中：偏航还差 {yawErr:F1}°、俯仰还差 {pitchErr:F1}°");
+            }
+        }
+        catch (Exception ex)
+        {
+            FinishRecenter(false, $"异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>收尾视角回中：记一行"从哪到哪、花了几秒"。这一行是实机排查的判据
+    /// （偏航/俯仰真的变了 = 引擎认账；一直不动 = 得回头看闸或演出是不是在抢镜头）。</summary>
+    static void FinishRecenter(bool ok, string reason)
+    {
+        if (!_recenter) return;
+        _recenter = false;
+        try
+        {
+            var pc = WkUtils.GetPlayerController() as APlayerController;
+            float sec = (Clock.ElapsedMilliseconds - _recenterStartMs) / 1000f;
+            string moved = pc == null ? "" :
+                $"｜耗时 {sec:F2} 秒，偏航 {Wrap180(_recenterYaw0):F1}° → {Wrap180(YawOf(pc)):F1}°、"
+                + $"俯仰 {Wrap180(_recenterPitch0):F1}° → {Wrap180(PitchOf(pc)):F1}°";
+            A11yLog.Info($"[镜头键] 视角回中{(ok ? "完成" : "结束")}：{reason}{moved}");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Debug($"[镜头键] 回中收尾异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>游戏原生锁着的目标名（没锁返回 null）。
+    /// 判据与 <c>GameTargetLock.HasManualLock</c> 同一个数据源（<c>BGUGetTargetInfo</c>），
+    /// 但**不区分锁定方式**：手动锁、技能自动锁、剧情强锁都算——只要游戏把镜头交给某个目标，
+    /// 回中就该让路（用户 2026-10-23 口径"如果是原生锁定的话，就不回中"）。
+    /// 拿不到/出异常一律按"没锁"处理：宁可让玩家回中一次，也不要因为读不到状态就把功能焊死。</summary>
+    static string? NativeLockName(AActor pawn)
+    {
+        try
+        {
+            var info = BGUFunctionLibraryCS.BGUGetTargetInfo(pawn);
+            var t = info?.LockTargetActor;
+            if (t == null || t.IsDestroyed) return null;
+            return ActorName(t);
+        }
+        catch { return null; }
+    }
+
     /// <summary>游戏每帧泵上的一拍（<b>2026-10-12 性能改造 §4.1</b>：原来是 30ms 线程里的循环体，
     /// 每拍还要 <c>FThreading.RunOnGameThread</c> 把 <see cref="Tick"/> 投到游戏线程；
     /// 现在这一拍本来就在游戏线程上，直接调、连投递都没有）。
@@ -266,10 +531,10 @@ internal static class CameraTurnKeys
         if (!_running) return;
         try
         {
-            // 没按键、也没有没结账的一轮、也没在自动转向 → 这一拍什么都不做：
+            // 没按键、也没有没结账的一轮、也没在自动转向/视角回中 → 这一拍什么都不做：
             // 过闸要拷一份可见页面快照（GameState.VisiblePages 内部 ToArray + 锁），
             // 空转会把游戏线程的页面锁白抢 33 次/秒（同 MouseHoldKeys 的省法）。
-            if (AnyArrowDown() || _burst || _seekTarget != null)
+            if (AnyArrowDown() || _burst || _seekTarget != null || _recenter)
             {
                 Tick();
             }
@@ -287,6 +552,9 @@ internal static class CameraTurnKeys
     {
         try
         {
+            // 视角回中优先独占这一拍（用户刚按的那一下要立刻接管；手动转/自动转向都让位）
+            if (_recenter) { StepRecenter(); return; }
+
             // 自动转向优先独占这一拍：它自己会算该往哪转，玩家的方向键在这期间让位
             // （玩家一按方向键就交还控制，见 StepSeek）。
             if (_seekTarget != null) { StepSeek(); return; }
@@ -494,11 +762,14 @@ internal static class CameraTurnKeys
     }
 
     /// <summary>此刻能不能转（闸表见类注释，顺序与那里一一对应）。
-    /// <paramref name="why"/> 是给日志用的中文理由。</summary>
-    static bool Allowed(out string why)
+    /// <paramref name="why"/> 是给日志用的中文理由。
+    /// <para><paramref name="recenter"/> = 这次是「视角回中」那条路：它有自己的开关
+    /// （<see cref="RecenterEnabled"/>），不受「方向键转镜头」那个开关影响，其余闸门完全共用。</para></summary>
+    static bool Allowed(out string why, bool recenter = false)
     {
         why = "";
-        if (!Enabled) { why = "开关关着"; return false; }
+        bool on = recenter ? RecenterEnabled : Enabled;
+        if (!on) { why = recenter ? "视角回中开关关着" : "开关关着"; return false; }
         if (!GameState.IsInGame) { why = "非游戏内（主菜单/加载）"; return false; }
 
         // 游戏自己的"输入态"判据（同 KeyFocusReclaim.IsUiInputMode 抄的那一句 GSUIPage.cs:199）：
@@ -573,6 +844,20 @@ internal static class CameraTurnKeys
     {
         try { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
         catch { return false; }
+    }
+
+    /// <summary>短句播报（回中/锁定中这种即时确认，打断当前那句——用户 2026-10-23 要的是"按下就有回应"）。</summary>
+    static void Speak(string text)
+    {
+        try { A11yTolk.Speak(text, interrupt: true); }
+        catch (Exception ex) { A11yLog.Warning($"[镜头键] 播报异常: {ex.Message}"); }
+    }
+
+    /// <summary>日志里怎么称呼一个 Actor（拿不到名字给"?"；与 <c>GameTargetLock.ActorName</c> 同口径）。</summary>
+    static string ActorName(AActor? actor)
+    {
+        if (actor == null) return "无";
+        try { return actor.GetName() ?? "?"; } catch { return "?"; }
     }
 
     static float YawOf(APlayerController pc)

@@ -440,6 +440,14 @@ public static class SettingsRegistry
         // 与加这个功能之前完全一致）。放在「界面显示」这一组（该组里两条也都是键盘/输入相关的）。
         Bool(UiGroup, "ui.arrowCamera", "方向键转镜头", true,
             () => CameraTurnKeys.Enabled, CameraTurnKeys.SetEnabled);
+        // 「视角回中」（2026-10-23 用户需求）：游戏内按分号键，把镜头转回"角色正前方 + 游戏默认俯仰"，
+        // 约 0.4 秒滑过去；游戏原生锁定着怪时不回中，只念一句「原生锁定中」
+        // （机制、锁定判据、缓出曲线、实机排查判据见 A11yMod/CameraTurnKeys.cs 的 RequestRecenter）。
+        // 单开一条、与「方向键转镜头」并列，理由同上一行：两件事各自都能一句话关掉；
+        // 加在这一组**末尾**（新条目一律加在最后，不动上面三条的位置——盲人靠"第几条"记路径）。
+        Bool(UiGroup, "ui.cameraRecenter", "视角回中", true,
+            () => CameraTurnKeys.RecenterEnabled, CameraTurnKeys.SetRecenterEnabled);
+
         _groups.Add(UiGroup);
 
         // ── 「键位设置」= 最后一条（2026-10-11 用户要求挪到最后；计划见 docs/键位自定义-实施计划.md）──
