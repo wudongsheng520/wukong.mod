@@ -859,7 +859,11 @@ internal static class BuildInfo
     ///    每个被挡下的身体打一次 `[Scan] boss 房间闸门：挡下 …（GUID）——同一场 boss 战的 …（GUID）正在战斗`。
     /// 构建 0 错误（35 个既有的可空性警告不变）。**待实机验收**：打白衣秀士时下键只念一只；回车锁定
     /// 不再出现"锁上了却打不到"的空转；换成云里雾/雾里云 那类同场多 boss 时两具都还扫得到。
-    internal const string ModVersion = "26.10.23";
+    /// 2026-10-24 发版（v26.10.24）：本轮两块——**分号键视角回中**（见上一条：`kb.camera.recenter`，
+    /// 默认分号键、原生锁定时让路、0.4 秒滑过去）与**白衣秀士 boss 房间闸门**（见上一条：一房多具里
+    /// 还没上场的那具不进敌人列表，锁定时也只念一句「还没上场」）；代码与 v26.10.23 之后那两次提交
+    /// 逐行一致，本轮没有新改动。两处都**待实机验收**（分号键收不收得到、打白衣秀士时下键是否只念一只）。
+    internal const string ModVersion = "26.10.24";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
