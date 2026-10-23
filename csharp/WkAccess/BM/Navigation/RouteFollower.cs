@@ -545,6 +545,7 @@ internal static class RouteFollower
             }
             A11yLog.Warning($"[路线跟随] 目标={_targetName}{(_interimMode ? "（接力落脚点）" : "")}"
                             + $"{(_relayActive ? $"（接力点第 {_relayIndex + 1}/{(_relayList?.Count ?? 0)} 段）" : "")}"
+                            + $"{(_planTransfers > 0 ? $"（规划路线，换乘 {_planTransfers} 次）" : "")}"
                             + $" 全长={_totalCm / 100f:F0}m 路径点={_path.Count}");
 
             // 2.5) 起步播报（立即执行，不等循环——避免被进度播报抢占/吞掉）
@@ -561,7 +562,10 @@ internal static class RouteFollower
                     ? null
                     : _interimMode
                         ? $"先走到落脚点，{_totalCm / 100f:F0}米"
-                        : $"前往{_targetName}，全长{_totalCm / 100f:F0}米";
+                        // 2026-10-24：路线网规划出来的行程，在原来那句后面补一句换乘次数
+                        // （用户口径「播报不要太啰嗦，发起导航的时候在原话上加句换乘x点就好」）。
+                        : $"前往{_targetName}，全长{_totalCm / 100f:F0}米"
+                          + (_planTransfers > 0 ? $"，换乘{_planTransfers}次" : "");
                 if (startLine != null) A11yTolk.Speak(startLine, interrupt: false);
             }
 
@@ -1091,6 +1095,11 @@ internal static class RouteFollower
     }
 
     static readonly List<CachedPath> _bundledPaths = new();
+    /// <summary>路线网规划器（2026-10-24）用：把已加载的内置路线交给它建网（只读遍历）。</summary>
+    internal static IReadOnlyList<CachedPath> BundledPaths => _bundledPaths;
+    /// <summary>路线网规划器（2026-10-24）用：单独问一次 NavMesh（不播报、不动任何跟随状态）——
+    /// 它拿去问"接驳段"能不能顺着走，问不通就按直线带过去。</summary>
+    internal static List<FVector>? NavPathForPlan(FVector a, FVector b) => ComputePathOnly(a, b, out _);
     const float CacheMatchCm = 5000f; // 起点/终点匹配半径 50m（2026-08-16：30→50，覆盖广谋Boss场地离NavMesh端点约37m的断口）
     /// <summary>端点匹配的高度闸门（2026-09-26）：内置路线端点原先只看平面距离，盘丝洞这类叠层图会把
     /// 「同一 X/Y、差几十米高」的两层误判成同一条路线的两端——实测 10:50/11:19 从落点b（落点a 同样）
@@ -1130,6 +1139,10 @@ internal static class RouteFollower
     static List<FVector>? _cachePath;
     /// <summary>上面那条折线配的目标坐标（2026-09-29）：目标换了就不是"接回原路线"了，不续接。</summary>
     static FVector _cacheGoal;
+    /// <summary>本次导航是不是**路线网规划器**排出来的、中途要换乘几次（2026-10-24）。
+    /// 只在起步播报里用一次：<c>「前往地狼，全长302米，换乘1次」</c>（用户口径：换乘播报别啰嗦，
+    /// 就在原来那句上加一句）；跟随途中到了换乘站一声都不出。0 = 不是规划出来的路线。</summary>
+    static int _planTransfers;
 
     /// <summary>内置路线文件（bundled-paths.json，随 mod 打包）。</summary>
     static string BundledPathFile => Path.Combine(
@@ -1716,6 +1729,7 @@ internal static class RouteFollower
         bool usedCache = false;
         bool rejoinSpoke = false;   // ⓪b 续接且已播过"带你回到路线上最近的点"（下面别叠"沿内置路线行走"）
         bool usedRelay = false;
+        _planTransfers = 0;         // 每一次规划都重算（2026-10-24）：这一轮没走规划器就没有换乘播报
 
         // ⓪ 接力点链优先（2026-09-20 用户方案）：命中就把"一次问 1413m"拆成"一段几十米"，
         //    每段都走同一个怪物导航；本段目标由 TryRelayLegPlan 写进 _goal*。
@@ -1765,6 +1779,23 @@ internal static class RouteFollower
             _cachePath = new List<FVector>(cachePath);
             _cacheGoal = goal;
             A11yLog.Warning("[路线跟随] 用内置路线（端点命中优先）");
+        }
+        // ①b 路线网规划（2026-10-24 用户要求）：没有"一条线直达"时，看能不能"接驳 + 换乘"走网内。
+        //    只对第一、二章生效（<see cref="RoutePlanner.AppliesHere"/>）；其余章节连试都不试，
+        //    老的两条路（单条直达 → 游戏自己问路）一个字不变。
+        //    规划结果是一整条折线（接驳段 + 若干段内置线 + 末段），交回去的还是原来那套跟随逻辑，
+        //    换乘站在折线上只是"接缝"，走过去自然接上——不需要另写一套状态机。
+        else if (RoutePlanner.TryPlan(origin, goal, out var plan) && plan.Path.Count >= 2)
+        {
+            newPath = plan.Path;
+            usedCache = true;
+            mode = "规划";
+            _planTransfers = plan.Transfers;
+            _cacheRouteNarrow = true;   // 与内置折线同口径：末端闸门/偏离续接都照旧生效
+            _cacheGateSpoke = false;
+            _cacheEndPt = newPath.Count > 0 ? newPath[newPath.Count - 1] : new FVector(goal.X, goal.Y, goal.Z);
+            _cachePath = new List<FVector>(newPath);
+            _cacheGoal = goal;
         }
         else
         {
