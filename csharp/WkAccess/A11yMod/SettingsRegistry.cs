@@ -274,6 +274,15 @@ public static class SettingsRegistry
 
         Bool(nav, "nav.beacon", "声呐导航", false,
             () => NavigationBeacon.IsEnabled, NavigationBeacon.SetEnabled);
+        // 声呐导航音量（2026-10-23 用户要求补）：这一路此前**没有**音量条，只有写死的距离地板 0.14
+        // ——玩家嫌吵只能整个关掉。现在补上，口径与后面几条音量完全一致：0~100、乘在距离衰减之上、
+        // 0 = 彻底静音（此时连声道都不占）。
+        // **位置按用户 2026-10-23 拍板紧跟在「声呐导航」后面**（开关 → 音量 → 响铃间隔，读起来顺）：
+        // 这是对"新条目一律追加在组尾"那条老规矩的一次**有意破例**，代价是后面五条的序号各 +1
+        // （扫怪/扫建筑/扫交互物音量、路标声呐、路标声呐音量）。用户知情并接受。
+        Int(nav, "nav.beaconVolume", "声呐导航音量",
+            100, 0, 100, 1, "%",
+            () => NavigationBeacon.BeaconVolume, NavigationBeacon.SetBeaconVolume);
         Int(nav, "nav.beaconInterval", "声呐响铃间隔",
             500, 100, 2000, 100, "秒",
             () => NavigationBeacon.BeaconIntervalMs, NavigationBeacon.SetBeaconIntervalMs);

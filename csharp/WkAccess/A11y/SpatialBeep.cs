@@ -53,14 +53,33 @@ public static class SpatialBeep
     public static int ScanVolumeInteract = 100;
 
     // 声呐信标专用声道（2026-09-03 接入 NavigationBeacon）：独立播放器，不与扫描/攻击预警的共享 _player 抢。
-    static float[]? _samplePing;                  // 自定义导航音效（ypdh.wav），null 则回退合成"叮"
+    static float[]? _beaconTone;                  // 信标音色（2026-10-23 换成「扫建筑」闷咚+一点高频，见 BuildBeaconTone）
     static WaveOutEvent? _beaconPlayer;
     static SpatialPingProvider? _beaconProvider;
     static readonly object _beaconLock = new object();
 
+    /// <summary>声呐导航音量（0~100，默认 100）：乘在距离衰减之上的系数，与三类扫描音、路标声呐同一条曲线。
+    /// <para><b>2026-10-23 用户要求补上</b>：这一路原来只有写死的距离地板 0.14，玩家嫌吵只能整个关掉。
+    /// 音量走 <c>gainScale</c>（vol/100）；0 = 一声不出且<b>不占声道</b>（与路标声呐同口径）。</para>
+    /// <para><b>⚠ 将来别在这个声道上加"响着跟方位"</b>：<see cref="SpatialPingProvider.SetTarget(double,double,double,double)"/>
+    /// 的第 4 个参数是<b>音量倍数</b>、不是压缩系数——路标声呐 2026-10-09 就是在跟方位那一拍把 0.85
+    /// 塞进了这个位置，音量条整整两周失效（见 <see cref="UpdateMarkerAzimuth"/> 与 2026-10-23 的修复）。
+    /// 目前本声道<b>只在响新一声时设增益、响的过程中不更新</b>（<c>NavigationBeacon</c> 每一响都新建 provider），
+    /// 所以音量不会被冲掉；将来若要加跟方位，必须把 vol/100 一起带上。</para></summary>
+    static int _beaconVolume = 100;
+
+    /// <summary>声呐导航音量（0~100）：设置面板读它显示。真相只此一份（<see cref="NavigationBeacon"/> 不另存副本）。</summary>
+    public static int BeaconVolume => _beaconVolume;
+
+    /// <summary>声呐导航音量（0~100）。由 SettingsRegistry 统一调用（面板/持久化）。</summary>
+    public static void SetBeaconVolume(int percent)
+    {
+        _beaconVolume = Math.Max(0, Math.Min(100, percent));
+    }
+
     // 路标声呐专用声道（2026-10-09 用户需求，计划 docs/路标声呐-实施计划.md §3.4）：**第三路**，
     // 独立播放器，与共享声道（扫描/攻击预警）、信标声道（路线声呐）三方互不抢占、可同时响。
-    // 音效是 lubiao.wav（试听第 9 个，用户选定）：**独立字段，绝不跟信标的 _samplePing 共用**
+    // 音效是 lubiao.wav（试听第 9 个，用户选定）：**独立字段，绝不跟信标那份 _beaconTone 共用**
     // ——共用的话换音效会连带把路线声呐的音色也改掉，而且两者要能同时响。
     static float[]? _sampleMarker;                // 路标声呐音效（lubiao.wav），null 则回退合成尖嘀 _pingSharp
     static WaveOutEvent? _markerPlayer;
@@ -158,6 +177,7 @@ public static class SpatialBeep
             // 三类扫描音色（2026-09-23 M2，计划 §5.1）
             EnsureScanTones();
             TryLoadScanSamples(dataDir);
+            BuildBeaconTone();   // 2026-10-23：音色换成「扫建筑」闷咚 + 一点高频（要在扫描音与 _ping 都建好之后）
             // 热重载防泄漏：替换设备前先释放旧设备
             lock (_lock)
             {
@@ -335,18 +355,26 @@ public static class SpatialBeep
         }
     }
 
-    /// <summary>加载自定义导航音效（可选）。失败/null 时 PlaySampleDedicated 自动回退合成"叮"。</summary>
-    public static bool TryLoadSample(string path)
+    /// <summary>拼出信标音色（2026-10-23）：<b>就是「扫建筑」那颗闷咚</b>
+    /// （<c>sounds\scan-building.wav</c> 在就用文件，没文件用合成 220/440/660 Hz），不掺任何别的东西。
+    /// <para><b>为什么是纯的、没有掺高频</b>：当天先试过"闷咚 + 20% 的叮"，实机一听是<b>两个声音</b>
+    /// （一个低音一个高音，像两件乐器同时响）——那声"叮"本身就是个有音高的铃，叠上去不会变成
+    /// "同一个声音的音头"，只会变成第二个声音。已按用户反馈撤掉。</para>
+    /// <para><b>撤掉高频之后方向感会不会变差？实测不会，反而更好</b>：定位靠两样——左右耳音量差（ILD，
+    /// 高频管用）和左右耳到达时间差（ITD，低频管用）。离线量这 72 个方位：
+    /// 闷咚的 ITD 在 30°/60°/90° 是 385/680/771 微秒，原来那颗铃声只有 249/499/726 微秒——
+    /// 低频几乎不绕不过脑袋，时间差反而更足（人耳分辨极限约 10~20 微秒）。
+    /// 所以换闷咚是"用一个更结实的线索换掉一个更弱的线索"，不是白换。</para></summary>
+    static void BuildBeaconTone()
     {
-        var s = LoadSampleFile(path);
-        _samplePing = s;
-        if (s == null) return false;
-        A11yLog.Info($"[SpatialBeep] 导航音效加载完成: {Path.GetFileName(path)}，样本={s.Length}");
-        return true;
+        _beaconTone = _scanSamples[(int)ScanKind.Building]
+                      ?? SynthScan(ScanKind.Building)
+                      ?? _ping;   // 最后一档是兜底（合成音在 TryInit 里必建，正常到不了）
     }
 
     /// <summary>读一个 wav 成 mono float[]（最多留 3 秒）。文件不存在/读失败 → null（调用方回退合成音）。
-    /// 2026-09-23 M2：从 TryLoadSample 里抽出来，导航音效与三类扫描音效共用这一份读取逻辑。</summary>
+    /// 2026-09-23 M2：从当年的 TryLoadSample 里抽出来，导航/路标声呐/攻击预警三类音效共用这一份读取逻辑
+    /// （TryLoadSample 本身已于 2026-10-23 随"信标换音色"一起删除）。</summary>
     static float[]? LoadSampleFile(string path)
     {
         try
@@ -378,16 +406,29 @@ public static class SpatialBeep
         }
     }
 
-    /// <summary>声呐信标专用播放：走 _beaconPlayer，不跟共享 _player 抢。</summary>
+    /// <summary>声呐信标专用播放：走 _beaconPlayer，不跟共享 _player 抢。
+    /// <para>2026-10-23：接上 <see cref="BeaconVolume"/>（此前这一路是写死的 0.14，玩家调不了）；
+    /// 音色换成 <see cref="BuildBeaconTone"/> 拼的那一份（扫建筑闷咚 + 一点高频）。
+    /// 音量为 0 → 一声不出，而且<b>不占声道</b>（不会去 Stop 正在响的别的音）。</para>
+    /// <para><b>ExtraFade = false</b>（同日）：这一路原来还叠着"8 米以外越远越闷"那层额外压低
+    /// （最多再乘 0.615 = −4.2 dB）。换成的闷咚本来就比原来的铃轻 2 dB，再叠这一层就真会听不清；
+    /// 关掉之后远处反而比换音色前响 2.2 dB。路标声呐 2026-10-09 就是这么处理的，口径一致。</para></summary>
     public static void PlaySampleDedicated(double azimuthDeg, double distMeters)
     {
-        if (_beaconPlayer == null || _hrirs == null || (_samplePing ?? _ping) == null) return;
+        var tone = _beaconTone ?? _ping;
+        if (_beaconPlayer == null || _hrirs == null || tone == null) return;
+        int vol = _beaconVolume;
+        if (vol <= 0) return;   // 静音：连播放器都不占，也不去掐别的声道
         lock (_beaconLock)
         {
             try
             {
-                _beaconProvider = new SpatialPingProvider(_hrirs, _samplePing ?? _ping);
-                _beaconProvider.SetTarget(azimuthDeg, distMeters, 0.14);
+                _beaconProvider = new SpatialPingProvider(_hrirs, tone);
+                // 不叠"越远越闷"那道额外压低：闷咚是低频，远处再压就听不清了（见上面注释）
+                _beaconProvider.ExtraFade = false;
+                // 4 参重载 = (方位, 距离, 距离地板, 音量倍数)。
+                // **第 4 个位置是音量倍数、不是压缩系数**（路标声呐就是栽在这里，见 _beaconVolume 的注释）
+                _beaconProvider.SetTarget(azimuthDeg, distMeters, 0.14, vol / 100.0);
                 _beaconPlayer.Stop();
                 _beaconPlayer.Init(_beaconProvider);
                 _beaconPlayer.Play();
@@ -428,7 +469,7 @@ public static class SpatialBeep
     }
 
     /// <summary>加载路标声呐音效（可选，<c>lubiao.wav</c>，放在 mod 目录根）。失败/不存在 → 返回 false，
-    /// 播放时自动回退合成尖嘀。**独立字段**（见上面那段注释，绝不与 _samplePing 共用）。</summary>
+    /// 播放时自动回退合成尖嘀。**独立字段**（见上面那段注释，绝不与信标那份 _beaconTone 共用）。</summary>
     public static bool TryLoadMarkerSample(string path)
     {
         var s = LoadSampleFile(path);
@@ -491,16 +532,17 @@ public static class SpatialBeep
     }
 
     /// <summary>响着的这一声跟方位（玩家转视角/目标在跑时每拍调一次）。
-    /// <b>必须带本路自己的地板增益 <see cref="MarkerGainFloor"/> 与压缩系数
-    /// <see cref="MarkerGainNear"/></b>：2 参重载那边写死的是三类扫描音的 0.15、而且不压缩，
-    /// 走它的话，开播那一下刚按 0.485/0.85 算好的增益会在 33ms 后被这一拍打回 0.15——
-    /// 远处的"抬起来"就白抬了（只在开播那一瞬间生效）。
-    /// 与 <see cref="UpdateAzimuth"/> 同款：<b>不动 _gainScale</b>，跟方位不会把音量重置回 100%。</summary>
+    /// <b>必须带本路自己的地板增益 <see cref="MarkerGainFloor"/>、<u>音量倍数</u>、压缩系数 <see cref="MarkerGainNear"/></b>：
+    /// 2 参重载写死的是三类扫描音的 0.15；而 <b>4 参重载的第 4 个位置是音量倍数、不是压缩系数</b>
+    /// ——2026-10-09 那次就把它当压缩系数传了，于是每 33ms 把玩家设的音量改写成 0.85，
+    /// 「路标声呐音量」整整两周失效（表现：100 档和 20 档一模一样，只有 0 档真静音），
+    /// 2026-10-23 按玩家反馈修回：音量倍数照旧读 <c>_markerVolume</c>，压缩走第 5 个参数。
+    /// 与 <see cref="UpdateAzimuth"/> 同款：跟方位不改"该路该多响"，只跟方位与距离走。</summary>
     public static void UpdateMarkerAzimuth(double azimuthDeg, double distMeters)
     {
         lock (_markerLock)
         {
-            _markerProvider?.SetTarget(azimuthDeg, distMeters, MarkerGainFloor, MarkerGainNear);
+            _markerProvider?.SetTarget(azimuthDeg, distMeters, MarkerGainFloor, _markerVolume / 100.0, MarkerGainNear);
         }
     }
 

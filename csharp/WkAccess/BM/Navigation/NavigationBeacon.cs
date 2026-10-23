@@ -39,6 +39,21 @@ internal static class NavigationBeacon
         A11yLog.Info($"[NavigationBeacon] 响铃间隔改为 {ms}ms");
     }
 
+    /// <summary>声呐导航音量（0~100，默认 100；设置菜单可调）。
+    /// <para><b>2026-10-23 用户要求补</b>：这一路原来根本没有音量条，只有写死的距离地板 0.14，
+    /// 玩家觉得太吵就只能整个关掉。0 = 彻底静音（此时连声道都不占）。</para>
+    /// <para><b>真值只放一份</b>在 <see cref="SpatialBeep.BeaconVolume"/>，这里只做转发、<b>不另存副本</b>
+    /// ——两份副本一旦不同步，就是"调了没反应"那一类 bug（路标声呐 2026-10-09 那次是另一种成因，
+    /// 见 <see cref="SpatialBeep.UpdateMarkerAzimuth"/> 的说明）。</para></summary>
+    public static int BeaconVolume => SpatialBeep.BeaconVolume;
+
+    /// <summary>设置声呐导航音量（0~100；设置菜单调用）。</summary>
+    public static void SetBeaconVolume(int percent)
+    {
+        SpatialBeep.SetBeaconVolume(percent);
+        A11yLog.Info($"[NavigationBeacon] 音量改为 {SpatialBeep.BeaconVolume}%");
+    }
+
     private static readonly object Sync = new object();
 
     private static bool _enabled;

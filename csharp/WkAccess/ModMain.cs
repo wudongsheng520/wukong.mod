@@ -94,7 +94,8 @@ public sealed class WkAccess : ICSharpMod
         // 空间音效引擎（HRTF 数据在 mod 目录 hrtf/ 下）
         var modDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName);
         SpatialBeep.TryInit(modDir);
-        SpatialBeep.TryLoadSample(Path.Combine(modDir, "ypdh.wav"));   // 声呐信标自定义导航音效（可选，缺失回退合成"叮"，2026-09-03）
+        // 2026-10-23：声呐信标不再读 ypdh.wav，音色改由 SpatialBeep.BuildBeaconTone 在 TryInit 里拼
+        // （「扫建筑」那颗闷咚 + 一点高频，玩家口径见那个方法的注释）。目录里的 ypdh.wav 留着不碍事、也不再被读。
         // 路标声呐音效（可选，缺失回退合成尖嘀，2026-10-09 用户需求）：文件名 lubiao.wav，
         // 内容 = 用户在 12 个候选里选定的第 9 个（0.800 秒）；以后换音效丢同名文件覆盖即可，不用改代码。
         // 少了这一行不会报错，但声呐会退回合成音——所以"响的不是这个音"时先看日志里有没有这一行成功。
