@@ -87,10 +87,14 @@ internal static class AutoPath
 
     static readonly Stopwatch Clock = Stopwatch.StartNew();
 
-    /// <summary>开关真值（设置项 <c>nav.autopath</c>，默认开）。唯一入口 <see cref="SetEnabled"/>
+    /// <summary>开关真值（设置项 <c>nav.autopath</c>，<b>默认开</b>）。唯一入口 <see cref="SetEnabled"/>
     /// （菜单）与 <see cref="SetEnabledFromConfig"/>（启动贴配置）——后者不校验声呐，
-    /// 因为启动时两项的先后由注册表定，校验会误伤（见 <see cref="SanitizeAfterLoad"/>）。</summary>
-    static bool _enabled;
+    /// 因为启动时两项的先后由注册表定，校验会误伤（见 <see cref="SanitizeAfterLoad"/>）。
+    /// <para><b>为什么这里必须写 <c>= true</c></b>：WkConfig.json 里<b>没有这个键</b>时
+    /// （全新安装、或从更老的版本升上来）<c>ApplyLoaded</c> 一句都不会调，字段初始值就是最终值——
+    /// 全仓的开关都是这个套路（模块字段的初值 = 注册表里的 def）。写成 false 就是"默认关"，
+    /// 与用户第 2 条口径（默认开启）相反。</para></summary>
+    static bool _enabled = true;
 
     /// <summary>本次导航里已经退出（进战斗/原生锁定/玩家转镜头）。<b>只有路线重算能清</b>
     /// （<see cref="OnRouteRecomputed"/>），这就是"解锁后不自动接回"那条口径的落点。</summary>
