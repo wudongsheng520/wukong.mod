@@ -29,9 +29,10 @@ namespace WkAccess.BM.Navigation;
 /// <para><b>三条保守规矩</b>（没有一条是为了"多规划几条"，全是为了不把玩家带沟里）：
 /// · **单行道**（设想文档 §四.2）：<c>oneway</c> 的边只建 From→To，反向根本不进图；
 /// · **接驳段必须问得通 NavMesh**（§四.3）：人离接驳点 3m 以上就真的问一次游戏寻路，问不通就换下一个
-///   候选——**绝不按直线把人带过墙**。候选按总里程排好序，第一条接不上自动退第二条（最多问 4 次）；
-/// · **总里程闸**：算出来的全程超过直线 1.5 倍再加 200m 就放弃，交回游戏导航——绕得离谱的"规划"
-///   比没有规划更糟（用户口径：有内置就用内置，没内置就游戏自己问路）。</para>
+///   候选——**绝不按直线把人带过墙**。候选按总里程排好序，第一条接不上自动退第二条（最多问 4 次）。
+/// <para><b>不设"绕多远就不规划"的闸</b>（2026-10-24 用户口径，原话「你管他要绕多远？只要能到达就行，
+/// 玩家听到要绕远路，是否还继续往下走是他的问题」）：只要网里**走得通**就规划出来，绕多远由玩家听了
+/// 全长和换乘次数自己决定。原来的"全程 > 直线×1.5 + 200m 就放弃"那条闸已经整条删掉。</para>
 /// </summary>
 internal static class RoutePlanner
 {
@@ -56,11 +57,10 @@ internal static class RoutePlanner
     /// <summary>上车那一段至少要走 1m：否则就是"人已经站在站点上、这趟线一米都不坐"＝纯走路，
     /// 那是游戏导航的活儿，不该由规划器假装规划出一条路线。</summary>
     const float MinRideCm = 100f;
-    /// <summary>换乘次数上限（正常第一/二章两三跳，超过就不接——链越长、接缝越多，风险比收益大）。</summary>
-    const int MaxTransfers = 3;
-    /// <summary>总里程闸：全程 &gt; 直线×1.5 + 200m 就放弃规划（§四.3 的"退"）。</summary>
-    const float DetourFactor = 1.5f;
-    const float DetourSlackCm = 20000f;
+    /// <summary>换乘次数硬上限——**只防"折线拼成一只怪兽"**，不是拿它判断路好不好走（2026-10-24 用户口径：
+    /// 只要能到达就规划）。Dijkstra 求的是最短链、节点不会重复，所以正常远达不到这个数；
+    /// 现在第一/二章实测最长的一条是村口→拨浪鼓1 的 11 次换乘。</summary>
+    const int MaxTransfers = 24;
 
     /// <summary>一条规划结果：折线 ＋ 换乘次数（只用于播报"换乘N次"与日志）。</summary>
     internal sealed class Plan
@@ -236,14 +236,9 @@ internal static class RoutePlanner
             if (p.Count > 0 && DistanceCm(p[p.Count - 1], goal) <= GoalAttachCm) AddPoint(p, goal);
             if (p.Count < 2) continue;
 
+            // 2026-10-24 用户口径：**不设"绕多远就不接"的闸**——只要能到达就规划，绕多远由玩家自己听播报后决定。
+            // （原来这里有一道"全程 > 直线×1.5 + 200m 就放弃"，已整条删除。）
             float planLen = PathLen(p);
-            if (planLen > straight * DetourFactor + DetourSlackCm)
-            {
-                A11yLog.Info($"[规划] 候选#{g.EntryIndex[c.Entry] + 1} 绕得太远（全程 {planLen / 100f:F0}m，"
-                             + $"直线 {straight / 100f:F0}m），不接");
-                continue;
-            }
-
             plan.Transfers = transfers;
             plan.AccessCm = accessLen;
             plan.NetCm = net;
