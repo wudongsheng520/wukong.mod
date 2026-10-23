@@ -30,9 +30,10 @@ namespace WkAccess.BM.Navigation;
 /// · **单行道**（设想文档 §四.2）：<c>oneway</c> 的边只建 From→To，反向根本不进图；
 /// · **接驳段必须问得通 NavMesh**（§四.3）：人离接驳点 3m 以上就真的问一次游戏寻路，问不通就换下一个
 ///   候选——**绝不按直线把人带过墙**。候选按总里程排好序，第一条接不上自动退第二条（最多问 4 次）。
-/// <para><b>不设"绕多远就不规划"的闸</b>（2026-10-24 用户口径，原话「你管他要绕多远？只要能到达就行，
-/// 玩家听到要绕远路，是否还继续往下走是他的问题」）：只要网里**走得通**就规划出来，绕多远由玩家听了
-/// 全长和换乘次数自己决定。原来的"全程 > 直线×1.5 + 200m 就放弃"那条闸已经整条删掉。</para>
+/// <para><b>不设"绕多远就不规划"的闸，换乘次数也不设上限</b>（2026-10-24 用户口径，原话「你管他要绕多远？
+/// 只要能到达就行，玩家听到要绕远路，是否还继续往下走是他的问题」，以及随后的「直接改为没有上限」）：
+/// 只要网里**走得通**就规划出来，绕多远、换几次乘，由玩家听了全长和换乘次数自己决定。
+/// 原先那条"全程 > 直线×1.5 + 200m 就放弃"的闸与"换乘上限"的闸都已整条删除。</para>
 /// </summary>
 internal static class RoutePlanner
 {
@@ -57,10 +58,10 @@ internal static class RoutePlanner
     /// <summary>上车那一段至少要走 1m：否则就是"人已经站在站点上、这趟线一米都不坐"＝纯走路，
     /// 那是游戏导航的活儿，不该由规划器假装规划出一条路线。</summary>
     const float MinRideCm = 100f;
-    /// <summary>换乘次数硬上限——**只防"折线拼成一只怪兽"**，不是拿它判断路好不好走（2026-10-24 用户口径：
-    /// 只要能到达就规划）。Dijkstra 求的是最短链、节点不会重复，所以正常远达不到这个数；
-    /// 现在第一/二章实测最长的一条是村口→拨浪鼓1 的 11 次换乘。</summary>
-    const int MaxTransfers = 24;
+    /// <summary>换乘次数**没有上限**（2026-10-24 第二次改口，用户原话「直接改为没有上限」）：
+    /// 只要能到达就规划，多少次换乘、绕多远都由玩家听播报后自己决定。
+    /// 不会死循环——Dijkstra 给的是最短链，每步 dist 严格变小，边权又都 ≥1m（零长条目建图时已丢弃），
+    /// 节点不可能重复，链一定在目标节点上自己结束。</summary>
 
     /// <summary>一条规划结果：折线 ＋ 换乘次数（只用于播报"换乘N次"与日志）。</summary>
     internal sealed class Plan
@@ -217,7 +218,6 @@ internal static class RoutePlanner
 
             int node = c.Exit;
             int transfers = 0;
-            bool ok = true;
             while (nextEntry[node] >= 0)
             {
                 int e = nextEntry[node];
@@ -228,9 +228,10 @@ internal static class RoutePlanner
                 trace.Add($"{Tag(g, e)} {g.Len[e] / 100f:F0}m");
                 transfers++;
                 node = to;
-                if (transfers > MaxTransfers) { ok = false; break; }
+                // 换乘次数**不设上限**（2026-10-24 用户口径：只要能到达就规划）。这里不会死循环：
+                // Dijkstra 给的是最短链，每一步 dist 都严格变小，而边权都 ≥1m（零长条目建图时已丢掉），
+                // 所以节点不可能重复、链一定会在目标节点上自己结束。
             }
-            if (!ok) continue;
 
             // 末段：目标站就在眼前（≤20m）才补直线指引
             if (p.Count > 0 && DistanceCm(p[p.Count - 1], goal) <= GoalAttachCm) AddPoint(p, goal);
