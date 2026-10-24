@@ -945,7 +945,13 @@ internal static class BuildInfo
     /// 构建 0 错误（35 个既有的可空性警告不变）。**待实机验收**：a) 导航中按 `\`，方向与"叮"在同一侧、
     ///    远近与"叮"一致；b) 按 `]` 听到的是「距离约N米」的总里程口径；c) 在土地庙页里按 `\` 不哑
     ///    （退回老口径）；d) 关掉声呐后按 `\` 同样不哑；e) 键位设置里两条都能改成别的键。
-    internal const string ModVersion = "26.10.24.3";
+    /// 2026-10-24 发版（v26.10.24.5）：本轮三块，都是当天做的——**路线网规划器**（见上条：第一、二章把
+    ///    内置路线当一张网找路，接驳→上车→换乘拼成一条折线，起步那句带着「换乘M次」）、
+    ///    **自动寻路**（见上条：「导航辅助」第 1 条、默认开，镜头自己跟着声呐那一声"叮"转）、
+    ///    **语音改跟声呐走**（见上条：`\`/手柄上十字念「右前，14米」，原来那句「前，距离约86米」
+    ///    挪到 `]` 键，到点播报与每 50 米那句的方位一并统一）。代码与 v26.10.24 之后那几次提交
+    ///    逐行一致，发版本身没有新改动；三块都**待实机验收**（换乘播报、镜头跟得住、播报与"叮"同向）。
+    internal const string ModVersion = "26.10.24.5";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
