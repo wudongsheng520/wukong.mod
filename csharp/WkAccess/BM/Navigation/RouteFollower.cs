@@ -688,9 +688,6 @@ internal static class RouteFollower
             _floorReplanCount = 0;
             _floorReplanTick = 0L;
             _lastTickZ = float.NaN;
-            // 卡住提醒复位（2026-10-24）：新导航从新位置重新计时
-            _stuckHasRef = false;
-            _stuckSpokeCount = 0;
             _tickEntry = GameFrameTick.Register("[路线跟随] 每 200ms 一拍", 200, FollowStep);
             A11yLog.Debug("[路线跟随] ✅ 已交给游戏每帧泵驱动（200ms 一拍，不再自起跟随线程）");
         }
@@ -1194,18 +1191,9 @@ internal static class RouteFollower
                 // 战斗期间**照常响**（2026-10-07 撤掉战斗闸门后：战斗中与战斗外一样）。独立声道，不与扫描/预警叮抢。
                 // 2026-10-09 用户新口径：**只在战斗主页面响**（背包/土地庙/修行页/mod 的门/CG 里停、回来立刻恢复）——
                 // 闸在 NavigationBeacon 内部（_uiGateOpen，由上面那趟投递里的 RefreshUiGate 刷新），这里照旧每轮喂一次。
-                // 卡住提醒（2026-10-24）：放在最后——前面所有该响的（到点/进度/换层/偏离）都响过了
-                // 还没走开，才轮到这一句。
-                if (hasPos && !inNarrow) CheckStuck(pos, projOff, projWalked);
-
                 if (hasPos)
                 {
-                    // 喂**沿线插值**的进度（2026-10-24 改，原来是顶点口径 _cumCm[near]）：
-                    // 顶点口径会把"还差 3.7 米才到拐角"报成"我已经在拐角上"，信标的弯道判定于是跳过这个弯，
-                    // 前探 12 米的锚点落到拐角**背后**——2026-10-24 10:49 浮屠界那道牢门就是这么怼上去的
-                    // （信标直指门洞南侧一米，人 6m/s 撞停 17 秒）。插值进度的误差在 0.1 米级，
-                    // 弯道能提前 12 米被看见，锚点会先落在拐点上、走到拐角再指门里。
-                    NavigationBeacon.Update(_path, _cumCm, projWalked, pos, yaw, new FVector(_goalX, _goalY, _goalZ));
+                    NavigationBeacon.Update(_path, _cumCm, walked, pos, yaw, new FVector(_goalX, _goalY, _goalZ));
                 }
 
                 // 2026-10-12 §4.2：原这里是 Thread.Sleep(200)（循环周期 600→200 于 2026-09-14，
@@ -1237,8 +1225,6 @@ internal static class RouteFollower
         _floorReplanCount = 0;             // 换层闸门复位（2026-10-24）
         _floorReplanTick = 0L;
         _lastTickZ = float.NaN;
-        _stuckHasRef = false;              // 卡住提醒复位（2026-10-24）
-        _stuckSpokeCount = 0;
         _cachePath = null;                 // 内置折线续接状态复位（2026-09-29）
         _cacheGoal = default;
         // 自动寻路（2026-10-24）：导航收工→运行时状态清零（不出声；开关与"退出"标记不动，
@@ -1250,74 +1236,6 @@ internal static class RouteFollower
             _owner = null;   // 导航结束：发起者解除绑定
             _backupGoal = null;   // 备用坐标一次性（2026-08-14）
         }
-    }
-
-    /// <summary>卡住提醒（2026-10-24）：导航中"人贴在原地不动"就出声。
-    /// <para><b>由来</b>（2026-10-24 10:49 浮屠界实录）：信标直指 11 米外的门洞，人 6 m/s 撞在门框上
-    /// 停死 17 秒。当时离路线只有 3.7 米（不到 18 米的偏离阈值）、又在同一层（z 只差 2 米），
-    /// "偏离"和"换层"两道闸门都不响——mod 从头到尾一个字没说，盲人只能干站着。</para>
-    /// <para><b>什么时候不说</b>：战斗中（站着打很正常）、非战斗主页面（在看菜单）、已经报过
-    /// "路线尽头"、离线超过 18 米（那是"偏离"那条线的事）。这四种情形一出现就把计时重置，
-    /// 免得"刚脱战/刚关菜单"立刻冤枉人一句。</para>
-    /// <para><b>说什么</b>：前方 10 米内有 ≥45° 的拐点 → 「前面是个拐角，往左右挪一挪，贴着拐过去」；
-    /// 否则 → 「前面挡着了就左右挪一挪，再朝信标走」。一次卡住最多 3 句、每句隔 10 秒，
-    /// 人挪出 1.5 米就重新计数。</para></summary>
-    /// <param name="pos">玩家坐标</param>
-    /// <param name="offCm">离路线的距离（<see cref="ProjectPolyline"/> 的 projOff）</param>
-    /// <param name="walkedCm">沿线进度（插值口径），用来找"前方有没有拐角"</param>
-    static void CheckStuck(FVector pos, float offCm, float walkedCm)
-    {
-        long now = Environment.TickCount;
-        if (!_stuckHasRef)
-        {
-            _stuckHasRef = true; _stuckRefPos = pos; _stuckSinceMs = now;
-            return;
-        }
-        float mx = pos.X - _stuckRefPos.X, my = pos.Y - _stuckRefPos.Y, mz = pos.Z - _stuckRefPos.Z;
-        float moved = (float)Math.Sqrt(mx * mx + my * my + mz * mz);
-        if (moved > StuckResetCm)
-        {
-            _stuckRefPos = pos; _stuckSinceMs = now; _stuckSpokeCount = 0;
-            return;
-        }
-        // 这些情形不算"卡住"：重置计时（不重置已说的次数——那是"这一次卡住"的账）
-        if (CombatGate.IsActive || !NavigationBeacon.UiGateOpen || _endReachedSpoken || offCm > OffRouteCm)
-        {
-            _stuckSinceMs = now;
-            return;
-        }
-        if (now - _stuckSinceMs < StuckWindowMs) return;
-        if (_stuckSpokeCount >= StuckMaxSpeaks) return;
-        if (_stuckSpokeCount > 0 && now - _stuckLastSpokeMs < StuckRepeatMs) return;
-
-        _stuckSpokeCount++;
-        _stuckLastSpokeMs = now;
-        bool turn = TryFindSharpTurnAhead(walkedCm, 1000f, 45f, out float turnAtCm);
-        string line = turn
-            ? "前面是个拐角，往左右挪一挪，贴着拐过去"
-            : "前面挡着了就左右挪一挪，再朝信标走";
-        A11yTolk.Speak(line, interrupt: true);
-        A11yLog.Warning($"[路线跟随] 卡住提醒（第 {_stuckSpokeCount}/{StuckMaxSpeaks} 次）："
-                        + $"{StuckWindowMs / 1000} 秒只挪了 {moved / 100f:F1}m，离路线 {offCm / 100f:F1}m"
-                        + (turn ? $"，前方 {turnAtCm / 100f:F1}m 有拐点" : "")
-                        + $"，人=({pos.X:F0},{pos.Y:F0},{pos.Z:F0})");
-    }
-
-    /// <summary>前方 <paramref name="spanCm"/> 以内第一个 ≥<paramref name="minDeg"/> 的拐点（沿线进度 cm）；
-    /// 找不到返回 false。卡住提醒用它决定说"前面有拐角"还是"前面挡着了"（2026-10-24）。</summary>
-    static bool TryFindSharpTurnAhead(float fromCm, float spanCm, float minDeg, out float atCm)
-    {
-        atCm = 0f;
-        for (int i = 1; i + 1 < _path.Count; i++)
-        {
-            float c = _cumCm[i];
-            if (c <= fromCm + 50f) continue;      // 已经过去的
-            if (c > fromCm + spanCm) break;       // 出窗了
-            double a1 = Math.Atan2(_path[i].Y - _path[i - 1].Y, _path[i].X - _path[i - 1].X) * 180.0 / Math.PI;
-            double a2 = Math.Atan2(_path[i + 1].Y - _path[i].Y, _path[i + 1].X - _path[i].X) * 180.0 / Math.PI;
-            if (Math.Abs(NormalizeDeg(a2 - a1)) >= minDeg) { atCm = c; return true; }
-        }
-        return false;
     }
 
     /// <summary>内置固定路线（2026-08-16）：随 mod 打包的已验证可走路线，反向复用解决 NavMesh 缺口
@@ -1404,20 +1322,6 @@ internal static class RouteFollower
     static long _floorReplanTick;
     /// <summary>上一拍的玩家高度（单拍 Z 跳变的判据；没在导航时是 NaN）。</summary>
     static float _lastTickZ = float.NaN;
-
-    // ── 卡住提醒（2026-10-24 实机 10:49 浮屠界那次加的）──
-    // 由来：信标直指 11 米外的门洞，人 6 m/s 撞在门框上停死 17 秒。当时人离路线只有 3.7 米
-    // （不到 18 米的偏离阈值）、又在同一层（z 只差 2 米）——"偏离"和"换层"两道闸门都不响，
-    // mod 从头到尾一个字没说，盲人只能干站着。这一支专门补这个盲区。
-    const float StuckResetCm = 150f;    // 挪出 1.5 米 = 这条不算卡住，重新计时
-    const long StuckWindowMs = 5000;    // 连续 5 秒没挪窝才提醒（3 秒太急：上香、看菜单都会站住）
-    const long StuckRepeatMs = 10000;   // 同一次卡住最多每 10 秒说一句
-    const int StuckMaxSpeaks = 3;       // 一次卡住最多说 3 句（再多就是噪音）
-    static bool _stuckHasRef;
-    static FVector _stuckRefPos;
-    static long _stuckSinceMs;
-    static int _stuckSpokeCount;
-    static long _stuckLastSpokeMs;
     static bool _cacheRouteNarrow;         // 本次导航用过内置折线（用过就整段收紧到达判定）
     /// <summary>内置路线续接的"走到头了"门槛（2026-09-29）：玩家离折线末点 15m 以内就判折线走完，
     /// 续接让位给正常收尾（末端闸门 / 截断续航换 NavMesh 小腿）。</summary>
