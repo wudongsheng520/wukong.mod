@@ -105,12 +105,24 @@ internal static class KeyboardHotkeys
 
     // ── 锁定目标的即时播报 ──────────────────────────────────
 
-    /// <summary>\：播报锁定目标的朝向（等价手柄短按上键：导航中报路线朝向，没导航时报实时方位距离）。</summary>
-    public static void SpeakLockHeading()
+    /// <summary>\：报**声呐信标此刻指的那个点**（等价手柄短按上键，2026-10-24 起；原来是"报锁定目标方位"）。
+    /// 导航中念「右前，14米」——与耳朵里那声"叮"同一个点、同一个数；声呐没信号时退回「前，距离约86米」；
+    /// 没在导航时报锁定目标的实时方位距离。三级回退都在 <see cref="NavMenu.OnUpShortPress"/> 那一处。</summary>
+    public static void SpeakBeaconHeading()
     {
-        Fire("\\ 锁定目标朝向");
-        if (!WorldKeyOk("\\ 锁定目标朝向")) return;
+        Fire("\\ 声呐方位");
+        if (!WorldKeyOk("\\ 声呐方位")) return;
         NavMenu.OnUpShortPress();
+    }
+
+    /// <summary>]：报**下一个节点的方位 + 沿路线还要走多少**（2026-10-24 从 `\` 挪过来，用户原话
+    /// 「移动到】键，就是键盘上反斜杠左边的那个键」）。念「前，距离约86米」，不含声呐——
+    /// 声呐那个还在 `\` 上，两条各管各的，都能在「键位设置」里改。</summary>
+    public static void SpeakNextNode()
+    {
+        Fire("] 节点方位");
+        if (!WorldKeyOk("] 节点方位")) return;
+        NavMenu.OnNextNodeKey();
     }
 
     /// <summary>Y：播报锁定目标的血量（口径与 <c>NavMenu.SpeakTarget</c> 那条实时播报一字不差）。

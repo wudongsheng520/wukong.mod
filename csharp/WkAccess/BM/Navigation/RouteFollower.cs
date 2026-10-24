@@ -39,6 +39,13 @@ namespace WkAccess.BM.Navigation;
 ///   （<see cref="ComputeHeading"/>），词一模一样，不需要玩家按键。见 <see cref="AnnounceNodeArrival"/>：
 ///   ① 替掉当时那一档"剩余N米"进度句（同一轮只出一声，不重复报同一个数）；
 ///   ② 顶点过密（沿线不足 10m）不念，防连珠炮；③ 窄桥上不念，让位给纠偏滴答。
+/// <b>2026-10-24（用户口径：玩家跟着声呐走、文字却念路线，两个方向对不上就懵）：语音一律改报声呐指的那个点</b>——
+///   `\` / 手柄上十字短按（<see cref="TrySpeakBeaconPoint"/>）、到点自动播报
+///   （<see cref="AnnounceNodeArrival"/>）、每 50m 进度句的方位词（<see cref="AnnounceProgress"/>）
+///   三处全部取<b>信标这一拍真正拿去出声的那一个点</b>（<see cref="NavigationBeacon.TryGetAnchor"/>，
+///   与"叮"同一个点、同一套公式），念「右前，14米」；原来那句「前，距离约86米」
+///   （<see cref="SpeakHeadingGuide"/>，一字未改）挪到 `]` 键，同时兼作"声呐没信号"时的回退。
+///   口径与取舍见 docs\声呐播报对齐-20261024.md。
 /// 2026-08-22：战斗闸门——跟随循环看到 CombatGate.IsActive 即整轮静默（线程保活不杀），
 ///   脱战自动续上；进战斗不再解锁/停导航（当时 NavMenu.OnCombatStarted 只退菜单）。
 /// <b>2026-10-07（盲人玩家反馈）：这一整套撤掉</b>——战斗中跟随循环与战斗外完全一样，
@@ -84,6 +91,12 @@ internal static class RouteFollower
     /// <summary>到点播报两点之间的最小沿线距离（10 米）。NavMesh 拐点一般在几十米以上，
     /// 但急弯/窄路会连着给出两三个很近的点，这条兜住"一个转弯念三遍"。</summary>
     const float NodeMinGapCm = 1000f;
+
+    // ── 声呐点播报（2026-10-24 用户口径：语音一律跟着"叮"走）──
+    /// <summary>声呐锚点多旧就不认（毫秒）。**与自动寻路的 <c>AutoPath.AnchorStaleMs</c> 同口径**——
+    /// 声呐 0.5 秒一响，3 秒没更新就等于"它此刻没在响"（在背包/土地庙页里被闸挡住、刚换图重锚定、
+    /// 路线挂起、刚发起导航还没算出锚点）。这时按键别拿"上一声"的老方向硬念，交给老口径接着说。</summary>
+    const long BeaconAnchorStaleMs = 3000;
     static float _goalX, _goalY, _goalZ;
     /// <summary>备用目标坐标（2026-08-14）：主坐标（Boss 实测活动区，水面/崖下）NavMesh 不可达时，
     /// 用备用坐标（areas.json 岸边点）重试寻路。一次性，用完即清。</summary>
@@ -260,6 +273,73 @@ internal static class RouteFollower
     }
 
     /// <summary>
+    /// 声呐指哪儿就念哪儿（2026-10-24 用户口径：「比如声呐现在在我右前方14米，那就播报右前14米」）。
+    /// <para>取的是信标这一拍**真正拿去出声的那一个点**（<see cref="NavigationBeacon.TryGetAnchor"/>：
+    /// 平时是路线前探 12 米那一点、窄桥上是"桥面中线前方 3.5 米"），用与"叮"**完全同一套公式**
+    /// 算方位与距离（相对相机顺时针方位角 ＋ 三维米数），所以耳朵里"叮"在哪儿、嘴上就念哪儿，
+    /// 不会再出现"叮在右耳、嘴上说左前"。词短、不带"约"、不带方向词后缀，导航中反复听不啰嗦。</para>
+    /// <para>返回 false（由调用方按老口径接着念，见 <c>NavMenu.OnUpShortPress</c>）的四种情况：
+    /// ① 没在导航；② 声呐没开／被页面闸挡住；③ 刚发起导航、锚点还没算出来；
+    /// ④ 锚点超过 <see cref="BeaconAnchorStaleMs"/> 没更新（在菜单里站了一会儿）。</para>
+    /// </summary>
+    public static bool TrySpeakBeaconPoint()
+    {
+        try
+        {
+            if (!_running || _path.Count < 2) return false;
+            // 先便宜地问一句有没有锚点（只读一把短锁），免得白跑一趟游戏线程
+            if (!NavigationBeacon.TryGetAnchor(out _, out long ageMs, out _) || ageMs > BeaconAnchorStaleMs) return false;
+
+            FVector pos = default;
+            double yaw = 0;
+            bool hasPos = false;
+            FThreading.RunOnGameThread(() =>
+            {
+                var player = WkUtils.GetControlledPawn();
+                if (player != null && !player.IsDestroyed)
+                {
+                    pos = player.GetActorLocation();
+                    yaw = PathGuidance.GetPlayerYaw();
+                    hasPos = true;
+                }
+            });
+            if (!hasPos) return false;
+            if (!TryGetBeaconHeading(pos, yaw, out double az, out double distM, out bool narrow)) return false;
+
+            string text = $"{HeadingToWord(az)}，{distM:F0}米";
+            A11yLog.Info($"[路线跟随] 声呐播报: 相机={yaw:F0}° 相对={az:F0}° 锚点距={distM:F1}m"
+                         + $"{(narrow ? "（窄桥中线）" : "")} 锚点存了{ageMs}ms -> {text}");
+            A11yTolk.Speak(text, true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[路线跟随] 声呐播报异常: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 「声呐锚点 → 方位 + 距离」的**唯一地基**（<see cref="TrySpeakBeaconPoint"/>、到点自动播报、
+    /// 每 50m 进度句的方位词三处共用一份，保证三处说的方向永远和"叮"一致）。
+    /// <para><paramref name="az"/> = 相对相机顺时针 0..360（<see cref="HeadingToWord"/> 与
+    /// <see cref="EnvironmentScanner.AzimuthToWord"/> 都能直接吃）；<paramref name="distM"/> = 三维米数，
+    /// **就是信标那一句"叮"用的同一个数**（<c>DistanceCm / 100</c>，含高低差）；
+    /// <paramref name="narrow"/> = 这一点是窄桥中线（只给日志用）。</para>
+    /// <para>返回 false = 没锚点或锚点太旧（超过 <see cref="BeaconAnchorStaleMs"/>）。</para>
+    /// </summary>
+    static bool TryGetBeaconHeading(FVector pos, double yaw, out double az, out double distM, out bool narrow)
+    {
+        az = 0; distM = 0; narrow = false;
+        if (!NavigationBeacon.TryGetAnchor(out FVector a, out long ageMs, out narrow)) return false;
+        if (ageMs > BeaconAnchorStaleMs) return false;
+        double ang = Math.Atan2(a.Y - pos.Y, a.X - pos.X) * 180.0 / Math.PI;   // 与 NavigationBeacon 同一个公式
+        az = ((ang - yaw) % 360.0 + 360.0) % 360.0;
+        distM = DistanceCm(pos, a) / 100.0;
+        return true;
+    }
+
+    /// <summary>
     /// 「方位 + 剩余距离」的**唯一口径**（2026-10-05 从 <see cref="SpeakHeadingGuide"/> 里抽出来）：
     /// 短按上键/反斜杠问方向、导航中到点自动播报（<see cref="AnnounceNodeArrival"/>）两条路都走这里，
     /// 保证用户听到的词完全一致。
@@ -314,6 +394,11 @@ internal static class RouteFollower
     /// <para>口径：跨过一个路径点（NavMesh 拐点／内置折线的中间点）就自动念一次
     /// 「方位，距离约N米」——走的是和短按上键/反斜杠**同一段代码**（<see cref="ComputeHeading"/>），
     /// 词一模一样，玩家一个字都不用按。</para>
+    /// <para><b>2026-10-24 改口径（用户定：自动播报也跟声呐走）</b>：念的内容换成
+    /// **声呐指的那个点**（<see cref="TryGetBeaconHeading"/>，与"叮"同一个点、同一个数），
+    /// 词也从「距离约N米」缩成「右前，14米」——和 `\` 那句一字不差。声呐没信号（在背包/土地庙页里、
+    /// 刚换图重锚定、路线挂起）才退回原来的路线口径（<see cref="ComputeHeading"/>：「前，距离约86米」）。
+    /// 触发条件**一个没动**（还是"跨过新路径点"），所以节拍与以前一样。</para>
     /// <para>四种情况不出声：① 没跨过新点（<paramref name="projWalked"/> 没越过下一个点的累计距离）；
     /// ② 新点离上次出声的点不足 <see cref="NodeMinGapCm"/>（顶点过密防连珠炮）；③ 距上次出声不足
     /// <see cref="NodeMinIntervalMs"/>（高速移动防互相掐断成结巴）；④ 剩下的路已不足到达半径
@@ -333,14 +418,28 @@ internal static class RouteFollower
             if (remaining < ArriveCm) return false;      // 最后一下由"已到达X"说
             long now = Environment.TickCount;
             if (_lastNodeTick != 0L && now - _lastNodeTick < NodeMinIntervalMs) return false;
-            int near = Math.Min(passed, _path.Count - 1);
-            if (!ComputeHeading(pos, yaw, near, out double az, out double distM, out bool truncated, out float tailGap))
-                return false;                            // 已到路线尽头：自动播报不吭声（想问就短按上键）
-            string text = $"{HeadingToWord(az)}，距离约{distM:F0}米";
+
+            string text;
+            string source;
+            if (TryGetBeaconHeading(pos, yaw, out double baz, out double bdistM, out bool bnarrow))
+            {
+                text = $"{HeadingToWord(baz)}，{bdistM:F0}米";
+                source = $"声呐{(bnarrow ? "（窄桥中线）" : "")} 相对={baz:F0}° 锚点距={bdistM:F1}m";
+            }
+            else
+            {
+                int near = Math.Min(passed, _path.Count - 1);
+                if (!ComputeHeading(pos, yaw, near, out double az, out double distM, out bool truncated, out float tailGap))
+                    return false;                        // 已到路线尽头：自动播报不吭声（想问就按 ] 键）
+                text = $"{HeadingToWord(az)}，{distM:F0}米";
+                source = truncated
+                    ? $"路线（截断，末点距目标 {tailGap / 100f:F0}m 改用直线） 相对={az:F0}° 剩={distM:F1}m"
+                    : $"路线 相对={az:F0}° 剩={distM:F1}m";
+            }
+
             _lastNodeCm = _cumCm[passed];
             _lastNodeTick = now;
-            A11yLog.Info($"[路线跟随] 到点播报（第 {passed + 1}/{_path.Count} 点，沿线 {_cumCm[passed] / 100f:F0}m"
-                         + $"{(truncated ? $"，截断路线改用目标直线（末点距目标 {tailGap / 100f:F0}m）" : "")}）: {text}");
+            A11yLog.Info($"[路线跟随] 到点播报（第 {passed + 1}/{_path.Count} 点，沿线 {_cumCm[passed] / 100f:F0}m）: {text}｜{source}");
             A11yTolk.Speak(text, interrupt: true);   // 与短按上键/进度句同一个抢话口径：位置信息要最新的
             return true;
         }
@@ -1025,7 +1124,7 @@ internal static class RouteFollower
                     // （ComputeRoute 已把记账压在玩家所在的点上，那一句不会丢）。
                     bool nodeSpoke = !replanned && AnnounceNodeArrival(projWalked, pos, yaw);
                     if (nodeSpoke) _lastProgressM = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
-                    else AnnounceProgress(remaining, yaw, near);
+                    else AnnounceProgress(remaining, yaw, near, pos);
                 }
 
                 // 声呐信标（NavigationBeacon，接自大佬版）：导航中每 0.5 秒一声空间"叮"指向路线前方拐点
@@ -2253,16 +2352,22 @@ internal static class RouteFollower
     /// 2026-10-03：方位词按用户第二轮要求**保留**（原话「左前方xx米那个还是要留着的」）；
     /// 同一天早些时候删掉的是转向指令——原弯道播报 AnnounceTurn
     /// （"前方X米左转/右转" + 到点"左转/右转"）整段删除，见类注释。
+    /// <para><b>2026-10-24 改（用户口径「这个和声呐统一吧，毕竟是自动播报的，不要让玩家再懵逼了」）</b>：
+    /// 那个方位词**改取声呐指的方向**（<see cref="TryGetBeaconHeading"/>），与耳朵里的"叮"对齐；
+    /// 声呐没信号（被页面挡住、刚换图重锚定、路线挂起）才退回"当前段走向"的老口径。
+    /// 剩余米数照旧是**沿路线的总里程**（这一档的用处就是"离终点还有多远"），措辞不变。</para>
     /// </summary>
-    static void AnnounceProgress(float remaining, double yaw, int near)
+    static void AnnounceProgress(float remaining, double yaw, int near, FVector pos)
     {
         int bucket = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
         if (bucket < _lastProgressM - ProgressStepM + 1 && bucket > 0)
         {
             _lastProgressM = bucket;
-            string word = SegWord(near, yaw);
+            bool sonar = TryGetBeaconHeading(pos, yaw, out double baz, out _, out _);
+            string word = sonar ? EnvironmentScanner.AzimuthToWord(baz) : SegWord(near, yaw);
             A11yTolk.Speak($"剩余{bucket}米，{word}", true);
-            A11yLog.Info($"[路线跟随] 进度: 剩余{bucket}m，{word}");
+            A11yLog.Info($"[路线跟随] 进度: 剩余{bucket}m，{word}"
+                         + $"{(sonar ? $"（方位取声呐 相对={baz:F0}°）" : "（方位取路线当前段）")}");
         }
     }
 

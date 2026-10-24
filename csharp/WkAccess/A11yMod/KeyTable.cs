@@ -327,6 +327,7 @@ internal static class KeyTable
         return name switch
         {
             "Backslash" => "反斜杠键",
+            "RightBracket" => "右中括号键",   // 2026-10-24「报节点方位」的出厂键（在反斜杠左边）
             "Semicolon" => "分号键",   // 2026-10-23「视角回中」的出厂键（播报成"分号键"而不是"Semicolon键"）
             "BackSpace" => "退格键",
             "Enter" => "回车键",

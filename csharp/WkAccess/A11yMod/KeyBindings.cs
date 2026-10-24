@@ -132,10 +132,16 @@ internal static class KeyBindings
         KeyTable.Add("kb.scan.enemyBack", "反向扫描怪物", EKeys.I, KeyboardHotkeys.EnemyScanBack,
                      shift: KeyTable.Req.Yes);
         // ── 播报 6 条 ──
-        // \ 这个键上三个动作：裸键 = 锁定目标朝向、Alt+\ = 声呐信标、Shift+\ = 当前坐标
+        // \ 这个键上三个动作：裸键 = 报**声呐所指方位**（2026-10-24 起，原来是"报锁定目标方位"）、
+        // Alt+\ = 声呐信标、Shift+\ = 当前坐标
         // 裸键明写"Shift 与 Alt 都不许按"（2026-10-11 修正），否则后两条按不出来。
-        KeyTable.Add("kb.speak.heading", "报锁定目标方位", EKeys.Backslash, KeyboardHotkeys.SpeakLockHeading,
+        // 2026-10-24：条目 ID 故意**不改**（还是 kb.speak.heading）——玩家以前在「键位设置」里改过的键
+        // 继续有效，只是这个位置上的功能换成了"报声呐所指方位"；名字跟着改，菜单里一听就知道。
+        KeyTable.Add("kb.speak.heading", "报声呐方位", EKeys.Backslash, KeyboardHotkeys.SpeakBeaconHeading,
                      shift: KeyTable.Req.No, alt: KeyTable.Req.No);
+        // ] = 报**下一节点方位**（2026-10-24 用户新定的键：原来那句在 \ 上，用户要求挪到"反斜杠左边那个键"）。
+        // 这个物理键上只有这一条，修饰键不设限（按着 Shift 疾跑时也认，与 2026-10-06 那套口径一致）。
+        KeyTable.Add("kb.speak.nextnode", "报节点方位", EKeys.RightBracket, KeyboardHotkeys.SpeakNextNode);
         KeyTable.Add("kb.speak.coords", "报当前坐标", EKeys.Backslash, KeyboardHotkeys.SpeakCoords,
                      shift: KeyTable.Req.Yes);
         // H 自身状态（=手柄那一下：类型二 X / 类型一 RB）。
@@ -172,7 +178,7 @@ internal static class KeyBindings
         // N 在游戏世界里与界面里都空着（同一份 IMC dump 核过），2026-10-03 用户拍板换 N。
         KeyTable.Add("kb.speak.itemDesc", "念物品描述", EKeys.N, OnDescKey);
         // ── 菜单与操作 9 条 ──
-        // 声呐信标（Alt+\）与"报锁定目标方位"共用一个物理键，登记在它后面（先登记先赢）。
+        // 声呐信标（Alt+\）与"报声呐方位"共用一个物理键，登记在它后面（先登记先赢）。
         KeyTable.Add("kb.beacon.toggle", "声呐信标开关", EKeys.Backslash, KeyboardHotkeys.ToggleBeacon,
                      alt: KeyTable.Req.Yes);
         // L = 披挂页玩家属性菜单（手柄左摇杆单击）；世界里与界面里都空着

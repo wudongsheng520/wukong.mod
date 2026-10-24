@@ -2153,14 +2153,38 @@ public static class NavMenu
         catch (Exception ex) { A11yLog.Warning($"[NavMenu] Y 键血量播报异常: {ex.Message}"); }
     }
 
-    /// <summary>短按上键（Idle）：导航中 → 路线朝向引导；没在导航 → 播报当前锁定目标的实时方位/距离。
+    /// <summary>短按上键（Idle）：导航中 → 报**声呐所指的那个点**；没在导航 → 播报当前锁定目标的实时方位/距离。
     /// 2026-09-19 用户要求：问不到路（接力也没找到落脚点）时导航根本起不来，短按上键照样要知道
     /// 目标此刻在哪、多远，好朝那儿走几步重新锁。
-    /// <para>2026-10-09 起最前面多一格：<b>路标声呐钉着目标、且比锁定后挂</b> → 报声呐那个
-    /// （<see cref="TrySpeakSonarMarker"/>，用户口径"挂路标声呐和挂锁定是同级的，看谁后挂"）。</para></summary>
+    /// <para><b>2026-10-24 改（用户口径）</b>：以前导航中念的是"下一个路线节点"的方向与沿路线剩余里程
+    /// （「前，距离约86米」），可耳朵里"叮"指的却是十几米外那一点，两边方向常常对不上，玩家会懵。
+    /// 现在导航中先问 <see cref="RouteFollower.TrySpeakBeaconPoint"/>：念「右前，14米」，
+    /// **与"叮"同一个点、同一个数**；声呐没信号（在背包/土地庙页里、刚换图重锚定、路线挂起）才退回老口径
+    /// <see cref="RouteFollower.SpeakHeadingGuide"/>。原来那句挪到 `]` 键（<see cref="OnNextNodeKey"/>）。
+    /// 没在导航时行为**一字未改**（路标声呐 / 锁定目标 / 那句"未在导航中"）。</para>
+    /// <para>2026-10-09 那格（路标声呐钉着目标、且比锁定后挂 → 报声呐那个）现在只在**没在导航**时生效
+    /// ——导航中按键答复的唯一依据是导航的声呐（2026-10-24 用户口径）；两者真同时存在时，
+    /// 想听路标那个就先停下导航再按。</para></summary>
     public static void OnUpShortPress()
     {
+        if (RouteFollower.IsFollowing)
+        {
+            if (RouteFollower.TrySpeakBeaconPoint()) return;
+            RouteFollower.SpeakHeadingGuide();
+            return;
+        }
         if (TrySpeakSonarMarker()) return;
+        SpeakCurrentLockLive();
+    }
+
+    /// <summary>`]` 键（键盘，2026年10月24日用户定的新键位，"反斜杠左边那个键"）：
+    /// 报**下一个节点的方位 + 沿路线还要走多少**——就是原来 `\` 那句，用户原话
+    /// 「查看下一个节点的方位的这个播报也不要彻底删掉，而是移动到】键」。
+    /// <see cref="RouteFollower.SpeakHeadingGuide"/> 一字未改，照旧念「前，距离约86米」。</summary>
+    /// <para>没在导航时按用户口径：**有锁** → 报锁定目标的实时方位距离（<see cref="SpeakCurrentLockLive"/>）；
+    /// **没锁** → 那句「未在导航中」由同一个方法补上（两句话都在那一处，别在这里再写一遍）。</para>
+    public static void OnNextNodeKey()
+    {
         if (RouteFollower.IsFollowing)
         {
             RouteFollower.SpeakHeadingGuide();
