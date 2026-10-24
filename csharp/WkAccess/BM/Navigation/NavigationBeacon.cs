@@ -24,6 +24,15 @@ internal static class NavigationBeacon
 
     private const float AdvanceThresholdCm = 180f;
 
+    /// <summary>"这个顶点算急折"的门槛（2026-10-24 加，见 <see cref="ClampToBend"/>）。
+    /// 定为 35°：直路前探 12 米在 30° 以内的缓弯够用，35° 以上再照 12 米切过去就会撞墙。</summary>
+    private const float BendClampDeg = 35f;
+
+    /// <summary>急折时瞄"拐点之后再往前这么多"。不能大：折角 52° 时，从拐点前 10 米瞄"拐点后 2 米"，
+    /// 这条直线离拐点旁的门中线还有 2.07 米（门宽不到 1.8 米）——照样是撞门柱；瞄"拐点后 1 米"是 1.4 米，
+    /// 到拐点前 4~5 米再看就已在门口正中。所以只取 1 米，留一点点提前量。</summary>
+    private const float BendClampPastCm = 100f;
+
     private static int _beaconPingIntervalMs = 500;   // 响一声间隔（1800→500 于 2026-09-14 按用户要求 = 半秒一次；本分支基线为 9.11 稳定版）；设置菜单可调
 
     /// <summary>声呐响铃间隔（毫秒），设置菜单可调。</summary>
@@ -80,6 +89,10 @@ internal static class NavigationBeacon
     private static int _routeSignature;
 
     private static long _lastDiagnosticLog;
+
+    // 急折收窄那行日志的节流与去重（2026-10-24）
+    private static long _lastBendLog;
+    private static float _lastBendTargetCm = -1f;
 
     // ── 自动寻路（2026-10-24）读的"信标这一拍瞄哪儿"快照 ──────────────────────────────
     //
@@ -142,6 +155,7 @@ internal static class NavigationBeacon
             _routeSignature = 0;
             _lastPing = 0L;
             _lastDiagnosticLog = 0L;
+            _lastBendTargetCm = -1f;   // 换了路线，急折日志重新记一次
             _hasAnchorPos = false;   // 自动寻路：换了路线，旧锚点立刻作废（等第一声重新锚定）
         }
     }
@@ -339,6 +353,10 @@ internal static class NavigationBeacon
             }
             b = Interpolate(path, cumulative, num4);
         }
+        // 2026-10-24：12 米前探点要是指到了"急折拐点的另一边"，就是让人走直线切过去（撞门柱/撞墙）。
+        // 这一步只改"这一拍指哪儿"，不动 _anchorCm 那套滚动状态——所以既不会打乱进度推进，
+        // 也不会在拐点处来回跳（见 ClampToBend 注释里的实测数字）。
+        b = ClampToBend(path, cumulative, player, b, num4);
         double num8 = NormalizeClockwise(Math.Atan2(b.Y - player.Y, b.X - player.X) * 180.0 / Math.PI - yaw);
         double num9 = DistanceCm(player, b) / 100.0;
         PublishAnchor(b, narrow: false);   // 自动寻路：与这一声"叮"完全同一个点（计划 §三"瞄准点"）
@@ -422,8 +440,89 @@ internal static class NavigationBeacon
         return float.MaxValue;
     }
 
-    private static double DistanceCm(FVector a, FVector b)
+    /// <summary>把"这一拍要指的点"从 12 米前探拉回到即将经过的急折拐点之后（2026-10-24）。
+    ///
+    /// <para><b>为什么加</b>：2026-10-24 10:49 用户在浮屠界下层的楼梯口卡住（(96048,57144,-40312)，
+    /// 距目标还有八百多米）。那里路线折 <b>52.2°</b>（折点 (96273,57418)，人离折点 3.55 米），
+    /// 而信标按"直路前探 12 米"把锚点放在折点之后 11 米处；把这条直线量出来：
+    /// 距牢门中线只有 <b>0.28 米</b>、距左门柱 0.54 米。人 6 m/s 冲过去 = 切角 = 撞门柱，
+    /// 于是原地打滑——11:09:21~11:13:49 的日志正好是"自动寻路每一拍 误差 -3°~+3°、锚点距 8~17m"，
+    /// 即镜头瞄得准准的，瞄的却是那根门柱。</para>
+    ///
+    /// <para><b>为什么不用进度</b>：24.7 那版拿"已走里程"去比拐点，而投影在折角处会跳到下一段，
+    /// 里程一越过去就判成"拐点已过" → 那版等于没生效（用户「没卵用」）。这里改成从
+    /// <b>最近的那一段</b>往后数顶点，与进度无关：折角前 4 个顶点内、且折角比当前前探点更近，
+    /// 就把指向收到"折点之后再往前 1 米"（瞄太远仍是切角，见 <see cref="BendClampPastCm"/>）。</para>
+    ///
+    /// <para><b>只改指向</b>：返回的就是这一拍拿去出声、给自动寻路转镜头的那个点；
+    /// <c>_anchorCm</c> 那套滚动推进一个字节都不动，所以到达判定、下一档前探、窄桥中线都不受牵连。
+    /// 缓弯（&lt;<see cref="BendClampDeg"/>）与折点比当前前探点还远的情况一律原样返回。</para></summary>
+    private static FVector ClampToBend(IReadOnlyList<FVector> path, IReadOnlyList<float> cumulative,
+                                      FVector player, FVector lead, float leadProgressCm)
     {
+        int n = path.Count;
+        if (n < 3) return lead;
+
+        // ① 找离人最近的那一段（平面距离；折角判定本来就只在 XY 上做）
+        int near = 0;
+        double bestD2 = double.MaxValue;
+        for (int i = 0; i < n - 1; i++)
+        {
+            double ax = path[i].X, ay = path[i].Y;
+            double dx = path[i + 1].X - ax, dy = path[i + 1].Y - ay;
+            double len2 = dx * dx + dy * dy;
+            double t = len2 <= 0.0001 ? 0.0 : ((player.X - ax) * dx + (player.Y - ay) * dy) / len2;
+            if (t < 0.0) t = 0.0; else if (t > 1.0) t = 1.0;
+            double qx = ax + dx * t, qy = ay + dy * t;
+            double d2 = (player.X - qx) * (player.X - qx) + (player.Y - qy) * (player.Y - qy);
+            if (d2 < bestD2) { bestD2 = d2; near = i; }
+        }
+
+        double leadD = Math.Sqrt((lead.X - player.X) * (lead.X - player.X) + (lead.Y - player.Y) * (lead.Y - player.Y));
+
+        // ② 从最近那一段的末端往后看 4 个顶点：碰到急折且比当前前探点更近 → 收到折点之后
+        for (int k = near + 1; k < n - 1 && k <= near + 4; k++)
+        {
+            double a1 = Math.Atan2(path[k].Y - path[k - 1].Y, path[k].X - path[k - 1].X) * 180.0 / Math.PI;
+            double a2 = Math.Atan2(path[k + 1].Y - path[k].Y, path[k + 1].X - path[k].X) * 180.0 / Math.PI;
+            double def = a2 - a1;
+            while (def > 180.0) def -= 360.0;
+            while (def < -180.0) def += 360.0;
+            if (Math.Abs(def) < BendClampDeg) continue;
+
+            double vd = Math.Sqrt((path[k].X - player.X) * (path[k].X - player.X)
+                                + (path[k].Y - player.Y) * (path[k].Y - player.Y));
+            if (vd >= leadD) break;      // 折点还在前探点之外：这一拍照原样（下一拍再收）
+
+            float total = cumulative[n - 1];
+            float target = cumulative[k] + BendClampPastCm;
+            if (target > total) target = total;
+            if (target <= cumulative[k]) target = Math.Min(total, cumulative[k] + 50f);
+
+            FVector clamped = Interpolate(path, cumulative, target);
+            LogBendClamp(def, vd, cumulative[k], leadProgressCm, target);
+            return clamped;
+        }
+
+        return lead;
+    }
+
+    /// <summary>急折收窄的日志（3 秒节流、且只在锚点真的换了个地方时记）——实机对账就看这一行。</summary>
+    private static void LogBendClamp(double def, double vertexDistCm, float vertexProgressCm, float leadProgressCm, float targetCm)
+    {
+        lock (Sync)
+        {
+            long now = DateTime.UtcNow.Ticks / 10000;
+            if (now - _lastBendLog < 3000) return;
+            if (Math.Abs(targetCm - _lastBendTargetCm) < 100f) return;
+            _lastBendLog = now;
+            _lastBendTargetCm = targetCm;
+        }
+        A11yLog.Info($"[NavigationBeacon] 急折收窄：折角 {def:F0}°、折点在前方 {vertexDistCm / 100f:F1}m（沿线 {vertexProgressCm / 100f:F0}m），"
+                   + $"前探点由 {leadProgressCm / 100f:F0}m 收到 {targetCm / 100f:F0}m");
+    }
+
+    private static double DistanceCm(FVector a, FVector b)    {
         double num = b.X - a.X;
         double num2 = b.Y - a.Y;
         double num3 = b.Z - a.Z;
