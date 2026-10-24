@@ -2099,24 +2099,26 @@ public static class NavMenu
     }
 
     /// <summary>锁定中短按下键（2026-08-17 怪物锁改导航后，与交互锁同款）：
-    /// 导航由怪物锁发起 → 路线方向引导；否则（锁在但导航被切走/无导航）→ 播报锁定目标方位血量。
+    /// 导航由怪物锁发起 → 方向引导；否则（锁在但导航被切走/无导航）→ 播报锁定目标方位血量。
+    /// <para>2026-10-24：导航中的方向引导改走 <see cref="SpeakNavHeading"/>（先声呐点，声呐没信号才老那句）。</para>
     /// <para>2026-10-05：槽空但游戏原生锁着时也走播报（<see cref="NativeLockPoint"/>）——
     /// 以前那种情况直接掉到"扫怪"，用户按一下想听这只怪在哪、结果又扫了一遍。</para></summary>
     public static void SpeakEnemyLocked()
     {
         if (_enemyLock != null && RouteFollower.CurrentOwner == _enemyLock)
         {
-            RouteFollower.SpeakHeadingGuide();
+            SpeakNavHeading();
             return;
         }
         SpeakTarget(_enemyLock ?? NativeLockPoint("手柄短按下键"));
     }
 
-    /// <summary>锁定中短按右键（2026-08-30 方案二）：导航中→方向引导；到达/无导航→播报锁定交互物实时方位距离。</summary>
+    /// <summary>锁定中短按右键（2026-08-30 方案二）：导航中→方向引导；到达/无导航→播报锁定交互物实时方位距离。
+    /// <para>2026-10-24：导航中的方向引导改走 <see cref="SpeakNavHeading"/>（先声呐点，声呐没信号才老那句）。</para></summary>
     public static void SpeakInteractLocked()
     {
         if (_interactLock != null && RouteFollower.CurrentOwner == _interactLock)
-            RouteFollower.SpeakHeadingGuide();
+            SpeakNavHeading();
         else
             SpeakTarget(_interactLock);
     }
@@ -2169,12 +2171,23 @@ public static class NavMenu
     {
         if (RouteFollower.IsFollowing)
         {
-            if (RouteFollower.TrySpeakBeaconPoint()) return;
-            RouteFollower.SpeakHeadingGuide();
+            SpeakNavHeading();
             return;
         }
         if (TrySpeakSonarMarker()) return;
         SpeakCurrentLockLive();
+    }
+
+    /// <summary>导航中"问方向"的**统一出口**（2026-10-24 用户口径：四个入口一个说法）：
+    /// 先报声呐指的那个点（<see cref="RouteFollower.TrySpeakBeaconPoint"/>，「右前，14米」），
+    /// 声呐没信号才退回老那句（<see cref="RouteFollower.SpeakHeadingGuide"/>，「前，距离约86米」）。
+    /// <para>四个入口：`\` 与手柄上十字（<see cref="OnUpShortPress"/>）、锁着怪按手柄下十字
+    /// （<see cref="SpeakEnemyLocked"/>）、锁着交互物按手柄右十字（<see cref="SpeakInteractLocked"/>）。
+    /// 用户原话「不要让玩家再懵逼了」——同一个导航里不能两套方向。</para></summary>
+    static void SpeakNavHeading()
+    {
+        if (RouteFollower.TrySpeakBeaconPoint()) return;
+        RouteFollower.SpeakHeadingGuide();
     }
 
     /// <summary>`]` 键（键盘，2026年10月24日用户定的新键位，"反斜杠左边那个键"）：
