@@ -236,6 +236,11 @@ internal static class NavigationBeacon
         }
     }
 
+    /// <summary>此刻在不在"战斗主页面"（= 声呐此刻该不该响）。只读快照，由
+    /// <see cref="RefreshUiGate"/> 每拍刷新。<b>2026-10-24 起给卡住提醒用</b>：在背包/土地庙页里
+    /// 人本来就不会动，不能把"看菜单"当成"撞墙"。</summary>
+    public static bool UiGateOpen => _uiGateOpen;
+
     public static void Update(IReadOnlyList<FVector> path, IReadOnlyList<float> cumulative, float walkedCm, FVector player, double yaw, FVector fallbackGoal)
     {
         // 只在战斗主页面响（2026-10-09 用户口径，见 RefreshUiGate）：非战斗主页面里一声不叮——
