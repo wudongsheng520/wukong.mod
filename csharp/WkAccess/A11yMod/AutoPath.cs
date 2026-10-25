@@ -6,7 +6,8 @@ using WkAccess.BM.Navigation;
 namespace WkAccess.A11yMod;
 
 /// <summary>
-/// 自动寻路（2026-10-24 用户需求；口径全在 docs\自动寻路-实施计划-20261024.md）：
+/// 自动转视角（原名「自动寻路」，2026-10-25 用户改名——它只转镜头、一步都不走，
+/// 叫"寻路"会让人以为会自己走路；2026-10-24 用户需求，口径全在 docs\自动转视角-实施计划-20261024.md）：
 /// <b>导航中、声呐信标在响时，镜头自动转到"叮"的方向，让"叮"永远落在正前方。</b>
 ///
 /// <para><b>只转镜头，什么都不按</b>：不注入移动、不自动跳、不自动交互——这一版只替玩家做
@@ -24,9 +25,9 @@ namespace WkAccess.A11yMod;
 ///
 /// <para><b>什么时候退场</b>（用户逐条拍的四条，别自行加第五条）：</para>
 /// <list type="number">
-/// <item><b>进战斗</b> → 退出，播「寻路暂停」；总开关保持开，任何一次路线重算都恢复（播「寻路恢复」）；</item>
+/// <item><b>进战斗</b> → 退出，播「转视角暂停」；总开关保持开，任何一次路线重算都恢复（播「转视角恢复」）；</item>
 /// <item><b>原生锁定</b>（游戏自己的 <c>LockTargetActor</c> 非空：手动锁/技能自动锁/剧情强锁）→ 退出，
-/// 播「寻路暂停」；<b>解锁后也不自动接回</b>，同样等路线重算——那期间镜头归游戏；</item>
+/// 播「转视角暂停」；<b>解锁后也不自动接回</b>，同样等路线重算——那期间镜头归游戏；</item>
 /// <item><b>玩家自己转镜头</b>（方向键、鼠标/右摇杆、分号键视角回中）→ 退出，<b>不出声</b>，
 /// 也是等路线重算才回来（不做"让路 N 秒自动接回"）；</item>
 /// <item>页面/开关被挡住（开了菜单、窗口不在前台…）→ <b>只是不写镜头，不算退出</b>——
@@ -43,7 +44,8 @@ namespace WkAccess.A11yMod;
 /// 单拍超过 <see cref="PlayerTurnDeg"/> 且<b>连续两拍同号</b>才算（防"游戏晚一帧才吃输入"那种
 /// 一次性的正负跳变）；两条都满足 = 玩家至少在用 200°/s 的速度掰镜头，此时让位是对的。</para>
 ///
-/// <para><b>开关</b>：设置菜单 →「导航辅助」→ 第一条「自动寻路」（<c>nav.autopath</c>，默认开）。
+/// <para><b>开关</b>：设置菜单 →「导航辅助」→ 第一条「自动转视角」（<c>nav.autopath</c>，默认开；
+/// <b>键名不改</b>——2026-10-25 只改了显示名，玩家以前存下的开关值照旧有效）。
 /// 三条规矩（用户定）：① <b>声呐没开时它处于"关"的状态</b>（声呐是前提）；② 玩家在菜单里硬开、
 /// 而声呐没开 → 只念一句「需开启声呐导航」、<b>依旧是关</b>；③ 声呐被关掉 → 它跟着变成关
 /// （<b>要玩家再手动开一次</b>，不做"声呐回来它自己回来"）。</para>
@@ -103,7 +105,7 @@ internal static class AutoPath
     /// <summary>上一拍真的在接管（日志状态用；"接管/退出"各记一次，不每拍刷）。</summary>
     static bool _engaged;
 
-    /// <summary>这一整段导航已经念过「寻路暂停」没有（用户口径：同一段导航里只念一次，
+    /// <summary>这一整段导航已经念过「转视角暂停」没有（用户口径：同一段导航里只念一次，
     /// 战斗与原生锁定两个原因撞车、或反复进出战斗都不重复念）。导航收工/开关变动时才清。</summary>
     static bool _pauseSpoke;
 
@@ -120,7 +122,7 @@ internal static class AutoPath
     /// <summary>开关此刻是开是关（设置菜单/日志读它）。</summary>
     public static bool Enabled => _enabled;
 
-    /// <summary>声呐开着没有——「自动寻路」能不能被打开的唯一前提（第 3、4 条）。
+    /// <summary>声呐开着没有——「自动转视角」能不能被打开的唯一前提（第 3、4 条）。
     /// 设置菜单拿它做否决（开着才播「需开启声呐导航」），模块自己不再另判一次。</summary>
     public static bool CanEnable => NavigationBeacon.IsEnabled;
 
@@ -142,51 +144,51 @@ internal static class AutoPath
         {
             _enabled = false;
             ClearRuntime();
-            A11yLog.Info("[自动寻路] 打不开：声呐导航没开（声呐是前提，先开声呐）");
+            A11yLog.Info("[自动转视角] 打不开：声呐导航没开（声呐是前提，先开声呐）");
             return false;
         }
         _enabled = on;
         ClearRuntime();
-        A11yLog.Info($"[自动寻路] 开关：{(on ? "开" : "关")}");
+        A11yLog.Info($"[自动转视角] 开关：{(on ? "开" : "关")}");
         return true;
     }
 
     /// <summary>启动时贴配置用（<b>不校验声呐</b>）：注册表先按条目顺序贴配置，
-    /// 「自动寻路」排在「声呐导航」前面，此刻声呐还是默认值——在这里校验会把"两个都开着"的存档误关掉。
+    /// 「自动转视角」排在「声呐导航」前面，此刻声呐还是默认值——在这里校验会把"两个都开着"的存档误关掉。
     /// 真正的把关放到 <see cref="SanitizeAfterLoad"/>（全部贴完之后跑一次）。</summary>
     public static void SetEnabledFromConfig(bool on)
     {
         _enabled = on;
         ClearRuntime();
-        A11yLog.Info($"[自动寻路] 配置值：{(on ? "开" : "关")}");
+        A11yLog.Info($"[自动转视角] 配置值：{(on ? "开" : "关")}");
     }
 
     /// <summary>贴完配置后的收尾（<see cref="SettingsRegistry.Init"/> 末尾调一次）：配置里开着、
     /// 但声呐是关的 → 本次维持关闭（第 3 条"声呐没开时它处于关的状态"）。
     /// <b>只改内存、不回落盘</b>：这里不是玩家的操作，写进 WkConfig.json 会把"临时关了声呐"
-    /// 变成"永久关掉自动寻路"。</summary>
+    /// 变成"永久关掉自动转视角"。</summary>
     public static void SanitizeAfterLoad()
     {
         if (!_enabled || CanEnable) return;
         _enabled = false;
         ClearRuntime();
-        A11yLog.Info("[自动寻路] 配置里开着，但声呐导航没开 → 本次维持关闭（开声呐之后要手动再开它）");
+        A11yLog.Info("[自动转视角] 配置里开着，但声呐导航没开 → 本次维持关闭（开声呐之后要手动再开它）");
     }
 
     /// <summary>声呐开关变了（<see cref="NavigationBeacon.SetEnabled"/> 调，菜单与 Alt+\ 两条路都经过）。
-    /// 关掉 → 自动寻路跟着关（第 5 条：<b>要玩家再手动开一次</b>；同样只改内存不落盘）。</summary>
+    /// 关掉 → 自动转视角跟着关（第 5 条：<b>要玩家再手动开一次</b>；同样只改内存不落盘）。</summary>
     public static void OnBeaconChanged(bool on)
     {
         if (on || !_enabled) return;
         _enabled = false;
         ClearRuntime();
-        A11yLog.Info("[自动寻路] 声呐关了 → 自动寻路跟着关（要再开得手动开一次）");
+        A11yLog.Info("[自动转视角] 声呐关了 → 自动转视角跟着关（要再开得手动开一次）");
     }
 
     /// <summary>路线重算成功（<c>RouteFollower.ComputeRoute</c> 每成功一次都调）：这是<b>唯一的恢复入口</b>
     /// ——新导航、刷新路线、偏离重规划、截断续航、换乘下一段…全都算。
-    /// 只有"确实退出过"那一次才播「寻路恢复」（同一段导航里连续刷新路线不重复念）。
-    /// <para>战斗中还念「寻路恢复」没意义（下一拍立刻又退出去），所以那一下只记账不出声——
+    /// 只有"确实退出过"那一次才播「转视角恢复」（同一段导航里连续刷新路线不重复念）。
+    /// <para>战斗中还念「转视角恢复」没意义（下一拍立刻又退出去），所以那一下只记账不出声——
     /// 真的恢复了，接管的第一行日志会说话。</para></summary>
     public static void OnRouteRecomputed(string mode)
     {
@@ -194,13 +196,13 @@ internal static class AutoPath
         _paused = false;
         _prevYawSet = false;
         _turnSuspect = 0;
-        A11yLog.Info($"[自动寻路] 恢复（路线重算：{mode}）");
-        if (_enabled && NavigationBeacon.IsEnabled && !CombatGate.IsActive) Speak("寻路恢复");
+        A11yLog.Info($"[自动转视角] 恢复（路线重算：{mode}）");
+        if (_enabled && NavigationBeacon.IsEnabled && !CombatGate.IsActive) Speak("转视角恢复");
     }
 
     /// <summary>导航结束（到达/失败/被解除）：把运行时状态清掉，不出声。
     /// 开关与"退出"标记都不动——下一次导航的第一次路线重算会把 <c>_paused</c> 清掉；
-    /// 但"本段已念过寻路暂停"这个记账要清（下一段导航重新允许念一次）。</summary>
+    /// 但"本段已念过转视角暂停"这个记账要清（下一段导航重新允许念一次）。</summary>
     public static void OnRouteStopped()
     {
         _engaged = false;
@@ -268,7 +270,7 @@ internal static class AutoPath
             {
                 _engaged = true;
                 _logMs = now;
-                A11yLog.Info($"[自动寻路] 接管：跟信标｜锚点距 {flat / 100f:F0}m，误差 {err:F0}°"
+                A11yLog.Info($"[自动转视角] 接管：跟信标｜锚点距 {flat / 100f:F0}m，误差 {err:F0}°"
                              + $"（{(narrow ? "窄桥中线" : "路线点")}）");
             }
 
@@ -326,7 +328,7 @@ internal static class AutoPath
         return true;
     }
 
-    /// <summary>退出接管（第 6、9、12 条）：标记 + 一行日志；<c>speak</c> 为真时播「寻路暂停」
+    /// <summary>退出接管（第 6、9、12 条）：标记 + 一行日志；<c>speak</c> 为真时播「转视角暂停」
     /// （战斗与原生锁定两条路要出声，玩家转镜头不出声；同一段导航里只念一次）。
     /// <para>"退出"不等于"关开关"：开关还是开着的，只是这段导航不再抢镜头，
     /// 下一次路线重算（<see cref="OnRouteRecomputed"/>）自动回来。</para></summary>
@@ -337,10 +339,10 @@ internal static class AutoPath
         _prevYawSet = false;
         _fedDeg = 0f;
         _turnSuspect = 0;
-        A11yLog.Info($"[自动寻路] 退出（{reason}）");
+        A11yLog.Info($"[自动转视角] 退出（{reason}）");
         if (!speak || _pauseSpoke) return;
         _pauseSpoke = true;
-        Speak("寻路暂停");
+        Speak("转视角暂停");
     }
 
     /// <summary>5 秒一行状态日志：误差、这一拍喂了多少、锚点多远、是不是窄桥。
@@ -349,7 +351,7 @@ internal static class AutoPath
     {
         if (now - _logMs < LogMs) return;
         _logMs = now;
-        A11yLog.Info($"[自动寻路] 接管中：误差={err:F0}° 喂入={fedDeg:F1}° 锚点距={flat / 100f:F0}m"
+        A11yLog.Info($"[自动转视角] 接管中：误差={err:F0}° 喂入={fedDeg:F1}° 锚点距={flat / 100f:F0}m"
                      + $"{(narrow ? " 窄桥" : "")}");
     }
 
@@ -362,13 +364,13 @@ internal static class AutoPath
         _fedDeg = 0f;
         _turnSuspect = 0;
         _prevMs = 0L;
-        _pauseSpoke = false;   // 开关动过/重载过 = 新的一段，允许再念一次「寻路暂停」
+        _pauseSpoke = false;   // 开关动过/重载过 = 新的一段，允许再念一次「转视角暂停」
     }
 
     static void Speak(string text)
     {
         try { A11yTolk.Speak(text, interrupt: false); }
-        catch (Exception ex) { A11yLog.Warning($"[自动寻路] 播报异常: {ex.Message}"); }
+        catch (Exception ex) { A11yLog.Warning($"[自动转视角] 播报异常: {ex.Message}"); }
     }
 
     static float YawOf(APlayerController pc)

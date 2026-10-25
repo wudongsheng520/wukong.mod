@@ -94,9 +94,9 @@ internal static class NavigationBeacon
     private static long _lastBendLog;
     private static float _lastBendTargetCm = -1f;
 
-    // ── 自动寻路（2026-10-24）读的"信标这一拍瞄哪儿"快照 ──────────────────────────────
+    // ── 自动转视角（2026-10-24）读的"信标这一拍瞄哪儿"快照 ──────────────────────────────
     //
-    // 为什么要把锚点**公开一份**：自动寻路要转的是"和'叮'同一个点"，而"叮"落在哪儿只有这里知道
+    // 为什么要把锚点**公开一份**：自动转视角要转的是"和'叮'同一个点"，而"叮"落在哪儿只有这里知道
     // （窄桥走中线、平时按弯道/直路前探 12 米、还会随进度一档档往前挪）。让它自己再算一遍几何 =
     // 两份逻辑迟早分叉，分叉的症状就是"听见右前方、镜头却往左转"。
     //
@@ -128,7 +128,7 @@ internal static class NavigationBeacon
             {
                 _lastPing = 0L;
                 SpatialBeep.StopDedicated();
-                _hasAnchorPos = false;   // 自动寻路：没声呐就没有锚点可跟
+                _hasAnchorPos = false;   // 自动转视角：没声呐就没有锚点可跟
             }
             else
             {
@@ -137,7 +137,7 @@ internal static class NavigationBeacon
             }
         }
         A11yLog.Info(enabled ? "[NavigationBeacon] 音频导航已开启" : "[NavigationBeacon] 音频导航已关闭");
-        // 2026-10-24：声呐是「自动寻路」的前提，关掉它自动寻路跟着关（用户口径第 5 条：
+        // 2026-10-24：声呐是「自动转视角」的前提，关掉它自动转视角跟着关（用户口径第 5 条：
         // 要玩家再手动开一次，不做"声呐回来它自己回来"）。菜单与 Alt+\ 两条路都经过这里，
         // 所以挂在这一个点上，不需要两个调用方各记一遍。
         AutoPath.OnBeaconChanged(enabled);
@@ -156,7 +156,7 @@ internal static class NavigationBeacon
             _lastPing = 0L;
             _lastDiagnosticLog = 0L;
             _lastBendTargetCm = -1f;   // 换了路线，急折日志重新记一次
-            _hasAnchorPos = false;   // 自动寻路：换了路线，旧锚点立刻作废（等第一声重新锚定）
+            _hasAnchorPos = false;   // 自动转视角：换了路线，旧锚点立刻作废（等第一声重新锚定）
         }
     }
 
@@ -175,12 +175,12 @@ internal static class NavigationBeacon
             _routeSuspended = true;
             _lastPlayerProgress = 0f;
             _lastPing = 0L;
-            _hasAnchorPos = false;   // 自动寻路：路线挂起 = 没有锚点，不算退出（挂起结束自动重锚定）
+            _hasAnchorPos = false;   // 自动转视角：路线挂起 = 没有锚点，不算退出（挂起结束自动重锚定）
             SpatialBeep.StopDedicated();
         }
     }
 
-    /// <summary>取"信标这一拍瞄的那个点"（自动寻路用，2026-10-24）。
+    /// <summary>取"信标这一拍瞄的那个点"（自动转视角用，2026-10-24）。
     /// 返回 false = 还没有锚点（没导航/没开声呐/刚重置/页面闸关着）。
     /// <c>ageMs</c> 是这个锚点多久以前算的——调用方拿它判"太旧了就别硬转"。
     /// <c>narrow</c> = 这一点是窄桥中线（只给日志看）。</summary>
@@ -196,7 +196,7 @@ internal static class NavigationBeacon
         }
     }
 
-    /// <summary>锚点还新鲜吗（自动寻路每拍的"值不值得动手"判据之一，见 <c>AutoPath.Armed</c>）。
+    /// <summary>锚点还新鲜吗（自动转视角每拍的"值不值得动手"判据之一，见 <c>AutoPath.Armed</c>）。
     /// 只读一把短锁、不拷任何列表——镜头泵 33 拍/秒调它，必须便宜。</summary>
     public static bool HasFreshAnchor(long maxAgeMs)
     {
@@ -278,7 +278,7 @@ internal static class NavigationBeacon
             }
             double narrowAz = NormalizeClockwise(Math.Atan2(narrowAnchor.Y - player.Y, narrowAnchor.X - player.X) * 180.0 / Math.PI - yaw);
             double narrowDist = DistanceCm(player, narrowAnchor) / 100.0;
-            PublishAnchor(narrowAnchor, narrow: true);   // 自动寻路：桥上跟的就是"桥面中线前方 3.5 米"这一点
+            PublishAnchor(narrowAnchor, narrow: true);   // 自动转视角：桥上跟的就是"桥面中线前方 3.5 米"这一点
             SpatialBeep.PlaySampleDedicated(narrowAz, narrowDist);
             lock (Sync)
             {
@@ -359,7 +359,7 @@ internal static class NavigationBeacon
         b = ClampToBend(path, cumulative, player, b, num4);
         double num8 = NormalizeClockwise(Math.Atan2(b.Y - player.Y, b.X - player.X) * 180.0 / Math.PI - yaw);
         double num9 = DistanceCm(player, b) / 100.0;
-        PublishAnchor(b, narrow: false);   // 自动寻路：与这一声"叮"完全同一个点（计划 §三"瞄准点"）
+        PublishAnchor(b, narrow: false);   // 自动转视角：与这一声"叮"完全同一个点（计划 §三"瞄准点"）
         SpatialBeep.PlaySampleDedicated(num8, num9);
         lock (Sync)
         {
@@ -446,7 +446,7 @@ internal static class NavigationBeacon
     /// 距目标还有八百多米）。那里路线折 <b>52.2°</b>（折点 (96273,57418)，人离折点 3.55 米），
     /// 而信标按"直路前探 12 米"把锚点放在折点之后 11 米处；把这条直线量出来：
     /// 距牢门中线只有 <b>0.28 米</b>、距左门柱 0.54 米。人 6 m/s 冲过去 = 切角 = 撞门柱，
-    /// 于是原地打滑——11:09:21~11:13:49 的日志正好是"自动寻路每一拍 误差 -3°~+3°、锚点距 8~17m"，
+    /// 于是原地打滑——11:09:21~11:13:49 的日志正好是"自动转视角每一拍 误差 -3°~+3°、锚点距 8~17m"，
     /// 即镜头瞄得准准的，瞄的却是那根门柱。</para>
     ///
     /// <para><b>为什么不用进度</b>：24.7 那版拿"已走里程"去比拐点，而投影在折角处会跳到下一段，
@@ -454,7 +454,7 @@ internal static class NavigationBeacon
     /// <b>最近的那一段</b>往后数顶点，与进度无关：折角前 4 个顶点内、且折角比当前前探点更近，
     /// 就把指向收到"折点之后再往前 1 米"（瞄太远仍是切角，见 <see cref="BendClampPastCm"/>）。</para>
     ///
-    /// <para><b>只改指向</b>：返回的就是这一拍拿去出声、给自动寻路转镜头的那个点；
+    /// <para><b>只改指向</b>：返回的就是这一拍拿去出声、给自动转视角转镜头的那个点；
     /// <c>_anchorCm</c> 那套滚动推进一个字节都不动，所以到达判定、下一档前探、窄桥中线都不受牵连。
     /// 缓弯（&lt;<see cref="BendClampDeg"/>）与折点比当前前探点还远的情况一律原样返回。</para></summary>
     private static FVector ClampToBend(IReadOnlyList<FVector> path, IReadOnlyList<float> cumulative,

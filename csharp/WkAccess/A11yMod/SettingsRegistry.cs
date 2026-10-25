@@ -51,7 +51,7 @@ public sealed class SettingDef
     /// 回车要**抢断**念（用户此刻只想听那个数）。</summary>
     public Action? FocusAction;
 
-    /// <summary>改开关前的**否决钩子**（2026-10-24 加，「自动寻路」用）：返回非空 = 这一下不许改，
+    /// <summary>改开关前的**否决钩子**（2026-10-24 加，「自动转视角」用）：返回非空 = 这一下不许改，
     /// 返回值就是念给玩家听的那句话。<b>不改模块状态、不落盘、也不念"名称：开/关"</b>
     /// ——"开着却什么都不发生"比"开不成并说清原因"糟得多。
     /// 目前唯一使用者是 <c>nav.autopath</c>：声呐没开时去开它 → 只念「需开启声呐导航」、依旧是关
@@ -190,9 +190,9 @@ public static class SettingsRegistry
         // 装配发生在 WkConfig.Load 之前，那时文件里的值还没读进来。
         KeyConfig.Apply();
 
-        // 自动寻路（2026-10-24）：贴完配置做一次收尾校验——它在「导航辅助」里排在声呐**前面**，
+        // 自动转视角（2026-10-24）：贴完配置做一次收尾校验——它在「导航辅助」里排在声呐**前面**，
         // 贴值那一刻声呐还是默认值（关），在条目自己的回调里校验会把"两个都开着"的存档误关掉。
-        // 这里等全部贴完再看一眼：声呐没开 → 自动寻路本次维持关闭（用户第 3 条口径）。
+        // 这里等全部贴完再看一眼：声呐没开 → 自动转视角本次维持关闭（用户第 3 条口径）。
         AutoPath.SanitizeAfterLoad();
 
         A11yLog.Info("[SettingsRegistry] 已应用 WkConfig.json（冷启动与热重载同一条路）");
@@ -284,14 +284,16 @@ public static class SettingsRegistry
         // 复查播报记录**不进面板**（2026-09-23 用户明确要求）：它继续只用 Ctrl+L 一条路，
         // 面板与复查不共享任何状态。原来这里挂过一个"复查播报记录"动作条目，已按用户要求撤掉。
 
-        // 自动寻路（2026-10-24 用户需求，计划 docs\自动寻路-实施计划-20261024.md）：
+        // 自动转视角（原名「自动寻路」；2026-10-24 用户需求，计划 docs\自动转视角-实施计划-20261024.md）：
         // **插在「导航辅助」最前面**（用户第 1 条口径：放在「声呐导航」前面、成为第 1 条），
-        // 原因也直白——它跟的正是声呐那一声"叮"，读起来是"先有自动寻路，再是声呐"。
+        // 原因也直白——它跟的正是声呐那一声"叮"，读起来是"先有自动转视角，再是声呐"。
         // 代价是本组后面五条的序号整体后移一位（声呐导航变第 2 条）；用户知情并接受。
         // 三条规矩：① 声呐是前提（声呐没开时它处于关的状态）；② 硬开 → 只念「需开启声呐导航」、
         // 依旧是关（走 VetoSetBool，不落盘）；③ 声呐关掉 → 它跟着关，要玩家再手动开一次
         // （在 NavigationBeacon.SetEnabled 里联动，见 AutoPath.OnBeaconChanged）。
-        var autoPath = Bool(nav, "nav.autopath", "自动寻路", true,
+        // **2026-10-25 改名**：显示名从「自动寻路」改成「自动转视角」——它只转镜头、不走路，
+        // 叫"寻路"会被当成自动走路。**配置键 nav.autopath 不动**，老存档里的开关值继续有效。
+        var autoPath = Bool(nav, "nav.autopath", "自动转视角", true,
             () => AutoPath.Enabled, on => AutoPath.SetEnabled(on),
             AutoPath.SetEnabledFromConfig);
         autoPath.VetoSetBool = on => (on && !AutoPath.CanEnable) ? "需开启声呐导航" : null;
@@ -951,7 +953,7 @@ public static class SettingsRegistry
 
     public static void SetBool(SettingDef d, bool v)
     {
-        // 否决钩子（2026-10-24）：「自动寻路」在声呐没开时不许打开，只念那句话、值不变、不落盘。
+        // 否决钩子（2026-10-24）：「自动转视角」在声呐没开时不许打开，只念那句话、值不变、不落盘。
         var veto = d.VetoSetBool?.Invoke(v);
         if (veto != null)
         {

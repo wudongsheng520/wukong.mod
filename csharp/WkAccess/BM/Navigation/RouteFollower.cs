@@ -101,7 +101,7 @@ internal static class RouteFollower
     const float NodeMinGapCm = 1000f;
 
     // ── 声呐点播报（2026-10-24 用户口径：语音一律跟着"叮"走）──
-    /// <summary>声呐锚点多旧就不认（毫秒）。**与自动寻路的 <c>AutoPath.AnchorStaleMs</c> 同口径**——
+    /// <summary>声呐锚点多旧就不认（毫秒）。**与自动转视角的 <c>AutoPath.AnchorStaleMs</c> 同口径**——
     /// 声呐 0.5 秒一响，3 秒没更新就等于"它此刻没在响"（在背包/土地庙页里被闸挡住、刚换图重锚定、
     /// 路线挂起、刚发起导航还没算出锚点）。这时按键别拿"上一声"的老方向硬念，交给老口径接着说。</summary>
     const long BeaconAnchorStaleMs = 3000;
@@ -1236,7 +1236,7 @@ internal static class RouteFollower
         _lastTickZ = float.NaN;
         _cachePath = null;                 // 内置折线续接状态复位（2026-09-29）
         _cacheGoal = default;
-        // 自动寻路（2026-10-24）：导航收工→运行时状态清零（不出声；开关与"退出"标记不动，
+        // 自动转视角（2026-10-24）：导航收工→运行时状态清零（不出声；开关与"退出"标记不动，
         // 下一次导航的第一次路线重算会把它们理顺）。位置在 _running=false 之前无所谓：它只清自己的字段。
         AutoPath.OnRouteStopped();
         lock (Lock)
@@ -2139,9 +2139,9 @@ internal static class RouteFollower
         }
         catch { _lastNodeIdx = 0; _lastNodeCm = 0f; _lastNodeTick = 0L; }
         A11yLog.Warning($"[路线跟随] 寻路模式={mode} 全长={total / 100f:F0}m 路径点={_path.Count}");
-        // 自动寻路（2026-10-24 用户口径第 6/9/12 条）：**任何一次路线重算都算恢复**——
+        // 自动转视角（2026-10-24 用户口径第 6/9/12 条）：**任何一次路线重算都算恢复**——
         // 新导航、刷新路线、偏离重规划、截断续航、换乘下一段…全走这一个出口，所以只挂在这里一处。
-        // 它自己负责"只有真退出过才播「寻路恢复」"，同一段导航里连续刷新不重复念。
+        // 它自己负责"只有真退出过才播「转视角恢复」"，同一段导航里连续刷新不重复念。
         AutoPath.OnRouteRecomputed(mode);
 #if !WKA_STABLE
         // 开发版路线录制（Ctrl+E 开/关，2026-09-21 用户方案；2026-10-06 从归档分支捞回）：
