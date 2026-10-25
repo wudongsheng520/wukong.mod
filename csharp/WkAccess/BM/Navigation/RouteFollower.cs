@@ -980,7 +980,16 @@ internal static class RouteFollower
                 // NavMesh 瓦片按玩家位置流式加载，超范围寻路被截断，玩家走到截断处需手动重开导航）。
                 // 现改为：到达截断处自动重规划续航；重规划后若终点没有前进（瓦片仍未加载/目标不可达），
                 // 连续 MaxEndReplans 次后退回原"已到路线尽头"提示（仍继续跟随，不中断方向引导）。
-                if (remaining < ArriveCm)
+                // 路线尽头判定（2026-10-25 用户确认改法）：**人真的站到折线末点跟前**才算走完——
+                // 平面 ≤ ArriveCm（3m）且高差 ≤ ArriveZCm（8m）。
+                // 老口径是 `remaining < ArriveCm`，而 remaining = 总长 − **最近路径点**的累计里程，
+                // "最近"是空间概念：末段一长（折线末段 23.8m／30.5m 的现在有好几条），人只要侧偏十几米、
+                // 被打飞、或者掉下半个台阶，最近的点就变成末点，remaining 当场塌到 0 —— 于是"路线走完"提前
+                // 几米到十几米触发。实测 2026-10-24 19:06（#141 一念壁→不白，全长 49.8m）：才走到 33m
+                // 就判完，1.4 秒内连播三声「自动续航」，紧接「已到路线尽头，距目标 13m」，人卡在原地打转。
+                // 改成空间判定后：站不到末点跟前就不算走完，续航/尽头播报只在真到末点时各响一次。
+                if (DistanceCm(pos, _path[_path.Count - 1]) <= ArriveCm
+                    && Math.Abs(pos.Z - _path[_path.Count - 1].Z) <= ArriveZCm)
                 {
                     if (_endReplanCount < MaxEndReplans)
                     {
