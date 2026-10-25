@@ -992,7 +992,12 @@ internal static class BuildInfo
     /// ④ 计划文档随之改名 `docs\自动转视角-实施计划-20261024.md`（内容里的历史口径保留原文，只补改名说明）。
     /// 构建 0 错误，行为零改动（只动字符串与注释）。**待实机验收**：F3 →「导航辅助」第 1 条应念
     /// 「自动转视角，开」；进战斗听「转视角暂停」，重新发起导航听「转视角恢复」；开关状态与改名前一致。
-    internal const string ModVersion = "26.10.24.8";
+    /// 2026-10-25 发版（v26.10.25）：两块——**第三章路线网补全**（浮屠界 1182m 螺旋、快活林↔长生大道
+    ///    按真轨迹重做、罪业塔林、不白再遇→快活林、长生大道→鬼王1、鬼王1→妄相/鬼王2、入口→劫波、
+    ///    大殿→不净 等几十段；鬼王1/鬼王2/不白三站坐标按地面重钉；端点闸门随折线全长收缩）、
+    ///    **「自动寻路」改名「自动转视角」**（菜单名/播报/日志前缀，配置键不动）。
+    ///    代码与 26.10.24.8 之后那几次提交逐行一致，发版本身没有新改动。
+    internal const string ModVersion = "26.10.25";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
