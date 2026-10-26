@@ -294,7 +294,7 @@ internal static class AutoPath
             // 已经消失的牛力士还在报交战），于是镜头永远不回来，翻设置里的开关也没用
             // （开关会清 _paused，但下一拍又被战斗闸门退掉）。现在战斗闸门那边加了 3 秒心跳重算，
             // 这里只要看到"战斗结束了"就把因战斗退出的那一次收回来。
-            if (_paused && _pausedByCombat && !CombatGate.IsActive)
+            if (_paused && _pausedByCombat && !CombatGate.CheckActiveLive())
             {
                 _paused = false;
                 _pausedByCombat = false;
@@ -303,7 +303,9 @@ internal static class AutoPath
             }
 
             // ① 进战斗就退（第 6 条）：战斗中镜头要留给玩家看敌人，拽着它对信标是帮倒忙。
-            if (CombatGate.IsActive) { Exit("进战斗", speak: true); return true; }
+            //    2026-10-26：走 CheckActiveLive（游戏线程、只在有人来问时核对顶住闸门的那个单位），
+            //    而不是定时重算——事件驱动那套是 2026-10-12 特意退掉全场枚举换来的。
+            if (CombatGate.CheckActiveLive()) { Exit("进战斗", speak: true); return true; }
 
             // ① 原生锁定就退（第 12 条）：镜头已经被游戏拿走了，再写就是两股力打架；
             //    解锁之后也不接回（要等路线重算）——判据与「视角回中」同一个函数，一处口径。

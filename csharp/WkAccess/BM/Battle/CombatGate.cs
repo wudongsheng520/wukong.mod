@@ -75,6 +75,70 @@ public static class CombatGate
     /// <summary>战斗进行中（volatile：XInputPoller 线程读，游戏线程写）。</summary>
     public static volatile bool IsActive;
 
+    /// <summary>闸门的真值（只有本类写）。</summary>
+    static volatile bool _active;
+
+    /// <summary>"廉价核对"的最小间隔（毫秒）。</summary>
+    const int VerifyMs = 500;
+
+    /// <summary>上次核对时间。</summary>
+    static long _lastVerifyMs;
+
+    /// <summary>顶住闸门的那些单位（Regular 战记具体的小怪；Boss 战记"血条口径"）。</summary>
+    static readonly List<AActor> _triggers = new();
+    static bool _triggerIsBossBar;
+
+    /// <summary>**游戏线程**专用：战斗闸门这一拍还算不算数。
+    /// <para>2026-10-26（用户实机：碧水洞回土地庙调息之后，自动转视角每 4 秒
+    /// 「恢复（NavMesh）→ 退出（进战斗）」无限循环，翻设置里的开关也没用）：
+    /// 事件驱动之后状态只在"游戏喊事件"时重算，而**世界变了、事件却没来**——敌人缓存里留着一只
+    /// 「已经消失」的牛力士（按回车锁它只念"已经消失"），血条数据仍报 IsInBattle，30 米内的判定
+    /// 就一直成立，闸门永远挂着。这里不搞定时器、不做全场枚举：只在有人来问、
+    /// 且距上次核对超过 500ms 时，**看一眼当初顶住闸门的那一个单位还在不在**（销毁/血量 0/走远），
+    /// 一失效就当场重算一次。<see cref="IsActive"/> 字段本身不动，别处的读法一个字没改。</para>
+    /// <para>线程：会读玩家/怪物坐标，**只能在游戏线程调**（目前只有 AutoPath 那支 30ms 镜头泵在用）。</para></summary>
+    public static bool CheckActiveLive()
+    {
+        if (!_active) return false;
+        try
+        {
+            long now = Environment.TickCount;
+            if (now - _lastVerifyMs < VerifyMs) return _active;
+            _lastVerifyMs = now;
+            if (TriggersStillValid()) return _active;
+            A11yLog.Info("[CombatGate] 顶住闸门的单位已经无效（死了/没了/走远）→ 当场重算一次");
+            EvaluateNow();
+        }
+        catch { }
+        return _active;
+    }
+
+    /// <summary>顶住闸门的东西还有效吗（只查记下的那几个引用，不枚举）。</summary>
+    static bool TriggersStillValid()
+    {
+        if (_triggerIsBossBar)
+        {
+            // Boss 口径：血条表里还有货就算数（读的是列表长度，很便宜）
+            if (ReadBossBarActive()) return true;
+            if (_triggers.Count == 0) return false;
+        }
+        if (_triggers.Count == 0) return !_triggerIsBossBar;   // 没记触发者：不敢乱否
+        FVector? pos = null;
+        try
+        {
+            var pawn = WkUtils.GetControlledPawn();
+            if (pawn != null && !pawn.IsDestroyed) pos = pawn.GetActorLocation();
+        }
+        catch { }
+        foreach (var a in _triggers)
+        {
+            if (a == null || a.IsDestroyed) return false;
+            if (WorldEntityScanner.ReadHpPercent(a) == 0f) return false;
+            if (pos.HasValue && !IsInCombatRange(pos.Value, a)) return false;
+        }
+        return true;
+    }
+
     /// <summary>当前战斗层级（日志区分用）。</summary>
     enum CombatKind { None, Boss, Regular }
 
@@ -85,9 +149,10 @@ public static class CombatGate
     /// <summary>刷新节流（毫秒）：OnTick 每 2 秒驱动，节流后约 1 秒一次。</summary>
     const int POLL_INTERVAL_MS = 1000;
 
-    /// <summary>事件驱动模式下的原地重算间隔（毫秒，2026-10-26 加）：事件没来也能自己下来。
-    /// 由来见 <see cref="Poll"/> 里那段注释（调息回土地庙后「进战斗」一直挂着）。</summary>
-    const int EventRecheckMs = 3000;
+    /// <summary>事件驱动模式下的"廉价核对"间隔（毫秒，2026-10-26）：不是定时重算，
+    /// 只在有人来问 <see cref="CheckActiveLive"/> 时按这个间隔核对顶住闸门的那个单位。
+    /// 由来见 <see cref="CheckActiveLive"/> 里那段注释。</summary>
+    const int EventRecheckMs = VerifyMs;
     /// <summary>豁免单位日志节流（毫秒）：蟋蟀在场时每 10 秒最多写一行，不刷屏。</summary>
     const int EXEMPT_LOG_INTERVAL_MS = 10000;
 
@@ -164,7 +229,7 @@ public static class CombatGate
 
     static long _lastSeenInBattleMs;
     static long _lastPollMs;
-    static long _lastRecheckMs;   // 事件驱动下的原地重算心跳（2026-10-26）
+    static long _lastRecheckMs;   // 保留（未用）：老心跳的痕迹，删掉会打乱事件驱动那段的注释编号
     static bool _prevActive;
 
     /// <summary>刚被击败的 Boss/头目（2026-10-12）。事件驱动之后战斗判定"只在事件来时重算"，
@@ -204,30 +269,10 @@ public static class CombatGate
             // 订上了就交给事件：进/出战斗的边沿、Boss 条的增删都会当场把状态算出来。
             // 这里不再枚举任何东西；SceneMonitor 那支 2 秒心跳也靠 EventDriven 给全场枚举上闸。
             //
-            // 2026-10-26 加一道**原地重算心跳**（用户实机：在碧水洞回土地庙调息之后，
-            // 「进战斗」还一直挂着，自动转视角每 4 秒 恢复→退出 无限循环，翻设置也没用）。
-            // 根因：事件驱动之后状态只在"游戏喊事件"时重算，而世界变了、事件却没来
-            // （尸体/已消失单位留在敌人缓存里，血条仍报在交战）——那就永远下不来。
-            // 这里只读缓存列表（不做全场枚举）再算一次，跟兜底路径同一套粘滞口径。
-            if (_eventDriven)
-            {
-                if (now - _lastRecheckMs >= EventRecheckMs)
-                {
-                    _lastRecheckMs = now;
-                    var rk = ReadCombatKind();
-                    if (rk != CombatKind.None)
-                    {
-                        _lastSeenInBattleMs = now;
-                        SetActive(true, rk);
-                    }
-                    else if (IsActive && now - _lastSeenInBattleMs >= HYSTERESIS_MS)
-                    {
-                        SetActive(false, CombatKind.None);
-                        A11yLog.Info("[CombatGate] 心跳重算：脱战（事件没来，靠这道兜底放行）");
-                    }
-                }
-                return;
-            }
+            // 2026-10-26 修「调息后闸门永不下线」时**没有**在这里加轮询：改在 `IsActive` 的
+            // 读取路径上做"廉价核对"（只看当初顶住闸门的那一个单位还在不在，见 IsActive 注释）。
+            // 定时重算会让 2026-10-12 那次"退掉全场枚举"白做，用户当场就点出来了。
+            if (_eventDriven) return;
 
             // ── 以下为兜底老路径（与 2026-10-12 之前逐字相同）──
             var kind = ReadCombatKind();
@@ -742,6 +787,10 @@ public static class CombatGate
                 }
                 catch { }
             }
+            // 记下"是谁把闸门顶住的"（2026-10-26）：CheckActiveLive 只核对这几个引用，不枚举
+            _triggers.Clear();
+            _triggers.Add(actor);
+            _triggerIsBossBar = false;
             return CombatKind.Regular;
         }
 
@@ -751,6 +800,8 @@ public static class CombatGate
             switch (JudgeBossFight(allowFreshScan: !_eventDriven, logDiag: true))
             {
                 case BossJudge.Real:
+                    _triggers.Clear();
+                    _triggerIsBossBar = true;
                     return CombatKind.Boss;
                 case BossJudge.ExemptOnly:
                     // 2026-09-19 二改：以前这条和"认不出"共用返回值，结果豁免被兜底吃掉了
@@ -759,6 +810,8 @@ public static class CombatGate
                     // 认不出是谁在挑事（标志只挂在玩家身上、场上没人认领）：宁慢不错 → 算 Boss 战。
                     // 唯一例外：身边就蹲着一只豁免单位（蟋蟀）→ 那就是它干的，不算战斗。
                     if (HasExemptNearby(playerPos)) return CombatKind.None;
+                    _triggers.Clear();
+                    _triggerIsBossBar = true;
                     return CombatKind.Boss;
             }
         }
@@ -1002,7 +1055,9 @@ public static class CombatGate
     static void SetActive(bool active, CombatKind kind)
     {
         if (active == _prevActive) return;
-        _prevActive = IsActive = active;
+        _prevActive = _active = IsActive = active;
+        _lastVerifyMs = Environment.TickCount;
+        if (!active) { _triggers.Clear(); _triggerIsBossBar = false; }
         if (active)
         {
             A11yLog.Info(kind == CombatKind.Boss
