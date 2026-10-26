@@ -1035,6 +1035,20 @@ internal static class RouteFollower
                                 : goalDist) / 100f;
                         A11yTolk.Speak($"已到路线尽头，距{_targetName}还有{leftM:F0}米，继续朝提示方向走", interrupt: true);
                         A11yLog.Warning($"[路线跟随] 路径尽头但未到目标: 距目标 {leftM:F0}m（可能路径截断）");
+                        // 2026-10-26 崖边落差探测：路走到头、目标还在下面 —— 十有八九人站在崖边台子上
+                        // （碧水洞→兴烘掀、掀烘兴：路子到头，台下 8 米就是斗场，可读屏用户看不见往哪迈）。
+                        // 量一圈脚下落差播"哪个方向、几米、落差几米"，不再只说"继续朝提示方向走"。
+                        // 只在**目标明显在下方**时探测（其余"路到头"多半是瓦片没加载，别乱说"平地"）。
+                        try
+                        {
+                            var gv = new FVector(_goalX, _goalY, _goalZ);
+                            if (gv.Z < pos.Z - 300f)
+                            {
+                                var at = pos;
+                                FThreading.RunOnGameThread(() => CliffProbe.Scan(at, "路线尽头"));
+                            }
+                        }
+                        catch { }
                     }
                 }
 
@@ -2078,6 +2092,22 @@ internal static class RouteFollower
                 newPath = np;
                 // NavMesh 有路径但截断（终点离目标 >25m）→ 保留原路径走"截断续航"
                 // （内置路线已在①优先匹配过，此处无需再查）
+                // 2026-10-26 崖边落差探测：**路径末点就在脚边（10m 内）却还离目标 25m 以上、而目标在下方**
+                // ＝网格到头了，人正站在崖边台子上（碧水洞→兴烘掀、掀烘兴那条：末点就是台子边沿）。
+                // 量一圈脚下落差并播报（CliffProbe）。末点离人还远的截断（瓦片没加载）不探，避免瞎说。
+                try
+                {
+                    var tailPt = np[np.Count - 1];
+                    if (DistanceCm(tailPt, goal) > 2500f
+                        && DistanceCm(tailPt, origin) < 1000f
+                        && goal.Z < origin.Z - 300f)
+                    {
+                        var from = origin;
+                        var why = reason;
+                        FThreading.RunOnGameThread(() => CliffProbe.Scan(from, why));
+                    }
+                }
+                catch { }
             }
         }
         if (!usedInterim)
