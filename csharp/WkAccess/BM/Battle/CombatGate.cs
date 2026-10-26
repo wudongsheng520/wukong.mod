@@ -75,69 +75,20 @@ public static class CombatGate
     /// <summary>战斗进行中（volatile：XInputPoller 线程读，游戏线程写）。</summary>
     public static volatile bool IsActive;
 
-    /// <summary>闸门的真值（只有本类写）。</summary>
-    static volatile bool _active;
-
-    /// <summary>"廉价核对"的最小间隔（毫秒）。</summary>
-    const int VerifyMs = 500;
-
-    /// <summary>上次核对时间。</summary>
-    static long _lastVerifyMs;
-
-    /// <summary>顶住闸门的那些单位（Regular 战记具体的小怪；Boss 战记"血条口径"）。</summary>
-    static readonly List<AActor> _triggers = new();
-    static bool _triggerIsBossBar;
-
-    /// <summary>**游戏线程**专用：战斗闸门这一拍还算不算数。
-    /// <para>2026-10-26（用户实机：碧水洞回土地庙调息之后，自动转视角每 4 秒
-    /// 「恢复（NavMesh）→ 退出（进战斗）」无限循环，翻设置里的开关也没用）：
-    /// 事件驱动之后状态只在"游戏喊事件"时重算，而**世界变了、事件却没来**——敌人缓存里留着一只
-    /// 「已经消失」的牛力士（按回车锁它只念"已经消失"），血条数据仍报 IsInBattle，30 米内的判定
-    /// 就一直成立，闸门永远挂着。这里不搞定时器、不做全场枚举：只在有人来问、
-    /// 且距上次核对超过 500ms 时，**看一眼当初顶住闸门的那一个单位还在不在**（销毁/血量 0/走远），
-    /// 一失效就当场重算一次。<see cref="IsActive"/> 字段本身不动，别处的读法一个字没改。</para>
-    /// <para>线程：会读玩家/怪物坐标，**只能在游戏线程调**（目前只有 AutoPath 那支 30ms 镜头泵在用）。</para></summary>
-    public static bool CheckActiveLive()
-    {
-        if (!_active) return false;
-        try
-        {
-            long now = Environment.TickCount;
-            if (now - _lastVerifyMs < VerifyMs) return _active;
-            _lastVerifyMs = now;
-            if (TriggersStillValid()) return _active;
-            A11yLog.Info("[CombatGate] 顶住闸门的单位已经无效（死了/没了/走远）→ 当场重算一次");
-            EvaluateNow();
-        }
-        catch { }
-        return _active;
-    }
-
-    /// <summary>顶住闸门的东西还有效吗（只查记下的那几个引用，不枚举）。</summary>
-    static bool TriggersStillValid()
-    {
-        if (_triggerIsBossBar)
-        {
-            // Boss 口径：血条表里还有货就算数（读的是列表长度，很便宜）
-            if (ReadBossBarActive()) return true;
-            if (_triggers.Count == 0) return false;
-        }
-        if (_triggers.Count == 0) return !_triggerIsBossBar;   // 没记触发者：不敢乱否
-        FVector? pos = null;
-        try
-        {
-            var pawn = WkUtils.GetControlledPawn();
-            if (pawn != null && !pawn.IsDestroyed) pos = pawn.GetActorLocation();
-        }
-        catch { }
-        foreach (var a in _triggers)
-        {
-            if (a == null || a.IsDestroyed) return false;
-            if (WorldEntityScanner.ReadHpPercent(a) == 0f) return false;
-            if (pos.HasValue && !IsInCombatRange(pos.Value, a)) return false;
-        }
-        return true;
-    }
+    /// <summary>**2026-10-26 第二轮（用户口径：撤掉"定期核对"）：本类不再有任何周期性动作。**
+    /// <para>上一版（c80d254）在这里留过一个 <c>CheckActiveLive()</c>——镜头泵每 30ms 来问一次，
+    /// 内部按 500ms 节流去看"当初顶住闸门的那个单位还在不在"。用户当场指出那还是周期性的东西，
+    /// 而且必须有人来问才生效（镜头泵不在跑就等于没有）。整段已删除，换成**订游戏自己的
+    /// "这个单位没了"的三条通知**（见 <see cref="SubscribeUnitSignals"/>）：
+    ///   · <c>Evt_BGS_UnitLeaveBattle</c>——某单位脱战（发点 BUS_BattleStateComp.cs:1572）；
+    ///   · <c>Evt_BGW_BeKilled</c>——某单位被打死（发点 BUS_DeadComp.cs:611）；
+    ///   · <c>Evt_NotifyActorDestroy</c>——某单位彻底消失（发点 BIS_GlobalActorManager.cs:188）。
+    /// 三条都只在**闸门亮着**时触发一次重算：零定时器、零全场枚举、零"有人来问才干活"。</para>
+    /// <para>为什么非它们不可（2026-10-26 碧水洞实机排查，17:11 那一场）：玩家级的脱战边沿
+    /// <c>Evt_NotifyPlayerLeaveBattle</c> 在"整包怪被一波带走"时**根本不发**——玩家身上那两张
+    /// 名字表是 <c>BUC_BattleStateData.TickForValidUnit</c>（:119）静默清理的，清完不调
+    /// <c>NotifyBattleStateChange</c>，于是玩家名义上脱战了、游戏一声不响。那一局闸门从
+    /// 17:11:02 一直挂到 17:17 之后（日志里再没有一行「🕊️ 战斗结束」），自动转视角当然回不来。</para></summary>
 
     /// <summary>当前战斗层级（日志区分用）。</summary>
     enum CombatKind { None, Boss, Regular }
@@ -149,10 +100,6 @@ public static class CombatGate
     /// <summary>刷新节流（毫秒）：OnTick 每 2 秒驱动，节流后约 1 秒一次。</summary>
     const int POLL_INTERVAL_MS = 1000;
 
-    /// <summary>事件驱动模式下的"廉价核对"间隔（毫秒，2026-10-26）：不是定时重算，
-    /// 只在有人来问 <see cref="CheckActiveLive"/> 时按这个间隔核对顶住闸门的那个单位。
-    /// 由来见 <see cref="CheckActiveLive"/> 里那段注释。</summary>
-    const int EventRecheckMs = VerifyMs;
     /// <summary>豁免单位日志节流（毫秒）：蟋蟀在场时每 10 秒最多写一行，不刷屏。</summary>
     const int EXEMPT_LOG_INTERVAL_MS = 10000;
 
@@ -213,6 +160,27 @@ public static class CombatGate
     static bool _gotBossBarEvent;                         // 第一次真收到 Boss 条增删（实机对账一行 Info）
     static bool _gotBattleEdgeEvent;                      // 第一次真收到进/出战斗边沿（同上）
 
+    // ════════════════ 2026-10-26 第二轮：单位级"没了"的三条通知 ════════════════
+    // 见上面 IsActive 那段长注释（为什么玩家级的脱战边沿靠不住）。三条各自独立订阅、
+    // 各自失败各自兜底；任何一条订上都不改变判据，只多一个"该重算一次了"的时机。
+    /// <summary>单位级事件集（<c>Evt_BGS_UnitLeaveBattle</c> 所在的那张，与 AttackAlert
+    /// 订 <c>Evt_BGS_UnitInBattle</c> 是同一张、同一个取法：<c>BGS_EventCollectionCS.Get(ctx)</c>）。</summary>
+    static BGS_GSEventCollection? _unitEvents;
+    /// <summary>某单位脱战（载荷 = 单位 GUID + BattleInfoExtendID）；<c>Del_Void_StringInt</c>，
+    /// 声明 b1\BGS_EventCollectionCS.cs:1011。</summary>
+    static b1.EventDelDefine.Del_Void_StringInt? _onUnitLeaveBattle;
+    static bool _unitEventsSubscribed;
+    /// <summary>击杀 + 单位彻底消失（都挂在 <c>BGW_EventCollection</c> 上，与进/出战斗边沿同一张集）。
+    /// 击杀载荷 <c>(victim, attacker)</c>（声明 b1\BGW_EventCollection.cs:1334，
+    /// DefeatSpeaker 已在用、16:55:35 实机验证过）；消失载荷只有 GUID（:671）。</summary>
+    static BGW_EventCollection? _goneEvents;
+    static b1.EventDelDefine.Del_Void_ActorActor? _onUnitKilled;
+    static b1.EventDelDefine.Del_Void_String? _onActorGone;
+    static bool _goneEventsSubscribed;
+    static bool _gotUnitLeaveEvent;                       // 第一次真收到（实机对账各一行 Info）
+    static bool _gotUnitKilledEvent;
+    static bool _gotActorGoneEvent;
+
     /// <summary>本支轮询是否已被游戏事件接管（SceneMonitor 的 2 秒心跳据此给全场枚举上闸）。
     /// 订阅成功即真；失败保持 false → 老路径原样兜底，功能不会因为事件挂不上而消失。</summary>
     public static bool EventDriven => _eventDriven;
@@ -229,7 +197,7 @@ public static class CombatGate
 
     static long _lastSeenInBattleMs;
     static long _lastPollMs;
-    static long _lastRecheckMs;   // 保留（未用）：老心跳的痕迹，删掉会打乱事件驱动那段的注释编号
+    /// <summary>上一拍的状态（只有本类写；"变没变"靠它判，状态日志也只在这个边沿写一行）。</summary>
     static bool _prevActive;
 
     /// <summary>刚被击败的 Boss/头目（2026-10-12）。事件驱动之后战斗判定"只在事件来时重算"，
@@ -269,9 +237,10 @@ public static class CombatGate
             // 订上了就交给事件：进/出战斗的边沿、Boss 条的增删都会当场把状态算出来。
             // 这里不再枚举任何东西；SceneMonitor 那支 2 秒心跳也靠 EventDriven 给全场枚举上闸。
             //
-            // 2026-10-26 修「调息后闸门永不下线」时**没有**在这里加轮询：改在 `IsActive` 的
-            // 读取路径上做"廉价核对"（只看当初顶住闸门的那一个单位还在不在，见 IsActive 注释）。
-            // 定时重算会让 2026-10-12 那次"退掉全场枚举"白做，用户当场就点出来了。
+            // 2026-10-26 修「调息后闸门永不下线」时**没有**在这里加轮询：那次先塞了个 500ms
+            // 的"廉价核对"塞在读路径上，用户当场指出那还是周期性的东西——已撤（见上面 IsActive
+            // 那段注释），现在改成订游戏的"单位脱战/死亡/消失"三条通知（SubscribeUnitSignals）。
+            // 定时重算会让 2026-10-12 那次"退掉全场枚举"白做。
             if (_eventDriven) return;
 
             // ── 以下为兜底老路径（与 2026-10-12 之前逐字相同）──
@@ -334,24 +303,34 @@ public static class CombatGate
         }
     }
 
-    /// <summary>有 Boss/头目被击败（<see cref="WkAccess.BM.Battle.DefeatSpeaker"/> 转来）：
-    /// 记下死者并当场重算一次。为什么非要它不可：见 <see cref="_recentlyKilled"/>——
-    /// "尸体还算在交战"这段窗口里如果没人重算，闸门会一直挂着；这条通知正好在击杀那一毫秒到。</summary>
+    /// <summary>有单位被打死：记下死者并当场重算一次。为什么非要它不可：见 <see cref="_recentlyKilled"/>——
+    /// "尸体还算在交战"这段窗口里如果没人重算，闸门会一直挂着；这条通知正好在击杀那一毫秒到。
+    /// <para>2026-10-26 起有两个调用口：<see cref="WkAccess.BM.Battle.DefeatSpeaker"/> 只转 Boss/头目，
+    /// 本类自己订的 <c>Evt_BGW_BeKilled</c> 覆盖全部单位（小怪被杀也算——那正是碧水洞卡住的那一场）。
+    /// 同一次死亡两条路都到也不怕：这里先查"是不是已经记过"，记过就不再重复入表。</para></summary>
     public static void NotifyUnitKilled(AActor victim)
     {
         try
         {
             if (victim == null) return;
-            long now = Environment.TickCount;
-            for (int i = _recentlyKilled.Count - 1; i >= 0; i--)
-            {
-                var (a, until) = _recentlyKilled[i];
-                if (until <= now || a == null || a.IsDestroyed) _recentlyKilled.RemoveAt(i);
-            }
-            _recentlyKilled.Add((victim, now + KilledIgnoreMs));
+            RememberKilled(victim);
             EvaluateNow();
         }
         catch { }
+    }
+
+    /// <summary>把死者记进"刚死的别算数"名单（同一次死亡被两条路各转一次也只记一笔）。</summary>
+    static void RememberKilled(AActor victim)
+    {
+        if (victim == null) return;
+        long now = Environment.TickCount;
+        for (int i = _recentlyKilled.Count - 1; i >= 0; i--)
+        {
+            var (a, until) = _recentlyKilled[i];
+            if (until <= now || a == null || a.IsDestroyed) _recentlyKilled.RemoveAt(i);
+            else if (ReferenceEquals(a, victim)) return;   // 已经记过
+        }
+        _recentlyKilled.Add((victim, now + KilledIgnoreMs));
     }
 
     /// <summary>这只单位最近刚被打死（还在 <see cref="KilledIgnoreMs"/> 窗口里）→ 重算时不算它。</summary>
@@ -381,6 +360,10 @@ public static class CombatGate
         _battleEventsSubscribed = false;
         _barEvents = null;
         _barEventsSubscribed = false;
+        _unitEvents = null;          // 2026-10-26：单位级事件集换图也换对象
+        _unitEventsSubscribed = false;
+        _goneEvents = null;
+        _goneEventsSubscribed = false;
         _recentlyKilled.Clear();   // 旧图的单位引用不跨图留（新图另有新对象）
         SetActive(false, CombatKind.None);
     }
@@ -393,6 +376,7 @@ public static class CombatGate
     {
         try { UnsubscribeBossBarList(); } catch { }
         try { UnsubscribeBarActiveEvents(); } catch { }
+        try { UnsubscribeUnitSignals(); } catch { }
         if (_battleEventsSubscribed && _battleEvents != null)
         {
             try
@@ -410,17 +394,160 @@ public static class CombatGate
         _eventPathUsed = false;
         _gotBossBarEvent = false;
         _gotBattleEdgeEvent = false;
+        _gotUnitLeaveEvent = false;
+        _gotUnitKilledEvent = false;
+        _gotActorGoneEvent = false;
     }
 
     // ════════════════ 订阅（2026-10-12，第 1.1 + 1.5 条）════════════════
 
-    /// <summary>补订游戏事件（幂等，每 2 秒心跳里白跑两次引用比对）。两条各自独立：
+    /// <summary>补订游戏事件（幂等，每 2 秒心跳里白跑几次引用比对）。每路各自独立：
     /// 哪条订不上，哪条相关的老路径就照旧兜底，互不牵连。</summary>
     static void TryInitSubscriptions()
     {
         try { SubscribeBossBarList(); } catch (Exception ex) { A11yLog.Warning($"[CombatGate] Boss 条订阅异常: {ex.Message}"); }
         try { SubscribeBattleEdges(); } catch (Exception ex) { A11yLog.Warning($"[CombatGate] 进/出战斗订阅异常: {ex.Message}"); }
         try { SubscribeBarActiveEvents(); } catch (Exception ex) { A11yLog.Warning($"[CombatGate] 血条事件订阅异常: {ex.Message}"); }
+        try { SubscribeUnitSignals(); } catch (Exception ex) { A11yLog.Warning($"[CombatGate] 单位信号订阅异常: {ex.Message}"); }
+    }
+
+    // ════════════════ 2026-10-26 第二轮：单位级"没了"的三条通知 ════════════════
+
+    /// <summary>订"某单位脱战 / 被打死 / 彻底消失"三条，并**只把它们当"该重算一次"的扳机**。
+    /// <para>为什么是这三条而不是玩家级那条：玩家级的 <c>Evt_NotifyPlayerLeaveBattle</c> 在
+    /// "整包怪被一波带走（秒怪最常见的用法）"时根本不发——玩家身上那两张名字表是
+    /// <c>BUC_BattleStateData.TickForValidUnit</c>（b1\BUC_BattleStateData.cs:119）静默清理的，
+    /// 清完不调 <c>NotifyBattleStateChange</c>。实机 17:11 那一局就是这么挂住的：闸门 17:11:02
+    /// 亮起，之后日志里再没有一行「🕊️ 战斗结束」，直到 17:17 都还在「退出（进战斗）」。</para>
+    /// <para><b>触发口径</b>：闸门亮着（<see cref="IsActive"/>）才重算；闸门没亮时事件再多也不做事
+    /// ——"单位没了"只会让战斗变少，不会让它变多。零定时器：没有人来问、没有节拍、没有枚举。</para>
+    /// <para><b>订阅依据</b>（反编译逐条核对过）：<c>Evt_BGS_UnitLeaveBattle</c> 声明
+    /// b1\BGS_EventCollectionCS.cs:1011、发点 b1\BUS_BattleStateComp.cs:1572（单位自己脱战那一拍）；
+    /// <c>Evt_BGW_BeKilled</c> 声明 b1\BGW_EventCollection.cs:1334、发点 b1\BUS_DeadComp.cs:611；
+    /// <c>Evt_NotifyActorDestroy</c> 声明 :671、发点 b1\BIS_GlobalActorManager.cs:188
+    ///（某个 GUID 的最后一个 actor 注销时发）。三条都只能 <c>+=</c>。</para></summary>
+    static void SubscribeUnitSignals()
+    {
+        var world = WkUtils.GetWorld();
+        if (world == null) return;   // 世界没起来：下轮心跳再试
+
+        // ① 单位脱战（BGS 那张集子；与 AttackAlert 订 UnitInBattle 同一张、同一个取法）
+        var unitCol = BGS_EventCollectionCS.Get(world);
+        if (unitCol != null && !(_unitEventsSubscribed && ReferenceEquals(_unitEvents, unitCol)))
+        {
+            if (_unitEventsSubscribed && _unitEvents != null)
+            {
+                try { if (_onUnitLeaveBattle != null) _unitEvents.Evt_BGS_UnitLeaveBattle -= _onUnitLeaveBattle; } catch { }
+                _unitEventsSubscribed = false;
+            }
+            _onUnitLeaveBattle = OnUnitLeaveBattle;
+            unitCol.Evt_BGS_UnitLeaveBattle += _onUnitLeaveBattle;
+            _unitEvents = unitCol;
+            _unitEventsSubscribed = true;
+            A11yLog.Info("[CombatGate] ✅ 已订阅 Evt_BGS_UnitLeaveBattle（单位脱战即重算——玩家级脱战边沿在"
+                         + "「整包怪被一波带走」时不发，这条是补那个洞的）");
+        }
+
+        // ② 击杀 + ③ 彻底消失（BGW 那张集子；与进/出战斗边沿同一张）
+        var goneCol = BGW_EventCollection.Get(world);
+        if (goneCol != null && !(_goneEventsSubscribed && ReferenceEquals(_goneEvents, goneCol)))
+        {
+            if (_goneEventsSubscribed && _goneEvents != null)
+            {
+                try
+                {
+                    if (_onUnitKilled != null) _goneEvents.Evt_BGW_BeKilled -= _onUnitKilled;
+                    if (_onActorGone != null) _goneEvents.Evt_NotifyActorDestroy -= _onActorGone;
+                }
+                catch { }
+                _goneEventsSubscribed = false;
+            }
+            _onUnitKilled = OnUnitKilledSignal;
+            _onActorGone = OnActorGoneSignal;
+            goneCol.Evt_BGW_BeKilled += _onUnitKilled;
+            goneCol.Evt_NotifyActorDestroy += _onActorGone;
+            _goneEvents = goneCol;
+            _goneEventsSubscribed = true;
+            A11yLog.Info("[CombatGate] ✅ 已订阅 Evt_BGW_BeKilled / Evt_NotifyActorDestroy"
+                         + "（单位被打死 / 彻底消失即重算——「锁它只念已经消失」那种残影不再顶住闸门）");
+        }
+    }
+
+    /// <summary>退订单位级三条（热重载/换图换集子）。</summary>
+    static void UnsubscribeUnitSignals()
+    {
+        if (_unitEventsSubscribed && _unitEvents != null)
+        {
+            try { if (_onUnitLeaveBattle != null) _unitEvents.Evt_BGS_UnitLeaveBattle -= _onUnitLeaveBattle; } catch { }
+        }
+        _unitEventsSubscribed = false;
+        _unitEvents = null;
+        _onUnitLeaveBattle = null;
+        if (_goneEventsSubscribed && _goneEvents != null)
+        {
+            try
+            {
+                if (_onUnitKilled != null) _goneEvents.Evt_BGW_BeKilled -= _onUnitKilled;
+                if (_onActorGone != null) _goneEvents.Evt_NotifyActorDestroy -= _onActorGone;
+            }
+            catch { }
+        }
+        _goneEventsSubscribed = false;
+        _goneEvents = null;
+        _onUnitKilled = null;
+        _onActorGone = null;
+    }
+
+    /// <summary>某单位脱战（游戏线程回调，载荷 = 单位 GUID + BattleInfoExtendID）。
+    /// 闸门亮着就重算一次；没亮什么都不做（脱战只会让战斗变少）。</summary>
+    static void OnUnitLeaveBattle(string unitGuid, int battleInfoExtendId)
+    {
+        try
+        {
+            if (!_gotUnitLeaveEvent)
+            {
+                _gotUnitLeaveEvent = true;
+                A11yLog.Info($"[CombatGate] 📣 首次收到 Evt_BGS_UnitLeaveBattle（单位脱战，事件驱动生效）：{unitGuid}");
+            }
+            if (!IsActive) return;
+            EvaluateNow();
+        }
+        catch (Exception ex) { A11yLog.Warning($"[CombatGate] 单位脱战处理异常: {ex.Message}"); }
+    }
+
+    /// <summary>某单位被打死（载荷 = 死者、凶手）。死者先记账（不管闸门亮不亮——尸体在敌人缓存里
+    /// 还会报"在交战"，下一次重算不该再算它），闸门亮着再当场重算一次。</summary>
+    static void OnUnitKilledSignal(AActor victim, AActor killer)
+    {
+        try
+        {
+            if (!_gotUnitKilledEvent)
+            {
+                _gotUnitKilledEvent = true;
+                A11yLog.Info("[CombatGate] 📣 首次收到 Evt_BGW_BeKilled（击杀信号，事件驱动生效）");
+            }
+            RememberKilled(victim);
+            if (!IsActive) return;
+            EvaluateNow();
+        }
+        catch (Exception ex) { A11yLog.Warning($"[CombatGate] 击杀信号处理异常: {ex.Message}"); }
+    }
+
+    /// <summary>某单位彻底消失（载荷只有 GUID）。闸门亮着就重算一次——这就是
+    /// 「敌人缓存里留着一只已经消失的牛力士」那条路的解药：单位一注销就有通知。</summary>
+    static void OnActorGoneSignal(string unitGuid)
+    {
+        try
+        {
+            if (!_gotActorGoneEvent)
+            {
+                _gotActorGoneEvent = true;
+                A11yLog.Info($"[CombatGate] 📣 首次收到 Evt_NotifyActorDestroy（单位彻底消失，事件驱动生效）：{unitGuid}");
+            }
+            if (!IsActive) return;
+            EvaluateNow();
+        }
+        catch (Exception ex) { A11yLog.Warning($"[CombatGate] 单位消失处理异常: {ex.Message}"); }
     }
 
     /// <summary>③ 订"Boss/头目血条亮起（灭掉）"这两条事件。
@@ -775,6 +902,7 @@ public static class CombatGate
             if (!WorldEntityScanner.IsUnitInBattle(actor, bar)) continue;
             if (IsExemptFromCombat(actor)) continue;   // 蟋蟀型（骑乘/特殊单位）：不算战斗
             // 第一次判进交战时点名（2026-10-26）：以后日志里能一眼看出"是谁把闸门顶住的"。
+            // 只写日志：闸门的"下线"不靠记住谁，靠游戏喊"那个单位脱战/死了/没了"（SubscribeUnitSignals）。
             if (!_prevActive)
             {
                 try
@@ -787,10 +915,6 @@ public static class CombatGate
                 }
                 catch { }
             }
-            // 记下"是谁把闸门顶住的"（2026-10-26）：CheckActiveLive 只核对这几个引用，不枚举
-            _triggers.Clear();
-            _triggers.Add(actor);
-            _triggerIsBossBar = false;
             return CombatKind.Regular;
         }
 
@@ -800,8 +924,6 @@ public static class CombatGate
             switch (JudgeBossFight(allowFreshScan: !_eventDriven, logDiag: true))
             {
                 case BossJudge.Real:
-                    _triggers.Clear();
-                    _triggerIsBossBar = true;
                     return CombatKind.Boss;
                 case BossJudge.ExemptOnly:
                     // 2026-09-19 二改：以前这条和"认不出"共用返回值，结果豁免被兜底吃掉了
@@ -810,8 +932,6 @@ public static class CombatGate
                     // 认不出是谁在挑事（标志只挂在玩家身上、场上没人认领）：宁慢不错 → 算 Boss 战。
                     // 唯一例外：身边就蹲着一只豁免单位（蟋蟀）→ 那就是它干的，不算战斗。
                     if (HasExemptNearby(playerPos)) return CombatKind.None;
-                    _triggers.Clear();
-                    _triggerIsBossBar = true;
                     return CombatKind.Boss;
             }
         }
@@ -1055,9 +1175,7 @@ public static class CombatGate
     static void SetActive(bool active, CombatKind kind)
     {
         if (active == _prevActive) return;
-        _prevActive = _active = IsActive = active;
-        _lastVerifyMs = Environment.TickCount;
-        if (!active) { _triggers.Clear(); _triggerIsBossBar = false; }
+        _prevActive = IsActive = active;
         if (active)
         {
             A11yLog.Info(kind == CombatKind.Boss

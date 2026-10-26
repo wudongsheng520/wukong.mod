@@ -1035,14 +1035,30 @@ internal static class BuildInfo
     ///    根因两条：① `CombatGate` 2026-10-12 改成事件驱动后，`Poll()` 一进游戏就早退，
     ///    状态**只在游戏喊事件时**重算——世界变了、事件没来就永远下不来（调息/传送都不触发）；
     ///    ② 敌人缓存里留着一只「已经消失」的牛力士（按回车锁它只念"已经消失"），血条数据仍报
-    ///    `IsInBattle`，30 米内的判定永远成立。修法三处：① 事件驱动模式下加 **3 秒原地重算心跳**
-    ///    （`EventRecheckMs`，只读缓存列表、不做全场枚举，口径与兜底路径同一套粘滞）；
-    ///    ② 判交战跳过 **血量 0** 的单位（`WorldEntityScanner.ReadHpPercent == 0`，读不到 -1 时保持老口径）；
-    ///    ③ `AutoPath` 记住"这次退出是因为战斗"，**脱战后自己接回镜头**并播「转视角恢复」
+    ///    `IsInBattle`，30 米内的判定永远成立。
+    ///    **最终修法（2026-10-26 晚，用户当天两次纠正后定稿）：只补订阅，不加任何定时器。**
+    ///    中间两版都被用户当场否掉：第一版加 3 秒原地重算心跳（`c80d254` 撤掉，理由"你又弄轮询是吧"）；
+    ///    第二版改成镜头泵每 30ms 来问、内部 500ms 节流核对（`CheckActiveLive`，仍然周期、且依赖有人来问）。
+    ///    现在三条都是游戏自己发的事件：`Evt_BGS_UnitLeaveBattle`（单位脱战，
+    ///    `BGS_EventCollectionCS`，与 AttackAlert 订 UnitInBattle 同一张集）、`Evt_BGW_BeKilled`
+    ///    （单位被打死，DefeatSpeaker 已在用）、`Evt_NotifyActorDestroy`（单位彻底消失，
+    ///    `BIS_GlobalActorManager.cs:188` 注销时发）。三条只在**闸门亮着**时触发一次重算，
+    ///    零定时器／零全场枚举／零"有人来问才干活"。`CheckActiveLive` 与 `_triggers` 整套删除，
+    ///    `AutoPath` 改回只读 `CombatGate.IsActive`。
+    ///    为什么玩家级那条不够（排查结论，写在这里备查）：`Evt_NotifyPlayerLeaveBattle` 只在玩家自己的
+    ///    `NotifyBattleStateChange` 里发，而玩家身上那两张"谁在针对我"的名字表是
+    ///    `BUC_BattleStateData.TickForValidUnit`（:119）**静默清理**的（清完不通知任何人）——
+    ///    整包怪被一波带走（秒怪最常见的用法）时，玩家名义上脱战、游戏一声不响。
+    ///    实机证据：17:11:02.394/.460 两次秒杀 → .461 闸门亮起 → 17:11:44 怪物扫描「敌人列表=0」
+    ///    → 17:11:47 回车「锁怪：牛力士 已经消失」→ 一直到 17:17:05 还在「退出（进战斗）」，
+    ///    整局**一行「🕊️ 战斗结束」都没有**；对照上一局 16:29–16:55 进/出成对 11 次、一次没漏。
+    ///    另保留两处小修：判交战跳过**血量 0** 的单位（`ReadHpPercent == 0`，读不到 -1 时保持老口径）；
+    ///    `AutoPath` 记住"这次退出是因为战斗"，**脱战后自己接回镜头**并播「转视角恢复」
     ///    （`_pausedByCombat`；只有战斗这一种退出能自动恢复，原生锁定/玩家转镜头仍等路线重算）。
     ///    第一次判进交战时日志会点名：「[CombatGate] 判交战：牛力士 @ 6m hp=0% IsInBattle=真」。
-    ///    构建 0 错误。**待实机验收**：a) 调息后 3 秒内日志出现「心跳重算：脱战」、镜头自己回来；
-    ///    b) 真打起来时仍然是「转视角暂停」，没被这道心跳误放行；c) 平地导航不多出任何重算。
+    ///    构建 0 错误。**待实机验收**：a) 秒怪开着一波清完一包小怪，日志里 `🕊️ 战斗结束` 立刻出现、
+    ///    镜头自己回来；b) 真打起来（多只怪还在打）时不会被单只怪的死亡误放行；
+    ///    c) 平地导航不多出任何重算日志；d) 三条新事件各出现一次「📣 首次收到…」确认订上了。
     internal const string ModVersion = "26.10.25";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
