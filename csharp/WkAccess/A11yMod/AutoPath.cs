@@ -106,6 +106,8 @@ internal static class AutoPath
     /// <summary>本次导航里已经退出（进战斗/原生锁定/玩家转镜头）。<b>只有路线重算能清</b>
     /// （<see cref="OnRouteRecomputed"/>），这就是"解锁后不自动接回"那条口径的落点。</summary>
     static bool _paused;
+    /// <summary>这次"退出"是不是因为进战斗（2026-10-26）：只有它可以脱战后自动恢复。</summary>
+    static bool _pausedByCombat;
 
     /// <summary>「截断续航」的重规划正在跑（2026-10-26）：这期间 <see cref="OnRouteRecomputed"/>
     /// <b>不算恢复</b>——接不接回镜头由续航结束后那次 <see cref="NoteTruncationContinued"/> 一个人定，
@@ -287,6 +289,19 @@ internal static class AutoPath
         {
             long now = Clock.ElapsedMilliseconds;
 
+            // ⓪ 2026-10-26：**因为"进战斗"退出的，脱战了要自己回来**。
+            // 老口径是"退出后只等路线重算"——可实机出现了战斗闸门一直挂着（敌人缓存里一只
+            // 已经消失的牛力士还在报交战），于是镜头永远不回来，翻设置里的开关也没用
+            // （开关会清 _paused，但下一拍又被战斗闸门退掉）。现在战斗闸门那边加了 3 秒心跳重算，
+            // 这里只要看到"战斗结束了"就把因战斗退出的那一次收回来。
+            if (_paused && _pausedByCombat && !CombatGate.IsActive)
+            {
+                _paused = false;
+                _pausedByCombat = false;
+                A11yLog.Info("[自动转视角] 恢复（脱战）");
+                Speak("转视角恢复");
+            }
+
             // ① 进战斗就退（第 6 条）：战斗中镜头要留给玩家看敌人，拽着它对信标是帮倒忙。
             if (CombatGate.IsActive) { Exit("进战斗", speak: true); return true; }
 
@@ -387,6 +402,7 @@ internal static class AutoPath
     static void Exit(string reason, bool speak)
     {
         _paused = true;
+        _pausedByCombat = reason == "进战斗";   // 只有这一种"退出"脱战后能自己回来（2026-10-26）
         _engaged = false;
         _prevYawSet = false;
         _fedDeg = 0f;
@@ -411,6 +427,7 @@ internal static class AutoPath
     static void ClearRuntime()
     {
         _paused = false;
+        _pausedByCombat = false;
         _engaged = false;
         _prevYawSet = false;
         _fedDeg = 0f;

@@ -85,6 +85,9 @@ public static class CombatGate
     /// <summary>刷新节流（毫秒）：OnTick 每 2 秒驱动，节流后约 1 秒一次。</summary>
     const int POLL_INTERVAL_MS = 1000;
 
+    /// <summary>事件驱动模式下的原地重算间隔（毫秒，2026-10-26 加）：事件没来也能自己下来。
+    /// 由来见 <see cref="Poll"/> 里那段注释（调息回土地庙后「进战斗」一直挂着）。</summary>
+    const int EventRecheckMs = 3000;
     /// <summary>豁免单位日志节流（毫秒）：蟋蟀在场时每 10 秒最多写一行，不刷屏。</summary>
     const int EXEMPT_LOG_INTERVAL_MS = 10000;
 
@@ -161,6 +164,7 @@ public static class CombatGate
 
     static long _lastSeenInBattleMs;
     static long _lastPollMs;
+    static long _lastRecheckMs;   // 事件驱动下的原地重算心跳（2026-10-26）
     static bool _prevActive;
 
     /// <summary>刚被击败的 Boss/头目（2026-10-12）。事件驱动之后战斗判定"只在事件来时重算"，
@@ -199,7 +203,31 @@ public static class CombatGate
             // ── 2026-10-12 事件驱动早退（第 1.1 + 1.5 条）──
             // 订上了就交给事件：进/出战斗的边沿、Boss 条的增删都会当场把状态算出来。
             // 这里不再枚举任何东西；SceneMonitor 那支 2 秒心跳也靠 EventDriven 给全场枚举上闸。
-            if (_eventDriven) return;
+            //
+            // 2026-10-26 加一道**原地重算心跳**（用户实机：在碧水洞回土地庙调息之后，
+            // 「进战斗」还一直挂着，自动转视角每 4 秒 恢复→退出 无限循环，翻设置也没用）。
+            // 根因：事件驱动之后状态只在"游戏喊事件"时重算，而世界变了、事件却没来
+            // （尸体/已消失单位留在敌人缓存里，血条仍报在交战）——那就永远下不来。
+            // 这里只读缓存列表（不做全场枚举）再算一次，跟兜底路径同一套粘滞口径。
+            if (_eventDriven)
+            {
+                if (now - _lastRecheckMs >= EventRecheckMs)
+                {
+                    _lastRecheckMs = now;
+                    var rk = ReadCombatKind();
+                    if (rk != CombatKind.None)
+                    {
+                        _lastSeenInBattleMs = now;
+                        SetActive(true, rk);
+                    }
+                    else if (IsActive && now - _lastSeenInBattleMs >= HYSTERESIS_MS)
+                    {
+                        SetActive(false, CombatKind.None);
+                        A11yLog.Info("[CombatGate] 心跳重算：脱战（事件没来，靠这道兜底放行）");
+                    }
+                }
+                return;
+            }
 
             // ── 以下为兜底老路径（与 2026-10-12 之前逐字相同）──
             var kind = ReadCombatKind();
@@ -685,6 +713,12 @@ public static class CombatGate
         {
             if (actor == null || actor.IsDestroyed) continue;
             if (IsRecentlyKilled(actor)) continue;   // 刚被打死的（尸体还在缓存里）不算"还在交战"
+            // 2026-10-26 补：**血量已经 0 的单位不算"还在交战"**。实测（碧水洞）敌人缓存里留着一只
+            // 「已经消失」的牛力士（按回车锁它只会念"已经消失"），血条数据却还报 IsInBattle，
+            // 于是 30 米内的判定永远成立、闸门一直挂着"在战斗中"，自动转视角怎么都恢复不了。
+            // 读不到血量（-1）时不当尸体，保持老口径。
+            float hpPct = WorldEntityScanner.ReadHpPercent(actor);
+            if (hpPct == 0f) continue;
             var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
             if (bar != null && bar.PlayerInBossBattle) continue;   // Boss 战单位单独处理（见 ③，要认人）
             if (!playerPos.HasValue) continue;
@@ -695,6 +729,19 @@ public static class CombatGate
             // 血条口径 + （血条失灵时）BGUIsEnemyTeam 游戏口径，见 WorldEntityScanner.IsHostileAlive。
             if (!WorldEntityScanner.IsUnitInBattle(actor, bar)) continue;
             if (IsExemptFromCombat(actor)) continue;   // 蟋蟀型（骑乘/特殊单位）：不算战斗
+            // 第一次判进交战时点名（2026-10-26）：以后日志里能一眼看出"是谁把闸门顶住的"。
+            if (!_prevActive)
+            {
+                try
+                {
+                    var p = actor.GetActorLocation();
+                    double dm = Math.Sqrt(Math.Pow(p.X - playerPos.Value.X, 2) + Math.Pow(p.Y - playerPos.Value.Y, 2)
+                                          + Math.Pow(p.Z - playerPos.Value.Z, 2)) / 100.0;
+                    A11yLog.Info($"[CombatGate] 判交战：{EnvironmentScanner.ResolveUnitName(actor, out _)}"
+                                 + $" @ {dm:F0}m  hp={hpPct:F0}%  IsInBattle=真");
+                }
+                catch { }
+            }
             return CombatKind.Regular;
         }
 

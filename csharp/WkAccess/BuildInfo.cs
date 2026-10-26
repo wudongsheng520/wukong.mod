@@ -1030,6 +1030,19 @@ internal static class BuildInfo
     ///    教训：**烘"送到某个站点"的路线，`to` 必须是那个站点的坐标**，不能是路上某个"到这儿为止"的点；
     ///    差 5m 以上就整条不命中，而且日志里只显示"用了 NavMesh"，不会报错——只能靠 audit 的接管率看。
     ///    校验：169 条全加载、2 点折线 0、影子边/串台 0、三份逐字节一致。
+    /// 2026-10-26 **战斗闸门"永不下线"修掉了**（用户实机：在碧水洞回土地庙调息之后，自动转视角
+    ///    每 4 秒「恢复（NavMesh）→ 退出（进战斗）」无限循环，翻设置里的开关也没用）。
+    ///    根因两条：① `CombatGate` 2026-10-12 改成事件驱动后，`Poll()` 一进游戏就早退，
+    ///    状态**只在游戏喊事件时**重算——世界变了、事件没来就永远下不来（调息/传送都不触发）；
+    ///    ② 敌人缓存里留着一只「已经消失」的牛力士（按回车锁它只念"已经消失"），血条数据仍报
+    ///    `IsInBattle`，30 米内的判定永远成立。修法三处：① 事件驱动模式下加 **3 秒原地重算心跳**
+    ///    （`EventRecheckMs`，只读缓存列表、不做全场枚举，口径与兜底路径同一套粘滞）；
+    ///    ② 判交战跳过 **血量 0** 的单位（`WorldEntityScanner.ReadHpPercent == 0`，读不到 -1 时保持老口径）；
+    ///    ③ `AutoPath` 记住"这次退出是因为战斗"，**脱战后自己接回镜头**并播「转视角恢复」
+    ///    （`_pausedByCombat`；只有战斗这一种退出能自动恢复，原生锁定/玩家转镜头仍等路线重算）。
+    ///    第一次判进交战时日志会点名：「[CombatGate] 判交战：牛力士 @ 6m hp=0% IsInBattle=真」。
+    ///    构建 0 错误。**待实机验收**：a) 调息后 3 秒内日志出现「心跳重算：脱战」、镜头自己回来；
+    ///    b) 真打起来时仍然是「转视角暂停」，没被这道心跳误放行；c) 平地导航不多出任何重算。
     internal const string ModVersion = "26.10.25";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
