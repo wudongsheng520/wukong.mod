@@ -1059,7 +1059,7 @@ internal static class BuildInfo
     ///    构建 0 错误。**待实机验收**：a) 秒怪开着一波清完一包小怪，日志里 `🕊️ 战斗结束` 立刻出现、
     ///    镜头自己回来；b) 真打起来（多只怪还在打）时不会被单只怪的死亡误放行；
     ///    c) 平地导航不多出任何重算日志；d) 三条新事件各出现一次「📣 首次收到…」确认订上了。
-    internal const string ModVersion = "26.10.25";
+    internal const string ModVersion = "26.10.26";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
