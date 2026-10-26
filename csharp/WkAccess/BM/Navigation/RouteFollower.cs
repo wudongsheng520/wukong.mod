@@ -997,9 +997,16 @@ internal static class RouteFollower
                         float oldEndGap = _path.Count > 0 ? DistanceCm(_path[_path.Count - 1], goalV) : float.MaxValue;
                         _endReplanCount++;
                         A11yTolk.Speak("自动续航", interrupt: true);
-                        
+
+                        // 自动转视角（2026-10-26 用户口径：「续航成功还是要及时转视角，失败了不准转」）：
+                        // 先静默退场、且这一次重规划不算恢复；等算完新终点再看有没有前进 5 米——
+                        // 前进 = 续航成功 → 当场接回镜头；没路/原地打转 → 镜头一直留在玩家手里。
+                        // 老版本把续航也算"路线重算=恢复"，走到截断处 1.4 秒内连甩三次镜头。
+                        AutoPath.NoteRouteTruncated();
+
                         if (!ComputeRoute(pos, reason: "截断续航"))
                         {
+                            AutoPath.NoteTruncationContinued(false, oldEndGap / 100.0);   // 没路：不接回
                             A11yLog.Warning("[路线跟随] 截断续航重规划失败，停止");
                             FinishFollow(session); return;
                         }
@@ -1007,9 +1014,11 @@ internal static class RouteFollower
                         walked = _cumCm[near];
                         remaining = _totalCm - walked;
                         float newEndGap = _path.Count > 0 ? DistanceCm(_path[_path.Count - 1], goalV) : float.MaxValue;
-                        if (newEndGap < oldEndGap - EndReplanProgressCm)
+                        bool endProgressed = newEndGap < oldEndGap - EndReplanProgressCm;
+                        if (endProgressed)
                             _endReplanCount = 0;   // 有进展：清零，允许下次截断再续航
                         A11yLog.Warning($"[路线跟随] 截断续航: 终点距目标 {oldEndGap / 100f:F0}m -> {newEndGap / 100f:F0}m (count={_endReplanCount})");
+                        AutoPath.NoteTruncationContinued(endProgressed, newEndGap / 100.0);
                         // 抑制续航后的立即进度播报（同初始起步，避免掐断"自动续航"语音）
                         _lastProgressM = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
                         replanned = true;   // 本轮跳过偏离检查（新路径以当前位置为起点）

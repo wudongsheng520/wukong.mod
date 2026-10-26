@@ -32,6 +32,11 @@ namespace WkAccess.A11yMod;
 /// 也是等路线重算才回来（不做"让路 N 秒自动接回"）；</item>
 /// <item>页面/开关被挡住（开了菜单、窗口不在前台…）→ <b>只是不写镜头，不算退出</b>——
 /// 玩家关掉菜单回来，它接着跟。</item>
+/// <item><b>路线截断续航</b>（2026-10-26 用户加的第五条）：续航一开始就<b>静默退出</b>，
+/// 这一次重规划<b>不算恢复</b>；重规划完按"新终点有没有往目标方向前进 5 米以上"定去留——
+/// 前进了（<see cref="NoteTruncationContinued"/>）当场接回来接着转，没前进/没路（原地打转）就
+/// <b>一直留在玩家手里</b>，等下一次续航再判。口径：「续航成功还是要及时转视角，失败了不准转」
+/// ——老版本把续航也算恢复，于是走到截断处 1.4 秒内连甩三次镜头，还把玩家正转的镜头抢回去。</item>
 /// </list>
 /// <para><b>强行锁定不算退出</b>（<c>GameTargetLock.ForceLockFallback</c> 那条路）：它不接管游戏镜头，
 /// 镜头还在玩家（也就是本功能）手里，而且那时通常刚对那只怪发起带路导航、信标与目标同向。
@@ -101,6 +106,13 @@ internal static class AutoPath
     /// <summary>本次导航里已经退出（进战斗/原生锁定/玩家转镜头）。<b>只有路线重算能清</b>
     /// （<see cref="OnRouteRecomputed"/>），这就是"解锁后不自动接回"那条口径的落点。</summary>
     static bool _paused;
+
+    /// <summary>「截断续航」的重规划正在跑（2026-10-26）：这期间 <see cref="OnRouteRecomputed"/>
+    /// <b>不算恢复</b>——接不接回镜头由续航结束后那次 <see cref="NoteTruncationContinued"/> 一个人定，
+    /// 否则又变回"每次续航都把镜头抢回来"。
+    /// <para>只在 <see cref="NoteRouteTruncated"/> 与 <see cref="NoteTruncationContinued"/> 之间为真，
+    /// 两头都会被清（导航收工/开关变动也清，防热重载后卡在"永不恢复"）。</para></summary>
+    static bool _truncationPending;
 
     /// <summary>上一拍真的在接管（日志状态用；"接管/退出"各记一次，不每拍刷）。</summary>
     static bool _engaged;
@@ -186,17 +198,56 @@ internal static class AutoPath
     }
 
     /// <summary>路线重算成功（<c>RouteFollower.ComputeRoute</c> 每成功一次都调）：这是<b>唯一的恢复入口</b>
-    /// ——新导航、刷新路线、偏离重规划、截断续航、换乘下一段…全都算。
+    /// ——新导航、刷新路线、偏离重规划、换乘下一段…全都算。
     /// 只有"确实退出过"那一次才播「转视角恢复」（同一段导航里连续刷新路线不重复念）。
     /// <para>战斗中还念「转视角恢复」没意义（下一拍立刻又退出去），所以那一下只记账不出声——
-    /// 真的恢复了，接管的第一行日志会说话。</para></summary>
+    /// 真的恢复了，接管的第一行日志会说话。</para>
+    /// <para><b>「截断续航」是例外</b>（2026-10-26 用户口径）：续航自己的那次重算走
+    /// <see cref="NoteRouteTruncated"/> 打的标记，这里直接不认，去留由续航结束后判。</para></summary>
     public static void OnRouteRecomputed(string mode)
+    {
+        if (_truncationPending) return;   // 截断续航的重算：等 NoteTruncationContinued 裁决
+        Resume(mode);
+    }
+
+    /// <summary>截断续航开始（<c>RouteFollower</c> 在重规划<b>之前</b>调）：静默退场——不出声、
+    /// 不念「转视角暂停」，镜头立刻还给玩家；紧接的那次重规划也不许把镜头拿回来。
+    /// <para>为什么要先退：新路线的锚点跟老路线常常差几十度，跟着它转就是"走到截断处镜头连甩"，
+    /// 而且玩家这时候往往正在自己掰镜头。</para></summary>
+    public static void NoteRouteTruncated()
+    {
+        _truncationPending = true;
+        if (!_enabled) return;
+        Exit("路线截断续航（先不跟，等这次重规划的结果）", speak: false);
+    }
+
+    /// <summary>截断续航的重规划结束（<c>RouteFollower</c> 算完新终点离目标多远之后调）。
+    /// <paramref name="progressed"/> = 新终点比旧终点往目标方向前进了 5 米以上（与续航计数
+    /// <c>EndReplanProgressCm</c> 同一把尺子）；<paramref name="endGapM"/> 只给日志看。
+    /// <para>成功 → 当场接回来接着转（用户口径「续航成功还是要及时转视角」）；
+    /// 失败（没路 / 原地打转）→ 镜头继续留在玩家手里，等下一次续航再判。</para></summary>
+    public static void NoteTruncationContinued(bool progressed, double endGapM)
+    {
+        _truncationPending = false;
+        if (!_enabled) return;
+        if (!progressed)
+        {
+            A11yLog.Info($"[自动转视角] 截断续航没进展（终点仍离目标 {endGapM:F0}m）→ 镜头继续留给玩家");
+            return;
+        }
+        A11yLog.Info($"[自动转视角] 截断续航有进展（新终点距目标 {endGapM:F0}m）→ 接回镜头");
+        Resume("截断续航成功");
+    }
+
+    /// <summary>把镜头拿回来接着跟（<see cref="OnRouteRecomputed"/> 与续航成功共用的出口）。
+    /// 没退出过就什么也不做——所以不会重复念「转视角恢复」。</summary>
+    static void Resume(string why)
     {
         if (!_paused) return;
         _paused = false;
-        _prevYawSet = false;
+        _prevYawSet = false;   // 丢过镜头：下一拍只记账不喂（别拿隔了很久的旧偏航当基准）
         _turnSuspect = 0;
-        A11yLog.Info($"[自动转视角] 恢复（路线重算：{mode}）");
+        A11yLog.Info($"[自动转视角] 恢复（{why}）");
         if (_enabled && NavigationBeacon.IsEnabled && !CombatGate.IsActive) Speak("转视角恢复");
     }
 
@@ -209,6 +260,7 @@ internal static class AutoPath
         _prevYawSet = false;
         _turnSuspect = 0;
         _pauseSpoke = false;
+        _truncationPending = false;   // 续航半路被收工也不许卡在"永不恢复"
     }
 
     /// <summary>玩家自己把镜头转走了（第 9 条）：立刻退出，<b>不出声</b>，等路线重算。
@@ -365,6 +417,7 @@ internal static class AutoPath
         _turnSuspect = 0;
         _prevMs = 0L;
         _pauseSpoke = false;   // 开关动过/重载过 = 新的一段，允许再念一次「转视角暂停」
+        _truncationPending = false;
     }
 
     static void Speak(string text)
