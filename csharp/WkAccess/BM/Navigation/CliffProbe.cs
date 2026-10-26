@@ -33,8 +33,10 @@ public static class CliffProbe
     /// <summary>起点抬高（厘米）：人站在 0.5 米高的石头上也不会从石头里起算。</summary>
     const float UpCm = 150f;
 
-    /// <summary>"算跳得下去"的高度区间（米）：太浅是台阶（走就行），太深会摔死。</summary>
-    const double JumpMinM = 2.0;
+    /// <summary>"算跳得下去"的高度区间（米）：太浅是台阶（走就行），太深会摔死。
+    /// 下限 3 米是 2026-10-26 首测的教训：走廊中段 (208336,-40450) 那圈报了「右方3米落差2.8米」，
+    /// 实际是走廊自己往下走的一级坡/台阶，走过去就行——把门槛从 2 米提到 3 米，这种就不出声了。</summary>
+    const double JumpMinM = 3.0;
     const double JumpMaxM = 16.0;
 
     static long _lastScanMs;
