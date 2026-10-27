@@ -151,6 +151,7 @@ public static class SettingsRegistry
     public static SettingDef QueryMonkeys = null!;
     public static SettingDef DaShengMode = null!;
     public static SettingDef CombatTracker = null!;
+    public static SettingDef FollowLock = null!;
 
     // 2026-10-03 晚（用户定）：**传送预加载不做成开关** —— 它现在是传送机制的一部分，
     // 用户面板里不再多一条；每条传送都预载，"至少等多久"由 TeleportPreloader 按距离算
@@ -302,6 +303,17 @@ public static class SettingsRegistry
         CombatTracker = Bool(battle, "battle.combatTracker", "战斗追踪", false,
             () => global::WkAccess.BM.Battle.CombatTracker.Enabled,
             global::WkAccess.BM.Battle.CombatTracker.SetEnabled);
+        // 跟随锁定怪物（2026-10-27 用户需求；计划与口径定稿 docs\跟随锁定怪物-计划-20261027.md）：
+        // **紧跟「战斗追踪」之后**（本组第 13 条），前面十二条的位置一个不动。
+        // 开着 = 游戏的原生锁定锁上任何一只活着的敌人就跟住它；游戏把锁拿走了念一句「锁定丢失」，
+        // 它一恢复成"能锁"就替玩家把原生锁定挂回去（念「锁定成功」）；玩家自己解的静默收工。
+        // 与强行锁定（mod 锁槽 + 带路导航）**完全无关**：不武装它、也不受它影响。
+        // **全程不轮询**（用户明确口径）：回锁只由"目标的状态层变化"与"玩家扫到它"两处触发。
+        // 开关打开那一刻如果正锁着一只，立刻开始跟。实现见 BM\Battle\FollowLock.cs。
+        // 注意：这里的字段名与本类同名的类会冲突，所以回调写全名 global::WkAccess.BM.Battle.FollowLock。
+        FollowLock = Bool(battle, "battle.followLock", "跟随锁定怪物", false,
+            () => global::WkAccess.BM.Battle.FollowLock.Enabled,
+            global::WkAccess.BM.Battle.FollowLock.SetEnabled);
         // 复查播报记录**不进面板**（2026-09-23 用户明确要求）：它继续只用 Ctrl+L 一条路，
         // 面板与复查不共享任何状态。原来这里挂过一个"复查播报记录"动作条目，已按用户要求撤掉。
 

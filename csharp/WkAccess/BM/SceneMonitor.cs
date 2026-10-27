@@ -204,6 +204,7 @@ public static partial class SceneMonitor
         PopupSpeaker.ResetGourdBaseline();   // 切图作废葫芦基线（2026-09-09）：换角色属性未就绪会读到垃圾饮数误报
         GameState.SetMapName(mapName);
         WorldEntityScanner.InvalidateCache();   // 世界枚举场景缓存失效（2026-08-27）
+        FollowLock.Reset();                     // 跟随锁定怪物：旧图的 pawn/单位订阅与目标全部作废（2026-10-27）
         A11yLog.Debug($"[SceneMonitor] 📍 PreLoadMap: {mapName}");
         UpdateScene(GameState.GameScene.Loading);
     }
@@ -229,6 +230,7 @@ public static partial class SceneMonitor
         RebirthPointLibrary.NotifySceneReady();   // 进图即收集土地庙（2026-08-21 性能优化：不再每 2 秒全图扫）
         InvisibleMonitor.ResumeAfterSceneChange();   // 隐身状态过场被清，切场景即时重设（2026-08-27）
         SkillCdMonitor.ResumeAfterSceneChange();     // 技能无冷却状态同理（2026-09-24）
+        FollowLock.OnSceneReady();                   // 跟随锁定怪物：新世界重订锁定事件（2026-10-27）
         WorldEntityScanner.InvalidateCache();   // 2026-08-27
         RebindCgOnNewWorld();   // CG 事件集随新世界重订（2026-09-20）
     }
@@ -243,6 +245,7 @@ public static partial class SceneMonitor
         RebirthPointLibrary.NotifySceneReady();   // 无缝过渡落地后重扫土地庙（2026-08-21）
         InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27
         SkillCdMonitor.ResumeAfterSceneChange();     // 技能无冷却同理（2026-09-24）
+        FollowLock.OnSceneReady();                   // 跟随锁定怪物：新世界重订锁定事件（2026-10-27）
         WorldEntityScanner.InvalidateCache();   // 2026-08-27
         RebindCgOnNewWorld();   // CG 事件集随新世界重订（2026-09-20）
     }
@@ -254,6 +257,7 @@ public static partial class SceneMonitor
         RebirthPointLibrary.NotifySceneReady();   // OpenLevel 完成后重扫土地庙（2026-08-21）
         InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27
         SkillCdMonitor.ResumeAfterSceneChange();     // 技能无冷却同理（2026-09-24）
+        FollowLock.OnSceneReady();                   // 跟随锁定怪物：新世界重订锁定事件（2026-10-27）
         WorldEntityScanner.InvalidateCache();   // 2026-08-27
         RebindCgOnNewWorld();   // CG 事件集随新世界重订（2026-09-20）
     }
@@ -280,6 +284,7 @@ public static partial class SceneMonitor
         RebirthPointLibrary.NotifySceneReady();   // 传送落地后重扫土地庙（2026-08-21）
         InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27
         SkillCdMonitor.ResumeAfterSceneChange();     // 技能无冷却同理（2026-09-24）
+        FollowLock.OnSceneReady();                   // 跟随锁定怪物：传送落地重订锁定事件（2026-10-27）
         WorldEntityScanner.InvalidateCache();   // 2026-08-27
     }
 
@@ -302,7 +307,12 @@ public static partial class SceneMonitor
     }
 
     static void OnEvtPlayerDelayBeginPlayFinished()
-        => A11yLog.Debug("[SceneMonitor] ⏳ PlayerDelayBeginPlayFinished");
+    {
+        A11yLog.Debug("[SceneMonitor] ⏳ PlayerDelayBeginPlayFinished");
+        // 跟随锁定怪物（2026-10-27）：这一拍玩家角色必定真的起来了，拿不到 pawn 时这里是最后一道
+        // "事件驱动"的补订机会（本功能全程没有定时器，不能靠轮询等 pawn 就绪）。
+        FollowLock.OnSceneReady();
+    }
 
     static void OnEvtClearAllGameData()
         => A11yLog.Debug("[SceneMonitor] 🗑️ ClearAllGameData");

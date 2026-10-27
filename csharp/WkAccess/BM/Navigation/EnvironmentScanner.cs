@@ -708,6 +708,9 @@ public static class EnvironmentScanner
         LastSpokenEnemy = t;   // 记录本次播报目标（长按下十字锁定用）
         LastSpokenKind = ScanKind.Enemy;   // 回车统一锁定的分发依据（2026-10-04）
         WaypointSonar.OnTargetSpoken(ScanKind.Enemy, t);   // 路标声呐（2026-10-09）：开着就当场改钉到这一个
+        // 跟随锁定怪物（2026-10-27）：扫到的正是"跟着的那只"、而它现在没被锁着 → 试一次回锁。
+        // 这是那个功能**唯一的人工出路**（几何类丢锁游戏不发通知，不轮询就只能靠玩家重新扫到它）。
+        global::WkAccess.BM.Battle.FollowLock.OnScanned(t?.Actor);
         return t;
     }
 

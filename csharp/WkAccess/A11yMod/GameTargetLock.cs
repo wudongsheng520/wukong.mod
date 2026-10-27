@@ -343,8 +343,10 @@ internal static class GameTargetLock
     }
 
     /// <summary>调游戏那一个入口：<paramref name="target"/> 为 null = 不带优选目标
-    /// （游戏自己的开关口径：当前是手动锁就解锁，否则锁一个它自己挑的最优目标）。</summary>
-    static void CallLock(AActor pawn, AActor? target, string what)
+    /// （游戏自己的开关口径：当前是手动锁就解锁，否则锁一个它自己挑的最优目标）。
+    /// <para><b>2026-10-27 起 <c>internal</c></b>：跟随锁定怪物（<c>BM\Battle\FollowLock.cs</c>）回锁时
+    /// 复用这一个入口（同一行日志），两处不必各写一份。</para></summary>
+    internal static void CallLock(AActor pawn, AActor? target, string what)
     {
         try
         {

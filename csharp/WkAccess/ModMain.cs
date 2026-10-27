@@ -504,6 +504,8 @@ public sealed class WkAccess : ICSharpMod
         SummonKeeper.Stop();       // 群殴模式轮询（设置菜单 → 战斗辅助，2026-09-24）：只停轮询，不放开已按住的毛猴寿命
                                    // （热重载后新实例会立刻重新接管；放开反而会让毛猴当场消失）
         CombatTracker.Stop();      // 战斗追踪定时器（设置菜单 → 战斗辅助，2026-10-08）：停定时器，旧程序集不再开口
+        FollowLock.Stop();         // 跟随锁定怪物（设置菜单 → 战斗辅助，2026-10-27）：退订玩家/目标/换 pawn 三条订阅，
+                                   // 清跟。热重载后新实例照 WkConfig.json 把开关贴回来（开关本身也归假）
         CombatGate.Stop();         // 战斗判定的事件订阅退订（2026-10-12 §1.1/1.5：Boss 血条增删 + 进出战斗边沿）
         BattleSpeaker.Stop();
         SceneMonitor.Stop();
