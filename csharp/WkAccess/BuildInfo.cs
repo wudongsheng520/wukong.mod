@@ -1206,7 +1206,25 @@ internal static class BuildInfo
     ///   （`ModMain` 只调了 3.1 的 `PageShowPropPatch.Apply`），所以页 30/页 53 现在实际仍走旧的 2 秒兜底。
     ///   这**不是垃圾而是没接线的功能**：删掉等于把改造扔了、接上等于改行为且必须实机验证，
     ///   所以本轮两个都不做，只在两块类的文档注释里写清"未注册 + 怎么接 + 接之前要验什么"。
-    internal const string ModVersion = "26.10.27.3";
+    /// 2026-10-27 的 **v26.10.27.5**（发布号：v26.10.27.4 不存在，上一版是 .3）——用户提问「等锁回来的时候
+    ///   这个功能是不是在空转」引出的两处收紧，**玩家听不出任何区别**，只是别再白算：
+    ///   起因（反编译）：游戏在"手上没锁东西 + 玩家没在攻击"时**每帧**都发那三条清锁事件
+    ///   （`b1\BUS_PlayerInputActionComp.cs:202-221` 每帧调 `:329 TickCanClearCameraLock`，`:385-388`
+    ///   走 else 分支 → `:387 OnClearCameraLock` → `:1992-1997` 三条全发）——跟本功能开不开无关，原版就这样。
+    ///   ① 同一帧的三条只处理头一条（新字段 `_lastClearedMs`，毫秒级比较、`Stopwatch` 取时）：
+    ///     它们由同一个游戏函数一次全调，结论必定一样，后两条纯重复查询；
+    ///   ② 「锁定丢失」念过之后（`_lostNoticed`）**不再重算原因**：原来 `ReasonOf` 那六条判据
+    ///     （IsDestroyed / BGUIsUnitDead / 两个 BGUHasUnitSimpleState / 两次 GetActorLocation 量三维距离 /
+    ///     GetResID + GameDB 读锁定距离）排在 `if (!_lostNoticed)` 闸**之前**，于是等锁回来的那几秒里
+    ///     每帧都要重跑一遍、结论永远是"还没变"。现在那道闸挪到 `ReasonOf` 之前，只留一次 `IsDestroyed`
+    ///     属性读挡幽灵引用。
+    ///   为什么这样安全：等锁期间本该收工的两种情形都不走这条路——目标死由它自己的状态事件叫我
+    ///   （`OnTargetState` → `ProbeAndRelock` → `StandDown`），玩家自己解需要先有锁（有锁时
+    ///   `now == _target` 早就返回了）。
+    ///   实机验收：a) 打开开关跟着一只怪、让它反复 CantBeLock →「锁定丢失」「锁定成功」照旧按 3 秒限流出；
+    ///   b) 目标死了照样「目标已死 → 收工」；c) 玩家自己解仍然静默收工；d) 其余听感、手感与 v26.10.27.3 一致。
+    ///   构建 0 错误（35 个既有警告不变）。
+    internal const string ModVersion = "26.10.27.5";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
