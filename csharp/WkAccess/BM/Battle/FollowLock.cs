@@ -18,7 +18,7 @@ namespace WkAccess.BM.Battle;
 /// 被打了游戏锁上攻击者的，一视同仁。只看"<c>GetUnitLockTargetActor(pawn)</c> 现在是不是一只活着的敌人"，
 /// 不看 <c>Manual</c>/<c>Auto</c> 标记（游戏自己的「自动镜头锁定」会把自动选中的目标硬写成
 /// <c>Manual</c>，靠它分不出谁锁的，反编译 <c>b1\BUS_SmartCastSkillComp.cs:552-556</c>）。
-/// 宝箱、门、场景点、演出锁一律不跟。</para>
+/// 宝箱、门、场景点一律不跟；剧情 CG 期间收到的锁也不跟（<c>CgSpeaker.IsInCg</c>）。</para>
 ///
 /// <para><b>完全不管强行锁定</b>：mod 自己的锁槽（<see cref="NavMenu.ForceLockEnemy"/>，装槽 + 带路导航）
 /// 与本功能毫无关系——它不武装本功能、本功能也不碰它。2026-10-27 那条「锁完等 Tab」的闸
@@ -94,6 +94,7 @@ public static class FollowLock
     static long _suppressUntilMs;
     static bool _attempting;              // 自己触发的通知要挡住，否则递归
     static bool _lostNoticed;             // 这一轮丢锁已经记过账（三条清锁事件会连着来三次，只记一次）
+    static bool _gotTargetStateEvent;     // 第一次真收到"目标状态层变化"（实机对账一行 Info，见 OnTargetState）
 
     // ════════════════ 生命周期 ════════════════
 
@@ -352,7 +353,12 @@ public static class FollowLock
             try { actor = info.LockTargetActor; } catch { }
             if (CgSpeaker.IsInCg)
             {
-                A11yLog.Debug("[跟随锁定] 剧情 CG 里的锁：不跟");
+                // 过场里的锁不是"玩家要跟的那只"：不跟；万一游戏在过场里换了锁，
+                // 原来那只也一并松开（否则过场之后它会自己锁回去，人已经不想跟了）
+                if (_target != null && !ReferenceEquals(actor, _target))
+                    StandDown("剧情 CG 里游戏换了锁 → 收工");
+                else
+                    A11yLog.Debug("[跟随锁定] 剧情 CG 里的锁：不跟");
                 return;
             }
 
@@ -391,10 +397,16 @@ public static class FollowLock
             if (_target == null) return;
             var pawn = WkUtils.GetControlledPawn();
             if (pawn == null || pawn.IsDestroyed) { StandDown("玩家角色没了"); return; }
-            if (CgSpeaker.IsInCg) return;   // 过场里锁被清是演出流程，不跟不念
 
             var now = LockedActor(pawn);
             if (ReferenceEquals(now, _target)) { _lostNoticed = false; return; }   // 其实没丢（清锁通知在不锁时也会发）
+
+            if (CgSpeaker.IsInCg)
+            {
+                // 过场里锁被拿走是演出流程：**不念**，但也别留一个"过场之后还会自己锁回去"的幽灵目标
+                StandDown("剧情 CG 里锁没了 → 收工");
+                return;
+            }
 
             if (now != null)
             {
@@ -445,14 +457,23 @@ public static class FollowLock
     }
 
     /// <summary>目标的任意状态层变化（增/删都算）→ 现读一次"现在能锁吗"，能就替玩家挂回去。
-    /// 一层状态变化常连带几层（转阶段那一下会连发），所以同一只 1 秒内最多问一次——
-    /// 这只是一道节流闸，不是定时器：没有事件就一次都不会跑。</summary>
+    /// 这里**不做时间节流**（为什么见 <see cref="ProbeAndRelock"/> 的注释）：一层状态变化常连带几层，
+    /// 但"问"这一步是纯查询、无副作用，也天然收敛——问不出来只写一行限流日志，问出来就锁、
+    /// 锁上了下一次事件第一句就早退。</summary>
     static void OnTargetState(EBGUSimpleState state, bool isRemove)
     {
         try
         {
             if (!Enabled || _target == null) return;
             if (!GameState.IsInGame) return;
+            if (!_gotTargetStateEvent)
+            {
+                // 实机对账用：这一行出现 = "自动回锁"的触发器真的通了（整支功能最要紧的那根线）。
+                // 一直没有它，说明这只怪的状态层变化没有发到单位集子上——那就要改订阅口径，别再猜。
+                _gotTargetStateEvent = true;
+                A11yLog.Info($"[跟随锁定] 📣 首次收到目标状态层事件（{state}{(isRemove ? " 摘下" : " 挂上")}）"
+                             + "：自动回锁就靠它");
+            }
             A11yLog.Debug($"[跟随锁定] 状态变化 {state}{(isRemove ? " 摘下" : " 挂上")} → 现读一次能不能锁");
             ProbeAndRelock($"状态 {state}{(isRemove ? " 摘下" : " 挂上")}");
         }
@@ -543,6 +564,23 @@ public static class FollowLock
                 A11yLog.Debug($"[跟随锁定] 回锁暂缓（{trigger}）：{_targetName} 自己还挂着 CantBeLock");
             }
             return;
+        }
+
+        // 距离这道闸只为"省一次白问"（球体重叠 + 逐 socket 投影 + 视线），用的是同一把尺子：
+        // 目标单位自己的 CameraLockDist + Tolerance，量法与游戏一样带高度差。
+        double limit = LockLimitMeters(target);
+        if (limit > 0)
+        {
+            double dist = Meters3D(pawn, target);
+            if (dist >= 0 && dist > limit)
+            {
+                if (now - _lastMissMs >= PROBE_GAP_MS)
+                {
+                    _lastMissMs = now;
+                    A11yLog.Debug($"[跟随锁定] 回锁暂缓（{trigger}）：超出锁定距离（{dist:F0}m > {limit:F0}m）");
+                }
+                return;
+            }
         }
 
         // 先问一句（纯查询，无副作用）：它现在能不能被我锁上？
@@ -667,8 +705,15 @@ public static class FollowLock
 
     // ════════════════ 工具 ════════════════
 
-    /// <summary>给"锁没了"归一个原因（游戏自己那六条清锁条件）。固定词，便于 grep。
-    /// <paramref name="selfReleased"/> 为真 = 它现在<b>本来还能锁</b>，说明锁是玩家自己解开的。</summary>
+    /// <summary>给"锁没了"归一个原因（游戏自己那六条清锁条件，逐条对）。固定词，便于 grep。
+    /// <paramref name="selfReleased"/> 为真 = 它现在<b>本来还能锁</b>（活着 + 没挂 <c>CantBeLock</c> +
+    /// 在自己那把 <c>CameraLockDist</c> 以内），说明锁是玩家自己解开的。
+    ///
+    /// <para><b>为什么这里不用 <c>SelectCameraLockTarget</c> 判"还能不能锁"</b>（2026-10-27 修）：
+    /// 那个查询额外要求目标<b>投影在视口里、视线不被挡</b>，而游戏的清锁条件里**没有这两条**
+    /// （反编译 <c>b1\BUS_PlayerInputActionComp.cs:329-389</c>）。拿它当判据会出现这种误判：
+    /// 玩家背对/隔墙时按回车解锁 → 查询问不出来 → 被判成"丢了" → 不但误念一句「锁定丢失」，
+    /// 还会继续跟、等它状态一变又自己锁回去——**功能反抗玩家**。所以这里只量游戏自己量的那四样。</para></summary>
     static string ReasonOf(AActor pawn, AActor target, out bool selfReleased)
     {
         selfReleased = false;
@@ -681,14 +726,15 @@ public static class FollowLock
             if (chr != null && BGUFunctionLibraryCS.BGUHasUnitSimpleState(chr, EBGUSimpleState.CantBeLock))
                 return "状态=CantBeLock";
 
-            // 都排除了：直接问一句"现在还能不能锁它"（纯查询，用的就是游戏锁定时那把尺子）
-            var hit = BGUFuncLibInput.SelectCameraLockTarget(pawn, target);
-            if (hit != null && ReferenceEquals(hit.LockTargetActor, target))
-            {
-                selfReleased = true;
-                return "玩家自己解";
-            }
-            return $"看不见或太远（约 {Meters(pawn, target):F0} 米）";
+            // 六条里只剩"距离"：用**目标单位自己**的 CameraLockDist 同一把尺子（三维，与游戏一致）
+            double dist = Meters3D(pawn, target);
+            double limit = LockLimitMeters(target);
+            if (dist >= 0 && limit > 0 && dist > limit)
+                return $"超出锁定距离（{dist:F0}m > {limit:F0}m）";
+
+            // 活着 + 没挂 CantBeLock + 在锁定距离内 → 游戏没有任何理由拿走它，只能是玩家自己解的
+            selfReleased = true;
+            return "玩家自己解";
         }
         catch (Exception ex)
         {
@@ -716,7 +762,8 @@ public static class FollowLock
         try { return BGUFunctionLibraryCS.GetUnitLockTargetActor(pawn); } catch { return null; }
     }
 
-    /// <summary>水平距离（米）。</summary>
+    /// <summary>水平距离（米）。**只用于日志**——盲人听"约 34 米"讲的就是地面距离，与
+    /// <c>GameTargetLock</c>／扫描那一套同一个口径。</summary>
     static double Meters(AActor a, AActor b)
     {
         try
@@ -725,6 +772,39 @@ public static class FollowLock
             var pb = b.GetActorLocation();
             double dx = pb.X - pa.X, dy = pb.Y - pa.Y;
             return Math.Sqrt(dx * dx + dy * dy) / 100.0;
+        }
+        catch { return -1; }
+    }
+
+    /// <summary>三维距离（米）。**与游戏自己的判据同一个量法**：它的
+    /// <c>IsCameraLockTargetTooFar</c>（<c>b1\BUS_PlayerInputActionComp.cs:1444-1467</c>）用的是
+    /// <c>FVector.Dist</c>（含高度差）。叠层地图（浮屠塔、悬塑）上水平距离会骗人，量"能不能锁"
+    /// 必须跟游戏一样带 z。</summary>
+    static double Meters3D(AActor a, AActor b)
+    {
+        try
+        {
+            var pa = a.GetActorLocation();
+            var pb = b.GetActorLocation();
+            double dx = pb.X - pa.X, dy = pb.Y - pa.Y, dz = pb.Z - pa.Z;
+            return Math.Sqrt(dx * dx + dy * dy + dz * dz) / 100.0;
+        }
+        catch { return -1; }
+    }
+
+    /// <summary>这只单位自己的锁定距离上限（米）= <c>CameraLockDist + CameraLockDistTolerance</c>，
+    /// 与游戏 <c>IsCameraLockTargetTooFar</c> 用的是**同一个表的同一个字段**（注意取的是
+    /// **目标单位**的 ResID，不是玩家的）。表里没配（0/0）或读不到 → -1，调用方按"不知道"处理、不当成太远。</summary>
+    static double LockLimitMeters(AActor unit)
+    {
+        try
+        {
+            int resId = (unit as BGUCharacterCS)?.GetResID() ?? 0;
+            if (resId <= 0) return -1;
+            var desc = BGW_GameDB.GetUnitCommDesc(resId);
+            if (desc == null) return -1;
+            double cm = desc.CameraLockDist + desc.CameraLockDistTolerance;
+            return cm > 0 ? cm / 100.0 : -1;
         }
         catch { return -1; }
     }
