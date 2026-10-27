@@ -49,6 +49,13 @@ namespace WkAccess.BM.Battle;
 /// 真值一律现读。现读为 <c>null</c> 还是"能锁"，就是玩家自己解的；现读为 <c>null</c> 且它
 /// 死了则静默收工；其余（太远/看不见/挂状态）才念一句「锁定丢失」并继续等它变回来。</para>
 ///
+/// <para><b>这扇门敲得有多勤（2026-10-27 晚 按用户提问收紧）</b>：那三条在"手上没锁东西 +
+/// 玩家没在攻击"时<b>每帧</b>都发（<c>b1\BUS_PlayerInputActionComp.cs:385-388</c> → <c>:1992-1997</c>），
+/// 跟本功能开不开、跟模组在不在都没关系（原版就这么清自己的锁定标记）。所以两道闸：
+/// ① 同一帧的三条只处理头一条（<c>_lastClearedMs</c>，它们由同一个函数一次全调）；
+/// ② 「锁定丢失」念过之后（<c>_lostNoticed</c>）<b>不再重算原因</b>，直接等目标自己的状态事件
+/// ——否则等锁回来的那几秒里每帧都要重跑一遍那六条判据，结论永远是"还没变"。</para>
+///
 /// <para><b>几何类丢锁不自动回锁</b>（明确接受的代价）：走远、背对、隔墙这三类"不能锁"游戏
 /// 一个通知都不发，没有可等的事件；本功能不为此起定时器，交给玩家重扫（<see cref="OnScanned"/>）
 /// 或按回车。</para>
@@ -103,6 +110,11 @@ public static class FollowLock
     static bool _attempting;              // 自己触发的通知要挡住，否则递归
     static bool _lostNoticed;             // 这一轮丢锁已经记过账（三条清锁事件会连着来三次，只记一次）
     static bool _gotTargetStateEvent;     // 第一次真收到"目标状态层变化"（实机对账一行 Info，见 OnTargetState）
+    // 同一帧三条清锁事件合并（2026-10-27 晚 用户问"等锁回来的时候是不是在空转"）：游戏在
+    // "手上没锁东西 + 玩家没在攻击"时**每帧**都发那三条（b1\BUS_PlayerInputActionComp.cs:385-388
+    // → :1992-1997），三条由同一个函数一次全调，所以同一毫秒内只处理头一条。
+    static long _lastClearedMs = -1;
+    static readonly long _qpcPerMs = Math.Max(1, System.Diagnostics.Stopwatch.Frequency / 1000);
 
     // ════════════════ 生命周期 ════════════════
 
@@ -403,6 +415,13 @@ public static class FollowLock
         {
             if (!Enabled || _attempting) return;
             if (_target == null) return;
+
+            // 三条清锁事件是游戏同一个函数一次全调的（OnClearCameraLock），同一帧里连着来三次。
+            // 同一个毫秒内只处理头一条：结论一定一样，后两条纯重复查询（用户 2026-10-27 点名要合并）。
+            long tickMs = System.Diagnostics.Stopwatch.GetTimestamp() / _qpcPerMs;
+            if (tickMs == _lastClearedMs) return;
+            _lastClearedMs = tickMs;
+
             var pawn = WkUtils.GetControlledPawn();
             if (pawn == null || pawn.IsDestroyed) { StandDown("玩家角色没了"); return; }
 
@@ -442,6 +461,18 @@ public static class FollowLock
             if (ReferenceEquals(t, _lastFailTarget) && Environment.TickCount < _failGraceUntilMs)
             {
                 A11yLog.Debug("[跟随锁定] 这串「锁没了」是自己回锁被拒留下的，不当成玩家解的（继续等它下次动静）");
+                return;
+            }
+
+            // 已经记过账、正在等它回来（「锁定丢失」那声已经念过）：这一帧这声"没锁"就别再查一遍户口了。
+            // 游戏在"手上没锁东西 + 玩家没在攻击"时**每帧**都发这三条清锁事件，等锁期间每一声都会把
+            // ReasonOf 那六条判据重算一遍、结论永远是"还没变"，纯白算（用户 2026-10-27 问"等的时候是不是在空转"）。
+            // 该干活的两条路都不经过这里：① 目标死 → 它自己的状态事件 → OnTargetState → ProbeAndRelock
+            // → StandDown；② 玩家自己解 → 需要有锁，有锁时上面 `now == _target` 就已经返回了。
+            // 只留最便宜的那次属性读，挡掉"目标被销毁了还留着幽灵引用"。
+            if (_lostNoticed)
+            {
+                if (t.IsDestroyed) StandDown("目标已销毁");
                 return;
             }
 
