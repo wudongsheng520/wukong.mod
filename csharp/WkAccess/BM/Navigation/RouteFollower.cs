@@ -498,6 +498,9 @@ internal static class RouteFollower
     /// 跟随线程下一轮检测到即重新寻路，不断线不重启线程）。</summary>
     public static void StartFollowTo(string name, float goalX, float goalY, float goalZ, object? owner = null, FVector? backup = null, float arriveRadiusM = 0f)
     {
+        // 2026-10-27：告诉自动转视角"新的一段导航开始了"——它据此结算"锁怪待 Tab"那道闸
+        // （只管锁怪那一段：换成锁建筑/交互物/剧情站的导航时，镜头该跟信标就跟）。
+        AutoPath.OnNavigationStarting();
         float arriveOverride = arriveRadiusM > 0f ? arriveRadiusM * 100f : 0f;
         bool startFollow = false;   // 2026-10-12 §4.2：FollowMain 现在当拍跑，必须"出锁再叫"（见方法尾）
         lock (Lock)
@@ -582,6 +585,9 @@ internal static class RouteFollower
         _needRepath = true;
         _repathSilent = false;   // 玩家自己按的：永远要出声（防被 CG 恢复留下的静默标记吞掉播报）
         A11yLog.Info("[路线跟随] 玩家主动重询路线（左摇杆双击）");
+        // 2026-10-27：锁怪（非原生）之后"镜头先不动、等你按 Tab"的那道闸，唯一的出口就在这一下。
+        // 只管"玩家按的"这一条——CG 结束那种静默自动重询是内部直接置 _needRepath，不走这里。
+        AutoPath.OnPlayerRequestedRepath();
     }
 
     /// <summary>仅当导航由该发起者开启时才停止（锁槽解锁专用：长按哪里解锁就只停哪里的导航，不误停别人的）。</summary>

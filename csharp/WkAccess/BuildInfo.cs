@@ -1123,6 +1123,35 @@ internal static class BuildInfo
     ///    ④支线3 `六六村 → 寅虎` #173（画轴图 `LYS_paintingworld_01` 的首条路线）；⑤撤掉「悬塑上层→悬塑下层」
     ///    那条捣乱的边（见上一条）。发版当天还清了 `release\` 里 63 个打包临时输入（`_upload-*` / `_verify*`）
     ///    与 50 个旧 zip、4 个九月安装备份——一律**移到** `_backup\release-*-20261027\`，没删任何东西。
+    /// 2026-10-27（未发布，v26.10.27 之后）**锁怪不再动镜头**（用户口径原话：「不用那么复杂，只要锁怪物的时候，
+    ///    非原生锁定的话，都不准转镜头，给出规划路线就好」，并补一句「必须要按 tab 才能恢复视角自动转，
+    ///    且只针对于锁怪，其他锁建筑和交互物不受影响」）。起因是玩家反馈打 boss 花屏，排查发现整条链是
+    ///    **按一次回车，镜头被拧两遍**：
+    ///    ① 「回车锁怪被游戏拒 → 先把镜头自动转过去再重试」那一段（`CameraTurnKeys.SeekTo`，275°/s、
+    ///      最多 2 秒、每 30 毫秒跳 8°）——**整段撤掉**。现在拒锁就一句「强行锁定 + 规划路线」，不转镜头。
+    ///      那一步专挑"怪根本不在画面里"的时机拧镜头，而这正是游戏自己那套锁定镜头最容易"一帧甩一大截"
+    ///      的状态（`FCameraBlend_Giant` 巨物镜头差得超过阈值时 `interpSpeed = 0`、每帧硬掰一截；
+    ///      `FCameraBlend_Lock` 那条"怪在镜头背后 + 距离小于门槛"的分支把相机参考点推 2 倍距离、不做过渡）
+    ///      ——报上来的花屏就出在这条路上。**原生锁定本身不受影响**：它只在怪已经在视口里时才成立，
+    ///      成功后是**游戏自己**用 `CamLockTurnSpeed` 把角色和镜头带过去（原版行为，一字未动）。
+    ///    ② 光撤①还不够：强行锁定会立刻起导航，`AutoPath` 97~200 毫秒内就自己接管镜头（实机日志
+    ///      10:23:15.625 装锁 / 15.689 重算 / 15.722 接管）。新增 `AutoPath.NoteMonsterForcedLock`：
+    ///      装锁**之前**落闸，这一段导航里**任何**重算（装锁起程那次、偏离重规划、**截断续航成功那次**）
+    ///      都不接回镜头；**唯一出口是玩家按 Tab 重询**（`RouteFollower.RequestRepath` →
+    ///      `AutoPath.OnPlayerRequestedRepath`，手柄左摇杆双击同一条）。CG 结束那种静默自动重询是内网
+    ///      直接置旗子、不经过 `RequestRepath`，所以不会把镜头偷偷拿回去。装锁失败（教学图/门开着/界面开着）
+    ///      → `ReleaseMonsterForcedLock` 把状态原样还回去。
+    ///      「按 Tab 刷新、自动转视角把视角对准声呐」是用户点名的**正常情况**，那条路一字未改。
+    ///    **只管锁怪**：锁建筑/交互物走 `NavMenu.ToggleScannedBuilding/ToggleScannedInteract`，
+    ///    压根不调这道闸，行为完全不变。
+    ///    **加了什么播报**：没有新句子。锁怪落闸是静默的（不念「转视角暂停」）；按 Tab 接回时若不在战斗
+    ///    里会照旧念一句既有的「转视角恢复」（`Resume` 老行为，与别的恢复入口一致）。
+    ///    连带清理：`SeekTo / StepSeek / FinishSeek / RetryAfterSeek` 与 `SeekMaxMeters / AimHeightCm /
+    ///    SeekYawTolerance / SeekPitchTolerance / SeekTimeoutMs / SeekLogMs / _seekTarget / _seekDone`
+    ///    全部删除（那一段唯一活下来的常量是 `EngineInputScale`，视角回中与自动转视角还在用）。
+    ///    构建 0 错误（35 个既有警告不变）。**待实机验收**：a) 怪在身后按回车 → 「强行锁定成功」+ 路线，
+    ///    镜头纹丝不动；b) 接着按 Tab → 镜头转向声呐；c) 锁建筑/交互物照旧；d) 怪在视口里按回车 →
+    ///    「原生锁定成功」，游戏自己带镜头。
     internal const string ModVersion = "26.10.27";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

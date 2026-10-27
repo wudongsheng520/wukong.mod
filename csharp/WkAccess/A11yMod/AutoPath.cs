@@ -23,7 +23,7 @@ namespace WkAccess.A11yMod;
 /// 否则会出现"听见右前、镜头却往左"。锚点由信标自己按原有节奏（默认 500ms）一档一档往前挪
 /// （约 5 米一档），所以镜头是<b>跟档</b>而不是每帧新算：目标不动时闭环把误差压进死区就停手。</para>
 ///
-/// <para><b>什么时候退场</b>（用户逐条拍的四条，别自行加第五条）：</para>
+/// <para><b>什么时候退场</b>（用户逐条拍的五条，别自行加第六条）：</para>
 /// <list type="number">
 /// <item><b>进战斗</b> → 退出，播「转视角暂停」；总开关保持开，任何一次路线重算都恢复（播「转视角恢复」）；</item>
 /// <item><b>原生锁定</b>（游戏自己的 <c>LockTargetActor</c> 非空：手动锁/技能自动锁/剧情强锁）→ 退出，
@@ -38,10 +38,12 @@ namespace WkAccess.A11yMod;
 /// <b>一直留在玩家手里</b>，等下一次续航再判。口径：「续航成功还是要及时转视角，失败了不准转」
 /// ——老版本把续航也算恢复，于是走到截断处 1.4 秒内连甩三次镜头，还把玩家正转的镜头抢回去。</item>
 /// </list>
-/// <para><b>强行锁定不算退出</b>（<c>GameTargetLock.ForceLockFallback</c> 那条路）：它不接管游戏镜头，
-/// 镜头还在玩家（也就是本功能）手里，而且那时通常刚对那只怪发起带路导航、信标与目标同向。
-/// 唯一让路的是"锁定尝试时那次自动转向"（<see cref="CameraTurnKeys"/> 的 <c>SeekTo</c>，约 1 秒）——
-/// 那 1 秒是 mod 自己在写镜头，两股力叠在一起会转过头，所以泵上优先给它。</para>
+///
+/// <para><b>锁怪（非原生）之后一路待命，直到玩家按 Tab</b>（2026-10-27 用户口径，
+/// 见 <see cref="_holdForTab"/>）：<c>GameTargetLock</c> 走强行锁定之前调
+/// <see cref="NoteMonsterForcedLock"/> 落闸，这一段导航里任何重算（含续航成功）都不接回镜头；
+/// 唯一出口是玩家按 Tab 重询（<see cref="OnPlayerRequestedRepath"/>，手柄左摇杆双击同一条）——
+/// 「按 Tab 刷新、视角对准声呐，这算正常」。<b>只管锁怪</b>，锁建筑/交互物不经过这里。</para>
 ///
 /// <para><b>"玩家自己在转镜头"是怎么认的</b>（计划 §6.1 风险 3：认不准就宁可多退出）：
 /// 方向键好认（直接问键）；鼠标与右摇杆没有一处便宜又权威的读数，这里用<b>闭环残差</b>近似——
@@ -115,6 +117,34 @@ internal static class AutoPath
     /// <para>只在 <see cref="NoteRouteTruncated"/> 与 <see cref="NoteTruncationContinued"/> 之间为真，
     /// 两头都会被清（导航收工/开关变动也清，防热重载后卡在"永不恢复"）。</para></summary>
     static bool _truncationPending;
+
+    /// <summary><b>「锁怪（非原生锁定）之后，镜头先还给玩家，等 Tab 才接回」</b>（2026-10-27 用户口径）。
+    ///
+    /// <para><b>为什么要这道闸</b>：锁怪那条路上原来会「先自动把镜头转过去、再重试原生锁定」
+    /// （<c>CameraTurnKeys.SeekTo</c>，275°/秒、最多 2 秒）。那一段已按用户口径整段撤掉
+    /// （「非原生锁定的话都不准转镜头，给出规划路线就好」）；<b>但光撤它不够</b>——强行锁定会
+    /// 立刻起导航，本类在装锁后 97~200 毫秒内就会自己接管镜头（实机日志 10:23:15.625 装锁 /
+    /// 15.689 重算 / 15.722 接管）。所以装锁前先落这道闸：这一段导航里<b>任何</b>重算都不接回镜头
+    /// ——启程那次、偏离重规划、<b>截断续航成功那次</b>都不算。</para>
+    ///
+    /// <para><b>唯一的出口是玩家按 Tab 重询路线</b>（<see cref="OnPlayerRequestedRepath"/>；
+    /// 手柄左摇杆双击走同一条）。用户口径：「按 Tab 刷新、自动转视角把视角对准声呐，这算正常」。</para>
+    ///
+    /// <para><b>只管锁怪</b>：锁建筑/交互物走 <c>NavMenu.ToggleScannedBuilding/ToggleScannedInteract</c>，
+    /// 压根不调 <see cref="NoteMonsterForcedLock"/>，那两条路一个字节不改。</para></summary>
+    static bool _holdForTab;
+
+    /// <summary>落闸之前 <see cref="_paused"/> 是什么样（装锁失败要原样还回去，别把别人的退出状态冲掉）。</summary>
+    static bool _pausedBeforeHold;
+
+    /// <summary>"锁怪待命期间这次重算不算恢复"只记一行日志（重算一段导航里可能来好几次）。</summary>
+    static bool _holdLogged;
+
+    /// <summary>落闸之后<b>紧接着的那一次</b>「开始导航」就是这次锁怪自己的起程，得放它过去；
+    /// 之后的任何一次开始导航都说明玩家改主意了（换了锁建筑/交互物、菜单选了个剧情站…），
+    /// 那一下就把「锁怪待命」结算掉——<b>不许影响别的导航</b>（用户口径：只管锁怪）。
+    /// 见 <see cref="OnNavigationStarting"/>。</summary>
+    static bool _holdAwaitsStart;
 
     /// <summary>上一拍真的在接管（日志状态用；"接管/退出"各记一次，不每拍刷）。</summary>
     static bool _engaged;
@@ -205,9 +235,21 @@ internal static class AutoPath
     /// <para>战斗中还念「转视角恢复」没意义（下一拍立刻又退出去），所以那一下只记账不出声——
     /// 真的恢复了，接管的第一行日志会说话。</para>
     /// <para><b>「截断续航」是例外</b>（2026-10-26 用户口径）：续航自己的那次重算走
-    /// <see cref="NoteRouteTruncated"/> 打的标记，这里直接不认，去留由续航结束后判。</para></summary>
+    /// <see cref="NoteRouteTruncated"/> 打的标记，这里直接不认，去留由续航结束后判。</para>
+    /// <para><b>「锁怪待 Tab」也是例外</b>（2026-10-27 用户口径，见 <see cref="_holdForTab"/>）：
+    /// 这一段导航里任何重算都不接回镜头，只有玩家按 Tab（<see cref="OnPlayerRequestedRepath"/>）才算。</para></summary>
     public static void OnRouteRecomputed(string mode)
     {
+        // 锁怪待命：装锁那次重算、偏离重规划、换乘下一段…全都不许把镜头拿回来（用户口径：必须按 Tab）
+        if (_holdForTab)
+        {
+            if (!_holdLogged)
+            {
+                _holdLogged = true;
+                A11yLog.Info($"[自动转视角] 锁怪待命：这次重算（{mode}）不接回镜头，等你按 Tab 重询");
+            }
+            return;
+        }
         if (_truncationPending) return;   // 截断续航的重算：等 NoteTruncationContinued 裁决
         Resume(mode);
     }
@@ -231,6 +273,13 @@ internal static class AutoPath
     public static void NoteTruncationContinued(bool progressed, double endGapM)
     {
         _truncationPending = false;
+        // 锁怪待命：续航成功也不接回（否则镜头会在玩家没按 Tab 的情况下被拿走）
+        if (_holdForTab)
+        {
+            if (progressed)
+                A11yLog.Info($"[自动转视角] 截断续航有进展（新终点距目标 {endGapM:F0}m），但这一段锁怪待命 → 镜头仍留给玩家");
+            return;
+        }
         if (!_enabled) return;
         if (!progressed)
         {
@@ -239,6 +288,72 @@ internal static class AutoPath
         }
         A11yLog.Info($"[自动转视角] 截断续航有进展（新终点距目标 {endGapM:F0}m）→ 接回镜头");
         Resume("截断续航成功");
+    }
+
+    /// <summary>锁怪走了<b>非原生</b>那条路（强行锁定）<b>之前</b>调一次：镜头当场还给玩家，
+    /// 这一段导航里谁也别想把它拿回去，等玩家按 Tab（见 <see cref="_holdForTab"/>）。
+    /// <para><b>为什么要在装锁之前调</b>：装锁（<c>NavMenu.ForceLockEnemy</c>）会同步起导航、
+    /// 触发一次路线重算，本类下一拍就会接管——抢在后面落闸就晚了（实机只隔 97 毫秒）。</para>
+    /// <para>静默：不念「转视角暂停」（用户口径「不用加任何奇怪的播报」）。</para></summary>
+    public static void NoteMonsterForcedLock()
+    {
+        _pausedBeforeHold = _paused;
+        _holdForTab = true;
+        _holdLogged = false;
+        _holdAwaitsStart = true;   // 紧接的那一次「开始导航」是它自己的起程，放过去
+        _paused = true;              // Armed 立刻变假：这一拍起不再写镜头
+        _pausedByCombat = false;     // 不是"进战斗"退的，脱战自动恢复那条不许碰它
+        _engaged = false;
+        _prevYawSet = false;
+        _fedDeg = 0f;
+        _turnSuspect = 0;
+        _pauseSpoke = true;          // 静默退场：别再把「转视角暂停」念出来
+        A11yLog.Info("[自动转视角] 锁怪（非原生）→ 镜头先不动，等你按 Tab 重询再对准声呐");
+    }
+
+    /// <summary>锁槽没装上（这一下锁怪失败）：把 <see cref="NoteMonsterForcedLock"/> 那道闸撤掉，
+    /// 免得把下一段导航的镜头也焊死。<b>装锁失败前不会起导航</b>（<c>ForceLockEnemy</c> 的两个守卫
+    /// 都在起导航之前返回 false），所以这里只是把状态原样还回去。</summary>
+    public static void ReleaseMonsterForcedLock()
+    {
+        if (!_holdForTab) return;
+        _holdForTab = false;
+        _holdLogged = false;
+        _holdAwaitsStart = false;
+        _paused = _pausedBeforeHold;
+        _engaged = false;
+        _prevYawSet = false;
+        _fedDeg = 0f;
+        _turnSuspect = 0;
+        A11yLog.Info("[自动转视角] 锁怪没装上 → 撤掉「等 Tab」的闸（镜头状态原样还回）");
+    }
+
+    /// <summary><b>玩家主动重询路线</b>（Tab / 手柄左摇杆双击）——「锁怪待 Tab」唯一的出口。
+    /// 由 <c>RouteFollower.RequestRepath</c> 调；剧情 CG 结束那种"静默自动重询"是内部直接置旗子，
+    /// 不经过这里，所以不会把镜头偷偷拿回去。
+    /// <para>用户口径：「按 Tab 刷新，自动转视角把视角对准声呐，这属于正常情况」。</para></summary>
+    public static void OnPlayerRequestedRepath()
+    {
+        if (!_holdForTab) return;
+        _holdForTab = false;
+        _holdLogged = false;
+        _holdAwaitsStart = false;
+        A11yLog.Info("[自动转视角] 玩家按 Tab 重询 → 解除锁怪待命，镜头接回来跟信标");
+        Resume("玩家重询路线");
+    }
+
+    /// <summary><b>任何一次「开始导航」都会先叫这一声</b>（<c>RouteFollower.StartFollowTo</c> 的第一行）。
+    /// <para>「锁怪待命」只属于那一次锁怪带起来的那段导航：紧接着的第一次开始导航是它自己的起程，放过去；
+    /// 之后再有人开始导航，就说明玩家换了目标（锁建筑 / 锁交互物 / 菜单选了个剧情站 / 宝箱概览导航…），
+    /// 那一下必须把待命结算掉——<b>否则别的导航会被这段待命连累、镜头不跟信标</b>
+    /// （用户口径：只管锁怪，锁建筑和交互物不受影响）。</para></summary>
+    public static void OnNavigationStarting()
+    {
+        if (!_holdForTab) return;
+        if (_holdAwaitsStart) { _holdAwaitsStart = false; return; }   // 就是落闸那次锁自己的起程
+        _holdForTab = false;
+        _holdLogged = false;
+        A11yLog.Info("[自动转视角] 换成另一段导航（换目标/锁建筑/锁交互物/剧情站）→ 锁怪待命结束");
     }
 
     /// <summary>把镜头拿回来接着跟（<see cref="OnRouteRecomputed"/> 与续航成功共用的出口）。
@@ -263,6 +378,9 @@ internal static class AutoPath
         _turnSuspect = 0;
         _pauseSpoke = false;
         _truncationPending = false;   // 续航半路被收工也不许卡在"永不恢复"
+        _holdForTab = false;          // 这一段导航收工 → "锁怪待 Tab"跟着结算（下一段照旧）
+        _holdLogged = false;
+        _holdAwaitsStart = false;
     }
 
     /// <summary>玩家自己把镜头转走了（第 9 条）：立刻退出，<b>不出声</b>，等路线重算。
@@ -438,6 +556,9 @@ internal static class AutoPath
         _prevMs = 0L;
         _pauseSpoke = false;   // 开关动过/重载过 = 新的一段，允许再念一次「转视角暂停」
         _truncationPending = false;
+        _holdForTab = false;   // 2026-10-27：锁怪待命也跟着清（热重载/关开关后不卡在"永不恢复"）
+        _holdLogged = false;
+        _holdAwaitsStart = false;
     }
 
     static void Speak(string text)

@@ -27,17 +27,29 @@ namespace WkAccess.A11yMod;
 /// <para><b>游戏这个函数的两个脾气</b>（都已在代码里处理）：
 /// ①它是<b>开关</b>：当前锁着一个手动锁时再调它 = <b>解锁</b>，不是换目标；所以"换成另一只怪"要先摘旧锁；
 /// ②选目标有硬条件：怪得是敌人、没死、没挂"不可锁定"、在它自己的 <c>CameraLockDist</c> 内、
-/// 而且<b>必须投影在屏幕里（看得见）</b>、视线不被墙挡。盲人玩家没法自己把镜头转过去，
-/// 所以被拒绝时用 <see cref="CameraTurnKeys.SeekTo"/> 把镜头自动转过去再锁一次。</para>
+/// 而且<b>必须投影在屏幕里（看得见）</b>、视线不被墙挡。盲人玩家扫到的怪常在身后，所以经常被拒。
+/// <b>2026-10-27 起被拒就只给"强行锁定 + 规划路线"，本类一次都不转镜头</b>（见下"锁不上的补救"）。</para>
 ///
-/// <para><b>锁不上怎么补救</b>（分两级，2026-10-04 第二级是用户追加的想法）：
-/// ①游戏挑目标有个硬条件：怪必须投影在屏幕里（看得见）且视线不被墙挡。盲人玩家扫到的怪常在身后，
-/// 所以被拒绝时先用 <see cref="CameraTurnKeys.SeekTo"/> 把镜头自动转到这个怪身上，再锁一次。
-/// ②还是锁不上就退到 mod 自己的<b>强行锁定</b>兜底（<see cref="ForceLockFallback"/>）——
-/// 那半套就是手柄长按下键那套怪物锁（键盘上原来挂在 <c>Alt+I</c>，该键已于 2026-10-04 删除）：
-/// 装怪物槽 + 自动带路导航。
-/// （原文还写着"战斗中每 3 秒报实时方位/血量"——那条雷达 2026-10-08 撤掉，见 NavMenu 墓碑注释。）
-/// 两半的差别（原生锁定镜头跟着怪、攻击/技能自动选它；强行锁定只能"知道它在哪、怎么走过去"、
+/// <para><b>锁不上怎么补救</b>（2026-10-27 用户改口径，**只有一级**）：
+/// 游戏拒锁（怪不在视口里/太远/被挡）就<b>直接</b>退到 mod 自己的<b>强行锁定</b>兜底
+/// （<see cref="ForceLockFallback"/>）——装怪物槽 + 自动带路导航，<b>不转镜头</b>。
+/// 那半套就是手柄长按下键那套怪物锁（键盘上原来挂在 <c>Alt+I</c>，该键已于 2026-10-04 删除）。
+/// （原文还写着"战斗中每 3 秒报实时方位/血量"——那条雷达 2026-10-08 撤掉，见 NavMenu 墓碑注释。）</para>
+///
+/// <para><b>为什么把"先自动转过去再锁一次"整段撤了</b>（2026-10-27 用户口径
+/// 「只要锁怪物的时候，非原生锁定的话，都不准转镜头，给出规划路线就好」）：
+/// 那一步是 275°/秒、最多 2 秒、每 30 毫秒跳一下，专挑"怪根本不在画面里"的时机拧镜头——
+/// 而这正是游戏自己那套锁定镜头最容易"一帧甩一大截"的状态（巨物镜头 `interpSpeed=0` 每帧硬掰、
+/// 普通锁定镜头"怪在背后"那条分支把相机参考点推 2 倍距离且不做过渡）。**报上来的花屏就出在这条路上。**
+/// 现在镜头一次都不动：想要原生锁定，玩家自己按方向键把镜头转过去（听声呐方位）再按回车，
+/// 那时怪已经在视口里，游戏自己会用 <c>CamLockTurnSpeed</c> 帮你把角色和镜头带过去（原版行为）。</para>
+///
+/// <para><b>锁完还要"等 Tab"</b>：强行锁定会立刻起导航，而「自动转视角」会在 100~200 毫秒内自己接管
+/// （日志实锤）。所以装锁前先落闸 <see cref="AutoPath.NoteMonsterForcedLock"/>，这一段导航里
+/// 任何重算都不接回镜头，只有玩家按 Tab 重询（<c>RouteFollower.RequestRepath</c>）才接回。
+/// <b>只管锁怪</b>：锁建筑/交互物走 <c>NavMenu.ToggleScannedBuilding/ToggleScannedInteract</c>，不经过这里。</para>
+///
+/// <para>两半的差别（原生锁定镜头跟着怪、攻击/技能自动选它；强行锁定只能"知道它在哪、怎么走过去"、
 /// **攻击不会自动对着它**）写在文档和安装说明里，播报里不啰嗦——只有原生确实不干了才退这一手。</para>
 ///
 /// <para><b>播报只留结果</b>（2026-10-04 用户要求："不用搞那么多播报，太冗余了，直接就是：
@@ -51,14 +63,8 @@ namespace WkAccess.A11yMod;
 /// </summary>
 internal static class GameTargetLock
 {
-    /// <summary>超过这个距离（米）就不自动转向了：怪物扫描半径 60 米，比这更远的怪
-    /// 转过去也锁不上（每个怪自己的 <c>CameraLockDist</c> 更小），直接退到强行锁定兜底
-    /// （带路导航在远距离照样有用，这是兜底比"直接放弃"多出来的那一半价值）。
-    /// 转向要花 1 秒左右、还会把玩家的镜头搅一遍，不值得为一个大概率锁不上的目标做。</summary>
-    const double SeekMaxMeters = 60.0;
-
-    /// <summary>锁怪的全部动作：能锁就锁，已锁着这只就解锁，锁不上就先转向再锁，
-    /// 还是不行退强行锁定。播报只有结果那一句（见类注释）。
+    /// <summary>锁怪的全部动作：能锁就锁，已锁着这只就解锁，锁不上就退<b>强行锁定 + 规划路线</b>
+    /// （2026-10-27 起这条路一次都不转镜头）。播报只有结果那一句（见类注释）。
     /// <para><b>两个入口共用这一支</b>（2026-10-04 用户要求"手柄的怪物锁定逻辑和键盘同步"）：
     /// 键盘回车（<see cref="KeyboardHotkeys.LockScannedTarget"/>，只有"最后扫到的是怪"才会调到）
     /// 与手柄下键长按（<c>NavMenu.OnDownLongPress</c>）。</para>
@@ -157,56 +163,16 @@ internal static class GameTargetLock
             ClearForeignLock(pawn, target);
 
             // 绝大多数是"怪不在镜头里"（盲人玩家扫到的怪常在身后/侧面），其次太远、被墙挡。
-            if (meters > SeekMaxMeters)
-            {
-                A11yLog.Info($"[锁定] 游戏拒绝锁定 {name}：约 {meters:F0} 米，超出自动转向范围（{SeekMaxMeters:F0} 米）→ 直接退到强行锁定");
-                ForceLockFallback(target, name, meters, "太远");
-                return;
-            }
-
-            A11yLog.Info($"[锁定] 游戏拒绝锁定 {name}（约 {meters:F0} 米）：不在镜头里/太远/被挡 → 自动转向后重试");
-            CameraTurnKeys.SeekTo(target, () => RetryAfterSeek(pawn, target, name, alwaysForceSlot));
+            // 2026-10-27 用户口径（「非原生锁定的话都不准转镜头，给出规划路线就好」）：
+            // **这一条路上一次都不转镜头**，拒锁就直接给"强行锁定 + 规划路线"。
+            // 原来这里还有一段"先把镜头自动转过去、再锁一次"（SeekTo，275°/s、最多 2 秒）——整段已撤，
+            // 它是把镜头甩出花屏的最主要来源（为什么见类注释那段"为什么把先自动转过去再锁一次整段撤了"）。
+            A11yLog.Info($"[锁定] 游戏拒绝锁定 {name}（约 {meters:F0} 米）：不在镜头里/太远/被挡 → 强行锁定 + 规划路线（不转镜头）");
+            ForceLockFallback(target, name, meters, "游戏不认");
         }
         catch (Exception ex)
         {
             A11yLog.Warning($"[锁定] 锁怪异常: {ex.Message}");
-        }
-    }
-
-    /// <summary>自动转向跑完之后的第二次尝试（回调在游戏线程，可以直接碰游戏接口）。</summary>
-    static void RetryAfterSeek(AActor pawn, AActor target, string name, bool alwaysForceSlot)
-    {
-        try
-        {
-            if (target == null || target.IsDestroyed) { Speak($"{name}已经没了"); return; }
-
-            // 2026-10-23：转向那一秒里这场 boss 战可能刚好换了阶段——目标成了"还没上场的那具"就不再重试
-            if (WorldEntityScanner.IsDormantBossBody(target, out _))
-            {
-                A11yLog.Info($"[锁定] 转向后 {name} 已经成了「还没上场的那具」（同场另一具身体在战斗）→ 放弃重锁");
-                Speak($"{name}还没上场");
-                return;
-            }
-            ClearForeignLock(pawn, target);      // 转向期间游戏可能又自己锁上了别的
-            double meters = DistanceMeters(pawn, target);
-            if (TryLock(pawn, target, name))
-            {
-                A11yLog.Info($"[锁定] 转向后原生锁定成功：{name}（约 {meters:F0} 米）");
-                NavMenu.NoteLockAttached();   // 同上一处：原生锁成功 = 挂上锁定（2026-10-09）
-                Speak("原生锁定成功");
-                if (alwaysForceSlot)
-                    A11yLog.Info($"[锁定] 手柄路：{name} 带路锁槽"
-                                  + (InstallForcedSlot(target, name, meters, "转向后原生锁上，补装带路锁槽", speak: false)
-                                     ? "已装（导航+短按方位+双击传送照旧）" : "没装上（原因见上一行）"));
-                return;
-            }
-
-            A11yLog.Info($"[锁定] 转向后仍锁不上 {name}（约 {meters:F0} 米）→ 退到强行锁定");
-            ForceLockFallback(target, name, meters, "转过去还是锁不上");
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[锁定] 转向后重试异常: {ex.Message}");
         }
     }
 
@@ -218,7 +184,8 @@ internal static class GameTargetLock
     {
         if (target == null || target.IsDestroyed) return false;
 
-        // 转向那一秒里玩家可能开了背包/商店：这时候装锁 + 起导航是"在菜单背后偷偷跑"，不能干。
+        // 玩家可能刚开了背包/商店：这时候装锁 + 起导航是"在菜单背后偷偷跑"，不能干。
+        // （2026-10-27 前这里写的是"转向那一秒里"，那段自动转向已撤，只剩"按下去到装锁之间"这一瞬。）
         if (EnvironmentScanSpeaker.IsInputPageBlocked())
         {
             A11yLog.Info($"[锁定] 装锁槽跳过 {name}（{why}，约 {meters:F0} 米）：现在开着界面");
@@ -251,11 +218,22 @@ internal static class GameTargetLock
     /// 原生锁定成功，强行锁定成功"）：中途那几句（"锁不上X，我先把镜头转过去"之类）全部删掉，
     /// 只在最后说一句结果。所以这里是**先装锁、后出声**（装锁那半在 <see cref="InstallForcedSlot"/>）——
     /// 装完知道结果才说话，不会出现"说了成功其实没装上"。导航的起步播报"前往X，全长N米"是排队式
-    /// （<c>interrupt: false</c>），一般排在这句后面，两不相干。</para></summary>
+    /// （<c>interrupt: false</c>），一般排在这句后面，两不相干。</para>
+    ///
+    /// <para><b>2026-10-27：装锁前先给自动转视角落闸</b>（<see cref="AutoPath.NoteMonsterForcedLock"/>）。
+    /// 为什么要抢在装锁之前：<see cref="NavMenu.ForceLockEnemy"/> 会**同步**装槽 + 起导航，导航一起来
+    /// 就触发一次路线重算、本类那 30ms 的泵下一拍就会接管镜头（实机日志：装锁到接管只隔 97 毫秒）。
+    /// 落闸之后再装，那一次重算就不算恢复；玩家按 Tab 重询才接回（用户口径）。
+    /// 装锁失败（教学图/门开着/界面开着）→ 撤回这道闸，别把下一段导航的镜头也焊死。</para></summary>
     static bool ForceLockFallback(AActor target, string name, double meters, string why)
     {
         if (target == null || target.IsDestroyed) { Speak($"{name}已经没了"); return false; }
-        if (!InstallForcedSlot(target, name, meters, why, speak: true)) return false;
+        AutoPath.NoteMonsterForcedLock();          // 必须先落闸：下面装锁会同步起导航并触发重算
+        if (!InstallForcedSlot(target, name, meters, why, speak: true))
+        {
+            AutoPath.ReleaseMonsterForcedLock();   // 没装上：把闸还回去（装锁失败前不会起导航）
+            return false;
+        }
         A11yLog.Info($"[锁定] 强行锁定成功：{name}（{why}，约 {meters:F0} 米）——镜头与攻击不会跟着它，但导航带路已开工");
         Speak("强行锁定成功");
         return true;
