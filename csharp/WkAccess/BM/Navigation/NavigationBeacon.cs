@@ -63,6 +63,20 @@ internal static class NavigationBeacon
         A11yLog.Info($"[NavigationBeacon] 音量改为 {SpatialBeep.BeaconVolume}%");
     }
 
+    /// <summary>声呐音色下标（0 = 低沉，1 = 高亢；2026-10-27 加）。<b>真值只放一份</b>在
+    /// <see cref="SpatialBeep.BeaconTone"/>，这里只做转发、不另存副本——与上面音量那条同一个理由：
+    /// 两份副本一旦不同步，就是"调了没反应"那类 bug。</summary>
+    public static int BeaconTone => SpatialBeep.BeaconTone;
+
+    /// <summary>切换声呐音色（0 = 低沉，1 = 高亢；设置菜单调用）。
+    /// <b>只换样本</b>：响铃间隔（<see cref="BeaconIntervalMs"/>）与音量（<see cref="BeaconVolume"/>）
+    /// 都由本类和 <see cref="SpatialBeep"/> 各自独立读，所以切完这两条设置照样对着新音色生效。</summary>
+    public static void SetBeaconTone(int index)
+    {
+        SpatialBeep.SetBeaconTone(index);
+        A11yLog.Info($"[NavigationBeacon] 音色改为 {SpatialBeep.BeaconToneName}");
+    }
+
     private static readonly object Sync = new object();
 
     private static bool _enabled;

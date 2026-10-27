@@ -14,6 +14,12 @@ public enum SettingKind
     /// <summary>键位：值是一串按键文本（"O键" / "Shift+O键"），按回车进改键态。
     /// 条目自带 <see cref="SettingDef.EditAction"/>，读写由 <c>KeyTable</c> 负责（2026-10-11）。</summary>
     Key,
+    /// <summary>循环取值型（2026-10-27 加，「声呐音色」第一个用）：值是一组固定名字（"低沉"/"高亢"），
+    /// <b>按回车切到下一种</b>（到最后一种再按绕回第一种），既不是"开/关"两态、也不占左右键。
+    /// <para><b>念法与别的条目两样</b>（用户口径）：浏览时念「名字：当前值」（「声呐音色：当前低沉」），
+    /// 切换时<b>只念新值那一个词</b>（「高亢」）、不带条目名，并且当场把新音色响一声
+    /// ——见 <see cref="SettingsRegistry.CycleNext"/> 与 <see cref="SettingDef.PreviewAction"/>。</para></summary>
+    Cycle,
 }
 
 /// <summary>单条设置元数据：Key、中文名、类型、默认值、读/写回调。唯一真相源（模块字段仍是运行时真值）。</summary>
@@ -69,6 +75,21 @@ public sealed class SettingDef
 
     /// <summary>键位条目（<see cref="SettingKind.Key"/>）对应的键位表 ID；空 = 不是键位条目。</summary>
     public string KeyId = "";
+
+    // ── 循环取值型（<see cref="SettingKind.Cycle"/>，2026-10-27 加）────────────────────────
+    /// <summary>全部取值的名字，顺序就是切换顺序。空数组 = 不是循环条目。
+    /// 同一个数组供两处用：浏览时拼「：当前值」、切换时只念其中的那一个词。
+    /// <b>名字是给耳朵听的，别写英文缩写</b>（这是 TTS 念出来的那句）。</summary>
+    public string[] CycleValues = Array.Empty<string>();
+    /// <summary>读当前下标（0 起）。</summary>
+    public Func<int>? ReadCycle;
+    /// <summary>写下标（0 起）。<b>只负责真改，不负责播报与试听</b>——那两件事在
+    /// <see cref="SettingsRegistry.CycleNext"/> 里统一做，免得"切换成功但没声"或"念了却没改"。</summary>
+    public Action<int>? ApplyCycle;
+    /// <summary>切换后"顺手响一下"的试听钩子：于播报<b>同时</b>触发（2026-10-27 用户口径
+    /// 「直接一起响就行」）。目前只有「声呐音色」用，响的是刚切到的那个音色。
+    /// 与 <see cref="ApplyCycle"/> 解耦：试听失败/无声也不影响"已经切过去了"这件事。</summary>
+    public Action? PreviewAction;
 
     /// <summary>「光标停在条目上按回车」时进哪个动作（2026-10-11 加）。
     /// 目前只有键位条目用：按回车 = <b>进改键态</b>（等下一个键），见 <c>KeyCapture</c>。
@@ -300,12 +321,34 @@ public static class SettingsRegistry
 
         Bool(nav, "nav.beacon", "声呐导航", false,
             () => NavigationBeacon.IsEnabled, NavigationBeacon.SetEnabled);
+
+        // 声呐音色（2026-10-27 用户需求）：两种音色自己切——「低沉」= 现在这版「扫建筑」闷咚（默认），
+        // 「高亢」= 2026-10-23 之前那版 ypdh.wav（老玩家点名要回来）。
+        // 为什么要有：玩家反馈里两头都有——一些老玩家喜欢以前那个高亢的；另一些要直播黑猴，
+        // 嫌以前那个太吵。所以两种都留着、自己切，而不是替谁做决定。
+        // 口径（用户逐条确认）：
+        //   ① **紧跟在「声呐导航」后面**（用户原话"就在声呐导航后面"），成为本组第 3 条；
+        //      代价是音量/间隔/三条扫描音量/路标声呐那几条的序号各 +1，用户知情并接受。
+        //   ② 浏览时念「声呐音色：当前低沉」，回车切到另一种、**只念新音色名**（「高亢」）并同时响一声。
+        //   ③ **只管「声呐导航」这一路**：路标声呐（lubiao.wav）一个字不动——它是主动扫才响几声，
+        //      跟"一直响、嫌吵"不是一回事，混用只会听混。
+        //   ④ 「声呐导航」关着也能切、也能试听（音色是纯偏好，不依赖声呐开着）；切完立刻落盘。
+        //   ⑤ **就两种，按一下切过去、再按一下切回来**。
+        //   ⚠ 切换只换"喂给播放器的那份样本"，音量系数（nav.beaconVolume）与响铃间隔（nav.beaconInterval）
+        //     都在这份样本之外（SpatialBeep.PlaySampleDedicated / NavigationBeacon.Update），
+        //     所以换音色绝不会把这两条调好的设置弄失效——这正是用户特别点出的那个坑。
+        var beaconTone = Cycle(nav, "nav.beaconTone", "声呐音色", 0,
+            new[] { "低沉", "高亢" },
+            () => NavigationBeacon.BeaconTone, NavigationBeacon.SetBeaconTone);
+        beaconTone.PreviewAction = () => SpatialBeep.PlayBeaconPreview();
+
         // 声呐导航音量（2026-10-23 用户要求补）：这一路此前**没有**音量条，只有写死的距离地板 0.14
         // ——玩家嫌吵只能整个关掉。现在补上，口径与后面几条音量完全一致：0~100、乘在距离衰减之上、
         // 0 = 彻底静音（此时连声道都不占）。
         // **位置按用户 2026-10-23 拍板紧跟在「声呐导航」后面**（开关 → 音量 → 响铃间隔，读起来顺）：
         // 这是对"新条目一律追加在组尾"那条老规矩的一次**有意破例**，代价是后面五条的序号各 +1
         // （扫怪/扫建筑/扫交互物音量、路标声呐、路标声呐音量）。用户知情并接受。
+        // 2026-10-27：「声呐音色」又插进了开关与它之间（成为第 3 条），这里变第 4 条，用户当次拍板。
         Int(nav, "nav.beaconVolume", "声呐导航音量",
             100, 0, 100, 1, "%",
             () => NavigationBeacon.BeaconVolume, NavigationBeacon.SetBeaconVolume);
@@ -903,6 +946,22 @@ public static class SettingsRegistry
         return d;
     }
 
+    /// <summary>循环取值型条目（<see cref="SettingKind.Cycle"/>，2026-10-27 加）：回车切下一种、绕圈。
+    /// 不占左右键——那两个键在 <see cref="SettingKind.Int"/> 条目上是"加减"，这里不抢。
+    /// <b>念法与试听不在这里配</b>：统一由 <see cref="CycleNext"/> 做（只念新值名字 + 同时响一声）。</summary>
+    static SettingDef Cycle(SettingGroup g, string key, string name, int def, string[] values,
+        Func<int> read, Action<int> apply)
+    {
+        var d = new SettingDef
+        {
+            Key = key, Name = name, Kind = SettingKind.Cycle,
+            DefaultInt = def, CycleValues = values,
+            ReadCycle = read, ApplyCycle = apply,
+        };
+        g.Items.Add(d);
+        return d;
+    }
+
     /// <summary>启动时把持久化值应用到模块（静默，不播报）。</summary>
     static void ApplyLoaded(SettingDef d)
     {
@@ -916,6 +975,19 @@ public static class SettingsRegistry
                 case SettingKind.Int:
                     if (WkConfig.Has(d.Key)) d.ApplyInt?.Invoke(WkConfig.TryGetInt(d.Key, d.DefaultInt));
                     break;
+                case SettingKind.Cycle:
+                    // 循环型也只是一串下标，落盘走 Int 那套（同一个键、同一个 WkConfig.SetInt）
+                    if (WkConfig.Has(d.Key))
+                    {
+                        int idx = WkConfig.TryGetInt(d.Key, d.DefaultInt);
+                        if (d.CycleValues.Length > 0)
+                        {
+                            idx %= d.CycleValues.Length;
+                            if (idx < 0) idx += d.CycleValues.Length;
+                        }
+                        d.ApplyCycle?.Invoke(idx);
+                    }
+                    break;
             }
         }
         catch (Exception ex)
@@ -927,7 +999,18 @@ public static class SettingsRegistry
     public static bool ReadBool(SettingDef d) => d.ReadBool?.Invoke() ?? d.DefaultBool;
     public static int ReadInt(SettingDef d) => d.ReadInt?.Invoke() ?? d.DefaultInt;
 
-    /// <summary>条目"当前值"显示文本（开/关 或 数值+单位）。</summary>
+    /// <summary>循环型条目的当前下标（0 起；越界一律夹回合法范围——配置文件被人手改坏也不炸）。</summary>
+    public static int ReadCycle(SettingDef d)
+    {
+        int n = d.CycleValues.Length;
+        if (n <= 0) return 0;
+        int v = d.ReadCycle?.Invoke() ?? d.DefaultInt;
+        v %= n;
+        if (v < 0) v += n;
+        return v;
+    }
+
+    /// <summary>条目"当前值"显示文本（开/关 或 数值+单位 或 循环型的名字）。</summary>
     public static string ValueText(SettingDef d)
     {
         switch (d.Kind)
@@ -938,8 +1021,17 @@ public static class SettingsRegistry
                 if (d.Unit == "秒") return (v / 1000.0).ToString("0.#") + " 秒";
                 if (d.Unit == "%") return v + "%";
                 return v.ToString();
+            case SettingKind.Cycle: return CycleText(d);
             default: return "";
         }
+    }
+
+    /// <summary>循环型条目的当前值名字（越界夹回合法范围）。</summary>
+    static string CycleText(SettingDef d)
+    {
+        var values = d.CycleValues;
+        if (values.Length == 0) return "";
+        return values[ReadCycle(d)];
     }
 
     /// <summary>统一播报：名称 + 值。</summary>
@@ -974,5 +1066,25 @@ public static class SettingsRegistry
         WkConfig.SetInt(d.Key, v);
         A11yLog.Info($"[Settings] {d.Key} = {v}");
         SpeakValue(d);
+    }
+
+    /// <summary>循环型条目"按一下回车"（2026-10-27，「声呐音色」第一个用）：改值 → 落盘 → 响一声 + 念新值。
+    /// <para><b>为什么只念新值、不念条目名</b>（用户口径）：连按时条目名会把耳朵占满，而这一下唯一要判断的
+    /// 就是"现在切到哪个音色了"；念一个词（「高亢」）已经够，念全称反而慢。</para>
+    /// <para><b>为什么试听放在念之前</b>：两者本来就要重叠（用户原话「直接一起响就行」），先起音色
+    /// 能让那声"叮"从头响出来，TTS 的名字紧跟其后；反过来念名字会先把 0.3~0.5 秒的起音盖掉一半。</para>
+    /// <para><b>⚠ 别把这条改成 <see cref="SpeakValue"/></b>：那会念成「声呐音色：高亢」——与浏览时同一句，
+    /// 用户就分不清"刚才是切了还是没切"。</para></summary>
+    public static void CycleNext(SettingDef d)
+    {
+        var values = d.CycleValues;
+        if (values.Length == 0) return;
+        int next = (ReadCycle(d) + 1) % values.Length;
+        d.ApplyCycle?.Invoke(next);
+        WkConfig.SetInt(d.Key, next);   // 循环型的下标也走 Int 那套持久化（同一个键）
+        A11yLog.Info($"[Settings] {d.Key} = {next}（{values[next]}）");
+        try { d.PreviewAction?.Invoke(); }
+        catch (Exception ex) { A11yLog.Warning($"[Settings] {d.Key} 试听失败: {ex.Message}"); }
+        A11yTolk.Speak(values[next], interrupt: true, bypassSuppress: true);
     }
 }

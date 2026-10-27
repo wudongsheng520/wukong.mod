@@ -334,6 +334,8 @@ public static class SettingsMenu
                     {
                         case SettingKind.Bool: SettingsRegistry.ToggleBool(d); break;   // 自带播报"名称：开/关"
                         case SettingKind.Int: SettingsRegistry.SpeakValue(d); break;
+                        // 循环型（2026-10-27，「声呐音色」）：切下一种，**只念新值 + 同时响一声**（见 CycleNext）
+                        case SettingKind.Cycle: SettingsRegistry.CycleNext(d); break;
                         case SettingKind.Action: d.RunAction?.Invoke(); break;
                         // 键位条目在上面的 EditAction 分支就返回了，走不到这里；列出来只为"加了新类型别忘了"
                         case SettingKind.Key: SettingsRegistry.SpeakValue(d); break;
@@ -508,6 +510,10 @@ public static class SettingsMenu
                 // 没有值来源的动作条目照旧不念值（念了会出现"回车"这种多余的半句）。
                 string v = "";
                 if (d.ValueProvider != null) v = "，" + d.ValueProvider();
+                // 循环型条目（2026-10-27）：用户指定念成「声呐音色：当前低沉」——**冒号 + "当前"**，
+                // 不用别的条目的"逗号 + 值"。理由：它是个状态而不是一个可加减的数字，
+                // "当前"两个字把人从"我能左右调吗"误导里拉出来（这条只认回车）。
+                else if (d.Kind == SettingKind.Cycle) v = "：当前" + SettingsRegistry.ValueText(d);
                 else if (d.Kind != SettingKind.Action) v = "，" + SettingsRegistry.ValueText(d);
                 // 位置序号（"1/4"）默认补在最后一声。但**条目自带的值本身就是"分子/分母"形状**时
                 // （「本章稀罕材料概览」的「三冬虫，0/2」），再补一个"1/4"就是两个分数连读——

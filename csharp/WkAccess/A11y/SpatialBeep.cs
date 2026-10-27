@@ -53,10 +53,24 @@ public static class SpatialBeep
     public static int ScanVolumeInteract = 100;
 
     // 声呐信标专用声道（2026-09-03 接入 NavigationBeacon）：独立播放器，不与扫描/攻击预警的共享 _player 抢。
-    static float[]? _beaconTone;                  // 信标音色（2026-10-23 换成「扫建筑」闷咚+一点高频，见 BuildBeaconTone）
+    //
+    // 2026-10-27：音色分成两份样本，由设置菜单「声呐音色」自己切（用户需求：老玩家要回以前那个高亢的，
+    // 要直播的玩家嫌吵、要现在这个低沉的）。**两路共用同一条声道、同一套音量与响铃间隔**——
+    // 切换只换"喂给播放器的那份样本"，不另开声道、也不改播放参数（否则就是"换了音色音量条失效"那类 bug）。
+    static float[]? _beaconToneLow;               // 低沉（默认）：2026-10-23 换上的「扫建筑」闷咚，见 BuildBeaconTone
+    static float[]? _beaconToneHigh;              // 高亢：2026-10-23 之前那版 ypdh.wav，见 TryLoadBeaconHighSample
+    static volatile int _beaconToneIndex;         // 0 = 低沉，1 = 高亢（真值只此一份，设置面板读它显示）
     static WaveOutEvent? _beaconPlayer;
     static SpatialPingProvider? _beaconProvider;
     static readonly object _beaconLock = new object();
+
+    // 试听声道（2026-10-27）：菜单里按回车切音色时"当场响一声"用。
+    // **必须独立于 _beaconPlayer**：菜单页算"非战斗主页面"，信标那一路一进菜单就被
+    // NavigationBeacon.RefreshUiGate 掐掉（StopDedicated），借它播等于按回车什么也听不见。
+    // 所以这条单开、且**不查那道闸**（玩家按回车就是要听，不管此刻是不是在菜单里）。
+    static WaveOutEvent? _previewPlayer;
+    static SpatialPingProvider? _previewProvider;
+    static readonly object _previewLock = new object();
 
     /// <summary>声呐导航音量（0~100，默认 100）：乘在距离衰减之上的系数，与三类扫描音、路标声呐同一条曲线。
     /// <para><b>2026-10-23 用户要求补上</b>：这一路原来只有写死的距离地板 0.14，玩家嫌吵只能整个关掉。
@@ -76,6 +90,26 @@ public static class SpatialBeep
     {
         _beaconVolume = Math.Max(0, Math.Min(100, percent));
     }
+
+    /// <summary>当前声呐音色下标（0 = 低沉，1 = 高亢）。设置面板读它显示。</summary>
+    public static int BeaconTone => _beaconToneIndex;
+
+    /// <summary>当前声呐音色的名字（日志用；与菜单里的两种写法逐字一致）。</summary>
+    public static string BeaconToneName => _beaconToneIndex == 1 ? "高亢" : "低沉";
+
+    /// <summary>切换声呐音色（0 = 低沉，1 = 高亢；越界一律夹回 0）。由 SettingsRegistry 统一调用。
+    /// <para><b>它只改"哪份样本出声"这一件事</b>：不动 <see cref="_beaconVolume"/>、不动响铃间隔
+    /// （<c>NavigationBeacon._beaconPingIntervalMs</c>）、也不重建播放器——正在响的那一声照旧响完，
+    /// 下一声起换新音色。<b>这就是"换音色不会把音量/间隔弄失效"的结构性保证</b>：
+    /// 那两条都在这份样本之外（<see cref="PlaySampleDedicated"/> 里另读）。</para></summary>
+    public static void SetBeaconTone(int index)
+    {
+        _beaconToneIndex = index == 1 ? 1 : 0;
+        A11yLog.Info($"[SpatialBeep] 声呐音色 = {BeaconToneName}（高亢样本：{(_beaconToneHigh != null ? "已加载" : "缺失，回退合成音")}）");
+    }
+
+    /// <summary>这一刻该响哪份样本。高亢样本缺失时回退低沉——保证"选了高亢也不是哑的"。</summary>
+    static float[]? CurrentBeaconTone => _beaconToneIndex == 1 ? (_beaconToneHigh ?? _beaconToneLow) : _beaconToneLow;
 
     // 路标声呐专用声道（2026-10-09 用户需求，计划 docs/路标声呐-实施计划.md §3.4）：**第三路**，
     // 独立播放器，与共享声道（扫描/攻击预警）、信标声道（路线声呐）三方互不抢占、可同时响。
@@ -192,6 +226,13 @@ public static class SpatialBeep
             }
             // 路标声呐专用声道初始化（2026-10-09）：第三路独立设备，与上面两路互不抢占
             EnsureMarkerChannel();
+            // 试听声道（2026-10-27）也走同一道"换设备前释放旧设备"的防泄漏处理；
+            // 设备本身**懒建**（第一次切音色时才 new），这里只负责把上一份程序集留下的旧设备放掉。
+            lock (_previewLock)
+            {
+                try { _previewPlayer?.Stop(); _previewPlayer?.Dispose(); } catch { }
+                _previewPlayer = null;
+            }
             // 攻击预警那一声**不另建声道**：它跟三类扫描音共用 _player（2026-10-13 用户拍板，见 PlayDodge）
             A11yLog.Info($"[SpatialBeep] ✅ HRIR 加载完成（{AZ_COUNT} 方位），引擎就绪");
             return true;
@@ -367,9 +408,27 @@ public static class SpatialBeep
     /// 所以换闷咚是"用一个更结实的线索换掉一个更弱的线索"，不是白换。</para></summary>
     static void BuildBeaconTone()
     {
-        _beaconTone = _scanSamples[(int)ScanKind.Building]
-                      ?? SynthScan(ScanKind.Building)
-                      ?? _ping;   // 最后一档是兜底（合成音在 TryInit 里必建，正常到不了）
+        _beaconToneLow = _scanSamples[(int)ScanKind.Building]
+                         ?? SynthScan(ScanKind.Building)
+                         ?? _ping;   // 最后一档是兜底（合成音在 TryInit 里必建，正常到不了）
+    }
+
+    /// <summary>加载「高亢」音色（2026-10-27，文件 <c>ypdh.wav</c> 放 mod 目录根）：就是 2026-10-23 换音色
+    /// 之前信标一直读的那一份，老玩家点名要回来。
+    /// <para><b>缺失/读失败 → 回退合成的"叮"（<c>_ping</c>）</b>，而不是回退低沉：低沉的闷咚本来就轻，
+    /// 拿它顶替会让人以为"切了没变化、切换坏了"；合成的叮照样是亮的一档，至少听得出来。</para>
+    /// <para><b>独立样本字段</b>（绝不与低沉、路标声呐共用）——三者要能各自响、各自不像。</para></summary>
+    public static bool TryLoadBeaconHighSample(string path)
+    {
+        var s = LoadSampleFile(path);
+        _beaconToneHigh = s ?? _ping;
+        if (s == null)
+        {
+            A11yLog.Warning($"[SpatialBeep] 高亢音色缺失（{Path.GetFileName(path)}），回退合成叮声");
+            return false;
+        }
+        A11yLog.Info($"[SpatialBeep] 高亢音色加载完成: {Path.GetFileName(path)}，样本={s.Length}");
+        return true;
     }
 
     /// <summary>读一个 wav 成 mono float[]（最多留 3 秒）。文件不存在/读失败 → null（调用方回退合成音）。
@@ -415,7 +474,9 @@ public static class SpatialBeep
     /// 关掉之后远处反而比换音色前响 2.2 dB。路标声呐 2026-10-09 就是这么处理的，口径一致。</para></summary>
     public static void PlaySampleDedicated(double azimuthDeg, double distMeters)
     {
-        var tone = _beaconTone ?? _ping;
+        // 2026-10-27：音色由设置菜单切（低沉/高亢），**这里只是换成对应那份样本**。
+        // 下面两行一个字没动——音量读 _beaconVolume、地板仍是 0.14，所以换音色后两条设置照样生效。
+        var tone = CurrentBeaconTone ?? _ping;
         if (_beaconPlayer == null || _hrirs == null || tone == null) return;
         int vol = _beaconVolume;
         if (vol <= 0) return;   // 静音：连播放器都不占，也不去掐别的声道
@@ -446,6 +507,44 @@ public static class SpatialBeep
         lock (_beaconLock)
         {
             try { _beaconPlayer?.Stop(); } catch { }
+        }
+    }
+
+    /// <summary>试听当前声呐音色（2026-10-27）：正前方、贴脸距离响一声。由设置菜单「声呐音色」按回车时经
+    /// <c>SettingDef.PreviewAction</c> 调，<b>与 TTS 念新音色名同时</b>（用户口径「直接一起响就行」）。
+    /// <para><b>为什么另开一条声道</b>：菜单开着时信标那一路正被 MenuGate 闸着（进菜单就会被
+    /// <see cref="StopDedicated"/> 掐掉），借它播等于按键没反应。这条**不查那道闸**。</para>
+    /// <para><b>音量照旧读 <see cref="_beaconVolume"/></b>（与正式导航同一口径）：0 档一声不出——
+    /// 既符合"音量 0 = 静音"的老规矩，也不会出现"菜单里响得比导航时还大"。</para>
+    /// <para>距离取 0 米 = 满档，方便分辨音色本身；方位 0 = 正前方（试听不应该带左右偏向）。
+    /// 与信标声道互不抢占，所以试听也不会把正在导航的那一声掐断。</para></summary>
+    public static void PlayBeaconPreview()
+    {
+        var tone = CurrentBeaconTone ?? _ping;
+        if (tone == null || _hrirs == null) return;
+        int vol = _beaconVolume;
+        if (vol <= 0)
+        {
+            A11yLog.Info("[SpatialBeep] 试听跳过：声呐导航音量为 0（一句不出、也不占声道）");
+            return;
+        }
+        lock (_previewLock)
+        {
+            try
+            {
+                if (_previewPlayer == null) _previewPlayer = new WaveOutEvent();
+                _previewProvider = new SpatialPingProvider(_hrirs, tone);
+                _previewProvider.ExtraFade = false;   // 与信标那一路同口径（贴脸距离下本也无衰减）
+                // 4 参重载 = (方位, 距离, 距离地板, 音量倍数)。第 4 个位置是**音量倍数**，不是压缩系数
+                _previewProvider.SetTarget(0.0, 0.0, 0.14, vol / 100.0);
+                _previewPlayer.Stop();
+                _previewPlayer.Init(_previewProvider);
+                _previewPlayer.Play();
+            }
+            catch (Exception ex)
+            {
+                A11yLog.Error($"[SpatialBeep] 试听异常: {ex.Message}");
+            }
         }
     }
 
