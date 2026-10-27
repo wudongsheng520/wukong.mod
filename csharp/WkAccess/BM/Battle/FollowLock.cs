@@ -367,6 +367,11 @@ public static class FollowLock
                 }
                 return;
             }
+            if (ReferenceEquals(actor, _target))
+            {
+                _lostNoticed = false;   // 游戏又把它锁回来了（玩家重按回车等）→ 下次真丢还要能再念
+                return;
+            }
             Follow(actor, "游戏原生锁定");
         }
         catch (Exception ex)
@@ -513,7 +518,11 @@ public static class FollowLock
         if (_attempting || !Enabled || target == null) return;
         var pawn = WkUtils.GetControlledPawn();
         if (pawn == null || pawn.IsDestroyed) return;
-        if (ReferenceEquals(LockedActor(pawn), target)) return;   // 已经锁着它
+        if (ReferenceEquals(LockedActor(pawn), target))
+        {
+            _lostNoticed = false;   // 已经锁着它（自己回来了/玩家又锁上了）：下一轮丢了要能再念
+            return;
+        }
 
         var now = Environment.TickCount;
         if (ReferenceEquals(target, _suppressTarget) && now < _suppressUntilMs) return;
