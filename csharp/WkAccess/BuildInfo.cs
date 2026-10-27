@@ -1116,7 +1116,14 @@ internal static class BuildInfo
     ///    当成"该走的那条"，把人往它自己的折线上带；撤掉之后这一腿退回游戏现问 NavMesh。
     ///    代价：悬塑上层这个站不再被任何内置边当端点，audit §6 第 3 章主线由 **49/51 变 48/51**（"缺"里多了它一行），
     ///    这是已知且接受的——导航到下层本来也不该靠这条边。备份 `_backup\bundled-paths.before-撤悬塑上层到下层-*.json`。
-    internal const string ModVersion = "26.10.26";
+    /// 2026-10-27 **发版 v26.10.27**（稳定版；随包内容见 `release\更新日志.txt` 顶部那一节）：本版三个新东西
+    ///    ＋两处路线数据——①「声呐音色」设置项（低沉/高亢，见上一条）；②第六章水帘洞两条内置折线
+    ///    （峰回路→天真顶入口 152 点／平面 1418.6m、天真顶→天真顶入口 45 点／平面 441.4m，在石缝锚点接头）；
+    ///    ③第三章支线8 前段（`浮屠界-冲寒道` 站＋`浮屠塔土地庙` 站＋内置路线 #172 冲寒道→前往浮屠塔）；
+    ///    ④支线3 `六六村 → 寅虎` #173（画轴图 `LYS_paintingworld_01` 的首条路线）；⑤撤掉「悬塑上层→悬塑下层」
+    ///    那条捣乱的边（见上一条）。发版当天还清了 `release\` 里 63 个打包临时输入（`_upload-*` / `_verify*`）
+    ///    与 50 个旧 zip、4 个九月安装备份——一律**移到** `_backup\release-*-20261027\`，没删任何东西。
+    internal const string ModVersion = "26.10.27";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
