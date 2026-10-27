@@ -83,15 +83,23 @@ public static class FollowLock
     static BPS_GSEventCollection? _pawnEvents;
     static Del_Param_APawn? _onPawnChanged;
 
-    // ── 账（三样都只是"别重复开口 / 别死循环"的闸，没有一条会自己跑起来）──
+    // ── 账（几样都只是"别重复开口 / 别刷屏"的闸，没有一条会自己跑起来）──
     const int PROBE_GAP_MS = 1000;        // "没问出来"那条日志一秒最多一行（不是定时器，也不影响真锁）
     const int SPEECH_GAP_MS = 3000;       // 同一只两句播报各自 3 秒限流（转阶段会一秒内反复丢/回）
-    const int FAIL_SUPPRESS_MS = 20000;   // 回锁真失败了：20 秒内不再试这一只（防死循环）
+    // 回锁被游戏拒之后怎么办（2026-10-27 晚 用户定：不改"20 秒死等"）：**不封死机会**，
+    // 怪下次一有动静（状态变化/被你扫到）就再试一次；只挡"同一波状态连发"里的重复，1 秒。
+    const int RETRY_GAP_MS = 1000;
+    // 我们自己回锁被拒之后这 2 秒里，游戏会每帧喊"锁没了"（它没锁着东西就报没锁，见
+    // BUS_PlayerInputActionComp.TickCanClearCameraLock 的 else 分支）。那一串绝不能当成
+    // "玩家自己解的"——否则刚失败就把目标扔了，等于一次都没机会再试。
+    const int FAIL_GRACE_MS = 2000;
     static long _lastMissMs;      // "问不出来"那条日志的节流（只节流日志，不节流查询）
     static long _lastLostMs;
     static long _lastOkMs;
-    static AActor? _suppressTarget;       // 回锁失败过的那只
-    static long _suppressUntilMs;
+    static long _retryGateMs;     // 这一时刻之前不再试（回锁被拒后 1 秒，只挡连发）
+    static AActor? _lastFailTarget;   // 最近一次回锁被拒的是哪只
+    static long _failGraceUntilMs;    // 上面那个"别误判成玩家解的"窗口的截止时刻
+    static int _failStreak;           // 同一只连续被拒几次（第 2 次起只写 Debug，防刷屏）
     static bool _attempting;              // 自己触发的通知要挡住，否则递归
     static bool _lostNoticed;             // 这一轮丢锁已经记过账（三条清锁事件会连着来三次，只记一次）
     static bool _gotTargetStateEvent;     // 第一次真收到"目标状态层变化"（实机对账一行 Info，见 OnTargetState）
@@ -429,6 +437,14 @@ public static class FollowLock
             if (t == null) return;
             if (t.IsDestroyed) { StandDown("目标已销毁"); return; }
 
+            // 我们自己的回锁刚被拒的那 2 秒里，游戏会每帧喊"锁没了"（它没锁着东西就报没锁）。
+            // 那一串**不能**当成"玩家自己解的"——否则刚失败就把目标扔了，等于一次都没机会再试。
+            if (ReferenceEquals(t, _lastFailTarget) && Environment.TickCount < _failGraceUntilMs)
+            {
+                A11yLog.Debug("[跟随锁定] 这串「锁没了」是自己回锁被拒留下的，不当成玩家解的（继续等它下次动静）");
+                return;
+            }
+
             string why = ReasonOf(pawn, t, out bool selfReleased);
             if (selfReleased)
             {
@@ -527,12 +543,19 @@ public static class FollowLock
     ///
     /// <para><b>为什么"问"这一步不节流、"锁"这一步也不需要定时器</b>：每次触发都现读一次
     /// （<c>SelectCameraLockTarget</c> 是纯查询，无任何副作用，一轮就一次球体重叠 + 投影 + 视线），
-    /// 它说"能锁"才动手；真锁上了下一次事件第一句就早退（<c>LockedActor == _target</c>），
-    /// 真锁失败则 20 秒内不再试这一只——两头都收敛，所以用不着"每 N 毫秒问一次"那种东西。
+    /// 它说"能锁"才动手；真锁上了下一次事件第一句就早退（<c>LockedActor == _target</c>）。
     /// 节流的只有**日志**（问不出来那条一秒最多记一行），免得转阶段时刷屏。
     /// （2026-10-27 实现时改过一次：原计划是"同一只 1 秒内最多问一次"，实测风险是
     /// 状态连发时最后那个"解除"事件正好落在节流窗口里 → 没人再来叫醒，功能就这么哑掉。
-    /// 问一次很便宜，可靠性优先。）</para></summary>
+    /// 问一次很便宜，可靠性优先。）</para>
+    ///
+    /// <para><b>被游戏拒了怎么办</b>（2026-10-27 晚 实机日志暴露后按用户口径改）：
+    /// 原来是"20 秒内不再试这一只"——那等于**错过就白等**，而实机那次被拒的原因极可能只是
+    /// "你正在挥棍"（游戏锁定入口第一句就是它的战斗输入闸）。现在改成**不封死机会**：
+    /// 只挡同一波状态连发里的重复（<see cref="RETRY_GAP_MS"/> = 1 秒），怪下次一有动静就再试；
+    /// 连续被拒的日志从第二条起降成 Debug，免得刷屏。
+    /// 配套还必须有 <see cref="FAIL_GRACE_MS"/> 那 2 秒：被拒之后游戏会每帧喊"锁没了"，
+    /// 那一串要是被读成"玩家自己解的"，刚失败就把目标扔了 —— 见 <see cref="OnLockCleared"/>。</para></summary>
     static void ProbeAndRelock(string trigger)
     {
         var target = _target;
@@ -542,11 +565,12 @@ public static class FollowLock
         if (ReferenceEquals(LockedActor(pawn), target))
         {
             _lostNoticed = false;   // 已经锁着它（自己回来了/玩家又锁上了）：下一轮丢了要能再念
+            _failStreak = 0;
             return;
         }
 
         var now = Environment.TickCount;
-        if (ReferenceEquals(target, _suppressTarget) && now < _suppressUntilMs) return;
+        if (now < _retryGateMs) return;   // 刚被拒过：同一秒里的状态连发别再试（1 秒后照常放行）
         if (!GuardsOk(out string blocked))
         {
             A11yLog.Debug($"[跟随锁定] 回锁暂缓（{trigger}）：{blocked}");
@@ -603,14 +627,25 @@ public static class FollowLock
         if (ReferenceEquals(LockedActor(pawn), target))
         {
             _lostNoticed = false;                   // 接回来了：以后真丢了还要能再念一次
+            _failStreak = 0;
+            _retryGateMs = 0;                       // 锁上了：把"刚被拒"的闸清掉
+            _lastFailTarget = null;
+            _failGraceUntilMs = 0;
             A11yLog.Info($"[跟随锁定] 回锁成功 {_targetName}（{trigger}，约 {Meters(pawn, target):F0} 米）");
             SpeakOk();
         }
         else
         {
-            _suppressTarget = target;
-            _suppressUntilMs = Environment.TickCount + FAIL_SUPPRESS_MS;
-            A11yLog.Warning($"[跟随锁定] 回锁失败 {_targetName}（{trigger}）：游戏没认，20 秒内不再试它");
+            // 被拒：**不封死机会**，只压一秒（挡同一波连发），怪下次一有动静就再试
+            _retryGateMs = Environment.TickCount + RETRY_GAP_MS;
+            _lastFailTarget = target;
+            _failGraceUntilMs = Environment.TickCount + FAIL_GRACE_MS;
+            _failStreak++;
+            string msg = $"[跟随锁定] 回锁失败 {_targetName}（{trigger}）：游戏没认，等它下次有动静再试"
+                         + $"（连续第 {_failStreak} 次）";
+            // 第一次进日志（Warning），同一只连续被拒从第二条起降到 Debug —— 不刷屏
+            if (_failStreak <= 1) A11yLog.Warning(msg);
+            else A11yLog.Debug(msg);
         }
     }
 
@@ -646,8 +681,10 @@ public static class FollowLock
         _target = actor;
         _targetName = string.IsNullOrWhiteSpace(name) ? "那只怪" : name;
         _lostNoticed = false;                 // 换了目标：上一轮"丢锁已记录"作废
-        _suppressTarget = null;               // 换了目标：上一只的"20 秒不再试"作废
-        _suppressUntilMs = 0;
+        _retryGateMs = 0;                     // 换了目标：上一只"刚被拒"的闸作废
+        _failStreak = 0;
+        _lastFailTarget = null;
+        _failGraceUntilMs = 0;
         _lastMissMs = 0;                     // 新目标不继承上一只的节流（否则第一下要等满 1 秒）
         SubscribeTarget(actor);
 
@@ -671,8 +708,10 @@ public static class FollowLock
     {
         _target = null;
         _targetName = "";
-        _suppressTarget = null;
-        _suppressUntilMs = 0;
+        _retryGateMs = 0;
+        _failStreak = 0;
+        _lastFailTarget = null;
+        _failGraceUntilMs = 0;
         _lastMissMs = 0;
         _lostNoticed = false;
     }
