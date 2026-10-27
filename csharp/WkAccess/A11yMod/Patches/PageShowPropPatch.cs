@@ -143,6 +143,14 @@ internal static class PageShowPropPatch
 ///
 /// <para>校验一条就够：页 30 是 <c>IsKeepAlive:false</c>（<c>B1GSUIMgr.cs:45</c>），
 /// 每次进都重新构造，构造钩子必响；页面实例的 <c>IsShowing</c> 用来做"进页念一次/离页复位"。</para>
+///
+/// <para><b>⚠ 现状（2026-10-27 核实）：本类从未被注册。</b><c>ModMain</c> 只调
+/// <see cref="PageShowPropPatch.Apply"/>，全源码没有第二处引用本类的 <see cref="Apply"/>；
+/// 页 30 实际仍走 <see cref="LearnTalentAnnouncer.Poll"/> 那条 2 秒兜底（每次进页念一次详情，
+/// 页内换格不再重念——2026-10-12 之前也是这个行为，不是回退）。要启用：在 <c>ModMain</c> 里补一行
+/// <c>LearnTalentPropPatch.Apply(_harmony);</c>，并<b>实机确认</b> <c>DSSpellDetail</c> 那份 store
+/// 取得到——取不到时 <c>LearnTalentAnnouncer.NotifyPageBuilt</c> 仍会把 <c>_eventDriven</c> 置 true，
+/// 那支兜底会被整支关掉（进页那次还有 <c>IsShowing</c> 兜着，页内换格就再没人说话）。</para>
 /// </summary>
 internal static class LearnTalentPropPatch
 {
@@ -201,6 +209,14 @@ internal static class LearnTalentPropPatch
 /// （<c>GSUIPage.cs:878</c>，由 <c>:272</c> 调）与 <c>OnUIPageResumeShowImpl</c>（<c>:886</c>，由
 /// <c>:281</c> 调）—— 这两条是 keep-alive 页<b>存亡</b>的另一个真值源，万一哪版游戏改了
 /// <c>IsShowing</c> 的写法，不至于全瞎。</para>
+///
+/// <para><b>⚠ 现状（2026-10-27 核实）：本类从未被注册。</b><c>ModMain</c> 没有调本类的
+/// <see cref="Apply"/>（全源码也无第二处引用）。页 53 现在由两条腿顶着：
+/// <c>A11yMod\Patches\UIChapterAward.cs</c> 的 <c>ChapterAwardPatch</c>（构造/销毁/翻页/格子焦点四条，
+/// 已挂）＋ <c>ChapterAwardAnnouncer.Poll</c> 的 2 秒兜底（"第二次通关"就靠它）。
+/// 真启用前要承认一件事：本类的交叉校验是**同一页的第二套存亡判据**，与已挂的
+/// <c>ChapterAwardPatch</c> 会同时往 <c>ChapterAwardAnnouncer</c> 送构造/销毁（两条 handler 都写成幂等，
+/// 但没实机跑过）。</para>
 /// </summary>
 internal static class ChapterAwardPropPatch
 {
