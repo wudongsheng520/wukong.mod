@@ -50,6 +50,18 @@ internal static class RoutePlanner
     /// 完全一致**，不然规划说"这里能换乘"、跟随时那条边又命中不了，两边对不上。</summary>
     const float NodeMergeCm = 5000f;
     const float NodeMergeZCm = 500f;
+    /// <summary><b>"目标站在哪"的口径</b>（2026-10-28 用户定稿：**必须在站点 3 米内**）：
+    /// 平面 ≤3m 且高差 ≤3m 才算目标坐标落在这个站点上。
+    /// <para>⚠ 这里**不能**借用 <see cref="NodeMergeCm"/>/<see cref="NodeMergeZCm"/>（50m/5m）：
+    /// 那是"两个端点算同一个站"的**归并**口径，拿来判"目标站在哪"会把 50 米外的枢纽糊到目标身上。
+    /// 2026-10-28 实机（地窖→戌狗）：活体戌狗离土地庙节点平面 47.5m／高差 2.6m，被判成"就在土地庙"，
+    /// 于是上车只剩 2~3 米（走到土地庙）就宣布到站；而末段补点只在 ≤<see cref="GoalAttachCm"/> 才接，
+    /// 47 米补不上 → "路径尽头但未到目标 47m"，截断续航三次全无进展、重询也是同一条 3 米。
+    /// 收紧到 3 米后这种目标根本不算进网（targets 为空 → return false），交回老链条
+    /// （内置直达 → NavMesh → 备用坐标 → 接力）——那一段 NavMesh 本来是通的（49.2m／3 点）。</para></summary>
+    const float TargetStationCm = 300f;
+    /// <summary>目标站的高差闸门（米→cm，3m）：与平面同一个量级，防"同一平面上下差十几米"的叠层误判。</summary>
+    const float TargetStationZCm = 300f;
     /// <summary>拼折线时丢掉与上一个点重合（&lt;1m）的点，免得折线上多出零长段。</summary>
     const float DupPointCm = 100f;
     /// <summary>末段直着走到目标站的上限 20m：折线末点离目标 20m 以内就把目标点补上去（保证"走到门口"有指引）；
@@ -141,11 +153,13 @@ internal static class RoutePlanner
         var g = BuildOrGetGraph(paths);
         if (g.NodePos.Count == 0) return false;
 
-        // ① 目标站：目标坐标落在哪个（或哪几个）归并节点上。不在网里就不规划——
-        //    设想文档 §五.1「目标站没挂线」那条还没定案，这里取最保守的做法：交回游戏导航。
+        // ① 目标站：目标坐标**必须真的落在某个站点上**（平面 ≤3m／高差 ≤3m，2026-10-28 用户定）。
+        //    不在网里就不规划——交回游戏导航（与设想文档 §五.1「目标站没挂线」的保守口径一致）。
+        //    ⚠ 别用 NodeMergeCm 那套 50m：那是端点归并口径，会把 50 米外的枢纽冒充成目标站
+        //    （2026-10-28 地窖→戌狗那个坑，见 TargetStationCm 的注释）。
         var targets = new List<int>();
         for (int i = 0; i < g.NodePos.Count; i++)
-            if (SameStation(g.NodePos[i], goal)) targets.Add(i);
+            if (AtTargetStation(g.NodePos[i], goal)) targets.Add(i);
         if (targets.Count == 0) return false;
 
         // ② 反向搜一趟：每个节点"顺着有向边走到最近目标站"的网内里程 ＋ 末段直线距离
@@ -353,6 +367,11 @@ internal static class RoutePlanner
 
     static bool SameStation(FVector a, FVector b)
         => DistanceCm(a, b) <= NodeMergeCm && Math.Abs(a.Z - b.Z) <= NodeMergeZCm;
+
+    /// <summary>目标坐标是不是真的落在这一站上（平面 ≤3m 且高差 ≤3m，2026-10-28 用户口径）。
+    /// 与 <see cref="SameStation"/>（端点归并，50m/5m）**不是同一个口径、不要互相借**。</summary>
+    static bool AtTargetStation(FVector node, FVector goal)
+        => DistanceCm(node, goal) <= TargetStationCm && Math.Abs(node.Z - goal.Z) <= TargetStationZCm;
 
     /// <summary>折线上离 pos 最近的点（三维选段，与 <c>RouteFollower.ProjectNearestPoint</c> 同口径，
     /// 多返回一个段内比例 t —— 接驳点可能落在两点中间，里程要按 t 插值算）。</summary>
