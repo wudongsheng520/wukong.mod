@@ -27,22 +27,34 @@ namespace WkAccess.A11yMod;
 /// <para><b>游戏这个函数的两个脾气</b>（都已在代码里处理）：
 /// ①它是<b>开关</b>：当前锁着一个手动锁时再调它 = <b>解锁</b>，不是换目标；所以"换成另一只怪"要先摘旧锁；
 /// ②选目标有硬条件：怪得是敌人、没死、没挂"不可锁定"、在它自己的 <c>CameraLockDist</c> 内、
-/// 而且<b>必须投影在屏幕里（看得见）</b>、视线不被墙挡。盲人玩家扫到的怪常在身后，所以经常被拒。
-/// <b>2026-10-27 起被拒就只给"强行锁定 + 规划路线"，本类一次都不转镜头</b>（见下"锁不上的补救"）。</para>
+/// 而且<b>必须投影在屏幕里（看得见）</b>、视线不被墙挡。盲人玩家扫到的怪常在身后，所以经常被拒。</para>
 ///
-/// <para><b>锁不上怎么补救</b>（2026-10-27 用户改口径，**只有一级**）：
-/// 游戏拒锁（怪不在视口里/太远/被挡）就<b>直接</b>退到 mod 自己的<b>强行锁定</b>兜底
-/// （<see cref="ForceLockFallback"/>）——装怪物槽 + 自动带路导航，<b>不转镜头</b>。
-/// 那半套就是手柄长按下键那套怪物锁（键盘上原来挂在 <c>Alt+I</c>，该键已于 2026-10-04 删除）。
-/// （原文还写着"战斗中每 3 秒报实时方位/血量"——那条雷达 2026-10-08 撤掉，见 NavMenu 墓碑注释。）</para>
+/// <para><b>锁不上怎么补救</b>（2026-10-28 用户定稿，按距离分两档）：
+/// 游戏拒锁（怪不在视口里/太远/被挡）→ 先退到 mod 自己的<b>强行锁定</b>兜底
+/// （<see cref="ForceLockFallback"/>：装怪物槽 + 自动带路导航）——然后：
+/// <list type="bullet">
+/// <item><b>怪在 10 米以内</b>：<b>不转镜头、也不再试原生锁</b>。这么近还在画面外，拧一下也来不及打，
+/// 直接给带路就够。</item>
+/// <item><b>怪在 10 米以外</b>：不管在哪个方位，把准心转过去对准它（最多 2 秒），转好之后再
+/// <b>连试两次原生锁定</b>（第一次就成了不试第二次）——成了就是游戏自己的镜头锁定 + 攻击自动选它。</item>
+/// </list>
+/// 那半套就是手柄长按下键那套怪物锁（键盘上原来挂在 <c>Alt+I</c>，该键已于 2026-10-04 删除）。</para>
 ///
-/// <para><b>为什么把"先自动转过去再锁一次"整段撤了</b>（2026-10-27 用户口径
-/// 「只要锁怪物的时候，非原生锁定的话，都不准转镜头，给出规划路线就好」）：
-/// 那一步是 275°/秒、最多 2 秒、每 30 毫秒跳一下，专挑"怪根本不在画面里"的时机拧镜头——
-/// 而这正是游戏自己那套锁定镜头最容易"一帧甩一大截"的状态（巨物镜头 `interpSpeed=0` 每帧硬掰、
-/// 普通锁定镜头"怪在背后"那条分支把相机参考点推 2 倍距离且不做过渡）。**报上来的花屏就出在这条路上。**
-/// 现在镜头一次都不动：想要原生锁定，玩家自己按方向键把镜头转过去（听声呐方位）再按回车，
-/// 那时怪已经在视口里，游戏自己会用 <c>CamLockTurnSpeed</c> 帮你把角色和镜头带过去（原版行为）。</para>
+/// <para><b>为什么拿 10 米当分界</b>（玩家 2026-10-28 定的口径）：10 米内基本是贴身缠斗，
+/// 镜头一拧就天旋地转，而且那种距离本来也不靠"看见"；10 米外才是"还够得着、但不在你画面里"的距离
+/// ——也正是盲人玩家最难自己把镜头转准的那一档。</para>
+///
+/// <para><b>花屏这笔账必须记着</b>（历史，别重犯）：2026-10-27 曾把"自动转过去再锁一次"整段撤掉，
+/// 因为那一步专挑"怪根本不在画面里"的时机拧镜头，跟游戏自己的锁定镜头叠在一起就是玩家报的
+/// <b>打 boss 花屏</b>（巨物镜头 <c>interpSpeed=0</c> 每帧硬掰；普通锁定镜头"怪在背后"那条分支
+/// 把相机参考点推 2 倍距离、不做过渡）。撤掉之后实机确认<b>花屏没再出现</b>，所以 2026-10-28
+/// 按新口径装回时加了三道保险：① 只有 10 米以外才转；② 此刻游戏已经锁着别的目标（自动锁/技能锁）
+/// <b>就不转</b>——那正是两套镜头打架的高危现场；③ 页闸、玩家按方向键、2 秒超时，任何一条都立刻
+/// 收手（<c>CameraTurnKeys.SeekTo</c>）。**要是花屏回来了，第一个要查的就是这一支。**</para>
+///
+/// <para><b>转镜头这一段全程静默</b>（用户 2026-10-28 要求）：转镜头、重试原生锁、升级成功，
+/// 全都只写日志，<b>一句播报都不加</b>；「自动转视角」那支在整段里既不抢镜头也不出声
+/// （装锁前落的闸 <see cref="AutoPath.NoteMonsterForcedLock"/> 已经把它按住，等玩家按 Tab 才接回）。</para>
 ///
 /// <para><b>锁完还要"等 Tab"</b>：强行锁定会立刻起导航，而「自动转视角」会在 100~200 毫秒内自己接管
 /// （日志实锤）。所以装锁前先落闸 <see cref="AutoPath.NoteMonsterForcedLock"/>，这一段导航里
@@ -54,7 +66,8 @@ namespace WkAccess.A11yMod;
 ///
 /// <para><b>播报只留结果</b>（2026-10-04 用户要求："不用搞那么多播报，太冗余了，直接就是：
 /// 原生锁定成功，强行锁定成功"）：全过程就这两句结果，加解锁的"已解锁"和出错的短句，
-/// 中间过程（转镜头、清旧锁、游戏拒绝）只进日志。</para>
+/// 中间过程（转镜头、第二次重试、清旧锁、游戏拒绝）只进日志。<b>2026-10-28 加的那一段
+/// （转身 + 两次重试）也一句新播报都没有。</b></para>
 ///
 /// <para><b>守卫</b>：键盘那条在 <see cref="KeyboardHotkeys.LockScannedTarget"/>（非游戏内/教学图/
 /// 输入型页面/mod 的门/CG/前台窗口）；手柄那条在 <c>XInputPoller</c> 的下键长按判定里
@@ -63,8 +76,22 @@ namespace WkAccess.A11yMod;
 /// </summary>
 internal static class GameTargetLock
 {
+    /// <summary><b>由距离决定"强行锁定之后要不要替玩家把准心转过去"</b>（2026-10-28 玩家定的口径，
+    /// 单位：米，三维量法）。<b>超过</b>这个数才转；10 米以内不转、也不再试原生锁。
+    /// <para>为什么不设上限：玩家要的是"不论方位"，80 米外照样把镜头对着它——哪怕那一下游戏仍锁不上，
+    /// 走路/后退时镜头朝向是对的（攻击方向跟着镜头）。</para></summary>
+    const double TurnCameraMinMeters = 10.0;
+
+    /// <summary>转好镜头之后<b>最多试几次</b>原生锁（用户 2026-10-28：「接两次，第一次就成了就不用第二次」）。
+    /// 这是"就怕万一"的保险，不是重试风暴：两次都不成就停在强行锁定。</summary>
+    const int NativeRetryAttempts = 2;
+
+    /// <summary>两次重试之间隔多久（毫秒）：控制器朝向是我们刚写的，相机的视口投影要慢几帧才跟上，
+    /// 同一帧连调两次等于只调一次。300 毫秒 ≈ 10 帧，够相机弹簧臂跟上来。</summary>
+    const int NativeRetryGapMs = 300;
+
     /// <summary>锁怪的全部动作：能锁就锁，已锁着这只就解锁，锁不上就退<b>强行锁定 + 规划路线</b>
-    /// （2026-10-27 起这条路一次都不转镜头）。播报只有结果那一句（见类注释）。
+    /// （10 米以外再替玩家把准心转过去、连试两次原生锁；见类注释）。播报只有结果那一句。
     /// <para><b>两个入口共用这一支</b>（2026-10-04 用户要求"手柄的怪物锁定逻辑和键盘同步"）：
     /// 键盘回车（<see cref="KeyboardHotkeys.LockScannedTarget"/>，只有"最后扫到的是怪"才会调到）
     /// 与手柄下键长按（<c>NavMenu.OnDownLongPress</c>）。</para>
@@ -124,6 +151,9 @@ internal static class GameTargetLock
             {
                 // 已经在目标上：再按一下 = 解锁，两半一起解（游戏那一半的开关只对手动锁生效，
                 // 自动锁/技能锁状态下再调它不会解锁、反而会锁一个它自己挑的目标，所以先判一下）。
+                // 2026-10-28：先把"正在转过去的镜头"和"还没做的重试"一起取消——不然刚说完"已解锁"，
+                // 转完那一拍又会替你把原生锁挂回去（见 CameraTurnKeys.CancelSeek）。
+                CameraTurnKeys.CancelSeek("再按一次回车＝解锁");
                 bool manualNative = nativeOnTarget && HasManualLock(pawn);
                 if (manualNative) CallLock(pawn, null, $"解除对 {name} 的锁定");
                 else if (nativeOnTarget) A11yLog.Info($"[锁定] 解锁：{name} 是游戏自己锁上的（自动锁/技能锁），游戏那一半不硬解");
@@ -147,7 +177,7 @@ internal static class GameTargetLock
                 NavMenu.NoteLockAttached();   // 原生锁也是一次"挂上锁定"（路标声呐"后挂优先"比较用，2026-10-09）
                 Speak("原生锁定成功");
                 // 手柄那条路：原生锁上之后再补装 mod 锁槽（带路导航/短按下键报方位/双击传送
-                // 全挂在锁槽上）。装锁失败（例如转向那一秒玩家开了背包）只进日志——"原生锁定成功"
+                // 全挂在锁槽上）。装锁失败（例如玩家刚开了背包）只进日志——"原生锁定成功"
                 // 本身是真的，再补一句"锁不了"只会把人绕晕。导航起步播报由跟随线程稍后念（排队式），
                 // 不会被上面那句抢断。
                 if (alwaysForceSlot)
@@ -163,12 +193,10 @@ internal static class GameTargetLock
             ClearForeignLock(pawn, target);
 
             // 绝大多数是"怪不在镜头里"（盲人玩家扫到的怪常在身后/侧面），其次太远、被墙挡。
-            // 2026-10-27 用户口径（「非原生锁定的话都不准转镜头，给出规划路线就好」）：
-            // **这一条路上一次都不转镜头**，拒锁就直接给"强行锁定 + 规划路线"。
-            // 原来这里还有一段"先把镜头自动转过去、再锁一次"（SeekTo，275°/s、最多 2 秒）——整段已撤，
-            // 它是把镜头甩出花屏的最主要来源（为什么见类注释那段"为什么把先自动转过去再锁一次整段撤了"）。
-            A11yLog.Info($"[锁定] 游戏拒绝锁定 {name}（约 {meters:F0} 米）：不在镜头里/太远/被挡 → 强行锁定 + 规划路线（不转镜头）");
-            ForceLockFallback(target, name, meters, "游戏不认");
+            // 2026-10-28 用户口径：先退到强行锁定 + 规划路线；**10 米以外**再把镜头转过去、
+            // 转好连试两次原生锁（10 米以内不转也不重试）。这一段一句播报都不加。
+            A11yLog.Info($"[锁定] 游戏拒绝锁定 {name}（约 {meters:F0} 米）：不在镜头里/太远/被挡 → 强行锁定 + 规划路线");
+            ForceLockFallback(pawn, target, name, meters, "游戏不认");
         }
         catch (Exception ex)
         {
@@ -224,8 +252,12 @@ internal static class GameTargetLock
     /// 为什么要抢在装锁之前：<see cref="NavMenu.ForceLockEnemy"/> 会**同步**装槽 + 起导航，导航一起来
     /// 就触发一次路线重算、本类那 30ms 的泵下一拍就会接管镜头（实机日志：装锁到接管只隔 97 毫秒）。
     /// 落闸之后再装，那一次重算就不算恢复；玩家按 Tab 重询才接回（用户口径）。
-    /// 装锁失败（教学图/门开着/界面开着）→ 撤回这道闸，别把下一段导航的镜头也焊死。</para></summary>
-    static bool ForceLockFallback(AActor target, string name, double meters, string why)
+    /// 装锁失败（教学图/门开着/界面开着）→ 撤回这道闸，别把下一段导航的镜头也焊死。</para>
+    ///
+    /// <para><b>2026-10-28：装完按距离决定要不要转镜头</b>。10 米以外 → <see cref="BeginTurnThenRetryNative"/>
+    /// （转过去 + 连试两次原生锁）；10 米以内 → 不转也不重试，就停在强行锁定。
+    /// 这一段全程静默：装锁那句「强行锁定成功」照旧，转镜头与重试一句新播报都没有。</para></summary>
+    static bool ForceLockFallback(AActor pawn, AActor target, string name, double meters, string why)
     {
         if (target == null || target.IsDestroyed) { Speak($"{name}已经没了"); return false; }
         AutoPath.NoteMonsterForcedLock();          // 必须先落闸：下面装锁会同步起导航并触发重算
@@ -236,7 +268,104 @@ internal static class GameTargetLock
         }
         A11yLog.Info($"[锁定] 强行锁定成功：{name}（{why}，约 {meters:F0} 米）——镜头与攻击不会跟着它，但导航带路已开工");
         Speak("强行锁定成功");
+
+        if (meters > TurnCameraMinMeters)
+            BeginTurnThenRetryNative(pawn, target, name, meters);
+        else
+            A11yLog.Info($"[锁定] {name} 只有约 {meters:F1} 米（{TurnCameraMinMeters:F0} 米以内）→ 不转镜头、也不再试原生锁");
         return true;
+    }
+
+    /// <summary>强行锁定之后、把准心转过去对准它，转好再连试两次原生锁定（2026-10-28 用户口径）。
+    ///
+    /// <para><b>为什么先查"游戏此刻锁没锁别人"</b>：我们这支只在"游戏拒绝了原生锁"之后才走到，
+    /// 但那一刻游戏可能挂着一把<b>自动锁/技能锁</b>（被打锁攻击者、定身跟踪那类，清不掉也不该清）。
+    /// 两套东西同时拧镜头正是 2026-10-27 花屏的现场，所以这种时候<b>宁可不转</b>——玩家手上已经有一把
+    /// 游戏锁了。<b>手动锁</b>在更早的 <see cref="ClearForeignLock"/> 里已经清掉，到这儿只剩自动/技能锁。</para>
+    ///
+    /// <para><b>镜头别转歪</b>：转向用的还是"方向键那一档"速度的闭环（<c>CameraTurnKeys.SeekTo</c>：
+    /// 每 30 毫秒量一次误差、按比例喂、容差 2.5°/3°、最多 2 秒），玩家一按方向键立刻交还控制。</para></summary>
+    static void BeginTurnThenRetryNative(AActor pawn, AActor target, string name, double meters)
+    {
+        try
+        {
+            if (target == null || target.IsDestroyed) return;
+
+            var cur = LockedActor(pawn);
+            if (cur != null && !ReferenceEquals(cur, target))
+            {
+                A11yLog.Info($"[锁定] {name} 约 {meters:F0} 米：游戏此刻锁着 {ActorName(cur)}（自动锁/技能锁），"
+                             + "不转镜头（两套镜头一起拧就是花屏的现场）→ 就停在强行锁定");
+                return;
+            }
+
+            A11yLog.Info($"[锁定] {name} 约 {meters:F0} 米（超过 {TurnCameraMinMeters:F0} 米）→ 把准心转过去，转好连试两次原生锁");
+            CameraTurnKeys.SeekTo(target, aimed =>
+            {
+                if (!aimed)
+                {
+                    A11yLog.Info($"[锁定] 镜头没转到 {name}（超时/被闸拦下/没拿到控制器）→ 不再试原生锁");
+                    return;
+                }
+                RetryNativeLock(target, name, 1);
+            });
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[锁定] 转镜头补救异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>转好镜头之后的原生锁重试（最多两次，<paramref name="attempt"/> = 1 或 2；第一次成了就不试第二次）。
+    /// <para><b>为什么两次之间要隔一会儿</b>：控制器朝向是我们刚写进去的，相机的视口投影要慢几帧才跟上，
+    /// 同一帧连调两次等于只调了一次。所以第一次立刻试，没成隔 <see cref="NativeRetryGapMs"/> 再试
+    /// （由 <c>CameraTurnKeys.RunAfter</c> 在这支现成的 30ms 泵上补一次，不新起定时器）。</para>
+    /// <para>每次调用之前都先 <see cref="ClearForeignLock"/>：上一次失败时游戏可能顺手锁了另一只，
+    /// 留着它这一次调用就会变成"解锁"。</para>
+    /// <para><b>成了也不出声</b>（用户 2026-10-28：「不用加播报」）：只写日志；带路锁槽照旧留着
+    /// （短按下键报方位、双击传送都还挂在上面）。</para></summary>
+    static void RetryNativeLock(AActor target, string name, int attempt)
+    {
+        try
+        {
+            if (target.IsDestroyed) { A11yLog.Info($"[锁定] 重试原生锁：{name} 已经没了 → 放弃"); return; }
+            if (WorldEntityScanner.IsDormantBossBody(target, out _))
+            {
+                A11yLog.Info($"[锁定] 重试原生锁：{name} 已经成了「还没上场的那具」（同场另一具在战斗）→ 放弃");
+                return;
+            }
+            var pawn = WkUtils.GetControlledPawn();
+            if (pawn == null) { A11yLog.Info("[锁定] 重试原生锁：拿不到玩家角色 → 放弃"); return; }
+
+            // 玩家可能已经在这几百毫秒里把锁解了（回车再按一次 / Alt+回车 全解）：锁槽没了就不许再挂回去。
+            if (!NavMenu.IsEnemyLockedOn(target))
+            {
+                A11yLog.Info($"[锁定] 重试原生锁：{name} 的强行锁定已经被解掉了 → 不重试（玩家刚解锁）");
+                return;
+            }
+
+            ClearForeignLock(pawn, target);
+            double meters = DistanceMeters(pawn, target);
+            if (TryLock(pawn, target, name))
+            {
+                A11yLog.Info($"[锁定] 转镜头后原生锁定成功（第 {attempt} 次，约 {meters:F0} 米）：{name}"
+                             + "——镜头与攻击现在都跟着它了；带路锁槽照旧留着");
+                NavMenu.NoteLockAttached();
+                return;
+            }
+
+            if (attempt < NativeRetryAttempts)
+            {
+                A11yLog.Info($"[锁定] 第 {attempt} 次重试原生锁没成（约 {meters:F0} 米）→ {NativeRetryGapMs} 毫秒后再试一次");
+                CameraTurnKeys.RunAfter(NativeRetryGapMs, () => RetryNativeLock(target, name, attempt + 1));
+                return;
+            }
+            A11yLog.Info($"[锁定] {NativeRetryAttempts} 次重试原生锁都没成（约 {meters:F0} 米）→ 就停在强行锁定");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[锁定] 重试原生锁异常: {ex.Message}");
+        }
     }
 
     /// <summary>把"不是要锁的那个目标"的手动锁清掉：游戏那个入口是开关，留着旧锁会让下一次调用
@@ -377,15 +506,17 @@ internal static class GameTargetLock
         catch { return false; }
     }
 
-    /// <summary>玩家到目标的水平距离（米）。</summary>
+    /// <summary>玩家到目标的<b>三维</b>距离（米）。<b>为什么带高度差</b>（2026-10-28）：
+    /// "10 米以内不转镜头"这条判据必须跟游戏"能不能锁"用同一把尺子（<c>IsCameraLockTargetTooFar</c>
+    /// 量的是三维），不然站在台阶正下方 8 米、怪在头顶 15 米的场合会被判成"很近"，该转的不转。</summary>
     static double DistanceMeters(AActor pawn, AActor target)
     {
         try
         {
             var a = pawn.GetActorLocation();
             var b = target.GetActorLocation();
-            double dx = b.X - a.X, dy = b.Y - a.Y;
-            return Math.Sqrt(dx * dx + dy * dy) / 100.0;
+            double dx = b.X - a.X, dy = b.Y - a.Y, dz = b.Z - a.Z;
+            return Math.Sqrt(dx * dx + dy * dy + dz * dz) / 100.0;
         }
         catch { return -1; }
     }

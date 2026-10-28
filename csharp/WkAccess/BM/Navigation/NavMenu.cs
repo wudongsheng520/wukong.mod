@@ -2036,6 +2036,9 @@ public static class NavMenu
         if (TutorialBlocked()) return;
         try
         {
+            // 2026-10-28：锁全解了，就把"强行锁定之后替玩家转镜头 / 还没做的两次原生重试"一起收掉
+            // ——不收的话镜头还往那只怪转，转完还会把原生锁重新挂回去（刚说完"已全部解锁"又自己锁上）。
+            CameraTurnKeys.CancelSeek("Alt+回车 解锁全部");
             int n = 0;
             var slots = new[] { _storyLock, _enemyLock, _landmarkLock, _interactLock };
             foreach (var t in slots)

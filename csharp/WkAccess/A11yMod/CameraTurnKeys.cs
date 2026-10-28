@@ -114,13 +114,32 @@ internal static class CameraTurnKeys
     const long PageGiveUpMs = 5000;
 
     /// <summary>引擎给 <c>AddYawInput/AddPitchInput</c> 再乘的那一遍遗留缩放（实测 2.5，见类注释）。
-    /// 给两处闭环用：视角回中与自动转视角（<see cref="AutoPath"/>），都按 <c>误差 ÷ 2.5</c> 喂，
-    /// 这样不会一脚转过头。</summary>
+    /// 给三处闭环用：视角回中、自动转视角（<see cref="AutoPath"/>）、锁怪补救的自动转向
+    /// （<see cref="SeekTo"/>），都按 <c>误差 ÷ 2.5</c> 喂，这样不会一脚转过头。</summary>
     internal const float EngineInputScale = 2.5f;
 
     /// <summary><b>自动转视角</b>（<see cref="AutoPath"/>，2026-10-24）那一档转速：屏幕上的实际角度/秒。
     /// 就是"方向键转镜头"那一档（<see cref="YawDegPerSec"/> × 引擎缩放），用户口径「照方向键那一档」。</summary>
     internal const float AutoSpeedDegPerSec = YawDegPerSec * EngineInputScale;
+
+    // ── 锁怪补救的自动转向（2026-10-04 初版 → 2026-10-27 撤 → 2026-10-28 按新口径装回）──────────
+
+    /// <summary>自动转向时瞄准的高度偏移：朝目标位置再往上抬 50 厘米（瞄身上而不是脚下）。
+    /// 这一步只影响"怪落没落进视口"，差个半米对锁定判定没影响（视场远大于此）。</summary>
+    const float AimHeightCm = 50f;
+
+    /// <summary>自动转向的到位容差：偏航 2.5°、俯仰 3°。这个精度足够让怪落进视口（视场远大于此），
+    /// 再紧就是白转——镜头本身也不是一帧到位的。</summary>
+    const float SeekYawTolerance = 2.5f;
+    const float SeekPitchTolerance = 3f;
+
+    /// <summary>自动转向最多转多久（毫秒）：转不到就放弃（怪在墙后/在楼上时，转多久也锁不上）。
+    /// 给得比较宽：最坏情况是"怪在正后方"要扫 180°，实测速度下不到 1 秒，2 秒是留够余量。
+    /// <para><b>它也是花屏的最后一道闸</b>：这条路上最长只写 2 秒镜头，超时立刻收手还玩家。</para></summary>
+    const int SeekTimeoutMs = 2000;
+
+    /// <summary>自动转向过程中每多少毫秒留一行"还差多少度"。</summary>
+    const long SeekLogMs = 300;
 
     // ── 视角回中（2026-10-23 用户需求：默认分号键；走同一个 30ms 泵、同一套闸）─────────────
 
@@ -260,6 +279,21 @@ internal static class CameraTurnKeys
     static float _recenterPitch0;      // 起手时的俯仰（收尾对账）
     static bool _noRecenterWarned;     // "拿不到控制器"只警告一次
 
+    /// <summary>自动转向的当前目标（null = 没在自动转向）。只在游戏线程读写。</summary>
+    static AActor? _seekTarget;
+    /// <summary>自动转向结束后的回调（就地跑在游戏线程上，拿到"到底对准没对准"）。</summary>
+    static Action<bool>? _seekDone;
+    static long _seekStartMs;
+    static long _seekLogMs;
+
+    /// <summary>一次性延时动作（<see cref="RunAfter"/>）：到点在这支泵上跑一次就清掉。
+    /// <para><b>为什么需要它</b>：原生锁定转完镜头要连试两次，中间得给相机留几帧跟上来
+    /// （控制器朝向是我们刚写的，相机的视口投影要慢几帧才对得上，同帧连调两次等于只调一次）。
+    /// 用它而不是另起定时器：泵本来就在跑，<c>_afterAction != null</c> 会把这一拍留住，
+    /// 到点跑完立刻清空——<b>没有常驻轮询</b>，也没有新线程。</para></summary>
+    static Action? _afterAction;
+    static long _afterDueMs;
+
     public static void Start()
     {
         if (_running) return;
@@ -268,6 +302,10 @@ internal static class CameraTurnKeys
         _noControllerWarned = false;
         _noRecenterWarned = false;
         _recenter = false;
+        _seekTarget = null;
+        _seekDone = null;
+        _afterAction = null;
+        _afterDueMs = 0;
         _blockedPageMs.Clear();
         _autoUnblocked.Clear();
         AutoPath.ResetRuntime();   // 自动转视角（2026-10-24）：热重载/重进游戏不复用上一次的"接管/退出"状态
@@ -284,7 +322,60 @@ internal static class CameraTurnKeys
         _tickEntry = null;
         _burst = false;   // 镜头输入是每拍现加的，停轮询即可，不需要"补松开"
         _recenter = false;
+        _seekTarget = null;
+        _seekDone = null;
+        _afterAction = null;
+        _afterDueMs = 0;
         AutoPath.ResetRuntime();   // 同上：卸载时把自动转视角的运行时状态一起清掉
+    }
+
+    /// <summary>把镜头转向 <paramref name="target"/>（一次性），转到位/超时/被闸拦下之后
+    /// <b>在游戏线程回调一次</b> <paramref name="onDone"/>——真 = 已经对准（偏航/俯仰都进了容差），
+    /// 假 = 超时或被闸拦下。<b>玩家中途按方向键 = 交还控制，不回调</b>（那一下算玩家自己接管了）。
+    ///
+    /// <para><b>干什么用的</b>（2026-10-28 用户口径，第二次装回）：游戏自己的锁定只认"在镜头里"的怪
+    /// （<c>BGUSelectLockTargetInRange</c> 会把候选投影到视口，视口外的直接跳过）。盲人玩家没法自己
+    /// 把镜头转过去，所以"强行锁定一只 10 米以外的怪"之后，替他把准心转过去、再连试两次原生锁定。</para>
+    ///
+    /// <para><b>为什么放在这个类里</b>：它已经有 30ms 的游戏线程节拍、有玩家控制器、
+    /// 有那一整套"此刻能不能碰镜头"的闸（<see cref="Allowed"/>）——自动转向跟手动转向必须走同一个闸，
+    /// 否则又会出现"菜单开着镜头自己在动"。转向期间玩家按方向键 = 交还控制，立即停。</para>
+    ///
+    /// <para><b>静默</b>：全程只写日志，不播报（用户 2026-10-28：「不用加播报」）。</para>
+    ///
+    /// <para>调用点在游戏线程（热键回调本来就在游戏线程上跑），所以这里直接写字段，不加锁。</para></summary>
+    public static void SeekTo(AActor target, Action<bool> onDone)
+    {
+        EndBurst();                       // 手还按着方向键就先把那一轮结账，免得账目混在一起
+        _seekTarget = target;
+        _seekDone = onDone;
+        _seekStartMs = Clock.ElapsedMilliseconds;
+        _seekLogMs = _seekStartMs;
+        A11yLog.Info("[镜头键] 自动转向：把镜头转到目标身上（强行锁定之后、再试原生锁定的那一步）");
+    }
+
+    /// <summary>到点在这支泵上跑一次 <paramref name="action"/>（<b>一次性，跑完就清</b>）。
+    /// 用它做"等几帧再试第二次原生锁定"：同帧连调两次结果必然一样，中间必须让相机的
+    /// 视口投影跟上我们刚写的控制器朝向。泵在 <c>_afterAction != null</c> 期间照常按 30ms 走。</summary>
+    public static void RunAfter(int ms, Action action)
+    {
+        _afterAction = action;
+        _afterDueMs = Clock.ElapsedMilliseconds + Math.Max(0, ms);
+    }
+
+    /// <summary>取消正在进行的自动转向，并清掉还没到点的那次延时动作（<b>不回调</b>——这次转向作废）。
+    /// <para>什么时候用：玩家把锁解了（回车再按一次 / Alt+回车 全解）。不取消的话会和玩家的动作打架：
+    /// 镜头还往那只怪转，转完还会替他把原生锁重新挂回去——刚说完"已解锁"又自己锁上，最难解释。</para></summary>
+    public static void CancelSeek(string why)
+    {
+        bool seeking = _seekTarget != null;
+        bool pending = _afterAction != null;
+        if (!seeking && !pending) return;
+        _seekTarget = null;
+        _seekDone = null;            // 作废：不回调（回调是"转好了，接着锁"）
+        _afterAction = null;
+        _afterDueMs = 0;
+        A11yLog.Info($"[镜头键] 自动转向已取消：{why}（就在转向中={seeking}、还有一步没做={pending}）");
     }
 
     /// <summary>视角回中（2026-10-23 用户需求，默认分号键、可在「键位设置」改键）：
@@ -308,6 +399,12 @@ internal static class CameraTurnKeys
             // 自动转视角（2026-10-24）：分号键也是"玩家自己转镜头"的一次（计划 §三），
             // 先让它退场，免得回中转到一半又被拽回信标方向（两个写镜头的东西不并存）。
             AutoPath.NotePlayerTurnedCamera("按了视角回中");
+            // 自动转向（锁怪补救）正在进行：让它转完，别两个动作抢镜头
+            if (_seekTarget != null)
+            {
+                A11yLog.Info("[镜头键] 视角回中：正在自动转向（锁怪补救），这一下不回中");
+                return;
+            }
             if (!RecenterEnabled)
             {
                 A11yLog.Info("[镜头键] 视角回中：开关关着（F3 →「界面显示」→「视角回中」）");
@@ -458,6 +555,83 @@ internal static class CameraTurnKeys
         }
     }
 
+    /// <summary>自动转向的一拍：算出"还差多少度"，按比例喂给引擎，差得够小就收工。
+    /// 这一步是**闭环**的：每拍都重新读一次镜头朝向，所以引擎那 ×2.5 的缩放即使估不准也不会越转越偏
+    /// （喂多了下一拍误差就变号，自己往回走）。</summary>
+    static void StepSeek()
+    {
+        var target = _seekTarget;
+        if (target == null) { FinishSeek(false, "目标没了"); return; }
+        if (target.IsDestroyed) { FinishSeek(false, "目标已经消失"); return; }
+
+        long now = Clock.ElapsedMilliseconds;
+        if (now - _seekStartMs > SeekTimeoutMs)
+        {
+            FinishSeek(false, $"转了 {SeekTimeoutMs / 1000.0:F1} 秒还没对准");
+            return;
+        }
+
+        // 玩家自己按方向键 = 交还控制：不回调（回调是"转好了，接着锁"，此刻已经不成立了）。
+        if (AnyArrowDown())
+        {
+            FinishSeek(false, "玩家按了方向键，转向交还给他", callDone: false);
+            return;
+        }
+
+        // 闸关着（含"方向键转镜头"开关关着）：不转，但仍然回调一次（真=false）——
+        // 调用方据此决定"不转镜头就不试原生锁"，不会闷着什么都不做。
+        if (!Allowed(out string why)) { FinishSeek(false, $"不转了：{why}"); return; }
+
+        var pc = WkUtils.GetPlayerController() as APlayerController;
+        if (pc == null) { FinishSeek(false, "拿不到玩家控制器", callDone: false); return; }
+        var pawn = WkUtils.GetControlledPawn();
+        if (pawn == null) { FinishSeek(false, "拿不到玩家角色", callDone: false); return; }
+
+        var me = pawn.GetActorLocation();
+        var aim = target.GetActorLocation();
+        double dx = aim.X - me.X, dy = aim.Y - me.Y, dz = aim.Z + AimHeightCm - me.Z;
+        double flat = Math.Sqrt(dx * dx + dy * dy);
+        float wantYaw = (float)(Math.Atan2(dy, dx) * 180.0 / Math.PI);
+        float wantPitch = flat > 1.0 ? (float)(Math.Atan2(dz, flat) * 180.0 / Math.PI) : 0f;
+
+        var rot = pc.GetControlRotation();
+        float yawErr = Wrap180(wantYaw - rot.Yaw);
+        float pitchErr = Wrap180(wantPitch - rot.Pitch);
+
+        if (Math.Abs(yawErr) <= SeekYawTolerance && Math.Abs(pitchErr) <= SeekPitchTolerance)
+        {
+            FinishSeek(true, $"已对准（偏航还差 {yawErr:F1}°、俯仰还差 {pitchErr:F1}°）");
+            return;
+        }
+
+        // 按比例喂：单拍最多"按全速转"那么多，且不超过"还差的角度 ÷ 2.5"。
+        // 后半句是关键——不封顶就会一脚转过头，误差在容差两侧来回跳。
+        float k = PollMs / 1000f;
+        float yawFeed = Math.Min(Math.Abs(yawErr) / EngineInputScale, YawDegPerSec * k);
+        if (yawFeed > 0.01f) pc.AddYawInput(yawFeed * Math.Sign(yawErr));
+        float pitchFeed = Math.Min(Math.Abs(pitchErr) / EngineInputScale, PitchDegPerSec * k);
+        if (pitchFeed > 0.01f) pc.AddPitchInput(-pitchFeed * Math.Sign(pitchErr));   // 引擎乘 -2.5：抬头=负
+
+        if (now - _seekLogMs >= SeekLogMs)
+        {
+            _seekLogMs = now;
+            A11yLog.Info($"[镜头键] 自动转向中：偏航还差 {yawErr:F1}°、俯仰还差 {pitchErr:F1}°");
+        }
+    }
+
+    /// <summary>收尾自动转向并回调一次（<paramref name="callDone"/> = false 时只收尾不回调，
+    /// 用在"这次转向不作数"的场合：玩家插手了、拿不到控制/角色）。</summary>
+    static void FinishSeek(bool ok, string reason, bool callDone = true)
+    {
+        var done = _seekDone;
+        _seekTarget = null;
+        _seekDone = null;
+        A11yLog.Info($"[镜头键] 自动转向{(ok ? "完成" : "结束")}：{reason}");
+        if (!callDone || done == null) return;
+        try { done(ok); }
+        catch (Exception ex) { A11yLog.Warning($"[镜头键] 转向回调异常: {ex.Message}"); }
+    }
+
     /// <summary>游戏原生锁着的目标名（没锁返回 null）。
     /// 判据与 <c>GameTargetLock.HasManualLock</c> 同一个数据源（<c>BGUGetTargetInfo</c>），
     /// 但**不区分锁定方式**：手动锁、技能自动锁、剧情强锁都算——只要游戏把镜头交给某个目标，
@@ -489,13 +663,25 @@ internal static class CameraTurnKeys
         if (!_running) return;
         try
         {
-            // 没按键、也没有没结账的一轮、也没在视角回中 → 这一拍什么都不做：
+            // 没按键、也没有没结账的一轮、也没在自动转向/视角回中/等一个延时动作 → 这一拍什么都不做：
             // 过闸要拷一份可见页面快照（GameState.VisiblePages 内部 ToArray + 锁），
             // 空转会把游戏线程的页面锁白抢 33 次/秒（同 MouseHoldKeys 的省法）。
             // 2026-10-24：自动转视角接管期间也要每拍跑（信标不动、没人按键时它才是主角）。
             // <see cref="AutoPath.Armed"/> 只读几个 bool，没导航时一眼就过，不会白拷页面清单。
-            if (AnyArrowDown() || _burst || _recenter || AutoPath.Armed)
+            if (AnyArrowDown() || _burst || _seekTarget != null || _recenter || _afterAction != null
+                || AutoPath.Armed)
             {
+                // 一次性延时动作（<see cref="RunAfter"/>）：到点在这里跑一次，跑完立刻清空。
+                // 放在 Tick 之前：回调里可能要接着 RunAfter（第二次原生锁失败就不再排），
+                // 那时新排的那一件这一拍不会重复触发。
+                var due = _afterAction;
+                if (due != null && Clock.ElapsedMilliseconds >= _afterDueMs)
+                {
+                    _afterAction = null;
+                    _afterDueMs = 0;
+                    try { due(); }
+                    catch (Exception ex) { A11yLog.Warning($"[镜头键] 延时动作异常: {ex.Message}"); }
+                }
                 Tick();
             }
         }
@@ -512,14 +698,18 @@ internal static class CameraTurnKeys
     {
         try
         {
-            // 视角回中优先独占这一拍（用户刚按的那一下要立刻接管；手动转/自动转视角都让位）
+            // 视角回中优先独占这一拍（用户刚按的那一下要立刻接管；手动转/自动转向都让位）
             if (_recenter) { StepRecenter(); return; }
+
+            // 自动转向优先独占这一拍：它自己会算该往哪转，玩家的方向键在这期间让位
+            // （玩家一按方向键就交还控制，见 StepSeek）。
+            // 2026-10-28：按用户新口径装回（2026-10-27 撤过一次，见 GameTargetLock 类注释）。
+            if (_seekTarget != null) { StepSeek(); return; }
 
             // ── 自动转视角（2026-10-24 用户需求，模块见 <see cref="AutoPath"/>）──────────────────
             // 位置在这里、在方向键之前：它平时是"没人按键"的那一路，只有玩家真按了方向键才让位。
-            // 上面的视角回中**优先于它**（那是玩家刚按的那一下，一次性动作，做完再回来跟信标）。
-            // 2026-10-27：原来这里还有一支"锁怪被拒 → 自动转向"（StepSeek），用户要求整段撤掉——
-            // 锁怪那条路一次都不许转镜头，拒锁就直接给"强行锁定 + 规划路线"。
+            // 上面的视角回中与自动转向**优先于它**：那两个是"玩家刚按的那一下"和"锁怪补救"，
+            // 都是一次性动作，等它们做完再回来跟信标。
             if (AutoPath.Armed)
             {
                 if (AnyArrowDown())
