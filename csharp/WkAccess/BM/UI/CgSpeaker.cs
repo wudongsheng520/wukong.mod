@@ -37,11 +37,23 @@ namespace WkAccess.BM.UI;
 /// 原先还有"战斗静默（CombatGate）照旧，两者互不影响"这一句——**2026-10-07 按盲人玩家反馈，
 /// 战斗那道静默已整段撤掉**（战斗中导航/声呐照常），现在导航只剩 CG 这一道闸。
 ///
-/// 播报（2026-10-17 定稿）：**只有游戏表认作"剧情过场"的才播「进入剧情CG」**，判据是游戏自己的
-/// 过场表 <c>FUStMovieSequenceDesc.SequenceType == StorySequence</c>（见 <see cref="OnMovieBegin"/>）；
+/// 播报（2026-10-17 定稿，2026-11-04 夜间改口径）：**只有游戏表认作"剧情过场"的才播「进入剧情CG」**，
+/// 判据是游戏自己的过场表 <c>FUStMovieSequenceDesc.SequenceType == StorySequence</c>（见 <see cref="OnMovieBegin"/>）；
 /// 土地庙上香、打坐、NPC 那类交互演出（<c>InteractorSequence</c>）一律不播——**不用维护任何 id 清单**。
 /// 2026-10-13 那次"整条撤掉"是当时的权宜之计（与击败横幅 16 毫秒撞车，见 <see cref="OnMovieBegin"/>）；
 /// 现在撞车由 <see cref="BannerHold"/> 的"横幅占用闸"从根上解决，所以这句恢复播报。
+///
+/// <para><b>2026-11-04 夜间再改两条（用户口径）</b>：
+/// ① 用户原话「打 boss 都不念进入剧情CG」——**打 boss 相关的过场一律不念**。判据是过场表里 QA 写的
+///    中文备注 <c>FUStMovieSequenceDesc.SeqDesc</c>：击破◯◯（击破靡道人、击破晦月魔君）、
+///    战胜◯◯（战胜白衣秀士…）、击败◯◯（王灵官_击败…）、进战◯◯、◯◯转阶段、◯◯入场、◯◯阵亡；
+///    备注空着的再看资产名（<c>MovieGraphPath</c> 含 <c>_die</c> / <c>_dead</c> / <c>battlewin</c>）。
+///    这也是"一场 boss 战里每掉一截血就念一声"的根：13 条「转阶段」过场就是这么来的（实机 21:48–22:24
+///    百眼魔君那 8 次 seq=40104151 全是它）。**不用维护 id 清单**，判据是表里的数据。
+/// ② 剩下的过场（章节开场、取经物、交任务那类）改**排队式开口**（<c>interrupt: false</c>）：
+///    成就句、章节卡这类长句正在念时不会被掐断，最多把这句挤后一两秒。
+///    这一条同时也挡住了"成就播报被『进入剧情CG』打断"（用户 11-04 报的问题）——根因就是本句原来是抢断式。</para>
+///
 /// CG 结束不播报；不提示能否跳过。
 /// 兜底：切场景复位 + 超时强制复位（防事件漏发把导航永久静默）。
 ///
@@ -202,7 +214,12 @@ public static class CgSpeaker
     /// 2026-10-17 起横幅有了自己的"占用闸"（<see cref="BannerHold"/>）：横幅开口期间任何播报
     /// （包括本句）都被压住、念完再补念，所以这句可以放心恢复，不需要再为它开特例。</para>
     ///
-    /// <para>CG 状态判定、导航静默、声呐挂起、超时复位等一切照旧，本次只改"播不播"。</para></summary>
+    /// <para><b>2026-11-04 夜间的两条追加</b>（用户原话「打 boss 都不念进入剧情CG」）：
+    /// ① 备注/资产名认出是"打 boss 的过场"→ 整句不念（判据见 <see cref="BossSceneReason"/>）；
+    /// ② 其余过场改成**排队式**开口，不再抢断正在念的成就句/章节卡（本句原来 `interrupt: true`，
+    ///    boss 战里每段过场一响就把别人的长句剪断，用户 11-04 报的"成就播报被进入剧情CG打断"就是它）。</para>
+    ///
+    /// <para>CG 状态判定、导航静默、声呐挂起、超时复位等一切照旧，本方法只改"播不播、怎么播"。</para></summary>
     static void OnMovieBegin(int sequenceId, int movieId)
     {
         bool first;
@@ -224,34 +241,80 @@ public static class CgSpeaker
 
         // 播不播由游戏表说了算（见方法注释）。查不到表（理论上不会：MovieInstance.Create 拿不到
         // 表就不会建实例、也就不会发这个事件）时按"不播"处理，只留一行日志说明，绝不猜。
-        BtlB1.ESequenceType? kind = SequenceKindOf(sequenceId);
-        if (kind == BtlB1.ESequenceType.StorySequence)
-        {
-            A11yLog.Info($"[Cg] 进入剧情CG（seq={sequenceId}, movie={movieId}，表里类型=StorySequence）→ 播报");
-            try { A11yTolk.Speak("进入剧情CG", interrupt: true); }
-            catch (Exception ex) { A11yLog.Warning($"[Cg] 播报异常: {ex.Message}"); }
-        }
-        else
+        var info = DescOf(sequenceId);
+        if (info.Kind != BtlB1.ESequenceType.StorySequence)
         {
             A11yLog.Info($"[Cg] 进入剧情CG（seq={sequenceId}, movie={movieId}，"
-                         + $"表里类型={(kind == null ? "查不到" : kind.ToString())}）→ 不播报");
+                         + $"表里类型={(info.Kind == null ? "查不到" : info.Kind.ToString())}）→ 不播报");
+            return;
         }
+
+        string head = $"[Cg] 进入剧情CG（seq={sequenceId}, movie={movieId}，备注=「{Short(info.Note)}」";
+
+        // 2026-11-04 晚间：打 boss 的过场一律不念「进入剧情CG」（用户口径）。
+        string why = BossSceneReason(info.Note, info.Path);
+        if (why.Length > 0)
+        {
+            A11yLog.Info($"{head}，{why} → 打 boss 的过场，不播报）");
+            return;
+        }
+
+        // 其余过场照念，但走排队式：绝不掐断正在念的成就句/章节卡（最多被挤后一两秒）。
+        A11yLog.Info($"{head}，非 boss 战过场）→ 播报（排队式，不抢断）");
+        try { A11yTolk.Speak("进入剧情CG", interrupt: false); }
+        catch (Exception ex) { A11yLog.Warning($"[Cg] 播报异常: {ex.Message}"); }
     }
 
-    /// <summary>这句 seq 在游戏过场表里的类型（查不到/异常一律返回 null = 不播报）。</summary>
-    static BtlB1.ESequenceType? SequenceKindOf(int sequenceId)
+    /// <summary>这句 seq 的过场表记录（一次取回类型/备注/资产名；查不到或异常只留日志、按"不播"处理）。</summary>
+    static (BtlB1.ESequenceType? Kind, string Note, string Path) DescOf(int sequenceId)
     {
         try
         {
-            var desc = BGW_GameDB.GetMovieSequenceDesc(sequenceId);
-            return desc?.SequenceType;
+            var d = BGW_GameDB.GetMovieSequenceDesc(sequenceId);
+            return (d?.SequenceType, d?.SeqDesc ?? "", d?.MovieGraphPath ?? "");
         }
         catch (Exception ex)
         {
             A11yLog.Warning($"[Cg] 过场表查询异常 seq={sequenceId}: {ex.Message}");
-            return null;
+            return (null, "", "");
         }
     }
+
+    /// <summary><b>打 boss 的过场</b>判据（2026-11-04 晚间，用户原话「打 boss 都不念进入剧情CG」）。
+    ///
+    /// <para>主判据 = 表里 QA 写的中文备注 <c>SeqDesc</c>，实测全表 79 条带这些字样（击破2 / 击败8 /
+    /// 战胜14 / 进战36 / 转阶段13 / 入场5 / 阵亡1），两场实机都对得上：
+    /// 21:25:56 的 seq=80005030 备注「击破晦月魔君」、20:46:39 的 seq=80004030 备注「击破靡道人」。</para>
+    ///
+    /// <para>兜底 = 资产名 <c>MovieGraphPath</c>（备注有空着的，如实测
+    /// <c>CMG_pw_fenghu_battlewin_repeat</c>）含 <c>_die</c> / <c>_dead</c> / <c>battlewin</c>。</para>
+    ///
+    /// <para>返回非空串 = 是打 boss 的过场，串里写"哪条判据中的"（只进日志）。**不维护 id 清单**，
+    /// 判据就是游戏表自己的数据；表里没写的过场照常念，最坏只是多听一句，不会剪断别人的话。</para></summary>
+    static string BossSceneReason(string note, string? graphPath)
+    {
+        if (!string.IsNullOrEmpty(note))
+        {
+            foreach (string w in BossSceneWords)
+                if (note.IndexOf(w, StringComparison.Ordinal) >= 0) return $"备注含「{w}」";
+        }
+        if (!string.IsNullOrEmpty(graphPath))
+        {
+            foreach (string t in BossScenePathTokens)
+                if (graphPath!.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0) return $"资产名含「{t}」";
+        }
+        return "";
+    }
+
+    /// <summary>备注里的"打 boss"字样（表里就是这套 QA 用词，见 <see cref="BossSceneReason"/>）。</summary>
+    static readonly string[] BossSceneWords = { "击破", "击败", "战胜", "进战", "转阶段", "入场", "阵亡" };
+
+    /// <summary>备注空着时的兜底：资产名里的战斗收尾字样。</summary>
+    static readonly string[] BossScenePathTokens = { "_die", "_dead", "battlewin" };
+
+    /// <summary>日志里截短备注（表里个别备注很长，一行日志装不下）。</summary>
+    static string Short(string? s, int n = 24)
+        => string.IsNullOrEmpty(s) ? "无" : (s!.Length > n ? s.Substring(0, n) + "…" : s);
 
     /// <summary>CG 结束：不播报（用户要求），只在最后一段退出时解除导航静默。
     /// 来源 = MovieInstance/MovieState_Finished.Enter（参数顺序与开始事件一致）。
