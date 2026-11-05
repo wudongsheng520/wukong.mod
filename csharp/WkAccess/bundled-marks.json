@@ -8,5 +8,6 @@
   {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":125268.3,"y":-46383.3,"z":2761.5,"note":"第5跳：落差10米，往前跳"},
   {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":125933.8,"y":-45071.5,"z":1753,"note":"第6跳：落差13米，往前跳，跳完就到花间桥那层"},
   {"map":"/Game/00Main/Maps/PSD01/PSD_PersistentLevel","x":106702,"y":2693,"z":-5890,"note":"沟壑断口——冲刺跳跃或者翻滚过去"},
-  {"map": "/Game/00Main/Maps/BSD02/BSD02_persistentlevel", "x": 202252, "y": -41826, "z": 32732, "note": "崖口——往前走一步跳下去，落差7米，下面就是兴烘掀、掀烘兴的斗场，跳下去再导航"}
+  {"map": "/Game/00Main/Maps/BSD02/BSD02_persistentlevel", "x": 202252, "y": -41826, "z": 32732, "note": "崖口——往前走一步跳下去，落差7米，下面就是兴烘掀、掀烘兴的斗场，跳下去再导航"},
+  {"map":"/Game/00Main/Maps/LYS/LYS_PersistentLevel","x":81791,"y":65560,"z":-33627,"note":"浮屠界洞口——落差约33米，往前跳下去就是魔将·莲眼的场地，跳下去再导航莲眼"}
 ]
