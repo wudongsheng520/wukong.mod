@@ -117,8 +117,9 @@ public sealed class SettingGroup
     /// 条目自带的值本身就是"分子/分母"形状的组，补上位置就是两个分数连读
     /// （「三冬虫，0/2 1/4」——前一个是"拿了几个/有几处"，后一个是"第几件/共几件"，
     /// 听着分不出谁是谁），所以那种组翻条目只念「名字 + 值」。
-    /// 目前三个"概览"组都置真：「本章稀罕材料概览」（"三冬虫，0/2"）、「章节宝箱概览」
-    /// （"已开 46/49，还差 3 个"）、「打坐点概览」（只有一条，位置恒为 1/1 = 纯废字）。
+    /// 目前五个"概览"组都置真：「本章稀罕材料概览」（"三冬虫，0/2"）、「章节宝箱概览」
+    /// （"已开 46/49，还差 3 个"）、「打坐点概览」（只有一条，位置恒为 1/1 = 纯废字）、
+    /// 「本章酒类概览」、「本章精魄概览」（"共14个，已获取3个，还差11个"）。
     /// 第 0 层组名、第 2 层明细、第 3 层动作不受它影响（明细里的数字是条目自己的编号，
     /// 见 <see cref="SettingsMenu"/> 类注释）。</summary>
     public bool HideItemIndex;
@@ -176,6 +177,10 @@ public static class SettingsRegistry
     /// <summary>「本章酒类概览」组（2026-10-11：酒 2001-2012/2019-2024 与酒食 2301-2329
     /// 这一批单独一组；条目形状与「本章稀罕材料概览」完全一样，只是过滤条件相反）。</summary>
     public static SettingGroup WineGroup = null!;
+
+    /// <summary>「本章精魄概览」组（2026-11-05：这一回有几个精魄、拿到几个、没拿的那一只在哪）。
+    /// 条目形状与「本章稀罕材料概览 / 酒类概览」同款（一条带分子/分母，回车进列表）。</summary>
+    public static SettingGroup SoulGroup = null!;
 
     /// <summary>「界面显示」组（2026-10-02：键盘焦点框实验开关单开一条主菜单）。</summary>
     public static SettingGroup UiGroup = null!;
@@ -497,6 +502,24 @@ public static class SettingsRegistry
             HideItemIndex = true,
         };
         _groups.Add(WineGroup);
+
+        // 「本章精魄概览」（2026-11-05 用户需求，原话：「MOD 设置菜单里酒类概览后面弄一个章节精魄概览，
+        // 回车后看到本张共几个，获取了几个，还差几个…我回车点进去，看到本章的精魄列表，未获取的在上面，
+        // 已经获取的在下面，每个精魄都有准确坐标，我选中一个精魄后，回车弹出导航和传送选项」）。
+        // ★ **位置是用户明确指定的**：紧挨「本章酒类概览」下一行（同 2026-10-11 酒类那次插队，
+        //   代价是**它后面的组再往后挪一号**：界面显示 9→10、键位设置 10→11）。用户已知情。
+        // 第 1 层 = 一条「本章精魄，共N个，已获取M个，还差K个」；第 2 层 = 本章精魄列表
+        // （未获取在前、本图在前、近→远），每条「名字，××附近，方位，距离，未获取」+「导航/传送」。
+        // 数据 = 随 mod 打包的 soul-overview.tsv（54 行，一精魄一条坐标），判据见 SoulOverview 类注释。
+        SoulGroup = new SettingGroup
+        {
+            Name = "本章精魄概览",
+            ItemsProvider = BuildSoulItems,
+            EmptyHint = "现在列不出精魄概览（不在游戏里，或者精魄清单没装上）",
+            // 条目自带的值就是"共N个，已获取M个，还差K个"，再补"1/1"纯属噪音（同前三个概览组）。
+            HideItemIndex = true,
+        };
+        _groups.Add(SoulGroup);
 
         // 「界面显示」（2026-10-02 用户实验：键盘方向键能不能像手柄那样看见焦点框）。
         // **加在最后（第 8 条）**，不动前面七条的位置——盲人靠"第几条"记路径。
@@ -918,6 +941,77 @@ public static class SettingsRegistry
                 if (e.CanGuide && e.Kind != RareMaterialOverview.KindBoss)
                     item.Actions.Add(new MenuAction { Name = "传送", Run = () => RareMaterialOverview.TryTeleport(e) });
             }
+            list.Items.Add(item);
+        }
+        return list;
+    }
+
+    /// <summary>「本章精魄概览」组的条目 = **只有一条**「本章精魄」（这一回共几个、拿到几个、还差几个）。
+    /// 空列表 = 判不出章节（不在游戏内）或清单没装上，由设置菜单念 EmptyHint。
+    /// 条目带 ValueProvider（实时进度，现算——拿完一只回菜单立刻变）与 DetailProvider（回车进精魄列表）。</summary>
+    static List<SettingDef> BuildSoulItems()
+    {
+        var list = new List<SettingDef>();
+        try
+        {
+            int chapter = StoryData.GetCurrentChapter();
+            if (chapter <= 0) return list;
+            if (SoulOverview.All.Count == 0)
+            {
+                // 清单是随 mod 打包的静态文件，读不到 = 装漏了（SoulOverview 里已经记了 Error）
+                A11yLog.Error("[SettingsRegistry] 精魄清单为空，整组不可用");
+                return list;
+            }
+            list.Add(new SettingDef
+            {
+                Key = "soul.chapter",
+                Name = "本章精魄",
+                Kind = SettingKind.Action,
+                // 第 1 层边翻边念：用户口径「回车后看到本张共几个，获取了几个，还差几个」。
+                // ★ 必须现算，不能用构建列表时那份快照——拿完一只回到菜单，数字要立刻变。
+                // ★ 背包读不到时念「背包没读到」，**不许**把未知说成"还差"（会让人白跑）。
+                ValueProvider = () =>
+                {
+                    var (done, total, unknown) = SoulOverview.Summary(chapter);
+                    if (total == 0) return "这一回没有精魄";
+                    if (unknown > 0) return $"共{total}个，背包没读到（分不出拿到几个）";
+                    return $"共{total}个，已获取{done}个，还差{total - done}个";
+                },
+                DetailProvider = () => BuildSoulList(chapter),
+            });
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SettingsRegistry] 精魄条目构建失败: {ex.Message}");
+        }
+        return list;
+    }
+
+    /// <summary>这一回的精魄明细（第 2 层）。顺序由 SoulOverview 定：未获取在前 → 本图在前 → 近→远。
+    /// 每项动作：「导航」恒有（按**静态坐标**锁定，头目通常不在场上；不同图会念「先去××附近」）；
+    /// 「传送」只在**本图**才给（跨图瞬移没有关卡加载，会把人丢到本图的同名坐标上），
+    /// 且 tsv 里 `teleport=0` 的那几只不给（坐标不在土地庙坐标系里，传过去是世界另一角）。
+    /// 已获取的那几只不给「传送」（没东西可去，与稀罕材料/宝箱列表同一条守则）。</summary>
+    static MenuList BuildSoulList(int chapter)
+    {
+        var entries = SoulOverview.BuildResolved(chapter);
+        var list = new MenuList
+        {
+            Title = $"{ChapterTitle(chapter)} 精魄",
+            Header = SoulOverview.Header(chapter, entries),
+        };
+        for (int i = 0; i < entries.Count; i++)
+        {
+            var e = entries[i];
+            int idx = i, total = entries.Count;
+            var item = new MenuListItem
+            {
+                // 用 Func 而不是写死字符串：列表是在进列表那一刻快照的，导航后重进要拿到新距离
+                Text = () => SoulOverview.ItemText(e, idx, total),
+                Actions = { new MenuAction { Name = "导航", Run = () => SoulOverview.TryNavigate(e) } },
+            };
+            if (e.TeleportAllowed && e.Here && !(e.Known && e.Done))
+                item.Actions.Add(new MenuAction { Name = "传送", Run = () => SoulOverview.TryTeleport(e) });
             list.Items.Add(item);
         }
         return list;
