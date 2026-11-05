@@ -49,6 +49,21 @@ namespace WkAccess.BM.Navigation;
 /// 两档输入类型都用 LT，<b>只认"干净地短按一下"</b>：按下→松开 ≤400ms 且按住期间没碰任何别的键，
 /// 判定做在松开那一下；长按一律不算（类型一按住 LT 是在舞棍花）。类型一短按 LT 的代价 = 舞一下棍花，
 /// 用户实机前已知并接受。组合静默那条规则一个字没动：LT+任意键仍然是"归游戏"。</para>
+/// <para><b>2026-11-05 修：组合的"另一半"补全</b>（用户实机：类型二放精魄 LT+RT、放法宝 LT+右摇杆(R3)时，
+/// 松开 LT 被当成"干净地短按一下" → 路标声呐被顺手打开；类型一同病）。
+/// 病根：原来只把"十字四键 + A/B/X/Y（类型一另加 Start/Back）"算作"按住期间碰过别的键"，
+/// <b>另一根扳机与 R3 都不在里面</b>，而游戏这两套组合恰恰靠它们（IMC dump 实证，
+/// <c>_tools/out-imc2/</c>：<c>IMC_Chord_DS</c>=LT / <c>IMC_Chord_MH</c>=RT 是组合前缀，
+/// <c>IA_B1UseVigorSkill</c>（精魄）与 <c>IA_B1MagicArtifact</c>（法宝）都挂 <c>GSInputTriggerChordAction</c>）：
+/// <list type="bullet">
+/// <item>类型二：精魄 = <c>LT+RT</c>、法宝 = <c>LT+R3</c>、拍照 = <c>LT+Back</c>；</item>
+/// <item>类型一：精魄 = <c>RT+LT</c>、法宝 = <c>RT+L3</c>、拍照 = <c>RT+Back</c>。</item>
+/// </list>
+/// 现在<b>组合静默闸门与 LT 短按共用一套"另一半"</b>（<see cref="PAD_PARTNER_BITS"/>）：
+/// XInput <c>wButtons</c> 里除 LB/RB/L3 之外的任意按键（含 <b>R3</b>、Start/Back、十字、面键）
+/// + <b>另一根扳机</b>（闸门看"非闸门键那根"，LT 短按恒看 RT）。LB/RB/L3 有意不算：
+/// 它们跟本类型这两组组合无关，而且 L3 是 mod 自己的属性菜单键（类型二 LT+L3 仍要能开菜单）、
+/// 用户 2026-10-06 定过"类型一按住 LT 舞棍花时十字那套照常可用"。</para>
 /// 教学序章地图（MGD）：状态查询静默（类型二 X / 类型一 RB；扫描由 EnvScan/NavMenu 守卫拦截）。
 /// 边缘检测：仅按下沿触发一次，避免连发。
 /// <para><b>2026-10-06 手柄输入类型适配</b>（用户要求"类型一/类型二都要能切，mod 自己认"）：
@@ -91,6 +106,14 @@ public static class XInputPoller
     // 整套"一起作废——开关键现在全部走游戏按键事件，组合掩码由下面那组 _xxxHeld 布尔拼（见
     // OnKeyDown 里 comboMask 那段），位掩码一个都不再读，12 个常量全仓零引用。
     const byte TRIGGER_THRESHOLD = 40;   // 0-255，扳机（LT/RT）轻按即触发（仅组合静默闸门判定用）
+    /// <summary>组合键"另一半"的按键位（XInput <c>wButtons</c> 口径，2026-11-05）：
+    /// 十字四键 + Start + Back + <b>R3（右摇杆按下）</b> + A/B/X/Y。
+    /// <para><b>为什么从这里读 wButtons</b>：开关键早改由游戏按键事件维护（§四.7·7.3），但那些标志里
+    /// 从来没有 LB/R3 这两个（<c>PadKeyName</c> 不认它们），而"类型二 法宝 = LT+R3"恰恰要用 R3。
+    /// 扳机不在 wButtons 里，仍按类型另取（见 Tick 里 <c>chordPartner</c> / <c>ltPartner</c>）。</para>
+    /// <para><b>有意不含</b>：LB（喝葫芦）、RB（类型二轻攻／类型一疾奔+播报状态键）、L3（mod 自己的属性菜单键）。
+    /// 位值：十字 0x000F / Start 0x0010 / Back 0x0020 / R3 0x0080 / A 0x1000 / B 0x2000 / X 0x4000 / Y 0x8000。</para></summary>
+    const ushort PAD_PARTNER_BITS = 0xF0BF;
     const long LONG_PRESS_MS = 500;   // 长按阈值（打开/退出导航菜单、锁定）
     const long DOUBLE_PRESS_MS = 400;   // 双击阈值（两次松开间隔 ≤400ms=双击：对应锁的传送询问，08.22.5）
     const long L3_DOUBLE_MS = 500;   // 左摇杆双击窗口（2026-09-16：导航中双击=主动重询路线）
@@ -138,22 +161,22 @@ public static class XInputPoller
     static long _xReleasedAt;
     static long _rbReleasedAt;
     /// <summary>这一轮 LT 按住期间碰过别的键没有（组合键集合里出现任意一位就算）：
-    /// 碰过 = 那是在放法术/技能/拍照那类组合，松手绝不当成"短按一下"（2026-10-09）。</summary>
+    /// 碰过 = 那是在放法术/技能/精魄/法宝/拍照那类组合，松手绝不当成"短按一下"（2026-10-09；
+    /// 2026-11-05 把"另一半"补全到 <see cref="PAD_PARTNER_BITS"/> + 另一根扳机）。</summary>
     static bool _ltChordDuringHold;
 
     // 战斗防误触（2026-09-01 加，2026-10-07 按盲人玩家反馈撤掉）：原先左/上/右三键在战斗中
     // 第一次短按只"武装"（静默）、第二下才真的扫/引导，长按也得先武装一次。玩家反馈"扫描不用多按一次"
     // → 整套武装判定与它的几个时刻字段（_leftArmedAt/_rightArmedAt/_upArmedAt/_leftDoubleAt/
     // _rightDoubleAt）一并删除，战斗里四个十字键与战斗外完全同款。
-    /// <summary>组合静默闸门：<b>当前类型的法术/技能组合键</b>与任一组合键同时按住期间，mod 全部静默透传，
+    /// <summary>组合静默闸门：<b>当前类型的法术/技能组合键</b>与"另一半"同时按住期间，mod 全部静默透传，
     /// 避免播报干扰战斗（长按/短按/扫描/菜单/状态查询都不触发）。
     /// 2026-08-21：LT 本身的 mod 功能（交互物扫描/锁定导航）已迁到右十字，LT 只保留这个静默判定。
     /// 2026-10-06 按输入类型分叉（用户"涉及到组合键放技能的都闸门"）：类型二=LT（原样）、
-    /// 类型一=RT；类型一的 LT 是棍花/技能直按键，不当闸门。</summary>
+    /// 类型一=RT；类型一的 LT 是棍花/技能直按键，不当闸门。
+    /// 2026-11-05："另一半"从"十字 + 面键（类型一另加 Start/Back）"扩到
+    /// <see cref="PAD_PARTNER_BITS"/> + 另一根扳机（精魄 LT+RT、法宝 LT+R3 / RT+L3、拍照 +Back）。</summary>
     static bool _chordGate;
-    /// <summary>上一帧组合键位掩码（dpUp=1/dpDown=2/dpLeft=4/dpRight=8/A=0x10/B=0x20/X=0x40/Y=0x80；
-    /// 类型一另加 Start=0x100/Back=0x200，见轮询里那段注释——类型二一个位都没动）。</summary>
-    static ushort _comboPrevMask;
     /// <summary>锁定目标巡检节拍（每 15 帧 ≈500ms 查四个锁定槽：死亡/被交互自动解锁）。</summary>
     static int _pollTick;
     /// <summary>手柄在位状态（-1=还没看过，0=没接，1=在位），只在变化那拍留一行 Info（2026-10-05）。
@@ -984,7 +1007,6 @@ public static class XInputPoller
                 ClearHeldAll();
                 StopAllWatches();
                 _chordGate = false;
-                _comboPrevMask = 0;
                 _ltDownAt = 0;
                 _ltChordDuringHold = false;
                 _rtDownNow = false;
@@ -1054,9 +1076,7 @@ public static class XInputPoller
                     bool ltDown = st.Gamepad.bLeftTrigger >= TRIGGER_THRESHOLD;
                     bool ltWas = _hasPrevPad && _prevPad.Gamepad.bLeftTrigger >= TRIGGER_THRESHOLD;
                     bool rtDown = st.Gamepad.bRightTrigger >= TRIGGER_THRESHOLD;
-                    bool rtWas = _hasPrevPad && _prevPad.Gamepad.bRightTrigger >= TRIGGER_THRESHOLD;
                     bool chordDown = typeA ? rtDown : ltDown;      // 闸门键当前按住？
-                    bool chordWas = typeA ? rtWas : ltWas;         // 闸门键上一帧按住？
                     // 事件那边要用它（类型一：RT 按着时 L3 让给游戏 = 放法宝）；33ms 的陈旧无妨，
                     // 那本来就是"一直按着"的键。
                     _rtDownNow = rtDown;
@@ -1077,11 +1097,25 @@ public static class XInputPoller
                         if (_startHeld) comboMask |= 0x100;
                         if (_backHeld) comboMask |= 0x200;
                     }
-                    bool comboRising = _hasPrevPad && (comboMask & ~_comboPrevMask) != 0;
 
-                    // 组合进入判定（顺序无竞态）：闸门键按下时已有组合键按住，或组合键按下时闸门键已按住
-                    if (chordDown && !chordWas && comboMask != 0) _chordGate = true;
-                    if (comboRising && chordDown) _chordGate = true;
+                    // ── "组合的另一半"（2026-11-05 补全）──────────────────────────────
+                    // 用户实机：类型二 放精魄（LT+RT）、放法宝（LT+R3）时松手被判成"短按一下"，
+                    // 顺手把路标声呐打开了。原因就是这里原来只认 comboMask（十字/面键），
+                    // 而这两组组合的另一半是**另一根扳机**与 **R3**——都不在 mask 里。
+                    // 现在从 XInput 的 wButtons 直接取（<see cref="PAD_PARTNER_BITS"/>：十字/面键/
+                    // Start/Back/R3；LB/RB/L3 有意不含，理由见常量注释），扳机单独按类型取。
+                    bool otherButtons = (st.Gamepad.wButtons & PAD_PARTNER_BITS) != 0;
+                    // 闸门键的"另一半"：类型二闸门键是 LT → 另一半是 RT；类型一闸门键是 RT → 另一半是 LT。
+                    // （注意类型一**不能**因此把"按住 LT 舞棍花 + 十字"变成闸门：chordDown 是 RT，LT 单独时 false。）
+                    bool chordPartner = otherButtons || (typeA ? ltDown : rtDown) || comboMask != 0;
+                    // LT 短按的"另一半"：LT 自己永远不算，另一根扳机恒为 RT
+                    // （类型二 精魄 = LT+RT、类型一 精魄 = RT+LT，反正都得按着 RT）。
+                    bool ltPartner = otherButtons || rtDown || comboMask != 0;
+
+                    // 组合进入/解除（2026-11-05 改写）：闸门键与"另一半"**同时按着**就是一次组合。
+                    // 原来靠 comboMask 的两个"上升沿"条件拼（谁先按都认），现在每拍直接看"两个都按着"，
+                    // 先按后按都成立、也不会因为中间丢一拍而漏判。
+                    if (chordDown && chordPartner) _chordGate = true;
 
                     // ── 路标声呐：LT 短按（2026-10-09 用户需求，计划 docs/路标声呐-实施计划.md §3.3）──
                     // 两档输入类型**都用 LT**：类型二 LT 本来就是组合前缀（单独按游戏里什么都不干），
@@ -1090,32 +1124,37 @@ public static class XInputPoller
                     // 只认**干净地短按一下**：按下 → 松开 ≤ LT_TAP_MS，且**按住期间没碰任何别的键**；
                     // 判定做在松开那一下（与类型一 RB"短按才念状态"那套同一个写法）。
                     // 长按一律不算：类型一按住 LT 要持续舞棍花，松手不该顺手把声呐开上。
-                    // ⚠ 这一段 2026-10-10 一个字没动（§四.9 暂缓项），只是组合掩码的来源换成了事件。
+                    // 2026-11-05：判据里的"别的键"换成上面的 ltPartner（补上 RT 与 R3 等），
+                    // 并在松开那一拍再取一次现况——防"另一半与 LT 同一拍松手"被漏掉。
                     if (ltDown && !ltWas)
                     {
                         _ltDownAt = Environment.TickCount;
                         _ltChordDuringHold = false;
                     }
-                    if (ltDown && comboMask != 0) _ltChordDuringHold = true;   // 按住期间碰了别的键 → 这一轮作废
+                    if (ltDown && ltPartner) _ltChordDuringHold = true;   // 按住期间碰了"另一半" → 这一轮作废
                     if (!ltDown && ltWas)
                     {
                         long ltHeldMs = _ltDownAt != 0 ? Environment.TickCount - _ltDownAt : -1;
                         _ltDownAt = 0;
-                        // 这一下算不算"干净地短按一下"：按住期间没碰别的键 + 时长在上限内 + 不在组合静默闸门里 + 没开输入型页面。
-                        bool ltTap = !_ltChordDuringHold && ltHeldMs >= 0 && ltHeldMs <= LT_TAP_MS
-                                     && !_chordGate && !inputBlocked;
+                        bool touched = _ltChordDuringHold || otherButtons || rtDown || comboMask != 0;
                         _ltChordDuringHold = false;
+                        // 这一下算不算"干净地短按一下"：按住期间没碰别的键 + 时长在上限内 + 不在组合静默闸门里 + 没开输入型页面。
+                        bool ltTap = !touched && ltHeldMs >= 0 && ltHeldMs <= LT_TAP_MS
+                                     && !_chordGate && !inputBlocked;
                         if (ltTap) FThreading.RunOnGameThread(WaypointSonar.HandleGamepadTap);
+                        // 取证（2026-11-05）：本来够得上"短按一下"、却因为碰过组合的另一半被作废时留一行。
+                        // 精魄/法宝那几下都该走到这里；日志里看不到这一行 = 组合还没被认出来。
+                        else if (touched && ltHeldMs >= 0 && ltHeldMs <= LT_TAP_MS)
+                            A11yLog.Debug("[XInputPoller] LT 短按作废：按住期间碰过组合的另一半"
+                                          + "（另一根扳机 / R3 / 面键 / 十字 / Start / Back）");
                     }
 
                     // 输入页面内按住不计长按时长（2026-08-11 修复）：原来靠"输入页里每拍刷新按下时刻"
                     // 实现；2026-10-10 起把等价做法放进长按看门狗（到点发现还在输入页 → 重挂一整段
                     // LONG_PRESS_MS，离开输入页后重新起算），见 LongWatch 的注释。
 
-                    // 组合解除判定：闸门键与全部组合键都松开才清除（与原来逐字一致；
-                    // 开关键那几位来自事件，"依次松手"照样不会提前清）
-                    if (!chordDown && comboMask == 0) _chordGate = false;
-                    _comboPrevMask = comboMask;
+                    // 组合解除判定：闸门键与"另一半"全部松开才清除（"依次松手"照样不会提前清）
+                    if (!chordDown && !chordPartner) _chordGate = false;
 
                     _prevPad = st;
                     _hasPrevPad = true;
@@ -1126,7 +1165,6 @@ public static class XInputPoller
                     // "上次的按键"当成一直按着（会把长按判定直接点着）；组合闸门一并作废。
                     _hasPrevPad = false;
                     _chordGate = false;
-                    _comboPrevMask = 0;
                     // LT 短按（路标声呐）的记账一并作废：拔线时按着的那个 LT 不该在重连后被凑成"短按一下"
                     _ltDownAt = 0;
                     _ltChordDuringHold = false;
@@ -1189,11 +1227,12 @@ public static class XInputPoller
     static extern int XInputGetState(int dwUserIndex, out XINPUT_STATE pState);
 
     // ⚠️ 这是 XInputGetState 的原生结构（XINPUT_GAMEPAD = 12 字节，XINPUT_STATE = 16 字节），
-    // 字段一个都不能删：mod 只读两根扳机（bLeftTrigger/bRightTrigger，见上面的组合静默判定），
+    // 字段一个都不能删：mod 只读两根扳机（bLeftTrigger/bRightTrigger，见上面的组合静默判定）
+    // 与 wButtons（<see cref="PAD_PARTNER_BITS"/>，2026-11-05 起读：R3 只能从这儿拿），
     // 但少一个字段后面所有字段的偏移就全错，而原生那边照旧写满 16 字节（托管结构装不下 = 越界写）。
     // 摇杆四项与 dwPacketNumber 因此保留——2026-10-08 清理时看着"没人读"，但那不是冗余。
-    // （2026-10-11 补记：wButtons 也一样不许删；只是自从 §四.7·7.3 改订游戏按键事件之后，
-    //   mod 侧确实再也不读它了，原来那 12 个 BTN_* 位掩码常量已删。）
+    // （2026-10-11 补记：那 12 个 BTN_* 位掩码常量已删，改由"另一半"那个常量一条管住；
+    //   2026-11-05：wButtons 重新被读，但只是一位一位地跟 <see cref="PAD_PARTNER_BITS"/> 相与。）
     [StructLayout(LayoutKind.Sequential)]
     struct XINPUT_GAMEPAD
     {
