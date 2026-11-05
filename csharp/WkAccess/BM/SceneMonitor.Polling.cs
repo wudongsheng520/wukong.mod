@@ -27,6 +27,7 @@ public static partial class SceneMonitor
     static readonly RetryGate _gateCg = new();
     static readonly RetryGate _gateDefeat = new();
     static readonly RetryGate _gateDefeatBanner = new();   // 击败横幅原生事件（2026-10-13，独立一条闸）
+    static readonly RetryGate _gateChapterCard = new();   // 章节开头播报的 UI 事件集订阅（2026-11-03，独立一条闸）
     static readonly RetryGate _gateSoundHint = new();
     static readonly RetryGate _gateKeyboard = new();
     static readonly RetryGate _gateMouse = new();
@@ -84,6 +85,7 @@ public static partial class SceneMonitor
         _gateCg.Reset();
         _gateDefeat.Reset();
         _gateDefeatBanner.Reset();
+        _gateChapterCard.Reset();
         _gateSoundHint.Reset();
         _gateKeyboard.Reset();
         _gateMouse.Reset();
@@ -270,6 +272,15 @@ public static partial class SceneMonitor
         TrySubscribe(_gateCg, gateNowMs, world, "CgSpeaker 初始化失败",
             CgSpeaker.TryInit, () => CgSpeaker.Subscribed);
         CgSpeaker.Poll();   // 超时兜底（内部 15 秒节流）：结束事件漏发时不至于把导航永久静默
+
+        // 章节开头播报（2026-11-03，计划 docs\屏幕文字播报-章节与成就-实施计划-20261103.md §二）：
+        // 这里是**备路**——订 GameInstance 级的 BGW_UIEventCollection.Evt_UI_PlayLoadingAdaptor
+        // （代码上"放加载卡"的唯一入口）。主路是页 85 的 Harmony 后置（2026-11-04 起；
+        // 那晚这条事件没回调进来，见 ChapterCardAnnouncer 类注释）。
+        // §0.3 口径——订上即停表，没订上按退避再来，换图时 Reset 对账一次。
+        // 不查任何游戏状态、不扫页面：这里只在"还没订上"时重试。
+        TrySubscribe(_gateChapterCard, gateNowMs, world, "ChapterCardAnnouncer 订阅失败",
+            ChapterCardAnnouncer.TryInit, () => ChapterCardAnnouncer.Subscribed);
 
         // 击败播报（2026-09-04 事件驱动）：订阅原生被击杀事件；§0.3 起订上就不再每 2 秒重试
         TrySubscribe(_gateDefeat, gateNowMs, world, "DefeatSpeaker 异常",
