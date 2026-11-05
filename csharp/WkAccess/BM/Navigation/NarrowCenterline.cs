@@ -10,6 +10,8 @@ namespace WkAccess.BM.Navigation;
 ///   ② **桥面转折第一时间提醒**（同日用户原话「重点是如果那个桥需要转折，我要第一时间得到提醒」）：
 ///      中线方向变化 ≥20° 就算一个转折，提前 8 米报「前方X米，桥面右转」、到点再报一次「右转」；
 ///   ③ 横向偏量超过 1 米才出声纠偏（1 米以内交给叮声），上桥/过桥各一句。
+///      **2026-10-29 曾整块撤掉过（用户当时说"保留密集声呐中线就好"），2026-11-02 按用户要求恢复，
+///      但恢复范围只管桥**：楼梯那种宽过道不报（判据 <see cref="WarnLateral"/>）。
 /// 数据来源：<c>bundled-narrow.json</c>（就是桥面中线；2026-09-30 更正：原先记的是
 /// bundled-paths.json 的 <c>"narrowline"</c> 条目，但该文件已不含任何 narrowline/narrow 键，
 /// 数据在 2026-09-26 拆分时挪到了独立的 bundled-narrow.json，由 RouteFollower 载入。
@@ -35,6 +37,15 @@ internal static class NarrowCenterline
     class Line
     {
         public string Map = "";
+        /// <summary>说话用的名词（空 = 沿用老措辞"桥/桥面"）。2026-10-29 加：浮屠界楼梯要念"楼梯"。</summary>
+        public string Label = "";
+        /// <summary>只在"导航目标 z ≥ 这个值"时才生效（NegativeInfinity = 不判）。2026-10-29 加：
+        /// 蛛丝桥是死路，靠近就该接管；楼梯是过道，站在梯脚往别处走时不能抢信标——所以按目标高度开门。</summary>
+        public float GoalAboveZ = float.NegativeInfinity;
+        /// <summary>静默模式（2026-10-29 用户要求：轮藏那座独木桥「只要他的过桥机制…不要那些播报」）：
+        /// 仍然钉中线（信标／自动转视角／滴答），但"上桥了""过了桥""偏左X米""左转右转"一概不出声。
+        /// 日志照写，方便排查。</summary>
+        public bool Silent;
         public List<FVector> Pts = new();
         public List<float> Cum = new();                 // 每点累计里程 cm
         public List<(float along, int dir)> Bends = new();   // 转折：沿线里程 + 方向（+1 右转 / −1 左转）
@@ -44,14 +55,39 @@ internal static class NarrowCenterline
     static readonly List<Line> _lines = new();
     static Line? _active;
     static bool _inside;
-    static float _offsetCm;      // 带符号横向偏移：>0 = 人在中线右手边（+90° 那侧）
-    static float _alongCm;       // 沿线里程 cm（0 = 线首端）
+    static float _offsetCm;      // 带符号横向偏移：>0 = 人在**行进方向**的右手边（2026-10-29 起按方向翻过）
+    static float _alongCm;       // 沿线里程 cm（0 = 线首端，永远是存储方向，不翻）
     static float _lineLenCm;
     static int _bendIndex = -1;  // 正在报的转折序号
     static int _bendStage;       // 0=还没报提前 1=已报提前 2=已报到点
+    /// <summary>行进方向：+1 = 按存储方向走（线首→线尾），−1 = 反着走。2026-10-29 加：
+    /// 原来只看"沿线的里程"、默认人总是从线首走向线尾，所以反着过桥/下楼时锚点会落在身后、
+    /// 把人生往回拽（蛛丝桥从西往东、浮屠界梯顶往别处走都会这样）。</summary>
+    static int _dir = 1;
 
     /// <summary>当前是否在窄桥范围内。</summary>
     public static bool Inside => _inside;
+
+    /// <summary>是不是反着走（-1）。2026-10-29 给"上下楼梯"这类措辞用。</summary>
+    public static bool Reverse => _inside && _dir < 0;
+
+    /// <summary>已经走到"行进方向那一头"1 米以内：信标不再钉中线，转折与纠偏也不再念
+    /// （人已经把这段走完了；再念就变成站在终点被往回拽的那种骚扰）。</summary>
+    public static bool Finished => _inside && (_dir > 0 ? _alongCm > _lineLenCm - 100f : _alongCm < 100f);
+
+    /// <summary>当前中线说话用的名词（空 = 沿用老措辞"桥"）。2026-10-29 加，浮屠界楼梯用"楼梯"。</summary>
+    public static string Label => _active?.Label ?? "";
+
+    /// <summary>当前中线是不是静默模式（不播报，只保留钉中线/滴答/自动转视角）。2026-10-29 加。§silent</summary>
+    public static bool Silent => _active?.Silent ?? false;
+
+    /// <summary>这一条要不要报「偏左/偏右X米」（2026-11-02 用户要求恢复，但**只管桥**）：
+    /// 桥面只有 1.3~1.4 米宽，踩空就掉下去，横向偏量是保命信息；楼梯宽、报出来只是吵。
+    /// 判据走数据里的 label——「楼梯」不报，其余（蛛丝桥那种空 label、独木桥）都报。
+    /// <para><b>§silent 不管这一条</b>：静默开关当初管的是"上桥了/过了桥/桥面右转"这类<b>叙述</b>播报
+    /// （2026-10-29 用户对轮藏那座 19 米独木桥的要求）；横向偏量是**保命**信息，桥上照报——
+    /// 2026-11-02 用户口径「只针对独木桥生效，楼梯那些不需要生效」。要连它一起闭嘴再说。</para></summary>
+    public static bool WarnLateral => _active != null && _active.Label != "楼梯";
 
     /// <summary>横向偏量（绝对值，cm）。</summary>
     public static float LateralCm => System.Math.Abs(_offsetCm);
@@ -64,8 +100,9 @@ internal static class NarrowCenterline
 
     // 2026-10-08 清理：LineCount（已登记中线条数）全仓无人调，已删。
 
-    /// <summary>登记窄桥中线（bundled-narrow.json，每座桥一条：map + line）。</summary>
-    public static void SetLines(List<(string map, List<FVector> pts)>? lines)
+    /// <summary>登记中线（bundled-narrow.json，每条：map + label + activeGoalAboveZ + line）。
+    /// 2026-10-29 由"每座桥一条"扩成"桥或楼梯都能登记"：label 决定说话用词、activeGoalAboveZ 决定开门条件。</summary>
+    public static void SetLines(List<(string map, string label, bool silent, float goalAboveZ, List<FVector> pts)>? lines)
     {
         _lines.Clear();
         if (lines != null)
@@ -74,7 +111,14 @@ internal static class NarrowCenterline
             {
                 var pts = item.pts;
                 if (pts == null || pts.Count < 2) continue;
-                var line = new Line { Map = item.map ?? "", Pts = new List<FVector>(pts) };
+                var line = new Line
+                {
+                    Map = item.map ?? "",
+                    Label = item.label ?? "",
+                    Silent = item.silent,
+                    GoalAboveZ = item.goalAboveZ,
+                    Pts = new List<FVector>(pts),
+                };
                 float acc = 0f;
                 line.Cum.Add(0f);
                 for (int i = 0; i + 1 < line.Pts.Count; i++)
@@ -106,6 +150,7 @@ internal static class NarrowCenterline
         _offsetCm = 0f;
         _alongCm = 0f;
         _lineLenCm = 0f;
+        _dir = 1;
         _bendIndex = -1;
         _bendStage = 0;
         if (_lines.Count > 0)
@@ -123,54 +168,94 @@ internal static class NarrowCenterline
         _active = null;
         _inside = false;
         _offsetCm = 0f;
+        _alongCm = 0f;
+        _dir = 1;
         _bendIndex = -1;
         _bendStage = 0;
     }
 
-    /// <summary>每轮跟随调用一次：算玩家相对中线在哪里，维护"在不在桥上"。返回 true = 在窄桥范围内。</summary>
-    public static bool Update(FVector player)
+    /// <summary>每轮跟随调用一次：算玩家相对中线在哪里，维护"在不在中线范围内"。返回 true = 在范围内。
+    /// 2026-10-29 加 <paramref name="goal"/>：两条闸门都要过——
+    /// ① 目标高度（<see cref="Line.GoalAboveZ"/>，空的线不判）；
+    /// ② **目标要在这条线的前方**（目标沿线里程 ≥ 人沿线里程 + 3 米）。
+    /// ②是 2026-10-29 实机事故补的：站在**梯顶**往二层别处导航时，目标 z 仍然够高（z 闸门放行），
+    /// 而人在中线末端、锚点被夹到终点（＝脚下方那个梯顶），于是信标一直指"往回下楼梯"，
+    /// 人越往前走偏量越大、纠偏一直喊，来回鬼打墙。加上"目标在前方"就解决：目标在这一头，线就不接管。</summary>
+    public static bool Update(FVector player, FVector goal)
     {
         bool wasInside = _inside;
+        int prevDir = _dir;
         _inside = false;
         if (_lines.Count == 0) { _active = null; return false; }
 
         Line? best = null;
+        int bestDir = 1;
         float bestLat = float.MaxValue, bestAlong = 0f, bestOffset = 0f;
         string map = GameState.CurrentMapName;
         foreach (var line in _lines)
         {
             if (line.Map.Length > 0 && line.Map != map) continue;   // 只认当前地图的中线
+            // 闸门① 目标高度（空 = 不判）：楼梯是过道，站在梯脚往一层别处走时不能抢信标
+            if (!float.IsNegativeInfinity(line.GoalAboveZ) && goal.Z < line.GoalAboveZ) continue;
             if (!Closest(line, player, out float lat, out float along, out float offset, out float pz)) continue;
             if (System.Math.Abs(player.Z - pz) > MaxDepthCm) continue;                 // 上下层不认
             if (lat > MaxLateralCm) continue;                                          // 横向太远不认
             if (along < -TailMarginCm || along > line.Total + TailMarginCm) continue;   // 两端 5 米缓冲
+            // 闸门② 方向（2026-10-29）：只在"目标落在行进方向前方"时接管，并定出正走还是反走。
+            // **已经在同一条线上走就不再重算**——爬到线尾时目标的投影可能翻到另一头，重算会把人往回拽
+            // （2026-10-29 梯顶鬼打墙的第二层原因）。只有刚上线才用目标判一次，判不出来就不接管。
+            int dir;
+            if (wasInside && ReferenceEquals(line, _active))
+            {
+                dir = _dir;
+            }
+            else
+            {
+                dir = GoalDir(line, player, goal, along);
+                if (dir == 0) continue;
+            }
             if (lat < bestLat)
             {
-                bestLat = lat; bestAlong = along; bestOffset = offset; best = line;
+                bestLat = lat; bestAlong = along; bestOffset = offset; best = line; bestDir = dir;
             }
         }
         if (best == null) { _active = null; return false; }
 
         _active = best;
         _inside = true;
+        _dir = bestDir;
         _alongCm = bestAlong;
-        _offsetCm = bestOffset;
+        _offsetCm = bestOffset * bestDir;   // 换成"行进方向的左右"：反着走时左右翻，纠偏措辞才不会反
         _lineLenCm = best.Total;
-        if (!wasInside)
+        if (!wasInside || bestDir != prevDir)
         {
-            // 刚上桥：转折提醒状态复位（进桥就重新数）
+            // 刚上线／半路掉头：转折提醒状态复位（换方向后要从头数）
             _bendIndex = -1;
             _bendStage = 0;
         }
         return true;
     }
 
-    /// <summary>窄桥信标锚点：中线前方 LookaheadCm 处（快到桥尾就钉在桥尾）。</summary>
+    /// <summary>用目标判"该往线的哪一头走"：+1 正走 / −1 反走 / 0 判不出（目标就在线的这一头，不该接管）。
+    /// 目标贴着线 → 比沿线里程；目标离线很远（>40m）→ 投影被夹到某一端、没有方向信息，改比高度。</summary>
+    static int GoalDir(Line line, FVector player, FVector goal, float along)
+    {
+        if (!Closest(line, goal, out float goalLat, out float goalAlong, out _, out _)) return 0;
+        float d = goalAlong - along;
+        if (d >= 300f) return 1;
+        if (d <= -300f) return -1;
+        if (goalLat > 4000f && goal.Z > player.Z + 300f) return 1;
+        if (goalLat > 4000f && goal.Z < player.Z - 300f) return -1;
+        return 0;
+    }
+
+    /// <summary>中线信标锚点：行进方向前方 LookaheadCm 处（快到那一头就钉在线尾）。</summary>
     public static bool TryAnchor(out FVector anchor)
     {
         anchor = default;
         if (!_inside || _active == null) return false;
-        float target = _alongCm + LookaheadCm;
+        if (Finished) return false;   // 已经走到这一头了：交回普通引导，别再钉线尾把人拽回去
+        float target = _alongCm + _dir * LookaheadCm;
         if (target > _lineLenCm) target = _lineLenCm;
         if (target < 0f) target = 0f;
         anchor = PointAt(_active, target);
@@ -187,19 +272,28 @@ internal static class NarrowCenterline
         if (!_inside || _active == null || _active.Bends.Count == 0) return false;
         var bends = _active.Bends;
         int idx = -1;
-        for (int i = 0; i < bends.Count; i++)
+        if (_dir > 0)
         {
-            if (bends[i].along > _alongCm - BendNowCm) { idx = i; break; }   // 已过掉的不再报
+            for (int i = 0; i < bends.Count; i++)
+                if (bends[i].along > _alongCm - BendNowCm) { idx = i; break; }   // 已过掉的不再报
+        }
+        else
+        {
+            for (int i = bends.Count - 1; i >= 0; i--)
+                if (bends[i].along < _alongCm + BendNowCm) { idx = i; break; }   // 反着走：找身后的上一个
         }
         if (idx < 0) return false;
         if (idx != _bendIndex) { _bendIndex = idx; _bendStage = 0; }
-        float ahead = bends[idx].along - _alongCm;
-        string word = bends[idx].dir > 0 ? "右转" : "左转";
+        float ahead = _dir > 0 ? bends[idx].along - _alongCm : _alongCm - bends[idx].along;
+        // 转折方向要按行进方向翻：存储方向的"右转"，反着走就是左转（2026-10-29）
+        string word = bends[idx].dir * _dir > 0 ? "右转" : "左转";
+        // 名词走数据（2026-10-29）：没配 label 的老中线仍念"桥面"，配了的念自己的（如"楼梯"）
+        string surf = _active.Label.Length > 0 ? _active.Label : "桥面";
         if (_bendStage == 0 && ahead <= BendAheadCm)
         {
             _bendStage = 1;
             float m = ahead / 100f;
-            text = m <= 2f ? $"前方桥面{word}" : $"前方{m:F0}米，桥面{word}";
+            text = m <= 2f ? $"前方{surf}{word}" : $"前方{m:F0}米，{surf}{word}";
             return true;
         }
         if (_bendStage <= 1 && ahead <= BendNowCm)

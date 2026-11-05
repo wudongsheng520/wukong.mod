@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Threading;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
@@ -119,7 +119,7 @@ internal static class RouteFollower
     static volatile bool _repathSilent;     // 本次重询不播报（2026-09-18）：剧情 CG 结束后的自动重询用（用户要求静默）
     static object? _owner;                  // 导航发起者（NavMenu 锁槽引用）：解锁时只停自己发起的导航
 
-    // 窄桥纠偏播报去重/节流（2026-09-26 蛛丝桥）：-1=偏左 1=偏右 0=已回中
+    // 窄桥横向偏离播报去重/节流（2026-09-26 蛛丝桥；2026-10-29 随整块播报删过，2026-11-02 恢复）：-1=偏左 1=偏右 0=已回中
     static int _narrowWarnSide;
     static long _narrowWarnTick;
 
@@ -960,8 +960,15 @@ internal static class RouteFollower
                         FinishFollow(session); return;
                     }
                 }
-                // 内置折线末端闸门拦下了到达（2026-09-27）：提示一次就走完最后几米，别让人以为导航卡了
+                // 内置折线末端闸门拦下了到达（2026-09-27）：本意是"提示一次就走完最后几米，别让人以为导航卡了"，
+                // 2026-10-30 起这声提示已取消、只留日志（原因见下）；闸门本身不变，到达仍要走到折线末点跟前。
                 // 2026-10-19：纵向闸门（ArriveZCm）拦下的到达也从这里播——两种拦法对用户是同一句话
+                // 2026-10-30（用户实机反馈）：「到了长生大道，播完『还没到』紧接着就播『已到达』」——那一声是
+                //   下面 cacheEnd 分支播的（00:50:01.485 日志「内置折线末端闸门 … 平面差 3.7m 高差 0.0m」，
+                //   218ms 后 00:50:01.703 就「已到达」）。这个分支只在「离目标 <3m、但离折线末点 ≥3m」这条
+                //   一两米的窄带里成立，人再走一步就过，播出来纯属噪音，**改成只记日志、不出声**。
+                //   纵向闸门那一声（目标在你上方/下方 = 真上错层，浮屠界 66.1m 那次）保留：那是持续状态，
+                //   不播的话人不知道「为什么死活不报到达」。
                 else if (goalDist < arriveCm && !_cacheGateSpoke && (cacheEndGate || goalZCm >= ArriveZCm))
                 {
                     _cacheGateSpoke = true;
@@ -974,12 +981,10 @@ internal static class RouteFollower
                     }
                     else
                     {
-                        // 高差超限 = 人已经站在目标的同一平面位置、但在上一层/下一层（盘丝洞实测症状）
-                        string dir = endZCm >= CacheArriveZCm
-                            ? (pos.Z > _cacheEndPt.Z ? "，目标在你下方" : "，目标在你上方")
-                            : "";
+                        // 已经站在目标平面 3m 内、但离折线末点还差几步（2026-09-27 若仙庵那类"停在庙外 5~7m"
+                        // 的样本就是这条闸门拦下来的）。闸门继续拦到达，**但不再出声**（2026-10-30 见上）：
+                        // 人跟着信标再走一步就真到了，这里播一句只会和随后的「已到达」撞在一起。
                         A11yLog.Warning($"[路线跟随] 内置折线末端闸门：人=({pos.X:F0},{pos.Y:F0},{pos.Z:F0}) 折线末点=({_cacheEndPt.X:F0},{_cacheEndPt.Y:F0},{_cacheEndPt.Z:F0}) 平面差 {endPlanCm / 100f:F1}m 高差 {endZCm / 100f:F1}m（目标 {goalDist / 100f:F0}m），到末点再报到达");
-                        A11yTolk.Speak($"还没到{_targetName}{dir}，继续朝信标走", interrupt: false);
                     }
                 }
                 // 路线走完但目标未到（截断路径）：自动续航（2026-08-15 实测：苍狼林林外约 200m 处
@@ -1147,51 +1152,68 @@ internal static class RouteFollower
                 // 信标改钉中线（NavigationBeacon 内部读 NarrowCenterline），弯道/里程播报让位给横向纠偏。
                 // 不在窄桥上时 NarrowCenterline.Update 只做一次投影，行为与原来完全一致。
                 bool wasNarrow = NarrowCenterline.Inside;
-                bool inNarrow = hasPos && NarrowCenterline.Update(pos);
-                if (inNarrow != wasNarrow)
+                string prevSurf = NarrowCenterline.Label;   // 离开时 _active 已清空，名词要在 Update 之前抓
+                bool inNarrow = hasPos && NarrowCenterline.Update(pos, new FVector(_finalX, _finalY, _finalZ));
+                // 2026-10-29（用户实测：走到独木桥头**没听到「上独木桥了」**）：进线这一拍如果人已经偏出 1 米以上，
+                // 下面的横向纠偏（interrupt=true）会在同一拍把进线播报抢掉——日志实证 15:52:50.347「进入独木桥」、
+                // .348 就「纠偏 偏左1.9米」，两句话同毫秒。所以进线这一拍先让播报落地，转折/纠偏推迟到下一拍（200ms 后）。
+                bool justEntered = inNarrow != wasNarrow;
+                if (justEntered)
                 {
+                    // 名词走数据（2026-10-29）：没配 label 的老中线（蛛丝桥）措辞一字不改
+                    string surf = inNarrow ? NarrowCenterline.Label : prevSurf;
+                    string noun = surf.Length == 0 ? "窄桥" : surf;
                     if (inNarrow)
                     {
-                        A11yTolk.Speak("上桥了，跟滴答走中线", interrupt: true);
-                        A11yLog.Warning($"[窄桥] 进入窄桥，中线偏量 {NarrowCenterline.OffsetCm / 100f:F1}m，信标钉中线");
+                        string verb = NarrowCenterline.Reverse ? "下" : "上";
+                        // 静默中线（2026-10-29，§silent）：只钉中线不出声——用户要求「只要过桥机制，不要播报」。
+                        if (!NarrowCenterline.Silent) A11yTolk.Speak(surf.Length == 0 ? "上桥了，跟滴答走中线" : $"{verb}{surf}了，跟滴答走中线", interrupt: true);
+                        A11yLog.Warning($"[窄桥] 进入{noun}（{(NarrowCenterline.Reverse ? "反向" : "正向")}），中线偏量 {NarrowCenterline.OffsetCm / 100f:F1}m，信标钉中线");
                     }
                     else
                     {
-                        A11yTolk.Speak("过桥了", interrupt: false);
-                        A11yLog.Warning("[窄桥] 已通过窄桥");
-                        _narrowWarnSide = 0;
+                        if (!NarrowCenterline.Silent) A11yTolk.Speak(surf.Length == 0 ? "过桥了" : $"过了{surf}", interrupt: false);
+                        A11yLog.Warning($"[窄桥] 已离开{noun}");
+                        _narrowWarnSide = 0;   // 出桥复位：下次上桥还能从"没报过"开始（2026-11-02 随播报恢复）
                     }
                 }
-                if (inNarrow)
+                if (inNarrow && !NarrowCenterline.Finished && !justEntered)
                 {
                     // ① 桥面转折第一时间提醒（2026-09-26 用户要求）：中线方向变化 ≥20° 提前 8 米报、到点再报一次。
                     //    这条放在纠偏前面——转折没跟上会直接掉桥，比横向偏量更要紧。
                     if (NarrowCenterline.TryTakeBendCue(out string bendCue))
                     {
-                        A11yTolk.Speak(bendCue, interrupt: true);
+                        if (!NarrowCenterline.Silent) A11yTolk.Speak(bendCue, interrupt: true);   // §silent
                         A11yLog.Warning($"[窄桥] 桥面转折: {bendCue}（沿线 {NarrowCenterline.AlongCm / 100f:F0}m）");
                     }
-
-                    // ② 横向偏量纠偏：>1 米才出声（1 米以内靠叮声自己找中线），按侧别去重 + 2 秒节流
-                    int side = NarrowCenterline.OffsetCm > NarrowCenterline.WarnLateralCm ? 1
-                             : (NarrowCenterline.OffsetCm < -NarrowCenterline.WarnLateralCm ? -1 : 0);
-                    long nowTick = Environment.TickCount;
-                    if (side != 0)
+                    // ② 横向偏量纠偏：>1 米才出声（1 米以内靠叮声自己找中线），按侧别去重 + 2 秒节流。
+                    //    2026-11-02 恢复（用户原话「把那个偏离播报放回来吧，但只针对独木桥生效，楼梯那些不需要生效，
+                    //    保留中线密集声呐中线就好」）。恢复时只加了一条闸：**只看桥、不看楼梯**——
+                    //    判据在 NarrowCenterline.WarnLateral（label 是「楼梯」就不报；§silent 只静默叙述类播报，不挡这一条）。
+                    //    历史：2026-10-29 曾按用户要求整块删过一次（当时想靠"叮声 + 自动转视角"两条兜住），
+                    //    实机证明这两条任一被原生锁定或路线中断掐掉，人就完全没有横向提示了，2026-11-02 恢复。
+                    if (NarrowCenterline.WarnLateral)
                     {
-                        if (side != _narrowWarnSide || nowTick - _narrowWarnTick > 2000)
+                        int side = NarrowCenterline.OffsetCm > NarrowCenterline.WarnLateralCm ? 1
+                                 : (NarrowCenterline.OffsetCm < -NarrowCenterline.WarnLateralCm ? -1 : 0);
+                        long nowTick = Environment.TickCount;
+                        if (side != 0)
                         {
-                            _narrowWarnSide = side;
-                            _narrowWarnTick = nowTick;
-                            string w = side > 0
-                                ? $"偏右{NarrowCenterline.LateralCm / 100f:F1}米，往左回"
-                                : $"偏左{NarrowCenterline.LateralCm / 100f:F1}米，往右回";
-                            A11yTolk.Speak(w, interrupt: true);
-                            A11yLog.Warning($"[窄桥] 纠偏: {w}（沿线 {NarrowCenterline.AlongCm / 100f:F0}m）");
+                            if (side != _narrowWarnSide || nowTick - _narrowWarnTick > 2000)
+                            {
+                                _narrowWarnSide = side;
+                                _narrowWarnTick = nowTick;
+                                string w = side > 0
+                                    ? $"偏右{NarrowCenterline.LateralCm / 100f:F1}米，往左回"
+                                    : $"偏左{NarrowCenterline.LateralCm / 100f:F1}米，往右回";
+                                A11yTolk.Speak(w, interrupt: true);
+                                A11yLog.Warning($"[窄桥] 纠偏: {w}（沿线 {NarrowCenterline.AlongCm / 100f:F0}m）");
+                            }
                         }
-                    }
-                    else if (_narrowWarnSide != 0)
-                    {
-                        _narrowWarnSide = 0;   // 回中复位：下次偏出还能再报
+                        else if (_narrowWarnSide != 0)
+                        {
+                            _narrowWarnSide = 0;   // 回中复位：下次偏出还能再报
+                        }
                     }
                 }
 
@@ -1247,7 +1269,7 @@ internal static class RouteFollower
         _tickEntry = null;
         _session = null;
         NavigationBeacon.SuspendRoute();   // 声呐信标挂起（2026-09-03）：导航结束/这一路退出后不再响
-        _narrowWarnSide = 0;               // 窄桥纠偏状态复位（2026-09-26）
+        _narrowWarnSide = 0;               // 窄桥纠偏状态复位（2026-09-26；2026-11-02 恢复播报时一并恢复）
         _cacheRouteNarrow = false;         // 内置折线到达闸门复位（2026-09-27）
         _cacheGateSpoke = false;
         _floorReplanCount = 0;             // 换层闸门复位（2026-10-24）
@@ -1395,10 +1417,11 @@ internal static class RouteFollower
     static string BundledNarrowFile => Path.Combine(
         AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "bundled-narrow.json");
 
-    /// <summary>解析窄桥中线文件（bundled-narrow.json）：每条 = {map, note, line:[{x,y,z},…]}。</summary>
-    static List<(string map, List<FVector> pts)> ParseNarrowFile(string filePath)
+    /// <summary>解析中线文件（bundled-narrow.json）：每条 = {map, label?, activeGoalAboveZ?, note, line:[{x,y,z},…]}。
+    /// 2026-10-29：label／activeGoalAboveZ 都是可选键，缺省时行为与原来（蛛丝桥）一字不差。</summary>
+    static List<(string map, string label, bool silent, float goalAboveZ, List<FVector> pts)> ParseNarrowFile(string filePath)
     {
-        var result = new List<(string, List<FVector>)>();
+        var result = new List<(string, string, bool, float, List<FVector>)>();
         if (!File.Exists(filePath))
         {
             A11yLog.Warning($"[窄桥] 中线文件不存在: {filePath}");
@@ -1411,12 +1434,18 @@ internal static class RouteFollower
         {
             if (obj is not Dictionary<string, object> od) continue;
             string map = "";
+            string label = "";
+            bool silent = false;
+            float goalAboveZ = float.NegativeInfinity;
             var pts = new List<FVector>();
             foreach (var kv in od)
             {
                 switch (kv.Key)
                 {
                     case "map": map = kv.Value as string ?? ""; break;
+                    case "label": label = kv.Value as string ?? ""; break;
+                    case "activeGoalAboveZ": goalAboveZ = (float)Num(kv.Value); break;
+                    case "silent": silent = kv.Value is bool sb && sb; break;
                     case "line":
                         if (kv.Value is List<object> ll)
                         {
@@ -1439,7 +1468,7 @@ internal static class RouteFollower
                         break;
                 }
             }
-            if (pts.Count >= 2) result.Add((map, pts));
+            if (pts.Count >= 2) result.Add((map, label, silent, goalAboveZ, pts));
         }
         A11yLog.Info($"[窄桥] 中线加载: {result.Count} 条");
         return result;
