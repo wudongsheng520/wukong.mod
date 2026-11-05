@@ -20,6 +20,13 @@ namespace WkAccess.BM.UI;
 /// 所以一共有 18 个可浏览位置（"共N项"念的就是这个数）。
 /// 唯一"比屏幕多"的是生命/法力/气力仍念"当前值，最大X"（屏幕只有上限，按用户要求保留）。</para>
 ///
+/// <para><b>2026-11-01 加一行「灵蕴」</b>（用户原话：「在属性列表加一行当前玩家所拥有的灵蕴数量，就放在玩家等级前面吧，
+/// 就播报：灵韵：xxxx这样」，目的是不用每次进商店看余额）：位置在「等级」之前，播报格式是「灵蕴：N」——
+/// 冒号照用户原话，没跟其它行的「名字，值」对齐；数值走
+/// <c>GSG.GamePlayer.BagHelper.GetBagMoneyNum(ResB1.MoneyType.Spirit)</c>，与炼丹页判「灵蕴不足」
+/// （<see cref="AlchemyAnnouncer"/> 的 ReadLockHint）是同一条口径，不是另开一套。
+/// 于是可浏览位置 18 → <b>19</b>（"共N项"自动跟着变）。</para>
+///
 /// 菜单打开期间：UIFocusBuffer 全部静默（上下键翻属性时游戏焦点同步移动，防双重播报）；
 /// 离开披挂分类（切页签/关背包）自动关闭。
 /// </summary>
@@ -62,6 +69,9 @@ public static class PlayerAttrMenu
         public bool Header;
         public string? UINow;    // UI 文本控件名（当前值）
         public string? UITotal;  // UI 文本控件名（总值，可空）
+        /// <summary>背包余额行（2026-11-01，目前只有「灵蕴」）：不读战斗属性、也不读页面文本，
+        /// 走 <c>GSG.GamePlayer.BagHelper.GetBagMoneyNum(MoneyType.Spirit)</c>，与炼丹/商店同口径。</summary>
+        public bool Money;
     }
 
     /// <summary>菜单项（顺序 = 屏幕顺序：DSRoleAttrV2 的 IsShowAttr 十项按枚举升序，再接四灾耐性 4 项；
@@ -69,6 +79,8 @@ public static class PlayerAttrMenu
     /// 名字一律取词表 100+枚举 查出来的原文，不自己译。</summary>
     static readonly AttrItem[] _items =
     {
+        // 2026-11-01 用户要求：灵蕴放「等级」前面，播报「灵蕴：xxxx」（冒号照原话）
+        new() { Name = "灵蕴", Money = true },
         new() { Name = "等级", UINow = "TxtLevel" },
         new() { Name = "经验", UINow = "TxtExpNow", UITotal = "TxtExpTotal" },
         new() { Name = "基础属性", Header = true },
@@ -173,6 +185,17 @@ public static class PlayerAttrMenu
         if (_items.Length == 0) return "";
         var it = _items[_sel];
         if (it.Header) return it.Name;   // 基础属性 / 四灾耐性：屏幕上就是个小标题，不带数值
+
+        // 背包余额行（灵蕴）：名字 + 冒号 + 数字。冒号是用户 2026-11-01 原话的写法，
+        // 与其它行的「名字，值」不同，别"顺手统一"改掉。
+        if (it.Money)
+        {
+            long money = ReadMoney();
+            return money < 0
+                ? it.Name + "：无法读取"
+                : it.Name + "：" + money.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
         var sb = new System.Text.StringBuilder();
         sb.Append(it.Name).Append('，');
 
@@ -256,6 +279,22 @@ public static class PlayerAttrMenu
         catch
         {
             return float.NaN;
+        }
+    }
+
+    /// <summary>背包灵蕴余额（<c>GetBagMoneyNum(MoneyType.Spirit)</c>，与炼丹页判"灵蕴不足"同一条链路）。
+    /// 读不到（无玩家/背包未就绪/异常）返回 <b>-1</b>，调用方按"无法读取"播——宁可说读不到，也不念一个假的 0。</summary>
+    static long ReadMoney()
+    {
+        try
+        {
+            var bag = GSG.GamePlayer?.BagHelper;
+            if (bag == null) return -1;
+            return bag.GetBagMoneyNum(ResB1.MoneyType.Spirit);
+        }
+        catch
+        {
+            return -1;
         }
     }
 
