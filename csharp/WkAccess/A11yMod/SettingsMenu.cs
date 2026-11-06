@@ -346,6 +346,30 @@ public static class SettingsMenu
             }
             case 2:
                 if (_list == null || _list.Items.Count == 0) return;
+                {
+                    // ★ 2026-11-06 用户口径：「那个用完了按完听提示会退出菜单的机制如果其他几个概览
+                    //   还在用的话，也改为听完提示依旧还在菜单里，只有选了导航或者传送后菜单才退出。」
+                    // 所以"只能念一句"的条目（Explain != null 且没有动作）**当场念完就留在列表里**，
+                    // 不进动作层、也不 HandOff()——动作层只留给「导航」「传送」。
+                    // 没有动作也没有 Explain 的条目（理论上不该有）同样不进动作层：
+                    // 进去只会得到一层"什么都没得选"的菜单，按什么键都没声。
+                    var it = CurrentListItem;
+                    if (it != null && it.Actions.Count == 0)
+                    {
+                        if (it.Explain != null)
+                        {
+                            string text = "";
+                            try { text = it.Explain(); }
+                            catch (Exception ex) { A11yLog.Warning($"[SettingsMenu] 提示文本异常: {ex.Message}"); }
+                            if (!string.IsNullOrEmpty(text))
+                            {
+                                A11yLog.Info($"[SettingsMenu] 提示（不关菜单）: {text}");
+                                Speak(text);
+                            }
+                        }
+                        return;
+                    }
+                }
                 _level = LEVEL_ACTION;
                 _actionIdx = 0;   // 默认停在第一个动作（「导航」）：误按回车也不会把人传走
                 AnnounceCurrent();
@@ -383,7 +407,10 @@ public static class SettingsMenu
     }
 
     /// <summary>执行当前明细项的选中动作（第 3 层）。先**静默**关门（不念"设置菜单关闭"，
-    /// 否则会掐掉执行结果），再交给动作自己（动作负责发声与执行）。</summary>
+    /// 否则会掐掉执行结果），再交给动作自己（动作负责发声与执行）。
+    /// <para><b>2026-11-06 规矩</b>：动作层只许有「导航」「传送」——它们要回游戏里播报，所以必须让位关门。
+    /// 凡"只念一句话"的条目一律挂 <see cref="MenuListItem.Explain"/>（见 <see cref="OnEnter"/> 的 case 2），
+    /// 念完留在菜单里。加新动作前先问一句：这个动作真的要离开菜单吗？</para></summary>
     static void RunCurrentAction()
     {
         var item = CurrentListItem;

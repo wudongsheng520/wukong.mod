@@ -117,9 +117,10 @@ public sealed class SettingGroup
     /// 条目自带的值本身就是"分子/分母"形状的组，补上位置就是两个分数连读
     /// （「三冬虫，0/2 1/4」——前一个是"拿了几个/有几处"，后一个是"第几件/共几件"，
     /// 听着分不出谁是谁），所以那种组翻条目只念「名字 + 值」。
-    /// 目前五个"概览"组都置真：「本章稀罕材料概览」（"三冬虫，0/2"）、「章节宝箱概览」
+    /// 目前**六个**"概览"组都置真：「本章稀罕材料概览」（"三冬虫，0/2"）、「章节宝箱概览」
     /// （"已开 46/49，还差 3 个"）、「打坐点概览」（只有一条，位置恒为 1/1 = 纯废字）、
-    /// 「本章酒类概览」、「本章精魄概览」（"共14个，已获取3个，还差11个"）。
+    /// 「本章酒类概览」、「本章精魄概览」（"共14个，已获取3个，还差11个"）、
+    /// 「本章珍玩概览」（"共10个，已获取3个，还差7个"）。
     /// 第 0 层组名、第 2 层明细、第 3 层动作不受它影响（明细里的数字是条目自己的编号，
     /// 见 <see cref="SettingsMenu"/> 类注释）。</summary>
     public bool HideItemIndex;
@@ -167,6 +168,10 @@ public static class SettingsRegistry
 
     /// <summary>「章节宝箱概览」组（2026-09-25：本章/战场/特殊三类箱子的开关概览与导航）。</summary>
     public static SettingGroup ChestGroup = null!;
+
+    /// <summary>「本章珍玩概览」组（2026-11-06：这一回有几个珍玩、拿到几个、没拿的那件在哪/怎么拿）。
+    /// 条目形状与「本章精魄概览」同款（一条带"共N个，已获取M个，还差K个"，回车进列表）。</summary>
+    public static SettingGroup ZhenwanGroup = null!;
 
     /// <summary>「打坐点概览」组（2026-09-25：这一回有几个打坐点、哪几个还没用过、剩下的在哪）。</summary>
     public static SettingGroup MeditationGroup = null!;
@@ -454,6 +459,30 @@ public static class SettingsRegistry
             HideItemIndex = true,
         };
         _groups.Add(ChestGroup);
+
+        // 「本章珍玩概览」（2026-11-06 用户需求，原话：「我想在 MOD 设置菜单里开一栏本章珍丸概览……
+        // 本章珍玩概览放到本章宝箱概览后面，然后玩家回车点进去，就会听到本章一共几个珍玩，
+        // 已经获取了几个，还差几个，然后再点进下一级，就是本章的珍玩条目……
+        // 我要调整的是对于那些没办法导航的，玩家回车点进这个珍玩条目的时候该说什么而已」）。
+        // ★ **位置是用户明确指定的**：紧挨「章节宝箱概览」下一行。
+        //   【代价，别当成失误】仓库老规矩是"新组一律加在最后一位、不动前面组的编号"（盲人靠
+        //   "第几条"记路径）。这一组插队会让**它后面的组全部往后挪一号**（打坐点 6→7、稀罕材料 7→8、
+        //   酒类 8→9、精魄 9→10、界面显示 10→11、键位设置 11→12）——这是用户 2026-11-06 的明确选择
+        //   （珍玩和宝箱都是"这一回捡了哪些"，放一起才好找），与 2026-10-11 酒类、2026-11-05 精魄
+        //   两次插队同一性质，**不是漏看了老规矩**，别被后人当失误改回去。
+        // 第 1 层 = 一条「本章珍玩，共N个，已获取M个，还差K个」；第 2 层 = 本章珍玩列表
+        // （未获取在前、本图在前、近→远）；26 件可导航（boss13/宝箱11/商店2）、14 件只给一句提示
+        // （概率刷怪8/特殊条件2/连战3/豪华版1）。数据 = 随 mod 打包的 zhenwan-overview.tsv，
+        // 判据见 ZhenwanOverview 类注释。
+        ZhenwanGroup = new SettingGroup
+        {
+            Name = "本章珍玩概览",
+            ItemsProvider = BuildZhenwanItems,
+            EmptyHint = "现在列不出珍玩概览（不在游戏里，或者珍玩清单没装上）",
+            // 条目自带的值就是"共N个，已获取M个，还差K个"，再补"1/1"纯属噪音（同其它概览组）。
+            HideItemIndex = true,
+        };
+        _groups.Add(ZhenwanGroup);
 
         // 「打坐点概览」（2026-09-25 用户需求）：这一回有几个打坐点、哪几个还没用过（还能领灵光点）、在哪儿。
         // **加在最后（第 6 条）**，同样不动前面五条的位置。条目只有一个（打坐点不分"本章/战场/特殊"），
@@ -872,6 +901,22 @@ public static class SettingsRegistry
                     //   念成 9/9"收集完了"，进去却有两处念"状态未知"）
                     ValueProvider = () =>
                     {
+                        // 2026-11-06 加（用户口径「酒类概览那个也要弄」）：**能存多份的酒食**
+                        // （12 款，`ItemDesc.CarryMax=3`，例：2323 胆中珠）第 1 层改报件数：
+                        //   0 份 → 「未获取」（不报上限，与珍玩第 1 条同一口径）
+                        //   1~2 份 → 「已获取1个，还差2个」
+                        //   拿满 → 「已获取」
+                        // 上限 1 的酒食与所有酒（2001~2024 按系列解锁）：**一个字不动**，照旧 `D/T` 处数。
+                        // 第 2 层（来源清单）一律不动——那里一行就是一处来源，报"还差几个"会指错地方。
+                        if (wineOnly && RareMaterialOverview.IsWineFoodItem(captured.ItemId)
+                            && ItemCap.Get(captured.ItemId) > 1)
+                        {
+                            var (copies, cap, known) = RareMaterialOverview.WineFoodCount(captured.ItemId);
+                            if (!known) return "状态未知";
+                            if (copies <= 0) return "未获取";
+                            int rest = cap - copies;
+                            return rest > 0 ? $"已获取{copies}个，还差{rest}个" : "已获取";
+                        }
                         var (done, total, unknown) = RareMaterialOverview.Summary(chapter, captured.ItemId);
                         if (total == 0) return "这一回没有";
                         return unknown > 0 ? $"{done}/{total}，{unknown}处状态未知" : $"{done}/{total}";
@@ -888,12 +933,15 @@ public static class SettingsRegistry
     }
 
     /// <summary>某一材料的来源明细（第 2 层）。顺序由 RareMaterialOverview 定：未获取在前、本图的在前（近→远）。
-    /// 动作按 kind 分流（2026-10-11 用户口径）：
-    ///   · shop —— 只给「获取方法」（酒/酒食那句「在××购买获得」也在这一支里，见 Guidance）；
-    ///   · bag（酒食）与"没有可用坐标的酒"（2001 椰子酒 / 2024 苦酒）—— 只给「详情」，念 tsv 的 `info` 列；
-    ///   · 其余（6 个酒缸 / 11 个宝箱 / 采集 / 缸 / boss）—— 「导航」，可带路的再补「传送」。
-    /// 「传送」的准入 = <see cref="RareSource.CanGuide"/>（本图活体 **或** 焊死坐标可用），
-    /// boss 仍然不给（没有可站的交互位）。</summary>
+    /// 交互按 kind 分流（2026-11-06 改：**"只念一句话"的一律走 Explain，不再做成动作**——
+    /// 用户原话「那个用完了按完听提示会退出菜单的机制如果其他几个概览还在用的话，
+    /// 也改为听完提示依旧还在菜单里，只有选了导航或者传送后菜单才退出」）：
+    ///   · shop —— 只念「获取方法」（酒/酒食那句「在××购买获得」也在这一支里，见 Guidance）；
+    ///   · bag（酒食）与"没有可用坐标的酒"（2001 椰子酒 / 2024 苦酒）—— 只念「详情」（tsv 的 `info` 列）；
+    ///   · boss —— 只念一句"是 boss，概览不带路"。**原来这里挂着假「导航」**（按下去只念同一句话），
+    ///     玩家会以为按了能带路，现在把动作撤掉、改成提示；
+    ///   · 其余（6 个酒缸 / 11 个宝箱 / 采集 / 缸）—— 「导航」，可带路的再补「传送」。
+    /// 「传送」的准入 = <see cref="RareSource.CanGuide"/>（本图活体 **或** 焊死坐标可用）。</summary>
     static MenuList BuildRareSourceList(int chapter, RareMaterial m)
     {
         var entries = RareMaterialOverview.BuildResolved(chapter, m.ItemId);
@@ -913,32 +961,30 @@ public static class SettingsRegistry
             };
             if (e.Kind == RareMaterialOverview.KindShop)
             {
-                // 用户口径：商店来源回车就播报获取指引
-                item.Actions.Add(new MenuAction
-                {
-                    Name = "获取方法",
-                    Run = () => A11yTolk.Speak(RareMaterialOverview.Guidance(e), interrupt: true, bypassSuppress: true),
-                });
+                // 用户口径：商店来源回车就播报获取指引（念完留在菜单里，见 MenuListItem.Explain）
+                item.Explain = () => RareMaterialOverview.Guidance(e);
             }
             else if (e.Kind == RareMaterialOverview.KindBag
                      || (e.Kind == RareMaterialOverview.KindWine && !e.CanGuide))
             {
-                // 酒食、以及没有坐标的酒：**只挂「详情」**，念 tsv 里那句定稿文案。
+                // 酒食、以及没有坐标的酒：**只念「详情」**那句定稿文案。
                 // ★ **不受 Done 拦截** —— 椰子酒开局自带（Done 从第一天起就是 true），
                 //   但"开局自带，申猴处升阶"这条提示照样要能听到（2026-10-11 用户口径）。
+                //   Explain 这条路径本来就不看 Done（菜单只负责念），这条例外天然保住。
                 if (!string.IsNullOrEmpty(e.Info))
-                    item.Actions.Add(new MenuAction
-                    {
-                        Name = "详情",
-                        Run = () => A11yTolk.Speak(e.Info, interrupt: true, bypassSuppress: true),
-                    });
+                    item.Explain = () => e.Info;
+            }
+            else if (e.Kind == RareMaterialOverview.KindBoss)
+            {
+                // boss 行没有可站的活体：从"假导航"改成提示（同样念完留在菜单里）
+                item.Explain = () => RareMaterialOverview.BossNote(e);
             }
             else
             {
                 item.Actions.Add(new MenuAction { Name = "导航", Run = () => RareMaterialOverview.TryNavigate(e) });
                 // 2026-10-11：这里原来是 `e.Actor != null`，酒走「焊死坐标」（子关卡没加载时枚举不到活体）
                 // 就永远挂不上「传送」。改用 CanGuide（活体 或 坐标兜底），与 TryNavigate 同一份判断。
-                if (e.CanGuide && e.Kind != RareMaterialOverview.KindBoss)
+                if (e.CanGuide)
                     item.Actions.Add(new MenuAction { Name = "传送", Run = () => RareMaterialOverview.TryTeleport(e) });
             }
             list.Items.Add(item);
@@ -1012,6 +1058,93 @@ public static class SettingsRegistry
             };
             if (e.TeleportAllowed && e.Here && !(e.Known && e.Done))
                 item.Actions.Add(new MenuAction { Name = "传送", Run = () => SoulOverview.TryTeleport(e) });
+            list.Items.Add(item);
+        }
+        return list;
+    }
+
+    /// <summary>「本章珍玩概览」组的条目 = **只有一条**「本章珍玩」（这一回共几个、拿到几个、还差几个）。
+    /// 空列表 = 判不出章节（不在游戏内）或清单没装上，由设置菜单念 EmptyHint。
+    /// 条目带 ValueProvider（实时进度，现算——拿完一件回菜单立刻变）与 DetailProvider（回车进珍玩列表）。</summary>
+    static List<SettingDef> BuildZhenwanItems()
+    {
+        var list = new List<SettingDef>();
+        try
+        {
+            int chapter = StoryData.GetCurrentChapter();
+            if (chapter <= 0) return list;
+            if (ZhenwanOverview.All.Count == 0)
+            {
+                // 清单是随 mod 打包的静态文件，读不到 = 装漏了（ZhenwanOverview 里已经记了 Error）
+                A11yLog.Error("[SettingsRegistry] 珍玩清单为空，整组不可用");
+                return list;
+            }
+            list.Add(new SettingDef
+            {
+                Key = "zhenwan.chapter",
+                Name = "本章珍玩",
+                Kind = SettingKind.Action,
+                // 第 1 层边翻边念：用户口径「回车后听到本章一共几个珍玩，已经获取了几个，还差几个」。
+                // ★ 必须现算，不能用构建列表时那份快照——拿完一件回到菜单，数字要立刻变。
+                // ★ 背包读不到时念「背包没读到」，**不许**把未知说成"还差"（会让人白跑）。
+                ValueProvider = () =>
+                {
+                    var (done, total, unknown) = ZhenwanOverview.Summary(chapter);
+                    if (total == 0) return "这一回没有珍玩";
+                    if (unknown > 0) return $"共{total}个，背包没读到（分不出拿到几个）";
+                    return $"共{total}个，已获取{done}个，还差{total - done}个";
+                },
+                DetailProvider = () => BuildZhenwanList(chapter),
+            });
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SettingsRegistry] 珍玩条目构建失败: {ex.Message}");
+        }
+        return list;
+    }
+
+    /// <summary>这一回的珍玩明细（第 2 层）。顺序由 <see cref="ZhenwanOverview"/> 定：
+    /// 未获取在前 → 本图在前 → 近→远 → id 升序。
+    /// 动作按 kind 分流（2026-11-06 用户口径「只有选了导航或者传送后菜单才退出」）：
+    ///   · **已获取的** —— 不给「导航」（没东西可去），回车只念「××已经拿到了」，念完留在菜单里；
+    ///   · 有坐标的三类（boss/宝箱/商店）—— 「导航」恒有，「传送」只在**本图**且清单允许时给；
+    ///   · 没坐标的四类（概率刷怪/特殊条件/连战/豪华版）—— **不挂动作**，挂 <see cref="MenuListItem.Explain"/>：
+    ///     回车当场念那句定稿提示，**念完还在菜单里**（挂成动作的话，`RunCurrentAction` 会先 `HandOff()`
+    ///     把人踢出菜单，想听下一条得重新开门数七个组回来）。</summary>
+    static MenuList BuildZhenwanList(int chapter)
+    {
+        var entries = ZhenwanOverview.BuildResolved(chapter);
+        var list = new MenuList
+        {
+            Title = $"{ChapterTitle(chapter)} 珍玩",
+            Header = ZhenwanOverview.Header(chapter, entries),
+        };
+        for (int i = 0; i < entries.Count; i++)
+        {
+            var e = entries[i];
+            int idx = i, total = entries.Count;
+            var item = new MenuListItem
+            {
+                // 用 Func 而不是写死字符串：列表是在进列表那一刻快照的，导航后重进要拿到新距离
+                Text = () => ZhenwanOverview.ItemText(e, idx, total),
+            };
+            if (e.Known && e.Done)
+            {
+                // 已获取：不给「导航」（没东西可去了），回车只念一句"已经拿到了"，**念完留在菜单里**
+                item.Explain = () => ZhenwanOverview.DoneNote(e);
+            }
+            else if (e.Navigable)
+            {
+                item.Actions.Add(new MenuAction { Name = "导航", Run = () => ZhenwanOverview.TryNavigate(e) });
+                if (e.TeleportAllowed && e.Here)
+                    item.Actions.Add(new MenuAction { Name = "传送", Run = () => ZhenwanOverview.TryTeleport(e) });
+            }
+            else
+            {
+                // 只能念一句：菜单不关、层级不变（见 MenuListItem.Explain）
+                item.Explain = () => ZhenwanOverview.Explain(e);
+            }
             list.Items.Add(item);
         }
         return list;

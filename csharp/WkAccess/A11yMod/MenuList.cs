@@ -9,6 +9,17 @@ public sealed class MenuListItem
 {
     public Func<string> Text = () => "";
     public List<MenuAction> Actions = new();
+
+    /// <summary>这一条"只能念一句、带不了路"时填（2026-11-06 用户口径：念完提示**不许退出菜单**，
+    /// 只有选了「导航」「传送」才退出）。
+    /// <para>回车直接念它，**菜单不关、层级不变**（还在列表里，↑↓ 接着翻）。
+    /// 有 <see cref="Actions"/> 的条目忽略这个字段——真去带路/传送的照旧执行并关菜单。</para>
+    /// <para>为什么需要它：<see cref="SettingsMenu.RunCurrentAction"/> 执行任何动作前都会先
+    /// <c>HandOff()</c>（静默关门、解锁静音闸，那是给"回游戏里播报导航"设计的）。把"只念一句话"
+    /// 做成动作，代价不是"多按一次回车"，而是**听完一句就被踢出菜单**，想听下一条得重新开门、
+    /// 数着组名翻回来。所以"念话"不是动作。</para>
+    /// <para><b>规矩</b>：动作层只许出现「导航」「传送」两种；别的都走这里。</para></summary>
+    public Func<string>? Explain;
 }
 
 /// <summary>明细列表里的一项下面的可选动作（第 3 层，如「导航」「传送」）。</summary>
