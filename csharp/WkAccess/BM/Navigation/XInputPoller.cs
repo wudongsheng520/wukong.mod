@@ -150,12 +150,15 @@ public static class XInputPoller
     static bool _upLongFired;
     /// <summary>左摇杆（L3）第一次按下时刻（2026-09-16）：导航中用于双击判定，0=无待判定。</summary>
     static long _l3FirstPressAt;
-    /// <summary>右摇杆按下（R3）这一轮长按是否已经触发过（2026-11-07：长按=解除所有锁定）。
-    /// 与十字键那几个 <c>_xxLongFired</c> 同一个用途：长按只算一次。</summary>
-    static bool _r3LongFired;
-    /// <summary>R3 最近一次"有效松开"时刻（2026-11-07：双击=视角回中用；0=没有待判定的前一按）。
-    /// 用后清零，免得三击再触发一次。</summary>
+    /// <summary>右摇杆按下（R3）的按下时刻（2026-11-07：双击 R3 = 视角回中）。松开时按按住时长区分
+    /// "单击/双击"与"按住不放"——按住超过 <see cref="LONG_PRESS_MS"/> 那一轮不参与双击
+    /// （免得"按住听完方位再松手"被当成双击的第一下）。</summary>
+    static long _r3DownAt;
+    /// <summary>R3 最近一次"有效松开"时刻（双击=视角回中用；0=没有待判定的前一按）。用后清零，防三击再触发。</summary>
     static long _r3ReleasedAt;
+    /// <summary>状态键（类型二 X / 类型一 RB）这一轮已经触发过"解除所有锁定"没有（2026-11-07）：
+    /// 长按只算一次；松开沿据此**不再念玩家状态**——长按是"解锁"，不是"听状态"。</summary>
+    static bool _statusLongFired;
     /// <summary>类型一 RB（疾奔键／播报状态键）按下时刻（2026-10-06）：松开时按按住时长区分
     /// "短按=我要听状态"与"长按=在疾奔"，0=这一轮没记到按下沿（当长按处理，不念）。</summary>
     static long _rbDownAt;
@@ -209,7 +212,7 @@ public static class XInputPoller
     static volatile bool _rtDownNow;
     static long _lastKeyEventAt;
     static readonly LongWatch _leftWatch = new(), _downWatch = new(), _rightWatch = new(), _upWatch = new(),
-                              _r3Watch = new();   // R3（2026-11-07）：长按=解除所有锁定
+                              _statusWatch = new();   // 状态键长按（2026-11-07）：解除所有锁定
     static readonly HashSet<string> _seenDown = new();   // 每一套第一次收到"按下"留一行（取证）
     static readonly HashSet<string> _seenUp = new();     // 每一套第一次收到"松开"留一行（取证）
     /// <summary>轴/扳机事件取证（2026-10-12 §六·决策 3 的打点）：每根轴第一次收到留一行。
@@ -334,7 +337,7 @@ public static class XInputPoller
         _downWatch.Stop();
         _rightWatch.Stop();
         _upWatch.Stop();
-        _r3Watch.Stop();
+        _statusWatch.Stop();
     }
 
     /// <summary>把"按着"账全部清空（切窗口丢 KeyUp / 出游戏内 / 手柄掉线时用）。
@@ -343,6 +346,7 @@ public static class XInputPoller
     {
         _dpUpHeld = _dpDownHeld = _dpLeftHeld = _dpRightHeld = false;
         _aHeld = _bHeld = _xHeld = _yHeld = _rbHeld = _l3Held = _r3Held = _startHeld = _backHeld = false;
+        _statusLongFired = false;
     }
 
     /// <summary>一个"按住类"开关键的长按看门狗：按下时挂、松开时停，
@@ -545,7 +549,18 @@ public static class XInputPoller
                 ADownEdge();
             }
             else if (key.Equals(EKeys.Gamepad_FaceButton_Right)) _bHeld = true;
-            else if (key.Equals(EKeys.Gamepad_FaceButton_Left)) _xHeld = true;
+            else if (key.Equals(EKeys.Gamepad_FaceButton_Left))
+            {
+                if (_xHeld) return;
+                _xHeld = true;
+                // 2026-11-07：类型二的 X 是"播报玩家状态"键 → 长按 = 解除所有锁定。
+                // 类型一的 X 是交互键，不挂（那边状态键是 RB，见下面那支）。
+                if (!GamepadScheme.IsTypeA)
+                {
+                    _statusLongFired = false;
+                    _statusWatch.Arm(StatusLongTryTypeB, LONG_PRESS_MS);
+                }
+            }
             else if (key.Equals(EKeys.Gamepad_FaceButton_Top)) _yHeld = true;
             else if (key.Equals(EKeys.Gamepad_RightShoulder))
             {
@@ -553,6 +568,12 @@ public static class XInputPoller
                 _rbHeld = true;
                 // 类型一 RB = 疾奔键／播报状态键（短按判定要按下时刻）；类型二也记（松开时顺手清，无害）
                 _rbDownAt = now;
+                // 2026-11-07：类型一的 RB 就是"播报玩家状态"键 → 长按 = 解除所有锁定。
+                if (GamepadScheme.IsTypeA)
+                {
+                    _statusLongFired = false;
+                    _statusWatch.Arm(StatusLongTryTypeA, LONG_PRESS_MS);
+                }
             }
             else if (key.Equals(EKeys.Gamepad_LeftThumbstick))
             {
@@ -562,12 +583,11 @@ public static class XInputPoller
             }
             else if (key.Equals(EKeys.Gamepad_RightThumbstick))
             {
-                // 2026-11-07 用户需求：R3 长按 = 解除所有锁定（与键盘 Alt+回车 同一支）；
-                // 双击在松开沿判（R3UpEdge = 视角回中）。单击不做事——单击本来就是游戏的"锁定敌人"。
+                // 2026-11-07 用户需求：双击 R3 = 视角回中（单击不做事——单击本来就是游戏的"锁定敌人"；
+                // 长按也不做事，只按按住时长把"按住不放"排除在双击之外）。
                 if (_r3Held) return;
                 _r3Held = true;
-                _r3LongFired = false;
-                _r3Watch.Arm(R3LongTry, LONG_PRESS_MS);
+                _r3DownAt = now;
             }
             else if (key.Equals(EKeys.Gamepad_Special_Right)) _startHeld = true;
             else if (key.Equals(EKeys.Gamepad_Special_Left)) _backHeld = true;
@@ -625,7 +645,14 @@ public static class XInputPoller
             {
                 if (!_xHeld) return;
                 _xHeld = false;
-                if (!GamepadScheme.IsTypeA) StatusKeyReleased(false, -1);   // 类型二：X 是状态键
+                _statusWatch.Stop();
+                if (!GamepadScheme.IsTypeA)
+                {
+                    // 2026-11-07：长按那一下是"解除所有锁定"，松手不再念玩家状态、也不参与双击计时
+                    if (_statusLongFired) _xReleasedAt = 0;
+                    else StatusKeyReleased(false, -1);   // 类型二：X 是状态键
+                }
+                _statusLongFired = false;
             }
             else if (key.Equals(EKeys.Gamepad_RightShoulder))
             {
@@ -633,15 +660,20 @@ public static class XInputPoller
                 _rbHeld = false;
                 long heldMs = _rbDownAt != 0 ? now - _rbDownAt : -1;
                 _rbDownAt = 0;
-                if (GamepadScheme.IsTypeA) StatusKeyReleased(true, heldMs);   // 类型一：RB 是状态键（短按才算）
+                _statusWatch.Stop();
+                if (GamepadScheme.IsTypeA)
+                {
+                    if (_statusLongFired) _rbReleasedAt = 0;   // 长按=解锁，不再念状态/不参与双击
+                    else StatusKeyReleased(true, heldMs);       // 类型一：RB 是状态键（短按才算）
+                }
+                _statusLongFired = false;
             }
             else if (key.Equals(EKeys.Gamepad_LeftThumbstick)) _l3Held = false;
             else if (key.Equals(EKeys.Gamepad_RightThumbstick))
             {
                 if (!_r3Held) return;
                 _r3Held = false;
-                _r3Watch.Stop();
-                R3UpEdge(now);   // 2026-11-07：双击=视角回中（长按那一轮不补）
+                R3UpEdge(now);   // 2026-11-07：双击=视角回中（按住不放那一轮不算单击）
             }
             else if (key.Equals(EKeys.Gamepad_Special_Right)) _startHeld = false;
             else if (key.Equals(EKeys.Gamepad_Special_Left)) _backHeld = false;
@@ -691,38 +723,66 @@ public static class XInputPoller
         return true;
     }
 
-    /// <summary>右摇杆长按（<b>2026-11-07 用户需求</b>）：<b>解除所有锁定</b>，与键盘 Alt+回车 同一支
-    /// （<see cref="NavMenu.UnlockAll"/>——四个锁槽 + 游戏原生锁一起解、导航归属判定、播报全在那边）。
-    /// <para><b>不分输入类型</b>（用户明确"这个就不用分输入类型一和二了"）：类型一/类型二都同一个键。</para>
-    /// <para><b>守卫</b>：组合闸门（类型二 LT+R3=法宝，按住组合期间 R3 归游戏）、输入型页面、mod 自己的门。
-    /// 输入型页面在这里<b>挡</b>（键盘 Alt+回车 不挡是因为"收拾局面"，而手柄 R3 在菜单里常是别的东西，
-    /// 按住半秒的概率不小）——要解锁，先退出菜单再长按。</para>
-    /// <para>不要求"在战斗主界面"：和目标解锁一样，锁了一堆之后进背包、出来前想清干净也该管用。</para></summary>
-    static bool R3LongTry()
+    /// <summary>长按「状态键」= <b>解除所有锁定</b>（<b>2026-11-07 用户需求</b>：把原先挂在长按右摇杆上的
+    /// 那个动作挪到这里）。<b>哪个键算状态键，就跟"播报玩家状态"那个键走</b>（用户原话：「输入类型一用的
+    /// 哪个键听玩家状态就是长按哪个」）——类型二 = <c>X</c>，类型一 = <c>RB</c>，两档各一个物理键。
+    /// <para>动作与键盘 Alt+回车 同一支（<see cref="NavMenu.UnlockAll"/>：四个锁槽 + 游戏原生锁一起解、
+    /// 导航归属判定、播报全在那边）。长按只触发一次；触发过之后松开沿**不再念玩家状态**、也不参与双击。</para>
+    /// <para><b>为什么不留在 R3</b>：R3 单击本来就是游戏自己的「锁定敌人」，长按解锁等于"先让游戏锁上再解开"，
+    /// 手感别扭；挪到状态键上以后单击听状态、双击听气力神力、长按解锁全部，三件事互不打架。</para>
+    /// <para>守卫：组合闸门（类型二 LT+X 那类组合）、输入型页面、mod 自己的门——挡着就重挂再看，松手即作废；
+    /// 按住期间输入类型被改过（<c>typeA != IsTypeA</c>）也认新不认旧，直接放过。</para></summary>
+    static bool StatusLongTry(bool typeA)
     {
-        if (!_r3Held || _r3LongFired) return true;
+        if (_statusLongFired) return true;
+        bool stillHeld = typeA ? _rbHeld : _xHeld;
+        if (!stillHeld) return true;
+        if (typeA != GamepadScheme.IsTypeA) return true;
+        // 类型一的 RB **同时是疾奔键**：按住 RB + 推杆 = 在跑，跑起来按住半秒当然不是"解锁"。
+        // 所以推着摇杆的整轮直接放过（不是"稍后再看"——只要手在跑，这一轮都不该算长按）。
+        if (typeA && StickDeflected()) return true;
         if (_chordGate || EnvironmentScanSpeaker.IsInputPageBlocked()
             || PlayerAttrMenu.IsOpen || SettingsMenu.IsOpen || ReviewMode.IsOpen)
             return false;
-        _r3LongFired = true;
-        A11yLog.Info("[XInputPoller] 右摇杆长按（解除所有锁定）");
+        _statusLongFired = true;
+        A11yLog.Info($"[XInputPoller] 长按{(typeA ? "RB" : "X")}（解除所有锁定，输入类型{(typeA ? "一" : "二")}）");
         FThreading.RunOnGameThread(NavMenu.UnlockAll);
         return true;
     }
 
+    /// <summary>左摇杆推着没有（判"在跑"用，2026-11-07）：推杆超过约 24% 就算。
+    /// 读不到手柄/异常一律按"没推"——宁可多给一次解锁，不要因为读不到状态把键焊死。</summary>
+    static bool StickDeflected()
+    {
+        try
+        {
+            if (XInputGetState(0, out var st) != 0) return false;
+            int lx = st.Gamepad.sThumbLX, ly = st.Gamepad.sThumbLY;
+            return (long)lx * lx + (long)ly * ly > 60_000_000;   // ≈ 0.24² × 32767²
+        }
+        catch { return false; }
+    }
+
+    static bool StatusLongTryTypeA() => StatusLongTry(true);
+    static bool StatusLongTryTypeB() => StatusLongTry(false);
+
     /// <summary>R3 松开沿（<b>2026-11-07 用户需求</b>）：<b>双击 = 视角回中</b>，与键盘分号键同一支
-    /// <see cref="CameraTurnKeys.RequestRecenter"/>——"只在战斗主界面生效"“游戏原生锁定时让位”
+    /// <see cref="CameraTurnKeys.RequestRecenter"/>——"只在战斗主界面生效"「游戏原生锁定时让位」
     /// 都在那支自己的闸门里（<c>CameraTurnKeys.Allowed</c> + <c>NativeLockName</c>），这里不另判一套，
     /// 免得以后两处判据分叉。
-    /// <para>单击什么都不做（单击本来就是游戏的"锁定敌人"，归游戏）。两次<b>有效松开</b>间隔
-    /// ≤ <see cref="DOUBLE_PRESS_MS"/> 才算双击；用完清零，防三击再触发一次。</para>
-    /// <para>长按那一轮不算双击（<c>_r3LongFired</c>）：按住半秒放开不该再补一次回中。</para></summary>
+    /// <para>单击什么都不做（单击本来就是游戏的"锁定敌人"，归游戏）；<b>长按也不做事</b>（解锁全部已挪到
+    /// 长按状态键）——按住超过 <see cref="LONG_PRESS_MS"/> 的那一轮只是**不参与双击**，免得"按住听完方位
+    /// 再松手"被当成双击的第一下。</para>
+    /// <para>两次<b>有效松开</b>间隔 ≤ <see cref="DOUBLE_PRESS_MS"/> 才算双击，用完清零防三击。</para></summary>
     static void R3UpEdge(long nowRel)
     {
+        long heldMs = _r3DownAt != 0 ? nowRel - _r3DownAt : -1;
+        _r3DownAt = 0;
         bool inputBlocked = EnvironmentScanSpeaker.IsInputPageBlocked();
-        bool dbl = !_chordGate && !_r3LongFired && !inputBlocked && !PlayerAttrMenu.IsOpen
+        bool longHold = heldMs < 0 || heldMs > LONG_PRESS_MS;   // 按住不放 / 没记到按下沿 → 不算单击
+        bool dbl = !longHold && !_chordGate && !inputBlocked && !PlayerAttrMenu.IsOpen
                    && _r3ReleasedAt != 0 && nowRel - _r3ReleasedAt <= DOUBLE_PRESS_MS;
-        if (_r3LongFired || _chordGate || inputBlocked || PlayerAttrMenu.IsOpen)
+        if (longHold || _chordGate || inputBlocked || PlayerAttrMenu.IsOpen)
             _r3ReleasedAt = 0;
         else
             _r3ReleasedAt = nowRel;
@@ -732,7 +792,6 @@ public static class XInputPoller
             A11yLog.Info("[XInputPoller] 右摇杆双击（视角回中）");
             FThreading.RunOnGameThread(CameraTurnKeys.RequestRecenter);
         }
-        _r3LongFired = false;
     }
 
     static bool UpLongTry()
