@@ -64,6 +64,80 @@ public static class EnvironmentScanner
     /// 对着空地按一下不该把声呐从原来那只身上挪走。</para></summary>
     public static ScanKind? LastSpokenKind { get; private set; }
 
+    /// <summary>把「刚扫到的怪」改记成这一只（2026-11-07，修「短下念的是行什、长下却报两分钟前那只
+    /// 炎赫赫已经没了」）。<b>只在两处调</b>：① <c>NavMenu.SpeakEnemyLocked</c>——短按下键报「现在锁着谁」
+    /// 时，那一下并没有重扫，可它才是玩家耳朵里的「当前目标」，长按就该锁它；② <c>GameTargetLock</c>
+    /// 发现旧记录已作废、重扫出最近一只时。不改指针循环、不通知路标声呐（声呐只跟"真扫出来的那个"走）。</summary>
+    public static void NoteEnemySpoken(AActor? actor, string name)
+    {
+        try
+        {
+            if (actor == null || actor.IsDestroyed) return;
+            var pos = actor.GetActorLocation();
+            var player = GetPlayerPosition();
+            LastSpokenEnemy = new ScanTarget
+            {
+                Name = name ?? "",
+                Position = pos,
+                Distance = player.HasValue ? HorizontalDistance(player.Value, pos) : 0,
+                Azimuth = player.HasValue ? CalcAzimuth(player.Value, pos) : 0,
+                HealthPercent = -1,   // 报的时候现读，不存
+                Actor = actor,
+            };
+            LastSpokenKind = ScanKind.Enemy;
+        }
+        catch (Exception ex) { A11yLog.Warning($"[Scan] 记「刚扫到的怪」异常: {ex.Message}"); }
+    }
+
+    /// <summary>「刚扫到的怪」这条记录还能不能用（2026-11-07）。<b>作废三种</b>：
+    /// Actor 没了 / 已经死了 / 离玩家超过扫描半径（<see cref="EnemyScanRadius"/>）——
+    /// 传送、跑远、换图之后那条老记录都落在最后一条上。
+    /// <para>为什么要有它：这条记录是纯 mod 侧缓存，怪死了、人走了都没人通知它；
+    /// 长按以前只认它，于是会去锁一个早就没了的东西、还念出它的名字（2026-11-07 实机那次）。</para>
+    /// 读不到状态时不轻易判死（宁可照旧用）：只有"明确死了/明确太远"才作废。</summary>
+    public static bool IsStaleEnemy(ScanTarget? t)
+    {
+        if (t == null) return true;
+        var a = t.Actor;
+        if (a == null || a.IsDestroyed) return true;
+        try
+        {
+            var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(a);
+            if (bar != null && bar.IsDead) return true;
+        }
+        catch { }
+        try
+        {
+            var player = GetPlayerPosition();
+            if (!player.HasValue) return false;
+            return HorizontalDistance(player.Value, a.GetActorLocation()) > EnemyScanRadius;
+        }
+        catch { return true; }
+    }
+
+    /// <summary>重扫一次，返回<b>最近的活怪</b>（一只都没有 → null）。长按下键发现旧记录作废时用它改锁身边那只
+    /// （2026-11-07）：走的是与下键短按同一条收集管线，所以"环境生物"开关、半径、名字兜底全都一致。</summary>
+    public static ScanTarget? NearestLiveEnemy()
+    {
+        try
+        {
+            foreach (var t in ScanEnemies())
+            {
+                var a = t.Actor;
+                if (a == null || a.IsDestroyed) continue;
+                try
+                {
+                    var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(a);
+                    if (bar != null && bar.IsDead) continue;
+                }
+                catch { }
+                return t;
+            }
+        }
+        catch (Exception ex) { A11yLog.Warning($"[Scan] 重扫活怪异常: {ex.Message}"); }
+        return null;
+    }
+
     /// <summary>交互类型 → 中文名（与 InteractMonitor 一致）。</summary>
     static readonly Dictionary<EInteractType, string> InteractTypeNames = new()
     {

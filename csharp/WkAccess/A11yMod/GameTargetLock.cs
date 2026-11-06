@@ -114,6 +114,26 @@ internal static class GameTargetLock
                 Speak("先按 I 扫一个怪");
                 return;
             }
+            // 2026-11-07 修（用户实机：短下念的是行什，长下却报「炎赫赫已经没了」）：
+            // 「刚扫到的怪」是纯 mod 侧缓存，怪死了/人传送走了都没人告诉它。以前长按只认它，
+            // 于是拿一条两分钟前、隔着 336 米、早被打死的老记录去锁，还念出它的名字。
+            // 现在先验一次：作废（Actor 没了/死了/超出扫描半径）→ **重扫，改锁身边最近的活怪**，
+            // 一句多余的话都不加（成功那句照旧是「原生锁定成功/强行锁定成功」，导航起步会念名字）；
+            // 连一只活怪都没有才说一句实话。
+            if (EnvironmentScanner.IsStaleEnemy(enemy))
+            {
+                string old = DisplayName(enemy.Name);
+                enemy = EnvironmentScanner.NearestLiveEnemy();
+                if (enemy == null)
+                {
+                    A11yLog.Info($"[锁定] 锁怪：上次扫到的 {old} 已经作废（没了/死了/离太远），重扫也没扫到活怪");
+                    Speak("附近没有活着的怪");
+                    return;
+                }
+                A11yLog.Info($"[锁定] 锁怪：上次扫到的 {old} 已经作废（没了/死了/离太远）→ 重扫，改锁最近的 {DisplayName(enemy.Name)}");
+                EnvironmentScanner.NoteEnemySpoken(enemy.Actor, enemy.Name);
+            }
+
             string name = DisplayName(enemy.Name);
 
             var pawn = WkUtils.GetControlledPawn();
@@ -126,8 +146,9 @@ internal static class GameTargetLock
             var target = enemy.Actor;
             if (target == null || target.IsDestroyed)
             {
-                A11yLog.Info($"[锁定] 锁怪：{name} 已经消失（静态坐标目标也锁不了）");
-                Speak($"{name}已经没了");
+                // 上面刚验过，正常到不了这里：只留一句实话，不再念旧名字。
+                A11yLog.Info($"[锁定] 锁怪：{name} 刚验完又没了 → 放弃");
+                Speak("目标没了");
                 return;
             }
 
@@ -147,7 +168,7 @@ internal static class GameTargetLock
             bool nativeOnTarget = ReferenceEquals(cur, target);
             bool forcedOnTarget = NavMenu.IsEnemyLockedOn(target);
 
-            if (nativeOnTarget || forcedOnTarget)
+            if (forcedOnTarget)
             {
                 // 已经在目标上：再按一下 = 解锁，两半一起解（游戏那一半的开关只对手动锁生效，
                 // 自动锁/技能锁状态下再调它不会解锁、反而会锁一个它自己挑的目标，所以先判一下）。
@@ -163,6 +184,35 @@ internal static class GameTargetLock
                 A11yLog.Info($"[锁定] 解锁 {name}｜游戏锁定还剩={nativeStill}、强行锁定还剩={forcedStill}");
                 if (nativeStill && !manualNative) Speak("游戏自己锁的，解不掉");
                 else if (nativeStill || forcedStill) Speak("解不掉");
+                else Speak("已解锁");
+                return;
+            }
+
+            // 2026-11-07（只走手柄那条路）：游戏已经手动锁着它、mod 槽还没装 —— 这一下按"锁定"算：
+            // 补装带路锁槽（短按报方位、双击传送、带路导航全挂在槽上），说一句「已锁定」；
+            // 再说一次才走上面那个解锁。这种局面（跟随锁定回锁、或我们上次没装成）以前会直接掉进
+            // "解锁"分支——用户长按想锁，结果锁被解掉了。
+            if (nativeOnTarget && alwaysForceSlot && HasManualLock(pawn))
+            {
+                double m = DistanceMeters(pawn, target);
+                bool ok = InstallForcedSlot(target, name, m, "游戏已锁着它，补装带路锁槽", speak: false);
+                A11yLog.Info($"[锁定] 手柄路：游戏已经手动锁着 {name}（约 {m:F0} 米）→ 补装带路锁槽"
+                              + (ok ? "成功" : "失败"));
+                Speak(ok ? "已锁定" : "锁不了");
+                return;
+            }
+
+            if (nativeOnTarget)
+            {
+                // 键盘那条路（回车原生锁上了就不装槽）：再按一下 = 解锁；自动锁/技能锁不硬解。
+                CameraTurnKeys.CancelSeek("再按一次回车＝解锁");
+                bool manualNative = HasManualLock(pawn);
+                if (manualNative) CallLock(pawn, null, $"解除对 {name} 的锁定");
+                else A11yLog.Info($"[锁定] 解锁：{name} 是游戏自己锁上的（自动锁/技能锁），游戏那一半不硬解");
+                bool nativeStill = ReferenceEquals(LockedActor(pawn), target);
+                A11yLog.Info($"[锁定] 解锁 {name}｜游戏锁定还剩={nativeStill}、强行锁定还剩=False");
+                if (nativeStill && !manualNative) Speak("游戏自己锁的，解不掉");
+                else if (nativeStill) Speak("解不掉");
                 else Speak("已解锁");
                 return;
             }

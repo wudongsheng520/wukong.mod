@@ -2108,12 +2108,19 @@ public static class NavMenu
     /// 以前那种情况直接掉到"扫怪"，用户按一下想听这只怪在哪、结果又扫了一遍。</para></summary>
     public static void SpeakEnemyLocked()
     {
+        // 2026-11-07 修（用户实机：短下念的是行什，长下却报「炎赫赫已经没了」）：
+        // 短下报的是「现在锁着谁」（锁槽优先，槽空认游戏原生锁），长下锁的是「刚扫到谁」——
+        // 两个变量以前不通气，而这一支**并不重扫**，于是长按会拿更早那条老记录去锁。
+        // 现在：报的是哪只，就把它记进「刚扫到的怪」，长按跟耳朵走。只记活着的（静态点不记）。
+        var t = _enemyLock ?? NativeLockPoint("手柄短按下键");
+        if (t?.Actor != null && !t.Actor.IsDestroyed)
+            EnvironmentScanner.NoteEnemySpoken(t.Actor, t.Name);
         if (_enemyLock != null && RouteFollower.CurrentOwner == _enemyLock)
         {
             SpeakNavHeading();
             return;
         }
-        SpeakTarget(_enemyLock ?? NativeLockPoint("手柄短按下键"));
+        SpeakTarget(t);
     }
 
     /// <summary>锁定中短按右键（2026-08-30 方案二）：导航中→方向引导；到达/无导航→播报锁定交互物实时方位距离。
