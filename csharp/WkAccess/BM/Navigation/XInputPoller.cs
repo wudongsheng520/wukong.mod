@@ -150,6 +150,10 @@ public static class XInputPoller
     static bool _upLongFired;
     /// <summary>左摇杆（L3）第一次按下时刻（2026-09-16）：导航中用于双击判定，0=无待判定。</summary>
     static long _l3FirstPressAt;
+    /// <summary>右摇杆按下（R3）这一轮长按是否已经触发过（2026-11-07：长按=解除所有锁定）。
+    /// 与十字键那几个 <c>_xxLongFired</c> 同一个用途：长按只算一次；触发过之后松开沿
+    /// 既不补一次回中、也不参与双击计时。</summary>
+    static bool _r3LongFired;
     /// <summary>右摇杆按下（R3）的按下时刻（2026-11-07：双击 R3 = 视角回中）。松开时按按住时长区分
     /// "单击/双击"与"按住不放"——按住超过 <see cref="LONG_PRESS_MS"/> 那一轮不参与双击
     /// （免得"按住听完方位再松手"被当成双击的第一下）。</summary>
@@ -208,7 +212,8 @@ public static class XInputPoller
     /// 只在 L3 按下那一下用（见 <c>L3DownEdge</c>）；33ms 的陈旧无所谓——那本来就是"一直按着"的键。</summary>
     static volatile bool _rtDownNow;
     static long _lastKeyEventAt;
-    static readonly LongWatch _leftWatch = new(), _downWatch = new(), _rightWatch = new(), _upWatch = new();
+    static readonly LongWatch _leftWatch = new(), _downWatch = new(), _rightWatch = new(), _upWatch = new(),
+                              _r3Watch = new();   // R3（2026-11-07）：长按=解除所有锁定
     static readonly HashSet<string> _seenDown = new();   // 每一套第一次收到"按下"留一行（取证）
     static readonly HashSet<string> _seenUp = new();     // 每一套第一次收到"松开"留一行（取证）
     /// <summary>轴/扳机事件取证（2026-10-12 §六·决策 3 的打点）：每根轴第一次收到留一行。
@@ -333,6 +338,7 @@ public static class XInputPoller
         _downWatch.Stop();
         _rightWatch.Stop();
         _upWatch.Stop();
+        _r3Watch.Stop();
     }
 
     /// <summary>把"按着"账全部清空（切窗口丢 KeyUp / 出游戏内 / 手柄掉线时用）。
@@ -564,11 +570,13 @@ public static class XInputPoller
             }
             else if (key.Equals(EKeys.Gamepad_RightThumbstick))
             {
-                // 2026-11-07 用户需求：双击 R3 = 视角回中（单击不做事——单击本来就是游戏的"锁定敌人"；
-                // 长按也不做事，只按按住时长把"按住不放"排除在双击之外）。
+                // 2026-11-07 用户需求：双击 R3 = 视角回中、长按 R3 = 解除所有锁定
+                // （单击不做事——单击本来就是游戏的"锁定敌人"）。
                 if (_r3Held) return;
                 _r3Held = true;
                 _r3DownAt = now;
+                _r3LongFired = false;
+                _r3Watch.Arm(R3LongTry, LONG_PRESS_MS);
             }
             else if (key.Equals(EKeys.Gamepad_Special_Right)) _startHeld = true;
             else if (key.Equals(EKeys.Gamepad_Special_Left)) _backHeld = true;
@@ -643,7 +651,8 @@ public static class XInputPoller
             {
                 if (!_r3Held) return;
                 _r3Held = false;
-                R3UpEdge(now);   // 2026-11-07：双击=视角回中（按住不放那一轮不算单击）
+                _r3Watch.Stop();
+                R3UpEdge(now);   // 2026-11-07：双击=视角回中（长按那一轮不补、按住不放不算单击）
             }
             else if (key.Equals(EKeys.Gamepad_Special_Right)) _startHeld = false;
             else if (key.Equals(EKeys.Gamepad_Special_Left)) _backHeld = false;
@@ -693,22 +702,43 @@ public static class XInputPoller
         return true;
     }
 
+    /// <summary>右摇杆长按（<b>2026-11-07 用户需求</b>）：<b>解除所有锁定</b>，与键盘 Alt+回车 同一支
+    /// （<see cref="NavMenu.UnlockAll"/>——四个锁槽 + 游戏原生锁一起解、导航归属判定、播报全在那边）。
+    /// <para><b>不分输入类型</b>（用户明确"这个就不用分输入类型一和二了"）：两档同一个键。</para>
+    /// <para><b>守卫</b>：组合闸门（类型二 LT+R3=放法宝，组合按住期间 R3 归游戏）、输入型页面、mod 自己的门。
+    /// 输入型页面在这里<b>挡</b>（键盘 Alt+回车 不挡是因为那是"收拾局面"；而手柄 R3 在菜单里常是别的东西，
+    /// 按住半秒的概率不小）——要解锁，先退出菜单再长按。</para>
+    /// <para>不要求"在战斗主界面"：锁了一堆之后进背包、出来前想清干净也该管用。</para></summary>
+    static bool R3LongTry()
+    {
+        if (!_r3Held || _r3LongFired) return true;
+        if (_chordGate || EnvironmentScanSpeaker.IsInputPageBlocked()
+            || PlayerAttrMenu.IsOpen || SettingsMenu.IsOpen || ReviewMode.IsOpen)
+            return false;
+        _r3LongFired = true;
+        A11yLog.Info("[XInputPoller] 右摇杆长按（解除所有锁定）");
+        FThreading.RunOnGameThread(NavMenu.UnlockAll);
+        return true;
+    }
+
     /// <summary>R3 松开沿（<b>2026-11-07 用户需求</b>）：<b>双击 = 视角回中</b>，与键盘分号键同一支
     /// <see cref="CameraTurnKeys.RequestRecenter"/>——"只在战斗主界面生效"「游戏原生锁定时让位」
     /// 都在那支自己的闸门里（<c>CameraTurnKeys.Allowed</c> + <c>NativeLockName</c>），这里不另判一套，
     /// 免得以后两处判据分叉。
-    /// <para>单击什么都不做（单击本来就是游戏的"锁定敌人"，归游戏）；<b>长按也不做事</b>——按住超过
-    /// <see cref="LONG_PRESS_MS"/> 的那一轮只是**不参与双击**，免得"按住听完方位再松手"被当成双击的第一下。</para>
+    /// <para>单击什么都不做（单击本来就是游戏的"锁定敌人"，归游戏）。<b>长按那一轮不补一次回中</b>
+    /// （<c>_r3LongFired</c>）：按住半秒解锁后再松手，不该再触发一次视角回中。</para>
     /// <para>两次<b>有效松开</b>间隔 ≤ <see cref="DOUBLE_PRESS_MS"/> 才算双击，用完清零防三击。</para></summary>
     static void R3UpEdge(long nowRel)
     {
         long heldMs = _r3DownAt != 0 ? nowRel - _r3DownAt : -1;
         _r3DownAt = 0;
+        bool longFired = _r3LongFired;
+        _r3LongFired = false;
         bool inputBlocked = EnvironmentScanSpeaker.IsInputPageBlocked();
         bool longHold = heldMs < 0 || heldMs > LONG_PRESS_MS;   // 按住不放 / 没记到按下沿 → 不算单击
-        bool dbl = !longHold && !_chordGate && !inputBlocked && !PlayerAttrMenu.IsOpen
+        bool dbl = !longFired && !longHold && !_chordGate && !inputBlocked && !PlayerAttrMenu.IsOpen
                    && _r3ReleasedAt != 0 && nowRel - _r3ReleasedAt <= DOUBLE_PRESS_MS;
-        if (longHold || _chordGate || inputBlocked || PlayerAttrMenu.IsOpen)
+        if (longFired || longHold || _chordGate || inputBlocked || PlayerAttrMenu.IsOpen)
             _r3ReleasedAt = 0;
         else
             _r3ReleasedAt = nowRel;
