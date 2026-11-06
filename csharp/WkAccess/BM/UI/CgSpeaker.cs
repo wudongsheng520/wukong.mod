@@ -43,16 +43,28 @@ namespace WkAccess.BM.UI;
 /// 2026-10-13 那次"整条撤掉"是当时的权宜之计（与击败横幅 16 毫秒撞车，见 <see cref="OnMovieBegin"/>）；
 /// 现在撞车由 <see cref="BannerHold"/> 的"横幅占用闸"从根上解决，所以这句恢复播报。
 ///
-/// <para><b>2026-11-04 夜间再改两条（用户口径）</b>：
-/// ① 用户原话「打 boss 都不念进入剧情CG」——**打 boss 相关的过场一律不念**。判据是过场表里 QA 写的
-///    中文备注 <c>FUStMovieSequenceDesc.SeqDesc</c>：击破◯◯（击破靡道人、击破晦月魔君）、
-///    战胜◯◯（战胜白衣秀士…）、击败◯◯（王灵官_击败…）、进战◯◯、◯◯转阶段、◯◯入场、◯◯阵亡；
-///    备注空着的再看资产名（<c>MovieGraphPath</c> 含 <c>_die</c> / <c>_dead</c> / <c>battlewin</c>）。
-///    这也是"一场 boss 战里每掉一截血就念一声"的根：13 条「转阶段」过场就是这么来的（实机 21:48–22:24
-///    百眼魔君那 8 次 seq=40104151 全是它）。**不用维护 id 清单**，判据是表里的数据。
+/// <para><b>2026-11-04 夜间改口径（用户原话「打 boss 都不念进入剧情CG」）</b>：
+/// ① 打 boss 的**中段/收尾**过场不念——判据是过场表里 QA 写的中文备注
+///    <c>FUStMovieSequenceDesc.SeqDesc</c>：转阶段（13 条，"一场 boss 战每掉一截血念一声"的根源：
+///    实机 21:48–22:24 百眼魔君那 8 次 seq=40104151 全是它）、变身（红孩儿 → 夜叉王）、变熊（黑风二阶段）、
+///    击破◯◯（击破靡道人、击破晦月魔君）、战胜◯◯、击败◯◯、阵亡；备注空着的再看资产名
+///    （<c>MovieGraphPath</c> 含 <c>_die</c> / <c>_dead</c> / <c>battlewin</c>）。
+///    **不用维护 id 清单**，判据是表里的数据。
 /// ② 剩下的过场（章节开场、取经物、交任务那类）改**排队式开口**（<c>interrupt: false</c>）：
 ///    成就句、章节卡这类长句正在念时不会被掐断，最多把这句挤后一两秒。
 ///    这一条同时也挡住了"成就播报被『进入剧情CG』打断"（用户 11-04 报的问题）——根因就是本句原来是抢断式。</para>
+///
+/// <para><b>2026-11-06 夜间：把"开战前那一拍"要回来</b>（用户口径：「刚进入 boss 战斗前的那个剧情 CG
+/// 播报还是要有的，不然盲人玩家不知道到底找到了 boss 没有，过场剧情和结束剧情那些播报可以不要」）。
+/// 11-04 那刀切得太宽——「◯◯进战」「◯◯入场」跟"转阶段/击破"一起被静音，玩家走到 boss 跟前一声不出。
+/// 现在按备注把 79 条拆成两半：<b>进战 36 + 入场 5 = 41 条恢复播报</b>（开场那一拍），
+/// <b>转阶段 13 + 变身 1 + 变熊 1 + 击破 2 + 击败 8 + 战胜 14 + 阵亡 1 = 41 条继续静音</b>（中段/收尾）。
+/// 实机证据：王灵官 16:19:51「王灵官_进战」CG → 16:20:03 才「进入战斗」；红孩儿 02:02:24「红孩儿进战」
+/// → 02:02:39 才进战——这两个都是"人走到 boss 面前、开打之前"那一拍，正是用户要的信号。
+/// 5 条「入场」里 4 条同理（杨戬战/毒敌大王/晦月魔君/土地公），**只有「黑风入场变熊」是二阶段变身**，
+/// 被「变熊」二字挡住；顺带「变身夜叉王」也静音了（原先它会在一场战斗中段念一声）。
+/// 唯一已知误念：「杨戬开法相四天王进战」（法相第二阶段开场）一场多一句，先留着——
+/// 要收掉得加"已在战斗中就不念"的闸，这一轮没加（怕"走到 boss 跟前时还在打小怪"把真开场也吞了）。</para>
 ///
 /// CG 结束不播报；不提示能否跳过。
 /// 兜底：切场景复位 + 超时强制复位（防事件漏发把导航永久静默）。
@@ -215,9 +227,12 @@ public static class CgSpeaker
     /// （包括本句）都被压住、念完再补念，所以这句可以放心恢复，不需要再为它开特例。</para>
     ///
     /// <para><b>2026-11-04 夜间的两条追加</b>（用户原话「打 boss 都不念进入剧情CG」）：
-    /// ① 备注/资产名认出是"打 boss 的过场"→ 整句不念（判据见 <see cref="BossSceneReason"/>）；
+    /// ① 备注/资产名认出是"打 boss 的中段/收尾过场"→ 整句不念（判据见 <see cref="MidFightSceneReason"/>）；
     /// ② 其余过场改成**排队式**开口，不再抢断正在念的成就句/章节卡（本句原来 `interrupt: true`，
     ///    boss 战里每段过场一响就把别人的长句剪断，用户 11-04 报的"成就播报被进入剧情CG打断"就是它）。</para>
+    ///
+    /// <para><b>2026-11-06 夜间</b>：把"进战 36 + 入场 5"这 41 条开场过场从静音里放回来
+    /// （判据见 <see cref="FightIntroWord"/>）——只有它们能让玩家知道"找到 boss 了"；转阶段/变身/收尾照旧静音。</para>
     ///
     /// <para>CG 状态判定、导航静默、声呐挂起、超时复位等一切照旧，本方法只改"播不播、怎么播"。</para></summary>
     static void OnMovieBegin(int sequenceId, int movieId)
@@ -251,16 +266,25 @@ public static class CgSpeaker
 
         string head = $"[Cg] 进入剧情CG（seq={sequenceId}, movie={movieId}，备注=「{Short(info.Note)}」";
 
-        // 2026-11-04 晚间：打 boss 的过场一律不念「进入剧情CG」（用户口径）。
-        string why = BossSceneReason(info.Note, info.Path);
+        // 2026-11-06 夜间：只有"打 boss 的中段/收尾"过场不念（转阶段/变身/变熊/击破/击败/战胜/阵亡）。
+        string why = MidFightSceneReason(info.Note, info.Path);
         if (why.Length > 0)
         {
-            A11yLog.Info($"{head}，{why} → 打 boss 的过场，不播报）");
+            A11yLog.Info($"{head}，{why} → 打 boss 的中段/收尾过场，不播报）");
             return;
         }
 
-        // 其余过场照念，但走排队式：绝不掐断正在念的成就句/章节卡（最多被挤后一两秒）。
-        A11yLog.Info($"{head}，非 boss 战过场）→ 播报（排队式，不抢断）");
+        // 2026-11-06 夜间：进战/入场 = 开打之前那一拍，**必须念**——盲人玩家靠它知道"找到 boss 了"。
+        string intro = FightIntroWord(info.Note);
+        if (intro.Length > 0)
+        {
+            A11yLog.Info($"{head}，备注含「{intro}」 → 打 boss 的开场过场，播报（找到了 boss））");
+        }
+        else
+        {
+            // 其余过场照念，但走排队式：绝不掐断正在念的成就句/章节卡（最多被挤后一两秒）。
+            A11yLog.Info($"{head}，非 boss 战过场）→ 播报（排队式，不抢断）");
+        }
         try { A11yTolk.Speak("进入剧情CG", interrupt: false); }
         catch (Exception ex) { A11yLog.Warning($"[Cg] 播报异常: {ex.Message}"); }
     }
@@ -280,37 +304,66 @@ public static class CgSpeaker
         }
     }
 
-    /// <summary><b>打 boss 的过场</b>判据（2026-11-04 晚间，用户原话「打 boss 都不念进入剧情CG」）。
+    /// <summary><b>打 boss 的中段/收尾过场</b>判据（2026-11-04 晚间立，2026-11-06 夜间收窄）。
     ///
-    /// <para>主判据 = 表里 QA 写的中文备注 <c>SeqDesc</c>，实测全表 79 条带这些字样（击破2 / 击败8 /
-    /// 战胜14 / 进战36 / 转阶段13 / 入场5 / 阵亡1），两场实机都对得上：
+    /// <para>主判据 = 表里 QA 写的中文备注 <c>SeqDesc</c>：<c>转阶段</c>（13 条，一场战斗能念好几遍的那类）、
+    /// <c>变身</c>（红孩儿 → 夜叉王）、<c>变熊</c>（黑风大王二阶段）、<c>击破</c>（2）、<c>击败</c>（8）、
+    /// <c>战胜</c>（14）、<c>阵亡</c>（1）。实机两场对得上：
     /// 21:25:56 的 seq=80005030 备注「击破晦月魔君」、20:46:39 的 seq=80004030 备注「击破靡道人」。</para>
+    ///
+    /// <para>2026-11-06 夜间把 <c>进战</c> / <c>入场</c> 从这张表里**拿掉**（那两类是开打之前，
+    /// 见 <see cref="FightIntroWord"/>）；同时补进 <c>变身</c> / <c>变熊</c>——原先「变身夜叉王」那种
+    /// 战斗中段的变身 CG 会念一声（旧表只认"转阶段"三个字，漏了它）。</para>
     ///
     /// <para>兜底 = 资产名 <c>MovieGraphPath</c>（备注有空着的，如实测
     /// <c>CMG_pw_fenghu_battlewin_repeat</c>）含 <c>_die</c> / <c>_dead</c> / <c>battlewin</c>。</para>
     ///
-    /// <para>返回非空串 = 是打 boss 的过场，串里写"哪条判据中的"（只进日志）。**不维护 id 清单**，
+    /// <para>返回非空串 = 是中段/收尾过场，串里写"哪条判据中的"（只进日志）。**不维护 id 清单**，
     /// 判据就是游戏表自己的数据；表里没写的过场照常念，最坏只是多听一句，不会剪断别人的话。</para></summary>
-    static string BossSceneReason(string note, string? graphPath)
+    static string MidFightSceneReason(string note, string? graphPath)
     {
         if (!string.IsNullOrEmpty(note))
         {
-            foreach (string w in BossSceneWords)
+            foreach (string w in MidFightSceneWords)
                 if (note.IndexOf(w, StringComparison.Ordinal) >= 0) return $"备注含「{w}」";
         }
         if (!string.IsNullOrEmpty(graphPath))
         {
-            foreach (string t in BossScenePathTokens)
+            foreach (string t in MidFightScenePathTokens)
                 if (graphPath!.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0) return $"资产名含「{t}」";
         }
         return "";
     }
 
-    /// <summary>备注里的"打 boss"字样（表里就是这套 QA 用词，见 <see cref="BossSceneReason"/>）。</summary>
-    static readonly string[] BossSceneWords = { "击破", "击败", "战胜", "进战", "转阶段", "入场", "阵亡" };
+    /// <summary>备注里的"打 boss 的中段/收尾"字样（表里就是这套 QA 用词，见 <see cref="MidFightSceneReason"/>）。
+    /// 顺序无关：<c>变身</c>/<c>变熊</c> 与 <c>入场</c> 同时出现的只有「黑风入场变熊」，先判中段即静音。</summary>
+    static readonly string[] MidFightSceneWords = { "转阶段", "变身", "变熊", "击破", "击败", "战胜", "阵亡" };
+
+    /// <summary><b>打 boss 的开场过场</b>判据（2026-11-06 夜间，用户口径：「刚进入 boss 战斗前的那个剧情 CG
+    /// 播报还是要有的，不然盲人玩家不知道到底找到了 boss 没有」）。
+    ///
+    /// <para>表里就两类：<c>◯◯进战</c> 36 条（广智进战 / 灵虚子进战 / 红孩儿进战 / 王灵官_进战 …）、
+    /// <c>◯◯入场</c> 5 条（杨戬战入场 / 土地公入场 / 毒敌大王入场 / 晦月魔君入场 / 黑风入场变熊）。
+    /// 实机日志对得上：王灵官 16:19:51 进战 CG → 16:20:03 才「进入战斗」；红孩儿 02:02:24 进战 CG
+    /// → 02:02:39 才进战——都是"人走到 boss 面前、开打之前"那一拍。</para>
+    ///
+    /// <para>「黑风入场变熊」虽是"入场"，却发生在黑风大王二阶段变身时——它先被
+    /// <see cref="MidFightSceneReason"/> 的「变熊」挡掉，走不到这里，所以不必单独列外。</para>
+    ///
+    /// <para>返回命中的字样（只进日志）；返回空 = 不是开场过场。</para></summary>
+    static string FightIntroWord(string note)
+    {
+        if (string.IsNullOrEmpty(note)) return "";
+        foreach (string w in FightIntroWords)
+            if (note.IndexOf(w, StringComparison.Ordinal) >= 0) return w;
+        return "";
+    }
+
+    /// <summary>开场过场的备注字样（见 <see cref="FightIntroWord"/>）。</summary>
+    static readonly string[] FightIntroWords = { "进战", "入场" };
 
     /// <summary>备注空着时的兜底：资产名里的战斗收尾字样。</summary>
-    static readonly string[] BossScenePathTokens = { "_die", "_dead", "battlewin" };
+    static readonly string[] MidFightScenePathTokens = { "_die", "_dead", "battlewin" };
 
     /// <summary>日志里截短备注（表里个别备注很长，一行日志装不下）。</summary>
     static string Short(string? s, int n = 24)
