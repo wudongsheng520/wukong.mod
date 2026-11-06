@@ -101,6 +101,25 @@ namespace WkAccess.BM.Battle;
 /// 不做快捷键（跟 <c>\</c>／<c>G</c> 不抢键，也免得战斗中误触）。
 /// （原来这里还写着"不念血量百分比，那是 <c>G</c> 键的事"——2026-10-08 三改按用户要求改成念了，
 /// 见上面那段；念法不是自己编的，就是 <c>G</c> 键同一个模板。）</para>
+///
+/// <para><b>⑩ 2026-11-05 改：念「我此刻正在打的这一只」</b>（用户实机：火焰山土地）。
+/// 用户原话：「战场中是有两个怪物单位，以至于我不知道到底该打哪个单位，扣血的是哪个单位？
+/// 战斗追踪在这场战斗里也出现了问题」；当天第一版按「谁在掉血」猜（比两跳的血量差），
+/// 实机第二轮被否：「不对，还是有问题……能否改成播报我当前正在攻击的单位？」
+/// <b>案情（日志绝证）</b>：本体「火焰山土地」21:36:53→21:39:14 血条一直 59% 不动；场上同时有
+/// <b>4 只同名「阴阳鱼」</b>（22:08:20 那一跳扫描：28 米 89%、53／55／59 米各 100%）。
+/// 掉血判据在这些分身之间来回跳，念出来的先后是「阴阳鱼 19%，2 米」→「阴阳鱼 89%，61 米」——
+/// **名字一模一样、数字却天差地别**，听的人只会觉得播报坏了。根子在「掉血」≠「我在打它」：
+/// 分身的血可能是别的东西扣的，玩家这一棍只落在其中一只身上。
+/// <b>改法</b>：不再猜血量，直接读游戏自己的伤害事件（<c>Evt_BGW_BeHurt</c>，<see cref="BattleDamageMonitor"/>
+/// 本来就订着它：攻击者＝玩家、被击者＝挨打的那只），把"这一下打在谁身上"记进
+/// <see cref="_hits"/>；每跳只要有「最近 <see cref="HIT_HOLD_MS"/> 内被我打过、还活着」的单位就念它，
+/// **一只都没打到才退回念等阶最高的那只**（如躲招、跑位这几跳）。同一次挥棍扫到几只时
+/// 取「最近 <see cref="HIT_SPLASH_MS"/> 里吃伤害最多的那只」，免得 AoE 一秒换三个名字。
+/// 念法与老口径一个字不差：`名字，血量%，方位，N米`，切换**不加任何说明句**（用户 2026-11-05
+/// 当场否掉过前缀：「不要老是加一些冗余的播报，切换还要什么播报」；名字变了本身就是说明）。
+/// **纯只读**：伤害事件只是旁听，不拦伤害、不改血量、不碰锁定与导航；采样只在内存里，脱战即清。
+/// 日志里换人时一行 `👊 改念我正在攻击的: …`，本场汇总带「其中 N 次念的是我正在攻击的单位」。</para>
 /// </summary>
 public static class CombatTracker
 {
@@ -115,6 +134,19 @@ public static class CombatTracker
     /// <summary>高差提示门槛（米，与 <c>NavMenu.SpeakTarget</c> 按键播报同款）：叠层地图上平面距离
     /// 会骗人（盘丝洞实测），差得多了补一句"目标在你正上方约N米"。</summary>
     const double VERTICAL_HINT_M = 3.0;
+
+    // ── 2026-11-05 加：念"我此刻正在打的这一只"（见类注释 ⑩）────────────────────────
+    /// <summary>"刚被我打过"还算数的时长（毫秒）。大于一个播报间隔（3 秒）＋一点余量：
+    /// 挥棍一停就跳回 Boss 会让名字在两句之间来回切，4.5 秒刚好罩住"上一跳之后到这一跳"的空档。</summary>
+    const int HIT_HOLD_MS = 4500;
+
+    /// <summary>同一个窗口（毫秒）里被我一棍扫到几只时，按这段时间内**吃伤害最多**的那只算"正在打的"。
+    /// 1.2 秒够容纳一次轻棍连段，又不至于把上一只的旧账带过来。</summary>
+    const int HIT_SPLASH_MS = 1200;
+
+    /// <summary>"我打过谁"那张表的硬上限（只防极端场面：一次 AoE 扫到几十上百个东西时别让它涨起来）。
+    /// 正常战斗里 4.5 秒内被我打过的单位不会超过十几只。</summary>
+    const int HIT_TABLE_CAP = 64;
 
     /// <summary>战斗追踪开关（设置菜单／WkConfig.json 共用；**默认关**）。</summary>
     public static bool Enabled;
@@ -131,6 +163,20 @@ public static class CombatTracker
     static AActor? _boss;          // 本场认定的 Boss（名字缓存的钥匙：换人＝重新解析）
     static string _bossName = "";
     static long _lastFreshScanMs;  // 上次补全量枚举的时刻
+
+    // ── 2026-11-05：我此刻在打谁（见类注释 ⑩）──
+    static readonly Dictionary<AActor, HitInfo> _hits = new();  // 玩家最近打过谁、打了多少（打不到就过期）
+    static readonly List<AActor> _stale = new();                // 清表用的暂存（避免在 foreach 里动字典）
+    static AActor? _hitTarget;      // 本场正在念的"我在打的那只"（名字缓存的钥匙）
+    static string _hitName = "";
+    static int _hitTicks;           // 本场念"我在打的这只"走了几跳（日志对账用）
+
+    /// <summary>一条"我打过它"的记录：这一小段窗口里吃了多少伤害、最后一次是什么时候挨的。</summary>
+    struct HitInfo
+    {
+        public float Dmg;
+        public long Ms;
+    }
 
     /// <summary>开关入口（设置菜单／启动贴 WkConfig.json 共用）。
     /// 关掉时把本场记账清干净（不算"这场打完了"，不写汇总日志）。</summary>
@@ -157,6 +203,40 @@ public static class CombatTracker
             // 顺手把"这一场没扫到 Boss"那行诊断压掉：原因我们刚刚亲眼看到了（它被打死了），
             // 再写一行"小怪混战？血条数据没被点亮？"只会误导排查。击杀本身 DefeatSpeaker 已经记了。
             _silentLogged = true;
+        }
+        catch { }
+    }
+
+    /// <summary><b>玩家这一棍打在了谁身上</b>（<see cref="BattleDamageMonitor"/> 从游戏自己的
+    /// <c>Evt_BGW_BeHurt</c> 转来，攻击者＝玩家时才调；游戏线程）。
+    /// <para>这就是"我正在打的那只"的<b>唯一真凭据</b>：不是等阶、不是谁在掉血、也不是锁定目标，
+    /// 而是伤害真的落在谁身上（见类注释 ⑩）。这里只记一笔账，不读任何 UE 字段、不做任何判断——
+    /// 一秒钟十几下也不会卡；真正的挑选在下一跳 <see cref="Poll"/> 里做。</para>
+    /// <para>攒账规则：距上次挨打不超过 <see cref="HIT_SPLASH_MS"/> 就把伤害累加（同一段连棍打在同一只身上），
+    /// 超过就从这一下重新算（换了目标）。脱离战斗/切图时整张表由 <see cref="ResetFight"/> 清空。</para></summary>
+    public static void NotePlayerHit(AActor? victim, float dmg)
+    {
+        try
+        {
+            if (!Enabled) return;
+            if (victim == null || victim.IsDestroyed) return;
+            if (!(dmg > 0f)) return;
+
+            long now = Environment.TickCount;
+            if (_hits.TryGetValue(victim, out var h) && now - h.Ms <= HIT_SPLASH_MS)
+            {
+                h.Dmg += dmg;
+                h.Ms = now;
+                _hits[victim] = h;
+                return;
+            }
+            // 新的一笔：表满了先把过期/死掉的清掉，还满就不记账（正常战斗里 4.5 秒内打过的单位不会超过十几只）
+            if (!_hits.ContainsKey(victim) && _hits.Count >= HIT_TABLE_CAP)
+            {
+                PruneHits(now);
+                if (_hits.Count >= HIT_TABLE_CAP) return;
+            }
+            _hits[victim] = new HitInfo { Dmg = dmg, Ms = now };
         }
         catch { }
     }
@@ -242,13 +322,44 @@ public static class CombatTracker
 
             FVector bossPos;
             try { bossPos = boss.GetActorLocation(); } catch { return; }
-            double dx = bossPos.X - playerPos.X, dy = bossPos.Y - playerPos.Y;
-            double dist = Math.Sqrt(dx * dx + dy * dy) / 100.0;
-            var text = EnvironmentScanner.FormatAliveTarget(_bossName, pick.HpPercent,
-                EnvironmentScanner.AzimuthToWord(EnvironmentScanner.RecalcAzimuth(bossPos)), dist);
-            double dzM = (bossPos.Z - playerPos.Z) / 100.0;
-            if (Math.Abs(dzM) >= VERTICAL_HINT_M)
-                text += $"，目标在你正{(dzM > 0 ? "上方" : "下方")}约{Math.Abs(dzM):F0}米";
+
+            // ── 2026-11-05：先问"我这一两秒在打谁"，一只都没打到才退回念等阶最高的那只 ─────────
+            //    起因（用户实机 21:35–21:40 火焰山土地那一场）：本体血条从 21:36:53 到 21:39:14
+            //    一直 59%（2 分 21 秒没动），真正在掉血的是场上 4 只同名的阴阳鱼。第一版按
+            //    "谁在掉血"猜，实机第二轮就露馅：22:08:27 念「阴阳鱼 19%，2 米」，九秒后
+            //    22:08:36 又念「阴阳鱼 89%，61 米」——名字一样、数字天差地别。现在改成问游戏自己
+            //    "这一棍实际打在了谁身上"（<see cref="NotePlayerHit"/>）。见类注释 ⑩。
+            long nowMs = Environment.TickCount;
+            var attack = FindAttackTarget(playerPos, nowMs, out float attackHp, out double attackDist);
+
+            string text;
+            if (attack != null)
+            {
+                if (!ReferenceEquals(attack, _hitTarget))
+                {
+                    _hitTarget = attack;
+                    _hitName = ResolveBossName(attack);
+                    A11yLog.Info($"[CombatTracker] 👊 改念我正在攻击的: {_hitName}（{attackHp:F0}%，{attackDist:F0}米）");
+                }
+                FVector ap;
+                try { ap = attack.GetActorLocation(); } catch { return; }
+                text = EnvironmentScanner.FormatAliveTarget(_hitName, attackHp,
+                    EnvironmentScanner.AzimuthToWord(EnvironmentScanner.RecalcAzimuth(ap)), attackDist);
+                double dzA = (ap.Z - playerPos.Z) / 100.0;
+                if (Math.Abs(dzA) >= VERTICAL_HINT_M)
+                    text += $"，目标在你正{(dzA > 0 ? "上方" : "下方")}约{Math.Abs(dzA):F0}米";
+            }
+            else
+            {
+                _hitTarget = null;      // 这几跳没打人（躲招/跑位/刚开打）→ 回到老口径
+                _hitName = "";
+                double dist = HorizontalDistance(playerPos, bossPos);
+                text = EnvironmentScanner.FormatAliveTarget(_bossName, pick.HpPercent,
+                    EnvironmentScanner.AzimuthToWord(EnvironmentScanner.RecalcAzimuth(bossPos)), dist);
+                double dzM = (bossPos.Z - playerPos.Z) / 100.0;
+                if (Math.Abs(dzM) >= VERTICAL_HINT_M)
+                    text += $"，目标在你正{(dzM > 0 ? "上方" : "下方")}约{Math.Abs(dzM):F0}米";
+            }
 
             // 菜单让位（照抄撤掉那条雷达的规矩）：mod 自己的剧情站点/传送确认菜单开着，
             // 或当前是背包/商店这类输入型页面 → 这一跳不念。菜单朗读是"你要的反馈"，
@@ -266,6 +377,7 @@ public static class CombatTracker
             }
             PassiveSpeech.Announce(text);
             _spoken++;
+            if (attack != null) _hitTicks++;   // 真念出去了才算（被让路/静音挡下的不计，与 _spoken 同口径）
             A11yLog.Debug($"[CombatTracker] 第 {_spoken} 跳（扫战场 {sw.ElapsedMilliseconds}ms）: {text}");
         }
         catch (Exception ex)
@@ -389,6 +501,79 @@ public static class CombatTracker
         return best;
     }
 
+    /// <summary>2026-11-05 加（见类注释 ⑩）：这一跳"我"正在打的是谁——只从
+    /// <see cref="_hits"/>（游戏伤害事件攒的账）里挑，不去猜血量、不看锁定、不看等阶。
+    /// <para>挑法：先按"最后一下是不是还热"（<see cref="HIT_SPLASH_MS"/> 之内）分层，热的优先；
+    /// 同层比这一小段里吃的伤害（一棍扫到几只时，吃得多的是主目标）；伤害相同比谁挨得晚。
+    /// 全都不热了，就比谁挨的最后一下最新——**4.5 秒（<see cref="HIT_HOLD_MS"/>）之内都算"还在打它"**，
+    /// 这样挥棍一停不会立刻跳回 Boss，名字也不会在两句之间来回切。</para>
+    /// <para>过期的、已经销毁的、环境单位（占位空单位/猎物/机关）一律清掉或跳过（跟 <see cref="Best"/>
+    /// 用同一张表）。血条点着却读到 0% 的当作尸体跳过；条型没点亮（<c>None</c>）的照收，
+    /// 血量给 -1（播报里省略百分比，见 <see cref="BloodPercent"/>）。一只都没有返回 null。
+    /// **纯只读**：不碰锁定、导航、血条。</para></summary>
+    static AActor? FindAttackTarget(FVector playerPos, long nowMs, out float pct, out double dist)
+    {
+        pct = -1f;
+        dist = 0;
+        PruneHits(nowMs);
+
+        AActor? best = null;
+        double bestDist = double.MaxValue;
+        float bestDmg = -1f;
+        long bestMs = 0;
+        bool bestRecent = false;
+
+        foreach (var kv in _hits)
+        {
+            var actor = kv.Key;
+            if (actor.IsDestroyed) continue;
+
+            int resId = (actor as BGUCharacterCS)?.GetResID() ?? 0;
+            if (EnemyTracker.IsAmbientPrey(resId) || EnemyTracker.IsAmbientPreyByName(actor)) continue;
+
+            var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
+            if (bar == null) continue;
+            float hp = BloodPercent(bar);
+            bool unlit = BarRank(bar) == 0;
+            if (!unlit && hp < 0f) continue;   // 条点亮着却 0%：已经死了/正在死，别念
+
+            double d;
+            try { d = HorizontalDistance(playerPos, actor.GetActorLocation()); } catch { continue; }
+
+            bool recent = nowMs - kv.Value.Ms <= HIT_SPLASH_MS;
+            float dmg = kv.Value.Dmg;
+            bool take;
+            if (best == null) take = true;
+            else if (recent != bestRecent) take = recent;
+            else if (recent) take = dmg > bestDmg || (dmg == bestDmg && kv.Value.Ms > bestMs);
+            else take = kv.Value.Ms > bestMs || (kv.Value.Ms == bestMs && d < bestDist);
+
+            if (!take) continue;
+            best = actor;
+            bestRecent = recent;
+            bestDmg = dmg;
+            bestMs = kv.Value.Ms;
+            bestDist = d;
+            pct = unlit ? -1f : hp;
+            dist = d;
+        }
+        return best;
+    }
+
+    /// <summary>把"我打过谁"那张表里过期的、已经销毁的条目清掉（只清不做别的）。
+    /// 一趟只在 <see cref="Poll"/>（3 秒一次）或表满时跑，条数是个位数到十几，开销可忽略。</summary>
+    static void PruneHits(long nowMs)
+    {
+        _stale.Clear();
+        foreach (var kv in _hits)
+        {
+            var a = kv.Key;
+            if (a.IsDestroyed || nowMs - kv.Value.Ms > HIT_HOLD_MS) _stale.Add(a);
+        }
+        for (int i = 0; i < _stale.Count; i++) _hits.Remove(_stale[i]);
+        _stale.Clear();
+    }
+
     /// <summary>血条等阶：妖王/终王（<c>BossBar</c>）= 3 &gt; 头目/精英（<c>EliteBar</c>）= 2 &gt;
     /// 小妖（<c>EnemyBar</c>）= 1 &gt; 血条没点亮（<c>None</c>）= 0 &gt; 玩家条（<c>PlayerBar</c>）= -1
     /// （玩家条不是怪，调用方直接跳过）。
@@ -480,7 +665,9 @@ public static class CombatTracker
     {
         if (_scans > 0)
         {
-            A11yLog.Info($"[CombatTracker] 本场扫战场 {_scans} 次（播报 {_spoken} 次），平均 {_totalScanMs / (double)_scans:F1} 毫秒/次"
+            A11yLog.Info($"[CombatTracker] 本场扫战场 {_scans} 次（播报 {_spoken} 次"
+                         + (_hitTicks > 0 ? $"，其中 {_hitTicks} 次念的是我正在攻击的单位" : "")
+                         + $")，平均 {_totalScanMs / (double)_scans:F1} 毫秒/次"
                          + "（每次＝遍历敌人缓存＋读血条数据＋算方位距离）");
         }
         ResetFight();
@@ -495,6 +682,12 @@ public static class CombatTracker
         _silentLogged = false;
         _boss = null;
         _bossName = "";
+        // 2026-11-05：打过谁的账也一并清（不然上一场的伤害会被当成"这一场我在打它"）
+        _hits.Clear();
+        _stale.Clear();
+        _hitTarget = null;
+        _hitName = "";
+        _hitTicks = 0;
     }
 
     /// <summary>水平距离（米）：UE 单位是厘米。**不用 3D**——与按键播报同口径，

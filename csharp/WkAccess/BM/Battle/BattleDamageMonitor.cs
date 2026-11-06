@@ -122,6 +122,9 @@ public static class BattleDamageMonitor
             if (ReferenceEquals(attacker, player))
             {
                 BattleSpeaker.OnMonsterDamage((int)dmg);
+                // 2026-11-05：战斗追踪拿这里当"我此刻在打谁"的唯一凭据（见 CombatTracker 类注释 ⑩）。
+                // 只是记账，不拦伤害、不改血量；开关关着时那边第一句就 return。
+                CombatTracker.NotePlayerHit(victim, dmg);
                 TryOneHitKill(victim);
             }
         }
