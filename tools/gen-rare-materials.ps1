@@ -69,7 +69,11 @@ foreach ($l in (Get-Content -LiteralPath (Join-Path $work 'ItemDesc-flat.txt') -
 # 2026-10-11: 2010 (gao-er-niang, a WINE, quality 3 = shang-pin) was added at the user's request --
 # a deliberate exception to the "quality >= 5 only" rule, so it is NOT in the quality filter
 # above; it sits in this explicit roster instead (same shape as 1998/1999).
-$roster = @(3967,3918,3925,3927,3954,3962, 3966,3926,3928,3924,3906,3917,3907,3905,3923,3961,3953,4025,3310, 1999,1998, 2010)
+$roster = @(3918,3925,3927,3954,3962, 3926,3928,3924,3906,3917,3907,3905,3923,3961,3953,4025,3310, 1999,1998, 2010)
+# 2026-11-05: 3966 (行蕴) / 3967 (识蕴) 从这份名单里**删掉**了 —— 用户要求「把稀罕材料概览里面的
+# 五蕴删掉，有主线站点提醒玩家收集五蕴了」。五蕴的五条（色/受/想/行/识）都已在 `story.json`
+# 的剧情站点里（含坐标与走法），概览再列一遍纯属重复，而且行蕴那个供奉点身上没有
+# `BUC_CollectionData`（见下方 2026-09-28 的考据注释），判据天生别扭。**别再往名单里加回 3966/3967。**
 $tier = @{ 1999 = 5; 1998 = 5 }
 
 # ---- map id -> chapter (decade rule, same as gen-chest-overview.ps1) -----------------------
@@ -476,7 +480,8 @@ $bossDrop = @(
     @{ item = 3925; boss = 'boss.baiyanmojun';       qty = 1 },
     @{ item = 3928; boss = 'boss.huiyuemojun';       qty = 1 },   # yaoshengjiao
     @{ item = 3923; boss = 'boss.huangmei';          qty = 1 },   # wanxiangyuanguang
-    @{ item = 3967; boss = 'boss.dashigandang';      qty = 1 },   # shiyun
+    # 3967 shiyun (识蕴) 2026-11-05 删除（用户口径：五蕴归剧情站点，不再进稀罕材料概览）。
+    # 删掉的原文留档：@{ item = 3967; boss = 'boss.dashigandang'; qty = 1 },
     @{ item = 3918; boss = 'boss.xiaohuanglong';     qty = 1 },   # jiahaijin
     @{ item = 3926; boss = 'boss.dudidawang';        qty = 1 },   # dudigou
     @{ item = 3924; boss = 'boss.bishuijinjingshou'; qty = 1 },   # jinjingshoujiao
@@ -858,7 +863,10 @@ foreach ($b in $bossDrop) {
 # is "土地婆-收集「行蕴」", and RoleCs.Task.QuestList holds {1400004 -> QuestStage.Finished} once
 # the item is picked up (live save proof: 1400001/1400003/1400004 all Finished, 1400005 absent,
 # matching "four yun taken, 识蕴 not").  Task stages are one-way, so the verdict never flips back.
-Add-Row 3966 4 'collect' 'PSD_Item_XiShuaiDaTing' (NS 'place.xingyun') '1713446270874-aec0ca464e4370cea0146f9d1af89370-HFS_Tudipo_Yun_C_1' 107512.7 -12876.9 -10663.6 '' '' 0 (NS 'collect.infoGuide') '' '1400004'
+# 2026-11-05 用户要求把这行**从概览里删掉**（原话：「直接把稀罕材料概览里面的五蕴删掉吧，
+# 有主线站点提醒玩家收集五蕴了」）。story.json 的剧情站点已有 色/受/想/行/识 五条（带坐标和
+# 走法），概览不再重复。下面这行 Add-Row 保留原文作考据留档，**不要再执行**。
+# Add-Row 3966 4 'collect' 'PSD_Item_XiShuaiDaTing' (NS 'place.xingyun') '1713446270874-aec0ca464e4370cea0146f9d1af89370-HFS_Tudipo_Yun_C_1' 107512.7 -12876.9 -10663.6 '' '' 0 (NS 'collect.infoGuide') '' '1400004'
 
 # ---- 6) wines & wine food: the "jiu yu jiushi" batch, 39 rows (2026-10-11) -------------------
 # User request 2026-10-11: catalog every wine (2001-2012 / 2019-2024) and every wine-soak item

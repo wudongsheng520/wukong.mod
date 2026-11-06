@@ -84,8 +84,13 @@ public sealed class RareSource
     /// 这是"还能不能买"的真值，`Done` 就是按它算的（见 <see cref="RareMaterialOverview.ResolveShop"/>）；
     /// 只额外用于播报。非 shop 行恒为 -1。</summary>
     public int Stock = -1;
-    /// <summary>shop 行专用：这是同一 (物品, 回, 商品id) 的第几行（1 起）。存档的购买记录只有
-    /// 商品 id + 总份数，没有"在哪个土地庙买的"，所以只能按行序切分：第 i 行算买到了 ⇔ 总数 ≥ i。
+    /// <summary>shop 行专用：这是同一 (物品, 回, 商品id, <b>商店组</b>) 的第几行（1 起）。
+    /// 只用来切分"一家店卖 N 份"的情形：第 i 行算买到了 ⇔ 本店本周目已买份数 ≥ i。
+    /// <para><b>2026-11-05 修</b>：原来键里没有商店组，于是"同一商品在几座土地庙各挂一行"
+    /// 被当成"一家店卖 5 份"——细金线 993953 在盘丝岭/隐·紫云山/火焰山/璧水洞/花果山各一行，
+    /// 用户在盘丝岭与紫云山各买一份（两处货架都剩 0）后，紫云山那行仍算 `已买1 &lt; 第2行` →
+    /// 报「未获取」，概览永远差 1 处，用户照它跑过去只听到「已售罄」。现在按商店组各自编号，
+    /// 每条商店行都是本店这一格自己的账。</para>
     /// 非 shop 行恒为 0。</summary>
     public int Ordinal;
     /// <summary>状态读到了吗。false = 两条路都失效（**不许**当成"没拿到"，菜单要念"状态未知"）。</summary>
@@ -143,6 +148,10 @@ public sealed class RareMaterial
 ///      （2026-09-28：蕴拾取物 `HFS_Tudipo_Yun_C` 身上只有 `BUC_InteractData` 且默认值
 ///       `f1=1`，`1` 在"什么都没拿"的初始档和"五蕴齐全"的档里一模一样 —— 退回那一支必然假报
 ///      "已获取"。见下 ⑤ 的任务阶段判据）。
+///      ★ 2026-11-05 补漏：**存档持久表那一支**（`ResolvePersistentTable`）当时还留着退回口径
+///      （采集行没有 `BUC_CollectionData` 时落到 `SetInteractState`），行蕴 3966 因此被钉成
+///      "未获取"、⑤ 再也进不去（实机：包里有 1 个行蕴、概览念「共1处，已拿到0处」）。现已改成
+///      与活体那条一样"什么都不设"。
 ///   ①b chest（宝箱）—— **只认 `AfterInactive(3)` = 已开**（2026-10-01 订正，见 ChestOverview 类注释）。
 ///      旧口径「1 或 3」是错的：`1` 是 `OnSendUpdateInteractGroup` 写的"此刻这个交互组不可交互"
 ///      默认桶，玩家什么都不用做它就会出现（一份"开局什么都没做"的存档里 661 条记录中 `3` 有 0 条、
@@ -176,7 +185,8 @@ public sealed class RareMaterial
 ///   ③ shop —— **先读货架 `RoleShop.ShopList[*].ItemList[*].StoreNum`（本周目口径）**，读不到才退回
 ///      `RoleCs.Shop.BuyRecords`（`Id` = 商品 ID、`Num` = **终身**买过几个；取 role 的写法同
 ///      MeditationOverview.cs:177）。tsv 里限购 N 就写 N 行，第 i 行"本周目已买"的判据 =
-///      本周目已买份数 >= i（`RareSource.Ordinal`，加载清单时按 (物品, 回, 商品id) 数出来的）。
+///      本周目已买份数 >= i（`RareSource.Ordinal`，加载清单时按 (物品, 回, 商品id, **商店组**)
+///      数出来的——同一商品挂在几座土地庙时，每座店各数各的，见 <see cref="NumberShopOrdinals"/>）。
 ///      **`Owned` = 终身总份数（只给文案念），不进分子。** 为什么换见 <see cref="ResolveShop"/>：
 ///      BuyRecords 跨轮回不清，而"删除"类商品二周目会重新上架 ⇒ 旧口径二周目虚报。
 ///   ④ boss —— 「**这一轮回**打没打过」读游戏自己的**死亡单位台账**
@@ -196,7 +206,9 @@ public sealed class RareMaterial
 ///      也就是说：就算之后把五蕴交给土地婆（材料消失），这一行仍然念「已获取」。
 ///      游戏自己也拿这个字段当"采集物被拿了吗"的判据（`BUS_CollectiontInteractComp.HasFinshPreTask`：
 ///      `item.Id == CollectionData.TaskId && item.Stage == QuestStage.Finished`）。
-///      tsv 第 18 列 `taskstage` 填了阶段 id 的行才走这条（现在只有行蕴 3966 = 1400004）：
+///      tsv 第 18 列 `taskstage` 填了阶段 id 的行才走这条（原来只有行蕴 3966 = 1400004；
+///      2026-11-05 行蕴已按用户要求从概览里删掉，所以**现在没有任何一行填这一列**，
+///      分支留着给以后"事件记录只存在任务表里"的来源用）：
 ///      Finished ⇒ 已获取；表里有但停在 Activated ⇒ 未获取；**表里压根没这条** ⇒ 这个阶段从没
 ///      激活过 ⇒ 未获取（依据同 boss 状态机那条"没记录 = 没发生"）；任务表读不到 ⇒ 什么都不设。
 ///   ⑥ 背包数量**不是判据**（2026-09-28 夜订正，用户当面指出）——
@@ -341,16 +353,20 @@ public static class RareMaterialOverview
         foreach (var s in list) s.OnlySource = count[s.ItemId] == 1;
     }
 
-    /// <summary>给 shop 行编号：同一 (物品, 回, 商品id) 的第 N 行 = 第 N 份。
-    /// 存档的购买记录只按商品 id 记总份数（同一个商品在多个土地庙共用一个计数），
-    /// 所以"这一处买到了吗"只能按行序切分（ResolveShop）。</summary>
+    /// <summary>给 shop 行编号：同一 (物品, 回, 商品id, <b>商店组</b>) 的第 N 行 = 这家店的第 N 份。
+    /// `ShopItem.StoreNum` 是**每座店各自一格**（`ReadStoreNum` 先按 `ShopId == ShopGroup` 精确命中，
+    /// 见那里的注释：细金线 993953 就是"五座店各一行"），所以序号必须按店分开数。
+    /// <para>2026-11-05 修（用户实机报告）：原来键里没有商店组 → 把五座店的行当成一家店的五份，
+    /// 第 2 行起永远算"还没买到第 N 份"，即使那家店已经卖空也照报「未获取」，
+    /// 概览因此虚报「还差 1 处」（细金线 8/9）。按店编号之后，每条店行的账只由本店货架决定。</para>
+    /// <para>同一座店真挂多行（限购 N 写 N 行）时行为不变：序号 1..N，第 i 行 ⇔ 本店已买 ≥ i。</para></summary>
     static void NumberShopOrdinals(List<RareSource> list)
     {
         var seen = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var s in list)
         {
             if (s.Kind != KindShop || s.GoodsId <= 0) continue;
-            string key = s.ItemId + "/" + s.Chapter + "/" + s.GoodsId;
+            string key = s.ItemId + "/" + s.Chapter + "/" + s.GoodsId + "/" + s.ShopGroup;
             seen.TryGetValue(key, out int n);
             n++;
             seen[key] = n;
@@ -719,6 +735,10 @@ public static class RareMaterialOverview
     /// **只读查询**：FindOrAllocBUCDataByGuid 会给没记录的目标凭空建一条 = 写存档，禁用。
     /// 采集物走 `BUCCollectionData.BeCollected`（全地图权威判据）；宝箱走交互状态。
     ///
+    /// ★ 2026-11-05：采集行在这份记录里**没有** `BUCCollectionData` 时（蕴拾取物就是这种），
+    /// 现在返回前**什么都不设**（Known 保持 false），把判定让给上面 ④ 的任务阶段；
+    /// 原来会落到下面的 `SetInteractState`，等于拿交互状态判采集，见类型注释 ① 末段。
+    ///
     /// ★ 2026-10-01：`FindBUCDataByGuid` 返回 false（表里没这条）时**算"未获取"**，不是"未知"。
     /// 理由：一周目开局游戏会把全游戏场景物预注册进存档，二周目重置后**只有进过的关卡才有记录**
     /// （实测：一周目第二回开篇档里第三~六回 171 个箱子全有记录；用户二周目实档第三回 54 个箱子
@@ -742,9 +762,24 @@ public static class RareMaterialOverview
             SetNotObtained(s, "存档持久表里没这条记录（本轮回没进过这块地图）");
             return;
         }
-        if (s.Kind == KindCollect && buc.BUCCollectionData != null)
+        // ★ 2026-11-05 修（行蕴 3966 实机案情：包里明明有 1 个行蕴，菜单却念"未获取"）：
+        //   采集行**只认 `BeCollected`**；这条记录里没有 `BUC_CollectionData` 就**什么都不设**，
+        //   留给 ④ 任务阶段（1400004「行蕴」= Finished ⇒ 已获取）来判。
+        //   原来这里顺手退回"交互状态"口径，把 Known=true / Done=false 钉死，④ 再也进不去 ——
+        //   而蕴拾取物 `HFS_Tudipo_Yun_C` 身上偏偏只有 `BUC_InteractData`（`f1` 恒为 1，
+        //   见类型注释 ① 末段，2026-09-28 就写死"不许退回这一支"），于是这一行永远念"未获取"。
+        if (s.Kind == KindCollect)
         {
-            SetCollected(s, buc.BUCCollectionData.BeCollected);
+            if (buc.BUCCollectionData != null)
+            {
+                SetCollected(s, buc.BUCCollectionData.BeCollected);
+            }
+            else
+            {
+                A11yLog.Info($"[RareMaterialOverview] 采集点记录里没有 BUC_CollectionData（不是采集组件），"
+                             + $"按类型注释①不拿交互状态当判据，留给任务阶段判: {s.Place} "
+                             + $"item={s.ItemId} taskstage={s.TaskStage}");
+            }
             return;
         }
         if (buc.BUCInteractData != null)
@@ -901,7 +936,10 @@ public static class RareMaterialOverview
     //      实证 —— `RoleBag` 字段 2（道具列表）里有 15 件酒食，其中正装在龙膏 2012 那 4 个槽上的
     //      龟泪/清虚道果/虎舍利/蜂山石髓**照样都在**，虎舍利还是 2 份（`RoleBag` 字段 5 = 酒列表）；
     //   ③ 因此"有记录"只前进不回头，不会出现"一会儿已获取、一会儿又没获取"的仪表跳动。
-    // 口径：**只取 Num >= 1，不报份数**（处数口径，与老规矩一致 —— 一件酒食在清单里就一行）。
+    // 判据口径：**`Num >= 1` 就算拿到**（处数口径 —— 一件酒食在清单里就一行，第 2 层那一行
+    // 说的是"这一处来源"，不是"第几份"）。
+    // 份数口径（2026-11-06 加）：只在**菜单第 1 层那一行**额外报「已获取N个，还差M个」，
+    // 见 WineFoodCount —— 12 款酒食能存 3 份（胆中珠 2323 就是用户点名的那件）。
     // 列表在、没这条 = **确定没拿到**（不是"未知"）；角色数据读不到 = 未知（保持 Known=false）。
 
     /// <summary>酒食：行囊道具列表里有这件东西（`Num >= 1`）就算拿到。见上面那段说明。</summary>
@@ -914,9 +952,34 @@ public static class RareMaterialOverview
         s.Known = true;
         s.Done = num >= 1;
         s.Bought = s.Done ? 1 : 0;
-        // 这一行同时就是 §4.7 要的"该 id 在行囊里的数量"日志（日后对账用）
+        // 这一行同时就是 §4.7 要的"该 id 在行囊里的数量"日志（日后对账用）；
+        // 2026-11-06 起带上**上限**（12 款酒食能存 3 份，菜单第 1 层要报"还差几个"）
         A11yLog.Info($"[RareMaterialOverview] 酒食按行囊道具列表判定: item={s.ItemId} {s.ItemName} "
-                     + $"行囊数量={num} → {(s.Done ? "已获取" : "未获取")}");
+                     + $"行囊数量={num} 上限{ItemCap.Get(s.ItemId)} → {(s.Done ? "已获取" : "未获取")}");
+    }
+
+    /// <summary>是不是**酒食（泡酒物）**——酒与酒食这批 id 里 2301~2329 那一段。
+    /// 只有这一段参与"按件计数"（酒 2001~2024 是系列永久解锁，一件就是一件，数份数没意义）。</summary>
+    public static bool IsWineFoodItem(int id) => id >= 2301 && id <= 2329;
+
+    /// <summary>酒食的**份数 + 上限**（2026-11-06 加，用户口径「酒类概览那个也要弄」：
+    /// 胆中珠这类能拿 3 个，只拿到 1 个时要念「已获取1个，还差2个」）。
+    /// <para>份数直接取 <see cref="Bag"/> 快照里的 `Num`（`ResolveBag` 已经在读，不新增读取路径）；
+    /// 上限取 <see cref="ItemCap"/>（`ItemDesc.CarryMax`：12 款是 3、其余 17 款是 1）。
+    /// `Known = false` = 行囊还没读到 → 调用方必须念「状态未知」，**不许**当成 0 份。</para>
+    /// <para>**只用在第 1 层那一行**（"这一件拿了几个"）；第 2 层一行就是"一处来源"（宝箱/货架/采集点），
+    /// 那里说"还差2个"会指错地方，一字不动。</para></summary>
+    public static (int Copies, int Cap, bool Known) WineFoodCount(int itemId)
+    {
+        // 和 Summary/BuildResolved 一个规矩：**每趟重读**，别吃上一趟的背包快照
+        // （刚捡到的酒食回到菜单要立刻算数；这个分支不经过 Summary，得自己清）
+        _bag = null;
+        var bag = Bag();
+        int cap = ItemCap.Get(itemId);
+        if (bag == null) return (0, cap, false);
+        bag.TryGetValue(itemId, out int num);
+        if (num < 0) num = 0;
+        return (num, cap, true);
     }
 
     // ── 背包（RoleCs.Bag.ItemList）—— 材料只给日志看（见类型注释 ⑥）；**酒食是判据**（ResolveBag）──
@@ -1140,7 +1203,15 @@ public static class RareMaterialOverview
     /// `ShopItem.StoreNum` = **这个货位此刻还剩几份**，扣减点就是买的那一刻
     /// （`b1ui-all.cs:214357-214365`：`if (shopItem.StoreNum < BuyNum) return ErrClientShopItemNotEnough;
     /// shopItem.StoreNum -= BuyNum;`）。对玩家来说"还能不能买"就是它。
-    /// tsv 里限购 N 写了 N 行，第 i 行"本周目已买"的判据 = 本周目已买份数 >= i。</summary>
+    /// tsv 里限购 N 写了 N 行，第 i 行"本周目已买"的判据 = 本周目已买份数 >= i。
+    ///
+    /// <para><b>2026-11-05 修（用户实机报告，细金线）</b>：`StoreNum` 是**每座店各自一格**
+    /// （`ReadStoreNum` 用 `ShopId == ShopGroup` 精确命中，就是为此），所以"第 i 行 = 第 i 份"只能
+    /// 在**同一座店**内部数。原来的序号是跨店数的（键里没有商店组），于是"五座店各卖一份"
+    /// 被当成"一家店卖五份"：用户在盘丝岭、隐·紫云山各买一份（两家货架都剩 0）后，
+    /// 紫云山那行按 `已买1 >= 第2行` 算成「未获取」，概览一直虚报「细金线 8/9、还差 1 处」，
+    /// 用户照它跑过去，店里念的是「已售罄」。现在序号按商店组分开，每行只看本店货架：
+    /// 货架剩 0（本店卖空）⇒ 这一处已获取；剩 > 0 ⇒ 未获取。</para></summary>
     static void ResolveShop(RareSource s)
     {
         int stock = ReadStoreNum(s);              // -1 = 读不到
@@ -1157,7 +1228,8 @@ public static class RareMaterialOverview
             s.Done = got;
             s.Bought = got ? 1 : 0;
             A11yLog.Info($"[RareMaterialOverview] 商店按货架判定: {s.Place} goods={s.GoodsId} 限购{s.Limit} "
-                         + $"货架剩{stock} → 本周目已买{boughtThisRun}，第{s.Ordinal}行={(got ? "已获取" : "未获取")}"
+                         + $"店{s.ShopGroup} 货架剩{stock} → 本店本周目已买{boughtThisRun}，"
+                         + $"本店第{s.Ordinal}行={(got ? "已获取" : "未获取")}"
                          + $"（终身累计 {num}）");
             return;
         }
@@ -1534,11 +1606,20 @@ public static class RareMaterialOverview
         // （2026-09-28：boss 状态一旦能报"未击败"，用户一定会试着让它带路，那句承诺就是空头支票）。
         // 其余来源（采集/宝箱/酒缸）2026-10-11 按用户口径压短：「不在这一片，先去××」。
         A11yTolk.Speak(s.Kind == KindBoss
-                           ? $"{s.Place}是 boss，概览不带路；自己过去打，打完再回来看状态"
+                           ? BossNote(s)
                            : $"不在这一片，先去{s.Place}",
                        interrupt: true, bypassSuppress: true);
         return false;
     }
+
+    /// <summary>boss 那一行的提示（2026-11-06 从"假导航"改成"提示"）：
+    /// boss 行**没有可站的活体**，导航/传送本来就走不通。以前 `BuildRareSourceList` 给它挂了一个
+    /// 「导航」动作，按下去只念这一句——玩家会以为按了能带路。现在动作撤掉，菜单直接念这句
+    /// （念完留在菜单里，见 `MenuListItem.Explain`），这里只负责出这句话，两处共用一份措辞。
+    /// 2026-09-28 的由来：boss 状态一旦能报"未击败"，用户一定会试着让它带路，
+    /// 所以那句承诺（"到了再打开概览就能带路"）是空头支票，不能许。</summary>
+    public static string BossNote(RareSource s)
+        => $"{s.Place}是 boss，概览不带路；自己过去打，打完再回来看状态";
 
     /// <summary>商店来源回车念的获取指引：第几回 + 哪家店 + 什么价 + 限购几个 + 你买过几个。
     /// 用户口径（手册 §3.3）：商店条目文案是「在第几章土地庙 / ××NPC 可购买」再补价格、限购、买过几个。

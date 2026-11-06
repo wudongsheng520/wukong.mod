@@ -69,7 +69,6 @@ itemid	itemname	alias	tier	ch	kind	level	place	guid	x	y	z	shopgroup	goodsid	limi
 3925	通天角		6	4	boss	PSD_Monster_BaiYanMoJun	黄花观·百眼魔君	UGuid.PSD.BaiYanMoJun	74690.7	142629.6	51989.5			0	击败后获取	403007	
 3928	妖生角		5	4	boss	ZYS01_Seq_MRXG02	盘丝岭·隐·紫云山·晦月魔君	UGuid.ZYS.MRXG	11609.4	38255	8256.6			0	击败后获取	803002	
 3923	万象圆光		5	3	boss	LYS_Monster_HMPhaseOne	小西天·小雷音寺·黄眉	UGuid.LYS.HuangMei.Small	-232012	-105366.6	-14532.7			0	击败后获取	303004	
-3967	识蕴		6	6	boss	BYS_Monster_SGD	花果山·大石敢当	UGuid.SL.sgd	-280334	-89581.9	-7170.4			0	击败后获取	603001	
 3918	架海筋		6	4	boss	PSD_Monster_Dage	盘丝洞-3·小黄龙	UGuid.PSD.Dage	151383	-18715	47			0	击败后获取	402012	
 3926	毒敌钩		5	4	boss	ZYS01_Monster_XieZi	盘丝岭·隐·紫云山·毒敌大王	UGuid.ZYS.XieZi.Fight	-18513.7	-5568.8	2272.1			0	击败后获取	803001	
 3924	金睛兽嚼		5	5	boss	BSD02_seq_JJS	火焰山·隐·璧水洞·璧水金睛兽	UGuid.BSD.JJS	97967.5	-75928.6	20724.5			0	击败后获取	703001	
@@ -133,7 +132,6 @@ itemid	itemname	alias	tier	ch	kind	level	place	guid	x	y	z	shopgroup	goodsid	limi
 3962	先天锟钢		6	5	boss	HYS_Monster_HHE	火焰山·夜叉王	UGuid.HYS.YeChaWang	-27929.2	95112.4	39614.1			0	击败后获取	503004	
 3962	先天锟钢		6	6	boss	MS_b01_Cpt040_seq010	隐·梅山·梅见峰（二郎显圣真君）	UGuid.EndB.YangJian	809063	797676	115552			0	击败后获取	603003	
 3962	先天锟钢		6	6	boss	ENDA02_Monster	花果山·石卵-石中境（大圣残躯）		-9807	-2285	6555			0	击败后获取	603002	
-3966	行蕴		5	4	collect	PSD_Item_XiShuaiDaTing	盘丝岭·盘丝洞-濯垢泉（水池）	1713446270874-aec0ca464e4370cea0146f9d1af89370-HFS_Tudipo_Yun_C_1	107512.7	-12876.9	-10663.6			0	攻略位置：濯垢泉外的水池		1400004
 2010	羔儿酿		3	2	wine	HFM02_Start_Item_Treasure	黄风岭·沙门村-村外附近	1721234900417-6b25c5f04b1967cd5863e485d95e3cd9-BP_JiuSpawner_05_C_1	-55813.9	-64722.7	4057			0			
 2009	蓝桥风月		5	3	wine	LYS_Item_Treasure_FrontMountain	小西天·苦海-苦海北岸附近	1721237063740-6b25c5f04b1967cd5863e485d95e3cd9-BP_JiuSpawner_13_C_1	-34154.4	-265135.2	-28070.8			0			
 2019	琼浆		5	3	wine	LYS_Item_Treasure_OutsideTemple	小西天·极乐谷-罪业塔林附近	1721238832773-6b25c5f04b1967cd5863e485d95e3cd9-BP_JiuSpawner_10_C_1	-144785.5	-255473.8	-33181.2			0			
