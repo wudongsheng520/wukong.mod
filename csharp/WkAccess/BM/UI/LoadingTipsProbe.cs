@@ -1,10 +1,12 @@
 ﻿using WkAccess.A11y;
+using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
 using b1;
 using b1.EventDelDefine;
 using b1.Localization;
 using b1.Plugins.AsyncLoadingScreen;
 using ResB1;
+using UnrealEngine.SlateCore;
 
 namespace WkAccess.BM.UI;
 
@@ -33,6 +35,8 @@ public static class LoadingTipsProbe
     static b1.EventDelDefine.Del_Void? _onWaitBegin;
     static b1.EventDelDefine.Del_Void? _onWaitEnd;
     static b1.EventDelDefine.Del_Void? _onPostFetch;
+    static b1.EventDelDefine.Del_Void_FKeyEvent? _onKeyDown;
+    static b1.EventDelDefine.Del_Void_FPointerEvent? _onMouseDown;
     static int _registered;                    // 本批注册条数（补丁回调累加）
     static int _gen;                           // 第几次加载（日志里好对上号）
     static long _openTick;
@@ -73,6 +77,8 @@ public static class LoadingTipsProbe
                 if (_onWaitBegin != null) _events.Evt_PostLoadingScreenWaitUserInputBegin -= _onWaitBegin;
                 if (_onWaitEnd != null) _events.Evt_PostLoadingScreenWaitUserInputEnd -= _onWaitEnd;
                 if (_onPostFetch != null) _events.Evt_BGW_PostFecthLoadingTipsFinish -= _onPostFetch;
+                if (_onKeyDown != null) _events.Evt_OnKeyDownEvent -= _onKeyDown;
+                if (_onMouseDown != null) _events.Evt_OnMouseButtonDownEvent -= _onMouseDown;
             }
         }
         catch (Exception ex)
@@ -103,8 +109,12 @@ public static class LoadingTipsProbe
             col.Evt_PostLoadingScreenWaitUserInputBegin += _onWaitBegin;
             col.Evt_PostLoadingScreenWaitUserInputEnd += _onWaitEnd;
             col.Evt_BGW_PostFecthLoadingTipsFinish += _onPostFetch;
+            _onKeyDown ??= OnKeyDown;
+            _onMouseDown ??= OnMouseDown;
+            col.Evt_OnKeyDownEvent += _onKeyDown;
+            col.Evt_OnMouseButtonDownEvent += _onMouseDown;
             _events = col;
-            A11yLog.Info("[贴士探针] ✅ 已订加载屏 5 个事件（开屏/关屏/等按键起止/预取完成）");
+            A11yLog.Info("[贴士探针] ✅ 已订加载屏 5 个事件 + 键盘/鼠标按下（只记加载页期间）");
         }
         catch (Exception ex)
         {
@@ -181,8 +191,49 @@ public static class LoadingTipsProbe
         _sampler = null;
     }
 
-    static void Sample()
+    // ── 2026-11-07 夜 三版：加载页期间把按键/鼠标也记下来 ─────────────────────────
+    // 为什么：默认模式不自动翻已经铁了；剩下的问题是「关掉自动关闭后，玩家按 Q/E 翻页」时
+    // 我们能不能实时知道。向前翻会让 GetLastUseTips 变长（能读到），**往回翻（Q）大概率不变**，
+    // 所以得看按键事件在加载页里到底收不收得到（那会儿游戏锁着输入，不一定给）。
+    static bool IsLoadingUp()
     {
+        try
+        {
+            var gi = GetGameInstance();
+            return gi != null && gi.GetCurLoadingScreenState() != EGSLoadingScreenState.Idle;
+        }
+        catch { return false; }
+    }
+
+    static void OnKeyDown(FKeyEvent e)
+    {
+        if (!_alive || !IsLoadingUp()) return;
+        try
+        {
+            var key = UGSE_EngineFuncLib.GetInputKey(e);
+            A11yLog.Info($"[贴士探针] 加载中按键：{key}（@{Elapsed()} ms，清单={UsedCount()}）");
+        }
+        catch (Exception ex) { A11yLog.Warning($"[贴士探针] 记按键失败: {ex.GetType().Name}"); }
+    }
+
+    static void OnMouseDown(FPointerEvent e)
+    {
+        if (!_alive || !IsLoadingUp()) return;
+        A11yLog.Info($"[贴士探针] 加载中鼠标按下（@{Elapsed()} ms，清单={UsedCount()}）");
+    }
+
+    static int UsedCount()
+    {
+        try
+        {
+            var gi = GetGameInstance();
+            var used = gi?.GetLastUseTips();
+            return used?.Count ?? -1;
+        }
+        catch { return -1; }
+    }
+
+    static void Sample()    {
         if (!_alive) { StopSampler(); return; }
         try
         {
