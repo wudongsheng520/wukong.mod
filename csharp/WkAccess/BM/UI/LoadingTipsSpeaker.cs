@@ -3,6 +3,7 @@ using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
 using b1;
 using b1.EventDelDefine;
+using b1.Plugins.AsyncLoadingScreen;
 
 namespace WkAccess.BM.UI;
 
@@ -22,6 +23,13 @@ namespace WkAccess.BM.UI;
 /// <para><b>开屏先闭嘴 0.3 秒（只护这一局第一次开口）</b>（2026-11-07 20:36 实机）：卡上往往先留着上一屏的旧字
 /// （或卡自带的样例字「尽情翻滚」），游戏随后才写本次的贴士——那次只差 6ms，但我们头一拍就读到了旧字。
 /// 所以这一局第一次要念之前先等 <see cref="OpenQuietMs"/>；念过一条之后去重就认得旧字，不再等。</para>
+///
+/// <para><b>连战 / 复战那一屏念的是说书旁白</b>（2026-11-08 实机盘点落地，见 <see cref="TickBossRush"/>）：
+/// 游戏自己的加载类型会给出 <c>BossRush</c>，那一屏的卡上显示两块旁白控件——
+/// 连战 <c>TxtDifficultyDescIterations</c>（「那三百余精…」）、复战 <c>TxtDifficultyDescRechallenge</c>
+/// （「泼怪物…」）。**只念旁白**（用户口径：组名/难度/Boss 名玩家选的时候已经知道了），
+/// 别的字一律不碰——卡上还有两块一直显示的占位字「名字名字」，扫全卡会念错。
+/// 一屏念一次、跨屏不去重：连战每打一场都会重新开屏，旁白每场都要念。</para>
 ///
 /// <para><b>怎么拿到这张卡</b>：<c>UnrealEngine.Runtime.UObjectHash.GetObjectsOfClass&lt;UUserWidget&gt;()</c>
 /// 是引擎包装层公开的全库对象枚举（USharp 自己的 <c>TObjectIterator</c> 就包着它），加载卡必然在其中；
@@ -180,8 +188,116 @@ public static class LoadingTipsSpeaker
         _hiddenLogged = false;
         _residualLogged = false;
         _nameMismatchLogged = false;
-        A11yLog.Info($"[加载贴士] ── 第 {_gen} 次加载屏打开，开始盯屏幕上那两行字 ──");
+        _brType = QueryBossRush();
+        _brDescW = null;
+        A11yLog.Info($"[加载贴士] ── 第 {_gen} 次加载屏打开（类型={TypeName()}）{(_brType ? "，连战/复战档" : "")} ──");
     }
+
+    // ── 连战 / 复战：卡上那段说书旁白（2026-11-08 实机盘点后落地） ────────────────
+    // 实机（BUI_LoadingV2_C，两张卡长在同一张控件里，按类型显示其中一套）：
+    //   连战档显示：TxtGroupDifficulty（组名）/ TxtDifficultyTitleIterations（难度）
+    //              / TxtDifficultyDescIterations（旁白：那三百余精…）/ TxtNameIterations（本场 Boss）
+    //   复战档显示：TxtNameRechallenge（Boss）/ TxtDifficultyTitleRechallenge（难度）
+    //              / TxtDifficultyDescRechallenge（旁白：泼怪物…）
+    // 另有 SubfixTxtRuby 两块**一直显示**的设计稿占位字「名字名字」——所以绝不能扫全卡，
+    // 只认准这两块旁白控件（用户 2026-11-07 口径：只念旁白，组名/难度/Boss 名玩家选的时候已经知道了）。
+    static bool _brType;                    // 这一屏是不是连战/复战档（游戏自己的加载类型）
+    static UWidget? _brDescW;               // 缓存：旁白控件（两套里屏上那块）
+
+    /// <summary>这一屏是不是连战/复战档（游戏自己的加载类型）——两张卡的读法不同，得先问。</summary>
+    static bool QueryBossRush()
+    {
+        try
+        {
+            var w = _world;
+            if (w == null) return false;
+            var gi = BGWGameInstanceCS.Get(w);
+            return gi != null && gi.GetCurLoadingScreenType() == EGSLoadingScreenType.BossRush;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>类型的可读名（日志用）。</summary>
+    static string TypeName()
+    {
+        try
+        {
+            var w = _world;
+            if (w == null) return "?";
+            var gi = BGWGameInstanceCS.Get(w);
+            return gi == null ? "?" : gi.GetCurLoadingScreenType().ToString();
+        }
+        catch { return "?"; }
+    }
+
+    /// <summary>设计稿里的样例旁白（那句诗）：屏上还是它就是游戏还没写本次的旁白，不念。</summary>
+    const string SampleNarration = "逢时多难战兢兢";
+
+    /// <summary>
+    /// 连战/复战那一屏：只念屏上那段说书旁白，别的字一概不念（组名/难度/Boss 名玩家选的时候已经知道）。
+    /// 一屏只念一次（旁白在同一屏里不会变）；跨屏不去重——连战每打一场都会重新开屏，旁白每场都要念。
+    /// </summary>
+    static void TickBossRush()
+    {
+        // 开屏头 0.3 秒先闭嘴：卡上这会儿可能还是上一屏留下的字/样例诗。
+        if (Environment.TickCount - _openMs < OpenQuietMs) return;
+        if (_spoken > 0) return;                       // 这一屏已经念过了
+
+        var w = FindBossRushNarration();
+        if (w == null) return;
+        string text = Narration(ReadText(w));
+        if (text.Length == 0) return;                  // 卡还没写字
+        if (text.IndexOf(SampleNarration, StringComparison.Ordinal) >= 0) return;  // 样例诗，等真旁白
+
+        _brDescW = w;
+        _spoken++;
+        _spokeEver = true;
+        try
+        {
+            A11yTolk.Speak(text, interrupt: false);
+            string brief = text.Length > 24 ? text.Substring(0, 24) + "…" : text;
+            A11yLog.Info($"[加载贴士] 连战旁白：{brief}");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[加载贴士] 连战旁白播报异常: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>在卡里找"屏上正显示着"的那块旁白控件（连战 / 复战各一块，游戏只显示其中一块）。</summary>
+    static UWidget? FindBossRushNarration()
+    {
+        var w = _brDescW;
+        if (w != null && OnScreen(w) && Narration(ReadText(w)).Length > 0) return w;
+        _brDescW = null;
+        var card = _card;
+        if (card == null) return null;
+        string[] names = { "TxtDifficultyDescIterations", "TxtDifficultyDescRechallenge" };
+        foreach (var n in names)
+        {
+            var x = FindInside(card, n);
+            if (x == null || !OnScreen(x)) continue;
+            if (Narration(ReadText(x)).Length == 0) continue;
+            return x;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 旁白清洗：剥富文本标记、压空白，再去掉屏上那对中文引号（“…”）和首尾的标点空白。
+    /// 实机内容形如：<c>“那三百余精，一齐拥上，把行者围在垓心。 好大圣，公然无惧，使一条棒，左冲右撞，后抵前遮。”</c>
+    /// </summary>
+    static string Narration(string raw)
+    {
+        string s = Plain(raw);
+        if (s.Length == 0) return "";
+        s = s.Trim('“', '”', '"', ' ', '　');
+        // 屏上是"…围在垓心。 好大圣…"（句号后有个空格），把中文标点两边的空白去掉，念着才顺。
+        s = System.Text.RegularExpressions.Regex.Replace(
+            s, @"\s+(?=[，。！？：；、])|(?<=[，。！？：；、])\s+", "");
+        return s;
+    }
+
 
     static void OnWaitBegin()
     {
@@ -227,7 +343,9 @@ public static class LoadingTipsSpeaker
                 }
                 return;
             }
-            TickByScreen();
+            // 连战/复战那一屏念的是说书旁白，普通屏念的是小贴士——两条读法不一样。
+            if (_brType) TickBossRush();
+            else TickByScreen();
         }
         catch (Exception ex)
         {
@@ -335,7 +453,8 @@ public static class LoadingTipsSpeaker
     {
         try
         {
-            if (_card != null && _card.IsValidLowLevel() && _descW != null && _descW.IsValidLowLevel())
+            if (_card != null && _card.IsValidLowLevel()
+                && (_brType || (_descW != null && _descW.IsValidLowLevel())))
                 return true;
         }
         catch { }
@@ -383,6 +502,14 @@ public static class LoadingTipsSpeaker
                    ?? FindInside(w, "TextTips");
         if (desc == null)
         {
+            // 连战/复战那一屏读的是另外两块旁白控件（见 TickBossRush）：贴士那两行认不出也能干。
+            if (_brType && (FindInside(w, "TxtDifficultyDescIterations") != null
+                            || FindInside(w, "TxtDifficultyDescRechallenge") != null))
+            {
+                _card = w; _titleW = title; _descW = null;
+                A11yLog.Debug($"[加载贴士] 找到连战/复战卡（{cn}）：读旁白那块，贴士控件不着也认");
+                return true;
+            }
             // 卡认出来了、字没认出来：多半是游戏改了控件名，说一声就够（不再倒查控件树）。
             if (!_nameMismatchLogged)
             {
