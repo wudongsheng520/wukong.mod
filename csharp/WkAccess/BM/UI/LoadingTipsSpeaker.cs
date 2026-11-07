@@ -19,9 +19,9 @@ namespace WkAccess.BM.UI;
 /// 是旧版本导出的，上面写的 <c>TextTitle</c> / <c>TextDescribe</c> 在当前版本里**已经不存在**（全库检索 0 个），
 /// 现名是 <c>TitleTxt</c> / <c>TipsTxt</c>。旧名保留成备选，认不出新名时才用。</para>
 ///
-/// <para><b>开屏先闭嘴 0.3 秒</b>（2026-11-07 20:36 实机）：卡上往往先留着上一屏的旧字
+/// <para><b>开屏先闭嘴 0.3 秒（只护这一局第一次开口）</b>（2026-11-07 20:36 实机）：卡上往往先留着上一屏的旧字
 /// （或卡自带的样例字「尽情翻滚」），游戏随后才写本次的贴士——那次只差 6ms，但我们头一拍就读到了旧字。
-/// 所以开屏后 <see cref="OpenQuietMs"/> 内不念、也不记成"上次念过的"，等游戏把字写好再开口。</para>
+/// 所以这一局第一次要念之前先等 <see cref="OpenQuietMs"/>；念过一条之后去重就认得旧字，不再等。</para>
 ///
 /// <para><b>怎么拿到这张卡</b>：<c>UnrealEngine.Runtime.UObjectHash.GetObjectsOfClass&lt;UUserWidget&gt;()</c>
 /// 是引擎包装层公开的全库对象枚举（USharp 自己的 <c>TObjectIterator</c> 就包着它），加载卡必然在其中；
@@ -71,6 +71,7 @@ public static class LoadingTipsSpeaker
     static bool _nameMismatchLogged;           // 每次开屏一次：卡找到了、但里面的控件名对不上
     static bool _hiddenLogged;                 // 每次开屏一次：卡被藏着时不念（只打 Debug）
     static bool _residualLogged;               // 每次开屏一次：新屏上还是上一张的残影（只打 Debug）
+    static bool _spokeEver;                    // 这一局念过贴士没有（开屏静默窗只护第一次；跨加载不清）
 
     /// <summary>
     /// 开屏后等这么久（毫秒）字还没换，就当"这次真的是同一则"补念。
@@ -79,11 +80,13 @@ public static class LoadingTipsSpeaker
     const int ResidualGraceMs = 3000;
 
     /// <summary>
-    /// 开屏后先闭嘴这么久（毫秒），这期间卡上写什么都不念、也不记成"上次念过的"。
+    /// 开屏后先闭嘴这么久（毫秒），只在这一局**还没念过任何贴士**时生效（见 <see cref="_spokeEver"/>）。
     /// 2026-11-07 20:36 实机（选存档进画中世界）：开屏后 21ms 卡上还是上一屏留下的
     /// 「尽情翻滚」长文，再过 6ms 才变成「采集」——头一拍那段旧字被当成新内容念了出去。
     /// 卡上先摆着旧字/设计时样例字、游戏随后才写新贴士，是这屏的常态；等 0.3 秒再读，
     /// 等到的就是真贴士。300 是用户定的（先提 500，用户要更快）。
+    /// 念过一条之后就认得"上次念的是哪句"了，旧字靠去重就能挡，所以不再等——
+    /// 用户反馈"平常游玩时 0.3 秒延迟明显"，2026-11-07 21:00 收窄到只护第一屏。
     /// </summary>
     const int OpenQuietMs = 300;
 
@@ -235,9 +238,10 @@ public static class LoadingTipsSpeaker
     /// <summary>读屏：屏幕上那两行字变了就念。文字一样（同一张卡留在屏上）就闭嘴。</summary>
     static void TickByScreen()
     {
-        // 开屏头 0.3 秒闭嘴上岗：这期间卡上多半还是上一屏的旧字（或卡自带的样例字），
-        // 游戏紧接着才写本次的贴士。这段时间读到的字既不念、也不算"上次念过的"。
-        if (Environment.TickCount - _openMs < OpenQuietMs) return;
+        // 开屏头 0.3 秒闭嘴上岗——**只在这一局还没念过任何贴士时**：那会儿卡上多半还是上一屏的旧字
+        // （或卡自带的样例字），游戏紧接着才写本次的贴士；而我们手里没有"上次念过什么"可以对照。
+        // 念过一条之后去重就认得旧字了，所以之后的加载一律不等（用户 2026-11-07 反馈延迟明显）。
+        if (!_spokeEver && Environment.TickCount - _openMs < OpenQuietMs) return;
 
         // "真显示了才念"（2026-11-07 用户口径）：控件被藏起来/收起来时不念。
         // 开游戏时也会开一次加载屏（读盘进主菜单），那次卡上可能压根没画贴士——靠这一步挡住。
@@ -271,6 +275,7 @@ public static class LoadingTipsSpeaker
         }
         _lastScreenText = text;
         _spoken++;
+        _spokeEver = true;
         try
         {
             A11yTolk.Speak(text, interrupt: false);
