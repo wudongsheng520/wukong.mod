@@ -133,6 +133,9 @@ public sealed class WkAccess : ICSharpMod
         // 主路是页 85 的后置补丁（2026-11-04 起），事件订阅只是备路；这里只置存活标志，
         // 备路订阅由 SceneMonitor 的退避闸调 TryInit 完成（零轮询）。
         ChapterCardAnnouncer.Start();
+        // 加载小贴士探针（2026-11-07 夜，**只写日志、不出声**）：回答"一批贴士到底只放一张还是自己翻"。
+        // 事件订阅由 SceneMonitor 的退避闸调 TryInit 完成；条数靠 LoadingTipsProbePatch 数注册次数。
+        LoadingTipsProbe.Start();
         // 成就播报（2026-11-04 改挂"完成"那一拍，同批完成的几条攒成一句）：复位记账和攒稿。
         AchievementAnnouncer.Start();
         PageHintDetector.OnPageEnter += OnPageHintEnter;
@@ -312,6 +315,10 @@ public sealed class WkAccess : ICSharpMod
         // VILocalizationName.UpdateChapterName（页 85 淡入那一拍必调，拿得到章节号）；
         // 事件订阅 Evt_UI_PlayLoadingAdaptor 只作备路（那晚没回调进来，见补丁类注释）。
         ChapterCardPatch.Apply(_harmony);
+
+        // 加载小贴士探针（2026-11-07 夜，只写日志）：只数「这一批注册了几条贴士」，
+        // 跟关屏时 GetLastUseTips 的条数一比，就知道屏幕是只放一张还是自己往后翻。
+        LoadingTipsProbePatch.Apply(_harmony);
 
         // 成就播报（2026-11-03，2026-11-04 换钩子，计划 §三）：
         // 主路挂"成就完成"那一拍（AchievementListener，跟平台/UI 无关，Steam 在线也响）；
@@ -517,6 +524,7 @@ public sealed class WkAccess : ICSharpMod
         BannerHold.Stop();   // 击败横幅占用闸（2026-10-17）：废止在飞的哨子/护栏回调 + 丢掉压着的播报
         CgSpeaker.Stop();   // 剧情 CG 状态（2026-09-18）：退订游戏电影事件 + 复位（防热重载后残留"CG 中"把导航静默死）
         ChapterCardAnnouncer.Stop();   // 章节开头播报（2026-11-03）：退订 Evt_UI_PlayLoadingAdaptor
+        LoadingTipsProbe.Stop();       // 加载小贴士探针（2026-11-07）：退订 5 个加载屏事件
         AchievementAnnouncer.Stop();   // 成就播报（2026-11-04）：作废在途攒稿，旧程序集不再开口
         InvisibleMonitor.Stop();   // 无限隐身轮询（2026-08-16）：停轮询并移除隐身状态
         SkillCdMonitor.Stop();     // 技能无冷却轮询（设置菜单 → 战斗辅助，2026-09-24）：停轮询并摘掉 33 号状态
