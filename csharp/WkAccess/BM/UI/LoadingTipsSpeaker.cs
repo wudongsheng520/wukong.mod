@@ -189,8 +189,26 @@ public static class LoadingTipsSpeaker
         _hiddenLogged = false;
         _residualLogged = false;
         _nameMismatchLogged = false;
-        _brType = QueryBossRush();
-        A11yLog.Info($"[加载贴士] ── 第 {_gen} 次加载屏打开（类型={TypeName()}）{(_brType ? "，连战/复战档" : "")} ──");
+
+        // 问一次游戏：这一屏是哪种加载。连战/复战档（BossRush）读法不同，先分岔。
+        string typeName = "?";
+        _brType = false;
+        try
+        {
+            var w = _world;
+            if (w != null)
+            {
+                var gi = BGWGameInstanceCS.Get(w);
+                if (gi != null)
+                {
+                    var t = gi.GetCurLoadingScreenType();
+                    typeName = t.ToString();
+                    _brType = t == EGSLoadingScreenType.BossRush;
+                }
+            }
+        }
+        catch { }
+        A11yLog.Info($"[加载贴士] ── 第 {_gen} 次加载屏打开（类型={typeName}）{(_brType ? "，连战/复战档" : "")} ──");
     }
 
     // ── 连战 / 复战：卡上那段说书旁白（2026-11-08 实机盘点后落地） ────────────────
@@ -201,36 +219,10 @@ public static class LoadingTipsSpeaker
     //              / TxtDifficultyDescRechallenge（旁白：泼怪物…）
     // 另有 SubfixTxtRuby 两块**一直显示**的设计稿占位字「名字名字」——所以绝不能扫全卡，
     // 只认准这几块认得出名字的控件。
-    static bool _brType;                    // 这一屏是不是连战/复战档（游戏自己的加载类型）
-
-    /// <summary>这一屏是不是连战/复战档（游戏自己的加载类型）——两张卡的读法不同，得先问。</summary>
-    static bool QueryBossRush()
-    {
-        try
-        {
-            var w = _world;
-            if (w == null) return false;
-            var gi = BGWGameInstanceCS.Get(w);
-            return gi != null && gi.GetCurLoadingScreenType() == EGSLoadingScreenType.BossRush;
-        }
-        catch { return false; }
-    }
-
-    /// <summary>类型的可读名（日志用）。</summary>
-    static string TypeName()
-    {
-        try
-        {
-            var w = _world;
-            if (w == null) return "?";
-            var gi = BGWGameInstanceCS.Get(w);
-            return gi == null ? "?" : gi.GetCurLoadingScreenType().ToString();
-        }
-        catch { return "?"; }
-    }
+    static bool _brType;                    // 这一屏是不是连战/复战档（开屏那一拍问一次游戏，见 OnOpen）
 
     /// <summary>
-    /// 连战/复战那一屏：念「Boss 名。难度。说书旁白」（用户 2026-11-08 追加：名字和难度也念）。
+    /// 连战/复战那一屏：念「组名。Boss 名。难度。说书旁白」（复战没有组名）。
     /// 别的字一概不碰——卡上还有两块一直显示的占位字「名字名字」。
     /// 一屏只念一次（旁白在同一屏里不会变）；跨屏不去重——连战每打一场都会重新开屏，旁白每场都要念。
     /// </summary>
