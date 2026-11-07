@@ -239,8 +239,9 @@ public static class LoadingTipsSpeaker
     /// </summary>
     static void TickBossRush()
     {
-        // 开屏头 0.3 秒先闭嘴：卡上这会儿可能还是上一屏留下的字/样例诗。
-        if (Environment.TickCount - _openMs < OpenQuietMs) return;
+        // 开屏头 0.3 秒先闭嘴——规则与贴士那屏一致：**只在这一局还没念过任何东西时**才等。
+        // 念过之后，卡上就算还留着上一场的旁白，那也是同一段该念的话，不必等（用户 2026-11-08 反馈延迟太明显）。
+        if (!_spokeEver && Environment.TickCount - _openMs < OpenQuietMs) return;
         if (_spoken > 0) return;                       // 这一屏已经念过了
 
         var w = FindBossRushNarration();
