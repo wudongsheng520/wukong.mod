@@ -1677,8 +1677,14 @@ internal static class BuildInfo
     ///      c) 战斗主界面双击右摇杆 → 「视角回中」；锁着怪时双击 → 「原生锁定中」；
     ///      d) 长按右摇杆 0.5 秒 → 「已全部解锁，共N个」（没锁时说「没有锁定的目标」）；松手不该再补一次回中；
     ///      e) 长按 X / 长按 RB → 不该出现「已全部解锁」，X 的交互与 RB 的疾奔照旧。
-    ///   记录：`docs\锁怪目标缓存与手柄右摇杆-20261107.md`。
-    internal const string ModVersion = "26.11.06";
+    ///      f) 章节宝箱概览第 5 章那只没开的棺材 → 名字是「火焰山·火燎二关」（不再是「水火道」）。
+    ///   记录：`docs\锁怪目标缓存与手柄右摇杆-20261107.md`、`docs\宝箱概览-锚点重标-20261031.md` §七。
+    ///   **稳定版 26.11.07**（11-07 上午打包，用户原话："打包现在我游戏用的MOD，弄成最新版的稳定版压缩包…
+    ///   压缩包版本就是今天日期"）：内容 = 上面这些（锁怪缓存修复、双击右摇杆回中、长按右摇杆 0.5 秒解锁、
+    ///   宝箱锚点修正），代码与 `8b239c6` / `453573c` 一字不差；**本版只改 `ModVersion` 与本段注释**。
+    ///   构建 0 错误（35 个可空性警告，全是既有可空性问题）→ `tools\package-stable.ps1 -Version 26.11.07`
+    ///   （`-p:Stable=true`：包里 DLL 现场编译，不覆盖开发机那份调试版），三道自检见打包输出。
+    internal const string ModVersion = "26.11.07";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
