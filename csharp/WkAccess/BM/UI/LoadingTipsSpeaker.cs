@@ -7,19 +7,23 @@ using b1.EventDelDefine;
 namespace WkAccess.BM.UI;
 
 /// <summary>
-/// 加载小贴士播报（2026-11-07。主路 = 读屏，兜底 = 读游戏账本；零定时器、零线程）。
+/// 加载小贴士播报（2026-11-07 定稿。只有一条路 = 读屏；零定时器、零线程）。
 ///
-/// <para><b>主路：读屏幕上那两行字</b>（2026-11-07 二改，用户思路"直接看屏幕上显示的是哪张卡"）。
-/// 加载卡是 UMG 控件 <c>BUI_LoadingV2</c>，控件树里
-/// <c>MainCon/CanvasPanel_145/TextTitle</c> 是标题、<c>TextDescribe</c> 是正文
-/// （树结构见 <c>docs\archive-ue4ss\BUI.WidgetTree\BUI_LoadingV2_C.txt</c>）。
+/// <para><b>读屏幕上那两行字</b>（2026-11-07 二改，用户思路"直接看屏幕上显示的是哪张卡"）。
+/// 加载卡是 UMG 控件 <c>BUI_LoadingV2</c>，卡里
+/// <c>TitleTxt</c>（普通文本）是这一则的标题、<c>TipsTxt</c>（**富文本**）是正文。
 /// 我们每帧读这两行字，跟"上次念过的"比：变了就念。**所以往回翻（Q）、来回翻、游戏自己翻都会念**——
 /// 文字变了就是换了卡，这比游戏那份只增不减的账本强。</para>
 ///
+/// <para><b>控件名以实机为准</b>（2026-11-07 实机核对）：<c>docs\archive-ue4ss\BUI.WidgetTree\BUI_LoadingV2_C.txt</c>
+/// 是旧版本导出的，上面写的 <c>TextTitle</c> / <c>TextDescribe</c> 在当前版本里**已经不存在**（全库检索 0 个），
+/// 现名是 <c>TitleTxt</c> / <c>TipsTxt</c>。旧名保留成备选，认不出新名时才用。</para>
+///
 /// <para><b>怎么拿到这张卡</b>：<c>UnrealEngine.Runtime.UObjectHash.GetObjectsOfClass&lt;UUserWidget&gt;()</c>
 /// 是引擎包装层公开的全库对象枚举（USharp 自己的 <c>TObjectIterator</c> 就包着它），加载卡必然在其中；
-/// 按类名 <c>BUI_LoadingV2</c> 认，再用 <c>GSUIUtil.FindChildWidget</c> 取两个文本控件缓存起来。
-/// 只用"找控件"那几下枚举（找不到每 250ms 再试）；找到之后每帧只读两行字。</para>
+/// 按类名 <c>BUI_LoadingV2</c> 认，再在卡里找那两个文本控件缓存起来。
+/// 找控件两条腿：先 <c>GSUIUtil.FindChildWidget</c>（游戏的 GetWidgetFromName），不灵就自己扫全库控件、
+/// 认"名字对得上且 <c>IsIn(卡)</c>"。只用"找控件"那几下枚举（找不到每 250ms 再试）；找到之后每帧只读两行字。</para>
 ///
 /// <para><b>只有这一条路</b>（2026-11-07 三改，用户口径"自信一点，不用清单兜底"）：
 /// 读不到就直说没读到，不再退回"读游戏账本"那套——那套念不出翻回去的页，留着只会让人以为是读屏坏了。</para>
@@ -48,9 +52,9 @@ public static class LoadingTipsSpeaker
     static int _gen;                           // 第几次加载（日志对号用）
 
     // ── 读屏（2026-11-07 二改，用户思路）：直接读加载卡上那两行字 ──────────────────
-    // 卡的名字是 BUI_LoadingV2（控件树见 docs\archive-ue4ss\BUI.WidgetTree\BUI_LoadingV2_C.txt）：
-    //   MainCon/CanvasPanel_145/TextTitle      = 这一则的标题
-    //   MainCon/CanvasPanel_145/TextDescribe   = 这一则的正文
+    // 卡的名字是 BUI_LoadingV2：
+    //   TitleTxt  = 这一则的标题（普通文本，实机读到「道行」「尽情翻滚」）
+    //   TipsTxt   = 这一则的正文（富文本，带 <LoadingTips_Desc_KW> 染色标记，念之前要剥）
     // 读它比读账本强：往回翻、来回翻、游戏自己翻，字都会变，所以都能念出来。
     static UUserWidget? _card;                 // 加载卡根控件（关屏/失效后自动重找）
     static UWidget? _titleW;                   // 缓存：标题控件（找到一次就不必每帧翻控件树）
@@ -60,6 +64,15 @@ public static class LoadingTipsSpeaker
     static long _openMs;                       // 这次开屏的时刻（找不到时用它决定什么时候开口报警）
     static bool _foundLogged;
     static bool _notFoundLogged;
+    static bool _nameMismatchLogged;           // 每次开屏一次：卡找到了、但里面的控件名对不上
+    static bool _hiddenLogged;                 // 每次开屏一次：卡被藏着时不念（只打 Debug）
+    static bool _residualLogged;               // 每次开屏一次：新屏上还是上一张的残影（只打 Debug）
+
+    /// <summary>
+    /// 开屏后等这么久（毫秒）字还没换，就当"这次真的是同一则"补念。
+    /// 残影一般在几百毫秒内就被游戏换掉，3 秒足够；这么定是为了不误伤"连续两次加载恰好同一则"。
+    /// </summary>
+    const int ResidualGraceMs = 3000;
 
     /// <summary>事件集订上了没有（供 SceneMonitor 的退避闸"订上即停表"）。</summary>
     public static bool Subscribed => _events != null;
@@ -143,11 +156,14 @@ public static class LoadingTipsSpeaker
         _gen++;
         _spoken = 0;
         _open = true;
-        _lastScreenText = "";
+        // 注意：这里**不**清 _lastScreenText（见 OnClose 的说明）——留着挡"新屏上的上一张残影"。
         _nextFindMs = 0;          // 立刻找一次控件
         _openMs = Environment.TickCount;
         _foundLogged = false;
         _notFoundLogged = false;
+        _hiddenLogged = false;
+        _residualLogged = false;
+        _nameMismatchLogged = false;
         A11yLog.Info($"[加载贴士] ── 第 {_gen} 次加载屏打开，开始盯屏幕上那两行字 ──");
     }
 
@@ -161,11 +177,12 @@ public static class LoadingTipsSpeaker
     static void OnClose()
     {
         if (!_alive) return;
-        bool hadScreenText = _lastScreenText.Length > 0;
         _open = false;
-        _lastScreenText = "";
+        // 故意不清 _lastScreenText（2026-11-07 实机反馈"新进加载先念上一张的残影"）：
+        // 新开屏那一两拍，游戏还没把新贴士写进那两行字，卡上留着上一张的内容。
+        // 留着"上次念过的字"，新屏上仍是那句就直接当残影跳过，等字换成新贴士再念。
         if (_spoken > 0)
-            A11yLog.Info($"[加载贴士] 关屏：本次共念 {_spoken} 则（{(hadScreenText ? "读屏" : "账本兜底")}）");
+            A11yLog.Info($"[加载贴士] 关屏：本次共念 {_spoken} 则");
         else
             A11yLog.Debug("[加载贴士] 关屏：本次加载页没有贴士（没念）");
         _spoken = 0;
@@ -175,7 +192,7 @@ public static class LoadingTipsSpeaker
 
     /// <summary>
     /// 游戏每帧泵上的一拍（游戏线程），只在加载页开着时跑：读加载卡上那两行字，变了就念。
-    /// 只有这一条路——读不到就报"没读到"（见 <see cref="EnsureCard"/> 里的 2 秒告警），
+    /// 只有这一条路——读不到就报"没读到"（见下面 2 秒告警），
     /// 不退回读账本（那套念不出翻回去的页）。
     /// </summary>
     static void Tick()
@@ -205,11 +222,36 @@ public static class LoadingTipsSpeaker
     /// <summary>读屏：屏幕上那两行字变了就念。文字一样（同一张卡留在屏上）就闭嘴。</summary>
     static void TickByScreen()
     {
-        string title = Plain(ReadText(_titleW));
+        // "真显示了才念"（2026-11-07 用户口径）：控件被藏起来/收起来时不念。
+        // 开游戏时也会开一次加载屏（读盘进主菜单），那次卡上可能压根没画贴士——靠这一步挡住。
+        if (!OnScreen(_descW))
+        {
+            if (!_hiddenLogged)
+            {
+                _hiddenLogged = true;
+                A11yLog.Debug("[加载贴士] 正文控件这会儿是藏着的（没显示在屏上）——不念，等它真显示再说");
+            }
+            return;
+        }
+        string title = OnScreen(_titleW) ? Plain(ReadText(_titleW)) : "";
         string body = Plain(ReadText(_descW));
         if (title.Length == 0 && body.Length == 0) return;   // 卡还没写字（或这一帧在重建）
         string text = (title.Length > 0 ? title + "。" : "") + body;
-        if (text == _lastScreenText) return;                 // 同一张，没换
+        if (text == _lastScreenText)
+        {
+            // 同一句：要么是同一张卡还留在屏上，要么是新开屏时卡上还没换掉上一张（残影）。
+            // 残影一律跳过；只有"开屏 3 秒还没换字"才当这次真的是同一则（补念，见下面的宽限）。
+            bool residual = _spoken == 0 && Environment.TickCount - _openMs < ResidualGraceMs;
+            if (residual || _spoken > 0)
+            {
+                if (residual && !_residualLogged)
+                {
+                    _residualLogged = true;
+                    A11yLog.Debug("[加载贴士] 屏上还是上一次念过的那句（新屏残影），先跳过，等游戏把新贴士写上来");
+                }
+                return;
+            }
+        }
         _lastScreenText = text;
         _spoken++;
         try
@@ -222,6 +264,44 @@ public static class LoadingTipsSpeaker
         {
             A11yLog.Warning($"[加载贴士] 播报异常: {ex.GetType().Name}: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// 这个控件此刻在屏上吗 = 它自己没被藏（<see cref="Shown"/>）**且**父链上没人被藏（<see cref="HiddenInTree"/>）。
+    /// 为什么要往上问：游戏收起来的往往是整块贴士区的根节点，里面的文字控件自己的可见性不会跟着变。
+    /// 看得到的：游戏的"画不画"开关；看不到的：被别的东西盖住、透明、挪出屏外。
+    /// </summary>
+    static bool OnScreen(UWidget? w) => Shown(w) && !HiddenInTree(w);
+
+    /// <summary>控件自己可见吗（Collapsed / Hidden 视为不可见）。</summary>
+    static bool Shown(UWidget? w)
+    {
+        try
+        {
+            if (w == null || !w.IsValidLowLevel()) return false;
+            var v = w.GetVisibility();
+            return v != ESlateVisibility.Collapsed && v != ESlateVisibility.Hidden;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>父链上有没有人被藏起来（读不到父级就当"没被藏"——保守，宁可多念一句不误挡）。</summary>
+    static bool HiddenInTree(UWidget? w)
+    {
+        try
+        {
+            if (w == null || !w.IsValidLowLevel()) return true;
+            var parent = w.GetParent();
+            for (int i = 0; i < 64 && parent != null; i++)
+            {
+                if (!parent.IsValidLowLevel()) break;
+                var v = parent.GetVisibility();
+                if (v == ESlateVisibility.Collapsed || v == ESlateVisibility.Hidden) return true;
+                parent = parent.GetParent();
+            }
+            return false;
+        }
+        catch { return false; }
     }
 
     /// <summary>
@@ -247,26 +327,21 @@ public static class LoadingTipsSpeaker
         {
             var list = UObjectHash.GetObjectsOfClass<UUserWidget>();
             if (list == null) return false;
+
+            // 先认 BUI_LoadingV2（那一张才是贴士卡），再退一步认任何类名带 Loading 的控件。
             foreach (var o in list)
             {
                 if (o is not UUserWidget w) continue;
-                string cn;
-                try { cn = WkUtils.GetClassName(w); } catch { continue; }
-                if (string.IsNullOrEmpty(cn) || !cn.StartsWith("BUI_LoadingV2", StringComparison.Ordinal)) continue;
-
-                UWidget? title = null, desc = null;
-                try { title = GSUIUtil.FindChildWidget(w, "TextTitle"); } catch { }
-                try { desc = GSUIUtil.FindChildWidget(w, "TextDescribe"); } catch { }
-                if (desc == null) { try { desc = GSUIUtil.FindChildWidget(w, "TextTips"); } catch { } }
-                if (desc == null) continue;
-
-                _card = w; _titleW = title; _descW = desc;
-                if (!_foundLogged)
-                {
-                    _foundLogged = true;
-                    A11yLog.Info($"[加载贴士] ✅ 找到加载卡控件（{cn}）：标题控件={(title != null)}，正文控件=有");
-                }
-                return true;
+                string cn; try { cn = WkUtils.GetClassName(w); } catch { continue; }
+                if (string.IsNullOrEmpty(cn) || cn.IndexOf("LoadingV2", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (TryUseCard(w, cn)) return true;
+            }
+            foreach (var o in list)
+            {
+                if (o is not UUserWidget w) continue;
+                string cn; try { cn = WkUtils.GetClassName(w); } catch { continue; }
+                if (string.IsNullOrEmpty(cn) || cn.IndexOf("Loading", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (TryUseCard(w, cn)) return true;
             }
         }
         catch (Exception ex)
@@ -274,6 +349,65 @@ public static class LoadingTipsSpeaker
             A11yLog.Warning($"[加载贴士] 找控件异常: {ex.GetType().Name}: {ex.Message}");
         }
         return false;
+    }
+
+    /// <summary>试着一个候选卡：能拿到正文控件就认它，缓存下来。</summary>
+    static bool TryUseCard(UUserWidget w, string cn)
+    {
+        // 实机名（2026-11-07 核对）：TitleTxt = 标题，TipsTxt = 富文本正文。旧导出里的名字留作备选。
+        var title = FindInside(w, "TitleTxt") ?? FindInside(w, "TextTitle");
+        var desc = FindInside(w, "TipsTxt")
+                   ?? FindInside(w, "TextDescribe")
+                   ?? FindInside(w, "TextTips");
+        if (desc == null)
+        {
+            // 卡认出来了、字没认出来：多半是游戏改了控件名，说一声就够（不再倒查控件树）。
+            if (!_nameMismatchLogged)
+            {
+                _nameMismatchLogged = true;
+                A11yLog.Warning($"[加载贴士] ⚠ 认出了加载卡（{cn}），但里面的文本控件名对不上"
+                                + "（找的是 TitleTxt / TipsTxt）——本次加载页不念；把日志发我");
+            }
+            return false;
+        }
+        _card = w; _titleW = title; _descW = desc;
+        if (!_foundLogged)
+        {
+            _foundLogged = true;
+            string tn = "无", dn = "?";
+            try { if (title != null) tn = title.GetName(); } catch { }
+            try { dn = desc.GetName(); } catch { }
+            A11yLog.Debug($"[加载贴士] 找到加载卡控件（{cn}）：标题={tn}，正文={dn}");
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// 在卡里按名字找一个控件：先用游戏的 <c>GetWidgetFromName</c>（快），不行再自己扫一遍全库控件、
+    /// 认"名字对得上、且就在这张卡底下"（<see cref="UObject.IsIn"/>）。两条都走不通才返回 null。
+    /// </summary>
+    static UWidget? FindInside(UUserWidget card, string name)
+    {
+        try { var w = GSUIUtil.FindChildWidget(card, name); if (w != null) return w; } catch { }
+        return ScanInside(card, name);
+    }
+
+    /// <summary>全库扫控件（只在"找控件"那几拍上跑，找到就缓存，不是每帧）。</summary>
+    static UWidget? ScanInside(UUserWidget card, string name)
+    {
+        UObject[]? all;
+        try { all = UObjectHash.GetObjectsOfClass<UWidget>(); } catch { return null; }
+        if (all == null) return null;
+        foreach (var o in all)
+        {
+            if (o is not UWidget w) continue;
+            string n; try { n = w.GetName(); } catch { continue; }
+            if (!string.Equals(n, name, StringComparison.Ordinal)) continue;
+            bool inside;
+            try { inside = w.IsIn(card); } catch { continue; }
+            if (inside) return w;
+        }
+        return null;
     }
 
     /// <summary>读一个控件上的字（普通文本/富文本都认），拿不到就空串（绝不让读屏把游戏搞崩）。</summary>
