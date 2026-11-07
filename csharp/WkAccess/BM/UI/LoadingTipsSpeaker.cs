@@ -181,9 +181,10 @@ public static class LoadingTipsSpeaker
         try
         {
             var d = GameDBRuntime.GetLoadingTipsDesc(tipsId);
-            string title = TitleOf(d);
-            string body = ContentOf(d);
-            string text = (index == 0 ? "" : "换一则。") + (title.Length > 0 ? title + "。" : "") + body;
+            string title = Plain(TitleOf(d));
+            string body = Plain(ContentOf(d));
+            // 2026-11-07 用户口径：不加"换一则"这类引导语，直接念这一则的内容。
+            string text = (title.Length > 0 ? title + "。" : "") + body;
             if (text.Length == 0) text = "加载页有一则贴士，内容读不到";
 
             A11yTolk.Speak(text, interrupt: false);
@@ -194,6 +195,28 @@ public static class LoadingTipsSpeaker
             A11yLog.Warning($"[加载贴士] 播报异常: {ex.GetType().Name}: {ex.Message}");
         }
     }
+
+    /// <summary>
+    /// 富文本清洗（2026-11-07 用户反馈"冒出 &lt;LoadingTips_Desc_KW&gt; 这种英文"）：
+    /// 表里的正文用游戏自己的富文本标记把关键词染了色（<c>&lt;LoadingTips_Desc_KW&gt;雷蛰&lt;/&gt;</c>），
+    /// <c>ToFTextFillPre</c> 输出的仍是带标记的串。这里剥掉标记、留下人话，再把换行/多空格压成一个空格。
+    /// 只剥标记、不做别的改写（不复用 <c>B1WidgetResolvers.CleanRichText</c>：那套会顺带删 PascalCase
+    /// 英文词，正文里万一出现 Boss 这类会误伤）。
+    /// </summary>
+    static string Plain(string raw)
+    {
+        if (string.IsNullOrEmpty(raw)) return "";
+        try
+        {
+            var s = RichTag.Replace(raw, "");
+            s = System.Text.RegularExpressions.Regex.Replace(s, "\\s+", " ");
+            return s.Trim();
+        }
+        catch { return raw; }
+    }
+
+    static readonly System.Text.RegularExpressions.Regex RichTag =
+        new("<[^<>]*>|</>", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     /// <summary>标题：表里存的是本地化 key（<c>LoadingTipsDesc.100019.Title</c>）。</summary>
     static string TitleOf(LoadingTipsDesc? d)
