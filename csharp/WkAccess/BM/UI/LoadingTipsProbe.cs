@@ -1,26 +1,26 @@
-﻿using WkAccess.A11y;
+using WkAccess.A11y;
 using b1;
 using b1.EventDelDefine;
+using b1.Localization;
+using b1.Plugins.AsyncLoadingScreen;
+using ResB1;
 
 namespace WkAccess.BM.UI;
 
 /// <summary>
 /// 加载小贴士"到底怎么放"的探针（2026-11-07 夜，**只写日志、不出声**）。
 ///
-/// <para><b>要回答的问题</b>：默认设置（「自动关闭加载页面」开着）下，一次加载挑出来的一批贴士里，
-/// 屏幕上到底只放了一张，还是按每张约 6 秒自己往后翻？这决定播报该"念一张"还是"跟着翻"。</para>
+/// <para><b>第一版结论（2026-11-07 13:24–13:44 实机）</b>：
+/// 默认（「自动关闭加载页面」开）时 <c>GetLastUseTips()</c> 只报 <b>1 条</b>——哪怕加载屏在屏幕上
+/// 停了 21～31 秒（第 2/3 次加载）也只有 1 条，说明<b>默认整段只放一张贴士，不翻</b>；
+/// 把这个设置关掉进"等玩家按键"后，报 <b>3～7 条</b>（第 6 次 7 条、第 10 次 3 条），
+/// 跟玩家按 Q/E 翻了几张对得上——<b>只有手动翻才会计入</b>。</para>
 ///
-/// <para><b>怎么答</b>：原生侧不逐张通知托管层，只能从两头夹：</para>
-/// <list type="number">
-/// <item>「注册了几条」——补丁 <c>LoadingTipsProbePatch</c> 数 <c>RegisterLoadingTipsInfo</c> 的调用次数
-/// （一次加载 = 一批，最多 7 条）；</item>
-/// <item>「用掉了几条」——关屏那拍问 <c>GetLastUseTips()</c>，游戏自己记账"这轮真正用过的贴士 id"。</item>
-/// </list>
-/// <para>两条一比就有答案：注册 7 条、关屏只报 1 条 → 整段只放了一张（不翻）；
-/// 报了好几条 → 确实在翻。再对上关屏时的"加载屏存在了多久"，还能反推每张是不是 6 秒。</para>
-///
-/// <para>顺带记：加载类型（<c>Full</c> / <c>BossRush</c>）、有没有"等玩家按键"那一段
-/// （<c>BeginToggleLoadingTips</c>，也就是「自动关闭加载页面」到底开没开）。</para>
+/// <para><b>第二版要补的一件事</b>：默认既然只放一张，就必须知道"放的是哪一张"。
+/// 第一版数注册条数的钩子挂错了类型（Harmony 报"只能挂 UBGWGameInstance 上的声明方法"，
+/// 所以注册数一直是 0），这一版改成挂 <c>LoadingTipsRandomMgr.FetchLoadingTipsV2</c> 的后置——
+/// 直接拿这一批的<b>有序列表</b>（id + 标题 + 正文开头）。下一轮实机只要比对
+/// "列表第一条" 与 "关屏时 <c>GetLastUseTips</c> 那条" 是不是同一条，就能确认"放的就是第 0 条"。</para>
 /// </summary>
 public static class LoadingTipsProbe
 {
@@ -35,6 +35,8 @@ public static class LoadingTipsProbe
     static int _registered;                    // 本批注册条数（补丁回调累加）
     static int _gen;                           // 第几次加载（日志里好对上号）
     static long _openTick;
+    static bool _haveOpen;
+    static string _batch = "（没拿到这一批）";   // FetchLoadingTipsV2 的有序列表，人读的一行
 
     /// <summary>事件集订上了没有（供 SceneMonitor 的退避闸"订上即停表"）。</summary>
     public static bool Subscribed => _events != null;
@@ -47,6 +49,8 @@ public static class LoadingTipsProbe
         _alive = true;
         _registered = 0;
         _gen = 0;
+        _haveOpen = false;
+        _batch = "（没拿到这一批）";
     }
 
     public static void Stop()
@@ -113,6 +117,29 @@ public static class LoadingTipsProbe
         _registered++;
     }
 
+    /// <summary>补丁抓到这一批的有序列表（<c>FetchLoadingTipsV2</c> 后置）。</summary>
+    public static void NoteBatch(List<LoadingTipsDesc>? list, string source)
+    {
+        if (!_alive) return;
+        try
+        {
+            if (list == null) { _batch = "（null）"; return; }
+            var parts = new List<string>(list.Count);
+            int i = 0;
+            foreach (var d in list)
+            {
+                parts.Add(d == null ? $"{i}:null" : $"{i}:{d.Id}「{TitleOf(d)}」");
+                i++;
+            }
+            _batch = $"{list.Count} 条 → {string.Join("，", parts)}";
+            A11yLog.Info($"[贴士探针] 抽到这一批（{source}）：{_batch}");
+        }
+        catch (Exception ex)
+        {
+            _batch = $"（整理这一批时出错: {ex.GetType().Name}）";
+        }
+    }
+
     static void OnOpen()
     {
         if (!_alive) return;
@@ -120,8 +147,10 @@ public static class LoadingTipsProbe
         {
             _gen++;
             _registered = 0;
+            _batch = "（没拿到这一批）";
             _openTick = Environment.TickCount;
-            A11yLog.Info($"[贴士探针] ── 第 {_gen} 次加载屏打开 ── {ScreenInfo()}");
+            _haveOpen = true;
+            A11yLog.Info($"[贴士探针] ── 第 {_gen} 次加载屏打开 ── {ScreenInfo(true)}");
         }
         catch (Exception ex) { A11yLog.Warning($"[贴士探针] 开屏异常: {ex.Message}"); }
     }
@@ -131,8 +160,8 @@ public static class LoadingTipsProbe
         if (!_alive) return;
         try
         {
-            A11yLog.Info($"[贴士探针] 预取完成：本批共注册 {_registered} 条贴士；"
-                         + $"此刻 GetLastUseTips = {UsedInfo()}");
+            A11yLog.Info($"[贴士探针] 预取完成：注册计数={_registered}；这一批={_batch}；"
+                         + $"GetLastUseTips={UsedInfo()}{ScreenInfo(false)}");
         }
         catch (Exception ex) { A11yLog.Warning($"[贴士探针] 预取完成异常: {ex.Message}"); }
     }
@@ -141,13 +170,13 @@ public static class LoadingTipsProbe
     {
         if (!_alive) return;
         A11yLog.Info($"[贴士探针] ⚠ 进入「等玩家按键」阶段（说明「自动关闭加载页面」是关的）"
-                     + $"——距开屏 {Environment.TickCount - _openTick} ms");
+                     + $"——距开屏 {Elapsed()} ms");
     }
 
     static void OnWaitEnd()
     {
         if (!_alive) return;
-        A11yLog.Info($"[贴士探针] 「等玩家按键」结束——一共等了 {Environment.TickCount - _openTick} ms");
+        A11yLog.Info($"[贴士探针] 「等玩家按键」结束——一共等了 {Elapsed()} ms");
     }
 
     static void OnClose()
@@ -155,26 +184,32 @@ public static class LoadingTipsProbe
         if (!_alive) return;
         try
         {
-            A11yLog.Info($"[贴士探针] 第 {_gen} 次关屏：屏幕共存在 {Environment.TickCount - _openTick} ms，"
-                         + $"注册 {_registered} 条，用过 {UsedInfo()}{ScreenInfo()}");
+            A11yLog.Info($"[贴士探针] 第 {_gen} 次关屏：屏幕共存在 {Elapsed()} ms"
+                         + "（关屏后 GetLastUseTips 会清空，以「预取完成」那行为准）");
         }
         catch (Exception ex) { A11yLog.Warning($"[贴士探针] 关屏异常: {ex.Message}"); }
     }
 
+    static long Elapsed() => _haveOpen ? Environment.TickCount - _openTick : -1;
+
     /// <summary>当前加载类型 / 状态 / 已存在毫秒数（拿不到就写"查不到"，不抛）。</summary>
-    static string ScreenInfo()
+    static string ScreenInfo(bool includeMs)
     {
         try
         {
             var gi = GetGameInstance();
             if (gi == null) return "（拿不到 GameInstance）";
-            return $"（类型={gi.GetCurLoadingScreenType()}，状态={gi.GetCurLoadingScreenState()}，"
-                   + $"已存在 {gi.GetTimeInMSSinceLoadingOpen()} ms）";
+            var state = gi.GetCurLoadingScreenState();
+            var text = $"（类型={gi.GetCurLoadingScreenType()}，状态={state}";
+            // Idle 时这个毫秒数是无效大数（第一版日志里出现过 6.39e13），别记它
+            if (includeMs && state != EGSLoadingScreenState.Idle)
+                text += $"，已存在 {gi.GetTimeInMSSinceLoadingOpen()} ms";
+            return text + "）";
         }
         catch (Exception ex) { return $"（读加载状态失败: {ex.GetType().Name}）"; }
     }
 
-    /// <summary>游戏记账的"这轮用过的贴士"——id 列表 + 标题（查不到标题只给 id）。</summary>
+    /// <summary>游戏记账的"这轮用过的贴士"——id 列表 + 标题。</summary>
     static string UsedInfo()
     {
         try
@@ -192,7 +227,7 @@ public static class LoadingTipsProbe
                 try
                 {
                     var d = GameDBRuntime.GetLoadingTipsDesc(id);
-                    if (d != null) title = d.Title;
+                    if (d != null) title = TitleOf(d);
                 }
                 catch { }
                 parts.Add(string.IsNullOrEmpty(title) ? id.ToString() : $"{id}「{title}」");
@@ -200,6 +235,19 @@ public static class LoadingTipsProbe
             return $"{n} 条 [{string.Join("、", parts)}]";
         }
         catch (Exception ex) { return $"（读 GetLastUseTips 失败: {ex.GetType().Name}: {ex.Message}）"; }
+    }
+
+    /// <summary>标题：表里存的是本地化 key（<c>LoadingTipsDesc.100019.Title</c>），要过游戏那条取词链。</summary>
+    static string TitleOf(LoadingTipsDesc d)
+    {
+        try
+        {
+            var raw = d.Title;
+            if (string.IsNullOrEmpty(raw)) return "";
+            var txt = raw.ToFText().ToString();
+            return string.IsNullOrEmpty(txt) ? raw : txt;
+        }
+        catch { try { return d.Title ?? ""; } catch { return ""; } }
     }
 
     static BGWGameInstanceCS? GetGameInstance()
