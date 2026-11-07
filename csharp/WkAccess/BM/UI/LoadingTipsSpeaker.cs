@@ -27,7 +27,7 @@ namespace WkAccess.BM.UI;
 /// <para><b>连战 / 复战那一屏念的是说书旁白</b>（2026-11-08 实机盘点落地，见 <see cref="TickBossRush"/>）：
 /// 游戏自己的加载类型会给出 <c>BossRush</c>，那一屏的卡上显示两块旁白控件——
 /// 连战 <c>TxtDifficultyDescIterations</c>（「那三百余精…」）、复战 <c>TxtDifficultyDescRechallenge</c>
-/// （「泼怪物…」）。**只念旁白**（用户口径：组名/难度/Boss 名玩家选的时候已经知道了），
+/// （「泼怪物…」）。念的是「Boss 名。难度。旁白」三块（2026-11-08 用户追加：名字和难度也要念），
 /// 别的字一律不碰——卡上还有两块一直显示的占位字「名字名字」，扫全卡会念错。
 /// 一屏念一次、跨屏不去重：连战每打一场都会重新开屏，旁白每场都要念。</para>
 ///
@@ -189,7 +189,6 @@ public static class LoadingTipsSpeaker
         _residualLogged = false;
         _nameMismatchLogged = false;
         _brType = QueryBossRush();
-        _brDescW = null;
         A11yLog.Info($"[加载贴士] ── 第 {_gen} 次加载屏打开（类型={TypeName()}）{(_brType ? "，连战/复战档" : "")} ──");
     }
 
@@ -200,9 +199,8 @@ public static class LoadingTipsSpeaker
     //   复战档显示：TxtNameRechallenge（Boss）/ TxtDifficultyTitleRechallenge（难度）
     //              / TxtDifficultyDescRechallenge（旁白：泼怪物…）
     // 另有 SubfixTxtRuby 两块**一直显示**的设计稿占位字「名字名字」——所以绝不能扫全卡，
-    // 只认准这两块旁白控件（用户 2026-11-07 口径：只念旁白，组名/难度/Boss 名玩家选的时候已经知道了）。
+    // 只认准这几块认得出名字的控件。
     static bool _brType;                    // 这一屏是不是连战/复战档（游戏自己的加载类型）
-    static UWidget? _brDescW;               // 缓存：旁白控件（两套里屏上那块）
 
     /// <summary>这一屏是不是连战/复战档（游戏自己的加载类型）——两张卡的读法不同，得先问。</summary>
     static bool QueryBossRush()
@@ -231,7 +229,8 @@ public static class LoadingTipsSpeaker
     }
 
     /// <summary>
-    /// 连战/复战那一屏：只念屏上那段说书旁白，别的字一概不念（组名/难度/Boss 名玩家选的时候已经知道）。
+    /// 连战/复战那一屏：念「Boss 名。难度。说书旁白」（用户 2026-11-08 追加：名字和难度也念）。
+    /// 别的字一概不碰——卡上还有两块一直显示的占位字「名字名字」。
     /// 一屏只念一次（旁白在同一屏里不会变）；跨屏不去重——连战每打一场都会重新开屏，旁白每场都要念。
     /// </summary>
     static void TickBossRush()
@@ -241,43 +240,53 @@ public static class LoadingTipsSpeaker
         if (!_spokeEver && Environment.TickCount - _openMs < OpenQuietMs) return;
         if (_spoken > 0) return;                       // 这一屏已经念过了
 
-        var w = FindBossRushNarration();
-        if (w == null) return;
-        string text = Narration(ReadText(w));
-        if (text.Length == 0) return;                  // 卡还没写字
+        var card = _card;
+        if (card == null) return;
+        // 两套控件长在同一张卡里，游戏按类型只显示其中一套：哪套的旁白在屏上，就用哪套。
+        // 复战：TxtNameRechallenge / TxtDifficultyTitleRechallenge / TxtDifficultyDescRechallenge
+        // 连战：TxtNameIterations / TxtDifficultyTitleIterations / TxtDifficultyDescIterations
+        string text;
+        if (TryBossRushFields(card, "Rechallenge", out text)) { SpeakBossRush(text); return; }
+        if (TryBossRushFields(card, "Iterations", out text)) { SpeakBossRush(text); return; }
+    }
 
-        _brDescW = w;
+    /// <summary>取一套连战/复战字段：旁白必须显示且有字，名字与难度有就带上（去掉屏上的中文引号）。</summary>
+    static bool TryBossRushFields(UUserWidget card, string suffix, out string text)
+    {
+        text = "";
+        var desc = Field(card, "TxtDifficultyDesc" + suffix);
+        if (desc == null) return false;
+        string body = Narration(ReadText(desc));
+        if (body.Length == 0) return false;             // 卡还没写字
+        string name = Narration(ReadText(Field(card, "TxtName" + suffix)));
+        string diff = Narration(ReadText(Field(card, "TxtDifficultyTitle" + suffix)));
+        text = (name.Length > 0 ? name + "。" : "")
+             + (diff.Length > 0 ? diff + "。" : "")
+             + body;
+        return true;
+    }
+
+    /// <summary>卡里屏上正显示的一块文字控件（藏着的不算）。</summary>
+    static UWidget? Field(UUserWidget card, string name)
+    {
+        var w = FindInside(card, name);
+        return w != null && OnScreen(w) ? w : null;
+    }
+
+    static void SpeakBossRush(string text)
+    {
         _spoken++;
         _spokeEver = true;
         try
         {
             A11yTolk.Speak(text, interrupt: false);
-            string brief = text.Length > 24 ? text.Substring(0, 24) + "…" : text;
-            A11yLog.Info($"[加载贴士] 连战旁白：{brief}");
+            string brief = text.Length > 30 ? text.Substring(0, 30) + "…" : text;
+            A11yLog.Info($"[加载贴士] 连战/复战：{brief}");
         }
         catch (Exception ex)
         {
-            A11yLog.Warning($"[加载贴士] 连战旁白播报异常: {ex.GetType().Name}: {ex.Message}");
+            A11yLog.Warning($"[加载贴士] 连战/复战播报异常: {ex.GetType().Name}: {ex.Message}");
         }
-    }
-
-    /// <summary>在卡里找"屏上正显示着"的那块旁白控件（连战 / 复战各一块，游戏只显示其中一块）。</summary>
-    static UWidget? FindBossRushNarration()
-    {
-        var w = _brDescW;
-        if (w != null && OnScreen(w) && Narration(ReadText(w)).Length > 0) return w;
-        _brDescW = null;
-        var card = _card;
-        if (card == null) return null;
-        string[] names = { "TxtDifficultyDescIterations", "TxtDifficultyDescRechallenge" };
-        foreach (var n in names)
-        {
-            var x = FindInside(card, n);
-            if (x == null || !OnScreen(x)) continue;
-            if (Narration(ReadText(x)).Length == 0) continue;
-            return x;
-        }
-        return null;
     }
 
     /// <summary>
