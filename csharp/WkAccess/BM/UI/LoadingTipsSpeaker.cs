@@ -3,8 +3,6 @@ using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
 using b1;
 using b1.EventDelDefine;
-using b1.Localization;
-using ResB1;
 
 namespace WkAccess.BM.UI;
 
@@ -23,9 +21,8 @@ namespace WkAccess.BM.UI;
 /// 按类名 <c>BUI_LoadingV2</c> 认，再用 <c>GSUIUtil.FindChildWidget</c> 取两个文本控件缓存起来。
 /// 只用"找控件"那几下枚举（找不到每 250ms 再试）；找到之后每帧只读两行字。</para>
 ///
-/// <para><b>兜底：读游戏账本</b>。控件找不到（类名/控件名将来改了、卡还没创建）时，退回读
-/// <c>b1.UBGWGameInstance.GetLastUseTips()</c>（只增不减，顺序 = 屏幕顺序）：多出来的就念。
-/// 这条老路的问题正是"读过一次、翻回来就不念"——只在兜底时才会遇到。</para>
+/// <para><b>只有这一条路</b>（2026-11-07 三改，用户口径"自信一点，不用清单兜底"）：
+/// 读不到就直说没读到，不再退回"读游戏账本"那套——那套念不出翻回去的页，留着只会让人以为是读屏坏了。</para>
 ///
 /// <para><b>开销</b>：挂在 <see cref="GameFrameTick"/> 那张表上（游戏自己的
 /// <c>BGW_EnhancedInputMgrV2.OnTickWithGroup</c> 后置，游戏线程内），登记项间隔 1ms、
@@ -47,20 +44,22 @@ public static class LoadingTipsSpeaker
     static b1.EventDelDefine.Del_Void? _onWaitBegin;
     static GameFrameTick.Entry? _tick;
     static bool _open;                         // 加载页开着没有（关屏那一拍立刻置 false，停读）
-    static int _spoken;                        // 兜底路：本轮已经念了几则（= 账本长度里处理到哪）
+    static int _spoken;                        // 本轮已经念了几则（只用于日志与计数）
     static int _gen;                           // 第几次加载（日志对号用）
 
-    // ── 读屏路（2026-11-07 二改，用户思路）：直接读加载卡上那两行字 ──────────────
+    // ── 读屏（2026-11-07 二改，用户思路）：直接读加载卡上那两行字 ──────────────────
     // 卡的名字是 BUI_LoadingV2（控件树见 docs\archive-ue4ss\BUI.WidgetTree\BUI_LoadingV2_C.txt）：
     //   MainCon/CanvasPanel_145/TextTitle      = 这一则的标题
     //   MainCon/CanvasPanel_145/TextDescribe   = 这一则的正文
     // 读它比读账本强：往回翻、来回翻、游戏自己翻，字都会变，所以都能念出来。
     static UUserWidget? _card;                 // 加载卡根控件（关屏/失效后自动重找）
-    static UWidget? _titleW;
-    static UWidget? _descW;
+    static UWidget? _titleW;                   // 缓存：标题控件（找到一次就不必每帧翻控件树）
+    static UWidget? _descW;                    // 缓存：正文控件
     static string _lastScreenText = "";        // 上一次念过的屏幕文字（去重 + 翻回来能重念）
-    static long _nextFindMs;                   // 找控件的重试节拍（250ms 一次，找到就停）
+    static long _nextFindMs;                   // 还没找到时，多久再找一次（250ms）
+    static long _openMs;                       // 这次开屏的时刻（找不到时用它决定什么时候开口报警）
     static bool _foundLogged;
+    static bool _notFoundLogged;
 
     /// <summary>事件集订上了没有（供 SceneMonitor 的退避闸"订上即停表"）。</summary>
     public static bool Subscribed => _events != null;
@@ -74,7 +73,7 @@ public static class LoadingTipsSpeaker
         try
         {
             // 登记项常驻、间隔 1ms（实际 = 每帧最多一次）；加载页不在时 Tick 第一句就 return。
-            _tick = GameFrameTick.Register("[加载贴士] 加载页每帧读账本", 1, Tick);
+            _tick = GameFrameTick.Register("[加载贴士] 加载页每帧读屏", 1, Tick);
         }
         catch (Exception ex)
         {
@@ -146,7 +145,9 @@ public static class LoadingTipsSpeaker
         _open = true;
         _lastScreenText = "";
         _nextFindMs = 0;          // 立刻找一次控件
+        _openMs = Environment.TickCount;
         _foundLogged = false;
+        _notFoundLogged = false;
         A11yLog.Info($"[加载贴士] ── 第 {_gen} 次加载屏打开，开始盯屏幕上那两行字 ──");
     }
 
@@ -173,21 +174,27 @@ public static class LoadingTipsSpeaker
     // ───────────────────────── 每帧那一拍 ─────────────────────────
 
     /// <summary>
-    /// 游戏每帧泵上的一拍（游戏线程），只在加载页开着时跑：
-    /// ① 能拿到加载卡 → **读屏**：读 TextTitle / TextDescribe，变了就念（往回翻也会变 → 会念）；
-    /// ② 拿不到（枚举失败/控件改名）→ **兜底**：退回读游戏账本 GetLastUseTips，只念新增的。
+    /// 游戏每帧泵上的一拍（游戏线程），只在加载页开着时跑：读加载卡上那两行字，变了就念。
+    /// 只有这一条路——读不到就报"没读到"（见 <see cref="EnsureCard"/> 里的 2 秒告警），
+    /// 不退回读账本（那套念不出翻回去的页）。
     /// </summary>
     static void Tick()
     {
         if (!_alive || !_open) return;
         try
         {
-            if (EnsureCard())
+            if (!EnsureCard())
             {
-                TickByScreen();
+                // 开屏 2 秒还没找到控件：说一声（一次加载只说一次），后面继续每 250ms 再试。
+                if (!_notFoundLogged && Environment.TickCount - _openMs >= 2000)
+                {
+                    _notFoundLogged = true;
+                    A11yLog.Warning("[加载贴士] ⚠ 这次没找到加载卡控件（BUI_LoadingV2）——本次加载页不念；"
+                                    + "若每次都这样，把日志发我（类名/控件名可能变了）");
+                }
                 return;
             }
-            TickByLedger();
+            TickByScreen();
         }
         catch (Exception ex)
         {
@@ -215,19 +222,6 @@ public static class LoadingTipsSpeaker
         {
             A11yLog.Warning($"[加载贴士] 播报异常: {ex.GetType().Name}: {ex.Message}");
         }
-    }
-
-    /// <summary>兜底：老做法——账本比上次多几条就念几条（拿不到控件时才走这里）。</summary>
-    static void TickByLedger()
-    {
-        var gi = GetGameInstance();
-        if (gi == null) return;
-        var used = gi.GetLastUseTips();
-        if (used == null) return;
-        int n = used.Count;
-        if (n <= _spoken) return;               // 没变化
-        for (int i = _spoken; i < n; i++) Announce(used[i], i);
-        _spoken = n;
     }
 
     /// <summary>
@@ -296,31 +290,10 @@ public static class LoadingTipsSpeaker
         return "";
     }
 
-    /// <summary>念一则：标题 + 正文（表里存的是本地化 key，要过游戏那条取词链）。</summary>
-    static void Announce(int tipsId, int index)
-    {
-        try
-        {
-            var d = GameDBRuntime.GetLoadingTipsDesc(tipsId);
-            string title = Plain(TitleOf(d));
-            string body = Plain(ContentOf(d));
-            // 2026-11-07 用户口径：不加"换一则"这类引导语，直接念这一则的内容。
-            string text = (title.Length > 0 ? title + "。" : "") + body;
-            if (text.Length == 0) text = "加载页有一则贴士，内容读不到";
-
-            A11yTolk.Speak(text, interrupt: false);
-            A11yLog.Info($"[加载贴士] 念第 {index + 1} 则（id={tipsId}）：{title}");
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[加载贴士] 播报异常: {ex.GetType().Name}: {ex.Message}");
-        }
-    }
-
     /// <summary>
     /// 富文本清洗（2026-11-07 用户反馈"冒出 &lt;LoadingTips_Desc_KW&gt; 这种英文"）：
-    /// 表里的正文用游戏自己的富文本标记把关键词染了色（<c>&lt;LoadingTips_Desc_KW&gt;雷蛰&lt;/&gt;</c>），
-    /// <c>ToFTextFillPre</c> 输出的仍是带标记的串。这里剥掉标记、留下人话，再把换行/多空格压成一个空格。
+    /// 正文里用游戏自己的富文本标记把关键词染了色（<c>&lt;LoadingTips_Desc_KW&gt;雷蛰&lt;/&gt;</c>），
+    /// 控件读出来仍是带标记的串。这里剥掉标记、留下人话，再把换行/多空格压成一个空格。
     /// 只剥标记、不做别的改写（不复用 <c>B1WidgetResolvers.CleanRichText</c>：那套会顺带删 PascalCase
     /// 英文词，正文里万一出现 Boss 这类会误伤）。
     /// </summary>
@@ -338,41 +311,4 @@ public static class LoadingTipsSpeaker
 
     static readonly System.Text.RegularExpressions.Regex RichTag =
         new("<[^<>]*>|</>", System.Text.RegularExpressions.RegexOptions.Compiled);
-
-    /// <summary>标题：表里存的是本地化 key（<c>LoadingTipsDesc.100019.Title</c>）。</summary>
-    static string TitleOf(LoadingTipsDesc? d)
-    {
-        if (d == null) return "";
-        try
-        {
-            var raw = d.Title;
-            if (string.IsNullOrEmpty(raw)) return "";
-            var txt = raw.ToFText().ToString();
-            return string.IsNullOrEmpty(txt) ? raw : txt;
-        }
-        catch { try { return d.Title ?? ""; } catch { return ""; } }
-    }
-
-    /// <summary>正文：游戏自己注册贴士时用的就是 <c>Content.ToFTextFillPre("LoadingTips_Desc")</c>
-    /// （见 <c>BGW_LoadingTipsMgr.OnPreFetchLoadingTips</c>），这里照同一条取词链拿中文。</summary>
-    static string ContentOf(LoadingTipsDesc? d)
-    {
-        if (d == null) return "";
-        try
-        {
-            var raw = d.Content;
-            if (string.IsNullOrEmpty(raw)) return "";
-            var txt = raw.ToFTextFillPre("LoadingTips_Desc").ToString();
-            if (!string.IsNullOrEmpty(txt)) return txt;
-            return raw.ToFText().ToString();
-        }
-        catch { try { return d.Content ?? ""; } catch { return ""; } }
-    }
-
-    static BGWGameInstanceCS? GetGameInstance()
-    {
-        var w = _world;
-        if (w == null) return null;
-        try { return BGWGameInstanceCS.Get(w); } catch { return null; }
-    }
 }
