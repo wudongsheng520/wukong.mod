@@ -19,6 +19,10 @@ namespace WkAccess.BM.UI;
 /// 是旧版本导出的，上面写的 <c>TextTitle</c> / <c>TextDescribe</c> 在当前版本里**已经不存在**（全库检索 0 个），
 /// 现名是 <c>TitleTxt</c> / <c>TipsTxt</c>。旧名保留成备选，认不出新名时才用。</para>
 ///
+/// <para><b>开屏先闭嘴 0.3 秒</b>（2026-11-07 20:36 实机）：卡上往往先留着上一屏的旧字
+/// （或卡自带的样例字「尽情翻滚」），游戏随后才写本次的贴士——那次只差 6ms，但我们头一拍就读到了旧字。
+/// 所以开屏后 <see cref="OpenQuietMs"/> 内不念、也不记成"上次念过的"，等游戏把字写好再开口。</para>
+///
 /// <para><b>怎么拿到这张卡</b>：<c>UnrealEngine.Runtime.UObjectHash.GetObjectsOfClass&lt;UUserWidget&gt;()</c>
 /// 是引擎包装层公开的全库对象枚举（USharp 自己的 <c>TObjectIterator</c> 就包着它），加载卡必然在其中；
 /// 按类名 <c>BUI_LoadingV2</c> 认，再在卡里找那两个文本控件缓存起来。
@@ -61,7 +65,7 @@ public static class LoadingTipsSpeaker
     static UWidget? _descW;                    // 缓存：正文控件
     static string _lastScreenText = "";        // 上一次念过的屏幕文字（去重 + 翻回来能重念）
     static long _nextFindMs;                   // 还没找到时，多久再找一次（250ms）
-    static long _openMs;                       // 这次开屏的时刻（找不到时用它决定什么时候开口报警）
+    static long _openMs;                       // 这次开屏的时刻（开屏静默窗 / 找不到时何时报警，都看它）
     static bool _foundLogged;
     static bool _notFoundLogged;
     static bool _nameMismatchLogged;           // 每次开屏一次：卡找到了、但里面的控件名对不上
@@ -73,6 +77,15 @@ public static class LoadingTipsSpeaker
     /// 残影一般在几百毫秒内就被游戏换掉，3 秒足够；这么定是为了不误伤"连续两次加载恰好同一则"。
     /// </summary>
     const int ResidualGraceMs = 3000;
+
+    /// <summary>
+    /// 开屏后先闭嘴这么久（毫秒），这期间卡上写什么都不念、也不记成"上次念过的"。
+    /// 2026-11-07 20:36 实机（选存档进画中世界）：开屏后 21ms 卡上还是上一屏留下的
+    /// 「尽情翻滚」长文，再过 6ms 才变成「采集」——头一拍那段旧字被当成新内容念了出去。
+    /// 卡上先摆着旧字/设计时样例字、游戏随后才写新贴士，是这屏的常态；等 0.3 秒再读，
+    /// 等到的就是真贴士。300 是用户定的（先提 500，用户要更快）。
+    /// </summary>
+    const int OpenQuietMs = 300;
 
     /// <summary>事件集订上了没有（供 SceneMonitor 的退避闸"订上即停表"）。</summary>
     public static bool Subscribed => _events != null;
@@ -222,6 +235,10 @@ public static class LoadingTipsSpeaker
     /// <summary>读屏：屏幕上那两行字变了就念。文字一样（同一张卡留在屏上）就闭嘴。</summary>
     static void TickByScreen()
     {
+        // 开屏头 0.3 秒闭嘴上岗：这期间卡上多半还是上一屏的旧字（或卡自带的样例字），
+        // 游戏紧接着才写本次的贴士。这段时间读到的字既不念、也不算"上次念过的"。
+        if (Environment.TickCount - _openMs < OpenQuietMs) return;
+
         // "真显示了才念"（2026-11-07 用户口径）：控件被藏起来/收起来时不念。
         // 开游戏时也会开一次加载屏（读盘进主菜单），那次卡上可能压根没画贴士——靠这一步挡住。
         if (!OnScreen(_descW))
