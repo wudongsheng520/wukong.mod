@@ -28,7 +28,7 @@ public static partial class SceneMonitor
     static readonly RetryGate _gateDefeat = new();
     static readonly RetryGate _gateDefeatBanner = new();   // 击败横幅原生事件（2026-10-13，独立一条闸）
     static readonly RetryGate _gateChapterCard = new();   // 章节开头播报的 UI 事件集订阅（2026-11-03，独立一条闸）
-    static readonly RetryGate _gateTipsProbe = new();     // 加载小贴士探针的加载屏事件订阅（2026-11-07，独立一条闸）
+    static readonly RetryGate _gateTipsSpeaker = new();    // 加载小贴士播报的加载屏事件订阅（2026-11-07，独立一条闸）
     static readonly RetryGate _gateSoundHint = new();
     static readonly RetryGate _gateKeyboard = new();
     static readonly RetryGate _gateMouse = new();
@@ -87,7 +87,7 @@ public static partial class SceneMonitor
         _gateDefeat.Reset();
         _gateDefeatBanner.Reset();
         _gateChapterCard.Reset();
-        _gateTipsProbe.Reset();
+        _gateTipsSpeaker.Reset();
         _gateSoundHint.Reset();
         _gateKeyboard.Reset();
         _gateMouse.Reset();
@@ -284,10 +284,11 @@ public static partial class SceneMonitor
         TrySubscribe(_gateChapterCard, gateNowMs, world, "ChapterCardAnnouncer 订阅失败",
             ChapterCardAnnouncer.TryInit, () => ChapterCardAnnouncer.Subscribed);
 
-        // 加载小贴士探针（2026-11-07 夜，**只写日志、不出声**）：订 GameInstance 级的加载屏 5 个事件
-        // （开屏 / 关屏 / 等按键起止 / 预取完成）。§0.3 口径——订上即停表，换图时 Reset 对账一次。
-        TrySubscribe(_gateTipsProbe, gateNowMs, world, "LoadingTipsProbe 订阅失败",
-            LoadingTipsProbe.TryInit, () => LoadingTipsProbe.Subscribed);
+        // 加载小贴士播报（2026-11-07 夜，方案 A）：订 GameInstance 级的加载屏事件
+        // （开屏 / 关屏 / 等玩家翻页）。换卡本身没有事件，靠每帧读 GetLastUseTips 那份账本。
+        // §0.3 口径——订上即停表，换图时 Reset 对账一次。
+        TrySubscribe(_gateTipsSpeaker, gateNowMs, world, "LoadingTipsSpeaker 订阅失败",
+            LoadingTipsSpeaker.TryInit, () => LoadingTipsSpeaker.Subscribed);
 
         // 击败播报（2026-09-04 事件驱动）：订阅原生被击杀事件；§0.3 起订上就不再每 2 秒重试
         TrySubscribe(_gateDefeat, gateNowMs, world, "DefeatSpeaker 异常",
