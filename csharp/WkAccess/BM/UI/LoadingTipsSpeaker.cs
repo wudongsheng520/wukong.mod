@@ -230,9 +230,6 @@ public static class LoadingTipsSpeaker
         catch { return "?"; }
     }
 
-    /// <summary>设计稿里的样例旁白（那句诗）：屏上还是它就是游戏还没写本次的旁白，不念。</summary>
-    const string SampleNarration = "逢时多难战兢兢";
-
     /// <summary>
     /// 连战/复战那一屏：只念屏上那段说书旁白，别的字一概不念（组名/难度/Boss 名玩家选的时候已经知道）。
     /// 一屏只念一次（旁白在同一屏里不会变）；跨屏不去重——连战每打一场都会重新开屏，旁白每场都要念。
@@ -248,7 +245,6 @@ public static class LoadingTipsSpeaker
         if (w == null) return;
         string text = Narration(ReadText(w));
         if (text.Length == 0) return;                  // 卡还没写字
-        if (text.IndexOf(SampleNarration, StringComparison.Ordinal) >= 0) return;  // 样例诗，等真旁白
 
         _brDescW = w;
         _spoken++;
