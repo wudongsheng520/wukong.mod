@@ -1,4 +1,5 @@
 using WkAccess.A11y;
+using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
 using b1;
 using b1.EventDelDefine;
@@ -8,33 +9,33 @@ using ResB1;
 namespace WkAccess.BM.UI;
 
 /// <summary>
-/// 加载小贴士播报（2026-11-07，方案 A：挂在游戏自己的每帧泵上读游戏账本，零定时器、零线程）。
+/// 加载小贴士播报（2026-11-07。主路 = 读屏，兜底 = 读游戏账本；零定时器、零线程）。
 ///
-/// <para><b>念什么</b>：加载页上"已经摆出来过哪几则"，游戏自己记在
-/// <c>b1.UBGWGameInstance.GetLastUseTips()</c> 里（一串贴士 id，顺序 = 屏幕顺序，只增不减）。
-/// 我们每帧读一次这串 id：比上次多出来的，就是屏幕上刚换上去的那张，当场念「标题 + 正文」。
-/// 读的是游戏自己的记录，不是估算"几秒会翻"。</para>
+/// <para><b>主路：读屏幕上那两行字</b>（2026-11-07 二改，用户思路"直接看屏幕上显示的是哪张卡"）。
+/// 加载卡是 UMG 控件 <c>BUI_LoadingV2</c>，控件树里
+/// <c>MainCon/CanvasPanel_145/TextTitle</c> 是标题、<c>TextDescribe</c> 是正文
+/// （树结构见 <c>docs\archive-ue4ss\BUI.WidgetTree\BUI_LoadingV2_C.txt</c>）。
+/// 我们每帧读这两行字，跟"上次念过的"比：变了就念。**所以往回翻（Q）、来回翻、游戏自己翻都会念**——
+/// 文字变了就是换了卡，这比游戏那份只增不减的账本强。</para>
 ///
-/// <para><b>为什么只能这样</b>：加载屏上的卡片是原生插件（C++ <c>GSGameMoviePlayer</c> +
-/// <c>BUI_LoadingV2</c>）自己画的，托管侧的接口（反编译 <c>b1.UBGWGameInstance</c> 全量核过）
-/// 只有"注册/开关屏/问状态/问清单"这几样，<b>没有换卡通知、也没有"现在是第几则"</b>，
-/// 控件句柄也拿不到。所以能实时反映屏幕的，只有这串 id。</para>
+/// <para><b>怎么拿到这张卡</b>：<c>UnrealEngine.Runtime.UObjectHash.GetObjectsOfClass&lt;UUserWidget&gt;()</c>
+/// 是引擎包装层公开的全库对象枚举（USharp 自己的 <c>TObjectIterator</c> 就包着它），加载卡必然在其中；
+/// 按类名 <c>BUI_LoadingV2</c> 认，再用 <c>GSUIUtil.FindChildWidget</c> 取两个文本控件缓存起来。
+/// 只用"找控件"那几下枚举（找不到每 250ms 再试）；找到之后每帧只读两行字。</para>
+///
+/// <para><b>兜底：读游戏账本</b>。控件找不到（类名/控件名将来改了、卡还没创建）时，退回读
+/// <c>b1.UBGWGameInstance.GetLastUseTips()</c>（只增不减，顺序 = 屏幕顺序）：多出来的就念。
+/// 这条老路的问题正是"读过一次、翻回来就不念"——只在兜底时才会遇到。</para>
 ///
 /// <para><b>开销</b>：挂在 <see cref="GameFrameTick"/> 那张表上（游戏自己的
-/// <c>BGW_EnhancedInputMgrV2.OnTickWithGroup</c> 后置，游戏线程内），登记项排在最前、间隔 1ms；
-/// <c>Environment.TickCount</c> 的粒度约 15.6ms，实际 ≈ 每帧最多一次。
-/// <b>加载页不在时第一句就早退</b>，只剩一个布尔判断；不是线程、不是定时器，
-/// 也不跨线程读游戏对象（两轮轮询清理清的是那种，见 docs\性能改造-剩余轮询实机底数-20261013.md）。</para>
+/// <c>BGW_EnhancedInputMgrV2.OnTickWithGroup</c> 后置，游戏线程内），登记项间隔 1ms、
+/// <c>Environment.TickCount</c> 粒度约 15.6ms → 实际每帧最多一次。<b>加载页不在时第一句就早退</b>；
+/// 不是我们自己的线程、不是定时器，也不跨线程读游戏对象
+/// （两轮轮询清理清的是那种，见 docs\性能改造-剩余轮询实机底数-20261013.md）。</para>
 ///
-/// <para><b>两种模式同一个规则</b>：
-/// <list type="bullet">
-/// <item>默认（「自动关闭加载页面」开）：屏幕放第一张，清单从 0 变 1 → 念一次；偶尔游戏自己翻到第二张，
-/// 清单变 2 → 立刻念第二张（这正是 2026-11-07 实机抓到的 @22.2s 那次自翻）；</item>
-/// <item>关掉自动关闭（等玩家翻页）：每按一次「下一则」清单加一条 → 念一条，按完左键结束加载就停。</item>
-/// </list></para>
-///
-/// <para><b>已知洞</b>：清单只增不减，玩家按 <b>上一则</b> 往回翻时长度不变 → 不会重念
-/// （那会儿要重念的是已经念过的内容，不影响"新的一张要出声"）。</para>
+/// <para><b>为什么不能挂"换卡事件"</b>：反编译 <c>b1.UBGWGameInstance</c> 全量核过，加载屏对外只有
+/// 注册/开关屏/问状态/问清单这几样，没有换卡通知、也没有"现在是第几则"。
+/// 读屏读的是"结果"，不需要游戏给通知。</para>
 /// </summary>
 public static class LoadingTipsSpeaker
 {
@@ -46,8 +47,20 @@ public static class LoadingTipsSpeaker
     static b1.EventDelDefine.Del_Void? _onWaitBegin;
     static GameFrameTick.Entry? _tick;
     static bool _open;                         // 加载页开着没有（关屏那一拍立刻置 false，停读）
-    static int _spoken;                        // 本轮已经念了几则（= 账本长度里处理到哪）
+    static int _spoken;                        // 兜底路：本轮已经念了几则（= 账本长度里处理到哪）
     static int _gen;                           // 第几次加载（日志对号用）
+
+    // ── 读屏路（2026-11-07 二改，用户思路）：直接读加载卡上那两行字 ──────────────
+    // 卡的名字是 BUI_LoadingV2（控件树见 docs\archive-ue4ss\BUI.WidgetTree\BUI_LoadingV2_C.txt）：
+    //   MainCon/CanvasPanel_145/TextTitle      = 这一则的标题
+    //   MainCon/CanvasPanel_145/TextDescribe   = 这一则的正文
+    // 读它比读账本强：往回翻、来回翻、游戏自己翻，字都会变，所以都能念出来。
+    static UUserWidget? _card;                 // 加载卡根控件（关屏/失效后自动重找）
+    static UWidget? _titleW;
+    static UWidget? _descW;
+    static string _lastScreenText = "";        // 上一次念过的屏幕文字（去重 + 翻回来能重念）
+    static long _nextFindMs;                   // 找控件的重试节拍（250ms 一次，找到就停）
+    static bool _foundLogged;
 
     /// <summary>事件集订上了没有（供 SceneMonitor 的退避闸"订上即停表"）。</summary>
     public static bool Subscribed => _events != null;
@@ -131,7 +144,10 @@ public static class LoadingTipsSpeaker
         _gen++;
         _spoken = 0;
         _open = true;
-        A11yLog.Info($"[加载贴士] ── 第 {_gen} 次加载屏打开，开始读账本 ──");
+        _lastScreenText = "";
+        _nextFindMs = 0;          // 立刻找一次控件
+        _foundLogged = false;
+        A11yLog.Info($"[加载贴士] ── 第 {_gen} 次加载屏打开，开始盯屏幕上那两行字 ──");
     }
 
     static void OnWaitBegin()
@@ -144,9 +160,11 @@ public static class LoadingTipsSpeaker
     static void OnClose()
     {
         if (!_alive) return;
+        bool hadScreenText = _lastScreenText.Length > 0;
         _open = false;
+        _lastScreenText = "";
         if (_spoken > 0)
-            A11yLog.Info($"[加载贴士] 关屏：本次共念 {_spoken} 则");
+            A11yLog.Info($"[加载贴士] 关屏：本次共念 {_spoken} 则（{(hadScreenText ? "读屏" : "账本兜底")}）");
         else
             A11yLog.Debug("[加载贴士] 关屏：本次加载页没有贴士（没念）");
         _spoken = 0;
@@ -154,25 +172,128 @@ public static class LoadingTipsSpeaker
 
     // ───────────────────────── 每帧那一拍 ─────────────────────────
 
-    /// <summary>游戏每帧泵上的一拍（游戏线程）：只在加载页开着时读账本，多出来的就念。</summary>
+    /// <summary>
+    /// 游戏每帧泵上的一拍（游戏线程），只在加载页开着时跑：
+    /// ① 能拿到加载卡 → **读屏**：读 TextTitle / TextDescribe，变了就念（往回翻也会变 → 会念）；
+    /// ② 拿不到（枚举失败/控件改名）→ **兜底**：退回读游戏账本 GetLastUseTips，只念新增的。
+    /// </summary>
     static void Tick()
     {
         if (!_alive || !_open) return;
         try
         {
-            var gi = GetGameInstance();
-            if (gi == null) return;
-            var used = gi.GetLastUseTips();
-            if (used == null) return;
-            int n = used.Count;
-            if (n <= _spoken) return;               // 没变化（也覆盖"往回翻"那种只减不增的情况：不会出现）
-            for (int i = _spoken; i < n; i++) Announce(used[i], i);
-            _spoken = n;
+            if (EnsureCard())
+            {
+                TickByScreen();
+                return;
+            }
+            TickByLedger();
         }
         catch (Exception ex)
         {
-            A11yLog.Warning($"[加载贴士] 读账本异常: {ex.GetType().Name}: {ex.Message}");
+            A11yLog.Warning($"[加载贴士] 每帧异常: {ex.GetType().Name}: {ex.Message}");
         }
+    }
+
+    /// <summary>读屏：屏幕上那两行字变了就念。文字一样（同一张卡留在屏上）就闭嘴。</summary>
+    static void TickByScreen()
+    {
+        string title = Plain(ReadText(_titleW));
+        string body = Plain(ReadText(_descW));
+        if (title.Length == 0 && body.Length == 0) return;   // 卡还没写字（或这一帧在重建）
+        string text = (title.Length > 0 ? title + "。" : "") + body;
+        if (text == _lastScreenText) return;                 // 同一张，没换
+        _lastScreenText = text;
+        _spoken++;
+        try
+        {
+            A11yTolk.Speak(text, interrupt: false);
+            string brief = body.Length > 24 ? body.Substring(0, 24) + "…" : body;
+            A11yLog.Info($"[加载贴士] 读屏（第 {_spoken} 则）：{title}｜{brief}");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[加载贴士] 播报异常: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>兜底：老做法——账本比上次多几条就念几条（拿不到控件时才走这里）。</summary>
+    static void TickByLedger()
+    {
+        var gi = GetGameInstance();
+        if (gi == null) return;
+        var used = gi.GetLastUseTips();
+        if (used == null) return;
+        int n = used.Count;
+        if (n <= _spoken) return;               // 没变化
+        for (int i = _spoken; i < n; i++) Announce(used[i], i);
+        _spoken = n;
+    }
+
+    /// <summary>
+    /// 找到加载卡并缓存两个文本控件。找不到就每 250ms 再试（只在加载页开着时）。
+    /// 控件的来路：<see cref="UObjectHash.GetObjectsOfClass{T}"/> 是全库对象枚举（引擎包装层公开的），
+    /// 加载卡是 UMG 控件，必然在其中；按类名 <c>BUI_LoadingV2</c> 认。
+    /// </summary>
+    static bool EnsureCard()
+    {
+        try
+        {
+            if (_card != null && _card.IsValidLowLevel() && _descW != null && _descW.IsValidLowLevel())
+                return true;
+        }
+        catch { }
+        _card = null; _titleW = null; _descW = null;
+
+        long now = Environment.TickCount;
+        if (now - _nextFindMs < 0) return false;
+        _nextFindMs = now + 250;
+
+        try
+        {
+            var list = UObjectHash.GetObjectsOfClass<UUserWidget>();
+            if (list == null) return false;
+            foreach (var o in list)
+            {
+                if (o is not UUserWidget w) continue;
+                string cn;
+                try { cn = WkUtils.GetClassName(w); } catch { continue; }
+                if (string.IsNullOrEmpty(cn) || !cn.StartsWith("BUI_LoadingV2", StringComparison.Ordinal)) continue;
+
+                UWidget? title = null, desc = null;
+                try { title = GSUIUtil.FindChildWidget(w, "TextTitle"); } catch { }
+                try { desc = GSUIUtil.FindChildWidget(w, "TextDescribe"); } catch { }
+                if (desc == null) { try { desc = GSUIUtil.FindChildWidget(w, "TextTips"); } catch { } }
+                if (desc == null) continue;
+
+                _card = w; _titleW = title; _descW = desc;
+                if (!_foundLogged)
+                {
+                    _foundLogged = true;
+                    A11yLog.Info($"[加载贴士] ✅ 找到加载卡控件（{cn}）：标题控件={(title != null)}，正文控件=有");
+                }
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[加载贴士] 找控件异常: {ex.GetType().Name}: {ex.Message}");
+        }
+        return false;
+    }
+
+    /// <summary>读一个控件上的字（普通文本/富文本都认），拿不到就空串（绝不让读屏把游戏搞崩）。</summary>
+    static string ReadText(UWidget? w)
+    {
+        if (w == null) return "";
+        try
+        {
+            if (!w.IsValidLowLevel()) return "";
+            if (w is UTextBlock tb) return tb.GetText().ToString();
+            if (w is URichTextBlock rtb) return rtb.GetText() ?? "";
+        }
+        catch { }
+        return "";
     }
 
     /// <summary>念一则：标题 + 正文（表里存的是本地化 key，要过游戏那条取词链）。</summary>
