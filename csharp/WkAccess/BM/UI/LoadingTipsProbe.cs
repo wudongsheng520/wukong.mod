@@ -1,4 +1,5 @@
-using WkAccess.A11y;
+﻿using WkAccess.A11y;
+using WkAccess.A11yMod;
 using b1;
 using b1.EventDelDefine;
 using b1.Localization;
@@ -56,6 +57,7 @@ public static class LoadingTipsProbe
     public static void Stop()
     {
         _alive = false;
+        StopSampler();
         Unsubscribe();
         _world = null;
     }
@@ -150,9 +152,50 @@ public static class LoadingTipsProbe
             _batch = "（没拿到这一批）";
             _openTick = Environment.TickCount;
             _haveOpen = true;
+            _lastUsedKey = "";
+            StartSampler();
             A11yLog.Info($"[贴士探针] ── 第 {_gen} 次加载屏打开 ── {ScreenInfo(true)}");
         }
         catch (Exception ex) { A11yLog.Warning($"[贴士探针] 开屏异常: {ex.Message}"); }
+    }
+
+    // ── 2026-11-07 夜 二版：加载屏期间每 500ms 问一次 GetLastUseTips ────────────────
+    // 目的：默认模式下屏幕上到底会不会自己翻、什么时候翻。只读一个整数列表，不改任何游戏状态；
+    // 关屏/等待阶段结束即摘表（不常驻）。走 GameFrameTick 每帧泵，自带 500ms 节流。
+    static GameFrameTick.Entry? _sampler;
+    static string _lastUsedKey = "";
+
+    static void StartSampler()
+    {
+        try
+        {
+            StopSampler();
+            _sampler = GameFrameTick.Register("[贴士探针] 加载中每 500ms 采样", 500, Sample);
+        }
+        catch (Exception ex) { A11yLog.Warning($"[贴士探针] 采样器起不来: {ex.GetType().Name}: {ex.Message}"); }
+    }
+
+    static void StopSampler()
+    {
+        try { GameFrameTick.Unregister(_sampler); } catch { }
+        _sampler = null;
+    }
+
+    static void Sample()
+    {
+        if (!_alive) { StopSampler(); return; }
+        try
+        {
+            var gi = GetGameInstance();
+            if (gi == null) return;
+            var used = gi.GetLastUseTips();
+            if (used == null || used.Count == 0) return;
+            var key = string.Join(",", used);
+            if (key == _lastUsedKey) return;      // 没变，不出声
+            _lastUsedKey = key;
+            A11yLog.Info($"[贴士探针] 采样 @{Elapsed()} ms：GetLastUseTips={UsedInfo()}");
+        }
+        catch { }
     }
 
     static void OnPostFetch()
@@ -184,6 +227,7 @@ public static class LoadingTipsProbe
         if (!_alive) return;
         try
         {
+            StopSampler();
             A11yLog.Info($"[贴士探针] 第 {_gen} 次关屏：屏幕共存在 {Elapsed()} ms"
                          + "（关屏后 GetLastUseTips 会清空，以「预取完成」那行为准）");
         }
