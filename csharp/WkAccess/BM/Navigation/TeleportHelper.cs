@@ -45,12 +45,6 @@ namespace WkAccess.BM.Navigation;
 /// `1004 黑风洞崖岸前`，直线 232 / 262 米，跳过预载后摔穿虚空），现在**每条传送都放源**，
 /// 距离只用来决定"至少等多久"：近距离至少 2 秒、越远越久、最多 8 秒。实现与全部参数见
 /// <see cref="TeleportPreloader"/>；预载不可用时（游戏接口缺失/放源失败/异常）会静默退回原来的传送。
-///
-/// 2026-11-08（用户拍板「搬完就转镜头吧」）：**朝向改成"搬完当帧就转"**——原先只在"已到达"那一拍
-/// （怪物 400ms / 普通 2.6 秒后）转，而游戏给交互提示要求人此刻就在能互动距离内、镜头也对着目标；
-/// 落到会滑走的地方（第六章蟋蟀击杀点，锚点在巨蟋蟀背甲上）时 0.4 秒人就滑出去 4~7 米，等转头早没提示了。
-/// 现在坐标一写进去就在同一个游戏线程动作里转向（方向用落点算，不读人物坐标——刚搬完读到的还是旧值），
-/// "已到达"那拍仍按真实位置再对一次。详见 <see cref="FaceFromLanding"/>。
 /// </summary>
 public static class TeleportHelper
 {
@@ -209,7 +203,7 @@ public static class TeleportHelper
                         float sy = useGround ? (float)curLandY : (useSafe ? y : (float)curLandY);
                         float sz = useGround ? (float)fallZ : (useSafe ? z : (float)curLandZ);
                         usedZ = sz;
-                        DoSet(name, sx, sy, sz, attempt, interactTarget);
+                        DoSet(name, sx, sy, sz, attempt);
                         if (attempt == 3) break;   // 第三次踢完不再核验（留给"已到达"播报判断）
 
                         await System.Threading.Tasks.Task.Delay(VerifyGapMs);
@@ -350,9 +344,8 @@ public static class TeleportHelper
 
     /// <summary>在游戏线程执行一次坐标瞬移（BGUSetActorLocation，游戏官方封装，同图有效）。
     /// BGUSetActorLocation(actor, pos, bSweep, bTeleport, NeedReturnHitResult, bForceUpdate)
-    /// ——按位置传参（C# 绑定参数名与反射 dump 有出入，具名会编译失败，2026-08-18 沿用 Ctrl+T 验证写法）。
-    /// <para>faceTarget（2026-11-08 加）：搬完人**当帧就把镜头转过去**，见 <see cref="FaceFromLanding"/>。</para></summary>
-    static void DoSet(string name, float x, float y, float z, int attempt, AActor? faceTarget)
+    /// ——按位置传参（C# 绑定参数名与反射 dump 有出入，具名会编译失败，2026-08-18 沿用 Ctrl+T 验证写法）。</summary>
+    static void DoSet(string name, float x, float y, float z, int attempt)
     {
         FThreading.RunOnGameThread(() =>
         {
@@ -365,10 +358,6 @@ public static class TeleportHelper
                     p, new FVector(x, y, z), false, true, false, false);
                 var cur = p.GetActorLocation();
                 A11yLog.Info($"[传送] 瞬移#{attempt}: {name} 目标=({x:F0},{y:F0},{z:F0}) 当前=({cur.X:F0},{cur.Y:F0},{cur.Z:F0})");
-                // 搬完就转镜头（2026-11-08 用户口径）：命令与"坐标就位"在同一个游戏线程动作里，
-                // 中间不留任何等待——晚一步就可能错过游戏给交互提示的那几十毫秒（见 FaceFromLanding）。
-                if (faceTarget != null && !faceTarget.IsDestroyed)
-                    FaceFromLanding(faceTarget, x, y, z);
             }
             catch (Exception ex)
             {
@@ -381,38 +370,6 @@ public static class TeleportHelper
     {
         try { A11yTolk.Speak(text, interrupt: true); }
         catch (Exception ex) { A11yLog.Error($"[传送] 播报异常: {ex.Message}"); }
-    }
-
-    /// <summary>搬完人当帧就把镜头/角色转向交互点（2026-11-08 用户拍板「搬完就转镜头吧」）。
-    /// <para><b>为什么必须提前</b>：游戏给交互提示要同时满足"人离交互锚点 ≤ 能互动距离（这个目标 2 米）
-    /// + 目标在镜头画面里 + 人朝它 ≤90°"（2026-09-24 反编译口径，见 <see cref="InteractLanding"/>）。
-    /// 而落点只要沾在站不住的地方（第六章蟋蟀击杀点的锚点在巨蟋蟀背甲上，离它身体 13.5 米、高 8.9 米），
-    /// 人搬过去会滑走：2026-11-08 21:09~21:15 实机五次，0.41 秒后人都已在锚点外 4.5~7.6 米。
-    /// 原先"转头"是跟着"已到达"走的（怪物 400ms / 普通 2.6 秒后），到那时候圈早就出了。
-    /// 现在搬完那一帧就转：基准=落点（脚底），方向=落点→锚点，于是人还在圈里的头几十毫秒镜头已经对着目标。
-    /// 21:09:15 那次之所以能弹出「蟋蟀击杀点，抓住」，靠的就是锁怪流程提前把镜头转过去了
-    /// （21:09:14.938「自动转向完成：已对准」→ 传送 → 43 毫秒后提示就来）。
-    /// <para><b>为什么用落点算方向</b>：刚调完 <c>BGUSetActorLocation</c> 那一帧读人物坐标还是旧的，
-    /// 详见 <see cref="InteractLanding.TryGetFacingYawFrom"/>。</para>
-    /// <para>不读人的位置、不等待、不改位置；拿不到锚点/控制器就静默跳过（与落地后那次同款）。
-    /// "已到达"那一拍还会再对一次朝向（人已经滑开时以真实位置为准），两处不冲突。</para></summary>
-    static bool FaceFromLanding(AActor target, float x, float y, float z)
-    {
-        try
-        {
-            if (!InteractLanding.TryGetFacingYawFrom(target, new FVector(x, y, z), out float yaw)) return false;
-            var ctrl = WkUtils.GetPlayerController();
-            if (ctrl == null) return false;
-            var cur = ctrl.GetControlRotation();
-            ctrl.SetControlRotation(new FRotator(cur.Pitch, yaw, 0f));
-            A11yLog.Info($"[传送] 搬完即转向交互点（yaw={yaw:F1}）");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[传送] 搬完转向交互点失败: {ex.Message}");
-            return false;
-        }
     }
 
     /// <summary>把镜头/角色转过去正面朝向交互点（2026-09-19）。
