@@ -653,8 +653,10 @@ public static class SettingsRegistry
                 Text = () => s.Lines.Count > 0
                     ? $"{no}、{title}，{s.Lines.Count} 条"
                     : $"{no}、{title}",
-                // 有名单的段才让往里钻；「演 出」这种屏上标注行回车不动
+                // 有名单的段才让往里钻；「演 出」这种屏上标注行回车不动（但要说明一句，
+                // 否则玩家按回车只听到一声不响，会以为菜单卡了）
                 Drill = s.Lines.Count > 0 ? () => s.Lines : null,
+                Explain = s.Lines.Count > 0 ? null : () => "这一段没有名单",
             });
         }
         return list;
