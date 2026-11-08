@@ -60,7 +60,11 @@ function buildChapterModel(chapterId, opts = {}) {
   // areas.json / game-coords.json 的 `map` 是**子地图编号**，不是章节号：第一章 10、第二章 20…，
   // 但同一章会有多个（序章 13、斯哈里国 25、村口 31 = 第三章）。所以按"章节号 ×10 的那十位数"取范围，
   // 另外 map=0 的条目（如 game-coords 里 map=0 的「广智」）当"未分配"一并算进来。
-  const inChapterMap = (mp) => mp === 0 || (mp >= chapterId * 10 && mp <= chapterId * 10 + 9);
+  // `opts.mapIds` 可显式覆盖这条规则 —— 第六章就是例外：花果山挂在 **map=98**、石中境在 map=61，
+  // "60~69"这条规律在那儿一条点都投不到（见 tools/export-chapter-model.js 顶部 CHAPTER_MAPS 的实测依据）。
+  const inChapterMap = (mp) => mp === 0 || (Array.isArray(opts.mapIds)
+    ? opts.mapIds.includes(mp)
+    : (mp >= chapterId * 10 && mp <= chapterId * 10 + 9));
   const areasPts = [];
   for (const mp of r.areas) if (inChapterMap(mp.map)) for (const p of (mp.points || [])) areasPts.push(p);
   const gcPts = r.gc.filter((p) => inChapterMap(p.map));
