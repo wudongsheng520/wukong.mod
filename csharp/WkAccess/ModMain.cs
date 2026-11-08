@@ -293,6 +293,13 @@ public sealed class WkAccess : ICSharpMod
         // 兜底：钩子没挂上或没命中过 → 那支每秒巡检照旧；命中过之后退成每 10 秒对账一次。
         GlobalFsmStatePatch.Apply(_harmony);
 
+#if !WKA_STABLE
+        // 片尾演职表探针（2026-11-08 临时摸底）：只写日志、不播报、不碰游戏状态。
+        // 玩家跑一遍结局，日志里就有页面流程 / 全量演职表数据 / 滚动切页 / 屏上文字 / 跳过键。
+        // 摸底结束、正式实现落地后**整文件删除**（BM\Diag\EndCreditsDiag.cs + 这两行）。
+        EndCreditsDiag.Apply(_harmony);
+#endif
+
         // 通用确认弹窗题面（2026-10-10 性能改造 §四.6·6.6）：挂 internal 的 UIConfirm 页面构造后置，
         // 订 DSConfirm.Title / Info 两个 prop——题面一写进来就念，不再每 200ms 反射读一次。
         // 选项探针照旧保留（DSConfirm 里没有"当前选中项"这个 prop）。
