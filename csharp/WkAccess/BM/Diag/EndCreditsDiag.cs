@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using WkAccess.A11y;
@@ -14,7 +13,7 @@ namespace WkAccess.BM.Diag;
 /// 片尾演职表探针（2026-11-08，**临时摸底用，摸完整文件删除**）。
 ///
 /// <para><b>为什么要有它</b>：页 71 <c>UIEndCredits</c> 只在真结局末尾由游戏自己拉起来，模拟不了；
-/// 而"能不能读、什么时候读得到、滚到哪一屏、屏上到底写了什么、跳过怎么按"这几件事必须实机看一眼。
+/// 而"能不能读、什么时候读得到、滚到哪一屏、屏上到底写了什么"这几件事必须实机看一眼。
 /// 所以这一版只写日志、一个字不播、不碰游戏状态——玩家正常跑一遍结局，日志里就全有了。</para>
 ///
 /// <para><b>记什么</b>（前缀都是 <c>[片尾]</c>，方便直接 grep）：
@@ -26,9 +25,7 @@ namespace WkAccess.BM.Diag;
 /// <item><c>[片尾-页]</c>：滚动器 <c>CurPageIdx</c> 每次切页（相对开屏的时间 + 该页文字）；</item>
 /// <item><c>[片尾-屏]</c>：屏上可见文字变化（就是玩家眼睛看到的那一屏，含它停留多久）；</item>
 /// <item><c>[片尾-心跳]</c>：每 2 秒的 idx/偏移/播放状态，防"没切页就没日志"；</item>
-/// <item><c>[片尾-键]</c>/<c>[片尾-手柄]</c>：按键按下/松开 —— 长按跳过时能反推出**跳过键到底是哪个**；</item>
-/// <item><c>[片尾] 跳过被触发</c>：<c>GenAEndCredits.Skip</c> 后置（和上面按键时间一对，跳过键就锁定了）；</item>
-/// <item><c>[片尾-跳过页]</c>：页 45 <c>UICommSkip</c> 一出现就把它的控件树（含按键图标纹理名）倒出来；</item>
+/// <item><c>[片尾] 跳过被触发</c>：<c>GenAEndCredits.Skip</c> 后置（只看"什么时候被跳过"，不查按键）；</item>
 /// <item><c>[片尾] ── 片尾页销毁</c>：关屏那一刻的状态。</item>
 /// </list></para>
 ///
@@ -76,18 +73,9 @@ internal static class EndCreditsDiag
     static long _lastScreenMs;
     static bool _dataDumped;
     static bool _scrollWarned;
-    static bool _skipPageDumped;
-    static bool _skipPageSeen;
-    static bool _padBroken;
     static bool _treeDumpedOnText;
     static bool _lastUiMode;
     static int _errCount;
-
-    // ── 按键/手柄 ──
-    static readonly Dictionary<int, bool> KeyDown = new();
-    static bool _padSeen;
-    static ushort _prevPadButtons;
-    static readonly Dictionary<int, bool> PadDown = new();
 
     /// <summary>探针挂载（<c>ModMain.Init</c> 里 PatchAll 之后调一次）。</summary>
     public static void Apply(Harmony harmony)
@@ -112,7 +100,7 @@ internal static class EndCreditsDiag
             else
                 A11yLog.Warning($"{T} 找不到 GenAEndCredits.Skip，跳过那条探针没挂上（其余照旧）");
 
-            A11yLog.Info($"{T} 探针已挂：页面构造/销毁 + 演职表数据 + 滚动进度 + 屏上文字 + 键鼠手柄 + 跳过");
+            A11yLog.Info($"{T} 探针已挂：页面构造/销毁 + 演职表数据 + 滚动进度 + 屏上文字 + 跳过");
 
             // 兜底：万一页面构造事件没转发过来（或类型名跟预期不一样），每秒自己找一次页 71。
             // 只在没开着的时候找，找到就按"打开"处理（同一个实例只处理一次）。
@@ -174,7 +162,7 @@ internal static class EndCreditsDiag
         catch (Exception ex) { LogError("兜底找页", ex); }
     }
 
-    /// <summary>跳过（<c>GenAEndCredits.Skip</c> 后置）——和"按键按下"那几行一对，就能认出跳过键。</summary>
+    /// <summary>跳过（<c>GenAEndCredits.Skip</c> 后置）——只记"什么时候被跳过"，用来对关屏那条线。</summary>
     static void H_Skip(string __0, ChangeReason __1)
     {
         try
@@ -207,8 +195,6 @@ internal static class EndCreditsDiag
         _lastScreen = "";
         _lastHeartbeatMs = 0;
         _lastScreenMs = 0;
-        _skipPageDumped = false;
-        _skipPageSeen = false;
 
         A11yLog.Info($"{T} ══ 片尾页第 {_openCount} 次打开（mod 运行 {Sec(_openMs)}）══");
         A11yLog.Info($"{T} 打开时：PageID={Safe(() => page.PageID, -1)} 类型={page.GetType().Name}"
@@ -220,10 +206,6 @@ internal static class EndCreditsDiag
         A11yLog.Info($"{T} 根控件={RootDesc()}");
 
         _tick ??= GameFrameTick.Register($"{T} 片尾采样（{TickMs}ms）", TickMs, Tick);
-
-        // 不按着键的基线：开屏那一刻已经按着的键不记（免得一开屏就刷一串"按下"）
-        ResetKeyBaseline();
-        ResetPadBaseline();
 
         DumpTree(Safe(() => page.GetRootBUIWidget(), null), "开屏时");
         TryDumpData(force: false);
@@ -270,7 +252,6 @@ internal static class EndCreditsDiag
             var sc = Scroll();
 
             TryDumpData(force: now - _openMs >= ForceDumpAfterMs);
-            DumpSkipPrompt();
 
             // ① 页面账认不认这一页（决定后面要不要另找判据）
             bool ledger = Safe(() => GameState.IsPageOpen((int)EnPageID.EndCredits), false);
@@ -348,10 +329,6 @@ internal static class EndCreditsDiag
                 _lastScreenMs = now;
                 ScanScreen(now);
             }
-
-            // ⑥ 按键 / 手柄
-            ScanKeys(now);
-            ScanPad(now);
         }
         catch (Exception ex) { LogError("采样", ex); }
     }
@@ -672,7 +649,7 @@ internal static class EndCreditsDiag
         return "";
     }
 
-    /// <summary>控件树转储（名字[类]=文本；图标控件额外读纹理名并翻成中文键名）。</summary>
+    /// <summary>控件树转储（名字[类](可见性)=文本）。</summary>
     static void DumpTree(UWidget? root, string tag)
     {
         try
@@ -702,22 +679,8 @@ internal static class EndCreditsDiag
         string name = Safe(() => w.GetFName().ToString(), "?");
         string cls = w.GetType().Name;
         string text = TextOf(w);
-        string extra = "";
-        if (cls.IndexOf("Image", StringComparison.OrdinalIgnoreCase) >= 0
-            || cls.IndexOf("Icon", StringComparison.OrdinalIgnoreCase) >= 0
-            || name.IndexOf("Icon", StringComparison.OrdinalIgnoreCase) >= 0)
-        {
-            string? raw = null;
-            try { raw = GSInputKeyReader.ReadKeyNameFromIcon(w); } catch { }
-            if (!string.IsNullOrEmpty(raw))
-            {
-                string? cn = null;
-                try { cn = GSInputKeyReader.TranslateKeyName(raw); } catch { }
-                extra = $"{{图标={raw}→{cn ?? "?"}}}";
-            }
-        }
         string vis = Safe(() => w.GetVisibility().ToString(), "?");
-        lines.Add($"{name}[{cls}]({vis}){(text.Length > 0 ? "=" + Cap(text, 80) : "")}{extra}");
+        lines.Add($"{name}[{cls}]({vis}){(text.Length > 0 ? "=" + Cap(text, 80) : "")}");
 
         if (w is UPanelWidget panel)
         {
@@ -725,170 +688,6 @@ internal static class EndCreditsDiag
             for (int i = 0; i < n && lines.Count < maxNodes; i++)
                 WalkAll(Safe(() => panel.GetChildAt(i), null), depth + 1, maxDepth, lines, maxNodes);
         }
-    }
-
-    // ═══════════════════════════════════════════════════════════════════
-    // 跳过提示页（页 45）
-    // ═══════════════════════════════════════════════════════════════════
-
-    static void DumpSkipPrompt()
-    {
-        try
-        {
-            var p = GSUIPagePropWatch.FindPage((int)EnPageID.CommSkip);
-            bool showing = p != null && Safe(() => p.IsShowing.Value, false);
-            if (showing && !_skipPageDumped)
-            {
-                _skipPageDumped = true;
-                _skipPageSeen = true;
-                A11yLog.Info($"{T}-跳过页 页45 UICommSkip 出现（开屏后 +{Sec(Clock.ElapsedMilliseconds - _openMs)}）");
-                DumpTree(Safe(() => p!.GetRootBUIWidget(), null), "跳过页");
-            }
-            else if (!showing && _skipPageSeen && !_skipPageDumpedDismissed)
-            {
-                _skipPageDumpedDismissed = true;
-                A11yLog.Info($"{T}-跳过页 页45 收起（开屏后 +{Sec(Clock.ElapsedMilliseconds - _openMs)}）");
-            }
-        }
-        catch (Exception ex) { LogError("跳过提示页", ex); }
-    }
-
-    static bool _skipPageDumpedDismissed;
-
-    // ═══════════════════════════════════════════════════════════════════
-    // 按键 / 手柄
-    // ═══════════════════════════════════════════════════════════════════
-
-    static readonly int[] Keys = BuildKeys();
-
-    static int[] BuildKeys()
-    {
-        var l = new List<int> { 0x08, 0x09, 0x0D, 0x1B, 0x20 };
-        for (int v = 0x25; v <= 0x28; v++) l.Add(v);           // 方向键
-        for (int v = 0x30; v <= 0x39; v++) l.Add(v);           // 0-9
-        for (int v = 0x41; v <= 0x5A; v++) l.Add(v);           // A-Z
-        for (int v = 0x70; v <= 0x7B; v++) l.Add(v);           // F1-F12
-        l.AddRange(new[] { 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5 }); // Shift/Ctrl/Alt（左右）
-        return l.ToArray();
-    }
-
-    static void ResetKeyBaseline()
-    {
-        KeyDown.Clear();
-        foreach (int vk in Keys) KeyDown[vk] = Down(vk);
-    }
-
-    static void ScanKeys(long now)
-    {
-        try
-        {
-            foreach (int vk in Keys)
-            {
-                bool down = Down(vk);
-                KeyDown.TryGetValue(vk, out bool was);
-                KeyDown[vk] = down;
-                if (down == was) continue;
-                A11yLog.Info($"{T}-键 {(down ? "按下" : "松开")} {VkName(vk)}（+{Sec(now - _openMs)}）");
-            }
-        }
-        catch (Exception ex) { LogError("扫键盘", ex); }
-    }
-
-    static bool Down(int vk)
-    {
-        try { return (GetAsyncKeyState(vk) & 0x8000) != 0; } catch { return false; }
-    }
-
-    static string VkName(int vk)
-    {
-        switch (vk)
-        {
-            case 0x08: return "Backspace(0x08)";
-            case 0x09: return "Tab(0x09)";
-            case 0x0D: return "Enter(0x0D)";
-            case 0x1B: return "Esc(0x1B)";
-            case 0x20: return "Space(0x20)";
-            case 0x25: return "←(0x25)";
-            case 0x26: return "↑(0x26)";
-            case 0x27: return "→(0x27)";
-            case 0x28: return "↓(0x28)";
-            case 0xA0: case 0xA1: return "Shift";
-            case 0xA2: case 0xA3: return "Ctrl";
-            case 0xA4: case 0xA5: return "Alt";
-        }
-        if (vk >= 0x30 && vk <= 0x39) return $"{(char)vk}(0x{vk:X2})";
-        if (vk >= 0x41 && vk <= 0x5A) return $"{(char)vk}(0x{vk:X2})";
-        if (vk >= 0x70 && vk <= 0x7B) return $"F{vk - 0x6F}(0x{vk:X2})";
-        return $"0x{vk:X2}";
-    }
-
-    const ushort PAD_UP = 0x0001, PAD_DOWN = 0x0002, PAD_LEFT = 0x0004, PAD_RIGHT = 0x0008;
-    const ushort PAD_START = 0x0010, PAD_BACK = 0x0020, PAD_L3 = 0x0040, PAD_R3 = 0x0080;
-    const ushort PAD_LB = 0x0100, PAD_RB = 0x0200, PAD_A = 0x1000, PAD_B = 0x2000, PAD_X = 0x4000, PAD_Y = 0x8000;
-
-    static void ResetPadBaseline()
-    {
-        _padSeen = false;
-        _prevPadButtons = 0;
-        PadDown.Clear();
-    }
-
-    static void ScanPad(long now)
-    {
-        if (_padBroken) return;
-        try
-        {
-            int r = XInputGetState(0, out var st);
-            if (r != 0) return;   // 没手柄/断线
-            ushort cur = st.Gamepad.wButtons;
-            if (!_padSeen) { _padSeen = true; _prevPadButtons = cur; return; }
-            ushort changed = (ushort)(cur ^ _prevPadButtons);
-            if (changed == 0) return;
-            _prevPadButtons = cur;
-            foreach (var (bit, name) in PadBits)
-            {
-                if ((changed & bit) == 0) continue;
-                bool down = (cur & bit) != 0;
-                A11yLog.Info($"{T}-手柄 {(down ? "按下" : "松开")} {name}（+{Sec(now - _openMs)}）");
-            }
-        }
-        catch (Exception ex)
-        {
-            _padBroken = true;   // 没有 xinput1_4.dll 之类：别每拍都抛一次
-            LogError("扫手柄", ex);
-        }
-    }
-
-    static readonly (ushort Bit, string Name)[] PadBits =
-    {
-        (PAD_UP, "十字上"), (PAD_DOWN, "十字下"), (PAD_LEFT, "十字左"), (PAD_RIGHT, "十字右"),
-        (PAD_START, "Start"), (PAD_BACK, "Back"), (PAD_L3, "L3"), (PAD_R3, "R3"),
-        (PAD_LB, "LB"), (PAD_RB, "RB"), (PAD_A, "A"), (PAD_B, "B"), (PAD_X, "X"), (PAD_Y, "Y"),
-    };
-
-    [DllImport("user32.dll")]
-    static extern short GetAsyncKeyState(int vKey);
-
-    [DllImport("xinput1_4.dll")]
-    static extern int XInputGetState(int dwUserIndex, out XINPUT_STATE pState);
-
-    [StructLayout(LayoutKind.Sequential)]
-    struct XINPUT_GAMEPAD
-    {
-        public ushort wButtons;
-        public byte bLeftTrigger;
-        public byte bRightTrigger;
-        public short sThumbLX;
-        public short sThumbLY;
-        public short sThumbRX;
-        public short sThumbRY;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    struct XINPUT_STATE
-    {
-        public uint dwPacketNumber;
-        public XINPUT_GAMEPAD Gamepad;
     }
 
     // ═══════════════════════════════════════════════════════════════════
