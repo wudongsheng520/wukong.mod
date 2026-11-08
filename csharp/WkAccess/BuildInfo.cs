@@ -1684,7 +1684,42 @@ internal static class BuildInfo
     ///   宝箱锚点修正），代码与 `8b239c6` / `453573c` 一字不差；**本版只改 `ModVersion` 与本段注释**。
     ///   构建 0 错误（35 个可空性警告，全是既有可空性问题）→ `tools\package-stable.ps1 -Version 26.11.07`
     ///   （`-p:Stable=true`：包里 DLL 现场编译，不覆盖开发机那份调试版），三道自检见打包输出。
-    internal const string ModVersion = "26.11.07";
+    /// 2026-11-08 **屏幕文字播报三连（加载小贴士 / 连战旁白 / 片尾演职表）+ 全仓清理 + 出 v26.11.08 稳定包**
+    ///   （用户逐条提的：「加载小贴士能不能也念出来」→「连战、复战开屏那段说书旁白也念」→
+    ///   「片尾演职表一出来就念，念到多少算多少」；最后一条是本次任务：「全量扫描一下游戏在用的那个 MOD，
+    ///   有没有冗余代码，有就清理，谨慎判断别弄出新 bug，弄干净后打包最新稳定版，版本就是今天日期，同步云」）
+    ///   ① **加载小贴士**（`BM\UI\LoadingTipsSpeaker`，`2ea7e03` … `4534477`）：开屏后认 `BUI_LoadingV2`，
+    ///      每帧读卡上 `TitleTxt` / `TipsTxt` 两行，**字变了就念**（E 翻、Q 翻回、游戏自己翻都覆盖）；
+    ///      真显示才念（自己可见 + 父链没人 `Collapsed/Hidden`，挡住开机读盘进主菜单那次"卡上没画贴士"）；
+    ///      残影不念（不主动清"上次念过的字"）；找不到控件就不念、开屏 2 秒打一行警告——2026-11-07 三改
+    ///      按用户口径「自信一点，不用清单兜底」把账本那条老路整个撤掉。静默窗 0.3 秒只在**这一局第一次开口**
+    ///      时等（用户「延迟太明显」→ `55c1399`）。
+    ///   ② **连战 / 复战旁白**（`LoadingTipsSpeaker.TickBossRush`）：`GetCurLoadingScreenType()==BossRush` 才走，
+    ///      念「组名。Boss 名。难度。旁白」（连战）／「Boss 名。难度。旁白」（复战），每场一次、跨屏不去重；
+    ///      只认 `TxtDifficulty*Iterations` / `TxtDifficulty*Rechallenge`、`TxtName*`、`TxtGroupDifficulty` 这几块，
+    ///      **绝不扫全卡**（`SubfixTxtRuby` 两块常显的是设计稿占位字「名字名字」）。卡上没有"第几场/共几场"。
+    ///   ③ **片尾演职表**（`BM\UI\EndCreditsAnnouncer` + `EndCreditsCatalog` + 设置菜单第 13 组「片尾报幕」）：
+    ///      页 71 一构造就念（不等结局动画那一分半），念不完正常，跳过/放完**立刻** `Tolk_Silence`。
+    ///      节拍按用户两次口径演化：自估 → 每行 0.8 秒 → **排队播报通道（哨子响＝真念完）** →
+    ///      兜底再固定 0.8 秒（2026-11-08 17:57 实机：用户手动掐了一次读屏，连丢三条哨子把直连降级，
+    ///      退回自估＝一行约 1.3 秒，比 0.8 秒还慢；用户要求「把 1.3 秒那个兜底改为 0.8 秒」）。
+    ///      菜单：好结局 / 坏结局 → 段列表（`7、中文声音演出，148 条`）→ 条目（`孙悟空，林强`），
+    ///      空段回车念「这一段没有名单」。两份表实测只差 2 行（小标题少「排序」、一个英文名少个尾空格）。
+    ///   ④ **全仓清理（本次任务）**：257 个类型声明、方法/属性成员逐个核引用次数（去注释后计数）——
+    ///      真·死代码只有 3 个公开只读属性，全仓无人读，**已删**：`A11yTolk.HoldActive` / `A11yTolk.HeldCount` /
+    ///      `BannerHold.Holding`（都是"诊断用"，日志与判据直接读私有字段）。其余 0 处：
+    ///      `H_BossIterationsDebuffAdd/Remove`、`LearnTalentPropPatch` 由 `PatchAll()` 反射挂上，不是死代码；
+    ///      `BM\Diag\` 三个录制器按用户 2026-10-06 口径留在主线、稳定包不编译（`Compile Remove`）；
+    ///      25 个公开事件逐个核过订阅方（`ModMain` / `NavMenu` / `UIFocusBuffer` / `InteractSpeaker` 等）；
+    ///      无 `#if DEBUG` 残留、无调试常量、无成块注释掉的代码（`RouteFollower.cs:2122` 那 5 行是 10-26 撤
+    ///      CliffProbe 时按用户要求留的"怎么装回来"，有意保留）。
+    ///      游戏目录 mod 夹的开发期产物 `WkAccess.log.1`~`.5`（5 份旧日志，829 537 字节）移到
+    ///      `E:\mod\_backup\WkAccess-moddir-20261108\`，一个字节没删；`route-record.jsonl` / `trail-record.jsonl`
+    ///      本次并未存在（11-06 已清）。当前该有的照旧留着：`WkConfig.json`、`game-coords.json`、`复查记录.txt`、本场日志。
+    ///   ⑤ **版本号** `26.11.07` → **`26.11.08`**（只改 `ModVersion` 与本段注释，DLL 行为不变）；
+    ///      `tools\package-stable.ps1 -Version 26.11.08` 出包，三道自检（逐条目比大小+MD5 / 开发功能类型名不在包里 /
+    ///      运行时数据文件一个不少）全过；tag `v26.11.08` 推云端，GitHub release 附件同一 tag。
+    internal const string ModVersion = "26.11.08";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
