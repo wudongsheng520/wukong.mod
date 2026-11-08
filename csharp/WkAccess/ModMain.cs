@@ -293,12 +293,9 @@ public sealed class WkAccess : ICSharpMod
         // 兜底：钩子没挂上或没命中过 → 那支每秒巡检照旧；命中过之后退成每 10 秒对账一次。
         GlobalFsmStatePatch.Apply(_harmony);
 
-#if !WKA_STABLE
-        // 片尾演职表探针（2026-11-08 临时摸底）：只写日志、不播报、不碰游戏状态。
-        // 玩家跑一遍结局，日志里就有页面流程 / 全量演职表数据 / 滚动切页 / 屏上文字 / 跳过键。
-        // 摸底结束、正式实现落地后**整文件删除**（BM\Diag\EndCreditsDiag.cs + 这两行）。
-        EndCreditsDiag.Apply(_harmony);
-#endif
+        // 片尾自动报幕（2026-11-08 定稿）：页 71 一开就念演职表，片尾一结束就断。
+        // 只读游戏内存里的表，不写控件、不改页面；浏览入口在设置菜单最后一组「片尾报幕」。
+        EndCreditsAnnouncer.Apply();
 
         // 通用确认弹窗题面（2026-10-10 性能改造 §四.6·6.6）：挂 internal 的 UIConfirm 页面构造后置，
         // 订 DSConfirm.Title / Info 两个 prop——题面一写进来就念，不再每 200ms 反射读一次。
@@ -592,6 +589,7 @@ public sealed class WkAccess : ICSharpMod
         PassiveSpeech.Stop();
         SpeechHistory.Stop();     // 复查记录缓存清空（文件已在每条记录时逐条落盘，不会丢）
         SettingsMenu.Stop();      // 设置菜单：复位打开状态 + 解除全局静音闸
+        EndCreditsAnnouncer.Stop();   // 片尾自动报幕（2026-11-08）：热重载/卸载时把喂播循环停掉
 
         A11yLog.Deinit();
     }

@@ -193,6 +193,11 @@ public static class SettingsRegistry
     /// <summary>「键位设置」组（2026-10-11：玩家自定义 mod 键位；条目 = 键位表里可改的那些键）。</summary>
     public static SettingGroup KeyGroup = null!;
 
+    /// <summary>「片尾报幕」组（2026-11-08）：两个条目「好结局」「坏结局」，
+    /// 回车进该结局演职表的段列表（再回车进段里逐条念）。**它是第 10 组、也是最后一组**
+    /// （用户要求排在「键位设置」后面）。</summary>
+    public static SettingGroup EndCreditsGroup = null!;
+
     // 2026-10-11 清理：这里原来还有三个句柄——KeyFocusFrameSetting（键盘焦点框，见 KeyFocusFrame）、
     // TalentTwinSetting（修行页键盘焦点，见 KeyFocusReclaim.TwinEnabled）、ArrowCameraSetting
     // （方向键转镜头，见 CameraTurnKeys）——三个都只赋值、全仓没人读（各模块自己读 Enabled 真值），
@@ -598,6 +603,61 @@ public static class SettingsRegistry
             HideItemIndex = true,
         };
         _groups.Add(KeyGroup);
+
+        // ── 「片尾报幕」= 最后一组（2026-11-08 用户要求：排在「键位设置」后面）──
+        // 两个条目「好结局」「坏结局」，回车进段列表（设置菜单第 2 层），再回车进段里逐条念（第 4 层）。
+        // 数据是游戏内存里那份演职表（UIEndCredits.DataHelper，启动时两份都预载），不随包带 json。
+        EndCreditsGroup = new SettingGroup
+        {
+            Name = "片尾报幕",
+            // 段列表里每段自带"第几段/几条"，再补"1/2"的位置序号纯属噪音（同「键位设置」组的处理）
+            HideItemIndex = true,
+        };
+        EndCreditsGroup.Items.Add(new SettingDef
+        {
+            Key = "credits.good",
+            Name = "好结局",
+            Kind = SettingKind.Action,
+            DetailProvider = () => BuildEndCreditsList(EndCreditsEnding.Good),
+        });
+        EndCreditsGroup.Items.Add(new SettingDef
+        {
+            Key = "credits.bad",
+            Name = "坏结局",
+            Kind = SettingKind.Action,
+            DetailProvider = () => BuildEndCreditsList(EndCreditsEnding.Bad),
+        });
+        _groups.Add(EndCreditsGroup);
+    }
+
+    /// <summary>「片尾报幕」的段列表（设置菜单第 2 层）：每段一行，回车进段里逐条念。
+    /// 读不到数据返回 null（菜单会念「这一项现在打不开」）。</summary>
+    static MenuList? BuildEndCreditsList(EndCreditsEnding ending)
+    {
+        var sections = EndCreditsCatalog.ForEnding(ending);
+        if (sections == null || sections.Count == 0) return null;
+
+        var list = new MenuList
+        {
+            Title = "片尾报幕，" + EndCreditsCatalog.NameOf(ending),
+            Header = $"共 {sections.Count} 段",
+        };
+        for (int i = 0; i < sections.Count; i++)
+        {
+            var s = sections[i];
+            int no = i + 1;
+            string title = string.IsNullOrWhiteSpace(s.Title) ? "（无标题）" : s.Title;
+            list.Items.Add(new MenuListItem
+            {
+                // 第 2 层照明细列表的老格式：编号在前（"6、浮屠界-下层"同款）
+                Text = () => s.Lines.Count > 0
+                    ? $"{no}、{title}，{s.Lines.Count} 条"
+                    : $"{no}、{title}",
+                // 有名单的段才让往里钻；「演 出」这种屏上标注行回车不动
+                Drill = s.Lines.Count > 0 ? () => s.Lines : null,
+            });
+        }
+        return list;
     }
 
     /// <summary>「键位设置」组的条目 = 键位表里"玩家可改"的那些键（按表的登记顺序：扫描 6 → 播报 6 →

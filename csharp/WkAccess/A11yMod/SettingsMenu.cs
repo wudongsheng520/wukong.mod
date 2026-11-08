@@ -57,6 +57,9 @@ public static class SettingsMenu
 {
     const int KEY_GUARD_MS = 150;   // 按键防抖（同 ReviewMode.NavGate，防按住连响）
     const int LEVEL_ACTION = 3;     // 第 3 层：明细项的动作（站点的「导航／传送」、箱子的「导航」）
+    /// <summary>第 4 层：明细项"再往里钻"的纯浏览列表（2026-11-08 加，片尾演职表第一个用）。
+    /// 与动作层的区别：这里只是 ↑↓ 一行行念，不执行任何动作、不关菜单。</summary>
+    const int LEVEL_ENTRY = 4;
 
     static bool _open;
     static int _level;      // 0=分组，1=条目，2=明细列表，3=明细项的动作
@@ -72,6 +75,10 @@ public static class SettingsMenu
     static MenuList? _list;
     static int _listIdx;
     static int _actionIdx;
+
+    // 第 4 层（纯浏览）：当前段的行 + 选中行（2026-11-08，片尾演职表）
+    static List<string>? _entries;
+    static int _entryIdx;
 
     // 防抖时刻：**每个键各自一个**。原来六个键共用一个 _lastKeyAt，
     // 结果"按完↑马上按回车"会被当成同一次抖动吞掉（也是 2026-09-22 一起修的）。
@@ -112,6 +119,8 @@ public static class SettingsMenu
         _list = null;
         _listIdx = 0;
         _actionIdx = 0;
+        _entries = null;
+        _entryIdx = 0;
         A11yTolk.Suppressed = true;                  // 静音其他播报
         // 2026-09-23 留痕：以前开/关菜单不写日志，事后没法判断"某句没声"是不是被静音闸挡的
         A11yLog.Info("[SettingsMenu] 打开（静音闸 ON：除菜单自身外的播报全部静音；A11yTolk 会逐条留痕）");
@@ -123,6 +132,8 @@ public static class SettingsMenu
         if (!_open) return;
         _open = false;
         KeyCapture.Cancel();   // 关菜单顺手退出改键态（改键态不属于任何一扇门，别让它悬着）
+        _entries = null;
+        _entryIdx = 0;
         Speak("设置菜单关闭");
         A11yTolk.Suppressed = false;
         A11yLog.Info("[SettingsMenu] 关闭（静音闸 OFF）");
@@ -196,6 +207,8 @@ public static class SettingsMenu
         }
         _list = list;
         _listIdx = 0;
+        _entries = null;
+        _entryIdx = 0;
         _level = 2;
         A11yLog.Info($"[SettingsMenu] 进入列表: {list.Title} 共{list.Items.Count}项"
                      + (string.IsNullOrEmpty(list.Header) ? "" : $" ({list.Header})"));
@@ -222,6 +235,10 @@ public static class SettingsMenu
                 if (_list != null && _list.Items.Count > 0)
                     _listIdx = (_listIdx - 1 + _list.Items.Count) % _list.Items.Count;
                 break;
+            case LEVEL_ENTRY:
+                if (_entries != null && _entries.Count > 0)
+                    _entryIdx = (_entryIdx - 1 + _entries.Count) % _entries.Count;
+                break;
             default:
                 _actionIdx = 0;   // 多选一：↑/← 选第一个动作（如「导航」）
                 break;
@@ -244,6 +261,10 @@ public static class SettingsMenu
             case 2:
                 if (_list != null && _list.Items.Count > 0)
                     _listIdx = (_listIdx + 1) % _list.Items.Count;
+                break;
+            case LEVEL_ENTRY:
+                if (_entries != null && _entries.Count > 0)
+                    _entryIdx = (_entryIdx + 1) % _entries.Count;
                 break;
             default:
                 _actionIdx = LastActionIndex;   // 多选一：↓/→ 选最后一个动作（如「传送」）
@@ -347,6 +368,26 @@ public static class SettingsMenu
             case 2:
                 if (_list == null || _list.Items.Count == 0) return;
                 {
+                    // 第 4 层入口（2026-11-08，片尾演职表）：这一条自己带"往里钻"的行 → 纯浏览层
+                    var it0 = CurrentListItem;
+                    if (it0 != null && it0.Drill != null)
+                    {
+                        List<string>? rows = null;
+                        try { rows = it0.Drill(); }
+                        catch (Exception ex) { A11yLog.Warning($"[SettingsMenu] 浏览列表构建异常: {ex.Message}"); }
+                        if (rows == null || rows.Count == 0)
+                        {
+                            Speak("这一段没有名单");
+                            return;
+                        }
+                        _entries = rows;
+                        _entryIdx = 0;
+                        _level = LEVEL_ENTRY;
+                        A11yLog.Info($"[SettingsMenu] 进入浏览: {_list?.Title} 共{rows.Count}行");
+                        AnnounceCurrent();
+                        return;
+                    }
+
                     // ★ 2026-11-06 用户口径：「那个用完了按完听提示会退出菜单的机制如果其他几个概览
                     //   还在用的话，也改为听完提示依旧还在菜单里，只有选了导航或者传送后菜单才退出。」
                     // 所以"只能念一句"的条目（Explain != null 且没有动作）**当场念完就留在列表里**，
@@ -374,6 +415,10 @@ public static class SettingsMenu
                 _actionIdx = 0;   // 默认停在第一个动作（「导航」）：误按回车也不会把人传走
                 AnnounceCurrent();
                 return;
+            case LEVEL_ENTRY:
+                // 第 4 层（纯浏览）：回车 = 重念当前行，不执行动作、不换层
+                AnnounceCurrent();
+                return;
             default:
                 RunCurrentAction();
                 return;
@@ -397,6 +442,11 @@ public static class SettingsMenu
             case 2:
                 _level = 1;
                 _list = null;
+                AnnounceCurrent();
+                return;
+            case LEVEL_ENTRY:
+                _level = 2;
+                _entries = null;
                 AnnounceCurrent();
                 return;
             default:
@@ -492,7 +542,8 @@ public static class SettingsMenu
     static void AnnounceCurrent()
     {
         var text = CurrentText();
-        var what = _level == 0 ? "组" : _level == 1 ? "项" : _level == 2 ? "明细" : "动作";
+        var what = _level == 0 ? "组" : _level == 1 ? "项" : _level == 2 ? "明细"
+                 : _level == LEVEL_ENTRY ? "条" : "动作";
         A11yLog.Info($"[SettingsMenu] {what} → {text}");
         Speak(text);
 
@@ -557,6 +608,11 @@ public static class SettingsMenu
                 string t = "";
                 try { t = item.Text(); } catch (Exception ex) { A11yLog.Warning($"[SettingsMenu] 条目文本异常: {ex.Message}"); }
                 return t;
+            }
+            case LEVEL_ENTRY:
+            {
+                if (_entries == null || _entryIdx < 0 || _entryIdx >= _entries.Count) return "";
+                return _entries[_entryIdx];
             }
             default:
             {

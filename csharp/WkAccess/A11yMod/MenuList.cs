@@ -10,6 +10,12 @@ public sealed class MenuListItem
     public Func<string> Text = () => "";
     public List<MenuAction> Actions = new();
 
+    /// <summary>「再往里钻一层」的条目行提供者（2026-11-08 加，片尾演职表第一个用）：
+    /// 非空 = 回车进入第 4 层，↑↓ 一行一行念这里给的文本（退格回本列表）。
+    /// 与 <see cref="Actions"/> 的区别：动作层（第 3 层）是"导航/传送"这种执行完要关菜单的事，
+    /// 这里是"纯念给你听"的浏览层，菜单不关、层级不丢。</summary>
+    public Func<List<string>>? Drill;
+
     /// <summary>这一条"只能念一句、带不了路"时填（2026-11-06 用户口径：念完提示**不许退出菜单**，
     /// 只有选了「导航」「传送」才退出）。
     /// <para>回车直接念它，**菜单不关、层级不变**（还在列表里，↑↓ 接着翻）。

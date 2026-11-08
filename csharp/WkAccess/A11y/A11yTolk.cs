@@ -281,6 +281,27 @@ public static class A11yTolk
     public static int EstimateSpeechMs(string? text)
         => EST_BASE_MS + (text == null ? 0 : text.Length) * EST_CHAR_MS + EST_PAD_MS;
 
+    /// <summary>立刻让读屏把嘴上和队里的话全停下（<c>Tolk_Silence</c>）。
+    ///
+    /// <para>公开版：原来它只在 <see cref="Speak"/> 里给保益清队用（2026-10-04）。现在多一个使用者——
+    /// 片尾自动报幕（<c>BM/UI/EndCreditsAnnouncer</c>）：片尾一被跳过/放完，用户要求
+    /// <b>直接把正在念的那句断掉</b>，不留半句拖尾。别处不要随手调它（那是"掐别人嘴"，
+    /// 不是静音开关；静音另有 <see cref="Suppressed"/>）。</para></summary>
+    public static void Silence()
+    {
+        EnsureLoaded();
+        if (!_loaded) return;
+        try
+        {
+            Tolk_Silence();
+            _busyUntilMs = Environment.TickCount;   // 自估截止时刻归零：别再让 IsLikelySpeaking 挡着别人
+        }
+        catch (Exception e)
+        {
+            A11yLog.Warning($"{Prefix} Tolk_Silence error: {e.GetType().Name}: {e.Message}");
+        }
+    }
+
     /// <summary>自估"读屏大概还占着嗓子"（离上次开口还没到自估截止时刻）。
     ///
     /// 为什么不用 <see cref="IsSpeaking"/>：NVDA 驱动没实现它，恒 false，问了等于没问。
