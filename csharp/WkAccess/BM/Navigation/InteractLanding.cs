@@ -253,17 +253,32 @@ public static class InteractLanding
     public static FVector LandingFromAnchor(FVector anchor, double ux, double uy, double distCm)
         => new FVector(anchor.X + (float)(ux * distCm), anchor.Y + (float)(uy * distCm), anchor.Z);
 
-    /// <summary>算出"正面朝向交互锚点"的 yaw（度）。UE 的 yaw：从 +X 轴朝 +Y 轴为正。</summary>
+    /// <summary>算出"正面朝向交互锚点"的 yaw（度）。UE 的 yaw：从 +X 轴朝 +Y 轴为正。
+    /// 基准是**人物当前坐标**（落地后补转朝向用）。</summary>
     public static bool TryGetFacingYaw(AActor actor, out float yaw)
     {
         yaw = 0;
         try
         {
-            if (!TryReadRange(actor, out var anchor, out _)) return false;
             var pawn = WkUtils.GetControlledPawn();
             if (pawn == null || pawn.IsDestroyed) return false;
-            var p = pawn.GetActorLocation();
-            double dx = anchor.X - p.X, dy = anchor.Y - p.Y;
+            return TryGetFacingYawFrom(actor, pawn.GetActorLocation(), out yaw);
+        }
+        catch { return false; }
+    }
+
+    /// <summary>算出"从指定位置正面朝向交互锚点"的 yaw（度）。2026-11-08 加，给"搬完就转镜头"用。
+    /// <para>为什么不能直接读人物坐标：刚调完 <c>BGUSetActorLocation</c> 那一帧读
+    /// <c>GetActorLocation</c> 拿到的还是**搬之前**的值（日志里每行「瞬移#N … 当前=(x,y,z)」
+    /// 打印的就是旧坐标，实机多次对照过）——拿它算方向会算成"从老位置瞄锚点"。
+    /// 搬人那一刻唯一可靠的原点是刚写进去的落点，所以这里让调用方把落点传进来。</para></summary>
+    public static bool TryGetFacingYawFrom(AActor actor, FVector from, out float yaw)
+    {
+        yaw = 0;
+        try
+        {
+            if (!TryReadRange(actor, out var anchor, out _)) return false;
+            double dx = anchor.X - from.X, dy = anchor.Y - from.Y;
             if (Math.Abs(dx) < 1.0 && Math.Abs(dy) < 1.0) return false;   // 已在锚点正上/正下方，方向无意义
             yaw = (float)(Math.Atan2(dy, dx) * 180.0 / Math.PI);
             return true;
