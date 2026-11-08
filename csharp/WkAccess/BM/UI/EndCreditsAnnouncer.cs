@@ -13,20 +13,26 @@ namespace WkAccess.BM.UI;
 /// ② 从头按「段标题 + 条目」的顺序一条一条喂，念到哪算哪；
 /// ③ 片尾一跳过/放完就<b>直接断掉</b>正在念的那句（<see cref="A11yTolk.Silence"/>）。</para>
 ///
-/// <para><b>怎么喂</b>：挂 <see cref="GameFrameTick"/>（游戏线程每帧泵）200ms 一拍，
-/// 用 <see cref="A11yTolk.EstimateSpeechMs"/> 估这一句要念多久，到点再发下一条
-/// （<c>interrupt: false</c> 排队式，最多压一条在队里，停的时候一次 Silence 就能全清）。
+/// <para><b>怎么喂</b>：挂 <see cref="GameFrameTick"/>（游戏线程每帧泵）100ms 一拍，
+/// <b>固定每行 <see cref="LinePaceMs"/>（800 毫秒）发一条</b>（2026-11-08 用户拍板：
+/// 「改成每 0.8 秒一行」——原来按字数估时，读屏语速快的人会听出一大截空档）。
+/// 发出去的是 <c>interrupt: false</c> 排队式：读屏念得比我们发得慢就自己排队，一句接一句不停；
+/// 念得快就每行之间留一点点。停的时候一次 Silence 就能把嘴上和队里全清掉。
 /// 不另起线程、不一次把几千条塞给读屏。</para>
 ///
 /// <para><b>怎么认页</b>：复用现成的 <see cref="GSUIPagePropWatch.PageConstructed"/>
 /// （任意页面构造的后置转发），页号 71 或类型 <c>UIEndCredits</c> 都认。
 /// 停止条件只看两样：页不在台上了，或 <c>GetEndingCreditsStat() != Playing</c>
-/// ——实测跳过时 0.3 秒内就变，200ms 一拍照样跟得上。</para>
+/// ——实测跳过时 0.3 秒内就变，100ms 一拍照样跟得上。</para>
 /// </summary>
 public static class EndCreditsAnnouncer
 {
     const string T = "[片尾报幕]";
-    const int TickMs = 200;
+    /// <summary>泵的节拍：比发一行的间隔小得多，保证 800ms 那一下不会因为拍子粗而拖成 1 秒。</summary>
+    const int TickMs = 100;
+    /// <summary>每行之间的固定间隔（毫秒）。2026-11-08 用户拍板「每 0.8 秒一行」——
+    /// 不再按字数估时（估时对快语速的人会留一大截空档；发快了只是排队，不会叠字）。</summary>
+    const int LinePaceMs = 800;
 
     static bool _installed;
     static GSUIPage? _page;
@@ -102,7 +108,9 @@ public static class EndCreditsAnnouncer
             var line = lines[_idx++];
             A11yTolk.Speak(line, interrupt: false);
             _speechChars += line.Length;
-            _nextDueMs = now + A11yTolk.EstimateSpeechMs(line);
+            // 固定节拍（用户 2026-11-08 拍板）：每 0.8 秒一行，不看字数。
+            // 读屏念得慢 → Tolk 那边自己排队，一句接一句；念得快 → 行间留一点空。
+            _nextDueMs = now + LinePaceMs;
         }
         catch (Exception ex)
         {
@@ -132,10 +140,10 @@ public static class EndCreditsAnnouncer
 
         const string First = "片尾报幕开始";
         A11yTolk.Speak(First, interrupt: true);
-        _nextDueMs = Environment.TickCount + A11yTolk.EstimateSpeechMs(First);
+        _nextDueMs = Environment.TickCount + LinePaceMs;   // 开场白也按同一档 0.8 秒
 
-        A11yLog.Info($"{T} 开始：{sections.Count} 段 / {lines.Count} 行，"
-                     + $"预估要念 {lines.Sum(l => A11yTolk.EstimateSpeechMs(l)) / 60000.0:F0} 分钟（念不完正常）");
+        A11yLog.Info($"{T} 开始：{sections.Count} 段 / {lines.Count} 行，固定每行 {LinePaceMs}ms，"
+                     + $"发完约 {lines.Count * LinePaceMs / 60000.0:F0} 分钟（念不完正常）");
     }
 
     static void StopCore(string reason)
