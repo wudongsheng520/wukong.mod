@@ -13,12 +13,14 @@ namespace WkAccess.BM.UI;
 /// ② 从头按「段标题 + 条目」的顺序一条一条喂，念到哪算哪；
 /// ③ 片尾一跳过/放完就<b>直接断掉</b>正在念的那句（<see cref="A11yTolk.Silence"/>）。</para>
 ///
-/// <para><b>怎么喂</b>：挂 <see cref="GameFrameTick"/>（游戏线程每帧泵）100ms 一拍，
-/// <b>固定每行 <see cref="LinePaceMs"/>（800 毫秒）发一条</b>（2026-11-08 用户拍板：
-/// 「改成每 0.8 秒一行」——原来按字数估时，读屏语速快的人会听出一大截空档）。
-/// 发出去的是 <c>interrupt: false</c> 排队式：读屏念得比我们发得慢就自己排队，一句接一句不停；
-/// 念得快就每行之间留一点点。停的时候一次 Silence 就能把嘴上和队里全清掉。
-/// 不另起线程、不一次把几千条塞给读屏。</para>
+/// <para><b>怎么喂（2026-11-08 用户改口径）</b>：走 mod 现成的**排队播报机制**
+/// <see cref="PassiveSpeech"/>（「被动播报」那条通道：同一时刻只让一条占着喇叭，
+/// NVDA 直连时句尾挂哨子、**哨子响 = 真念完了**，见 <see cref="NvdaDirect"/>）。
+/// 具体做法：挂 <see cref="GameFrameTick"/> 100ms 一拍，<b>一句念完再发下一句</b>——
+/// 判据是 <see cref="PassiveSpeech.IsSpeaking"/>（直连时是"真话"）；
+/// 非 NVDA / 老 NVDA / 直连停用时会退回 Tolk，用 <see cref="A11yTolk.IsLikelySpeaking"/> 兜底。
+/// 好处：念得快的人听到的是"一句接一句"、没有估时留下的空档；念得慢的人上一句还在念，
+/// 我们就不发，天然不叠字。停的时候一次 <see cref="A11yTolk.Silence"/> 全清。</para>
 ///
 /// <para><b>怎么认页</b>：复用现成的 <see cref="GSUIPagePropWatch.PageConstructed"/>
 /// （任意页面构造的后置转发），页号 71 或类型 <c>UIEndCredits</c> 都认。
@@ -28,20 +30,18 @@ namespace WkAccess.BM.UI;
 public static class EndCreditsAnnouncer
 {
     const string T = "[片尾报幕]";
-    /// <summary>泵的节拍：比发一行的间隔小得多，保证 800ms 那一下不会因为拍子粗而拖成 1 秒。</summary>
+    /// <summary>泵的节拍：一句念完之后最多 100ms 就发下一句（读屏念完到下一句开口的间隔）。</summary>
     const int TickMs = 100;
-    /// <summary>每行之间的固定间隔（毫秒）。2026-11-08 用户拍板「每 0.8 秒一行」——
-    /// 不再按字数估时（估时对快语速的人会留一大截空档；发快了只是排队，不会叠字）。</summary>
-    const int LinePaceMs = 800;
 
     static bool _installed;
     static GSUIPage? _page;
     static GameFrameTick.Entry? _tick;
     static List<string>? _lines;
     static int _idx;
-    static int _nextDueMs;
     static bool _started;
     static int _speechChars;
+    /// <summary>最后一条交给排队播报的原文——收工时按它把"还没开口"的那条撤掉（见 StopCore）。</summary>
+    static string _lastSent = "";
 
     /// <summary>挂订阅（<c>ModMain.Init</c> 里调一次）。</summary>
     public static void Apply()
@@ -71,8 +71,8 @@ public static class EndCreditsAnnouncer
             _lines = null;
             _idx = 0;
             _started = false;
-            _nextDueMs = 0;
             _speechChars = 0;
+            _lastSent = "";
 
             A11yLog.Info($"{T} 片尾页打开（page{Safe(() => page.PageID, -1)}），等第一拍拿数据");
             _tick ??= GameFrameTick.Register($"{T} 自动报幕（{TickMs}ms）", TickMs, Tick);
@@ -100,17 +100,22 @@ public static class EndCreditsAnnouncer
 
             if (!_started) { TryStart(); return; }
 
-            int now = Environment.TickCount;
-            if (now - _nextDueMs < 0) return;
             var lines = _lines;
-            if (lines == null || _idx >= lines.Count) { StopCore("念完了"); return; }
+            if (lines == null || _idx >= lines.Count)
+            {
+                // 最后一条还在念（被动通道占着喇叭）→ 等它念完再收工，别把尾巴掐了
+                if (Busy()) return;
+                StopCore("念完了");
+                return;
+            }
+            if (Busy()) return;   // 上一句还没念完：排队播报的规矩就是一句接一句
 
             var line = lines[_idx++];
-            A11yTolk.Speak(line, interrupt: false);
             _speechChars += line.Length;
-            // 固定节拍（用户 2026-11-08 拍板）：每 0.8 秒一行，不看字数。
-            // 读屏念得慢 → Tolk 那边自己排队，一句接一句；念得快 → 行间留一点空。
-            _nextDueMs = now + LinePaceMs;
+            _lastSent = line;
+            // 走 mod 现成的排队播报通道：NVDA 直连时它按"哨子响=真念完"排下一条；
+            // 其它读屏/老 NVDA 退回 Tolk（那时下一句由上面的 IsLikelySpeaking 兜着等）。
+            PassiveSpeech.Announce(line);
         }
         catch (Exception ex)
         {
@@ -139,11 +144,24 @@ public static class EndCreditsAnnouncer
         _started = true;
 
         const string First = "片尾报幕开始";
-        A11yTolk.Speak(First, interrupt: true);
-        _nextDueMs = Environment.TickCount + LinePaceMs;   // 开场白也按同一档 0.8 秒
+        A11yTolk.Speak(First, interrupt: true);   // 抢断式报幕：先把这一句说出去，后面才一条条排队
 
-        A11yLog.Info($"{T} 开始：{sections.Count} 段 / {lines.Count} 行，固定每行 {LinePaceMs}ms，"
-                     + $"发完约 {lines.Count * LinePaceMs / 60000.0:F0} 分钟（念不完正常）");
+        A11yLog.Info($"{T} 开始：{sections.Count} 段 / {lines.Count} 行，"
+                     + "走排队播报（一句念完再发下一句；念不完正常）");
+    }
+
+    /// <summary>喇叭是不是还占着（2026-11-08 用户口径：用 mod 现成的排队播报机制）。
+    /// <para>① <see cref="PassiveSpeech.IsSpeaking"/>：被动播报通道还在念/刚入队。NVDA 直连时这是
+    /// **真话**（句尾哨子响才算念完），也就是"一句念完再发下一句"的准信。</para>
+    /// <para>② <see cref="A11yTolk.IsLikelySpeaking"/>：兜底。非 NVDA／老 NVDA／直连停用时，
+    /// <see cref="PassiveSpeech.Announce"/> 会退回 Tolk，而 Tolk 那边问不到"念完没有"，
+    /// 只能按字数自估（NVDA 的 Tolk 驱动 <c>Tolk_IsSpeaking</c> 恒 false，老账）。</para>
+    /// <para>两条都空 = 可以发下一句。开场白「片尾报幕开始」走的是 Tolk，也由 ② 挡住。</para></summary>
+    static bool Busy()
+    {
+        try { if (PassiveSpeech.IsSpeaking) return true; } catch { }
+        try { if (A11yTolk.IsLikelySpeaking) return true; } catch { }
+        return false;
     }
 
     static void StopCore(string reason)
@@ -154,7 +172,15 @@ public static class EndCreditsAnnouncer
 
         if (started)
         {
-            // 用户口径：片尾一结束就把正在念的那句直接断掉，不留半句拖尾
+            // 用户口径：片尾一结束就把正在念的那句直接断掉，不留半句拖尾。
+            // 两件事，顺序不能反：
+            // ① 先把"还没开口"的那条从排队通道里撤掉（工作线程可能还没取走它，
+            //    不撤就会在收工之后自己冒出来一句）；
+            // ② 再给被动通道记一笔"这是被抢断"——否则它会把"哨子没响"当成通道不灵，
+            //    连着三次（跳过三回）就整条直连降级成 Tolk 了（见 PassiveSpeech 的 NoMark 分支）；
+            // ③ 最后 Silence 掐断正在念的那句。
+            try { PassiveSpeech.TryRemoveQueued(_lastSent); } catch { }
+            try { PassiveSpeech.NotifyActiveInterrupt(); } catch { }
             try { A11yTolk.Silence(); } catch { }
         }
 
@@ -168,8 +194,8 @@ public static class EndCreditsAnnouncer
         _lines = null;
         _idx = 0;
         _started = false;
-        _nextDueMs = 0;
         _speechChars = 0;
+        _lastSent = "";
     }
 
     static T Safe<T>(Func<T> f, T fallback)

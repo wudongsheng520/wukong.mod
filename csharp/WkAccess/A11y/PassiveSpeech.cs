@@ -174,6 +174,19 @@ public static class PassiveSpeech
         StartWorker();
     }
 
+    /// <summary>把**还没开口**的一条撤掉（按文本全等，只撤一条）。
+    /// <para>用途（2026-11-08 片尾报幕）：报幕那边一句一条地喂，收到"片尾结束了"就收工——
+    /// 但工作线程可能还没把最后那条取走，它会在收工之后自己冒出来。收工前按原文撤一次即可；
+    /// 已经在念的那条不受影响（那边由 <c>Tolk_Silence</c> 掐断）。</para>
+    /// <para>不做成"清空整个队列"：这个队列里可能还压着别处的被动播报（掉落/成就），
+    /// 别为了关片尾把别人的话一起吞了。</para></summary>
+    public static bool TryRemoveQueued(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return false;
+        try { lock (_lock) return _queue.Remove(text); }
+        catch { return false; }
+    }
+
     /// <summary>热重载/卸载（ModMain.DeInit 调用）：旧程序集不再开口。记录文件不动。</summary>
     public static void Stop()
     {
