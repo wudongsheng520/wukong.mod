@@ -82,11 +82,12 @@ public static class EndCreditsCatalog
         {
             PageData? data = null;
             if (page.GetRootBUIWidget() is BUI_EndCreditsScroll scroll) data = AllDataOf(scroll);
-            if (data?.IsValid() != true) data = RuntimeCacheData();
-            if (data?.IsValid() != true) return null;
-            var sections = Build(data);
+            if (!IsUsable(data)) data = RuntimeCacheData();
+            if (!IsUsable(data)) return null;
+            var ready = data!;
+            var sections = Build(ready);
             A11yLog.Info($"{T} 运行时那份：{sections.Count} 段，"
-                         + $"{sections.Sum(s => s.Lines.Count)} 条，共 {data.PageList.Count} 页");
+                         + $"{sections.Sum(s => s.Lines.Count)} 条，共 {ready.PageList.Count} 页");
             return sections;
         }
         catch (Exception ex)
@@ -103,16 +104,36 @@ public static class EndCreditsCatalog
         var type = TypeOf(ending);
         var helper = UIEndCredits.DataHelper;
 
-        // ① 缓存字典（Preload 已经把两份都装进来了）——不动游戏当前类型
+        // ① 缓存字典（游戏只在“进结局关”时 Preload；平时这里是空的，所以不够就先补一次）
         var map = CacheMapOf(helper);
-        if (map != null && map.TryGetValue(type, out var cached) && cached?.IsValid() == true)
+        if (map == null || !IsUsable(map, type))
+        {
+            try
+            {
+                A11yLog.Info($"{T} 演职表缓存不全，先按游戏自己的 Preload 读一遍两份表");
+                helper.Preload();
+            }
+            catch (Exception ex)
+            {
+                A11yLog.Warning($"{T} Preload 失败: {ex.GetType().Name}: {ex.Message}");
+            }
+            map = CacheMapOf(helper);
+        }
+        if (map != null && map.TryGetValue(type, out var cached) && IsUsable(cached))
             return cached;
 
-        // ② 兜底：切成这一份再取（Preload 没跑过时才走到这儿）
+        // ② 兜底：切成这一份再取（GetCacheData 会去读 Content 下的 .data）
         helper.SetEndCreditsType(type);
         var data = helper.GetCacheData();
-        return data?.IsValid() == true ? data : null;
+        return IsUsable(data) ? data : null;
     }
+
+    /// <summary>这份数据像不像真的：至少两页（读失败时游戏会塞一页空表当“有效”结果）。</summary>
+    static bool IsUsable(PageData? data)
+        => data != null && data.PageList != null && data.PageList.Count > 1;
+
+    static bool IsUsable(Dictionary<EEndCreditsType, PageData> map, EEndCreditsType type)
+        => map.TryGetValue(type, out var d) && IsUsable(d);
 
     static PageData? RuntimeCacheData()
     {
