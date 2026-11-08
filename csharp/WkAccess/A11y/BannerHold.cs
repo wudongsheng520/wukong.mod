@@ -57,8 +57,8 @@ public static class BannerHold
     static int _holdStartMs;     // 本次占用开始时刻（TickCount）
     static int _estMs;           // 这一句的自估时长（退化路线算剩余预算用）
 
-    /// <summary>横幅占用中吗（诊断用）。</summary>
-    public static bool Holding { get { lock (_lock) return _holding; } }
+    // 2026-11-08 清理：这里原来还有一个公开只读属性 Holding（"横幅占用中吗，诊断用"），全仓无人读，
+    // 已删——判据与日志都直接用 _holding 字段（读它的都是本类内部）。
 
     /// <summary>横幅要开口了（<c>DefeatBannerSpeaker</c> 唯一调用点）：关闸 + 念这一句 + 念完放行。</summary>
     public static void SpeakBanner(string text)

@@ -115,11 +115,9 @@ public static class A11yTolk
         public HeldLine(string text, bool bypassSuppress) { Text = text; BypassSuppress = bypassSuppress; }
     }
 
-    /// <summary>横幅占用中吗（诊断/别的模块问话用）。</summary>
-    public static bool HoldActive => _holdActive;
-
-    /// <summary>此刻压着几条（诊断）。</summary>
-    public static int HeldCount { get { lock (_heldLock) return _heldLines.Count; } }
+    // 2026-11-08 清理：这里原来还有 HoldActive / HeldCount 两个"诊断/别的模块问话用"的公开只读属性，
+    // 全仓逐处核过**无人读**（日志与判据都直接用 _holdActive 字段、_heldLines.Count），已删。
+    // 要诊断"闸关了没、压着几条"，读日志/RunOnGameThread 里现成的那几条 Info 就够。
 
     /// <summary>关闸（<see cref="BannerHold"/> 在横幅开口前调）。</summary>
     public static void BeginHold() => _holdActive = true;
