@@ -84,9 +84,15 @@ public static class TeleportHelper
     /// 其余传送（剧情站/宝箱/交互物）一个字不变：照样预载、照样 0.8 秒。
     /// 道理：预载是给"跨区传送"防摔虚空用的（2026-09-30 / 10-03 实录），战斗中的怪物就在同一片
     /// 已加载的地面上，那 2 秒纯属白等——2026-10-20 用户实机抱怨"传送要等两秒"就是它。
+    /// liveTarget（2026-11-08 加）：只是"这是个活体"的标记，管的是**落点与落空兜底**怎么算
+    /// （活体不许贴到"锚点=它身体"的位置、悬空时钉在落点正下方而不是踢进它身体里），
+    /// 与"要不要预载、要不要等"（monsterTeleport）**解耦**。第六章蟋蟀击杀点就是这种：
+    /// 它是活体、身上带血条，但同时也是**交互点**（有交互数据、单独摆了交互锚点），
+    /// 必须像宝箱一样先加载再搬人（调用方传 monsterTeleport=false + liveTarget=true）。
     /// </summary>
     public static void StartTeleport(string name, float x, float y, float z, float offsetCm = 200f,
-                                    AActor? interactTarget = null, bool monsterTeleport = false)
+                                    AActor? interactTarget = null, bool monsterTeleport = false,
+                                    bool liveTarget = false)
     {
         try
         {
@@ -118,7 +124,9 @@ public static class TeleportHelper
             // 这个反推就不成立了，改成显式标记（monsterTeleport），旧口径留作兼容：
             // 这类目标默认不参与"贴到物件正前方"（大个子身体半径远超 3 米，贴上去会卡住，2026-09-19 实锤）；
             // 例外与"落空兜底绝不踢到它身上"都靠这个标记，所以提到方法作用域（2026-09-29）。
-            bool liveEnemy = monsterTeleport || offsetCm >= 400f;
+            // 2026-11-08：liveTarget 也算活体——它是"活体但要走加载路"的那一类（蟋蟀击杀点），
+            // 落点/兜底按活体算，但预载与等待不按 monsterTeleport 走（那个由上面那行决定）。
+            bool liveEnemy = monsterTeleport || liveTarget || offsetCm >= 400f;
             try
             {
                 var ppos = pawn.GetActorLocation();

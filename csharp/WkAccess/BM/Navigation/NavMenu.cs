@@ -885,14 +885,33 @@ public static class NavMenu
     /// 不再是"从模型原点硬退固定米数"，而 5 米让普攻够不着（"传到了却打不着"）。</para>
     /// <para>交互落点（2026-09-19 二改，2026-09-24 统一）：目标带交互数据时用游戏自己的"交互锚点 + 范围 R×0.8"
     /// 算落点，比从模型原点退固定米数准（R 小的时候原方案反而站范围外），且落空会自动改保底落点。
-    /// 该计算已收进 TeleportHelper.StartTeleport（所有传送入口共用），这里只要把 actor 传下去。</para></summary>
+    /// 该计算已收进 TeleportHelper.StartTeleport（所有传送入口共用），这里只要把 actor 传下去。</para>
+    /// <para>交互点不走怪物快通道（2026-11-08 用户实机判定：蟋蟀击杀点不弹提示是**加载**问题）：
+    /// 它身上带交互数据（游戏单独摆了交互锚点、能互动距离 2 米），属于"交互点"，
+    /// 要跟宝箱一样先把目的地加载出来再搬人；按怪物"不预载、按下就搬"过去，
+    /// 人落在还没加载好的背甲/地面上就会滑走（21:09~21:15 五次：0.41 秒后到锚点外 4.5~7.6 米，
+    /// 补踢后钉在锚点下方 8.3 米，一次提示都没有）。只改"要不要预载/等多久"，
+    /// 落空兜底仍按活体算（它的目标原点就是它自己身体，踢过去会卡住）。</para></summary>
     static void StartLockTeleport(NavPoint pending, bool farLanding, float tx, float ty, float tz)
     {
         A11yLog.Info($"[NavMenu] 锁定点传送执行: {pending.Name} ({(pending.Actor != null ? "实时目标" : "静态坐标")})");
         float offsetCm = LockedTargetOffsetCm(pending, farLanding, out bool monster);
         // 怪物传送（2026-10-20 用户拍板）：不预载、不停顿、落在它 2 米内（见 TeleportHelper 的 monsterTeleport）。
         // 别的锁（建筑/交互物/NPC/静态坐标）照旧走预载那条老路。
-        TeleportHelper.StartTeleport(pending.Name, tx, ty, tz, offsetCm, pending.Actor, monsterTeleport: monster);
+        // 2026-11-08：带交互数据的（=交互点，蟋蟀击杀点就是）一律按"交互点"走加载路，见上面那段。
+        bool mustLoad = HasInteractData(pending.Actor);
+        if (monster && mustLoad)
+            A11yLog.Info($"[NavMenu] {pending.Name} 带交互数据（是交互点）→ 先加载再搬人，不走怪物秒传");
+        TeleportHelper.StartTeleport(pending.Name, tx, ty, tz, offsetCm, pending.Actor,
+                                     monsterTeleport: monster && !mustLoad, liveTarget: monster);
+    }
+
+    /// <summary>目标身上有没有交互数据（<c>BUC_InteractData</c>）= 它是不是一个"交互点"（2026-11-08 加）。
+    /// 判据跟落点计算同源（<see cref="InteractLanding.TryReadInfo"/>），不新建数据源。</summary>
+    static bool HasInteractData(AActor? a)
+    {
+        try { return a != null && !a.IsDestroyed && BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(a) != null; }
+        catch { return false; }
     }
 
     /// <summary>锁定点传送的落点偏移（厘米）：**一律 200 = 2 米**（2026-10-20 改），
