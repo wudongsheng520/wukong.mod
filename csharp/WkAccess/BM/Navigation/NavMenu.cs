@@ -618,11 +618,48 @@ public static class NavMenu
             return false;
         }
         A11yLog.Info($"[NavMenu] 传送执行: {st.Name}");
+        // 活体落脚点现搜（2026-11-12，只给写了 autoLand 的站）：地名/坐标都不再当落点，
+        // 改成在他身边用游戏射线量一圈，落到"脚下真有地、四邻不滑、离他最近"的那块（见 BossLanding）。
+        // 找不到就**不传**：这块地形站不住的时候，硬传过去就是摔死，播报说清楚比摔一次有用。
+        var landPos = res.Pos;
+        bool autoLanded = false;
+        if (st.AutoLand)
+        {
+            try
+            {
+                var pawn = WkUtils.GetControlledPawn();
+                var boss = StoryData.FindBossActor(st);
+                bool live = boss != null && !boss.IsDestroyed;
+                var center = live ? boss!.GetActorLocation() : res.Pos;
+                A11yLog.Info($"[NavMenu] {st.Name} 现搜落脚点：圆心=({center.X:F0},{center.Y:F0},{center.Z:F0})"
+                             + $" 来源={(live ? "活体" : "站点坐标")}");
+                string why = "";
+                if (pawn != null && BossLanding.TryFindStand(pawn, center, out var land, out why))
+                {
+                    landPos = land;
+                    autoLanded = true;
+                    A11yLog.Info($"[NavMenu] {st.Name} 落脚点已定: ({land.X:F0},{land.Y:F0},{land.Z:F0}) —— {why}");
+                }
+                else
+                {
+                    A11yLog.Warning($"[NavMenu] {st.Name} 周围没找到能站的地面 —— {why}");
+                    Speak($"{st.Name}周围没有能站的地面，这次先不过去");
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                A11yLog.Warning($"[NavMenu] {st.Name} 现搜落脚点异常: {ex.Message}");
+                Speak($"{st.Name}找不到落脚点，这次先不过去");
+                return false;
+            }
+        }
         // 交互点锚点落点（2026-09-24 用户要求"所有传送都改交互点锚点"）：把解析到的土地庙/活体 actor
         // 一并交给 TeleportHelper 统一算落点（带交互数据走游戏自己的锚点，拿不到才退回 2 米固定偏移），
         // 落地后还会自动转向它；跨图判定已在上面的 IsSameMap 做过，这里不再重复。
-        TeleportHelper.StartTeleport(st.Name, res.Pos.X, res.Pos.Y, res.Pos.Z,
-                                     offsetCm: st.TeleportOffsetCm, interactTarget: res.Actor);
+        // 现搜到落点的站 offset 写 0：距离已经由射线量好了，再退 2 米只会又退出平台。
+        TeleportHelper.StartTeleport(st.Name, landPos.X, landPos.Y, landPos.Z,
+                                     offsetCm: autoLanded ? 0f : st.TeleportOffsetCm, interactTarget: res.Actor);
         return true;
     }
 

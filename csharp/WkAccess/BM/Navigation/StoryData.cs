@@ -40,6 +40,10 @@ public static class StoryData
                                         // 那场战斗的台子只有两三米宽，默认 2 米偏移沿"目标→玩家来向"一退就落到崖外
                                         // （实测两次：落点 (-24264,70338) 那儿没地板，1 秒后掉到 1980，再坠 43.7 米）。
                                         // 别的站都不写，继续用 2 米——落点要跟目标留出距离，防贴进模型。
+        public bool AutoLand;    // 传送时现搜落脚点（2026-11-12，只给「石子」写）：
+                                 // 那场战斗的台子又窄又刁，写死坐标不是悬空就是够不着（见 BossLanding 类注释），
+                                 // 改成"传之前用游戏射线在他周围量一圈，落到离他最近、脚下真有地、四邻不滑的那块"。
+                                 // 写 true 后站点 x/y/z 只当搜索圆心（最好写他本人的身体中心），不再当落点。
         public FVector? Pos;     // 站点自带实测坐标（story.json 直接写 x/y/z，取自实机传送日志）——固定不动的门/洞口最可靠
     }
 
@@ -284,6 +288,25 @@ public static class StoryData
     /// <summary>Boss 用的同款名字匹配（站点名 + alsoAt）。2026-09-23：独角仙/蝜蝂 同名两写法。</summary>
     static bool BossNameHit(StoryStation st, AActor actor)
         => StationNameMatch(st, AreasData.NormalizeName(EnvironmentScanner.ResolveUnitName(actor, out _)));
+
+    /// <summary>现找这一站的活体 actor（2026-11-12 给 <see cref="StoryData.StoryStation.AutoLand"/> 用）：
+    /// 站点已经写了实测坐标时 <see cref="ResolveStation"/> 会直接采信坐标、不再去认活体，
+    /// 而"在他身边找落脚点"必须要他此刻的真实位置（他可能被挪过、也可能只是关卡里的静态摆位）。
+    /// 认不出来返回 null（调用方退回站点坐标当圆心）。</summary>
+    public static AActor? FindBossActor(StoryStation st)
+    {
+        try
+        {
+            foreach (var a in WorldEntityScanner.GetEnemyActors(cached: true))
+            {
+                if (a == null || a.IsDestroyed) continue;
+                if (!BossNameHit(st, a)) continue;
+                return a;
+            }
+        }
+        catch { }
+        return null;
+    }
 
     /// <summary>站点名 + alsoAt 别名（站名排第一）。</summary>
     static IEnumerable<string> StationNames(StoryStation st)
@@ -789,6 +812,7 @@ public static class StoryData
                 case "navBackup": st.NavBackup = rk.Value as string ?? ""; break;
                 case "arriveRadius": st.ArriveRadius = (float)Num(rk.Value); break;
                 case "tpOffset": st.TeleportOffsetCm = (float)Num(rk.Value); break;
+                case "autoLand": st.AutoLand = rk.Value is bool b4 && b4; break;
                 case "alsoAt":
                     if (rk.Value is List<object> al)
                         foreach (var av in al)
