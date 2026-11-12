@@ -621,7 +621,8 @@ public static class NavMenu
         // 交互点锚点落点（2026-09-24 用户要求"所有传送都改交互点锚点"）：把解析到的土地庙/活体 actor
         // 一并交给 TeleportHelper 统一算落点（带交互数据走游戏自己的锚点，拿不到才退回 2 米固定偏移），
         // 落地后还会自动转向它；跨图判定已在上面的 IsSameMap 做过，这里不再重复。
-        TeleportHelper.StartTeleport(st.Name, res.Pos.X, res.Pos.Y, res.Pos.Z, interactTarget: res.Actor);
+        TeleportHelper.StartTeleport(st.Name, res.Pos.X, res.Pos.Y, res.Pos.Z,
+                                     offsetCm: st.TeleportOffsetCm, interactTarget: res.Actor);
         return true;
     }
 
@@ -896,6 +897,11 @@ public static class NavMenu
     {
         A11yLog.Info($"[NavMenu] 锁定点传送执行: {pending.Name} ({(pending.Actor != null ? "实时目标" : "静态坐标")})");
         float offsetCm = LockedTargetOffsetCm(pending, farLanding, out bool monster);
+        // 站点自带落点偏移（2026-11-12）：**只有「石子」写 0**（精确钉在写死坐标上），
+        // 其余站不写、继续 200cm＝2 米（落点要跟目标留距离，防贴进模型）。
+        // 石子为什么必须 0：那台子只有两三米宽，2 米偏移沿"目标→玩家来向"一退就落到崖外
+        // （实测落点 (-24264,70338) 没地板，1 秒后掉到 1980，再坠 43.7 米摔死）。
+        if (pending.Station != null) offsetCm = pending.Station.TeleportOffsetCm;
         // 怪物传送（2026-10-20 用户拍板）：不预载、不停顿、落在它 2 米内（见 TeleportHelper 的 monsterTeleport）。
         // 别的锁（建筑/交互物/NPC/静态坐标）照旧走预载那条老路。
         // 2026-11-08：带交互数据的（=交互点，蟋蟀击杀点就是）一律按"交互点"走加载路，见上面那段。
