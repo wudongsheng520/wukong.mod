@@ -1783,6 +1783,15 @@ internal static class BuildInfo
     ///   ③ 同批撤掉刚做的"现搜落脚点"（`BossLanding.cs` 与两条传送路的接线全部回滚）——用户明确嫌复杂。
     ///   构建 0 错误（35 个可空性警告，与上一版逐条相同）。**待实机验收**：传过去能不能站住、
     ///      盒子里是否如设计那样一进去就开战（听 `[CombatGate] 判交战`）。
+    /// 同日收尾（22:36）：**把「石子」那个"精确传送"的口子整个拆了**（用户："这个坐标不用要求精确传送了，
+    /// 看有没有冗余代码"）——
+    ///   ① 删 `StoryStation.TeleportOffsetCm` 字段、`tpOffset` 解析、`story.json` 里那一项；
+    ///      两条传送路（`TryTeleportStation` 面板路、`StartLockTeleport` 锁定点路）不再读它，
+    ///      全项目回到"落点一律 2 米"这一条口径，一个站点特例都没有了。
+    ///   ② 触发盒那站留 2 米偏移没影响：盒子在开阔地面上，退 2 米照样站得住，走到他跟前就是走的事。
+    ///   ③ 同批核过没有别的残留：`BossLanding` / `autoLand` / `FindBossActor` / `standX` 这套在上一笔已删，
+    ///      DLL 里连字符串都搜不到（`tpOffset`/`autoLand`/`BossLanding`/`现搜` 命中 0）。
+    ///   构建 0 错误（35 个可空性警告，与上一版逐条相同）。
     internal const string ModVersion = "26.11.08";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
