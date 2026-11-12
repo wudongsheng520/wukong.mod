@@ -531,7 +531,7 @@
         "route": [
           { "name": "山脚-捕螂汀", "kind": "shrine" },
           { "name": "石子", "kind": "boss", "optional": true, "note": "隐藏头目",
-            "x": -24497, "y": 70060, "z": 2319, "tpOffset": 0, "autoLand": true }
+            "x": -25756, "y": 70060, "z": 2319, "tpOffset": 0 }
         ]
       },
       {

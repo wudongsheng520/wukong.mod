@@ -618,33 +618,11 @@ public static class NavMenu
             return false;
         }
         A11yLog.Info($"[NavMenu] 传送执行: {st.Name}");
-        // 活体落脚点现搜（2026-11-12，只给写了 autoLand 的站）：地名/坐标都不再当落点，
-        // 改成在他身边用游戏射线量一圈，落到"脚下真有地、四邻不滑、离他最近"的那块（见 BossLanding）。
-        // 找不到就**不传**：这块地形站不住的时候，硬传过去就是摔死，播报说清楚比摔一次有用。
-        var landPos = res.Pos;
-        bool autoLanded = false;
-        if (st.AutoLand)
-        {
-            string why = "";
-            if (TryFindBossLanding(st, res.Actor, res.Pos, out var land, out why))
-            {
-                landPos = land;
-                autoLanded = true;
-                A11yLog.Info($"[NavMenu] {st.Name} 落脚点已定: ({land.X:F0},{land.Y:F0},{land.Z:F0}) —— {why}");
-            }
-            else
-            {
-                A11yLog.Warning($"[NavMenu] {st.Name} 周围没找到能站的地面 —— {why}");
-                Speak($"{st.Name}周围没有能站的地面，这次先不过去");
-                return false;
-            }
-        }
         // 交互点锚点落点（2026-09-24 用户要求"所有传送都改交互点锚点"）：把解析到的土地庙/活体 actor
         // 一并交给 TeleportHelper 统一算落点（带交互数据走游戏自己的锚点，拿不到才退回 2 米固定偏移），
         // 落地后还会自动转向它；跨图判定已在上面的 IsSameMap 做过，这里不再重复。
-        // 现搜到落点的站 offset 写 0：距离已经由射线量好了，再退 2 米只会又退出平台。
-        TeleportHelper.StartTeleport(st.Name, landPos.X, landPos.Y, landPos.Z,
-                                     offsetCm: autoLanded ? 0f : st.TeleportOffsetCm, interactTarget: res.Actor);
+        TeleportHelper.StartTeleport(st.Name, res.Pos.X, res.Pos.Y, res.Pos.Z,
+                                     offsetCm: st.TeleportOffsetCm, interactTarget: res.Actor);
         return true;
     }
 
@@ -924,25 +902,6 @@ public static class NavMenu
         // 石子为什么必须 0：那台子只有两三米宽，2 米偏移沿"目标→玩家来向"一退就落到崖外
         // （实测落点 (-24264,70338) 没地板，1 秒后掉到 1980，再坠 43.7 米摔死）。
         if (pending.Station != null) offsetCm = pending.Station.TeleportOffsetCm;
-        // 现搜落脚点（2026-11-12）：写了 autoLand 的站，锁定点传送也走同一套射线搜索，
-        // 免得"剧情菜单传不过去、锁定传送却照样摔"两条路两个结果。
-        if (pending.Station != null && pending.Station.AutoLand)
-        {
-            var center = new FVector(tx, ty, tz);
-            string why = "";
-            if (TryFindBossLanding(pending.Station, pending.Actor, center, out var land, out why))
-            {
-                tx = land.X; ty = land.Y; tz = land.Z;
-                offsetCm = 0f;
-                A11yLog.Info($"[NavMenu] {pending.Name} 锁定点落脚点已定: ({tx:F0},{ty:F0},{tz:F0}) —— {why}");
-            }
-            else
-            {
-                A11yLog.Warning($"[NavMenu] {pending.Name} 周围没找到能站的地面 —— {why}");
-                Speak($"{pending.Name}周围没有能站的地面，这次先不过去");
-                return;
-            }
-        }
         // 怪物传送（2026-10-20 用户拍板）：不预载、不停顿、落在它 2 米内（见 TeleportHelper 的 monsterTeleport）。
         // 别的锁（建筑/交互物/NPC/静态坐标）照旧走预载那条老路。
         // 2026-11-08：带交互数据的（=交互点，蟋蟀击杀点就是）一律按"交互点"走加载路，见上面那段。
@@ -951,33 +910,6 @@ public static class NavMenu
             A11yLog.Info($"[NavMenu] {pending.Name} 带交互数据（是交互点）→ 先加载再搬人，不走怪物秒传");
         TeleportHelper.StartTeleport(pending.Name, tx, ty, tz, offsetCm, pending.Actor,
                                      monsterTeleport: monster && !mustLoad, liveTarget: monster);
-    }
-
-    /// <summary>现搜落脚点（2026-11-12，只给写了 <c>autoLand</c> 的站用；实现见 <see cref="BossLanding"/>）。
-    /// 圆心优先用**活体此刻的位置**（他可能被挪过）：调用方给的 actor 是活体就用它，
-    /// 否则按站名再认一次（<see cref="StoryData.FindBossActor"/>），还认不到才退回站点坐标。
-    /// 成功返回 true 并给出落点；失败给出原因（调用方决定播什么）。</summary>
-    static bool TryFindBossLanding(StoryData.StoryStation st, AActor? actor, FVector fallbackCenter,
-                                   out FVector land, out string why)
-    {
-        land = fallbackCenter;
-        why = "";
-        try
-        {
-            var pawn = WkUtils.GetControlledPawn();
-            var boss = (actor != null && !actor.IsDestroyed) ? actor : StoryData.FindBossActor(st);
-            bool live = boss != null && !boss.IsDestroyed;
-            var center = live ? boss!.GetActorLocation() : fallbackCenter;
-            A11yLog.Info($"[NavMenu] {st.Name} 现搜落脚点：圆心=({center.X:F0},{center.Y:F0},{center.Z:F0})"
-                         + $" 来源={(live ? "活体" : "站点坐标")}");
-            if (pawn == null) { why = "读不到玩家角色"; return false; }
-            return BossLanding.TryFindStand(pawn, center, out land, out why);
-        }
-        catch (Exception ex)
-        {
-            why = $"异常 {ex.GetType().Name}: {ex.Message}";
-            return false;
-        }
     }
 
     /// <summary>目标身上有没有交互数据（<c>BUC_InteractData</c>）= 它是不是一个"交互点"（2026-11-08 加）。
