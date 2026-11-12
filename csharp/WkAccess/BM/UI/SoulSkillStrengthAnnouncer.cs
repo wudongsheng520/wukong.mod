@@ -13,13 +13,21 @@ namespace WkAccess.BM.UI;
 /// - 详情区 DataStore.RZDDetail（DSRZDDetail 继承 DSUpgradeDetail 继承 DSDetailBase）：
 ///   ItemId=当前精魄 ID；CurLevel/MaxLevel=强化等级；EffectDescList=升级效果；
 ///   CostItemList=升级材料（DSCostItem：ItemId/CostNum/OwnNum/IsEnough）。
-/// - 精魄数据表 SoulSkillDesc（ResB1）：SkillName/CastEnergy(神力)/Type(变化/模仿)/
+/// - 精魄数据表 SoulSkillDesc（ResB1）：SkillName/CastEnergy(化身元气消耗)/Type(变化/模仿)/
 ///   EffectTalentDesc(效果)/UpgradeDesc(升级描述)/UpgradeCostMoney(灵蕴)/CostItem(材料)。
 /// - 升级树 CommUpgradeNode&lt;SoulSkillDesc&gt;：ParentNode/ChildNode 链，据此算 1 基等级
 ///   （Node.Level 字段游戏侧有 root=0 的 off-by-one，不走它）。
 ///
 /// 播报策略：打开页报"精魂强化"；Y 键读详情+数据表综合描述
-/// （名字/类型/等级/神力消耗/效果/升级效果/材料）。
+/// （名字/类型/等级/化身元气消耗/效果/升级效果/材料）。
+///
+/// <para><b>2026-11-12 改名：原来念「神力消耗」，是错的。</b>精魄耗的是<b>化身元气</b>，
+/// 不是神力——依据三条：① 官方 Wiki「元气」词条写明元气分<b>化身元气</b>（施展化身）与<b>法宝元气</b>（激活法宝）
+/// 两条，与对手打斗时同时恢复；② 反编译 <c>b1\BUS_MagicallyChangeComp.cs:111/930</c> 把
+/// <c>SoulSkillDesc.CastEnergy</c> 直接写进 <c>EBGUAttrFloat.VigorEnergyMax</c>（化身元气上限）；
+/// ③ 游戏自己的精魄详情页 <c>B1UI.GSUI\VIRZDDetail.cs:108</c> 也是拿这个 CastEnergy 换算成
+/// 元气档位词条（<c>EUIWordID 1437+GetEnergyLevel(CastEnergy)</c>）。
+/// 神力是变身那条（<c>CurEnergy</c>/<c>TransEnergyMax</c>），由法术详情页 <c>TxtEnergy</c> 负责，与本页无关。</para>
 ///
 /// 行列播报（2026-09-29 补）：格子原来只报精魄名，不报行列。格子控件由 BP 生成、类名不在
 /// C# 侧（本页字段实锤：GSTileView BITileView + VIItemPanel ItemPanel + DSSoulSkillStrength
@@ -70,7 +78,7 @@ public static class SoulSkillStrengthAnnouncer
         return true;
     }
 
-    /// <summary>Y 键：当前选中精魄的综合描述（名字/类型/等级/神力/效果/升级效果/材料）。</summary>
+    /// <summary>Y 键：当前选中精魄的综合描述（名字/类型/等级/化身元气消耗/效果/升级效果/材料）。</summary>
     public static string? GetCurrentDescription()
     {
         try
@@ -94,9 +102,10 @@ public static class SoulSkillStrengthAnnouncer
                 var typeName = SoulTypeName(soul.Type);
                 if (!string.IsNullOrEmpty(typeName)) parts.Add(typeName!);
 
-                // 神力消耗
+                // 化身元气消耗（2026-11-12 由「神力消耗」更正：精魄耗的是化身元气，不是神力。
+                // 念作"化身元气消耗 N"而不是"化身元气 N"，是为了跟 Shift+H 那类"当前元气还剩多少"区分开）
                 if (soul.CastEnergy > 0)
-                    parts.Add($"神力消耗 {FormatNum(soul.CastEnergy)}");
+                    parts.Add($"化身元气消耗 {FormatNum(soul.CastEnergy)}");
             }
 
             // 等级（升级树链，1 基）
