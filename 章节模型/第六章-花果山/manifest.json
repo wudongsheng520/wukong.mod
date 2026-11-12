@@ -2,13 +2,13 @@
   "chapter": 6,
   "chapterName": "花果山",
   "dir": "第六章-花果山",
-  "generatedAt": "2026-11-12 21:47",
+  "generatedAt": "2026-11-12 21:53",
   "generator": "tools/export-chapter-model.js",
   "sourceDir": "E:\\Steam\\steamapps\\common\\BlackMythWukong\\b1\\Binaries\\Win64\\CSharpLoader\\Mods\\WkAccess",
   "source": {
     "story.json": {
-      "bytes": 308950,
-      "sha256": "AA54DD2F69272781BBA38E3ABB8FD884181062F53A1C97676D976266FEF58C03"
+      "bytes": 308935,
+      "sha256": "E8B682FB3BBD11A7E578441B2F0815B43DA9594526C0D465FB83D05FB7638F0B"
     },
     "bundled-paths.json": {
       "bytes": 848816,
