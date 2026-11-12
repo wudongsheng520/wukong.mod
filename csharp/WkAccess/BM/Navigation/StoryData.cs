@@ -40,6 +40,12 @@ public static class StoryData
                                         // 那场战斗的台子只有两三米宽，默认 2 米偏移沿"目标→玩家来向"一退就落到崖外
                                         // （实测两次：落点 (-24264,70338) 那儿没地板，1 秒后掉到 1980，再坠 43.7 米）。
                                         // 别的站都不写，继续用 2 米——落点要跟目标留出距离，防贴进模型。
+        public FVector? StandPos;        // 「站立点」（story.json 写 standX/standY/standZ）：活体 Boss 的坐标是
+                                        // **它自己身体的中心**，常常悬在空中或嵌在崖里（2026-11-12 石子：
+                                        // 本体 (-24497,70060,2319)，传过去直接掉崖）。站点写了站立点时，只要
+                                        // 活体在 StandRadiusM 米内，就把目标换成这个站立点——站点仍然"跟活体"
+                                        // （人跑了就退回活体坐标），但落到地上的那个点是能站的。
+        public float StandRadiusM = 12f;   // 站立点的生效半径（米）：活体离站立点超过它就当"他挪窝了"，退回活体坐标
         public FVector? Pos;     // 站点自带实测坐标（story.json 直接写 x/y/z，取自实机传送日志）——固定不动的门/洞口最可靠
     }
 
@@ -549,6 +555,23 @@ public static class StoryData
             var bp = best.GetActorLocation();
             RecordKnownPos(key, bp);
             A11yLog.Info($"[StoryData] 记录Boss真实位置: {st.Name} @ ({bp.X:F0},{bp.Y:F0},{bp.Z:F0})");
+            // 站立点（2026-11-12）：活体坐标是"身体中心"，可能悬空/嵌崖（石子传过去直接掉崖）。
+            // 站点写了 stand 点、且活体就在它附近 → 目标换成站立点，并把 Actor 置空
+            // （不带 actor 才不会走"交互锚点落点"那套，传送就精确落在站立点上，配合 tpOffset=0）。
+            // 活体跑远了（> StandRadiusM）就不认站立点，退回活体坐标——站点仍然"跟活体"。
+            if (st.StandPos is FVector sp)
+            {
+                double sdx = (double)(sp.X - bp.X), sdy = (double)(sp.Y - bp.Y);
+                double sd = System.Math.Sqrt(sdx * sdx + sdy * sdy);
+                if (sd <= (double)st.StandRadiusM * 100.0)
+                {
+                    A11yLog.Info($"[StoryData] {st.Name} 用站立点 ({sp.X:F0},{sp.Y:F0},{sp.Z:F0})"
+                                 + $"（活体在 {sd / 100.0:F1} 米内）");
+                    return new StationResolve { Pos = sp, BackupPos = FindAreasPosAlias(st, new[] { "boss", "toumu" }) };
+                }
+                A11yLog.Info($"[StoryData] {st.Name} 活体离站立点 {sd / 100.0:F0} 米"
+                             + $"（> {st.StandRadiusM:F0} 米）→ 不认站立点，退回活体坐标");
+            }
             return new StationResolve { Pos = bp, Actor = best, BackupPos = FindAreasPosAlias(st, new[] { "boss", "toumu" }) };
         }
         // ①b 邻近活体兜底（2026-09-19 第六章凤翅将军）：
@@ -774,6 +797,8 @@ public static class StoryData
         var st = new StoryStation();
         double sx = 0, sy = 0, sz = 0;
         bool hasX = false, hasY = false;
+        double stx = 0, sty = 0, stz = 0;
+        bool hasStX = false, hasStY = false;
         foreach (var rk in rd)
         {
             switch (rk.Key)
@@ -797,9 +822,14 @@ public static class StoryData
                 case "x": sx = Num(rk.Value); hasX = true; break;
                 case "y": sy = Num(rk.Value); hasY = true; break;
                 case "z": sz = Num(rk.Value); break;
+                case "standX": stx = Num(rk.Value); hasStX = true; break;
+                case "standY": sty = Num(rk.Value); hasStY = true; break;
+                case "standZ": stz = Num(rk.Value); break;
+                case "standRadius": st.StandRadiusM = (float)Num(rk.Value); break;
             }
         }
         if (hasX && hasY) st.Pos = new FVector((float)sx, (float)sy, (float)sz);
+        if (hasStX && hasStY) st.StandPos = new FVector((float)stx, (float)sty, (float)stz);
         return st;
     }
 

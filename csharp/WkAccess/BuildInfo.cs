@@ -1755,9 +1755,9 @@ internal static class BuildInfo
     ///      传送固定带 2 米偏移，而**那场战斗的台子只有三米来宽**，用户实机三次掉下去（日志 20:50:13
     ///      (-24259,70223)、20:54:29 (-24239,70157)、20:58:24 (-24179,70259) → 都掉到 z≈570，
     ///      落差 18.7 米，最后一次直接坠亡）。
-    ///   ② story.json 给「石子」写死实测坐标 **(-24260, 70138, 2440)**：用户四次站住并当场开战
+    ///   ② 实测出来能站的位置 **(-24260, 70138, 2440)**：用户四次站住并当场开战
     ///      （(-24229,70161,2469)／(-24277,70132,2478)／(-24260,70112,2437)／(-24277,70146,2429)，
-    ///      20:53:52 那次 6 米内 `IsInBattle=真`、上了 EliteBar 血条）的中心点。
+    ///      20:53:52 那次 6 米内 `IsInBattle=真`、上了 EliteBar 血条）的中心点，离他本体 2.5 米。
     ///   ③ 传送落点偏移：**只给这一站开 0（精确钉在坐标上），其余站照旧 2 米**——用户原话
     ///      "有没有办法开个小口子，仅针对石子这个坐标是精确传送，其他都是2米"。
     ///      沿革：先给这一站加 `tpOffset: 0` → 用户担心"那很大概率会卡模哦，把传送两米弄回来"→ 撤掉复原
@@ -1766,9 +1766,17 @@ internal static class BuildInfo
     ///      实现是数据字段 `StoryStation.TeleportOffsetCm`（story.json 的 `tpOffset`，默认 200cm），
     ///      两条传送路（`TryTeleportStation` 面板/菜单路、`StartLockTeleport` 锁定点路）都认它；
     ///      目前**全库只有「石子」写着 0**，其余站不写、行为与以前一字不差。
-    ///   ④ 站点自带 x/y/z 后 `StoryData.ResolveStation` 第一段直接采信，**不再解析活体**
-    ///      （`st.Pos.HasValue && st.UnitId <= 0`），导航、上键实时播报、锁定点传送一律走这个死点。
-    ///   记录：`章节模型\第六章-花果山\路线网.md` 第 26 行（坐标来源已变成 `story.x/y/z`）。
+    ///   ④ **最后一版（21:50，用户："坐标写成活体的，但要能站立的"）＝"活体 + 站立点"两件套**：
+    ///      站点不写死 x/y/z，恢复**照常解析活体**（人跑了站点跟着走），另加数据字段
+    ///      `standX/standY/standZ` + `standRadius`（默认 12 米）＝`StoryStation.StandPos/StandRadiusM`。
+    ///      `ResolveStation` 的 Boss 分支里：活体坐标照读、照记 `story-coords`，但只要**活体在站立点
+    ///      半径内**就把目标换成站立点，同时**把 Actor 置空**——因为带着 actor 会走 TeleportHelper 的
+    ///      "交互锚点落点"那套（实测锚点落在 z≈2183，人一站上去就往下滑），置空后才吃 `tpOffset: 0`
+    ///      的精确落点。活体离站立点超过半径就退回活体坐标（打"他挪窝了"的情况）。
+    ///      story.json 现在长这样：
+    ///      `{ "name": "石子", "kind": "boss", "optional": true, "note": "隐藏头目",
+    ///       "standX": -24260, "standY": 70138, "standZ": 2440, "tpOffset": 0 }`
+    ///   记录：`章节模型\第六章-花果山\路线网.md` 第 26 行。
     internal const string ModVersion = "26.11.08";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
