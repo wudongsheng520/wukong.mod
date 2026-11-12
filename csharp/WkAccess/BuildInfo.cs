@@ -1749,6 +1749,22 @@ internal static class BuildInfo
     ///      c) 裸 `H` 仍念全量状态、`Shift+H` 仍念气力/神力、`Alt+H` 不再念全量状态；
     ///      d) 类型二三连 X / 类型一三连 RB → 元气（前两句被切掉属预期）；双击仍是气力/神力、单击仍是状态。
     ///   记录：`docs\元气热键-实施计划-20261112.md`。
+    /// 同日补一条（21:10）：**「石子」站点坐标写死，不再跟活体**（用户原话"你先把石子的坐标写死吧，
+    /// 不跟那个活体了"）——
+    ///   ① 病根：站点原来靠活体解析，拿到的是 Boss 本体那团崖壁里的坐标 (-24497,70060,2319)；
+    ///      传送固定带 2 米偏移，而**那场战斗的台子只有三米来宽**，用户实机三次掉下去（日志 20:50:13
+    ///      (-24259,70223)、20:54:29 (-24239,70157)、20:58:24 (-24179,70259) → 都掉到 z≈570，
+    ///      落差 18.7 米，最后一次直接坠亡）。
+    ///   ② story.json 给「石子」写死实测坐标 **(-24260, 70138, 2440)**：用户四次站住并当场开战
+    ///      （(-24229,70161,2469)／(-24277,70132,2478)／(-24260,70112,2437)／(-24277,70146,2429)，
+    ///      20:53:52 那次 6 米内 `IsInBattle=真`、上了 EliteBar 血条）的中心点。
+    ///   ③ 新加站点字段 **`tpOffset`**（`StoryStation.TeleportOffsetCm`，默认 200cm=2 米）：
+    ///      「石子」写 0 ＝ 精确钉在坐标上。落点偏移本来只在"目标没有交互锚点"时生效
+    ///      （`TeleportHelper.StartTeleport`），这台子没有锚点，所以必须能压到 0；
+    ///      `TryTeleportStation`（面板/菜单路）与 `StartLockTeleport`（锁定点路）两条都认它。
+    ///   ④ 站点自带 x/y/z 后 `StoryData.ResolveStation` 第一段直接采信，**不再解析活体**
+    ///      （`st.Pos.HasValue && st.UnitId <= 0`），导航、上键实时播报、锁定点传送一律走这个死点。
+    ///   记录：`章节模型\第六章-花果山\路线网.md` 第 26 行（坐标来源已变成 `story.x/y/z`）。
     internal const string ModVersion = "26.11.08";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
