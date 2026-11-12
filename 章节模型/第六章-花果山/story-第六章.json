@@ -165,9 +165,9 @@
           "kind": "boss",
           "optional": true,
           "note": "隐藏头目",
-          "x": -24260,
-          "y": 70138,
-          "z": 2440,
+          "standX": -24260,
+          "standY": 70138,
+          "standZ": 2440,
           "tpOffset": 0
         }
       ]
