@@ -1766,16 +1766,12 @@ internal static class BuildInfo
     ///      实现是数据字段 `StoryStation.TeleportOffsetCm`（story.json 的 `tpOffset`，默认 200cm），
     ///      两条传送路（`TryTeleportStation` 面板/菜单路、`StartLockTeleport` 锁定点路）都认它；
     ///      目前**全库只有「石子」写着 0**，其余站不写、行为与以前一字不差。
-    ///   ④ **最后一版（21:50，用户："坐标写成活体的，但要能站立的"）＝"活体 + 站立点"两件套**：
-    ///      站点不写死 x/y/z，恢复**照常解析活体**（人跑了站点跟着走），另加数据字段
-    ///      `standX/standY/standZ` + `standRadius`（默认 12 米）＝`StoryStation.StandPos/StandRadiusM`。
-    ///      `ResolveStation` 的 Boss 分支里：活体坐标照读、照记 `story-coords`，但只要**活体在站立点
-    ///      半径内**就把目标换成站立点，同时**把 Actor 置空**——因为带着 actor 会走 TeleportHelper 的
-    ///      "交互锚点落点"那套（实测锚点落在 z≈2183，人一站上去就往下滑），置空后才吃 `tpOffset: 0`
-    ///      的精确落点。活体离站立点超过半径就退回活体坐标（打"他挪窝了"的情况）。
-    ///      story.json 现在长这样：
+    ///   ④ **最后一版（21:55，用户："石子坐的点就是能站立的点，不用加那些复杂条件"）**：
+    ///      只留两样——站点自带坐标 **(-24260, 70138, 2440)**（他坐的位置前面那块能站的台面，离他 2.5 米）
+    ///      ＋ `tpOffset: 0`（这一站精确落点）。**其余全部删掉**：不再解析活体、没有站立点/半径那套、
+    ///      没有 standX/standY/standZ。story.json 那一行就是全部：
     ///      `{ "name": "石子", "kind": "boss", "optional": true, "note": "隐藏头目",
-    ///       "standX": -24260, "standY": 70138, "standZ": 2440, "tpOffset": 0 }`
+    ///       "x": -24260, "y": 70138, "z": 2440, "tpOffset": 0 }`
     ///   记录：`章节模型\第六章-花果山\路线网.md` 第 26 行。
     internal const string ModVersion = "26.11.08";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
