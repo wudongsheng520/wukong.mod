@@ -1041,6 +1041,10 @@ public static class BagItemTracker
     /// 法宝详情拼装（2026-08-20 游戏 UI 反编译实锤，披挂页 BI_TreasureDetail 同款数据源）：
     /// 品阶 = ItemDesc.Quality（GetUIWordDescFText(505+Quality) 链路，复用 NpcInteractAnnouncer.ResolveItemTier）；
     /// 元气消耗 = EquipFaBaoAttrDesc.CastEnergy 比 BGWUIConfigDataAsset.CastEnergyLevel 阈值（与游戏同源资产）；
+    /// <para>**2026-11-12 改名：念作「法宝元气消耗」**。官方 Wiki「元气」词条写明元气分<b>化身元气</b>（施展化身）与
+    /// <b>法宝元气</b>（激活法宝）两条，打斗时同时恢复；反编译 `b1\BUS_FaBaoManagerComp.cs:212` 也把
+    /// `EquipFaBaoAttrDesc.CastEnergy` 直接写进 `EBGUAttrFloat.FabaoEnergyMax`（法宝元气上限）。
+    /// 加「法宝」两个字是为了跟精魄那条「化身元气消耗」区分开——两条是独立池子。</para>
     /// 属性 = EquipDesc.AttrEffectId（原有 BuildEquipAttrText）；
     /// 激活效果 = ItemDesc.EffectDesc（VITreasureDetail.TxtActiveDesc）；
     /// 携带效果 = EquipFaBaoAttrDesc.CarryEffectDesc（最多 3 行，VITreasureDesc.TxtSuitDesc）；
@@ -1056,7 +1060,8 @@ public static class BagItemTracker
             var tier = NpcInteractAnnouncer.ResolveItemTier(faBaoId);
             if (!string.IsNullOrEmpty(tier)) parts.Add(tier!);
 
-            // 2) 元气消耗（高/中/低；阈值资产读不到则跳过该行，宁缺毋滥）
+            // 2) 法宝元气消耗（高/中/低；阈值资产读不到则跳过该行，宁缺毋滥。2026-11-12 由「元气消耗」改名，
+            //    法宝与精魄是两条独立的元气池：法宝=法宝元气，精魄=化身元气）
             var energy = ResolveFaBaoEnergyLevel(faBao.CastEnergy);
             if (!string.IsNullOrEmpty(energy)) parts.Add(energy!);
 
@@ -1101,10 +1106,11 @@ public static class BagItemTracker
     }
 
     /// <summary>
-    /// 法宝"元气消耗"分级（2026-08-20 反编译实锤，与游戏 DSRZDDetail.GetEnergyLevel 同款算法）：
+    /// 法宝"法宝元气消耗"分级（2026-08-20 反编译实锤，与游戏 DSRZDDetail.GetEnergyLevel 同款算法）：
     /// 阈值 = BGWUIConfigDataAsset.CastEnergyLevel（UE 数据资产，float 数组，降序 [高阈值, 中阈值]，只取前两个）；
     /// CastEnergy ≥ 第 1 个 → 高；≥ 第 2 个 → 中；否则 低（游戏 UI 词条 1439/1438/1437 同义）。
     /// 资产或上下文读不到时返回 null（调用方跳过该行，不瞎报）。
+    /// 措辞 2026-11-12 由「元气消耗：X」改成「法宝元气消耗：X」——元气分法宝/化身两条，加限定词免得和精魄那条混。
     /// </summary>
     static string? ResolveFaBaoEnergyLevel(float castEnergy)
     {
@@ -1122,9 +1128,9 @@ public static class BagItemTracker
             }
             return level switch
             {
-                2 => "元气消耗：高",
-                1 => "元气消耗：中",
-                _ => "元气消耗：低",
+                2 => "法宝元气消耗：高",
+                1 => "法宝元气消耗：中",
+                _ => "法宝元气消耗：低",
             };
         }
         catch
