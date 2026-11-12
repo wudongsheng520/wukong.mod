@@ -439,6 +439,46 @@ public static class BattleSpeaker
         }
     }
 
+    /// <summary>「Alt+H（键盘）/ 连按三下 X（类型二）/ 连按三下 RB（类型一）」这一下：只念
+    /// 化身元气与法宝元气的百分比（2026-11-12 用户要求的"元气热键"）。
+    /// <para>念法 = <c>化身元气50%，法宝元气30%</c>——<b>纯数字</b>：不加冒号、不念"满了/还差多少"、
+    /// 不乱加提示语（用户原话"只播报数值类型就行，不用加那些提示冗余播报"）。</para>
+    /// <para><b>两条都必念</b>：上限为 0（没精魄 / 没法宝 / 新手刚开档）就是 0%，
+    /// 与神力那条"上限为 0 就省略"故意不同——理由写在
+    /// <see cref="BattleStatusReader.ReadVigorFabao"/> 的注释里。只有"玩家本体读不到"
+    /// （切图/未进游戏）才念"无法读取玩家状态"。</para>
+    /// <para>守卫与 <see cref="OnStaminaEnergyKeyShortPress"/> 一字不差：类型二那三下的键就是交互键，
+    /// 面前有可交互物就静默透传；类型一的 RB 与键盘不套交互守卫。</para>
+    /// <para>三连的代价与双击同款：第 1 下念全量状态、第 2 下念气力/神力，第 3 下念元气时把前两句打断
+    /// （2026-10-13 定的"第一下不延迟"，用户 2026-11-12 明确接受"漏半句无所谓"）。</para></summary>
+    public static void OnVigorFabaoKeyShortPress(bool isInteractKey)
+    {
+        try
+        {
+            if (isInteractKey && BattleStatusReader.HasInteractableNearby())
+            {
+                A11yLog.Debug("[BattleSpeaker] 守卫：附近有交互物，交互键透传（元气查询静默）");
+                return;
+            }
+
+            var st = BattleStatusReader.ReadVigorFabao();
+            if (st == null)
+            {
+                A11yTolk.Speak("无法读取玩家状态", interrupt: true);
+                return;
+            }
+
+            var s = st.Value;
+            var text = $"化身元气{s.VigorPct}%，法宝元气{s.FabaoPct}%";
+            A11yLog.Debug($"[BattleSpeaker] 元气: {text}");
+            A11yTolk.Speak(text, interrupt: true);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[BattleSpeaker] 元气播报异常: {ex.Message}");
+        }
+    }
+
     /// <summary>剩余葫芦饮数（<c>EBGUAttrFloat.BloodBottomNum</c>，与 PopupSpeaker 喝葫芦播报同一口径）。
     /// 读不到、玩家不在（未就绪/正在切图）或读到负数 → 返回 null，调用方省略这一段。
     /// 负数为什么算读不到：切场景时该属性会读到 -1（PopupSpeaker 里同样按"异常读数"处理）。</summary>

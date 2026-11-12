@@ -167,6 +167,20 @@ internal static class KeyboardHotkeys
         BattleSpeaker.OnStaminaEnergyKeyShortPress(isInteractKey: false);
     }
 
+    /// <summary>Alt+H：询问一次化身元气与法宝元气（百分比，"化身元气50%，法宝元气30%"）——手柄那三下的
+    /// 键盘等价键（2026-11-12 用户要求的新热键：类型二三连 X / 类型一三连 RB）。
+    /// <para>只念数字：不加冒号、不念"满了/还差多少"（用户原话"只播报数值类型就行，不用加那些提示"）。
+    /// 上限为 0（没精魄/没法宝/新手刚开档）时念 0%，<b>不像神力那样省略那一段</b>
+    /// （两条池子的差别见 <see cref="global::WkAccess.BM.Battle.BattleStatusReader.ReadVigorFabao"/> 的注释）。</para>
+    /// <para>守卫与 <see cref="SpeakStaminaEnergy"/> 完全同一套（<see cref="WorldKeyOk"/>）；
+    /// 不是游戏的交互键，所以不套交互守卫。</para></summary>
+    public static void SpeakVigorFabao()
+    {
+        Fire("Alt+H 元气");
+        if (!WorldKeyOk("Alt+H 元气")) return;
+        BattleSpeaker.OnVigorFabaoKeyShortPress(isInteractKey: false);
+    }
+
     // ── 锁定 / 解锁（只有一个入口：回车）──────────────────────
     // 2026-10-04 用户要求统一入口，分两步走完：
     //   ① 先加回车的三类分发（见 LockScannedTarget）；

@@ -170,6 +170,11 @@ public static class XInputPoller
     /// 2026-10-13 起用于双击判定——双击改念气力/神力（<see cref="StatusKeyReleased"/>）。</summary>
     static long _xReleasedAt;
     static long _rbReleasedAt;
+    /// <summary>状态键"上一次的前一次"有效松开时刻（2026-11-12 三连用）：三连 = 本次与
+    /// <see cref="_xReleasedAt"/> 都在窗口内、且那一次与前一次也在窗口内。
+    /// 与 <see cref="_xReleasedAt"/> 同生同灭（三连判定完成、或出游戏内时一起清零）。</summary>
+    static long _xPrevReleasedAt;
+    static long _rbPrevReleasedAt;
     /// <summary>这一轮 LT 按住期间碰过别的键没有（组合键集合里出现任意一位就算）：
     /// 碰过 = 那是在放法术/技能/精魄/法宝/拍照那类组合，松手绝不当成"短按一下"（2026-10-09；
     /// 2026-11-05 把"另一半"补全到 <see cref="PAD_PARTNER_BITS"/> + 另一根扳机）。</summary>
@@ -1002,7 +1007,12 @@ public static class XInputPoller
     /// 双击那个疾奔键，好像是rb来着」）：同一个松开沿上再看一眼"上一次有效松开是不是就在
     /// <see cref="STATUS_DOUBLE_MS"/> 之内"——是就是双击，改念气力/神力百分比
     /// （<see cref="BattleSpeaker.OnStaminaEnergyKeyShortPress"/>），单击那套一字未动。
-    /// 类型一的"短按"判定对两下都生效（RB 按住那两下本来就按 statusUp 拦掉了）。</para></summary>
+    /// 类型一的"短按"判定对两下都生效（RB 按住那两下本来就按 statusUp 拦掉了）。</para>
+    /// <para><b>2026-11-12 三连</b>（用户要求新加"元气"热键）：同一把尺子再往前看一次——本次、
+    /// 上一次、上上次三者的相邻间隔都 ≤ <see cref="STATUS_DOUBLE_MS"/> 就是三连，改念
+    /// 化身元气/法宝元气百分比（<see cref="BattleSpeaker.OnVigorFabaoKeyShortPress"/>）。
+    /// 三连时第 1、2 下已经把"全量状态""气力/神力"念出去了（不延迟口径，用户 2026-11-12 明确
+    /// 接受"漏半句无所谓"），第 3 下把它们打断；念完把两个时间戳清零，第 4 下重新从单击算起。</para></summary>
     static void StatusKeyReleased(bool typeA, long rbHeldMs)
     {
         string statusKey = typeA ? "RB" : "X";
@@ -1018,11 +1028,16 @@ public static class XInputPoller
             // **第一下不拦**（用户在"不延迟"与"第一下等 0.4 秒"里选了前者）——所以双击时会先
             // 听到半句全量状态、随即被气力/神力那句打断，换来的是单击状态播报零延迟。
             long lastRelease = typeA ? _rbReleasedAt : _xReleasedAt;
+            long prevRelease = typeA ? _rbPrevReleasedAt : _xPrevReleasedAt;
             bool isDouble = lastRelease != 0 && now - lastRelease <= STATUS_DOUBLE_MS;
-            // 长按/组合闸门/输入页/教学/剧情菜单里的松开不参与双击计时（照抄十字键那三个，
+            // 三连（2026-11-12 元气键）：在"双击成立"之上，上一次松开与上上次也得在同一个窗口里。
+            bool isTriple = isDouble && prevRelease != 0 && lastRelease - prevRelease <= STATUS_DOUBLE_MS;
+            // 长按/组合闸门/输入页/教学/剧情菜单里的松开不参与双击/三连计时（照抄十字键那三个，
             // 防跨场景误判：菜单里那一下不该和回来后的第一下凑成"双击"）。
             long stamp = (!_chordGate && !inputBlocked && !GameState.IsTutorialMap && !storyMenu) ? now : 0;
-            if (typeA) _rbReleasedAt = stamp; else _xReleasedAt = stamp;
+            // 时间戳往前挪一格：本轮的 lastRelease 变成下一轮的"前一次"。
+            if (typeA) { _rbPrevReleasedAt = lastRelease; _rbReleasedAt = stamp; }
+            else { _xPrevReleasedAt = lastRelease; _xReleasedAt = stamp; }
 
             if (_chordGate)
             {
@@ -1039,6 +1054,16 @@ public static class XInputPoller
             else if (GameState.IsTutorialMap)
             {
                 A11yLog.Debug($"[XInputPoller] {statusKey} 键忽略: 教学序章地图");
+            }
+            else if (isTriple)
+            {
+                // 元气查询（2026-11-12）：三下的相邻间隔都在 STATUS_DOUBLE_MS 内。
+                // 念完把两个时间戳都清掉——第 4 下重新从"单击"算起，不然一路连按会一直当三连。
+                bool isInteractKey = !typeA;
+                A11yLog.Info($"[XInputPoller] {statusKey} 键三连（元气查询，输入类型{(typeA ? "一" : "二")}）");
+                if (typeA) { _rbReleasedAt = 0; _rbPrevReleasedAt = 0; }
+                else { _xReleasedAt = 0; _xPrevReleasedAt = 0; }
+                FThreading.RunOnGameThread(() => BattleSpeaker.OnVigorFabaoKeyShortPress(isInteractKey));
             }
             else if (isDouble)
             {
@@ -1096,8 +1121,11 @@ public static class XInputPoller
                 _rtDownNow = false;
                 // 2026-10-13：状态键的双击计时一并作废（不然"上把退出前按的那一下"可能和
                 // 回来后的第一下凑成双击，念出气力/神力而不是全量状态）。
+                // 2026-11-12：三连的"前一次"时刻一起清（同理会跟回来后的两下凑成三连，念出元气）。
                 _xReleasedAt = 0;
                 _rbReleasedAt = 0;
+                _xPrevReleasedAt = 0;
+                _rbPrevReleasedAt = 0;
                 // 2026-10-05：出游戏内（加载/主菜单/回标题）时把属性菜单收掉——
                 // 下面是"离开披挂页自动关闭"那一段，出游戏内之后不再跑，不收就会把菜单状态带过场景。
                 if (PlayerAttrMenu.IsOpen) PlayerAttrMenu.Close();

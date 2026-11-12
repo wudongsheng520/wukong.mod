@@ -150,13 +150,22 @@ internal static class KeyBindings
         // 全 Any 的裸键排在前面会把后面的 Shift+H 整条盖住，`KeyTable.SelfCheck` 也会报警）。
         // 代价只有一个、且与 O/U/I 的正反向同款：**按着 Shift（疾跑）时按 H 念的是气力/神力，
         // 不再念全量状态**；裸按 H 一字未变。想查全量状态就松开 Shift 再按。
+        // 2026-11-12：补 `alt: Req.No`——同一天新加了 Alt+H（报元气）。不补的话这条对 Alt
+        // 不设限，`Match` 会先命中它，Alt+H 那条一辈子按不出来（遮蔽检查专盯这个）。
+        // 裸按 H、Shift+H(气力/神力) 一字不动；Alt+H 从"念全量状态"变成"念元气"。
         KeyTable.Add("kb.speak.status", "报自己状态", EKeys.H, KeyboardHotkeys.SpeakSelfStatus,
-                     shift: KeyTable.Req.No);
+                     shift: KeyTable.Req.No, alt: KeyTable.Req.No);
         // Shift+H 气力/神力（=手柄双击 X / 双击 RB，2026-10-13 用户点名的新热键）。
         // **先给的 P、同日改到这里**：P 在 `_DS`/`_MH` 那两组 IMC 变体里是**拍照模式的键**
         // （`docs\键盘键位表-20261003.md` §七 记过"只有拍照模式的 P"），玩家一按就把相机举起来。
         KeyTable.Add("kb.speak.staminaEnergy", "报气力神力", EKeys.H, KeyboardHotkeys.SpeakStaminaEnergy,
                      shift: KeyTable.Req.Yes);
+        // Alt+H 化身元气/法宝元气（= 手柄类型二三连 X / 类型一三连 RB，2026-11-12 用户点名的新热键，
+        // 原话"加能听当前化身元气和法宝元气的按键…只播报数值类型就行"）。念法：
+        // 「化身元气50%，法宝元气30%」——不加冒号、不念"满了"、上限为 0（没精魄/没法宝/新手）就念 0%。
+        // **必须配上面 status 那条补的 `alt: Req.No`**，理由见那条注释（遮蔽）。
+        KeyTable.Add("kb.speak.vigorFabao", "报元气", EKeys.H, KeyboardHotkeys.SpeakVigorFabao,
+                     shift: KeyTable.Req.No, ctrl: KeyTable.Req.No, alt: KeyTable.Req.Yes);
         // Y 报锁定目标血量（2026-10-15 由 G 挪过来，玩家反馈"按 G 会同时召唤筋斗云"）。
         // 冲突是真的，解包实锤：`IMC_Ride` 里 `G` = `IA_B1RideMount`（上/下坐骑，筋斗云那套骑乘动作）
         // ——§七 那份 IMC 核对表早就记着"骑乘上下文 G = 上/下坐骑"（2026-10-03 当时选择保留 G），
