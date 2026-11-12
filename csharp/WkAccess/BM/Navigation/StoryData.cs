@@ -34,10 +34,6 @@ public static class StoryData
                                               // 2026-09-23 新增（朱子真/黄袍员外：枕石坪给醒酒石 → 卧虎寺院内给碧藕）
         public float LiveRadius = 0;    // 邻近活体兜底半径（米，0=关闭）：名字对不上、又不是血条 Boss 的"特殊活体"
                                         // （2026-09-19 第六章凤翅将军：会跑的骑乘怪）用"离静态坐标近 + 有交互数据"认它
-        public float TeleportOffsetCm = 200f;   // 传送落点偏移（厘米，默认 200＝2 米，沿用全项目口径）：
-                                        // 只在"目标没有交互锚点"时生效（见 TeleportHelper.StartTeleport）；
-                                        // 写 0 ＝ 精确钉在站点坐标上。2026-11-12 为「石子」加：那场战斗的台子
-                                        // 只有三米来宽，2 米偏移往哪边退都可能退到崖外（用户实机掉下去三次）。
         public FVector? Pos;     // 站点自带实测坐标（story.json 直接写 x/y/z，取自实机传送日志）——固定不动的门/洞口最可靠
     }
 
@@ -786,7 +782,6 @@ public static class StoryData
                 case "liveRadius": st.LiveRadius = (float)Num(rk.Value); break;
                 case "navBackup": st.NavBackup = rk.Value as string ?? ""; break;
                 case "arriveRadius": st.ArriveRadius = (float)Num(rk.Value); break;
-                case "tpOffset": st.TeleportOffsetCm = (float)Num(rk.Value); break;
                 case "alsoAt":
                     if (rk.Value is List<object> al)
                         foreach (var av in al)
