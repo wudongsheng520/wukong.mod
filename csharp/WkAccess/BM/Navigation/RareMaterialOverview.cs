@@ -1346,6 +1346,29 @@ public static class RareMaterialOverview
         "UGuid.BYS.TangLang",   // 碧臂螂
     };
 
+    /// <summary>**一只 boss 有几个摆放实例、各自单独记账**的那几族：值 = 除主键之外的其余实例键。
+    /// 判定改成「**任意一个死了** = 本轮回已击败」——打死其中一只就算打过（材料从那只掉，
+    /// 图鉴 / 成就也只要求打 1 只）。
+    ///
+    /// 2026-11-19 实机实证（用户报「花果山·毒统领 明明打过，概览说本轮回未击败」）：
+    ///   用户存档 `DeadUnitData` 里**只有 `UGuid.BYS.Shitongling.04`**，没有 `.01`；
+    ///   `GetActorAliveState` 对"表里没有的键"一律回答活着 ⇒ 查 `.01` 必然判「未击败」。
+    ///   当初 tsv 只写 `.01` 是因为语料那一档把 `.01`~`.04` 一起加进了台账（`tools\gen-rare-materials.ps1`
+    ///   的 $bossStateKey 注释："`.01` 只是代表"）——**那句"一起翻"不成立**：杀一只只写一只。
+    ///   同一份存档里 58 条带 `UGuid.*` 键的 boss 行逐条核过，压在"没死的实例"上的**只有毒统领这一条**
+    ///   （碧臂螂那条走 <see cref="SmOnlyBossKeys"/> 状态机兜底，本来就判对）。
+    ///   tsv 那一行**保持 `.01` 不动**，改由本表兜住：以后重跑生成脚本也不会把这个修复冲掉。</summary>
+    static readonly Dictionary<string, string[]> BossKeysAnyOf = new(StringComparer.Ordinal)
+    {
+        // 花果山·毒统领（细金线 3953）：四只同名头目，四个摆放实例各记各的键
+        ["UGuid.BYS.Shitongling.01"] = new[]
+        {
+            "UGuid.BYS.Shitongling.02",
+            "UGuid.BYS.Shitongling.03",
+            "UGuid.BYS.Shitongling.04",
+        },
+    };
+
     /// <summary>boss：「**这一轮回**打没打过」的权威判据是游戏自己的**死亡单位台账**
     /// （`EnvironmentScanner.IsUnitDead` → 存档 `LevelArchiveBaseData.DeadUnitData`），
     /// 它进轮回整表重建 ⇒ 按本轮回。tsv 的 guid 列就是那个 `UGuid.<图>.<代号>` 场景物键
@@ -1353,7 +1376,8 @@ public static class RareMaterialOverview
     ///
     /// 优先级（2026-10-01 重写）：
     ///   ① 有键 → 问死亡台账：死了 = 本轮回已击败；活着 = 本轮回未击败。**这是终审**——
-    ///      例外只有 <see cref="SmOnlyBossKeys"/> 里那几个"游戏压根不写台账"的场景物键。
+    ///      例外只有 <see cref="SmOnlyBossKeys"/> 里那几个"游戏压根不写台账"的场景物键；
+    ///      同一只 boss 有几个摆放实例的（<see cref="BossKeysAnyOf"/>），任意一个死了就算打过。
     ///   ② 台账读不到（世界没就绪/接口异常）→ 退回场景物状态机的
     ///      `Performer.State_Completed`/`State_Waiting`（有键且状态机有记录时才有意义）。
     ///   ③ 两者都拿不到 → 问影神图，但**只用来生成"历史上击败过"的说明**，
@@ -1383,7 +1407,26 @@ public static class RareMaterialOverview
         try
         {
             // ① 死亡单位台账（权威，按本轮回）
-            bool? dead = string.IsNullOrEmpty(s.Guid) ? null : EnvironmentScanner.IsUnitDead(world, s.Guid);
+            bool? dead = null;
+            string hitKey = "";
+            if (!string.IsNullOrEmpty(s.Guid))
+            {
+                dead = EnvironmentScanner.IsUnitDead(world, s.Guid);
+                // 同一只 boss 有几个摆放实例时（见 BossKeysAnyOf）：任意一个死了就算打过。
+                // 只在"主键说活着"时多问几个键；主键已死不必再问。
+                if (dead == false && BossKeysAnyOf.TryGetValue(s.Guid, out var altKeys))
+                {
+                    foreach (var alt in altKeys)
+                    {
+                        if (EnvironmentScanner.IsUnitDead(world, alt) == true)
+                        {
+                            dead = true;
+                            hitKey = alt;
+                            break;
+                        }
+                    }
+                }
+            }
             // 台账"说活着"对场景物键是假信号（表里没这个键就默认活着；见 SmOnlyBossKeys），
             // 那几个键必须交给 ② 状态机去判。
             bool ledgerFinal = dead.HasValue && (dead.Value || !SmOnlyBossKeys.Contains(s.Guid));
@@ -1394,6 +1437,7 @@ public static class RareMaterialOverview
                 s.Done = isDead;
                 s.Bought = isDead ? 1 : 0;
                 A11yLog.Info($"[RareMaterialOverview] boss 按死亡台账判定: {s.Place} id={s.Guid} "
+                             + (string.IsNullOrEmpty(hitKey) ? "" : $"命中实例={hitKey} ")
                              + $"→ {(s.Done ? "本轮回已击败" : "本轮回未击败")}");
                 // 台账说没死，就别再拿影神图往上贴金了；死了才顺手记一句历史
                 if (s.Done) s.HistoryBeaten = true;

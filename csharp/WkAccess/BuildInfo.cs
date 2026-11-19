@@ -1792,6 +1792,22 @@ internal static class BuildInfo
     ///   ③ 同批核过没有别的残留：`BossLanding` / `autoLand` / `FindBossActor` / `standX` 这套在上一笔已删，
     ///      DLL 里连字符串都搜不到（`tpOffset`/`autoLand`/`BossLanding`/`现搜` 命中 0）。
     ///   构建 0 错误（35 个可空性警告，与上一版逐条相同）。
+    /// 2026-11-19 **修：稀罕材料概览把「毒统领」误判本轮回未击败**（用户实机报的，第六回细金线第 1 处/共 8 处）——
+    ///   ① 病根不是读不到，是**键挑错了**：毒统领是四只同名头目、四个摆放实例各记各的键，
+    ///      用户存档 `DeadUnitData` 里只有 `UGuid.BYS.Shitongling.04`，而 tsv 写的是 `.01`；
+    ///      台账接口「表里没这个键 = 活着」⇒ 必然判未击败。生成脚本里那句"`.01` 只是代表、四条一起翻"
+    ///      不成立（杀一只只写一只；语料那次是四只都打了才看起来同翻）。
+    ///   ② 改法：`RareMaterialOverview` 新增 `BossKeysAnyOf`（主键 → 其余实例键），主键说活着时再问一遍，
+    ///      **任意一个死了 = 本轮回已击败**，日志多打 `命中实例=<键>`；tsv 保持 `.01` 不动
+    ///      （以后重跑生成脚本不会把修复冲掉）。只多问 3 次台账（纳秒级、打开列表时一次），不加轮询。
+    ///   ③ 全表核过：58 条带 `UGuid.*` 键的 boss 行里只有这一条压在"没死的实例"上
+    ///      （碧臂螂走 `SmOnlyBossKeys` 状态机兜底，本来就判对）。
+    ///   构建 0 错误（35 个可空性警告，与上一版逐条相同），DLL 已部署。**待实机验收**：第六回细金线总览 8/8、
+    ///      第 1 处念「花果山·毒统领，本轮回已击败」（日志有 `命中实例=UGuid.BYS.Shitongling.04`）。
+    ///   同批排查但**未修**：先天锟钢「花果山·石卵-石中境（大圣残躯）」永远念「本轮回状态未知」——
+    ///      死亡台账不写它（且通关结局会删掉石中境的记录：用户前后档差集里石猿那条反而消失）、
+    ///      状态机 `UGuid.MGD.JSDS`/`.P2` 开战前就已 Completed、影神图 603002 任何存档都没点亮过，
+    ///      三条数据源全落空。详见 `docs\稀罕材料概览-实现记录.md` §20 末尾。
     internal const string ModVersion = "26.11.08";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
