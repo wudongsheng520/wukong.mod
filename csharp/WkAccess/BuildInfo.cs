@@ -1861,6 +1861,31 @@ internal static class BuildInfo
     ///      进游戏 → 开始游戏 → 协议页自己往下滚 → 念「到底了，按 E 键同意」→ 按 E → 换成第 2 页并重新滚
     ///      （日志 `[协议页] 到底了……IsRead=True` 即表示游戏认了；`IsRead=False` + 按 E 只弹提示 = 没认，
     ///      下一版改走「直接点灯」）。
+    /// 2026-11-28 **登录公告页「存档标记」那屏播报（首次启动流程的最后一道关）**（用户：「可以，播报改成：
+    ///   登录公告页面，按e键确认」）——
+    ///   ① 新增 `BM\UI\LoginNoticeAnnouncer`：页 61（`UILoginNotice`）一打开就挂一支**一次性** 400ms 延时，
+    ///      到点读这一屏装的是哪份公告，只有 `ArchiveMark` 才播「登录公告页面，按e键确认。」；
+    ///      其余情况只写一行日志、不开口。
+    ///   ② 为什么只认那一屏：页 61 是「公告轮播」，**每次启动都会为「健康忠告 + Logo」那屏开一次**
+    ///      （`FSMState_GI_Loading_ShowLogoInStartGame.cs:16`，它自己播完就走、不用按键），
+    ///      而「存档标记」那屏**只在新机器第一次启动时开一次**（`FSMState_GI_Loading_ShowArchiveMarkInStartGame.cs:16`
+    ///      用 `GetArchiveMarkFinish()` 挡着，进页即 `SetArchiveMarkFinish(true)` → 写 `GameUserSettings.ini`
+    ///      的 `ArchiveMarkFinish`）。所以「页 61 一开就念」会在每次启动的 Logo 屏上说一句假话。
+    ///   ③ 为什么非补不可：整条公告链里**只有存档标记那屏会停住等确定**
+    ///      （`VILoginNotice.cs:18` `WaitConfirmList = { ArchiveMark }`，认 `Confirm` 键与 `BI_InputAgree` 按钮；
+    ///      其余公告按 `LoginNoticeIsCanSkip` 自动跳过，`UILoginNotice.cs:101` 反而把 `ArchiveMark` 排除在可跳过外）。
+    ///      对盲人玩家是纯静音的死等。
+    ///   ④ 判据 = 游戏自己那份表：`UILoginNotice.DataStore`（`UILoginNotice.cs:12`）→
+    ///      `DSLoginNotice.NoticeList`（`DSLoginNotice.cs:32`）。两屏表的形状不同（`HealthAdvice,Logo` / `ArchiveMark`），
+    ///      一读就分得开；**原样打进日志**，读不到/读空时日志里一眼能看见是判据坏了而不是「这次不是那屏」。
+    ///   ⑤ 入口 `SceneMonitor.OnEvtUIActived` 的 active 分支（页 61 本来就在这里被记「未知页面激活」）；
+    ///      `ModMain.DeInit` 加 `Stop()` 摘掉待判定的延时。延时是**一次性**的（`System.Threading.Timer` 到点即止），
+    ///      **不新增任何轮询**（同一口径：2026-11-28 用户「这些改动没有加什么轮询吧」）。
+    ///   ⑥ **不接管按键**：这屏一个 `Confirm` 就过，游戏自己处理，我们只说话。
+    ///   构建 0 错误（35 个可空性警告，与上一版逐条相同），DLL 已部署（17:25）。**待实机验收**：
+    ///      退出游戏 → `GameUserSettings.ini` 的 `ArchiveMarkFinish=False`（本次已改）→ 进游戏 → 开始游戏 →
+    ///      协议页自动滚完按 E → 页 61 播「登录公告页面，按e键确认」→ 按 E → 进游戏；
+    ///      此次验完 `ArchiveMarkFinish` 会自己变回 `True`（每台机器只有这一次机会）。
     internal const string ModVersion = "26.11.20";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

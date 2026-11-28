@@ -354,6 +354,7 @@ public static partial class SceneMonitor
             BossRushSettlementAnnouncer.NotifyPageActivated((EnPageID)pageId); // Boss挑战结算（复战/连战，2026-10-08）
             LearnLegacyTalentAnnouncer.NotifyPageActivated((EnPageID)pageId); // 根器朗读（2026-08-15）
             ConfirmSpeaker.NotifyPageActivated((EnPageID)pageId);       // 通用确认弹窗朗读（2026-09-30）
+            LoginNoticeAnnouncer.NotifyPageActivated((EnPageID)pageId); // 登录公告页「存档标记」那屏（首次启动流程，2026-11-28）
             if ((EnPageID)pageId == EnPageID.TravelNotesMain)
             {
                 EnemyTracker.CaptureB2DFromUI();
