@@ -244,14 +244,13 @@ public static class AgreementPolicyScroller
 
     // ── 播报 ─────────────────────────────────────────────────────────────────
 
-    /// <summary>开场白：“用户协议第 1 页，共 2 页，《隐私和Cookie协议》，正在往下滚，到底了告诉你。”</summary>
+    /// <summary>开场白（2026-11-28 用户定稿）：“用户协议，第 1 页，《个人信息保护政策》，滚动中，请稍等。”
+    /// ——只说“第几页 + 这页叫什么 + 正在滚”，页数总数与“到底了我告诉你”都不要（用户口径：其他的不需要改动）。</summary>
     static void SpeakIntro(int idx, string title, bool noScroll)
     {
-        string head = idx >= 1 && idx <= PageCount
-            ? $"用户协议，第 {idx} 页，共 {PageCount} 页"
-            : "用户协议";
+        string head = idx >= 1 ? $"用户协议，第 {idx} 页" : "用户协议";
         string name = string.IsNullOrEmpty(title) ? "" : $"，《{title}》";
-        string tail = noScroll ? "。这页没有需要滚的内容，直接按 E 键同意。" : "。正在往下滚，到底了我告诉你。";
+        string tail = noScroll ? "。这页没有需要滚的内容，直接按 E 键同意。" : "，滚动中，请稍等。";
         Speak(head + name + tail, interrupt: true);
     }
 
