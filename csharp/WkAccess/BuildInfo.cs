@@ -1886,6 +1886,21 @@ internal static class BuildInfo
     ///      退出游戏 → `GameUserSettings.ini` 的 `ArchiveMarkFinish=False`（本次已改）→ 进游戏 → 开始游戏 →
     ///      协议页自动滚完按 E → 页 61 播「登录公告页面，按e键确认」→ 按 E → 进游戏；
     ///      此次验完 `ArchiveMarkFinish` 会自己变回 `True`（每台机器只有这一次机会）。
+    /// 2026-11-28 **F1 播报当前帧率**（用户口径：「加一个按 f1 播报当前画面帧率就可以，你先加吧，
+    ///   不用考虑太多的兜底代码」）——
+    ///   ① 新增 `BM\UI\FpsSpeaker`：把游戏每帧给的 `DeltaTime` 攒满 0.5 秒算一次「帧数 ÷ 秒数」，
+    ///      按 F1 时取当前这段（不足 0.2 秒就用上一次满窗快照）念「帧率 58」。
+    ///   ② 数据来源是现成的每帧钩子 `BGW_EnhancedInputMgrV2.OnTickWithGroup(float DeltaTime, int)`：
+    ///      以前这个 `DeltaTime` 是**丢掉的**（`GameFrameTickPatch.H_Frame` 只转 `GameFrameTick.OnFrame`），
+    ///      现在顺手转给 `FpsSpeaker.OnFrame` —— **每帧只多一次浮点加法，没有定时器、没有线程、没有轮询**。
+    ///   ③ 键位登记进 `KeyTable`（`kb.speak.fps`「播报帧率」/ `EKeys.F1`，播报组最后一条，玩家可改）；
+    ///      回调 `KeyboardHotkeys.SpeakFps` 只加一道闸：**游戏窗口不在前台不念**（后台是游戏自己降频的读数）。
+    ///      故意**不套** `WorldKeyOk`：主菜单/加载屏/背包里问「现在多少帧」也该答得上来。
+    ///   ④ 顺带记一条实测口径：判据要的是用户去对比「开/关帧生成」——这里量的是**游戏逻辑帧**，
+    ///      开帧生成（`InsertFrame`）时屏幕上呈现的帧数约为它的两倍，这个数不是"屏幕帧率"。
+    ///   构建 0 错误（35 个可空性警告，与上一版逐条相同），DLL 已部署（18:05）。**待实机验收**：
+    ///      进游戏按 F1 → 念「帧率 xx」；日志应有 `[键位] F1 帧率` 与
+    ///      `[帧率] 播报：xx 帧（窗口 0.xx 秒、平均每帧 xx.x 毫秒）`。
     internal const string ModVersion = "26.11.20";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

@@ -181,8 +181,20 @@ internal static class KeyboardHotkeys
         BattleSpeaker.OnVigorFabaoKeyShortPress(isInteractKey: false);
     }
 
-    // ── 锁定 / 解锁（只有一个入口：回车）──────────────────────
-    // 2026-10-04 用户要求统一入口，分两步走完：
+    /// <summary>F1：念当前画面帧率（2026-11-28 用户要求：「加一个按 F1 播报当前画面帧率就可以」）。
+    /// 取数与算法全在 <see cref="FpsSpeaker"/>：游戏每帧给的 <c>DeltaTime</c> 攒满半秒算一次，
+    /// 按 F1 时拿当前这段（或上一次快照）开口。
+    /// <para>守卫只有一道：<b>游戏窗口不在前台就不念</b>（后台是游戏自己降频的不实读数，念了误导人）。
+    /// 故意<b>不</b>套 <see cref="WorldKeyOk"/>：主菜单、加载屏、背包里问"现在多少帧"都该答得上来，
+    /// 帧率也不像扫描/锁定那样需要"在游戏里"才有意义。</para></summary>
+    public static void SpeakFps()
+    {
+        Fire("F1 帧率");
+        if (!GameWindow.IsForeground()) { A11yLog.Info("[键位] F1 帧率 忽略: 游戏窗口不在前台"); return; }
+        FpsSpeaker.SpeakCurrent();
+    }
+
+    // ── 锁定 / 解锁（只有一个入口：回车）──────────────────────    // 2026-10-04 用户要求统一入口，分两步走完：
     //   ① 先加回车的三类分发（见 LockScannedTarget）；
     //   ② 当天再追加一句"那个 alt+u/i/o 不要了"→ **Alt+O/U/I 三个键连同回调一起删除**。
     // 于是键盘上锁/解锁只剩两个键：**回车**（锁/解"刚扫到的那个"，按最后一次扫描的类型分发）

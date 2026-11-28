@@ -1,5 +1,6 @@
 using WkAccess.A11y;
 using WkAccess.A11yMod;
+using WkAccess.BM.UI;   // FpsSpeaker（2026-11-28：F1 帧率播报顺便用这一帧的 DeltaTime）
 
 namespace WkAccess.A11yMod.Patches;
 
@@ -78,7 +79,12 @@ internal static class GameFrameTickPatch
         catch { return null; }
     }
 
-    /// <summary>游戏泵完这一帧（<paramref name="DeltaTime"/>、<paramref name="TickGroup"/> 我们不用）→
-    /// 把到点的登记项各跑一次。</summary>
-    static void H_Frame(float DeltaTime, int TickGroup) => GameFrameTick.OnFrame();
+    /// <summary>游戏泵完这一帧 → 把到点的登记项各跑一次（<paramref name="TickGroup"/> 我们不用）。
+    /// <para>2026-11-28：<paramref name="DeltaTime"/> 顺手转给 <see cref="FpsSpeaker"/> 记一笔
+    /// （F1 报帧率用；以前这个参数是丢掉的。只是一个浮点加法，不新增任何定时器）。</para></summary>
+    static void H_Frame(float DeltaTime, int TickGroup)
+    {
+        GameFrameTick.OnFrame();
+        FpsSpeaker.OnFrame(DeltaTime);
+    }
 }

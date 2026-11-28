@@ -186,6 +186,10 @@ internal static class KeyBindings
         // （Enhanced Input 的 IMC_Skill / IMC_GSUI 实锤），按 V 会一边念描述一边把背包排序。
         // N 在游戏世界里与界面里都空着（同一份 IMC dump 核过），2026-10-03 用户拍板换 N。
         KeyTable.Add("kb.speak.itemDesc", "念物品描述", EKeys.N, OnDescKey);
+        // F1 报当前帧率（2026-11-28 用户要求「加一个按 F1 播报当前画面帧率就可以」）。
+        // F1 原来那条「场景/页面状态播报」2026-10-02 已按用户要求整块删掉（见类注释），此后这键一直空着，
+        // 与游戏也没有撞车（游戏世界里 F 系键一个都没绑）。算法/取数见 FpsSpeaker。
+        KeyTable.Add("kb.speak.fps", "播报帧率", EKeys.F1, KeyboardHotkeys.SpeakFps);
         // ── 菜单与操作 9 条 ──
         // 声呐信标（Alt+\）与"报声呐方位"共用一个物理键，登记在它后面（先登记先赢）。
         KeyTable.Add("kb.beacon.toggle", "声呐信标开关", EKeys.Backslash, KeyboardHotkeys.ToggleBeacon,
