@@ -1962,33 +1962,31 @@ internal static class BuildInfo
     ///      `[硬件] 播报：…`（含热区实例名与显卡型号）；与 PredatorSense 监控页对照 GPU 应基本一致。
     ///   版本号本轮不动。
     /// 2026-11-29 **A 卡也能念 GPU 占用/温度了**（用户：「把老问法和新问法弄到 MOD 里，老问法作为兜底，
-    ///   暂时没有 amd 的机器验证，你直接写吧，先把零件加上再说」）——
+    ///   暂时没有 amd 的机器验证，你直接写吧，先把零件加上再说」；随后改口径：「不用新问法了，
+    ///   全部先只用老问法吧，到时候有玩家反馈再说」）——
     ///   ① 新增 `BM\UI\AmdGpu`：走 AMD 驱动自带的 ADL（`System32\atiadlxx.dll`，随 Adrenalin 安装）——
     ///      和 NVML 一个性质：驱动自带、用户态、**不要管理员、不装驱动、不随 mod 分发**
     ///      （这个 dll 也**不能**打进包：私有组件，版本跟驱动走，错版本会崩）。
-    ///   ② **两条路，先新后老**：新路 PMLog（`ADL2_New_QueryPMLogData_Get`）一次拿一整张传感器表，
-    ///      表里每个传感器自带「这卡有没有这个数」的标记 —— 用 8=边缘温度、19=图形活动度（占用），
-    ///      缺了退 27=热点、20=显存活动度；老路 Overdrive6（`ADL2_Overdrive6_CurrentStatus_Get` +
-    ///      `ADL2_Overdrive6_Temperature_Get`）是 2012 年 GCN 起就有的超频模块附带功能，
-    ///      给 2020 年前没有 PMLog 的老驱动兜底（用户问的「老问法」就是它）。
-    ///   ③ **有意绕开三个版本坑**（没有 A 卡可验，只能靠"结构越少越不会算错"）：
-    ///      不调 `ADL2_Adapter_AdapterInfo_Get`（那个结构字段顺序在 ADL 各版本间变过，老 SDK 三个
-    ///      driver 路径在 `iPresent/iExist` 前、18.1 之后在其后还多 `iOSDisplayIndex`）——
-    ///      改成**按编号逐个试**，谁答得上来就是谁，多卡时取最忙的那张；
-    ///      不调要"温度类型"参数的 `ADL2_OverdriveN_Temperature_Get`（枚举值各版本不一）；
-    ///      不拿"调用会不会抛异常"当探测手段——每个接口先 `GetProcAddress` 探导出在不在
-    ///      （`ADL2_New_QueryPMLogData_Get` 在部分驱动里**根本没有**，18.1 的 SDK 也已把它标成
-    ///      deprecated），所以整段也包了 try/catch：PMLog 不通就是"退老路"，不会让这次播报整个哑掉。
-    ///   ④ 内存分配回调用 `ucrtbase.dll!malloc`（ADL 之后用自己 CRT 的 `free()` 释放，必须配对；
-    ///      用 `Marshal.AllocHGlobal` 的 LocalAlloc 会坏堆），拿不到才退回 AllocHGlobal。
+    ///   ② **只走老问法 Overdrive6**：`ADL2_Overdrive6_CurrentStatus_Get` 拿 `iActivityPercent`（占用 %）、
+    ///      `ADL2_Overdrive6_Temperature_Get` 拿温度（°C），2012 年 GCN 起就有。新问法 PMLog
+    ///      （一次一整张传感器表那条）本轮**没进代码**——它虽然是现代卡的主路，但 18.1 的 SDK 已把它标成
+    ///      deprecated、且有个别驱动根本没导出，等有玩家反馈 A 卡读不到再补，不先加没验过的分支。
+    ///   ③ **只留最小的一套接口**（没有 A 卡可验，结构越少越不会算错）：不调
+    ///      `ADL2_Adapter_AdapterInfo_Get`（那个结构字段顺序在 ADL 各版本间变过，老 SDK 三个 driver 路径在
+    ///      `iPresent/iExist` 前、18.1 之后在其后还多 `iOSDisplayIndex`）——改成**按编号逐个试**，
+    ///      谁答得上来就是谁，多卡时取最忙的那张；不调要"温度类型"参数的
+    ///      `ADL2_OverdriveN_Temperature_Get`（枚举值各版本不一）。
+    ///   ④ 内存分配回调用 `ucrtbase.dll!malloc`（ADL2 起步**强制**要这个回调，且之后用自己 CRT 的
+    ///      `free()` 释放，用 `Marshal.AllocHGlobal` 的 LocalAlloc 会坏堆）。
     ///   ⑤ `HardwareSpeaker` 的 GPU 段改成「先 NVML、不行再 ADL」，并把**占用与温度拆开**：
     ///      以前是整块哑掉念「GPU 读不到」，现在认得出卡就各念各的（A 卡可能只有占用没有温度，
     ///      就念「GPU 42%，温度读不到」）。NVML 优先，所以 **N 卡玩家的数字一个都没变**。
     ///   ⑥ **不轮询**：只有按 `Shift+F1` 才走一次（500 毫秒窗口末尾），无定时器、无常驻线程；
     ///      ADL 上下文首次按键时建一次，`DeInit` 的 `Stop()` 里销毁（热重载不漏句柄）。
-    ///   ⑦ 合理性闸门照旧：占用 0~100、温度 20~110°C，读不到/超范围一律念「读不到」，绝不念假数。
+    ///   ⑦ 两行闸门保留：占用 0~100、温度 20~110°C，超范围当读不到（就是"不念假数"那条线本身）。
+    ///      全文只留**两处** try/catch（初始化一处、读取一处），不做逐调用探测、不做多路合并。
     ///   构建 0 错误。**待 A 卡玩家验证**：日志应有 `[硬件] ✅ ADL 可用（N 个适配器；atiadlxx.dll）`
-    ///   与 `[硬件] 播报：… GPU xx%、温度 xx（AMD PMLog）`；读不到则看
+    ///   与 `[硬件] 播报：… GPU xx%、温度 xx（AMD ADL）`；读不到则看
     ///   `ADL 初始化失败 / 找不到 atiadlxx.dll / 适配器都没给出 A 卡读数` 是哪一条。
     ///   版本号本轮不动（稳定版 26.11.28 已发，等下次发版统一改号）。
     internal const string ModVersion = "26.11.28";

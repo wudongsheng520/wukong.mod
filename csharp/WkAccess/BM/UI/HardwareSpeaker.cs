@@ -21,7 +21,7 @@ namespace WkAccess.BM.UI;
 /// <item><b>GPU 占用 / 温度</b>：**先看 N 卡，再看 A 卡**——
 /// <b>N 卡</b>走 NVIDIA 驱动自带的 NVML（<c>nvml.dll</c> 随驱动装进 System32），多张时挑"当前最忙的那张"
 /// （游戏在跑时那张就是它）；<b>A 卡</b>走 AMD 驱动自带的 ADL（<c>atiadlxx.dll</c> 同理由驱动安装），
-/// 新路 PMLog 为主、老路 Overdrive6 兜底，细节见 <see cref="AmdGpu"/>。
+/// 只用老问法 Overdrive6（每个卡两句话：占用一句、温度一句），细节见 <see cref="AmdGpu"/>。
 /// 两条都不通（没有 N 卡也没有 A 卡驱动 / 核显）时念「GPU 读不到」；
 /// 认出了卡但某个数没读到，就只念那一项「读不到」（不再整块哑掉）。</item>
 /// </list>
@@ -316,7 +316,7 @@ public static class HardwareSpeaker
                 Known = true,
                 Usage = amd.Usage,
                 TempC = amd.TempC,
-                Source = "AMD " + amd.Source,
+                Source = "AMD ADL",
                 Device = "",
             };
         }
