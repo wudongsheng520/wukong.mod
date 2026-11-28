@@ -1989,7 +1989,22 @@ internal static class BuildInfo
     ///   与 `[硬件] 播报：… GPU xx%、温度 xx（AMD ADL）`；读不到则看
     ///   `ADL 初始化失败 / 找不到 atiadlxx.dll / 适配器都没给出 A 卡读数` 是哪一条。
     ///   版本号本轮不动（稳定版 26.11.28 已发，等下次发版统一改号）。
-    internal const string ModVersion = "26.11.28";
+    /// 2026-11-29 **稳定版 26.11.29**（对比 26.11.28：键盘筋斗云按一下就上、多了 `Shift+F1` 硬件播报、
+    ///   A 卡也能念 GPU；导航 / 锁定 / 传送 / 战斗播报的老规矩一个字没改）——
+    ///   ① **键盘召唤筋斗云按一下就上**（玩家反馈「第六章用键盘召唤筋斗云要连按三次」）：根因是解包实锤的
+    ///      `IMC_Ride` 把键盘 `G` 与 `Gamepad_DPad_Down` 绑到同一个 `IA_B1RideMount`，三击闸门挂在同一个入口，
+    ///      键盘的前两下也被当成手势拦掉。现按输入设备分流（`CloudMoveGate`）：键鼠直接放行并照旧念「上云/落云」，
+    ///      手柄那套（单击扫怪、长按锁怪、连按三下上云、四道守卫、400ms 窗口、80ms 去抖）**一个字没改**。
+    ///   ② **新热键 `Shift+F1` 播报 CPU / GPU 占用与温度**（`BM\UI\HardwareSpeaker`）：念「CPU 34%，温度 80，
+    ///      GPU 30%，温度 55」。CPU 占用走内核 `GetSystemTimes`（500 毫秒一次性窗口，不是轮询）、
+    ///      CPU 温度走 Windows 热区性能计数器（开尔文换算、只认 20~110°C）、GPU 走 NVIDIA 驱动自带的 NVML。
+    ///      免管理员、免装第三方软件、不加定时器；游戏窗口不在前台不念。
+    ///   ③ **A 卡 GPU 占用 / 温度**（`BM\UI\AmdGpu`）：走 AMD 驱动自带的 ADL（`atiadlxx.dll`），
+    ///      本轮只用老问法 Overdrive6（占用 + 温度两句话），读不到就念「读不到」；新问法 PMLog 等玩家反馈再补。
+    ///      NVML 优先，所以 N 卡玩家的读数一个都没变。
+    ///   构建 0 错误（35 个可空性警告，与上一版逐条相同）。**待实机验收**：键盘第六章按一下 `G` 上云；
+    ///      按 `Shift+F1` 约半秒后出声（日志 `[硬件] 播报：…`）；A 卡那一路要看玩家日志。
+    internal const string ModVersion = "26.11.29";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
