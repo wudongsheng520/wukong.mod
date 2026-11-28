@@ -18,9 +18,12 @@ namespace WkAccess.BM.UI;
 /// <c>\Thermal Zone Information(*)\Temperature</c>（开尔文）。**实例名每台机器都不一样**
 /// （本机是 <c>\_TZ.TZ01</c>，别的机器上见过 <c>\_TZ.THRM</c>），所以按通配符枚举、只认个数合理范围内的值，
 /// 多热区时取最高的那个（CPU 区通常最热）。读数不在 20~110°C 之内一律当"读不到"，绝不念假数。</item>
-/// <item><b>GPU 占用 / 温度</b>：NVIDIA 驱动自带的 NVML（<c>nvml.dll</c> 在 System32 里，随驱动安装）。
-/// 多张 N 卡时挑"当前最忙的那张"——游戏在跑时那张就是它。没有 N 卡 / 没装驱动 /
-/// <c>nvml.dll</c> 不存在时这一项念「GPU 读不到」（A 卡与核显没有这条公开温度接口）。</item>
+/// <item><b>GPU 占用 / 温度</b>：**先看 N 卡，再看 A 卡**——
+/// <b>N 卡</b>走 NVIDIA 驱动自带的 NVML（<c>nvml.dll</c> 随驱动装进 System32），多张时挑"当前最忙的那张"
+/// （游戏在跑时那张就是它）；<b>A 卡</b>走 AMD 驱动自带的 ADL（<c>atiadlxx.dll</c> 同理由驱动安装），
+/// 新路 PMLog 为主、老路 Overdrive6 兜底，细节见 <see cref="AmdGpu"/>。
+/// 两条都不通（没有 N 卡也没有 A 卡驱动 / 核显）时念「GPU 读不到」；
+/// 认出了卡但某个数没读到，就只念那一项「读不到」（不再整块哑掉）。</item>
 /// </list>
 /// 按一次键的代价：NVML 两次调用约 1~2 微秒，热区计数器用一个常开查询时每次约 0.1 毫秒
 /// （第一次建查询约 130 毫秒，发生在后台线程，不卡游戏）。</para>
@@ -115,6 +118,7 @@ public static class HardwareSpeaker
                 _nvmlTried = false;
             }
         }
+        AmdGpu.Stop();   // ADL 上下文也在锁外收，别和采样线程抢
     }
 
     // ── 组装 ───────────────────────────────────────────────────────────────
@@ -148,8 +152,8 @@ public static class HardwareSpeaker
         bool cpuTempOk = TryReadCpuTemp(out double cpuTempC, out string cpuZone);
         string cpuTempText = cpuTempOk ? $"{cpuTempC:F0}" : "读不到";
 
-        // ③ GPU 占用 / 温度（NVML）
-        bool gpuOk = TryReadGpu(out int gpuPct, out int gpuTempC, out string gpuDev);
+        // ③ GPU 占用 / 温度（N 卡 NVML 优先；不是 N 卡就换 A 卡的 ADL）
+        GpuReading gpu = ReadGpu();
 
         // ④ 念法：用户 2026-11-28 给的样板「cpu34%，温度80，gpu30%，温度55」
         var parts = new List<string>(4)
@@ -157,10 +161,11 @@ public static class HardwareSpeaker
             cpuPct >= 0 ? $"CPU {cpuPct}%" : "CPU 占用读不到",
             $"温度 {cpuTempText}",
         };
-        if (gpuOk)
+        if (gpu.Known)
         {
-            parts.Add($"GPU {gpuPct}%");
-            parts.Add(gpuTempC >= 0 ? $"温度 {gpuTempC}" : "温度读不到");
+            // 认出了显卡：占用和温度各念各的（A 卡可能只有占用、没有温度）
+            parts.Add(gpu.Usage >= 0 ? $"GPU {gpu.Usage}%" : "GPU 占用读不到");
+            parts.Add(gpu.TempC >= 0 ? $"温度 {gpu.TempC}" : "温度读不到");
         }
         else
         {
@@ -173,9 +178,27 @@ public static class HardwareSpeaker
         log.Append($"{T} 播报：{text}｜");
         log.Append(cpuPct >= 0 ? $"CPU {cpuPct}%（{cpuMs}）" : "CPU 占用读不到");
         log.Append(cpuTempOk ? $"、温度 {cpuTempC:F1}°C（热区 {cpuZone}）" : "、温度读不到（这台机器没有可用的热区读数）");
-        log.Append(gpuOk ? $"｜GPU {gpuPct}%、温度 {(gpuTempC >= 0 ? gpuTempC + "°C" : "读不到")}（{gpuDev}）"
-                         : "｜GPU 读不到（没有 N 卡 / 没有 nvml.dll）");
+        if (gpu.Known)
+        {
+            string dev = string.IsNullOrEmpty(gpu.Device) ? "" : " / " + gpu.Device;
+            log.Append($"｜GPU {(gpu.Usage >= 0 ? gpu.Usage + "%" : "占用读不到")}、"
+                     + $"温度 {(gpu.TempC >= 0 ? gpu.TempC + "°C" : "读不到")}（{gpu.Source}{dev}）");
+        }
+        else
+        {
+            log.Append("｜GPU 读不到（没有 nvml.dll，也没有可用的 atiadlxx.dll）");
+        }
         return new Report(text, log.ToString());
+    }
+
+    /// <summary>一次 GPU 读数。<c>Known</c> = 认出了显卡（哪怕某个数没读到）；数值 -1 = 读不到。</summary>
+    struct GpuReading
+    {
+        public bool Known;
+        public int Usage;
+        public int TempC;
+        public string Source;
+        public string Device;
     }
 
     // ── CPU 占用 ───────────────────────────────────────────────────────────
@@ -277,47 +300,66 @@ public static class HardwareSpeaker
         }
     }
 
-    // ── GPU（NVML）──────────────────────────────────────────────────────────
-    static bool TryReadGpu(out int usage, out int temp, out string device)
+    // ── GPU（NVML → ADL）────────────────────────────────────────────────────
+    /// <summary>先 N 卡（NVML，最准），不是 N 卡再试 A 卡（ADL）。两条都不通才返回 <c>Known=false</c>。</summary>
+    static GpuReading ReadGpu()
     {
-        usage = 0;
-        temp = -1;
-        device = "";
-        lock (_lock)
+        GpuReading nv;
+        lock (_lock) { nv = ReadNvmlGpu(); }
+        if (nv.Known) return nv;
+
+        // A 卡：ADL 自己带锁，别拿到 NVML 那把锁里再去建上下文
+        if (AmdGpu.TryRead(out AmdGpu.Reading amd) && amd.Known)
         {
-            if (!EnsureNvml()) return false;
-            try
+            return new GpuReading
             {
-                uint count = 0;
-                if (NvmlGetCount(out count) != 0 || count == 0) return false;
+                Known = true,
+                Usage = amd.Usage,
+                TempC = amd.TempC,
+                Source = "AMD " + amd.Source,
+                Device = "",
+            };
+        }
+        return new GpuReading { Usage = -1, TempC = -1, Source = "", Device = "" };
+    }
 
-                // 多卡时挑"最忙的那张"（游戏在跑时那张就是它）；都一样忙 / 都空着就用第 0 张
-                IntPtr best = IntPtr.Zero;
-                int bestUse = -1;
-                for (uint i = 0; i < count; i++)
-                {
-                    if (NvmlGetHandle(i, out IntPtr h) != 0) continue;
-                    if (NvmlGetUtilization(h, out NvmlUtilization u) != 0) continue;
-                    int pct = (int)u.Gpu;
-                    if (pct > bestUse) { bestUse = pct; best = h; }
-                }
-                if (best == IntPtr.Zero) return false;
+    /// <summary>N 卡那一路（原样搬过来的老逻辑）。</summary>
+    static GpuReading ReadNvmlGpu()
+    {
+        var r = new GpuReading { Usage = -1, TempC = -1, Source = "NVML", Device = "" };
+        if (!EnsureNvml()) return r;
+        try
+        {
+            uint count = 0;
+            if (NvmlGetCount(out count) != 0 || count == 0) return r;
 
-                if (NvmlGetUtilization(best, out NvmlUtilization util) != 0) return false;
-                usage = (int)util.Gpu;
-
-                var sb = new StringBuilder(96);
-                if (NvmlGetName(best, sb, (uint)sb.Capacity) == 0) device = sb.ToString();
-                if (string.IsNullOrEmpty(device)) device = _nvmlNames;
-
-                if (NvmlGetTemperature(best, NVML_TEMPERATURE_GPU, out uint t) == 0) temp = (int)t;
-                return true;
-            }
-            catch (Exception ex)
+            // 多卡时挑"最忙的那张"（游戏在跑时那张就是它）；都一样忙 / 都空着就用第 0 张
+            IntPtr best = IntPtr.Zero;
+            int bestUse = -1;
+            for (uint i = 0; i < count; i++)
             {
-                A11yLog.Warning($"{T} NVML 读取异常: {ex.GetType().Name}: {ex.Message}");
-                return false;
+                if (NvmlGetHandle(i, out IntPtr h) != 0) continue;
+                if (NvmlGetUtilization(h, out NvmlUtilization u) != 0) continue;
+                int pct = (int)u.Gpu;
+                if (pct > bestUse) { bestUse = pct; best = h; }
             }
+            if (best == IntPtr.Zero) return r;
+
+            if (NvmlGetUtilization(best, out NvmlUtilization util) != 0) return r;
+            r.Usage = (int)util.Gpu;
+            r.Known = true;
+
+            var sb = new StringBuilder(96);
+            if (NvmlGetName(best, sb, (uint)sb.Capacity) == 0) r.Device = sb.ToString();
+            if (string.IsNullOrEmpty(r.Device)) r.Device = _nvmlNames;
+
+            if (NvmlGetTemperature(best, NVML_TEMPERATURE_GPU, out uint t) == 0) r.TempC = (int)t;
+            return r;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"{T} NVML 读取异常: {ex.GetType().Name}: {ex.Message}");
+            return r;
         }
     }
 
