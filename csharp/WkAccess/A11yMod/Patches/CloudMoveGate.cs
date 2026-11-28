@@ -1,4 +1,5 @@
 using System.Threading.Tasks;
+using b1.Plugins.GSInput;   // EGSInputType（判"这一下是手柄还是键鼠"用）
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
@@ -33,6 +34,22 @@ namespace WkAccess.A11yMod.Patches;
 /// 为什么云键可以按"次数"判定：这个动作一次按键只会被调一次（否则游戏自己上云会瞬间上下云，
 /// 早就坏了），所以"三次调用=三次按键"，三击判定天然成立；另加 DEDUP_MS 去抖兜底
 /// （切棍式那边实测出现过同一下 15~47ms 的重复调用，云键同族，防一手）。
+///
+/// <b>2026-11-28 增加"只对手柄生效"这道分流</b>（玩家反馈：第六章用键盘召唤筋斗云要连按三次才上云；
+///   用户判断「闸门用在手柄上没问题，但不应该用在键盘上」——判断正确，实锤在输入映射上）：
+///   ① 根因：`IMC_Ride` 里 <b>键盘 `G` 与 `Gamepad_DPad_Down` 绑的是同一个动作</b>
+///      `IA_B1RideMount`（`E:\mod\_tools\out-imc\IMC_Ride.json` 两条 Mapping，只有 `Key` 不同），
+///      所以键盘按一下 `G` 与手柄按一下十字键下，走的是同一条 C# 输入动作 → 本闸门把键盘也一起拦了。
+///   ② 但两边的冲突面完全不同：手柄十字键下同时是 mod 的扫怪/锁怪（不拦就会跑图一按就飞），
+///      键盘那边 mod 的扫描是 `O`/`U`/`I`、锁定是回车、传送是 `Shift+回车`——**一根键都不重合**
+///      （`G` 上 mod 一个绑定都没有，2026-10-15 已把"报锁定目标血量"从 `G` 挪到 `Y`）。
+///      所以手势只该管手柄，键盘按一下就该走游戏原逻辑。
+///   ③ 判据用游戏自己的"最近一次输入设备" `BGW_EnhancedInputMgrV2.GetCurrentInputType()`
+///      （= `FInputTypeTracker.CurInputType`，由 `UInputPreProcEvent.OnInputTrigger` 在按键预处理里翻，
+///      Slate 预处理早于 Enhanced Input 触发动作，所以这一下按的是哪个设备当场就能读到；不新增轮询）。
+///   ④ 键鼠这一路**照旧播报**"上云/落云"（盯云状态的 `WatchCloudToggle` 同一份），否则键盘玩家丢了这句反馈；
+///      并且**照旧保留 80ms 去抖**——这个动作"同一下会连调两声"是同族实测过的毛病，两声都放行会
+///      上云紧接着落云（只是键鼠不记账、不需要三下）。
 ///
 /// 静默（用户定的规矩）：连按手势**从第 2 下起静默**——只听第 1 下的扫怪结果 + 最后一下的上云/落云。
 /// XInputPoller 在松开沿调 ConsumeCloudPress() 领牌子，领到就跳过那一下的扫怪播报。
@@ -91,7 +108,8 @@ static class CloudMoveGate
                 return;
             }
             harmony.Patch(target, prefix: new HarmonyMethod(prefix));
-            A11yLog.Info("[CloudMoveGate] ✅ 已挂载：连按三下下键=上云/落云（单击扫怪、长按锁怪不受影响）");
+            A11yLog.Info("[CloudMoveGate] ✅ 已挂载：手柄连按三下下键=上云/落云（单击扫怪、长按锁怪不受影响）；"
+                         + "键鼠（G）不套手势、按一下就放行");
         }
         catch (Exception ex)
         {
@@ -139,11 +157,57 @@ static class CloudMoveGate
         return true;
     }
 
+    /// <summary>游戏自己记的"最近一次输入设备"（<c>BGW_EnhancedInputMgrV2.GetCurrentInputType()</c>
+    /// → <c>FInputTypeTracker.CurInputType</c>，由 <c>UInputPreProcEvent.OnInputTrigger</c> 在按键预处理
+    /// 阶段就翻好，早于输入动作触发；**不是轮询，是就地读一个静态属性**）。
+    /// 只有明确是 <c>Gamepad</c> 才算手柄：键鼠与 <c>None</c>（非 Windows 平台）都按"不是手柄"放行
+    /// ——键盘上这根键是游戏自己的 `G`，mod 一根都没占，放行最多回到游戏原样，不会卡住任何流程。
+    /// 只有读设备本身抛异常时退回"按手柄处理"（这个读属性不会抛，属于真出意外）：
+    /// 宁可键盘要三下，也别让手柄十字键下在跑图时一下就把云招起来。</summary>
+    static EGSInputType CurrentInputType()
+    {
+        try { return BGW_EnhancedInputMgrV2.GetCurrentInputType(); }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[CloudMoveGate] 读输入设备失败，按手柄处理: {ex.Message}");
+            return EGSInputType.Gamepad;
+        }
+    }
+
     /// <summary>招云动作前置：只放行"连按三下的第三下"，其余一律拦掉（键还给 mod）。</summary>
     static bool Prefix(ref bool __result)
     {
         try
         {
+            // ★ 键鼠不套手势（2026-11-28）：键盘 G 与手柄十字键下是同一个动作 IA_B1RideMount，
+            // 但键盘跟 mod 的扫怪/锁怪一根键都不重合 → 按一下就交给游戏原逻辑（播报照旧）。
+            var device = CurrentInputType();
+            if (device != EGSInputType.Gamepad)
+            {
+                ResetGesture();   // 别把半截手柄手势留给下一次
+                // 同一下的重复调用照旧去抖：这个动作"同一下会连调两声"是切棍式那边实测过的同族毛病
+                // （间隔 15~47ms）。放行后两声都会翻一次云状态 → 上云紧接着落云，所以第二声必须拦。
+                // 尺子与手柄那条同一把（DEDUP_MS），只是不记账、不需要三下。
+                int nowKb = Environment.TickCount;
+                if (_lastPressAt != 0 && nowKb - _lastPressAt < DEDUP_MS)
+                {
+                    A11yLog.Info($"[CloudMoveGate] 键鼠招云 {nowKb - _lastPressAt}ms 内的重复调用，去抖不计");
+                    __result = false;
+                    return false;
+                }
+                _lastPressAt = nowKb;
+                if (TryReadOnCloud(out bool kbBefore))
+                {
+                    A11yLog.Info($"[CloudMoveGate] 键鼠触发招云（设备={device}）→ 不套三击手势，直接放行");
+                    WatchCloudToggle(kbBefore);
+                }
+                else
+                {
+                    A11yLog.Info($"[CloudMoveGate] 键鼠触发招云（设备={device}）→ 直接放行（云状态读不到，本次不播报）");
+                }
+                return true;
+            }
+
             // 菜单/传送确认开着：十字键归 mod（菜单里装聋），不给招云
             if (NavMenu.CurrentMode != NavMenu.Mode.Idle)
             {

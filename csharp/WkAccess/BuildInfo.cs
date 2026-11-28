@@ -1914,6 +1914,29 @@ internal static class BuildInfo
     ///   ⑤ 内部：以上四项都没有新增定时器/轮询（协议页的 30ms 节拍只在页在台上时存在、关页即摘；
     ///      登录公告是一次性 400ms 延时；F1 复用现成的每帧钩子的 `DeltaTime`）。
     ///   构建 0 错误（35 个可空性警告）。
+    /// 2026-11-28 **筋斗云闸门只管手柄，键盘按一下就上云**（玩家反馈：「再进入第六章后，用键盘召唤筋斗云都需要
+    ///   连按三次才能上云，我高度怀疑是当初为了手柄下键不和扫怪和传怪冲突弄的闸门导致的，这个闸门用在手柄上
+    ///   没问题，但不应该用在键盘上」——判断正确）——
+    ///   ① 根因（解包实锤）：`IMC_Ride` 里键盘 `G` 与 `Gamepad_DPad_Down` 绑的是**同一个动作**
+    ///      `IA_B1RideMount`（两条 Mapping 只差 `Key`），两条都进 `b1.BUIAToggleCloudMove`，
+    ///      而三击闸门就挂在它的 `OnTriggerInputAction` 上 → 键盘的前两下也被当成手势拦掉。
+    ///      只有第六章有人报，是因为只有第六章有筋斗云（没云时这个动作走坐骑那条路）。
+    ///   ② 冲突面完全不同：手柄十字键下同时是 mod 的扫怪/锁怪/传送询问，键盘 `G` 上 mod 一个绑定都没有
+    ///      （扫描 `O`/`U`/`I`、锁定回车、传送 `Shift+回车`；`G` 的血量播报 2026-10-15 已挪到 `Y`）。
+    ///      三击手势是给"同一根键上还挂着 mod 动作"定的，对键盘是纯拖累。
+    ///   ③ 改法：`CloudMoveGate.Prefix` **第一道**判设备——`BGW_EnhancedInputMgrV2.GetCurrentInputType()`
+    ///      （= `FInputTypeTracker.CurInputType`，由 `UInputPreProcEvent.OnInputTrigger` 在按键预处理里翻，
+    ///      早于输入动作触发；**不新增轮询/定时器**）不是 `Gamepad` → `ResetGesture()` + 直接放行，
+    ///      并照旧挂 `WatchCloudToggle` 念「上云/落云」（键盘玩家不丢这句反馈），**同一条 80ms 去抖也留着**
+    ///      （同一下连调两声是切棍式实测过的同族毛病，两声都放行会"上云紧接着落云"，只是键鼠不记账）。
+    ///      读设备抛异常时退回"按手柄处理"（保手柄那条老行为）。
+    ///   ④ **手柄那条一个字没改**：菜单/输入页/战斗中/锁着活怪四道守卫、400ms 连按窗口、80ms 去抖、
+    ///      第 2 下起静默、`ConsumeCloudPress` 领牌子跳过扫怪，全部原样。
+    ///   ⑤ 放行不等于绕开游戏：`BUIAToggleCloudMove` 原方法里的 BossRush/角色/道具/战斗输入检查照旧生效。
+    ///   构建 0 错误（35 个可空性警告，与上一版逐条相同），DLL 已部署（21:22）。**待实机验收**：
+    ///      键盘第六章按一下 `G` 就上云，日志有 `[CloudMoveGate] 键鼠触发招云（设备=KeyboardMouse）→
+    ///      不套三击手势，直接放行` + `云状态翻转: False → True`；手柄十字键下单击**仍是扫怪**、连按三下仍上云。
+    ///   版本号本轮不动（稳定版 26.11.28 已发，等下次发版统一改号）。
     internal const string ModVersion = "26.11.28";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
