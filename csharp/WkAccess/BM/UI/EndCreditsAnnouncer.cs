@@ -56,13 +56,33 @@ public static class EndCreditsAnnouncer
     /// <summary>最后一条交给排队播报的原文——收工时按它把"还没开口"的那条撤掉（见 StopCore）。</summary>
     static string _lastSent = "";
 
+    /// <summary>总开关（2026-11-28 用户要求）：<b>默认关</b>——片尾一出来不再自动念，
+    /// 想听的人自己到设置菜单 →「片尾报幕」组第一条打开（用户原话：「默认是关的，只有玩家
+    /// 主动打开才能播报片尾的演职表」）。
+    /// <para>值落盘在 <c>WkConfig.json</c> 的 <c>credits.announce</c>，冷启动/热重载由
+    /// <see cref="SettingsRegistry"/> 贴回来（那一步在 <see cref="Apply"/> 之前，见 ModMain.Init）。</para>
+    /// <para>读它的地方只有两处：<see cref="OnPageBuilt"/>（关着就连定时器都不挂）与
+    /// <see cref="Tick"/>（万一念到一半被关掉，当场收工）。</para></summary>
+    public static bool Enabled { get; private set; }
+
+    /// <summary>设置菜单/贴配置用：只改状态，不播报、不落盘（落盘在 <c>SettingsRegistry.SetBool</c>）。
+    /// 关掉时若正在念，立刻按"跳过"那一套收工（撤掉还没开口的那条 → 记账 → 掐断）。</summary>
+    public static void SetEnabled(bool on)
+    {
+        Enabled = on;
+        A11yLog.Info($"{T} 自动播报开关 = {(on ? "开" : "关")}");
+        if (!on && (_page != null || _tick != null)) StopCore("开关关了");
+    }
+
     /// <summary>挂订阅（<c>ModMain.Init</c> 里调一次）。</summary>
     public static void Apply()
     {
         if (_installed) return;
         _installed = true;
         GSUIPagePropWatch.Subscribe(OnPageBuilt);
-        A11yLog.Info($"{T} 已挂：页 71 一开就念演职表（念不完正常，片尾一结束就断）");
+        A11yLog.Info(Enabled
+            ? $"{T} 已挂：页 71 一开就念演职表（念不完正常，片尾一结束就断）"
+            : $"{T} 已挂，但自动播报开关是关的（默认关；设置菜单→片尾报幕→播报片尾演职表 可打开）");
     }
 
     /// <summary>mod 卸载/热重载：把嘴闭上、把表摘了。</summary>
@@ -78,6 +98,13 @@ public static class EndCreditsAnnouncer
         {
             if (page == null) return;
             if (!IsCreditsPage(page)) return;
+            // 总开关（2026-11-28）：关着就什么都不做——连定时器都不挂，页面上不留任何痕迹，
+            // 只在日志里留一句"为什么没念"，以后查问题时一眼能分清是开关还是坏了。
+            if (!Enabled)
+            {
+                A11yLog.Info($"{T} 片尾页打开，但自动播报开关是关的（设置菜单→片尾报幕→播报片尾演职表），不念");
+                return;
+            }
             if (ReferenceEquals(_page, page)) return;
 
             _page = page;
@@ -104,6 +131,9 @@ public static class EndCreditsAnnouncer
     static void Tick()
     {
         if (_page == null) { StopCore("页没了"); return; }
+        // 兜底：开关在念到一半时被关掉（设置菜单能改，理论上片尾页里进不去菜单，但热重载/手改
+        // WkConfig.json 也能让它变）→ 立刻按"跳过"收工，别把已经关掉的播报念完。
+        if (!Enabled) { StopCore("开关关了"); return; }
         try
         {
             // 停止：页不在台上 / 状态已经不是 Playing（跳过或放完）

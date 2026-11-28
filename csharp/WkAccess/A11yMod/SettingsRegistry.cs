@@ -193,8 +193,9 @@ public static class SettingsRegistry
     /// <summary>「键位设置」组（2026-10-11：玩家自定义 mod 键位；条目 = 键位表里可改的那些键）。</summary>
     public static SettingGroup KeyGroup = null!;
 
-    /// <summary>「片尾报幕」组（2026-11-08）：两个条目「好结局」「坏结局」，
-    /// 回车进该结局演职表的段列表（再回车进段里逐条念）。**它是第 10 组、也是最后一组**
+    /// <summary>「片尾报幕」组（2026-11-08 建，2026-11-28 加开关）：**三个条目**——
+    /// 第一条是总开关「播报片尾演职表」（<b>默认关</b>），后两条「好结局」「坏结局」回车进该结局
+    /// 演职表的段列表（再回车进段里逐条念）。**它是第 13 组、也是最后一组**
     /// （用户要求排在「键位设置」后面）。</summary>
     public static SettingGroup EndCreditsGroup = null!;
 
@@ -605,7 +606,11 @@ public static class SettingsRegistry
         _groups.Add(KeyGroup);
 
         // ── 「片尾报幕」= 最后一组（2026-11-08 用户要求：排在「键位设置」后面）──
-        // 两个条目「好结局」「坏结局」，回车进段列表（设置菜单第 2 层），再回车进段里逐条念（第 4 层）。
+        // 第一条是**总开关**（2026-11-28 用户要求）：默认关 —— 片尾一出来不再自动念，
+        // 想听的人自己打开（用户原话：「默认是关的，只有玩家主动打开才能播报片尾的演职表」）。
+        // 放在最上面、在两条浏览入口之前：这一组一进来第一声就是它，不用先翻过两个结局。
+        // 值落盘 <c>credits.announce</c>；关着时 `EndCreditsAnnouncer` 连定时器都不挂。
+        // 后两条「好结局」「坏结局」回车进段列表（设置菜单第 2 层），再回车进段里逐条念（第 4 层）。
         // 数据是游戏内存里那份演职表（UIEndCredits.DataHelper，启动时两份都预载），不随包带 json。
         EndCreditsGroup = new SettingGroup
         {
@@ -613,6 +618,8 @@ public static class SettingsRegistry
             // 段列表里每段自带"第几段/几条"，再补"1/2"的位置序号纯属噪音（同「键位设置」组的处理）
             HideItemIndex = true,
         };
+        Bool(EndCreditsGroup, "credits.announce", "播报片尾演职表", false,
+            () => EndCreditsAnnouncer.Enabled, EndCreditsAnnouncer.SetEnabled);
         EndCreditsGroup.Items.Add(new SettingDef
         {
             Key = "credits.good",
