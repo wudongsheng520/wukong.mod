@@ -477,7 +477,10 @@ public sealed class WkAccess : ICSharpMod
         {
             if (page == EnPageID.AgreementPolicy)
             {
-                A11yTolk.Speak("用户协议界面。这是上下滚动的列表，请向下滚动到底部，然后按确定键同意。", interrupt: true);
+                // 2026-11-28：用户协议页不再只念一句“请向下滚动到底部”——键盘上根本没有滚它的键，
+                // 盲人玩家滚不动就永远同意不了。改由 AgreementPolicyScroller 接管：真把列表滚到底，
+                // 到底了再报“按 E 键同意”。
+                AgreementPolicyScroller.OnPageEntered();
             }
         }
         catch (Exception ex)
@@ -513,6 +516,7 @@ public sealed class WkAccess : ICSharpMod
         if (_onBagSubTabAnnounce != null) BagSubTabAnnouncer.OnAnnounce -= _onBagSubTabAnnounce;
 
         _harmony.UnpatchAll();
+        AgreementPolicyScroller.Stop();   // 用户协议页自动滚动（2026-11-28）：摘定时器
         InteractMonitor.Stop();
         // 焦点朗读这条链（2026-09-30 新增 Stop，热重载防"同一个按钮名被念两遍"）：
         // 它是全仓唯一的"纯事件驱动"播报链（补丁→Tracker→Buffer→Speaker，没有定时器），

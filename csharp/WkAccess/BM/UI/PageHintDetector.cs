@@ -45,6 +45,11 @@ public static class PageHintDetector
     static bool _announced;
     static GSUIPage? _page;
 
+    /// <summary>当前目标页实例（没在台上时为 null）。2026-11-28 给
+    /// <see cref="AgreementPolicyScroller"/> 备用：它在 <c>OnPageEnter</c> 里先用
+    /// <c>GSUIMgr.FindUIPage</c> 取实例，取不到时退回这里这份（构造钩子手里就攥着实例）。</summary>
+    public static GSUIPage? CurrentPage => _page;
+
     // 必须存成字段：Delegate.Remove 要拿"同一个委托实例"才摘得掉（坑③）。
     static readonly GSUIBiProp<bool>.ValueChangedHandler _onShowingChanged = HandleShowingChanged;
 

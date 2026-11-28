@@ -1834,6 +1834,28 @@ internal static class BuildInfo
     ///      老玩家升级后默认关 —— 玩家侧说明由用户本人交代（2026-11-28 用户：「我会和他们说的」）。
     ///   构建 0 错误（35 个可空性警告，与上一版逐条相同），DLL 已部署。**待实机验收**：
     ///      F3 →「片尾报幕」第一声「播报片尾演职表，关」；打开后进片尾仍然照念；关着进片尾只有日志、没有「片尾报幕开始」。
+    /// 2026-11-28 **用户协议页自动滚动（第一次开机流程解卡，第一版实测）**（用户要求：「你就开始改 MOD，
+    ///   我一会儿进游戏，应该会看到协议页面开始滚动，直到到达底部，你来提醒我按 e 键同意」）——
+    ///   ① 新增 `BM\UI\AgreementPolicyScroller`：页 62（`UIAgreementPolicy`）一进来就把
+    ///      `BI_ScrollBoxNew`（游戏自己那份滚动条，`UIAgreementPolicy.cs:45` 同名取）**看得见地往下滚**
+    ///      （30ms 一拍、整页约 3.6 秒，目标 = `GetScrollOffsetOfEnd()`），到底播报
+    ///      「到底了，按 E 键同意。」第 2 页加一句「也可以按鼠标右键表示不同意。」整页过完播「协议完成了。」；
+    ///      入口复用现成的 `PageHintDetector.OnPageEnter`（`ModMain.OnPageHintEnter` 转进去），
+    ///      实例从 `GSUIMgr.FindUIPage(62)` 取、取不到退回 `PageHintDetector.CurrentPage`（本次新增）。
+    ///   ② 为什么必须动它（排查实锤）：这页是**两页滚动长文**（`AgreementIdx` 从 1 开始，1=隐私和Cookie协议、
+    ///      2=数据储存和处理协议；0 号 EULA 页是死代码），游戏规定**必须滚到底「同意」才生效**
+    ///      （`UIAgreementPolicy.cs:143-149`：没读完只弹提示、页面不动）；而滚动这页的输入只有
+    ///      `MouseWheelAxis`（还得把鼠标悬停在列表上）与 `Gamepad_Right2D`——**键盘上一个滚它的键都没有**
+    ///      （pak 里 `IMC_GSUI` 对 `IA_GSUIScroll` 只有这两条映射）。键鼠盲人玩家因此永远同意不了、卡死首次启动。
+    ///   ③ `ModMain.OnPageHintEnter` 那句「请向下滚动到底部，然后按确定键同意」删掉（它让盲人去滚一个他滚不动的列表）；
+    ///      改由本类接管。`DeInit` 加 `Stop()`。
+    ///   ④ **这一版故意不加兜底**（用户口径「不用考虑那么多兜底，改了再说」）：不调 `UpdateRead` 强行点灯、
+    ///      也不注入滚轮。程序写偏移算不算「玩家滚动」（游戏只在 `OnUserScrolled` 回调里点亮 `IsRead`）离线证不了，
+    ///      所以到底那一拍把 `IsRead` 写进日志——**这条日志就是本版要问出来的答案**。
+    ///   构建 0 错误（35 个可空性警告，与上一版逐条相同），DLL 已部署（17:02）。**待实机验收**：
+    ///      进游戏 → 开始游戏 → 协议页自己往下滚 → 念「到底了，按 E 键同意」→ 按 E → 换成第 2 页并重新滚
+    ///      （日志 `[协议页] 到底了……IsRead=True` 即表示游戏认了；`IsRead=False` + 按 E 只弹提示 = 没认，
+    ///      下一版改走「直接点灯」）。
     internal const string ModVersion = "26.11.20";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
