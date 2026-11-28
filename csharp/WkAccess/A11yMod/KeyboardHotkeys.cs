@@ -194,6 +194,21 @@ internal static class KeyboardHotkeys
         FpsSpeaker.SpeakCurrent();
     }
 
+    /// <summary>Shift+F1：念 CPU/GPU 的占用与温度（2026-11-28 用户要求：「把这个功能放到 shift+f1 里面，
+    /// 按下这个组合键后，就会播报当前cpu的占用/温度和gpu的占用/温度」）。
+    /// 取数与念法全在 <see cref="HardwareSpeaker"/>；四项数据的出处与限制见那个类注释
+    /// （CPU 占用 = 内核 <c>GetSystemTimes</c>、CPU 温度 = 系统热区计数器、GPU = NVML）。
+    /// <para>守卫与 <see cref="SpeakFps"/> 同款：**游戏窗口不在前台就不念**（人在别的窗口打字时
+    /// <c>GetAsyncKeyState</c> 照样能收到 Shift+F1，念了就是打搅）；同样不套 <see cref="WorldKeyOk"/>
+    /// ——硬件读数和"在不在世界里"无关，背包/设置页里问一句也该答得上来。</para>
+    /// <para>念之前要等 <see cref="HardwareSpeaker"/> 那半秒的 CPU 采样窗口，所以按下后约半秒才出声，不是卡了。</para></summary>
+    public static void SpeakHardware()
+    {
+        Fire("Shift+F1 硬件状态");
+        if (!GameWindow.IsForeground()) { A11yLog.Info("[键位] Shift+F1 硬件状态 忽略: 游戏窗口不在前台"); return; }
+        HardwareSpeaker.SpeakCurrent();
+    }
+
     // ── 锁定 / 解锁（只有一个入口：回车）──────────────────────    // 2026-10-04 用户要求统一入口，分两步走完：
     //   ① 先加回车的三类分发（见 LockScannedTarget）；
     //   ② 当天再追加一句"那个 alt+u/i/o 不要了"→ **Alt+O/U/I 三个键连同回调一起删除**。

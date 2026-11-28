@@ -1937,6 +1937,30 @@ internal static class BuildInfo
     ///      键盘第六章按一下 `G` 就上云，日志有 `[CloudMoveGate] 键鼠触发招云（设备=KeyboardMouse）→
     ///      不套三击手势，直接放行` + `云状态翻转: False → True`；手柄十字键下单击**仍是扫怪**、连按三下仍上云。
     ///   版本号本轮不动（稳定版 26.11.28 已发，等下次发版统一改号）。
+    /// 2026-11-28 **`Shift+F1` 播报 CPU/GPU 占用与温度**（用户：「把这个功能放到 shift+f1 里面，按下这个组合键后，
+    ///   就会播报当前cpu的占用/温度和gpu的占用/温度，比如：cpu34%，温度80，gpu30%，温度55」）——
+    ///   ① 新增 `BM/UI/HardwareSpeaker`：念「CPU 34%，温度 80，GPU 30%，温度 55」这一行；
+    ///      按一次键先拍 `GetSystemTimes` 基线，**500 毫秒一次性延时**后再算 CPU 占用（不是轮询、无常驻线程），
+    ///      温度与 GPU 在窗口末尾一起读，四项凑成一句再开口。
+    ///   ② **CPU 温度**走 Windows 自带的「热区温度」性能计数器 `\Thermal Zone Information(*)\Temperature`
+    ///      （开尔文）。**实例名每台机器不同**（本机 `\_TZ.TZ01`），所以按通配符枚举、取最高的有效值；
+    ///      只认 20~110°C，超出就当"读不到"（很多台式机会给个恒定 300.0K 的假值，宁可不说也不念假数）。
+    ///      查询常开（第一次约 130 毫秒，之后每次 0.1 毫秒级），`DeInit` 里 `Stop()` 关掉。
+    ///   ③ **GPU 占用/温度**走 NVIDIA 驱动自带的 NVML（`System32\nvml.dll`，随驱动安装）：
+    ///      `nvmlDeviceGetUtilizationRates` + `nvmlDeviceGetTemperature`，多卡时挑"当前最忙的那张"。
+    ///      没有 N 卡 / 没 `nvml.dll` → 这一项念「GPU 读不到」（A 卡与核显没有公开温度接口）。
+    ///   ④ **为什么不用 PredatorSense 那条路**（同日排查结论）：它是向 Acer 私有服务 `ADESv2Svc`
+    ///      （`127.0.0.1:51779`，`GET_MONITOR_DATA`）要数据，底层是 Acer 驱动 + EC，只有 Acer 机器有；
+    ///      但它的 GPU 侧同为 NVIDIA 驱动接口（`nvidia-smi` 底层即 NVML），所以本项读数应当与它基本一致，
+    ///      CPU 温度可能有几度差 —— 用户 2026-11-28 就是拿它来对表。
+    ///   ⑤ 键位：`kb.speak.hardware`「播报硬件状态」= `Shift+F1`（播报组，玩家可改）；
+    ///      同日给 `kb.speak.fps`（F1 帧率）补 `shift: Req.No`——同键上多一条组合键，裸键必须明写
+    ///      "不许按 Shift"，否则全 Any 的帧率条目先命中，硬件那条一辈子轮不到（KeyTable 的遮蔽坑）。
+    ///      守卫与 F1 同款：游戏窗口不在前台不念；不套 `WorldKeyOk`（背包/菜单里问也该答）。
+    ///   构建 0 错误（35 个可空性警告，与上一版逐条相同），DLL 已部署（22:10）。**待实机验收**：
+    ///      按 `Shift+F1` 约半秒后念「CPU xx%，温度 xx，GPU xx%，温度 xx」；日志有 `[键位] Shift+F1 硬件状态` 与
+    ///      `[硬件] 播报：…`（含热区实例名与显卡型号）；与 PredatorSense 监控页对照 GPU 应基本一致。
+    ///   版本号本轮不动。
     internal const string ModVersion = "26.11.28";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

@@ -521,6 +521,7 @@ public sealed class WkAccess : ICSharpMod
         _harmony.UnpatchAll();
         AgreementPolicyScroller.Stop();   // 用户协议页自动滚动（2026-11-28）：摘定时器
         LoginNoticeAnnouncer.Stop();      // 登录公告页「存档标记」播报（2026-11-28）：摘待判定的延时
+        HardwareSpeaker.Stop();           // Shift+F1 硬件状态（2026-11-28）：关 PDH 查询与 NVML，作废在途采样
         InteractMonitor.Stop();
         // 焦点朗读这条链（2026-09-30 新增 Stop，热重载防"同一个按钮名被念两遍"）：
         // 它是全仓唯一的"纯事件驱动"播报链（补丁→Tracker→Buffer→Speaker，没有定时器），

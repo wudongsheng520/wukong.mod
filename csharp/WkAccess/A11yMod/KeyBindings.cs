@@ -189,7 +189,18 @@ internal static class KeyBindings
         // F1 报当前帧率（2026-11-28 用户要求「加一个按 F1 播报当前画面帧率就可以」）。
         // F1 原来那条「场景/页面状态播报」2026-10-02 已按用户要求整块删掉（见类注释），此后这键一直空着，
         // 与游戏也没有撞车（游戏世界里 F 系键一个都没绑）。算法/取数见 FpsSpeaker。
-        KeyTable.Add("kb.speak.fps", "播报帧率", EKeys.F1, KeyboardHotkeys.SpeakFps);
+        // 2026-11-28 同日补 `shift: Req.No`：用户当天又要了 **Shift+F1 = 报硬件状态**，
+        // 同键上多一条组合键 → 裸键这一条必须明写"不许按 Shift"，否则全 Any 的它排在前面，
+        // 一按 Shift+F1 就命中了帧率那条，硬件那条一辈子轮不到（KeyTable 类注释与 SelfCheck 专盯这个坑）。
+        KeyTable.Add("kb.speak.fps", "播报帧率", EKeys.F1, KeyboardHotkeys.SpeakFps,
+                     shift: KeyTable.Req.No);
+        // Shift+F1 报 CPU/GPU 占用与温度（2026-11-28 用户点名：「把这个功能放到 shift+f1 里面」，
+        // 念法样板「cpu34%，温度80，gpu30%，温度55」）。取数见 BM/UI/HardwareSpeaker：
+        // CPU 占用 = 内核 GetSystemTimes、CPU 温度 = Windows 热区计数器、GPU = NVIDIA NVML，
+        // 都不要管理员、不装第三方软件、不碰驱动；没有 N 卡的机器 GPU 那一项念「GPU 读不到」。
+        // 登记在帧率那条之后（同键先登记先赢，裸键已明写 shift: No，两条互不遮蔽）。
+        KeyTable.Add("kb.speak.hardware", "播报硬件状态", EKeys.F1, KeyboardHotkeys.SpeakHardware,
+                     shift: KeyTable.Req.Yes);
         // ── 菜单与操作 9 条 ──
         // 声呐信标（Alt+\）与"报声呐方位"共用一个物理键，登记在它后面（先登记先赢）。
         KeyTable.Add("kb.beacon.toggle", "声呐信标开关", EKeys.Backslash, KeyboardHotkeys.ToggleBeacon,
