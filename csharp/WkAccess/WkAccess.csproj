@@ -186,19 +186,36 @@
         <MakeDir Directories="$(ModFolder)" Condition="!Exists('$(ModFolder)')" />
         <!-- 游戏 bin64 根目录运行时挂钩（2026-08-22 修复"开箱即用"）： -->
         <!-- version.dll = 加载器注入钩子（游戏更新会清空 bin64 非游戏文件，丢了它 mod 根本不加载）； -->
-        <!-- 语音引擎 = Tolk.dll + nvdaControllerClient64.dll（NVDA 的桥）。
+        <!-- 语音引擎 = Tolk.dll + 各读屏桥（清单见下一条）。
              Tolk 内部按**纯文件名** LoadLibrary，所以必须落在 bin64 根，缺了没声音。
              ★ 2026-10-05：除 NVDA 外所有读屏桥（保益 BoyCtrl-x64.dll、争渡 ZDSRAPI_x64.dll、
-             System Access SAAPI64.dll）**已整体移出发布包**，桥接改由玩家按需自备——
+             System Access SAAPI64.dll）曾**整体移出发布包**，桥接改由玩家按需自备——
              上游均未声明许可证；争渡官方也建议第三方直接读它安装目录里那份（它会自更新）；
              且保益那份实测在游戏进程里崩过。玩家自备方法与取名规则见
-             runtime\licenses\来源说明.txt 的「自助桥接」一节。 -->
+             runtime\licenses\来源说明.txt 的「自助桥接」一节。
+             ★ 2026-11-29：用户拿到大佬给的《优化版tolk3.22》(Tolk 2.0) 后拍板
+             **「全套整个替换，一切以这个新 Tolk 为准」/「全盘接入」**，上面 10-05 的移出决定就此作废：
+             `runtime\` 现在是大佬包 `x64\Release` 的**完整镜像**（16 个文件逐字节一致，一个没改），
+             bin64 根随带其中 14 个（12 个 DLL + byctrl.conf + ZDSRAPI.ini）。
+             几条要点：
+               · 桥的**文件名变了**（保益不再是 BoyCtrl-x64.dll、SuperNova 由 dolapi64 变 dolapi32），
+                 Tolk 源码里写死的名字跟着上游改了，详见 来源说明.txt；
+               · 包里那份 `nvdaControllerClient64.dll` 和大佬包**同源同用**（不是仓库自己那份了）——
+                 哨子通道已用独立探针核过：两份桥对 `speakSsml` + mark 回调整整 8 个导出**行为完全一致**
+                 （Marks=1、mark 名回得对），换哪份都打不通的担心已排除；
+               · `Tolk.lib` / `Tolk.exp` 是 C++ 链接期的导入库，**进仓库但不下发**（游戏目录里没用）；
+               · `TolkGml.dll`（GameMaker 封装）也跟着包走，随包下发，本 mod 不会去 Load 它；
+               · `byctrl.conf` **原样照抄**（老老实实按"一切以新 Tolk 为准"，含 `speak.append = 0`）。
+                 ⚠ 副作用要知道：这行 = 保益"始终打断朗读"，mod 里 `interrupt:false` 的排队式播报
+                 在保益上会变成抢断式；要退回"由 mod 决定"，把该行值清空即可。 -->
         <!-- 源头在 runtime\ 目录（已随仓库存档），每次构建自动补齐。 -->
         <ItemGroup>
             <RuntimeHooks Include="runtime\*.dll" />
+            <RuntimeHooks Include="runtime\*.ini" />
+            <RuntimeHooks Include="runtime\*.conf" />
         </ItemGroup>
         <Copy SourceFiles="@(RuntimeHooks)" DestinationFolder="$(GameFolder)\b1\Binaries\Win64" SkipUnchangedFiles="true" />
-        <Message Text="Copied runtime hooks (version.dll + Tolk stack) -&gt; $(GameFolder)\b1\Binaries\Win64" Importance="High" />
+        <Message Text="Copied runtime hooks (version.dll + Tolk 2.0 stack + bridges + configs) -&gt; $(GameFolder)\b1\Binaries\Win64" Importance="High" />
         <Copy SourceFiles="$(OutputPath)\$(AssemblyName).dll" DestinationFolder="$(ModFolder)" />
         <!-- NAudio 依赖 DLL（加载器从 mod 目录解析）。
              2026-08-21：剔除 Asio/Midi——代码零引用（只用 WaveOutEvent → WinMM/Wasapi/Core），

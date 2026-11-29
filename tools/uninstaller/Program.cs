@@ -1,9 +1,12 @@
 // WkAccess 卸载器（程序集名 WkAccess-uninstall，发布名 卸载WkAccess-mod.exe）
 //
 // 干什么：把随稳定版压缩包发出去的东西从游戏目录里清干净——
-//   · b1\Binaries\Win64\ 下的 6 个 DLL：version.dll（注入钩子）、Tolk.dll（语音引擎）、
-//     nvdaControllerClient64.dll（NVDA 的桥）、SAAPI64.dll / ZDSRAPI_x64.dll / BoyCtrl-x64.dll
-//     （★ 后三个 2026-10-05 起发布包已不带，但旧版包装过，卸载器照样要清，见 RootDlls 注释）
+//   · b1\Binaries\Win64\ 根下的语音/读屏相关文件（2026-11-29 换成 Tolk 2.0 整套后是 15 个：
+//     version.dll 注入钩子、Tolk.dll 语音引擎、nvdaControllerClient64.dll（NVDA 的桥）、
+//     保益 byctrl-x64.dll + byctrl.conf、争渡 ZDSRAPI_x64.dll + ZDSRAPI.ini、
+//     之多云 ZDCloudAPI.dll + TTSHelper.dll + TTSHelperIFly.dll、SAAPI64.dll、
+//     dolapi32.dll / ibmeci.dll / PCTKUSR.dll；另加旧包的 BoyCtrl-x64.dll 等残留名，
+//     完整名单见 RootDlls 的注释）
 //   · b1\Binaries\Win64\CSharpLoader\（加载器框架 + Mods\WkAccess 本体，含玩家日志/缓存/复查记录）
 //   · 包根那几份说明文档与 licenses\（**只在内容确实是本 mod 的时候才删**，见 LooksLikeOurs）
 // 不碰游戏本体一个字节。
@@ -51,19 +54,33 @@ namespace WkAccessUninstaller
 {
     internal static class Program
     {
-        /// <summary>bin64 根：注入钩子 + 语音引擎 + 读屏桥。
-        /// ★ 2026-10-05 起发布包**只随带 NVDA 这一份桥**（nvdaControllerClient64.dll），
-        /// 保益 / 争渡 / System Access 三份已移出发布包、改由玩家自备；
-        /// 但这份名单**一个都不能删**：玩家从 v26.10.4.x 升上来时，旧包已经把这三个 DLL
-        /// 装进 bin64 根了，卸载器必须照样把它们清掉，否则卸载后残留。</summary>
+        /// <summary>bin64 根：注入钩子 + 语音引擎 + 各读屏桥与配置。
+        /// ★ 2026-10-05 起发布包曾**只随带 NVDA 这一份桥**（nvdaControllerClient64.dll），
+        /// 保益 / 争渡 / System Access 三份移出发布包、改由玩家自备；
+        /// ★ 2026-11-29 换成 Tolk 2.0 整套后，桥又都随包了（保益 byctrl-x64.dll、争渡
+        /// ZDSRAPI_x64.dll、之多云 ZDCloudAPI.dll + TTSHelper*.dll、System Access SAAPI64.dll、
+        /// SuperNova dolapi32/ibmeci、PC-Talker PCTKUSR）以及两份配置（byctrl.conf / ZDSRAPI.ini）。
+        /// 这份名单**一个都不能删**：玩家从更早的版本升上来时，旧包可能装过别的名字
+        /// （老包里保益叫 BoyCtrl-x64.dll、SuperNova 叫 dolapi64.dll），卸载器得照样清掉，
+        /// 否则卸载后残留。</summary>
         private static readonly string[] RootDlls = new string[]
         {
             "version.dll",
             "Tolk.dll",
+            "TolkGml.dll",                  // GameMaker 封装（全盘接入大佬包后跟着下发，本 mod 不 Load 它）
             "nvdaControllerClient64.dll",
             "SAAPI64.dll",
             "ZDSRAPI_x64.dll",
-            "BoyCtrl-x64.dll"
+            "ZDSRAPI.ini",
+            "BoyCtrl-x64.dll",              // 旧版 Tolk 里保益叫这个名（玩家自备/旧包残留）
+            "byctrl-x64.dll",               // 2026-11-29 起 Tolk 2.0 用的是这个名
+            "byctrl.conf",                  // 保益的通道配置（随包）
+            "ZDCloudAPI.dll",               // 之多云
+            "TTSHelper.dll",                // 之多云/争渡的语音引擎（32 位，给桥用）
+            "TTSHelperIFly.dll",
+            "dolapi32.dll",                 // SuperNova
+            "ibmeci.dll",
+            "PCTKUSR.dll"                   // PC-Talker
         };
 
         /// <summary>加载器框架的固定文件（随包发出去的那几个；只在没有别人的 mod 时才连框架一起删）。</summary>

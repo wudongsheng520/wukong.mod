@@ -5,12 +5,20 @@ namespace WkAccess.A11y;
 
 /// <summary>
 /// Tolk 屏幕朗读封装（P/Invoke 调用 Tolk.dll，桥接 NVDA/争渡/保益等读屏）。
-/// 2026-10-05：发布包**只随带 NVDA 这一份桥**（nvdaControllerClient64.dll）。
-/// 保益（BoyCtrl-x64.dll）、争渡（ZDSRAPI_x64.dll）、System Access（SAAPI64.dll）三份
-/// 已整体移出发布包、改由玩家按需自备——上游均未声明许可证；争渡官方也建议第三方直接读
-/// 它安装目录里那份（它会自更新）；且保益那份实测在游戏进程里崩过（崩栈整条在它自己身上）。
-/// 自备方法与取名规则见 runtime\licenses\来源说明.txt 的「自助桥接」一节。
-/// （此前 2026-10-04～10-05 三家随包；再之前的 2026-09-22 保益那份曾单独移出过。）
+/// 2026-11-29：用户拿到大佬给的《优化版tolk3.22》后拍板**整套换成 Tolk 2.0 的 x64 版**
+/// （原话："全套整个替换，一切以这个新 Tolk 为准"）。旧版是 2025-08-21 的 sig-a11y/tolk 构建，
+/// 新版多了 UIA / OneCore 兜底引擎、之多云（ZDCloud）驱动、PC-Talker / Sense Reader。
+/// <para>**本类的打断逻辑一个字没动**（用户明确要求"不要改动原来的打断逻辑"）：
+/// <c>Tolk_Speak(text, interrupt)</c> 的语义、保益开口前先 <c>Tolk_Silence</c> 清队
+/// （见 <see cref="UseBoySilence"/>）、静音闸、击败横幅占用闸、自估念完时刻，全部照旧。
+/// 依据：新旧 Tolk 的导出表完全一致（26 个，全是 <c>Tolk_*</c> + <c>Java_*</c>，
+/// 2026-11-29 用 PE 导出表逐个核过），<c>Tolk_Load/IsLoaded/DetectScreenReader/Speak/
+/// Silence/IsSpeaking</c> 的签名也没变，所以这次是**纯换 DLL**，调用点一个没改。</para>
+/// <para>2026-10-05 那条"发布包只随带 NVDA 这一份桥"已随本次替换作废：保益（byctrl-x64.dll）、
+/// 争渡（ZDSRAPI_x64.dll）、之多云（ZDCloudAPI.dll + TTSHelper*.dll）、System Access
+/// （SAAPI64.dll）、SuperNova（dolapi32/ibmeci）、PC-Talker（PCTKUSR）都重新随包，
+/// 另加两份配置（byctrl.conf / ZDSRAPI.ini）。**桥的文件名变了**（保益不再是 BoyCtrl-x64.dll，
+/// SuperNova 由 dolapi64 变 dolapi32），详见 runtime\licenses\来源说明.txt。</para>
 /// Tolk 加载不到某家的桥 DLL 就跳过那家读屏（驱动里每步都判空，不会报错也不会崩）。
 /// 桥 DLL 必须放在游戏主程序同级目录，Tolk 是按纯文件名加载的。
 /// 参考 sig-a11y/tolk 官方 .NET 封装签名：全部接口使用宽字符 (wchar_t*)。
@@ -265,9 +273,20 @@ public static class A11yTolk
     /// <summary>读屏当前是否在朗读（Tolk_IsSpeaking）。
     ///
     /// 用途：长播报（通关结算摘要等）被后续 interrupt:true 播报抢断的防护，见 ChapterAwardAnnouncer。
-    /// **注意不能只靠它判断"念完了"**：NVDA 的 Tolk 驱动没实现 IsSpeaking，实测恒返回 false
-    /// （只有 SAPI 一类驱动会真返回）——所以调用方必须自带"按字数估时"的兜底下限，
-    /// 本函数只用来在它**确实报 true 时延长等待**。</summary>
+    /// **注意不能只靠它判断"念完了"**：调用方必须自带"按字数估时"的兜底下限，
+    /// 本函数只用来在它**确实报 true 时延长等待**。
+    /// <para>2026-11-29 换 Tolk 2.0 后这条**真的通了**（实测见下），但兜底下限不许撤——
+    /// 保益/争渡/老 NVDA 仍然报 false。实机核对（本机 NVDA 2026.3.1rc1，
+    /// 独立 64 位探针进程、同一份 Tolk.dll + nvdaControllerClient64.dll）：
+    /// <code>
+    /// 旧 Tolk(2025-08-21)：连念 4 秒，每 300ms 采样 → False ×12（恒 false，和换之前一模一样）
+    /// 新 Tolk(2.0)      ：同样的句子      → True ×9 然后 False ×3（念完自己就落回 false）
+    /// </code>
+    /// 机制：新版 NVDA 驱动会去取 <c>nvdaController_isSpeaking</c>（NVDA 2026.3 起才有），
+    /// 拿到就真报状态；老版本 NVDA 上这一步取不到，驱动照旧报 false，不报错。</para>
+    /// 影响面（**只影响"等多久"，不影响"谁打断谁"**）：<c>ChapterAwardAnnouncer</c>、
+    /// <c>BossRushSettlementAnnouncer</c> 这类"念着就多等一会儿"的地方，
+    /// 在 NVDA 2026.3+ 上会真的等到念完（以前只能靠估时）。</summary>
     public static bool IsSpeaking()
     {
         if (!_loaded) return false;
@@ -302,10 +321,11 @@ public static class A11yTolk
 
     /// <summary>自估"读屏大概还占着嗓子"（离上次开口还没到自估截止时刻）。
     ///
-    /// 为什么不用 <see cref="IsSpeaking"/>：NVDA 驱动没实现它，恒 false，问了等于没问。
+    /// 为什么不用 <see cref="IsSpeaking"/>：**2026-11-29 之前** NVDA 驱动没实现它、恒 false，
+    /// 问了等于没问（换 Tolk 2.0 后 NVDA 2026.3+ 能真报，但保益/争渡/老 NVDA 仍然报 false，
+    /// 而这里要一个"对哪家读屏都成立"的判据，所以这套自估留着当通用口径）。
     /// 用途：判断"上一句念完没有"。排队线 2026-10-01 已下线；2026-10-08 起的使用者是
-    /// <c>BM/Battle/CombatTracker</c>（「战斗追踪」每 3 秒开口前问一句，有人在念就跳过这一跳、不抢断）；
-    /// 以后升级到"问得到真话"的 NVDA 时，这里可以退场。
+    /// <c>BM/Battle/CombatTracker</c>（「战斗追踪」每 3 秒开口前问一句，有人在念就跳过这一跳、不抢断）。
     /// 注意：只统计走本类的播报，读屏自己去念别的东西（浏览网页等）不在内。</summary>
     public static bool IsLikelySpeaking
         => _spokenOnce && Environment.TickCount - _busyUntilMs < 0;

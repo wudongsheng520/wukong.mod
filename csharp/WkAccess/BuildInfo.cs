@@ -2060,6 +2060,50 @@ internal static class BuildInfo
     ///   构建 0 错误（35 个可空性警告，与上一版逐条相同），DLL 已部署（15:29）。**待实机验收**：F4 开 →
     ///      玩 2~3 分钟 → F4 停 → 文件行数≈秒数、`fps` 一列与 `Alt+F1` 念的数基本对得上。
     ///   版本号本轮不动（稳定版 26.11.29 已发，等下次发版统一改号）。
+    /// 2026-11-29 **语音引擎整套换成 Tolk 2.0**（用户：「有个大佬给了我一个优化版的 tolk，让我接到 MOD 里…
+    ///   接入 64 位的…告诉他不要改动原声的打断逻辑」；问"包里的桥 DLL 接哪一档"时答：
+    ///   **「全套整个替换，一切以这个新 tolk 为准」**）——
+    ///   ① **纯换 DLL，一行代码没改**：新旧 Tolk 的导出表**完全一致**（各 26 个，全是 `Tolk_*` + `Java_*`，
+    ///      2026-11-29 按 PE 导出表逐个核过），`Tolk_Load/IsLoaded/DetectScreenReader/Speak/Silence/
+    ///      IsSpeaking` 签名也没变。所以 `A11yTolk` 的**打断逻辑零改动**——`Tolk_Speak(text, interrupt)`
+    ///      语义、保益开口前先 `Tolk_Silence` 清队、静音闸、击败横幅占用闸、自估念完时刻，全部照旧。
+    ///   ② **新版真能升级的地方**：`Tolk_IsSpeaking` 在 NVDA 2026.3+ 上**第一次报真话**。
+    ///      同一份 `nvdaControllerClient64.dll` + 本机 NVDA 2026.3.1rc1，独立 64 位探针进程实测：
+    ///      旧 Tolk（2025-08-21）连念 4 秒逐 300ms 采样 → False×12（恒 false，与换之前一模一样）；
+    ///      新 Tolk（2.0）同句 → True×9 然后 False×3（念完自己落回）。机制是新 NVDA 驱动会去取
+    ///      `nvdaController_isSpeaking`（NVDA 2026.3 起才有），取不到就照旧报 false、不报错。
+    ///      影响面**只影响"等多久"**：`ChapterAwardAnnouncer` / `BossRushSettlementAnnouncer` 那几处
+    ///      "念着就多等一会儿"从此真等；`IsLikelySpeaking` 那套自估**保留**（保益/争渡/老 NVDA 仍报 false）。
+    ///      另外新增 UIA / OneCore 兜底引擎（没读屏在跑也能出声）、之多云驱动、PC-Talker / Sense Reader。
+    ///   ③ **全盘照搬**（用户第二轮明确：「我没懂你意思，我需要全盘接入这个 tolk…他给我的东西都是经过验证的」）：
+    ///      `runtime\` 现在是大佬包 `x64\Release` 的**完整镜像，16 个文件逐字节一致（MD5 全对）**，
+    ///      一个没挑、没改、没删。构建把其中 14 个拷进 bin64 根：12 个 DLL（Tolk 2.0 +
+    ///      nvdaControllerClient64 + 保益 byctrl-x64 + 争渡 ZDSRAPI_x64 + 之多云 ZDCloudAPI/
+    ///      TTSHelper/TTSHelperIFly + SAAPI64 + dolapi32/ibmeci + PCTKUSR + TolkGml）
+    ///      + 两份配置（byctrl.conf / ZDSRAPI.ini）。`Tolk.lib` / `Tolk.exp` 留在仓库、**不下发**
+    ///      （C++ 链接期的导入库，游戏目录里没用）。2026-10-05 那条"只随带 NVDA 这一份桥"
+    ///      **就此作废**（csproj / 打包脚本 / 卸载器名单 / 来源说明.txt 四处同步改）。
+    ///   ④ **第一轮我自己动过的两处，已全部回退成大佬原样**：
+    ///      ① `nvdaControllerClient64.dll` 原来被我换成仓库那份（2026-10-05，理由是"哨子绑在它上面"）。
+    ///         后来用**独立探针把两份桥都跑了一遍**（同一份 SSML、同一个 mark 回调、本机 NVDA 2026.3.1rc1）：
+    ///         8 个导出全在，`testIfRunning=0`、`getProcessId` 回同一个 PID 18120、`speakSsml rc=0`、
+    ///         **mark 回调两份都回 `Marks=1` 且 mark 名正确**——行为完全一致，所以照大佬那份用，
+    ///         哨子通道没有"换桥就废"的风险（这条是实跑出来的，不是推断）。
+    ///      ② `byctrl.conf` 里 `speak.append` 我原来从 `0` 改成留空（怕保益把排队式播报变成抢断）。
+    ///         现在**原样照抄 `0`**。⚠ 副作用如实记一笔：保益玩家那边，mod 里 `interrupt:false` 的
+    ///         排队式播报（掉落/剧情提示）会按"始终打断朗读"走；要退回"由 mod 决定"，把该行值清空即可。
+    ///   ⑤ **桥的文件名跟上游变了**：保益 `BoyCtrl-x64.dll` → `byctrl-x64.dll`（玩家不用再改名）、
+    ///      SuperNova `dolapi64.dll` → `dolapi32.dll`；老玩家按旧说明改过名的保益桥 Tolk 2.0 **认不出来**。
+    ///      来源说明.txt 的「自助桥接」一节已按新名字重写，并列了 11 个桥/引擎各自的厂商与作用。
+    ///   ⑥ **实机前的独立探针实测**（拿 bin64 里部署好的那一套跑）：`Tolk_Load` **16 毫秒**、
+    ///      第二次 `Tolk_Speak` **2 毫秒**；只把 `Tolk/nvdaControllerClient64/SAAPI64/ZDSRAPI_x64` 四个模块
+    ///      载进进程（保益那份**没被加载**——`byctrl-x64.dll` 只在保益真在跑时才 Load），
+    ///      **不起 32 位助手进程、不往 `%TEMP%` 解压任何东西**。争渡的 API 在检测阶段会往 stdout
+    ///      打一行 `--------------InitTTS rt = 2`（争渡没开 = 返回 2 失败），游戏里没有控制台，看不到也无影响。
+    ///   ⑦ 构建 0 错误（35 个可空性警告，与上一版逐条相同），14 个文件已部署、哈希逐个对过。
+    ///      **待实机验收**：日志里 `[TTS] Tolk loaded. ScreenReader=NVDA` 照旧、被动播报那两行
+    ///      "哨子通道探测/打通"照旧（哨子已用探针单独核过，见 ④）、连念两句长播报不被自己掐断。
+    ///   版本号本轮不动（稳定版 26.11.29 已发，等下次发版统一改号）。
     internal const string ModVersion = "26.11.29";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

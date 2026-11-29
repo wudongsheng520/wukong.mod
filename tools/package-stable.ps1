@@ -23,6 +23,13 @@
 #                                          改由玩家按需自备（上游均未声明许可证；争渡官方也建议
 #                                          第三方直接读它安装目录里那份；且保益那份实测在游戏
 #                                          进程里崩过）。自备方法与取名规则见 licenses\来源说明.txt。
+#                                          ★ 2026-11-29：换成 Tolk 2.0 的**整套**（用户拍板
+#                                          「全套整个替换，一切以新 Tolk 为准」，随后又明确
+#                                          「全盘接入这个 tolk」），上面"只带 NVDA"就此作废：
+#                                          bin64 根现在随带 15 个文件（Tolk.dll + 12 个桥/引擎 DLL
+#                                          + byctrl.conf + ZDSRAPI.ini + version.dll），清单仍从
+#                                          csharp\WkAccess\runtime\ 现枚举，不手写。
+#                                          Tolk.lib / Tolk.exp 在 runtime\ 里但**不下发**（C++ 链接期用）。
 #                                          桥 DLL 必须落在 bin64 根：Tolk 按**纯文件名** LoadLibrary。
 #   b1\Binaries\Win64\CSharpLoader\...      加载器框架（0Harmony/CSharpManager.bin/CSharpModBase.dll/Mono.Cecil x4/SharpDX x2）
 #   b1\Binaries\Win64\CSharpLoader\b1cs.ini 玩家配置：Console=0（不弹黑窗口；仅控制台显示开关，不影响加载）
@@ -112,12 +119,13 @@ $modDst    = Join-Path $loaderDst 'Mods\WkAccess'
 Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $modDst | Out-Null
 
-# ① bin64 根: 注入钩子 + 语音引擎 + NVDA 的桥（2026-10-05 起只随带 NVDA 这一份读屏桥）
-#    不写死文件名：枚举仓库 csharp\WkAccess\runtime\*.dll（csproj 的 CopyToModsFolder
-#    目标写的就是这一份），源头随仓库走，不依赖游戏目录里还剩什么。
+# ① bin64 根: 注入钩子 + 语音引擎 + 各读屏桥 + 两份读屏配置
+#    （2026-10-05 起曾"只随带 NVDA 这一份读屏桥"，2026-11-29 换成 Tolk 2.0 整套后作废）
+#    不写死文件名：枚举仓库 csharp\WkAccess\runtime\ 下的 *.dll / *.ini / *.conf
+#    （csproj 的 CopyToModsFolder 目标写的就是这一份），源头随仓库走，不依赖游戏目录里还剩什么。
 $runtimeDir = Join-Path $repo 'csharp\WkAccess\runtime'
 if (-not (Test-Path $runtimeDir)) { throw "找不到运行时挂钩目录: $runtimeDir" }
-$runtimeHooks = @(Get-ChildItem $runtimeDir -File -Filter *.dll | Sort-Object Name)
+$runtimeHooks = @(Get-ChildItem $runtimeDir -File | Where-Object { $_.Extension -in '.dll', '.ini', '.conf' } | Sort-Object Name)
 if ($runtimeHooks.Count -eq 0) { throw "runtime\ 下一个 DLL 都没有（应有 version.dll + Tolk.dll + nvdaControllerClient64.dll）: $runtimeDir" }
 New-Item -ItemType Directory -Force -Path "$stage\b1\Binaries\Win64" | Out-Null
 Copy-Item $runtimeHooks.FullName "$stage\b1\Binaries\Win64" -Force
