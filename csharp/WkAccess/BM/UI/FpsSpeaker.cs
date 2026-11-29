@@ -99,6 +99,9 @@ public static class FpsSpeaker
             }
         }
         if (_rtOn) RealtimeFrame(delta);
+#if !WKA_STABLE
+        PerfRecorder.OnFrame(delta);   // F4 性能录制（2026-11-29，调试版专有）：关着就是一次布尔判断
+#endif
     }
 
     /// <summary>F1：念当前帧率（<see cref="A11yMod.KeyboardHotkeys.SpeakFps"/> 调）。</summary>

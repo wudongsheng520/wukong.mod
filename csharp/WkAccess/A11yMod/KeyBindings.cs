@@ -333,17 +333,29 @@ internal static class KeyBindings
         KeyTable.Add("kb.diag.trailClear", "Ctrl+Shift+Z", EKeys.Z, TrailRecorder.ClearAll,
                      ctrl: KeyTable.Req.Yes, shift: KeyTable.Req.Yes, playerEditable: false);
 
-        // ── 开发功能：主线串链录制（F4 / Shift+F4，2026-10-15，第一章「主线地图网」）──
-        // 干的事见 docs\第一章主线地图网-规划.md：F4 弹线路菜单 → ↑↓ 选 → **回车**开跑；
-        // Shift+F4 立刻停；退格取消；ESC 关门。跑批本体在 BM\Diag\MainLineChainRecorder.cs。
-        // **裸 F4 必须明写 shift: No**（2026-10-11 那条老坑）：不写的话"全 Any"的 F4 会把
-        // Shift+F4 整条盖住，停止键当场失效（同 Ctrl+E / Ctrl+Shift+E 那对的处理）。
+        // ── 开发功能：性能录制（F4 开/关，2026-11-29）──
+        // 干的事：F4 开录 → 每秒往 mod 目录 `WkAccess.perf-<时间戳>.csv` 落一行
+        // （帧率 + CPU/GPU 占用与温度 + 显存/功耗/频率/降频原因 + 是否在战斗中 + 备注）→ 再按 F4 停并落盘。
+        // 本体在 BM\UI\PerfRecorder.cs；用户原话「按下某个按钮后就开始不断收集…等我再次按下这个键就停止，
+        // 然后生成一个文件，我会让你来评估」→「用 f4 吧」。
+        // **裸 F4 把三个修饰键都写死**：同键上还挂着 Ctrl+F4 / Ctrl+Shift+F4（下面那对主线串链），
+        // 不写死的话"全 Any"的这条会把那两条整条盖住（KeyTable 类注释那个坑，SelfCheck 遮蔽检查会验）。
+        // 不进改键界面：调试用的东西，不占玩家那张键位表。
+        KeyTable.Add("kb.perf.record", "F4 性能录制", EKeys.F4, KeyboardHotkeys.TogglePerfRecord,
+                     shift: KeyTable.Req.No, ctrl: KeyTable.Req.No, alt: KeyTable.Req.No, playerEditable: false);
+
+        // ── 开发功能：主线串链录制（Ctrl+F4 / Ctrl+Shift+F4，2026-10-15，第一章「主线地图网」）──
+        // 2026-11-29：裸 F4 让给性能录制，这一对**整体挪到 Ctrl+F4 / Ctrl+Shift+F4**（用户同日定「用 f4 吧」）。
+        // 干的事见 docs\第一章主线地图网-规划.md：Ctrl+F4 弹线路菜单 → ↑↓ 选 → **回车**开跑；
+        // Ctrl+Shift+F4 立刻停；退格取消；ESC 关门。跑批本体在 BM\Diag\MainLineChainRecorder.cs。
+        // **Ctrl+F4 那条也必须明写 shift/alt: No**（2026-10-11 那条老坑）：不写的话它会顺带吃掉
+        // Ctrl+Shift+F4，停止键当场失效（同 Ctrl+E / Ctrl+Shift+E 那对的处理）。
         // 它还会往 KeyBindings.OnEnterOrClearReview 的分发链里加一支（排在"世界里锁定目标"之前）、
         // 往 ↑↓ 与退格/ESC 各加一支——都只在菜单开着时响应，别的时候一个字节都不动。
-        KeyTable.Add("kb.diag.chainMenu", "F4 主线串链", EKeys.F4, MainLineChainRecorder.OnHotkey,
-                     shift: KeyTable.Req.No, playerEditable: false);
-        KeyTable.Add("kb.diag.chainStop", "Shift+F4 停止串链", EKeys.F4, MainLineChainRecorder.RequestStop,
-                     shift: KeyTable.Req.Yes, playerEditable: false);
+        KeyTable.Add("kb.diag.chainMenu", "Ctrl+F4 主线串链", EKeys.F4, MainLineChainRecorder.OnHotkey,
+                     shift: KeyTable.Req.No, ctrl: KeyTable.Req.Yes, alt: KeyTable.Req.No, playerEditable: false);
+        KeyTable.Add("kb.diag.chainStop", "Ctrl+Shift+F4 停止串链", EKeys.F4, MainLineChainRecorder.RequestStop,
+                     shift: KeyTable.Req.Yes, ctrl: KeyTable.Req.Yes, alt: KeyTable.Req.No, playerEditable: false);
 #endif
 
         // J / K 已在上面的表中登记（按住型）；方向键转镜头那一路仍由 A11yMod/CameraTurnKeys.cs

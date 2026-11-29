@@ -226,6 +226,24 @@ internal static class KeyboardHotkeys
                        interrupt: true, bypassBannerHold: true);
     }
 
+    /// <summary>F4：性能录制开 / 关（2026-11-29 用户需求：「按下某个按钮后就开始不断收集 MOD 在游戏里的帧率
+    /// 和 CPU/GPU 的占用和温度，等我再次按下这个键就停止，然后生成一个文件拿给你评估」）。
+    /// <para>开：念「性能录制开始」，之后每秒往 <c>WkAccess.perf-&lt;时间戳&gt;.csv</c> 落一行；
+    /// 关：落盘 + 念一句汇总（录了几秒、平均、最低）。一秒一行怎么算、硬件从哪读、
+    /// 为什么不是轮询，全在 <see cref="PerfRecorder"/> 的类注释里。</para>
+    /// <para>与 F1 / Shift+F1 / Alt+F1 不抢键（那三条在 F1 上，这条是**裸 F4**）；
+    /// F4 上原来挂着"主线串链"菜单，同日挪到 <c>Ctrl+F4</c> / <c>Ctrl+Shift+F4</c>
+    /// （都是调试版才有的键，稳定包一个都没有）。</para>
+    /// <para>不套 <c>WorldKeyOk</c>：录不录和在不在世界里无关，进背包/土地庙也照录
+    /// （那一格会在 CSV 的 <c>note</c> 列标出来）。</para></summary>
+#if !WKA_STABLE
+    public static void TogglePerfRecord()
+    {
+        Fire("F4 性能录制");
+        PerfRecorder.Toggle();
+    }
+#endif
+
     // ── 锁定 / 解锁（只有一个入口：回车）──────────────────────    // 2026-10-04 用户要求统一入口，分两步走完：
     //   ① 先加回车的三类分发（见 LockScannedTarget）；
     //   ② 当天再追加一句"那个 alt+u/i/o 不要了"→ **Alt+O/U/I 三个键连同回调一起删除**。

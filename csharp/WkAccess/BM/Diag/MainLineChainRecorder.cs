@@ -12,7 +12,7 @@ namespace WkAccess.BM.Diag;
 
 /// <summary>
 /// 主线串链录制器（开发工具，2026-10-15；方案见 <c>docs/第一章主线地图网-规划.md</c>）：
-/// <c>F4</c> 开菜单选线路 → <c>回车</c> 开跑；<c>Shift+F4</c> 立刻停。
+/// <c>Ctrl+F4</c> 开菜单选线路 → <c>回车</c> 开跑；<c>Ctrl+Shift+F4</c> 立刻停。
 ///
 /// <para><b>干什么</b>：把当前章节的站点链（第一章＝<c>story.json</c> 的扁平 <c>route</c> 30 站；
 /// 第 2~6 章＝<c>lines</c> 里的「主线 / 支线N」）按<b>相邻两站</b>切成段，逐段：
@@ -100,34 +100,36 @@ internal static class MainLineChainRecorder
 
     // ══════════════ 键位层入口（全部在游戏线程调用）══════════════
 
-    /// <summary>F4：菜单开着 → 关菜单；正在跑 → 只提醒；否则开菜单（先报当前章节与线路表）。</summary>
+    /// <summary>Ctrl+F4：菜单开着 → 关菜单；正在跑 → 只提醒；否则开菜单（先报当前章节与线路表）。
+    /// <para>2026-11-29：裸 <c>F4</c> 让给性能录制，这一对整体挪到 <c>Ctrl+F4</c> / <c>Ctrl+Shift+F4</c>
+    /// （用户同日定「用 f4 吧」；两个都是调试版专有键，稳定包不含）。</para></summary>
     public static void OnHotkey()
     {
         try
         {
             if (_menuOpen) { CloseMenu(speak: "已关闭串链菜单"); return; }
-            if (_running) { Speak("串链正在跑，按 Shift 加 F4 停止"); return; }
+            if (_running) { Speak("串链正在跑，按 Ctrl 加 Shift 加 F4 停止"); return; }
             OpenMenu();
         }
-        catch (Exception ex) { A11yLog.Error($"[主线串链] F4 处理异常: {ex.Message}"); }
+        catch (Exception ex) { A11yLog.Error($"[主线串链] Ctrl+F4 处理异常: {ex.Message}"); }
     }
 
-    /// <summary>Shift+F4：立刻停当轮（已落盘的段保留）。</summary>
+    /// <summary>Ctrl+Shift+F4：立刻停当轮（已落盘的段保留）。</summary>
     public static void RequestStop()
     {
         try
         {
             if (!_running)
             {
-                A11yLog.Info("[主线串链] Shift+F4：此刻没在跑");
+                A11yLog.Info("[主线串链] Ctrl+Shift+F4：此刻没在跑");
                 Speak("串链没在跑");
                 return;
             }
             _stop = true;
-            A11yLog.Warning("[主线串链] Shift+F4：收到停止请求（当轮停下，已落盘的段保留）");
+            A11yLog.Warning("[主线串链] Ctrl+Shift+F4：收到停止请求（当轮停下，已落盘的段保留）");
             Speak("正在停止串链");
         }
-        catch (Exception ex) { A11yLog.Error($"[主线串链] Shift+F4 处理异常: {ex.Message}"); }
+        catch (Exception ex) { A11yLog.Error($"[主线串链] Ctrl+Shift+F4 处理异常: {ex.Message}"); }
     }
 
     /// <summary>↑：菜单上一条线路（菜单没开时返回 false，让给别的门）。</summary>
@@ -184,13 +186,13 @@ internal static class MainLineChainRecorder
         // 用户会不知道在跟谁说话（与 F2/F3 的互斥口径一致）。
         if (ReviewMode.IsOpen || SettingsMenu.IsOpen || NavMenu.CurrentMode != NavMenu.Mode.Idle)
         {
-            A11yLog.Info("[主线串链] F4 忽略：mod 的另一扇门正开着");
+            A11yLog.Info("[主线串链] Ctrl+F4 忽略：mod 的另一扇门正开着");
             return;
         }
         // 呼出闸与 F2/F3 同一份判据（只在战斗主界面能开）：主菜单/背包/土地庙/大地图那类一律不开。
         if (!MenuGate.CanOpenInBattle(out string why))
         {
-            A11yLog.Info($"[主线串链] F4 忽略：{why}");
+            A11yLog.Info($"[主线串链] Ctrl+F4 忽略：{why}");
             return;
         }
 
@@ -343,7 +345,7 @@ internal static class MainLineChainRecorder
                     case "no-path": noPath++; break;
                     case "teleport-fail": tpFail++; break;
                     case "resolve-fail": resFail++; break;
-                    case "stopped": break;   // Shift+F4 打断：不计入任何一档（这一段的记录本来就没写）
+                    case "stopped": break;   // Ctrl+Shift+F4 打断：不计入任何一档（这一段的记录本来就没写）
                     default: resFail++; break;
                 }
             }
@@ -854,7 +856,7 @@ internal static class MainLineChainRecorder
         }
     }
 
-    /// <summary>睡一会儿（可被 Shift+F4 打断）；返回 false = 收到停止请求。</summary>
+    /// <summary>睡一会儿（可被 Ctrl+Shift+F4 打断）；返回 false = 收到停止请求。</summary>
     static bool SleepCancelable(int ms)
     {
         long t0 = Environment.TickCount;

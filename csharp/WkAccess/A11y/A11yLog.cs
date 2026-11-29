@@ -104,6 +104,10 @@ public class A11yLog
         }, null, 500, 500);
     }
 
+    /// <summary>mod 所在目录（日志写这儿，性能录制文件也写这儿，2026-11-29）。
+    /// 只问程序集位置，不依赖 <see cref="Init"/>，任何时候调用都安全。</summary>
+    public static string ModDir => GetDefaultLogDir();
+
     /// <summary>检测进程是否有可用控制台输出句柄（无效/空句柄 = 无控制台）。</summary>
     static bool HasConsoleHandle()
     {

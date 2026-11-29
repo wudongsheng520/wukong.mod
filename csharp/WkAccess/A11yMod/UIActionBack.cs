@@ -73,7 +73,7 @@ internal static class UIActionBack
         {
 #if !WKA_STABLE
             // ⓪ 串链菜单（开发功能，F4，2026-10-15）：开着时退格 = 取消这个菜单
-            //    （规划 §4.4.1 的键位口径：回车开跑 / 退格取消 / ESC 关门 / Shift+F4 停止）。
+            //    （规划 §4.4.1 的键位口径：回车开跑 / 退格取消 / ESC 关门 / Ctrl+Shift+F4 停止）。
             //    排在"mod 自己的门"之前：它一开门就整表归它，别的门这时本来也开不了（互斥）。
             if (MainLineChainRecorder.HandleBackspace()) return;
 #endif
