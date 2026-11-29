@@ -209,6 +209,23 @@ internal static class KeyboardHotkeys
         HardwareSpeaker.SpeakCurrent();
     }
 
+    /// <summary>Alt+F1：实时帧率播报开/关（2026-11-29 用户要求：「长按 f1 可以开启实时帧率播报，
+    /// 每 1 秒播报一次当前帧率」→「改成 alt+f1 吧」，改为**按一下就切换**，不要长按）。
+    /// <para>开启时念「实时帧率监测开启」，之后每秒念一个整数（那一秒过了多少帧）；再按一下念
+    /// 「实时帧率监测关闭」。网格、计数、范围闸全在 <see cref="FpsSpeaker"/>：**只在战斗主界面念**，
+    /// 菜单/CG 里静默但开关不停。</para>
+    /// <para>守卫：游戏窗口不在前台由 <c>KeyboardPoller</c> 统一挡掉（那一层已经判过），
+    /// 这里不重复。开关句与每秒的数字都走"绝对优先"（`interrupt` + `bypassBannerHold`），
+    /// 与 F1 / Shift+F1 那两条的"问一句才答"不是一回事。</para></summary>
+    public static void ToggleRealtimeFps()
+    {
+        Fire("Alt+F1 实时帧率播报");
+        bool on = !FpsSpeaker.Realtime;
+        FpsSpeaker.Realtime = on;
+        A11yTolk.Speak(on ? "实时帧率监测开启" : "实时帧率监测关闭",
+                       interrupt: true, bypassBannerHold: true);
+    }
+
     // ── 锁定 / 解锁（只有一个入口：回车）──────────────────────    // 2026-10-04 用户要求统一入口，分两步走完：
     //   ① 先加回车的三类分发（见 LockScannedTarget）；
     //   ② 当天再追加一句"那个 alt+u/i/o 不要了"→ **Alt+O/U/I 三个键连同回调一起删除**。

@@ -104,9 +104,9 @@ internal static class KeyBindings
     /// 功能一字不改，只是不进「键位设置」界面。</para></summary>
     public static void RegisterAll()
     {
-        // ══ 以下 21 条 = 玩家能在「键位设置」里改的那些（F3 → 键位设置 → 分类顺序照下面走）════
+        // ══ 以下 22 条 = 玩家能在「键位设置」里改的那些（F3 → 键位设置 → 分类顺序照下面走）════
         // 登记顺序 = 菜单里的显示顺序（用户 2026-10-11 定稿：扫描 6 → 播报 6 → 菜单与操作 9，
-        // 播报那一组 2026-10-13 多了一条 Shift+H＝气力/神力），
+        // 播报那一组 2026-10-13 多了一条 Shift+H＝气力/神力，2026-11-29 再多一条 Alt+F1＝实时帧率播报），
         // 不是按"键"归堆、也不是按历史改动顺序。同一物理键上的多条靠修饰键区分，
         // 取"先登记先赢"——所以带修饰键的写在裸键后面，**裸键那一条必须明写"不许按"**
         // （上面类注释那段：写漏了就会把后面的组合键整条盖住）。
@@ -131,7 +131,7 @@ internal static class KeyBindings
                      shift: KeyTable.Req.No);
         KeyTable.Add("kb.scan.enemyBack", "反向扫描怪物", EKeys.I, KeyboardHotkeys.EnemyScanBack,
                      shift: KeyTable.Req.Yes);
-        // ── 播报 6 条 ──
+        // ── 播报 7 条 ──
         // \ 这个键上三个动作：裸键 = 报**声呐所指方位**（2026-10-24 起，原来是"报锁定目标方位"）、
         // Alt+\ = 声呐信标、Shift+\ = 当前坐标
         // 裸键明写"Shift 与 Alt 都不许按"（2026-10-11 修正），否则后两条按不出来。
@@ -192,15 +192,24 @@ internal static class KeyBindings
         // 2026-11-28 同日补 `shift: Req.No`：用户当天又要了 **Shift+F1 = 报硬件状态**，
         // 同键上多一条组合键 → 裸键这一条必须明写"不许按 Shift"，否则全 Any 的它排在前面，
         // 一按 Shift+F1 就命中了帧率那条，硬件那条一辈子轮不到（KeyTable 类注释与 SelfCheck 专盯这个坑）。
+        // 2026-11-29 再补 `alt: Req.No`：同日又加了 **Alt+F1 = 实时帧率播报开关**（同键第三条）。
+        // 同一个坑第二次：不补这一笔，按 Alt+F1 命中的还是帧率这条，实时那条一辈子按不出来。
         KeyTable.Add("kb.speak.fps", "播报帧率", EKeys.F1, KeyboardHotkeys.SpeakFps,
-                     shift: KeyTable.Req.No);
+                     shift: KeyTable.Req.No, alt: KeyTable.Req.No);
         // Shift+F1 报 CPU/GPU 占用与温度（2026-11-28 用户点名：「把这个功能放到 shift+f1 里面」，
         // 念法样板「cpu34%，温度80，gpu30%，温度55」）。取数见 BM/UI/HardwareSpeaker：
         // CPU 占用 = 内核 GetSystemTimes、CPU 温度 = Windows 热区计数器、GPU = NVIDIA NVML，
         // 都不要管理员、不装第三方软件、不碰驱动；没有 N 卡的机器 GPU 那一项念「GPU 读不到」。
         // 登记在帧率那条之后（同键先登记先赢，裸键已明写 shift: No，两条互不遮蔽）。
         KeyTable.Add("kb.speak.hardware", "播报硬件状态", EKeys.F1, KeyboardHotkeys.SpeakHardware,
-                     shift: KeyTable.Req.Yes);
+                     shift: KeyTable.Req.Yes, alt: KeyTable.Req.No);
+        // Alt+F1 = 实时帧率播报开/关（2026-11-29 用户要求：「长按 f1 可以开启实时帧率播报，每 1 秒
+        // 播报一次当前帧率」→「改成 alt+f1 吧」→ 当天又定「不要长按，按一下就切」）。
+        // 开/关口径、每秒整点、绝对优先、只在战斗主界面念，全在 FpsSpeaker 的类注释里。
+        // **写在 F1 那两条之后、且 shift/ctrl/alt 三个都写死**：同键三条靠修饰键区分，
+        // 前面那两条已经明写 `shift: No` / `alt: No`，三条互不遮蔽（SelfCheck 的遮蔽检查会验）。
+        KeyTable.Add("kb.fps.realtime", "实时帧率播报", EKeys.F1, KeyboardHotkeys.ToggleRealtimeFps,
+                     shift: KeyTable.Req.No, ctrl: KeyTable.Req.No, alt: KeyTable.Req.Yes);
         // ── 菜单与操作 9 条 ──
         // 声呐信标（Alt+\）与"报声呐方位"共用一个物理键，登记在它后面（先登记先赢）。
         KeyTable.Add("kb.beacon.toggle", "声呐信标开关", EKeys.Backslash, KeyboardHotkeys.ToggleBeacon,
