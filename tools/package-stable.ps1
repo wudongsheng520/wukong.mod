@@ -7,6 +7,9 @@
 #     真实轨迹录制（原 Ctrl+Y）/ 技能表同步（原 Ctrl+S）的文件与调用点已整块移出主线源码
 #     （归档在分支 archive/dev-features-20261002），普通构建也不带；
 #     -p:Stable=true 现在只剩一个作用——**不把这份 DLL 部署进游戏目录**（开发机的 mod 目录留着调试版）。
+#     仍在主线的开发工具（路线录制 Ctrl+E / 真实轨迹录制 Ctrl+Y / 主线串链录制 Ctrl+F4 /
+#     F4 性能录制）靠 csproj 里 `<ItemGroup Condition="'$(Stable)'=='true'">` 的 Compile Remove
+#     整类排除，第 ⑨ 道自检再按类型名断言一遍（2026-11-29 追加 PerfRecorder）。
 # 其余文件：加载器框架从游戏目录镜像（那是上游发过来的东西，仓库里没有）；
 # NAudio 那 4 个 DLL 与 hrtf 数据从**仓库/本次构建输出**取（不再依赖游戏目录）；
 # json/tsv/wav 数据文件从游戏目录取（清单从 csproj 的 None Include 派生）——本次构建会把它们
@@ -303,7 +306,8 @@ else {
     # 名单 = 已移出主线的全部 5 个文件对应的类型名
     # （UnitTableDump=全量单位清单导出、RouteRecorder=路线录制、TrailRecorder=真实轨迹录制、SkillTableSyncer=技能表同步）
     # 2026-10-15 追加 MainLineChainRecorder（主线串链录制，F4/Shift+F4，第一章「主线地图网」的采集工具）
-    foreach ($forbidden in 'CaptureProbe', 'CaptureLog', 'UnitTableDump', 'RouteRecorder', 'TrailRecorder', 'SkillTableSyncer', 'MainLineChainRecorder') {
+    # 2026-11-29 追加 PerfRecorder（F4 性能录制，一秒一行 CSV；用户归为开发功能，稳定版不含）
+    foreach ($forbidden in 'CaptureProbe', 'CaptureLog', 'UnitTableDump', 'RouteRecorder', 'TrailRecorder', 'SkillTableSyncer', 'MainLineChainRecorder', 'PerfRecorder') {
         if ($latin.Contains($forbidden)) { [void]$bad.Add("稳定包里混进了开发功能: $forbidden") }
     }
 }
@@ -362,7 +366,7 @@ if ($present.ContainsKey('b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\WkAccess.
 Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 $z = Get-Item $zip
 Write-Host "打包完成: $($z.FullName)  $([math]::Round($z.Length/1KB,1)) KB" -ForegroundColor Green
-Write-Host "  自检通过: 条目 $checked 个（逐个比对大小 + MD5）；无 CaptureProbe/CaptureLog/UnitTableDump/RouteRecorder/TrailRecorder/SkillTableSyncer/MainLineChainRecorder" -ForegroundColor Green
+Write-Host "  自检通过: 条目 $checked 个（逐个比对大小 + MD5）；无 CaptureProbe/CaptureLog/UnitTableDump/RouteRecorder/TrailRecorder/SkillTableSyncer/MainLineChainRecorder/PerfRecorder" -ForegroundColor Green
 Write-Host "  DLL MD5 : $((Get-FileHash $stableDll -Algorithm MD5).Hash)" -ForegroundColor Green
 Write-Host "  包根文档: 安装说明.txt / 更新日志.txt / 操作键位说明.txt（键位表 MD5 $((Get-FileHash $keydoc -Algorithm MD5).Hash)）" -ForegroundColor Green
 Write-Host "  包根工具: 卸载WkAccess-mod.exe（$((Get-Item $uninstExe).Length) 字节，MD5 $((Get-FileHash $uninstExe -Algorithm MD5).Hash)）" -ForegroundColor Green

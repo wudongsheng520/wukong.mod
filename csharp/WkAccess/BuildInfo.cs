@@ -2103,8 +2103,19 @@ internal static class BuildInfo
     ///   ⑦ 构建 0 错误（35 个可空性警告，与上一版逐条相同），14 个文件已部署、哈希逐个对过。
     ///      **待实机验收**：日志里 `[TTS] Tolk loaded. ScreenReader=NVDA` 照旧、被动播报那两行
     ///      "哨子通道探测/打通"照旧（哨子已用探针单独核过，见 ④）、连念两句长播报不被自己掐断。
-    ///   版本号本轮不动（稳定版 26.11.29 已发，等下次发版统一改号）。
-    internal const string ModVersion = "26.11.29";
+    ///   版本号本轮先不动；同一天傍晚按用户要求出 26.11.29.5 稳定包时统一改号（见下一条）。
+    /// 2026-11-29 **稳定版 26.11.29.5 打包并上传附件区**（用户：「打包一份最新稳定版压缩包到附件区吧，
+    ///   弄好同步云，对了，那个性能录制归属为开发功能，稳定版不要包含在内，版本号是 26.11.29.5」）——
+    ///   ① **性能录制按开发功能处理**：`BM\UI\PerfRecorder.cs` 加进 csproj 的 `Stable` 类排除名单
+    ///      （与 RouteRecorder / TrailRecorder / MainLineChainRecorder 同待遇）。它挂的钩子
+    ///      （`FpsSpeaker.OnFrame` / `ModMain.DeInit`）与 F4 键位本来就在 `#if !WKA_STABLE` 里，
+    ///      这一条补的是**类本身**——类型名不再进稳定包的 .NET 元数据。
+    ///   ② 打包脚本第 ⑨ 道自检的禁用名单追加 `PerfRecorder`：以后谁手滑把它打回包里，打包当场报错。
+    ///   ③ 这个稳定包首次带上 **Tolk 2.0 全套**（15 个文件：Tolk.dll + 12 个桥/引擎 DLL +
+    ///      byctrl.conf + ZDSRAPI.ini + version.dll），取代此前包里的旧 Tolk（289,280 字节）。
+    ///   ④ 版本号 `26.11.29` → `26.11.29.5`；zip 由 `tools\package-stable.ps1 -Version 26.11.29.5` 现场构建，
+    ///      上传走 `tools\release-upload.ps1`（tag `v26.11.29.5`，另挂 操作键位说明.txt → WkAccess-keybindings.txt）。
+    internal const string ModVersion = "26.11.29.5";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }

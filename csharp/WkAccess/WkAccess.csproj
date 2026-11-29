@@ -37,7 +37,11 @@
          这一层随之删掉；2026-10-06 按用户要求把其中"路线录制/真实轨迹录制"两个捞回主线，
          于是 WKA_STABLE 定义与这两条 Compile Remove 一起恢复（其余三个仍在归档分支）。
          2026-10-15：主线串链录制（F4/Shift+F4，BM\Diag\MainLineChainRecorder.cs）是同日新写的
-         开发工具（第一章「主线地图网」的采集工具），一并按同一道闸处理。 -->
+         开发工具（第一章「主线地图网」的采集工具），一并按同一道闸处理。
+         2026-11-29：F4 性能录制（BM\UI\PerfRecorder.cs，一秒一行 CSV 记帧率/CPU/GPU/温度）
+         也是开发工具——用户明确「归属为开发功能，稳定版不要包含在内」，所以这里同样
+         Compile Remove；它挂的钩子（FpsSpeaker/ModMain）与键位本来就是 #if !WKA_STABLE，
+         这一条只是把**类本身**（含类型名）也拦在稳定包外面，第 ⑨ 道自检会按名字断言。 -->
     <PropertyGroup Condition="'$(Stable)' == 'true'">
         <DefineConstants>$(DefineConstants);WKA_STABLE</DefineConstants>
     </PropertyGroup>
@@ -47,6 +51,8 @@
         <Compile Remove="BM\Diag\TrailRecorder.cs" />
         <!-- 2026-10-15 主线串链录制（F4 菜单 + Shift+F4 停止，第一章「主线地图网」）：同待遇 -->
         <Compile Remove="BM\Diag\MainLineChainRecorder.cs" />
+        <!-- 2026-11-29 F4 性能录制（一秒一行 CSV）：用户归为开发功能，稳定版整类排除 -->
+        <Compile Remove="BM\UI\PerfRecorder.cs" />
     </ItemGroup>
 
     <ItemDefinitionGroup>
