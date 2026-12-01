@@ -25,7 +25,17 @@ namespace WkAccess.BM.UI;
 /// </list>
 /// 图幅本身没有名字：<c>MapSpriteConfigDesc</c> 只有 <c>Id/MapAtlasId/ChapterId/Scale/Offset</c>
 /// （同一图集里的几块图共用同一个图集名），所以"同图集内换图幅"只能念张数——
-/// <c>DSMap.MapSpriteIdx</c>（0 基）＋ <c>MapSpriteCount</c>。</para>
+/// <c>DSMap.MapSpriteIdx</c>（0 基，<c>SetMapSpriteIdx</c> 里 <c>Clamp(idx, 0, MapSpriteList.Count-1)</c>
+/// 实锤）＋ <c>MapSpriteCount</c>（= <c>MapSpriteList.Count</c>，该子页签下<b>已解锁</b>的图幅数）。</para>
+///
+/// <para><b>「未解锁」（2026-12-02 用户追加）</b>：「还没解锁的地图，我切过去后，除了正常播报外，
+/// 后面要带一句未解锁」。判据用游戏自己的 <c>UIMap.GetWorkingMapUnlock()</c>（反编译实锤：
+/// <c>= GetChapterMapUnlock(GetMapSpriteConfigDesc(WorkingMapSprite).ChapterId)</c>，
+/// 而 <c>GetChapterMapUnlock</c> = 背包里有这一章的行旅图道具
+/// （<c>ChapterId2MapItemId[章节]</c> → <c>PlayerBag.GetBagItemNum &gt; 0</c>）。
+/// <b>它正是游戏画"未解锁"那块面板的开关</b>：<c>ChangeWorkingMapSpriteTrue</c> 第一句就按它分支——
+/// 假 → 显示 <c>NoneMapRoot</c>（未解锁提示面板），真 → 隐藏它并播解锁动画。所以这句话不是我们猜的，
+/// 是跟画面同一个判据。</para>
 ///
 /// <para><b>事件源（零轮询）</b>：游戏换图那一下本来就走
 /// <c>UIMap.OnChangeMapSpriteIdx</c>（<c>DSMap.OnSwitchMapSpriteIdx</c> ← <c>OnInputSwitchMapAtlasPre/Next</c>，
@@ -61,9 +71,10 @@ internal static class MapAtlasAnnouncer
     /// 否则关掉确认框回到地图会再念一遍图名。</summary>
     static bool _visible;
 
-    /// <summary>上次念过的图集名 / 图幅序号（0 基，-1=不知道）。</summary>
+    /// <summary>上次念过的图集名 / 图幅序号（0 基，-1=不知道）／这一张解锁没。</summary>
     static string _lastName = "";
     static int _lastIdx = -1;
+    static bool _lastLocked;
 
     // ── 四个入口（都由 UIMap 的补丁转发，游戏线程）────────────────────────
 
@@ -80,12 +91,15 @@ internal static class MapAtlasAnnouncer
             var state = Read(page);
             _lastName = state.Name;
             _lastIdx = state.Idx;
+            _lastLocked = state.Locked;
             if (state.Name.Length == 0)
             {
-                A11yLog.Debug("[行旅图] 开图：图集名读不到（TxtNameList/TxtNameArea 都空），本次不念");
+                // 名字读不到但这一张确实没解锁：至少说清"为什么地图是空的"
+                if (state.Locked) Speak("地图未解锁");
+                else A11yLog.Debug("[行旅图] 开图：图集名读不到（TxtNameList/TxtNameArea 都空），本次不念");
                 return;
             }
-            Speak(state.Name);
+            Speak(state.Name, state.Locked);
         }
         catch (Exception ex) { A11yLog.Warning($"[行旅图] 开图播报异常（不影响游戏）: {ex.Message}"); }
     }
@@ -124,6 +138,7 @@ internal static class MapAtlasAnnouncer
         _page = null;
         _lastName = "";
         _lastIdx = -1;
+        _lastLocked = false;
     }
 
     // ── 延时到点：读当前值 → 跟上次比 → 念 ────────────────────────────
@@ -137,37 +152,51 @@ internal static class MapAtlasAnnouncer
             if (page == null || !_visible) return;
 
             var state = Read(page);
-            if (state.Name.Length == 0) return;
+            if (state.Name.Length == 0)
+            {
+                if (state.Locked && !_lastLocked)
+                {
+                    Speak("地图未解锁");
+                    _lastLocked = true;
+                }
+                return;
+            }
 
             if (state.Name != _lastName)
             {
-                Speak(state.Name);
+                Speak(state.Name, state.Locked);
             }
             else if (state.Count > 1 && state.Idx >= 0 && state.Idx != _lastIdx)
             {
-                Speak($"第{state.Idx + 1}张，共{state.Count}张");
+                Speak($"第{state.Idx + 1}张，共{state.Count}张", state.Locked);
             }
             else
             {
-                A11yLog.Debug($"[行旅图] 换图未变（{state.Name} 第{state.Idx + 1}/{state.Count} 张），不念");
+                A11yLog.Debug($"[行旅图] 换图未变（{state.Name} 第{state.Idx + 1}/{state.Count} 张"
+                              + $"{(state.Locked ? "，未解锁" : "")}），不念");
             }
 
             // 不管念没念，基线一律更新成"此刻这一张"：下一次比较才是对的
             _lastName = state.Name;
             _lastIdx = state.Idx;
+            _lastLocked = state.Locked;
         }
         catch (Exception ex) { A11yLog.Warning($"[行旅图] 换图播报异常（不影响游戏）: {ex.Message}"); }
     }
 
     // ── 读值 ───────────────────────────────────────────────────────
 
-    /// <summary>一行要念的东西：图集名（读不到退回区域名）＋ 图幅序号/总数（读不到给 -1）。</summary>
+    /// <summary>一行要念的东西：图集名（读不到退回区域名）＋ 图幅序号/总数（读不到给 -1）＋ 这一张解锁没。</summary>
     readonly struct PageState
     {
         public readonly string Name;
         public readonly int Idx;
         public readonly int Count;
-        public PageState(string name, int idx, int count) { Name = name; Idx = idx; Count = count; }
+        public readonly bool Locked;
+        public PageState(string name, int idx, int count, bool locked)
+        {
+            Name = name; Idx = idx; Count = count; Locked = locked;
+        }
     }
 
     static PageState Read(GSUIPage page)
@@ -176,7 +205,24 @@ internal static class MapAtlasAnnouncer
         if (name.Length == 0) name = ReadText(page, "TxtNameArea");
 
         var ds = ReflectCache.FieldValue(page, "DataStore");
-        return new PageState(name, ReadBiInt(ds, "MapSpriteIdx"), ReadBiInt(ds, "MapSpriteCount"));
+        return new PageState(name, ReadBiInt(ds, "MapSpriteIdx"), ReadBiInt(ds, "MapSpriteCount"),
+                             !ReadWorkingMapUnlock(page));
+    }
+
+    /// <summary>当前这一张解锁没（<c>UIMap.GetWorkingMapUnlock()</c>，反编译实锤＝
+    /// <c>GetChapterMapUnlock(<b>当前图幅所属章节</b>)</c>，即"这一章节的行旅图道具拿到没"——
+    /// 游戏自己就是拿它分支到"未解锁"那块面板的（<c>ChangeWorkingMapSpriteTrue</c> 第一句：
+    /// 假 → 显示 <c>NoneMapRoot</c>、真 → 隐藏它并播解锁动画）。
+    /// <para><b>读不到一律当"已解锁"</b>（返回 true）：宁可不加那句话，也不能对着能看的地图说"未解锁"。</para></summary>
+    static bool ReadWorkingMapUnlock(GSUIPage page)
+    {
+        try
+        {
+            var m = ReflectCache.Method(page.GetType(), "GetWorkingMapUnlock");
+            if (m == null) return true;
+            return m.Invoke(page, null) is bool b && b;
+        }
+        catch { return true; }
     }
 
     /// <summary>读页面上的文本控件（<c>TxtNameList</c>/<c>TxtNameArea</c> 都是 <c>UTextBlock</c>，反编译实锤）。</summary>
@@ -197,8 +243,10 @@ internal static class MapAtlasAnnouncer
         catch { return -1; }
     }
 
-    static void Speak(string text)
+    /// <summary>念一句：<paramref name="locked"/> = 这一张还没解锁 → 后面补一句「未解锁」。</summary>
+    static void Speak(string core, bool locked = false)
     {
+        string text = locked ? core + "，未解锁" : core;
         A11yLog.Info($"[行旅图] 播报：{text}");
         A11yTolk.Speak(text, interrupt: true);
     }
