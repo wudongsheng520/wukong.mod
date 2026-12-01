@@ -2115,6 +2115,25 @@ internal static class BuildInfo
     ///      byctrl.conf + ZDSRAPI.ini + version.dll），取代此前包里的旧 Tolk（289,280 字节）。
     ///   ④ 版本号 `26.11.29` → `26.11.29.5`；zip 由 `tools\package-stable.ps1 -Version 26.11.29.5` 现场构建，
     ///      上传走 `tools\release-upload.ps1`（tag `v26.11.29.5`，另挂 操作键位说明.txt → WkAccess-keybindings.txt）。
+    /// 2026-12-01 **A 卡读数全面对标 FurMark：PMLog 为主，补功耗/频率/显存**（用户：「直接让 MOD 读 A 卡完全对标
+    ///   FurMark，因为 FurMark 是经过足够多样本验证的」）——
+    ///   ① 数据源换成 ADL2 `ADL2_New_QueryPMLogData_Get` 那一整张传感器表：占用 19（缺则 20 显存活动度）、
+    ///      温度 8 → 28 → 29 → 27、功耗 73（整板）→ 23（ASIC）→ 30（GFX）、频率 1（GFXCLK）；
+    ///      显存走 `ADL2_Adapter_DedicatedVRAMUsage_Get`（老驱动退 `ADL2_Adapter_VRAMUsage_Get`）；
+    ///      只有 PMLog 缺占用/温度时才退老路 Overdrive6。FurMark 的监控插件读 A 卡走的也是这张表，
+    ///      等于把同一套读法搬进游戏进程，不再只靠超频模块附带的两句。
+    ///   ② `AmdGpu.Reading` 从「占用 + 温度」扩到「占用/温度/功耗/频率/显存 + 来源」，
+    ///      `HardwareSpeaker.ReadGpuStats()` 的 A 卡分支把五项都填进 `GpuStats`——F4 性能录制的 CSV 里
+    ///      A 卡不再只剩占用/温度，`vram_mb / gpu_w / gpu_mhz` 三列也有数了；`Shift+F1` 的念法一个字没改
+    ///      （A 卡照旧念「GPU xx%，温度 xx」）。
+    ///   ③ 仍然没有 A 卡机器可验：所有值过合理性闸门（占用 0~100、温度 20~125°C、频率 100~4000MHz、
+    ///      功耗 1~1500W 且 ≥2000 按毫瓦折回瓦、显存 0~128GB），读不到一律 -1；
+    ///      可选导出先 `GetProcAddress` 探一次再调（PMLog 在部分驱动里根本没有、18.1 已标 deprecated），
+    ///      整段 try/catch，一条路不通只影响那一项，不会让整次播报哑掉。
+    ///   ④ 首次读到会写一行 `[硬件] A 卡读数来源：AMD PMLog（占用…温度…功耗…频率…显存…）`，
+    ///      A 卡玩家反馈时照这行对；键位表 §二十九 的验收表同步更新。
+    ///   构建 0 错误（35 个可空性警告，与上一版逐条相同）。**待实机验收**：等第一台 A 卡机器（或玩家日志）
+    ///      确认来源行与五项数值；N 卡路径未动。版本号本轮不动。
     internal const string ModVersion = "26.11.29.5";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

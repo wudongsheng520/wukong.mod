@@ -21,7 +21,8 @@ namespace WkAccess.BM.UI;
 /// <item><b>GPU 占用 / 温度</b>：**先看 N 卡，再看 A 卡**——
 /// <b>N 卡</b>走 NVIDIA 驱动自带的 NVML（<c>nvml.dll</c> 随驱动装进 System32），多张时挑"当前最忙的那张"
 /// （游戏在跑时那张就是它）；<b>A 卡</b>走 AMD 驱动自带的 ADL（<c>atiadlxx.dll</c> 同理由驱动安装），
-/// 只用老问法 Overdrive6（每个卡两句话：占用一句、温度一句），细节见 <see cref="AmdGpu"/>。
+/// 和 FurMark 同一套读法：ADL2 PMLog 一次拿占用/温度（另加功耗/频率/显存给性能录制用），
+/// PMLog 不通再退老问法 Overdrive6，细节见 <see cref="AmdGpu"/>。
 /// 两条都不通（没有 N 卡也没有 A 卡驱动 / 核显）时念「GPU 读不到」；
 /// 认出了卡但某个数没读到，就只念那一项「读不到」（不再整块哑掉）。</item>
 /// </list>
@@ -139,7 +140,8 @@ public static class HardwareSpeaker
     }
 
     /// <summary>性能录制用：一次把 GPU 那些数拿全（占用/温度/显存/功耗/频率/降频原因）。
-    /// 与 <see cref="ReadGpu"/> 共用"挑最忙那张卡"那一份逻辑；A 卡只有占用与温度，其余留 -1。</summary>
+    /// 与 <see cref="ReadGpu"/> 共用"挑最忙那张卡"那一份逻辑；A 卡现在也能给
+    /// 占用/温度/显存/功耗/频率（PMLog，见 <see cref="AmdGpu"/>），只有"降频原因"留空。</summary>
     public static GpuStats ReadGpuStats()
     {
         GpuStats s;
@@ -153,10 +155,10 @@ public static class HardwareSpeaker
                 Known = true,
                 Usage = amd.Usage,
                 TempC = amd.TempC,
-                VramMb = -1,
-                PowerW = -1,
-                ClockMhz = -1,
-                Throttle = "",
+                VramMb = amd.VramMb,
+                PowerW = amd.PowerW,
+                ClockMhz = amd.ClockMhz,
+                Throttle = "",   // AMD 没有和 NVML 降频位图对等的公开口径
                 Device = "",
             };
         }
@@ -443,7 +445,7 @@ public static class HardwareSpeaker
                 Known = true,
                 Usage = amd.Usage,
                 TempC = amd.TempC,
-                Source = "AMD ADL",
+                Source = string.IsNullOrEmpty(amd.Source) ? "AMD ADL" : amd.Source,
                 Device = "",
             };
         }

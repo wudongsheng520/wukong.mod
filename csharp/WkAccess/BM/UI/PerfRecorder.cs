@@ -263,7 +263,8 @@ public static class PerfRecorder
             double cpuTemp = -1;
             if (HardwareSpeaker.ReadCpuTempC(out double ct, out _)) cpuTemp = ct;
 
-            // ③ GPU：占用 / 温度 / 显存 / 功耗 / 频率 / 降频原因（NVML，A 卡只有前两项）
+            // ③ GPU：占用 / 温度 / 显存 / 功耗 / 频率 / 降频原因
+            //    （N 卡 NVML；A 卡 ADL2 PMLog 给前五项，"降频原因"没有对等口径留空）
             var gpu = HardwareSpeaker.ReadGpuStats();
 
             // ④ 备注：这一格为什么不在"战斗主界面"（和 Alt+F1 那条闸逐字同一份判据）
