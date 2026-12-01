@@ -141,6 +141,12 @@ public static class EnvironmentScanSpeaker
         (int)EnPageID.BossRushSettlement,  // 92 结算屏（FuncSelectMenuHelper 菜单，方向键移动）
         (int)EnPageID.BossIterationsAward, // 94 连战奖励（VIBossRushAward 奖励展示）
         (int)EnPageID.CollectionMain,      // 52 影神图（游记 → 影神图，方向键移动条目列表，2026-09-20）
+        // 行旅图/大地图（2026-12-02 用户实测）：这一页的十字键上下＝切图幅、左右＝跳记号，
+        // 上下键原来落到"上＝方向引导／下＝扫怪"上，在缩地传送列表里挑庙时被扫怪播报盖住。
+        // 实测日志（同一天 01:57:38）：键盘 U 在地图开着时照样触发了建筑扫描——所以这页加进
+        // "输入型页面"是**手柄与键盘一起解决**，不是只给十字键打补丁。
+        // 该页来去干净（关图后不在置顶列表里，02:01:09 那一行可见），不会像 MapTips 那样残留挡死按键。
+        (int)EnPageID.Map,                 // 87 行旅图/大地图
         // MapTips(32) 已移除：传送/开地图后的短暂提示页，不暂停游戏、不抢按键，
         // 残留会挡死 X 键查询和战斗预警（两次踩坑，2026-08-04）
     };
