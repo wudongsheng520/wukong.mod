@@ -14,8 +14,8 @@ namespace WkAccess.BM.UI;
 /// <para><b>只有两条路</b>（2026-12-01 用户定稿：「FurMark 是绝对权威的，所以不需要老路兜底，不要平添冗余」）：
 /// <list type="number">
 /// <item><b>PMLog</b>（<c>ADL2_New_QueryPMLogData_Get</c>，ADL 17.1 / 2020 年后的驱动）：一次拿整张表。
-/// 占用 = 19（图形活动度，缺则 20 显存活动度）；温度 = 8（边缘）→ 28（GFX）→ 29（SoC）→ 27（热点）；
-/// 功耗 = 73（整板）→ 23（ASIC）→ 30（GFX）；频率 = 1（GFXCLK）。
+/// 占用 = 19（图形活动度，缺则 20 显存活动度）；温度 = 8（边缘）→ 28（GFX）→ 29（SoC）；
+/// 热点 = 27（单独一项，不拿它冒充核心温度）；功耗 = 73（整板）→ 23（ASIC）→ 30（GFX）；频率 = 1（GFXCLK）。
 /// 每个传感器自带「这张卡到底有没有这个数」的标记，没有的跳过。**PMLog 就是 FurMark 那张表**，
 /// 它不在的驱动（2020 年前）就念「读不到」，不再拿别的接口凑数。</item>
 /// <item><b>显存</b>：<c>ADL2_Adapter_DedicatedVRAMUsage_Get</c>（专用显存已用，MB），
@@ -46,7 +46,7 @@ internal static class AmdGpu
     const int PMLOG_INFO_ACTIVITY_GFX = 19;    // GPU 图形活动度（%）
     const int PMLOG_INFO_ACTIVITY_MEM = 20;    // 显存活动度（%），图形那条缺时兜底
     const int PMLOG_ASIC_POWER = 23;           // ASIC 功耗（W）
-    const int PMLOG_TEMPERATURE_HOTSPOT = 27;  // 热点/结温（°C），边缘和 GFX 都缺时才用它
+    const int PMLOG_TEMPERATURE_HOTSPOT = 27;  // 热点/结温（°C），单独一项（性能录制记 hotspot 列）
     const int PMLOG_TEMPERATURE_GFX = 28;      // GFX 温度（°C），APU 上常见
     const int PMLOG_TEMPERATURE_SOC = 29;      // SoC 温度（°C），APU 上常见
     const int PMLOG_GFX_POWER = 30;            // GFX 功耗（W）
@@ -88,7 +88,8 @@ internal static class AmdGpu
     {
         public bool Known;
         public int Usage;
-        public int TempC;
+        public int TempC;       // 核心温度（8 边缘 → 28 GFX → 29 SoC，和 N 卡"整卡温度"同口径）
+        public int HotspotC;    // 热点（27），单独一项：别拿它冒充核心温度
         public int PowerW;
         public int ClockMhz;
         public int VramMb;
@@ -101,6 +102,7 @@ internal static class AmdGpu
         reading = default;
         reading.Usage = -1;
         reading.TempC = -1;
+        reading.HotspotC = -1;
         reading.PowerW = -1;
         reading.ClockMhz = -1;
         reading.VramMb = -1;
@@ -116,8 +118,8 @@ internal static class AmdGpu
 
                 for (int i = 0; i < _adapterCount; i++)
                 {
-                    int usage = -1, temp = -1, power = -1, clock = -1;
-                    bool pmlog = ReadPmlog(i, ref usage, ref temp, ref power, ref clock);
+                    int usage = -1, temp = -1, hotspot = -1, power = -1, clock = -1;
+                    bool pmlog = ReadPmlog(i, ref usage, ref temp, ref hotspot, ref power, ref clock);
                     if (!pmlog) continue;   // 这张适配器连 PMLog 都不答（没有 PMLog 的驱动 → 全部读不到）
 
                     int vram = ReadVram(i);
@@ -130,6 +132,7 @@ internal static class AmdGpu
                             Known = true,
                             Usage = usage,
                             TempC = temp,
+                            HotspotC = hotspot,
                             PowerW = power,
                             ClockMhz = clock,
                             VramMb = vram,
@@ -189,7 +192,7 @@ internal static class AmdGpu
     /// （"ADL2_New_QueryPMLogData_Get is missing from ADL shared library"），所以先 <c>GetProcAddress</c>
     /// 探一下再调，不去赌异常；② 18.1 的 SDK 已把它标成 deprecated，将来换掉也不奇怪——
     /// 整段包 try/catch，失败只是"这条路不通"，不影响老路。</para></summary>
-    static bool ReadPmlog(int adapterIndex, ref int usage, ref int temp, ref int power, ref int clock)
+    static bool ReadPmlog(int adapterIndex, ref int usage, ref int temp, ref int hotspot, ref int power, ref int clock)
     {
         if (!Probe("ADL2_New_QueryPMLogData_Get", ref _pmlogTried, ref _pmlogOk, "新路 PMLog")) return false;
         try
@@ -204,7 +207,7 @@ internal static class AmdGpu
             if (temp < 0) temp = Gate(Sensor(PMLOG_TEMPERATURE_EDGE), TempMin, TempMax);
             if (temp < 0) temp = Gate(Sensor(PMLOG_TEMPERATURE_GFX), TempMin, TempMax);
             if (temp < 0) temp = Gate(Sensor(PMLOG_TEMPERATURE_SOC), TempMin, TempMax);
-            if (temp < 0) temp = Gate(Sensor(PMLOG_TEMPERATURE_HOTSPOT), TempMin, HotspotMax);
+            if (hotspot < 0) hotspot = Gate(Sensor(PMLOG_TEMPERATURE_HOTSPOT), TempMin, HotspotMax);
             if (power < 0) power = PowerFromSensors();
             if (clock < 0) clock = Gate(Sensor(PMLOG_CLK_GFXCLK), ClockMin, ClockMax);
 
@@ -289,6 +292,7 @@ internal static class AmdGpu
         A11yLog.Info($"{T} A 卡读数来源：AMD PMLog"
                      + $"（占用 {(r.Usage >= 0 ? r.Usage + "%" : "读不到")}"
                      + $"、温度 {(r.TempC >= 0 ? r.TempC + "°C" : "读不到")}"
+                     + $"、热点 {(r.HotspotC >= 0 ? r.HotspotC + "°C" : "读不到")}"
                      + $"、功耗 {(r.PowerW >= 0 ? r.PowerW + "W" : "读不到")}"
                      + $"、频率 {(r.ClockMhz >= 0 ? r.ClockMhz + "MHz" : "读不到")}"
                      + $"、显存 {(r.VramMb >= 0 ? r.VramMb + "MB" : "读不到")}）");

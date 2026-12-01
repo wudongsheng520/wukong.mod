@@ -26,9 +26,9 @@ namespace WkAccess.BM.UI;
 /// （一格就是一秒，所以帧数本身就是那一秒的 fps；分母不用实际毫秒，理由见 <see cref="Emit"/>）。</para>
 ///
 /// <para><b>硬件从哪来</b>：CPU 占用 = 前后两次 <c>GetSystemTimes</c> 的差（任务管理器那个口径）、
-/// CPU 温度 = Windows 热区温度计数器、GPU = NVML（占用/温度/显存/功耗/频率/降频原因）——
+/// CPU 温度 = Windows 热区温度计数器、GPU = NVML + NVAPI（占用/温度/热点/显存/功耗/频率/降频原因）—
 /// 全部复用 <see cref="HardwareSpeaker"/> 已经接好的系统接口，不装第三方软件、不要管理员、不碰驱动内核。
-/// 一秒读一次（NVML 微秒级、热区计数器约 0.1 毫秒），并且开录时先在后台把 PDH/NVML 上下文预热好
+/// 一秒读一次（显卡接口微秒级、热区计数器约 0.1 毫秒），并且开录时先在后台把 PDH/显卡上下文预热好
 /// （第一次建查询约 130 毫秒，落在游戏帧里会顶掉一帧）。</para>
 ///
 /// <para><b>文件</b>：<c>&lt;mod 目录&gt;\WkAccess.perf-&lt;时间戳&gt;.csv</c>，UTF-8 带 BOM（Excel 双击就能开）。
@@ -45,9 +45,11 @@ public static class PerfRecorder
     const string T = "[性能录制]";
 
     /// <summary>CSV 表头（改列必须同时改 <see cref="Emit"/> 的拼装，顺序一一对应）。
-    /// <c>combat</c> = 这一格在不在战斗里（<see cref="Battle.CombatGate.IsActive"/>，Boss 与小怪都算）。</summary>
+    /// <c>combat</c> = 这一格在不在战斗里（<see cref="Battle.CombatGate.IsActive"/>，Boss 与小怪都算）。
+    /// <c>gpu_hotspot / vram_temp</c> = 热点 / 显存结温（N 卡 NVAPI、A 卡 PMLog 27；读不到写 -1），
+    /// <c>vram_mhz</c> = 显存有效频率（与 FurMark 的 <c>vram_clock</c> 同口径）。</summary>
     const string Header =
-        "time,frames,window_ms,fps,max_ms,cpu_pct,cpu_temp,gpu_pct,gpu_temp,vram_mb,gpu_w,gpu_mhz,throttle,combat,note";
+        "time,frames,window_ms,fps,max_ms,cpu_pct,cpu_temp,gpu_pct,gpu_temp,gpu_hotspot,vram_temp,vram_mb,gpu_w,gpu_mhz,vram_mhz,throttle,combat,note";
 
     /// <summary>每多少行落一次盘（一行一秒，30 行 = 30 秒）。</summary>
     const int FlushRows = 30;
@@ -152,7 +154,7 @@ public static class PerfRecorder
 
             _sw.Restart();
             _cpuBaseOk = HardwareSpeaker.ReadCpuTimesRaw(out _lastIdle, out _lastKernel, out _lastUser);
-            HardwareSpeaker.Warmup();   // PDH/NVML 第一次建上下文要百来毫秒，先在后台建好
+            HardwareSpeaker.Warmup();   // PDH/显卡第一次建上下文要百来毫秒，先在后台建好
 
             _on = true;
             A11yLog.Info($"{T} 开始：{_path}");
@@ -263,8 +265,8 @@ public static class PerfRecorder
             double cpuTemp = -1;
             if (HardwareSpeaker.ReadCpuTempC(out double ct, out _)) cpuTemp = ct;
 
-            // ③ GPU：占用 / 温度 / 显存 / 功耗 / 频率 / 降频原因
-            //    （N 卡 NVML；A 卡 ADL2 PMLog 给前五项，"降频原因"没有对等口径留空）
+            // ③ GPU：占用 / 温度 / 热点 / 显存 / 显存结温 / 功耗 / 频率 / 降频原因
+            //    （N 卡 NVML+NVAPI；A 卡 ADL2 PMLog 少"显存结温/显存频率/降频原因"三项，留 -1 / 空）
             var gpu = HardwareSpeaker.ReadGpuStats();
 
             // ④ 备注：这一格为什么不在"战斗主界面"（和 Alt+F1 那条闸逐字同一份判据）
@@ -298,9 +300,12 @@ public static class PerfRecorder
             AppendInt(sb, (int)Math.Floor(cpuTemp));
             AppendInt(sb, gpu.Usage);
             AppendInt(sb, gpu.TempC);
+            AppendInt(sb, gpu.HotspotC);
+            AppendInt(sb, gpu.VramTempC);
             AppendInt(sb, gpu.VramMb);
             AppendInt(sb, gpu.PowerW);
             AppendInt(sb, gpu.ClockMhz);
+            AppendInt(sb, gpu.MemClockMhz);
             sb.Append(gpu.Throttle ?? "").Append(',');
             sb.Append(CombatGate.IsActive ? 1 : 0).Append(',');
             sb.Append(note);

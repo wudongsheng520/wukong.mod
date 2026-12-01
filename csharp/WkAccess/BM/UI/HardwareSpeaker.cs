@@ -19,13 +19,13 @@ namespace WkAccess.BM.UI;
 /// （本机是 <c>\_TZ.TZ01</c>，别的机器上见过 <c>\_TZ.THRM</c>），所以按通配符枚举、只认个数合理范围内的值，
 /// 多热区时取最高的那个（CPU 区通常最热）。读数不在 20~110°C 之内一律当"读不到"，绝不念假数。</item>
 /// <item><b>GPU 占用 / 温度</b>：**先看 N 卡，再看 A 卡**——
-/// <b>N 卡</b>走 NVIDIA 驱动自带的 NVML（<c>nvml.dll</c> 随驱动装进 System32），多张时挑"当前最忙的那张"
-/// （游戏在跑时那张就是它）；<b>A 卡</b>走 AMD 驱动自带的 ADL（<c>atiadlxx.dll</c> 同理由驱动安装），
-/// 和 FurMark 同一套读法：ADL2 PMLog 一次拿占用/温度（另加功耗/频率/显存给性能录制用），细节见 <see cref="AmdGpu"/>。
+/// <b>N 卡</b>走 NVML（<c>nvml.dll</c>）+ NVAPI（<c>nvapi64.dll</c>），和 FurMark 完全同一套读法
+/// （占用/温度/功耗/显存走 NVML，频率/热点/显存结温走 NVAPI），细节见 <see cref="NvGpu"/>；
+/// <b>A 卡</b>走 AMD 驱动自带的 ADL（<c>atiadlxx.dll</c>），PMLog 一次拿整张传感器表，细节见 <see cref="AmdGpu"/>。
 /// 两条都不通（没有 N 卡也没有 A 卡驱动 / 核显）时念「GPU 读不到」；
 /// 认出了卡但某个数没读到，就只念那一项「读不到」（不再整块哑掉）。</item>
 /// </list>
-/// 按一次键的代价：NVML 两次调用约 1~2 微秒，热区计数器用一个常开查询时每次约 0.1 毫秒
+/// 按一次键的代价：NVML/NVAPI 几次调用约几微秒，热区计数器用一个常开查询时每次约 0.1 毫秒
 /// （第一次建查询约 130 毫秒，发生在后台线程，不卡游戏）。</para>
 ///
 /// <para><b>为什么不是"PredatorSense 那条路"</b>（2026-11-28 排查）：PredatorSense 是向 Acer 自己的
@@ -50,12 +50,6 @@ public static class HardwareSpeaker
     /// <summary>热区温度计数器（英文计数器名，<c>PdhAddEnglishCounter</c> 在中文系统上也能用）。</summary>
     const string ThermalZoneCounter = @"\Thermal Zone Information(*)\Temperature";
 
-    /// <summary>NVML 温度传感器：0 = 整卡（NVML_TEMPERATURE_GPU）。</summary>
-    const uint NVML_TEMPERATURE_GPU = 0;
-
-    /// <summary>NVML 时钟域：0 = 图形核心（NVML_CLOCK_GRAPHICS，性能录制记频率用）。</summary>
-    const uint NVML_CLOCK_GRAPHICS = 0;
-
     /// <summary>开尔文换算：合理区间 20~110°C（超出当读不到，很多机器会给个恒定 300.0K 的假值）。</summary>
     const double KelvinMin = 273.15 + 20, KelvinMax = 273.15 + 110;
 
@@ -66,9 +60,6 @@ public static class HardwareSpeaker
 
     static bool _pdhTried, _pdhOk;
     static IntPtr _pdhQuery, _pdhCounter;
-
-    static bool _nvmlTried, _nvmlOk;
-    static string _nvmlNames = "";
 
     // ── 对外 ───────────────────────────────────────────────────────────────
     /// <summary>Shift+F1：念一行硬件状态（<see cref="A11yMod.KeyboardHotkeys.SpeakHardware"/> 调）。</summary>
@@ -114,20 +105,17 @@ public static class HardwareSpeaker
     /// <summary>性能录制用：CPU 温度（摄氏），第二个参数给出是用哪个热区读到的（日志对账用）。</summary>
     public static bool ReadCpuTempC(out double celsius, out string zone) => TryReadCpuTemp(out celsius, out zone);
 
-    /// <summary>性能录制用：后台预热 PDH 与 NVML。第一次 <c>PdhOpenQuery</c> 约 130 毫秒、NVML 首次初始化
-    /// 也要几十毫秒——那一笔落在游戏帧里会顶掉一帧，所以开录时先在后台把上下文建好。
-    /// 这 0.2 秒里读到 -1 是正常的，不是坏了。</summary>
+    /// <summary>性能录制用：后台预热 PDH 与显卡那两套上下文（NVML/NVAPI）。第一次 <c>PdhOpenQuery</c>
+    /// 约 130 毫秒、显卡接口首次初始化也要几十毫秒——那一笔落在游戏帧里会顶掉一帧，
+    /// 所以开录时先在后台把上下文建好。这 0.2 秒里读到 -1 是正常的，不是坏了。</summary>
     public static void Warmup()
     {
         Task.Run(() =>
         {
             try
             {
-                lock (_lock)
-                {
-                    EnsurePdh();
-                    EnsureNvml();
-                }
+                lock (_lock) { EnsurePdh(); }
+                NvGpu.Warmup();   // 显卡那边有自己的锁（别把两把锁套起来）
                 // 热区计数器要有两拍才有数：先收一次，一秒后录制方的第一次读才算得出来
                 lock (_lock) { if (_pdhOk) PdhCollectQueryData(_pdhQuery); }
             }
@@ -138,14 +126,28 @@ public static class HardwareSpeaker
         });
     }
 
-    /// <summary>性能录制用：一次把 GPU 那些数拿全（占用/温度/显存/功耗/频率/降频原因）。
-    /// 与 <see cref="ReadGpu"/> 共用"挑最忙那张卡"那一份逻辑；A 卡现在也能给
-    /// 占用/温度/显存/功耗/频率（PMLog，见 <see cref="AmdGpu"/>），只有"降频原因"留空。</summary>
+    /// <summary>性能录制用：一次把 GPU 那些数拿全（占用/温度/热点/显存/显存结温/功耗/频率/降频原因）。
+    /// N 卡五项来自 NVML、三项来自 NVAPI（见 <see cref="NvGpu"/>）；A 卡来自 PMLog（见 <see cref="AmdGpu"/>），
+    /// 只有"降频原因"和"显存结温"没有对等口径，留空/留 -1。</summary>
     public static GpuStats ReadGpuStats()
     {
-        GpuStats s;
-        lock (_lock) { s = ReadNvmlStats(); }
-        if (s.Known) return s;
+        if (NvGpu.TryRead(out NvGpu.Reading nv) && nv.Known)
+        {
+            return new GpuStats
+            {
+                Known = true,
+                Usage = nv.Usage,
+                TempC = nv.TempC,
+                HotspotC = nv.HotspotC,
+                VramTempC = nv.VramTempC,
+                VramMb = nv.VramMb,
+                PowerW = nv.PowerW,
+                ClockMhz = nv.ClockMhz,
+                MemClockMhz = nv.MemClockMhz,
+                Throttle = nv.Throttle,
+                Device = nv.Device,
+            };
+        }
 
         if (AmdGpu.TryRead(out AmdGpu.Reading amd) && amd.Known)
         {
@@ -154,64 +156,25 @@ public static class HardwareSpeaker
                 Known = true,
                 Usage = amd.Usage,
                 TempC = amd.TempC,
+                HotspotC = amd.HotspotC,
+                VramTempC = -1,        // A 卡的 PMLog 表里没有显存结温这一项
                 VramMb = amd.VramMb,
                 PowerW = amd.PowerW,
                 ClockMhz = amd.ClockMhz,
-                Throttle = "",   // AMD 没有和 NVML 降频位图对等的公开口径
+                MemClockMhz = -1,      // 同上：表里没有显存频率
+                Throttle = "",         // AMD 没有和 NVML 降频位图对等的公开口径
                 Device = "",
             };
         }
-        return new GpuStats { Usage = -1, TempC = -1, VramMb = -1, PowerW = -1, ClockMhz = -1, Throttle = "", Device = "" };
-    }
 
-    /// <summary>N 卡的扩展读数。**调用方必须拿着 <see cref="_lock"/>**。
-    /// 每一项单独问、问不到就留 -1（老驱动缺某个入口不能把整块读数拖垮）。</summary>
-    static GpuStats ReadNvmlStats()
-    {
-        var s = new GpuStats { Usage = -1, TempC = -1, VramMb = -1, PowerW = -1, ClockMhz = -1, Throttle = "", Device = "" };
-        try
+        return new GpuStats
         {
-            IntPtr h = PickNvmlGpu();
-            if (h == IntPtr.Zero) return s;
-            s.Known = true;
-
-            try { if (NvmlGetUtilization(h, out NvmlUtilization u) == 0) s.Usage = (int)u.Gpu; } catch { }
-            try
-            {
-                var sb = new StringBuilder(96);
-                if (NvmlGetName(h, sb, (uint)sb.Capacity) == 0) s.Device = sb.ToString();
-            }
-            catch { }
-            try { if (NvmlGetTemperature(h, NVML_TEMPERATURE_GPU, out uint t) == 0) s.TempC = (int)t; } catch { }
-            try { if (NvmlGetMemory(h, out NvmlMemory m) == 0) s.VramMb = (int)(m.Used / (1024UL * 1024UL)); } catch { }
-            try { if (NvmlGetPowerUsage(h, out uint mw) == 0) s.PowerW = (int)(mw / 1000u); } catch { }
-            try { if (NvmlGetClockInfo(h, NVML_CLOCK_GRAPHICS, out uint mhz) == 0) s.ClockMhz = (int)mhz; } catch { }
-            try { if (NvmlGetThrottleReasons(h, out ulong why) == 0) s.Throttle = DecodeThrottle(why); } catch { }
-            return s;
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"{T} NVML 扩展读数异常: {ex.GetType().Name}: {ex.Message}");
-            return s;
-        }
+            Usage = -1, TempC = -1, HotspotC = -1, VramTempC = -1, VramMb = -1,
+            PowerW = -1, ClockMhz = -1, MemClockMhz = -1, Throttle = "", Device = "",
+        };
     }
 
-    /// <summary>把 NVML 的降频原因位图翻成人话（只翻会真影响帧率的那几个；一个都没有就空串）。
-    /// 位定义见 NVML 的 <c>nvmlClocksThrottleReason*</c>。</summary>
-    static string DecodeThrottle(ulong bits)
-    {
-        var sb = new StringBuilder();
-        if ((bits & 0x4) != 0) sb.Append("功耗墙");        // SwPowerCap
-        if ((bits & 0x8) != 0) { if (sb.Length > 0) sb.Append('/'); sb.Append("硬件降速"); }       // HwSlowdown
-        if ((bits & 0x20) != 0) { if (sb.Length > 0) sb.Append('/'); sb.Append("软件温度降频"); }  // SwThermalSlowdown
-        if ((bits & 0x40) != 0) { if (sb.Length > 0) sb.Append('/'); sb.Append("硬件温度降频"); }  // HwThermalSlowdown
-        if ((bits & 0x80) != 0) { if (sb.Length > 0) sb.Append('/'); sb.Append("电源制动"); }      // HwPowerBrakeSlowdown
-        if (sb.Length > 0) return sb.ToString();
-        // 只有"空闲/应用时钟"这类不影响帧率的位：当作没降频；别的未知位原样带上，方便以后对表
-        return bits == 0 || bits == 0x1 || bits == 0x2 ? "" : "0x" + bits.ToString("X");
-    }
-
-    /// <summary>收摊（<c>ModMain.DeInit</c> 调，热重载防句柄泄漏）：关 PDH 查询、关 NVML。</summary>
+    /// <summary>收摊（<c>ModMain.DeInit</c> 调，热重载防句柄泄漏）：关 PDH 查询、关 NVML/NVAPI、关 ADL。</summary>
     public static void Stop()
     {
         _seq++;   // 作废还在路上的采样
@@ -225,14 +188,9 @@ public static class HardwareSpeaker
                 _pdhTried = false;
                 _pdhOk = false;
             }
-            if (_nvmlOk)
-            {
-                try { NvmlShutdown(); } catch { }
-                _nvmlOk = false;
-                _nvmlTried = false;
-            }
         }
-        AmdGpu.Stop();   // ADL 上下文也在锁外收，别和采样线程抢
+        NvGpu.Stop();    // 显卡上下文各自收，别和采样线程抢锁
+        AmdGpu.Stop();
     }
 
     // ── 组装 ───────────────────────────────────────────────────────────────
@@ -266,7 +224,7 @@ public static class HardwareSpeaker
         bool cpuTempOk = TryReadCpuTemp(out double cpuTempC, out string cpuZone);
         string cpuTempText = cpuTempOk ? $"{cpuTempC:F0}" : "读不到";
 
-        // ③ GPU 占用 / 温度（N 卡 NVML 优先；不是 N 卡就换 A 卡的 ADL）
+        // ③ GPU 占用 / 温度（N 卡 NVML+NVAPI；不是 N 卡就换 A 卡的 ADL）
         GpuReading gpu = ReadGpu();
 
         // ④ 念法：用户 2026-11-28 给的样板「cpu34%，温度80，gpu30%，温度55」
@@ -322,11 +280,45 @@ public static class HardwareSpeaker
         public bool Known;
         public int Usage;
         public int TempC;
+        public int HotspotC;      // 热点（N 卡 NVAPI；A 卡 PMLog 27）
+        public int VramTempC;     // 显存结温（N 卡 NVAPI；A 卡没有）
         public int VramMb;
         public int PowerW;
-        public int ClockMhz;
+        public int ClockMhz;      // 核心频率（N 卡 NVAPI；A 卡 PMLog 1）
+        public int MemClockMhz;   // 显存有效频率（N 卡 NVAPI ×2；A 卡没有）
         public string Throttle;
         public string Device;
+    }
+
+    // ── GPU ────────────────────────────────────────────────────────────────
+    /// <summary>先 N 卡（NVML+NVAPI），不是 N 卡再试 A 卡（ADL）。两条都不通才返回 <c>Known=false</c>。</summary>
+    static GpuReading ReadGpu()
+    {
+        if (NvGpu.TryRead(out NvGpu.Reading nv) && nv.Known)
+        {
+            return new GpuReading
+            {
+                Known = true,
+                Usage = nv.Usage,
+                TempC = nv.TempC,
+                Source = "NVML + NVAPI",
+                Device = nv.Device,
+            };
+        }
+
+        if (AmdGpu.TryRead(out AmdGpu.Reading amd) && amd.Known)
+        {
+            return new GpuReading
+            {
+                Known = true,
+                Usage = amd.Usage,
+                TempC = amd.TempC,
+                Source = "AMD PMLog",
+                Device = "",
+            };
+        }
+
+        return new GpuReading { Usage = -1, TempC = -1, Source = "", Device = "" };
     }
 
     // ── CPU 占用 ───────────────────────────────────────────────────────────
@@ -428,118 +420,6 @@ public static class HardwareSpeaker
         }
     }
 
-    // ── GPU（NVML → ADL）────────────────────────────────────────────────────
-    /// <summary>先 N 卡（NVML，最准），不是 N 卡再试 A 卡（ADL）。两条都不通才返回 <c>Known=false</c>。</summary>
-    static GpuReading ReadGpu()
-    {
-        GpuReading nv;
-        lock (_lock) { nv = ReadNvmlGpu(); }
-        if (nv.Known) return nv;
-
-        // A 卡：ADL 自己带锁，别拿到 NVML 那把锁里再去建上下文
-        if (AmdGpu.TryRead(out AmdGpu.Reading amd) && amd.Known)
-        {
-            return new GpuReading
-            {
-                Known = true,
-                Usage = amd.Usage,
-                TempC = amd.TempC,
-                Source = "AMD PMLog",
-                Device = "",
-            };
-        }
-        return new GpuReading { Usage = -1, TempC = -1, Source = "", Device = "" };
-    }
-
-    /// <summary>N 卡那一路（原样搬过来的老逻辑）。</summary>
-    static GpuReading ReadNvmlGpu()
-    {
-        var r = new GpuReading { Usage = -1, TempC = -1, Source = "NVML", Device = "" };
-        try
-        {
-            IntPtr best = PickNvmlGpu();
-            if (best == IntPtr.Zero) return r;
-
-            if (NvmlGetUtilization(best, out NvmlUtilization util) != 0) return r;
-            r.Usage = (int)util.Gpu;
-            r.Known = true;
-
-            var sb = new StringBuilder(96);
-            if (NvmlGetName(best, sb, (uint)sb.Capacity) == 0) r.Device = sb.ToString();
-            if (string.IsNullOrEmpty(r.Device)) r.Device = _nvmlNames;
-
-            if (NvmlGetTemperature(best, NVML_TEMPERATURE_GPU, out uint t) == 0) r.TempC = (int)t;
-            return r;
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"{T} NVML 读取异常: {ex.GetType().Name}: {ex.Message}");
-            return r;
-        }
-    }
-
-    /// <summary>挑"最忙的那张 N 卡"（游戏在跑时那张就是它）；都一样忙 / 都空着就用第 0 张。
-    /// 多卡枚举与挑选只此一份（Shift+F1 与性能录制共用，不各写一套）。**调用方必须拿着 <see cref="_lock"/>**。</summary>
-    static IntPtr PickNvmlGpu()
-    {
-        if (!EnsureNvml()) return IntPtr.Zero;
-        uint count = 0;
-        if (NvmlGetCount(out count) != 0 || count == 0) return IntPtr.Zero;
-
-        IntPtr best = IntPtr.Zero;
-        int bestUse = -1;
-        for (uint i = 0; i < count; i++)
-        {
-            if (NvmlGetHandle(i, out IntPtr h) != 0) continue;
-            if (NvmlGetUtilization(h, out NvmlUtilization u) != 0) continue;
-            int pct = (int)u.Gpu;
-            if (pct > bestUse) { bestUse = pct; best = h; }
-        }
-        return best;
-    }
-
-    static bool EnsureNvml()
-    {
-        if (_nvmlTried) return _nvmlOk;
-        _nvmlTried = true;
-        try
-        {
-            if (NvmlInit() != 0)
-            {
-                A11yLog.Warning($"{T} NVML 初始化失败（多半不是 N 卡，或驱动没装）→ GPU 读不到");
-                return false;
-            }
-            uint count = 0;
-            if (NvmlGetCount(out count) != 0 || count == 0)
-            {
-                A11yLog.Warning($"{T} NVML 看不到显卡 → GPU 读不到");
-                NvmlShutdown();
-                return false;
-            }
-            var names = new StringBuilder();
-            for (uint i = 0; i < count; i++)
-            {
-                if (NvmlGetHandle(i, out IntPtr h) != 0) continue;
-                var sb = new StringBuilder(96);
-                if (NvmlGetName(h, sb, (uint)sb.Capacity) == 0) names.Append($"#{i}={sb}  ");
-            }
-            _nvmlNames = names.ToString().Trim();
-            _nvmlOk = true;
-            A11yLog.Info($"{T} ✅ NVML 可用（{count} 张卡：{_nvmlNames}），GPU 占用 / 温度走它");
-            return true;
-        }
-        catch (DllNotFoundException)
-        {
-            A11yLog.Warning($"{T} 找不到 nvml.dll（NVIDIA 驱动没装 / 不是 N 卡）→ GPU 读不到");
-            return false;
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"{T} NVML 初始化异常: {ex.GetType().Name}: {ex.Message} → GPU 读不到");
-            return false;
-        }
-    }
-
     // ── P/Invoke ──────────────────────────────────────────────────────────
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool GetSystemTimes(out long idleTime, out long kernelTime, out long userTime);
@@ -569,55 +449,5 @@ public static class HardwareSpeaker
         [FieldOffset(0)] public IntPtr Name;
         [FieldOffset(8)] public uint Status;
         [FieldOffset(16)] public double Value;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    struct NvmlUtilization
-    {
-        public uint Gpu;
-        public uint Memory;
-    }
-
-    [DllImport("nvml.dll", EntryPoint = "nvmlInit_v2")]
-    static extern int NvmlInit();
-
-    [DllImport("nvml.dll", EntryPoint = "nvmlShutdown")]
-    static extern int NvmlShutdown();
-
-    [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetCount_v2")]
-    static extern int NvmlGetCount(out uint count);
-
-    [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetHandleByIndex_v2")]
-    static extern int NvmlGetHandle(uint index, out IntPtr device);
-
-    [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetUtilizationRates")]
-    static extern int NvmlGetUtilization(IntPtr device, out NvmlUtilization utilization);
-
-    [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetTemperature")]
-    static extern int NvmlGetTemperature(IntPtr device, uint sensorType, out uint temperature);
-
-    [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetName", CharSet = CharSet.Ansi)]
-    static extern int NvmlGetName(IntPtr device, StringBuilder name, uint length);
-
-    // ── 性能录制多要的四样（2026-11-29）：显存、功耗、频率、降频原因 ──────────────
-    [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetMemoryInfo")]
-    static extern int NvmlGetMemory(IntPtr device, out NvmlMemory memory);
-
-    [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetPowerUsage")]
-    static extern int NvmlGetPowerUsage(IntPtr device, out uint milliwatts);
-
-    [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetClockInfo")]
-    static extern int NvmlGetClockInfo(IntPtr device, uint clockType, out uint clockMhz);
-
-    [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetCurrentClocksThrottleReasons")]
-    static extern int NvmlGetThrottleReasons(IntPtr device, out ulong reasons);
-
-    /// <summary><c>nvmlMemory_t</c>：总/闲/用三个 ulong（字节）。</summary>
-    [StructLayout(LayoutKind.Sequential)]
-    struct NvmlMemory
-    {
-        public ulong Total;
-        public ulong Free;
-        public ulong Used;
     }
 }

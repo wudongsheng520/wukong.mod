@@ -1,4 +1,4 @@
-namespace WkAccess;
+﻿namespace WkAccess;
 
 internal static class BuildInfo
 {
@@ -2135,6 +2135,34 @@ internal static class BuildInfo
     ///      A 卡玩家反馈时照这行对；键位表 §二十九 的验收表同步更新。
     ///   构建 0 错误（35 个可空性警告，与上一版逐条相同）。**待实机验收**：等第一台 A 卡机器（或玩家日志）
     ///      确认来源行与五项数值；N 卡路径未动。版本号本轮不动。
+    /// 2026-12-01 **N 卡读数也全面对标 FurMark：NVML + NVAPI，频率/热点/显存结温补齐**（用户：「n卡的读取方式也
+    ///   全面对标一下furmark」）——
+    ///   ① 先把 FurMark 到底怎么读 N 卡摸清（`plugin_gxc_gpumon_x64.dll` 里只有 `nvapi64.dll` +
+    ///      `nvapi_QueryInterface` + `nvml.dll` + 四十来个 `nvmlDeviceGet*`）：**两套接口各管一半**——
+    ///      占用/核心温度/功耗/显存走 NVML；核心与显存频率、热点、显存结温走 NVAPI（私有接口，
+    ///      靠函数编号取地址，所以只看得到 `nvapi_QueryInterface` 这个名字）。
+    ///      本机（RTX 4060 Laptop / 531.61 / FurMark 2.10.2 同屏跑）逐项对过：`gpu_temp` 58~60 ↔ 58~60、
+    ///      `gpu_hotspot` 63~67 ↔ 63~65、`vram_temp` 68~70 ↔ 68~70、`gpu_usage` 96~100 ↔ 97~100、
+    ///      `gpu_core_clock` 2550 ↔ 2550、`vram_clock` 16003 ↔ 16000、`gpu_power` 74~77 ↔ 74~75。
+    ///   ② **查出一个真 bug**：`nvmlDeviceGetClockInfo` 在这台笔记本的驱动上给的是恒定死值——
+    ///      满载 100%、74W 时仍报 210MHz（NVAPI 同一刻 2550MHz）。所以 2026-12-01 那两份录制的
+    ///      `gpu_mhz` 一列整段 210 **不是显卡在降频，是那条 NVML 接口本身没数**；改走 NVAPI 之后是真频率。
+    ///   ③ 新建 `BM/UI/NvGpu.cs`（照 `AmdGpu` 的样子写）：NVML 那五项 + NVAPI 三项，
+    ///      每个数都过合理性闸门（占用 0~100、温度 20~125°C、频率 100~5000MHz、功耗 1~1500W、显存 0~128GB），
+    ///      读不到一律 -1。`HardwareSpeaker` 里原来的 NVML 代码整段搬走，只剩「先 NvGpu、再 AmdGpu」的分发。
+    ///   ④ **两个实测撞出来的坑**（都记在键位表 §二十九.1）：`NvAPI_GPU_GetThermalSensors` 的入参 mask
+    ///      传 0 时驱动虽然回"成功"却一个通道都不填（要像 FurMark/LibreHardwareMonitor 那样先逐位探出
+    ///      这张卡支持的通道位图，本机 0xFF）；通道号随代数变（40 系热点 `[1]`、显存结温 `[7]`；
+    ///      50 系热点已不公开、结温取 `[2]`；更早的结温 `[9]`），温度是定点数（值 ÷ 256 = °C）。
+    ///   ⑤ 顺带把 A 卡的热点从"核心温度兜底"里拆出来单独一项（PMLog 27），不再拿热点冒充核心温度。
+    ///   ⑥ F4 性能录制的 CSV 加三列：`gpu_hotspot`、`vram_temp`、`vram_mhz`（表头因此变成 18 列，
+    ///      顺序见 `PerfRecorder.Header`）。`gpu_mhz` 改由 NVAPI 填，`vram_mhz` 与 FurMark 同口径
+    ///      （GDDR 有效值 = 实际 ×2）。
+    ///   构建 0 错误（35 个可空性警告，与上一版逐条相同）。**已在真机上验过读数**（NVAPI 那三项与
+    ///      FurMark 逐项对上），但**没在游戏进程里跑过**：DLL 未部署（游戏在跑），
+    ///      待实机验收——进游戏按 `Shift+F1` 看日志里 `[硬件] N 卡读数来源：… 热点 xx°C、显存结温 xx°C、
+    ///      频率 xxxxMHz` 有没有数；按 F4 录 30 秒看 `gpu_mhz / gpu_hotspot / vram_temp / vram_mhz` 四列。
+    ///   版本号本轮不动。
     internal const string ModVersion = "26.11.29.5";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
