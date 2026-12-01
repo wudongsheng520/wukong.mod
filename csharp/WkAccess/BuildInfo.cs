@@ -2119,9 +2119,10 @@ internal static class BuildInfo
     ///   FurMark，因为 FurMark 是经过足够多样本验证的」）——
     ///   ① 数据源换成 ADL2 `ADL2_New_QueryPMLogData_Get` 那一整张传感器表：占用 19（缺则 20 显存活动度）、
     ///      温度 8 → 28 → 29 → 27、功耗 73（整板）→ 23（ASIC）→ 30（GFX）、频率 1（GFXCLK）；
-    ///      显存走 `ADL2_Adapter_DedicatedVRAMUsage_Get`（老驱动退 `ADL2_Adapter_VRAMUsage_Get`）；
-    ///      只有 PMLog 缺占用/温度时才退老路 Overdrive6。FurMark 的监控插件读 A 卡走的也是这张表，
-    ///      等于把同一套读法搬进游戏进程，不再只靠超频模块附带的两句。
+    ///      显存走 `ADL2_Adapter_DedicatedVRAMUsage_Get`（老驱动退 `ADL2_Adapter_VRAMUsage_Get`）。
+    ///      **老路 Overdrive6 按用户口径整条砍掉**（「FurMark 是绝对权威的，所以不需要老路兜底，
+    ///      不要平添冗余」）：驱动里没有 PMLog（2020 年前）就念「读不到」，不再拿别的接口凑数。
+    ///      FurMark 的监控插件读 A 卡走的也是这张表，等于把同一套读法搬进游戏进程。
     ///   ② `AmdGpu.Reading` 从「占用 + 温度」扩到「占用/温度/功耗/频率/显存 + 来源」，
     ///      `HardwareSpeaker.ReadGpuStats()` 的 A 卡分支把五项都填进 `GpuStats`——F4 性能录制的 CSV 里
     ///      A 卡不再只剩占用/温度，`vram_mb / gpu_w / gpu_mhz` 三列也有数了；`Shift+F1` 的念法一个字没改

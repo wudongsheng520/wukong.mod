@@ -11,18 +11,17 @@ namespace WkAccess.BM.UI;
 /// 它和 N 卡的 <c>nvml.dll</c> 一个性质：驱动自带、用户态、不要管理员、不装驱动、不随 mod 分发
 /// （这个 DLL 也**不能**打进包：私有组件、版本跟驱动走，错版本会崩且涉及版权）。</para>
 ///
-/// <para><b>三档数据源，从好到差</b>：
+/// <para><b>只有两条路</b>（2026-12-01 用户定稿：「FurMark 是绝对权威的，所以不需要老路兜底，不要平添冗余」）：
 /// <list type="number">
 /// <item><b>PMLog</b>（<c>ADL2_New_QueryPMLogData_Get</c>，ADL 17.1 / 2020 年后的驱动）：一次拿整张表。
 /// 占用 = 19（图形活动度，缺则 20 显存活动度）；温度 = 8（边缘）→ 28（GFX）→ 29（SoC）→ 27（热点）；
 /// 功耗 = 73（整板）→ 23（ASIC）→ 30（GFX）；频率 = 1（GFXCLK）。
-/// 每个传感器自带「这张卡到底有没有这个数」的标记，没有的跳过。</item>
+/// 每个传感器自带「这张卡到底有没有这个数」的标记，没有的跳过。**PMLog 就是 FurMark 那张表**，
+/// 它不在的驱动（2020 年前）就念「读不到」，不再拿别的接口凑数。</item>
 /// <item><b>显存</b>：<c>ADL2_Adapter_DedicatedVRAMUsage_Get</c>（专用显存已用，MB），
 /// 老驱动退 <c>ADL2_Adapter_VRAMUsage_Get</c>。</item>
-/// <item><b>Overdrive6</b>（<c>ADL2_Overdrive6_CurrentStatus_Get</c> / <c>_Temperature_Get</c>，2012 年 GCN 起）：
-/// PMLog 缺占用/温度时兜底；它只有这两个数，没有功耗/频率/显存。</item>
 /// </list>
-/// 三条问的是同一个报数员（驱动），所以能拿多少拿多少，缺的留 -1。</para>
+/// 两条问的是同一个报数员（驱动），能拿多少拿多少，缺的留 -1。</para>
 ///
 /// <para><b>没有 A 卡机器可验（截至 2026-12-01）</b>：本文件按 AMD 官方 ADL SDK 写
 /// （传感器编号见 <c>ADL_PMLOG_SENSORS</c>、表结构见 <c>ADLPMLogDataOutput</c>），
@@ -77,7 +76,7 @@ internal static class AmdGpu
     static bool _loggedFail, _loggedSource;
 
     /// <summary>各条路"这个驱动有没有这个导出"的探测结果（只探一次）。</summary>
-    static bool _pmlogTried, _pmlogOk, _od6Tried, _od6Ok;
+    static bool _pmlogTried, _pmlogOk;
     static bool _vramTried, _vramOk, _vramOldTried, _vramOldOk;
 
     /// <summary>回调委托挂在静态字段里，否则被 GC 收走就是野函数指针。</summary>
@@ -93,7 +92,6 @@ internal static class AmdGpu
         public int PowerW;
         public int ClockMhz;
         public int VramMb;
-        public string Source;
     }
 
     // ── 对外 ───────────────────────────────────────────────────────────────
@@ -106,7 +104,6 @@ internal static class AmdGpu
         reading.PowerW = -1;
         reading.ClockMhz = -1;
         reading.VramMb = -1;
-        reading.Source = "";
 
         lock (_lock)
         {
@@ -121,20 +118,9 @@ internal static class AmdGpu
                 {
                     int usage = -1, temp = -1, power = -1, clock = -1;
                     bool pmlog = ReadPmlog(i, ref usage, ref temp, ref power, ref clock);
-
-                    // PMLog 缺占用或温度才去问老路（老路只有这两个数）
-                    bool od6 = false;
-                    if (usage < 0 || temp < 0)
-                    {
-                        int u2 = -1, t2 = -1;
-                        od6 = ReadOd6(i, ref u2, ref t2);
-                        if (usage < 0) usage = u2;
-                        if (temp < 0) temp = t2;
-                    }
+                    if (!pmlog) continue;   // 这张适配器连 PMLog 都不答（没有 PMLog 的驱动 → 全部读不到）
 
                     int vram = ReadVram(i);
-                    if (!pmlog && !od6 && vram < 0) continue;
-
                     int score = usage >= 0 ? usage : 0;
                     if (score > bestScore)
                     {
@@ -147,7 +133,6 @@ internal static class AmdGpu
                             PowerW = power,
                             ClockMhz = clock,
                             VramMb = vram,
-                            Source = pmlog && od6 ? "AMD PMLog+OD6" : (pmlog ? "AMD PMLog" : "AMD OD6"),
                         };
                     }
                 }
@@ -192,7 +177,7 @@ internal static class AmdGpu
             _adapterCount = 0;
             _loggedFail = false;
             _loggedSource = false;
-            _pmlogTried = _pmlogOk = _od6Tried = _od6Ok = false;
+            _pmlogTried = _pmlogOk = false;
             _vramTried = _vramOk = _vramOldTried = _vramOldOk = false;
             _mallocKeepAlive = null;
         }
@@ -228,7 +213,7 @@ internal static class AmdGpu
         catch (Exception ex)
         {
             _pmlogOk = false;
-            A11yLog.Warning($"{T} PMLog 读取出错（{ex.GetType().Name}）→ 退老路 Overdrive6");
+            A11yLog.Warning($"{T} PMLog 读取出错（{ex.GetType().Name}）→ 这一项读不到");
             return false;
         }
     }
@@ -272,44 +257,6 @@ internal static class AmdGpu
         return -1;
     }
 
-    /// <summary>老路：Overdrive6 两句（2012 年 GCN 起；PMLog 缺占用/温度时补齐）。</summary>
-    static bool ReadOd6(int adapterIndex, ref int usage, ref int temp)
-    {
-        if (!Probe("ADL2_Overdrive6_CurrentStatus_Get", ref _od6Tried, ref _od6Ok, "老路 Overdrive6")) return false;
-        bool any = false;
-        try
-        {
-            if (ADL2_Overdrive6_CurrentStatus_Get(_ctx, adapterIndex, out Od6Status st) == ADL_OK
-                && st.ActivityPercent >= 0 && st.ActivityPercent <= 100)
-            {
-                if (usage < 0) usage = st.ActivityPercent;
-                any = true;
-            }
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"{T} Overdrive6 占用读取出错（{ex.GetType().Name}）");
-        }
-
-        if (temp < 0)
-        {
-            try
-            {
-                if (ADL2_Overdrive6_Temperature_Get(_ctx, adapterIndex, out int t) == ADL_OK
-                    && t >= TempMin && t <= TempMax)
-                {
-                    temp = t;
-                    any = true;
-                }
-            }
-            catch (Exception ex)
-            {
-                A11yLog.Warning($"{T} Overdrive6 温度读取出错（{ex.GetType().Name}）");
-            }
-        }
-        return any;
-    }
-
     /// <summary>这个驱动到底有没有导出某个接口（只探一次，结果记住）。</summary>
     static bool Probe(string export, ref bool tried, ref bool ok, string what)
     {
@@ -339,7 +286,7 @@ internal static class AmdGpu
     {
         if (_loggedSource) return;
         _loggedSource = true;
-        A11yLog.Info($"{T} A 卡读数来源：{r.Source}"
+        A11yLog.Info($"{T} A 卡读数来源：AMD PMLog"
                      + $"（占用 {(r.Usage >= 0 ? r.Usage + "%" : "读不到")}"
                      + $"、温度 {(r.TempC >= 0 ? r.TempC + "°C" : "读不到")}"
                      + $"、功耗 {(r.PowerW >= 0 ? r.PowerW + "W" : "读不到")}"
@@ -375,8 +322,8 @@ internal static class AmdGpu
 
             _adapterCount = count;
             _ok = true;
-            A11yLog.Info($"{T} ✅ ADL 可用（{count} 个适配器；atiadlxx.dll），A 卡走 ADL2 PMLog"
-                         + "（占用/温度/功耗/频率/显存），PMLog 不通再退 Overdrive6");
+            A11yLog.Info($"{T} ✅ ADL 可用（{count} 个适配器；atiadlxx.dll），A 卡只走 ADL2 PMLog"
+                         + "（占用/温度/功耗/频率/显存；驱动没有 PMLog 就念读不到）");
             return true;
         }
         catch (DllNotFoundException)
@@ -462,27 +409,4 @@ internal static class AmdGpu
 
     [DllImport("atiadlxx.dll")]
     static extern int ADL2_Adapter_VRAMUsage_Get(IntPtr context, int adapterIndex, out int vramUsageInMB);
-
-    [DllImport("atiadlxx.dll")]
-    static extern int ADL2_Overdrive6_CurrentStatus_Get(IntPtr context, int adapterIndex, out Od6Status status);
-
-    [DllImport("atiadlxx.dll")]
-    static extern int ADL2_Overdrive6_Temperature_Get(IntPtr context, int adapterIndex, out int temperature);
-
-    /// <summary><c>ADLOD6CurrentStatus</c>：9 个 int 连排。只用第一个 <c>iActivityPercent</c>
-    /// （官方注释："Current GPU activity in percent. This indicates how busy the GPU is."），
-    /// 其余字段照着官方结构列齐，免得结构体大小和驱动那边对不上。</summary>
-    [StructLayout(LayoutKind.Sequential)]
-    struct Od6Status
-    {
-        public int ActivityPercent;
-        public int CurrentBusLanes;
-        public int CurrentBusSpeed;
-        public int CurrentPerformanceLevel;
-        public int EngineClock;
-        public int ExtMask;
-        public int ExtValue;
-        public int MaximumBusLanes;
-        public int MemoryClock;
-    }
 }
