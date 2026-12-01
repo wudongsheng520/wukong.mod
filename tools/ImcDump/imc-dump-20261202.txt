@@ -1,0 +1,488 @@
+# 黑神话：悟空 输入映射上下文（IMC）键位表
+# 由 mod 在游戏内一次性导出 @ 2026-12-02 01:47:37
+# 格式：  [序号] 键 -> 输入动作   可改键=是/否  改键项名
+
+## IMC_Chord_DS
+  [1] Gamepad_LeftTrigger -> IA_B1Spell_Chord   可改键=否  改键项=None
+  （共 1 条）
+
+## IMC_Interact_DS
+  [1] Gamepad_FaceButton_Left -> IA_B1Interact   可改键=否  改键项=None
+  （共 1 条）
+
+## IMC_Skill_DS
+  [1] Gamepad_RightShoulder -> IA_B1LightAttack   可改键=否  改键项=None
+  [2] Gamepad_RightTrigger -> IA_B1HeavyAttack   可改键=否  改键项=None
+  [3] Gamepad_FaceButton_Top -> IA_B1Spin   可改键=否  改键项=None
+  [4] Gamepad_FaceButton_Bottom -> IA_B1Jump   可改键=是  改键项=Jump_DS
+  [5] Gamepad_RightThumbstick -> IA_B1MagicArtifact   可改键=否  改键项=IA_B1MagicArtifact
+  （共 5 条）
+
+## IMC_SpellAndUseItem_DS
+  [1] Gamepad_RightTrigger -> IA_B1UseVigorSkill   可改键=否  改键项=None
+  （共 1 条）
+
+## IMC_SprintAndDodge_DS
+  [1] Gamepad_FaceButton_Right -> IA_B1Roll_GP   可改键=是  改键项=Roll_DS
+  （共 1 条）
+
+## IMC_SprintAndDodge_Release_DS
+  （共 0 条）
+
+## IMC_TakePhoto_DS
+  [1] Gamepad_LeftTrigger -> IA_GSUITPMode_Enter_Chord   可改键=否  改键项=None
+  [2] Gamepad_Special_Left -> IA_GSUITPMode_Enter   可改键=否  改键项=None
+  [3] Gamepad_LeftTrigger -> IA_GSUITPMode_EnterBuild_Chord   可改键=否  改键项=None
+  [4] Gamepad_Special_Left -> IA_GSUITPMode_EnterBuild   可改键=否  改键项=None
+  [5] P -> IA_GSUITPMode_EnterBuild   可改键=是  改键项=TakePhoto
+  （共 5 条）
+
+## IMC_Vigor_DS
+  [1] Gamepad_LeftTrigger -> IA_B1UseVigorSkill_Chord   可改键=否  改键项=None
+  [2] Gamepad_RightTrigger -> IA_B1UseVigorSkill   可改键=否  改键项=None
+  （共 2 条）
+
+## IMC_Chord_MH
+  [1] Gamepad_RightTrigger -> IA_B1Spell_Chord   可改键=否  改键项=None
+  （共 1 条）
+
+## IMC_Interact_MH
+  [1] Gamepad_RightTrigger -> IA_B1Interact   可改键=否  改键项=None
+  （共 1 条）
+
+## IMC_Skill_MH
+  [1] Gamepad_FaceButton_Left -> IA_B1LightAttack   可改键=否  改键项=None
+  [2] Gamepad_FaceButton_Top -> IA_B1HeavyAttack   可改键=否  改键项=None
+  [3] Gamepad_LeftTrigger -> IA_B1Spin   可改键=否  改键项=None
+  [4] Gamepad_FaceButton_Bottom -> IA_B1Jump   可改键=是  改键项=Jump_MH
+  [5] Gamepad_LeftThumbstick -> IA_B1MagicArtifact   可改键=否  改键项=IA_B1MagicArtifact
+  （共 5 条）
+
+## IMC_SpellAndUseItem_MH
+  [1] Gamepad_LeftTrigger -> IA_B1UseVigorSkill   可改键=否  改键项=None
+  （共 1 条）
+
+## IMC_SprintAndDodge_MH
+  [1] Gamepad_FaceButton_Right -> IA_B1Roll_GP   可改键=是  改键项=Roll_MH
+  [2] Gamepad_RightShoulder -> IA_B1Sprint_GP   可改键=否  改键项=None
+  （共 2 条）
+
+## IMC_SprintAndDodge_Release_MH
+  （共 0 条）
+
+## IMC_TakePhoto_MH
+  [1] Gamepad_RightTrigger -> IA_GSUITPMode_Enter_Chord   可改键=否  改键项=None
+  [2] Gamepad_Special_Left -> IA_GSUITPMode_Enter   可改键=否  改键项=None
+  [3] Gamepad_RightTrigger -> IA_GSUITPMode_EnterBuild_Chord   可改键=否  改键项=None
+  [4] Gamepad_Special_Left -> IA_GSUITPMode_EnterBuild   可改键=否  改键项=None
+  [5] P -> IA_GSUITPMode_EnterBuild   可改键=是  改键项=TakePhoto
+  （共 5 条）
+
+## IMC_Vigor_MH
+  [1] Gamepad_RightTrigger -> IA_B1UseVigorSkill_Chord   可改键=否  改键项=None
+  [2] Gamepad_LeftTrigger -> IA_B1UseVigorSkill   可改键=否  改键项=None
+  （共 2 条）
+
+## IMC_820_GM
+  [1] P -> IA_GSGMClearInfo_Chord   可改键=否  改键项=None
+  [2] Gamepad_RightShoulder -> IA_GSGMClearInfo_Chord   可改键=否  改键项=IA_GSGMClearInfo_Chord
+  [3] Tab -> IA_GSGMClearInfo   可改键=否  改键项=IA_GSGMClearInfo
+  [4] Gamepad_LeftTrigger -> IA_GSGMClearInfo   可改键=否  改键项=None
+  [5] O -> IA_GSGMDisplayMacAddress_Chord   可改键=否  改键项=None
+  [6] Tab -> IA_GSGMDisplayMacAddress   可改键=否  改键项=None
+  [7] Gamepad_Special_Right -> IA_GSGMDisplayMacAddress_Chord   可改键=否  改键项=IA_GSGMDisplayMacAddress_Chord
+  [8] Gamepad_LeftTrigger -> IA_GSGMDisplayMacAddress   可改键=否  改键项=IA_GSGMDisplayMacAddress
+  （共 8 条）
+
+## IMC_BattleMap
+  [1] M -> IA_B1BattleMap   可改键=是  改键项=OpenMap
+  [2] Gamepad_Special_Left -> IA_B1BattleMap   可改键=否  改键项=IA_B1BattleMap
+  （共 2 条）
+
+## IMC_BattleTriggerUI
+  [1] MouseWheelAxis -> IA_B1BattleScroll   可改键=否  改键项=None
+  [2] B -> IA_B1BattleStart   可改键=否  改键项=None
+  [3] Gamepad_Special_Right -> IA_B1BattleStart   可改键=否  改键项=IA_B1Start
+  [4] Escape -> IA_B1BattleStart   可改键=否  改键项=IA_B1Start
+  [5] Tab -> IA_B1ManualJump   可改键=否  改键项=None
+  [6] Gamepad_Special_Left -> IA_B1ManualJump   可改键=否  改键项=IA_B1ManualJump
+  （共 6 条）
+
+## IMC_BattleUI_Skip
+  [1] Gamepad_FaceButton_Bottom -> IA_GSUISkip_Release   可改键=否  改键项=None
+  [2] E -> IA_GSUISkip_Release   可改键=否  改键项=IA_GSUISkip_Release
+  [3] Gamepad_FaceButton_Bottom -> IA_GSUISkip_Press   可改键=否  改键项=None
+  [4] E -> IA_GSUISkip_Press   可改键=否  改键项=IA_GSUISkip_Press
+  （共 4 条）
+
+## IMC_Camera
+  [1] Gamepad_RightY -> IA_B1LookUp   可改键=否  改键项=None
+  [2] Gamepad_RightX -> IA_B1TurnRight   可改键=否  改键项=None
+  [3] MouseY -> IA_B1LookUp   可改键=否  改键项=None
+  [4] MouseX -> IA_B1TurnRight   可改键=否  改键项=None
+  [5] MiddleMouseButton -> IA_B1CameraLock   可改键=是  改键项=Lock
+  [6] Gamepad_RightThumbstick -> IA_B1CameraLock   可改键=否  改键项=IA_B1CameraLock
+  [7] Gamepad_Right2D -> IA_B1SkillDrag   可改键=否  改键项=None
+  [8] Mouse2D -> IA_B1SkillDrag   可改键=否  改键项=None
+  （共 8 条）
+
+## IMC_Cloud
+  [1] Gamepad_LeftY -> IA_B1Cloud_MoveForward   可改键=否  改键项=None
+  [2] Gamepad_LeftX -> IA_B1Cloud_MoveSideways   可改键=否  改键项=None
+  [3] W -> IA_B1Cloud_MoveForward   可改键=否  改键项=IA_B1Cloud_MoveForward
+  [4] S -> IA_B1Cloud_MoveForward   可改键=否  改键项=IA_B1Cloud_MoveForward
+  [5] A -> IA_B1Cloud_MoveSideways   可改键=否  改键项=IA_B1Cloud_MoveSideways
+  [6] D -> IA_B1Cloud_MoveSideways   可改键=否  改键项=IA_B1Cloud_MoveSideways
+  [7] Gamepad_RightY -> IA_B1Cloud_LookUp   可改键=否  改键项=None
+  [8] Gamepad_RightX -> IA_B1Cloud_TurnRight   可改键=否  改键项=None
+  [9] MouseY -> IA_B1Cloud_LookUp   可改键=否  改键项=None
+  [10] MouseX -> IA_B1Cloud_TurnRight   可改键=否  改键项=None
+  [11] SpaceBar -> IA_B1Cloud_Lift   可改键=否  改键项=None
+  [12] RightMouseButton -> IA_B1Cloud_FreeLook   可改键=否  改键项=None
+  [13] Gamepad_LeftTrigger -> IA_B1Cloud_FreeLook   可改键=否  改键项=IA_B1Cloud_FreeLook
+  [14] Gamepad_FaceButton_Bottom -> IA_B1Cloud_Lift   可改键=否  改键项=IA_B1Cloud_Lift
+  （共 14 条）
+
+## IMC_CricketBattleUI
+  [1] One -> IA_GSUICricketSwitchCamera1   可改键=否  改键项=None
+  [2] Two -> IA_GSUICricketSwitchCamera2   可改键=否  改键项=None
+  [3] Three -> IA_GSUICricketSwitchCamera3   可改键=否  改键项=None
+  [4] Four -> IA_GSUICricketSwitchCamera4   可改键=否  改键项=None
+  [5] Five -> IA_GSUICricketSwitchCamera5   可改键=否  改键项=None
+  [6] E -> IA_GSUICricketBattleStart   可改键=否  改键项=None
+  [7] M -> IA_GSUICricketBattleBlack   可改键=否  改键项=None
+  （共 7 条）
+
+## IMC_GM
+  [1] I -> IA_GSGMDisplayInput_Chord   可改键=否  改键项=None
+  [2] Tab -> IA_GSGMDisplayInput   可改键=否  改键项=None
+  [3] Gamepad_FaceButton_Left -> IA_GSGMDisplayInput_Chord   可改键=否  改键项=IA_GSGMDisplayInput_Chord
+  [4] Gamepad_LeftTrigger -> IA_GSGMDisplayInput   可改键=否  改键项=IA_GSGMDisplayInput
+  （共 4 条）
+
+## IMC_GSUI
+  [1] Gamepad_FaceButton_Bottom -> IA_GSUIConfirm   可改键=否  改键项=None
+  [2] E -> IA_GSUIConfirm   可改键=否  改键项=IA_GSUIConfirm
+  [3] Gamepad_FaceButton_Right -> IA_GSUIBack   可改键=否  改键项=None
+  [4] RightMouseButton -> IA_GSUIBack   可改键=否  改键项=IA_GSUIBack
+  [5] Gamepad_FaceButton_Left -> IA_GSUIReset   可改键=否  改键项=None
+  [6] R -> IA_GSUIReset   可改键=是  改键项=Canel
+  [7] Gamepad_DPad_Up -> IA_GSUIUp   可改键=否  改键项=None
+  [8] W -> IA_GSUIUp   可改键=否  改键项=IA_GSUIUp
+  [9] Up -> IA_GSUIUp   可改键=否  改键项=IA_GSUIUp
+  [10] Gamepad_DPad_Down -> IA_GSUIDown   可改键=否  改键项=None
+  [11] S -> IA_GSUIDown   可改键=否  改键项=IA_GSUIDown
+  [12] Down -> IA_GSUIDown   可改键=否  改键项=IA_GSUIDown
+  [13] Gamepad_DPad_Left -> IA_GSUILeft   可改键=否  改键项=None
+  [14] A -> IA_GSUILeft   可改键=否  改键项=IA_GSUILeft
+  [15] Left -> IA_GSUILeft   可改键=否  改键项=IA_GSUILeft
+  [16] Gamepad_DPad_Right -> IA_GSUIRight   可改键=否  改键项=None
+  [17] D -> IA_GSUIRight   可改键=否  改键项=IA_GSUIRight
+  [18] Right -> IA_GSUIRight   可改键=否  改键项=IA_GSUIRight
+  [19] Gamepad_LeftThumbstick -> IA_GSUISort   可改键=否  改键项=None
+  [20] Tab -> IA_GSUICompare   可改键=是  改键项=Compare
+  [21] V -> IA_GSUISort   可改键=是  改键项=PlayerInfo
+  [22] Gamepad_FaceButton_Top -> IA_GSBSSwitchPage   可改键=否  改键项=None
+  [23] T -> IA_GSBSSwitchPage   可改键=是  改键项=Story
+  [24] T -> IA_GSUIStory   可改键=是  改键项=Story
+  [25] Gamepad_Special_Left -> IA_GSUITips   可改键=否  改键项=None
+  [26] Y -> IA_GSUITips   可改键=否  改键项=IA_GSUITips
+  [27] None -> IA_GSUINone   可改键=否  改键项=None
+  [28] A -> IA_GSUISlider   可改键=否  改键项=None
+  [29] D -> IA_GSUISlider   可改键=否  改键项=IA_GSUISlider
+  [30] Gamepad_LeftX -> IA_GSUISlider   可改键=否  改键项=IA_GSUISlider
+  [31] Gamepad_DPad_Left -> IA_GSUISlider   可改键=否  改键项=IA_GSUISlider
+  [32] Gamepad_DPad_Right -> IA_GSUISlider   可改键=否  改键项=IA_GSUISlider
+  [33] W -> IA_GSUIQuantitySelector   可改键=否  改键项=None
+  [34] S -> IA_GSUIQuantitySelector   可改键=否  改键项=IA_GSUIQuantitySelector
+  [35] Gamepad_LeftY -> IA_GSUIQuantitySelector   可改键=否  改键项=IA_GSUIQuantitySelector
+  [36] Gamepad_DPad_Up -> IA_GSUIQuantitySelector   可改键=否  改键项=IA_GSUIQuantitySelector
+  [37] Gamepad_DPad_Down -> IA_GSUIQuantitySelector   可改键=否  改键项=IA_GSUIQuantitySelector
+  [38] MouseWheelAxis -> IA_GSUIQuantitySelector   可改键=否  改键项=IA_GSUIQuantitySelector
+  [39] Gamepad_FaceButton_Top -> IA_GSUIEnter_Press   可改键=否  改键项=None
+  [40] H -> IA_GSUIEnter_Press   可改键=否  改键项=IA_GSUIEnter_Press
+  [41] Gamepad_FaceButton_Top -> IA_GSUIEnter_Release   可改键=否  改键项=None
+  [42] H -> IA_GSUIEnter_Release   可改键=否  改键项=IA_GSUIEnter_Release
+  [43] A -> IA_GSUITabPre   可改键=是  改键项=TabPre
+  [44] Gamepad_LeftShoulder -> IA_GSUITabPre   可改键=否  改键项=IA_GSUITabPre_Press
+  [45] D -> IA_GSUITabNext   可改键=是  改键项=TabNext
+  [46] Gamepad_RightShoulder -> IA_GSUITabNext   可改键=否  改键项=IA_GSUITabNext_Press
+  [47] Z -> IA_GSUITriggerPre   可改键=是  改键项=ChildTabPre
+  [48] Gamepad_LeftTrigger -> IA_GSUITriggerPre   可改键=否  改键项=IA_GSUITriggerPre_Press
+  [49] C -> IA_GSUITriggerNext   可改键=是  改键项=ChildTabNext
+  [50] Gamepad_RightTrigger -> IA_GSUITriggerNext   可改键=否  改键项=IA_GSUITriggerNext_Press
+  [51] E -> IA_GSUIButton_Press   可改键=否  改键项=None
+  [52] Enter -> IA_GSUIButton_Press   可改键=否  改键项=IA_GSUIButton_Press
+  [53] Gamepad_FaceButton_Bottom -> IA_GSUIButton_Press   可改键=否  改键项=IA_GSUIButton_Press
+  [54] E -> IA_GSUIButton_Release   可改键=否  改键项=None
+  [55] Enter -> IA_GSUIButton_Release   可改键=否  改键项=IA_GSUIButton_Release
+  [56] Gamepad_FaceButton_Bottom -> IA_GSUIButton_Release   可改键=否  改键项=IA_GSUIButton_Release
+  [57] Gamepad_FaceButton_Top -> IA_GSUIStory   可改键=否  改键项=IA_GSUIStory
+  [58] Gamepad_RightThumbstick -> IA_GSUICompare   可改键=否  改键项=IA_GSUICompare
+  [59] Gamepad_Right2D -> IA_GSUIScroll   可改键=否  改键项=None
+  [60] MouseScrollUp -> IA_GSUIMouseWheelUp   可改键=否  改键项=IA_GSUIScrollUp
+  [61] MouseScrollDown -> IA_GSUIMouseWheelDown   可改键=否  改键项=IA_GSUIScrollDown
+  [62] E -> IA_GSUINextPage_Press   可改键=否  改键项=None
+  [63] SpaceBar -> IA_GSUINextPage_Press   可改键=否  改键项=IA_GSUINextPage_Press
+  [64] Gamepad_FaceButton_Bottom -> IA_GSUINextPage_Press   可改键=否  改键项=IA_GSUINextPage_Press
+  [65] Gamepad_Left2D -> IA_CameraRoam   可改键=否  改键项=None
+  [66] MouseWheelAxis -> IA_GSUIScroll   可改键=否  改键项=IA_GSUIScroll
+  [67] MouseWheelAxis -> IA_GSUIRoamScale   可改键=否  改键项=None
+  [68] LeftMouseButton -> IA_GSUIMouse_Press   可改键=否  改键项=None
+  [69] LeftMouseButton -> IA_GSUIMouse_Release   可改键=否  改键项=None
+  [70] Gamepad_LeftTriggerAxis -> IA_GSUIRoamScaleUp   可改键=否  改键项=None
+  [71] Gamepad_RightTriggerAxis -> IA_GSUIRoamScaleDown   可改键=否  改键项=None
+  [72] Gamepad_Left2D -> IA_GSUICursorMove   可改键=否  改键项=None
+  [73] Gamepad_FaceButton_Bottom -> IA_GSUIPlayMusic   可改键=否  改键项=None
+  [74] SpaceBar -> IA_GSUIPlayMusic   可改键=否  改键项=IA_GSUIPlayMusic
+  [75] Gamepad_DPad_Left -> IA_GSUIPreMusic   可改键=否  改键项=None
+  [76] Gamepad_DPad_Right -> IA_GSUINextMusic   可改键=否  改键项=None
+  [77] Left -> IA_GSUIPreMusic   可改键=否  改键项=IA_GSUIPreMusic
+  [78] Right -> IA_GSUINextMusic   可改键=否  改键项=IA_GSUINextMusic
+  [79] Down -> IA_GSUIAllowXNavDown   可改键=否  改键项=None
+  [80] Gamepad_DPad_Down -> IA_GSUIAllowXNavDown   可改键=否  改键项=IA_GSUIAllowXNavDown
+  [81] Up -> IA_GSUIAllowXNavUp   可改键=否  改键项=None
+  [82] Gamepad_DPad_Up -> IA_GSUIAllowXNavUp   可改键=否  改键项=IA_GSUIAllowXNavUp
+  [83] Left -> IA_GSUIAllowYNavLeft   可改键=否  改键项=None
+  [84] Gamepad_DPad_Left -> IA_GSUIAllowYNavLeft   可改键=否  改键项=IA_GSUIAllowYNavLeft
+  [85] Right -> IA_GSUIAllowYNavRight   可改键=否  改键项=None
+  [86] Gamepad_DPad_Right -> IA_GSUIAllowYNavRight   可改键=否  改键项=IA_GSUIAllowYNavRight
+  [87] C -> IA_GSUISliderTriggerNext_Press   可改键=否  改键项=None
+  [88] C -> IA_GSUISliderTriggerNext_Release   可改键=否  改键项=None
+  [89] Z -> IA_GSUISliderTriggerPre_Press   可改键=否  改键项=None
+  [90] Z -> IA_GSUISliderTriggerPre_Release   可改键=否  改键项=None
+  [91] Gamepad_LeftTrigger -> IA_GSUISliderTriggerPre_Release   可改键=否  改键项=IA_GSUISliderTriggerPre_Release
+  [92] Gamepad_LeftTrigger -> IA_GSUISliderTriggerPre_Press   可改键=否  改键项=IA_GSUISliderTriggerPre_Press
+  [93] Gamepad_RightTrigger -> IA_GSUISliderTriggerNext_Press   可改键=否  改键项=IA_GSUISliderTriggerNext_Press
+  [94] Gamepad_RightTrigger -> IA_GSUISliderTriggerNext_Release   可改键=否  改键项=IA_GSUISliderTriggerNext_Release
+  [95] Up -> IA_GSUIAllowXNavUpWithThumbstick   可改键=否  改键项=None
+  [96] Down -> IA_GSUIAllowXNavDownWithThumbstick   可改键=否  改键项=None
+  [97] Left -> IA_GSUIAllowYNavLeftWithThumbstick   可改键=否  改键项=None
+  [98] Right -> IA_GSUIAllowYNavRightWithThumbstick   可改键=否  改键项=None
+  [99] Gamepad_DPad_Up -> IA_GSUIAllowXNavUpWithThumbstick   可改键=否  改键项=IA_GSUIAllowXNavUpWithThumbstick
+  [100] Gamepad_DPad_Down -> IA_GSUIAllowXNavDownWithThumbstick   可改键=否  改键项=IA_GSUIAllowXNavDownWithThumbstick
+  [101] Gamepad_DPad_Left -> IA_GSUIAllowYNavLeftWithThumbstick   可改键=否  改键项=IA_GSUIAllowYNavLeftWithThumbstick
+  [102] Gamepad_DPad_Right -> IA_GSUIAllowYNavRightWithThumbstick   可改键=否  改键项=IA_GSUIAllowYNavRightWithThumbstick
+  [103] Gamepad_LeftStick_Up -> IA_GSUIAllowXNavUpWithThumbstick   可改键=否  改键项=IA_GSUIAllowXNavUpWithThumbstick
+  [104] Gamepad_LeftStick_Down -> IA_GSUIAllowXNavDownWithThumbstick   可改键=否  改键项=IA_GSUIAllowXNavDownWithThumbstick
+  [105] Gamepad_LeftStick_Left -> IA_GSUIAllowYNavLeftWithThumbstick   可改键=否  改键项=IA_GSUIAllowYNavLeftWithThumbstick
+  [106] Gamepad_LeftStick_Right -> IA_GSUIAllowYNavRightWithThumbstick   可改键=否  改键项=IA_GSUIAllowYNavRightWithThumbstick
+  [107] Escape -> IA_GSUIEsc   可改键=否  改键项=None
+  [108] Gamepad_Left2D -> IA_GSUILeftStick   可改键=否  改键项=None
+  [109] Gamepad_DPad_Up -> IA_GSUIOnlyUp   可改键=否  改键项=None
+  [110] Up -> IA_GSUIOnlyUp   可改键=否  改键项=IA_GSUIOnlyUp
+  [111] W -> IA_GSUIOnlyUp   可改键=否  改键项=IA_GSUIOnlyUp
+  [112] Gamepad_DPad_Down -> IA_GSUIOnlyDown   可改键=否  改键项=None
+  [113] Down -> IA_GSUIOnlyDown   可改键=否  改键项=IA_GSUIOnlyDown
+  [114] S -> IA_GSUIOnlyDown   可改键=否  改键项=IA_GSUIOnlyDown
+  [115] Gamepad_DPad_Left -> IA_GSUIOnlyLeft   可改键=否  改键项=None
+  [116] Left -> IA_GSUIOnlyLeft   可改键=否  改键项=IA_GSUIOnlyLeft
+  [117] A -> IA_GSUIOnlyLeft   可改键=否  改键项=IA_GSUIOnlyLeft
+  [118] Gamepad_DPad_Right -> IA_GSUIOnlyRight   可改键=否  改键项=None
+  [119] Right -> IA_GSUIOnlyRight   可改键=否  改键项=IA_GSUIOnlyRight
+  [120] D -> IA_GSUIOnlyRight   可改键=否  改键项=IA_GSUIOnlyRight
+  [121] W -> IA_GSUITPMode_Forward   可改键=否  改键项=None
+  [122] S -> IA_GSUITPMode_Backward   可改键=否  改键项=None
+  [123] A -> IA_GSUITPMode_Left   可改键=否  改键项=None
+  [124] D -> IA_GSUITPMode_Right   可改键=否  改键项=None
+  [125] E -> IA_GSUITPMode_Up   可改键=否  改键项=None
+  [126] Q -> IA_GSUITPMode_Down   可改键=否  改键项=None
+  [127] X -> IA_GSUITPMode_SwitchUI   可改键=否  改键项=None
+  [128] Gamepad_FaceButton_Left -> IA_GSUITPMode_SwitchUI   可改键=否  改键项=IA_GSUITPMode_SwitchUI
+  [129] T -> IA_GSUITPMode_SwitchGrid   可改键=否  改键项=None
+  [130] Gamepad_FaceButton_Top -> IA_GSUITPMode_SwitchGrid   可改键=否  改键项=IA_GSUITPMode_SwitchGrid
+  [131] R -> IA_GSUITPMode_ResetCamera   可改键=否  改键项=None
+  [132] Gamepad_RightThumbstick -> IA_GSUITPMode_ResetCamera   可改键=否  改键项=IA_GSUITPMode_ResetCamera
+  [133] Escape -> IA_GSUITPMode_Quit   可改键=否  改键项=None
+  [134] Gamepad_FaceButton_Right -> IA_GSUITPMode_Quit   可改键=否  改键项=IA_GSUITPMode_Quit
+  [135] RightMouseButton -> IA_GSUIRightMouse   可改键=否  改键项=None
+  [136] Gamepad_RightTriggerAxis -> IA_GSUITPMode_Up   可改键=否  改键项=IA_GSUITPMode_Up
+  [137] Gamepad_LeftTriggerAxis -> IA_GSUITPMode_Down   可改键=否  改键项=IA_GSUITPMode_Down
+  [138] V -> IA_GSUITPMode_UIEnter   可改键=否  改键项=None
+  [139] Gamepad_Special_Left -> IA_GSUITPMode_UIEnter   可改键=否  改键项=IA_GSUITPMode_UIEnter
+  [140] Gamepad_LeftShoulder -> IA_GSUITPMode_TabPre   可改键=否  改键项=None
+  [141] Gamepad_RightShoulder -> IA_GSUITPMode_TabNext   可改键=否  改键项=None
+  [142] Gamepad_Left2D -> IA_GSUITPMode_CameraMove   可改键=否  改键项=None
+  [143] Z -> IA_GSUITPMode_TabPre   可改键=否  改键项=IA_GSUITPMode_TabPre
+  [144] C -> IA_GSUITPMode_TabNext   可改键=否  改键项=IA_GSUITPMode_TabNext
+  [145] AnyKey -> IA_GSUIAnyKey   可改键=否  改键项=None
+  [146] F -> IA_GSUIForgetTalentAll_Press   可改键=否  改键项=None
+  [147] Gamepad_FaceButton_Top -> IA_GSUIForgetTalentAll_Press   可改键=否  改键项=IA_GSUIForgetTalentAll_Press
+  [148] F -> IA_GSUIForgetTalentAll_Release   可改键=否  改键项=None
+  [149] Gamepad_FaceButton_Top -> IA_GSUIForgetTalentAll_Release   可改键=否  改键项=IA_GSUIForgetTalentAll_Release
+  [150] R -> IA_GSUIForgetTalentPage_Press   可改键=否  改键项=None
+  [151] Gamepad_FaceButton_Left -> IA_GSUIForgetTalentPage_Press   可改键=否  改键项=IA_GSUIForgetTalentPage_Press
+  [152] R -> IA_GSUIForgetTalentPage_Release   可改键=否  改键项=None
+  [153] Gamepad_FaceButton_Left -> IA_GSUIForgetTalentPage_Release   可改键=否  改键项=IA_GSUIForgetTalentPage_Release
+  [154] MouseWheelAxis -> IA_GSUIScrollLeft   可改键=否  改键项=None
+  [155] Gamepad_Left2D -> IA_GSUIScrollLeft   可改键=否  改键项=IA_GSUIScrollLeft
+  [156] Escape -> IA_GSUITPMode_QuitBuild   可改键=否  改键项=None
+  [157] Gamepad_FaceButton_Right -> IA_GSUITPMode_QuitBuild   可改键=否  改键项=IA_GSUITPMode_QuitBuild
+  [158] F -> IA_GSUIShowVideo   可改键=否  改键项=None
+  [159] Escape -> IA_GSUIBack   可改键=否  改键项=IA_GSUIBack
+  [160] B -> IA_GSUIStart   可改键=否  改键项=None
+  [161] Gamepad_Special_Right -> IA_GSUIStart   可改键=否  改键项=IA_GSUIStart
+  [162] Gamepad_FaceButton_Left -> IA_GSUIShowVideo   可改键=否  改键项=IA_GSUIShowVideo
+  [163] P -> IA_GSUITPMode_QuitBuild   可改键=是  改键项=TakePhoto
+  [164] Gamepad_Right2D -> IA_GSUIRightStick   可改键=否  改键项=None
+  [165] R -> IA_GSUICheck   可改键=否  改键项=None
+  [166] Gamepad_FaceButton_Left -> IA_GSUICheck   可改键=否  改键项=IA_GSUICheck
+  [167] M -> IA_GSUIMap   可改键=否  改键项=IA_GSUIMap
+  [168] T -> IA_GSUIMapMark   可改键=否  改键项=None
+  [169] MiddleMouseButton -> IA_GSUIResetMap   可改键=否  改键项=None
+  [170] G -> IA_GSUITransPaintWorld   可改键=否  改键项=None
+  [171] Gamepad_Special_Left -> IA_GSUIMap   可改键=否  改键项=IA_GSUIMap
+  [172] Gamepad_RightThumbstick -> IA_GSUIMapMark   可改键=否  改键项=IA_GSUIMapMark
+  [173] Gamepad_LeftThumbstick -> IA_GSUIResetMap   可改键=否  改键项=IA_GSUIResetMap
+  [174] W -> IA_GSUISwitchMapAtlasPre   可改键=否  改键项=None
+  [175] S -> IA_GSUISwitchMapAtlasNext   可改键=否  改键项=None
+  [176] Gamepad_FaceButton_Top -> IA_GSUITransPaintWorld   可改键=否  改键项=IA_GSUITransPaintWorld
+  [177] Gamepad_DPad_Up -> IA_GSUISwitchMapAtlasPre   可改键=否  改键项=IA_GSUISwitchMapLayerPre
+  [178] Gamepad_DPad_Down -> IA_GSUISwitchMapAtlasNext   可改键=否  改键项=IA_GSUISwitchMapLayerNext
+  [179] MouseWheelAxis -> IA_GSUIMapScale   可改键=否  改键项=None
+  [180] Gamepad_RightY -> IA_GSUIMapScale   可改键=否  改键项=IA_GSUIMapScale
+  [181] Tab -> IA_GSUISwitchShowRebirthPointGroupList   可改键=否  改键项=None
+  [182] Gamepad_Special_Right -> IA_GSUISwitchShowRebirthPointGroupList   可改键=否  改键项=IA_GSUISwitchShowMapAreaList
+  [183] SpaceBar -> IA_GSUIButton_Press   可改键=否  改键项=IA_GSUIButton_Press
+  [184] SpaceBar -> IA_GSUIButton_Release   可改键=否  改键项=IA_GSUIButton_Release
+  [185] Up -> IA_GSUISwitchMapAtlasPre   可改键=否  改键项=IA_GSUISwitchMapAtlasPre
+  [186] Down -> IA_GSUISwitchMapAtlasNext   可改键=否  改键项=IA_GSUISwitchMapAtlasNext
+  [187] Left -> IA_GSUISwitchFocusPinIdxPre   可改键=否  改键项=None
+  [188] Right -> IA_GSUISwitchFocusPinIdxNext   可改键=否  改键项=None
+  [189] Gamepad_DPad_Left -> IA_GSUISwitchFocusPinIdxPre   可改键=否  改键项=IA_GSUISwitchFocusPinIdxPre
+  [190] Gamepad_DPad_Right -> IA_GSUISwitchFocusPinIdxNext   可改键=否  改键项=IA_GSUISwitchFocusPinIdxNext
+  [191] F -> IA_GSUIEnterBossRush   可改键=否  改键项=None
+  [192] Gamepad_FaceButton_Top -> IA_GSUIEnterBossRush   可改键=否  改键项=IA_GSUIEnterRechallenge
+  （共 192 条）
+
+## IMC_GSUIInteractSkip
+  [1] Gamepad_FaceButton_Bottom -> IA_GSUIInteractSkip   可改键=否  改键项=None
+  [2] E -> IA_GSUIInteractSkip   可改键=否  改键项=IA_GSUIInteractSkip
+  （共 2 条）
+
+## IMC_GSUI_TOP
+  [1] LeftShift -> IA_GSUIScrollChord   可改键=否  改键项=None
+  （共 1 条）
+
+## IMC_Interact
+  [1] E -> IA_B1Interact   可改键=是  改键项=Interact
+  （共 1 条）
+
+## IMC_Interact_None
+  [1] E -> IA_B1Interact_None   可改键=是  改键项=Interact
+  [2] Gamepad_RightTrigger -> IA_B1Interact_None   可改键=否  改键项=IA_B1Interact_None
+  [3] Gamepad_FaceButton_Left -> IA_B1Interact_None   可改键=否  改键项=IA_B1Interact_None
+  [4] Gamepad_FaceButton_Bottom -> IA_B1Interact_None   可改键=否  改键项=IA_B1Interact_None
+  [5] Gamepad_FaceButton_Right -> IA_B1Interact_None   可改键=否  改键项=IA_B1Interact_None
+  [6] Gamepad_FaceButton_Top -> IA_B1Interact_None   可改键=否  改键项=IA_B1Interact_None
+  （共 6 条）
+
+## IMC_LoadingScreen
+  [1] Q -> IA_Preview   可改键=否  改键项=None
+  [2] E -> IA_Next   可改键=否  改键项=None
+  [3] Gamepad_LeftShoulder -> IA_Preview   可改键=否  改键项=IA_Preview
+  [4] Gamepad_RightShoulder -> IA_Next   可改键=否  改键项=IA_Next
+  [5] LeftMouseButton -> IA_ContinuePlay   可改键=否  改键项=None
+  [6] Gamepad_FaceButton_Bottom -> IA_ContinuePlay   可改键=否  改键项=IA_ContinuePlay
+  （共 6 条）
+
+## IMC_Move
+  [1] Gamepad_LeftY -> IA_B1MoveForward   可改键=否  改键项=None
+  [2] Gamepad_LeftX -> IA_B1MoveSideways   可改键=否  改键项=None
+  [3] W -> IA_B1MoveForward   可改键=是  改键项=MoveForward
+  [4] S -> IA_B1MoveForward   可改键=是  改键项=MoveBackward
+  [5] A -> IA_B1MoveSideways   可改键=是  改键项=TurnLeft
+  [6] D -> IA_B1MoveSideways   可改键=是  改键项=TurnRight
+  [7] LeftAlt -> IA_B1Walk   可改键=是  改键项=Walk
+  （共 7 条）
+
+## IMC_RemoteCamera
+  [1] Up -> IA_B1LookUp   可改键=否  改键项=None
+  [2] Down -> IA_B1LookUp   可改键=否  改键项=IA_B1LookUp
+  [3] Right -> IA_B1TurnRight   可改键=否  改键项=None
+  [4] Left -> IA_B1TurnRight   可改键=否  改键项=IA_B1TurnRight
+  （共 4 条）
+
+## IMC_Replay
+  [1] R -> IA_SwitchTargetFree   可改键=否  改键项=None
+  [2] One -> IA_SwitchTargetOne   可改键=否  改键项=None
+  [3] Two -> IA_SwitchTargetTwo   可改键=否  改键项=None
+  [4] Three -> IA_SwitchTargetThree   可改键=否  改键项=None
+  [5] Four -> IA_SwitchTargetFour   可改键=否  改键项=None
+  [6] Z -> IA_SpeedDown   可改键=否  改键项=None
+  [7] C -> IA_SpeedUp   可改键=否  改键项=None
+  [8] Left -> IA_QuickSpeedDown   可改键=否  改键项=None
+  [9] Right -> IA_QuickSpeedUp   可改键=否  改键项=None
+  [10] X -> IA_SpeedReset   可改键=否  改键项=None
+  [11] F -> IA_Pause   可改键=否  改键项=None
+  [12] MouseWheelAxis -> IA_MouseWheel   可改键=否  改键项=None
+  （共 12 条）
+
+## IMC_Ride
+  [1] G -> IA_B1RideMount   可改键=是  改键项=RideMount
+  [2] Gamepad_DPad_Down -> IA_B1RideMount   可改键=否  改键项=IA_B1RideMount
+  （共 2 条）
+
+## IMC_Skill
+  [1] T -> IA_B1MagicArtifact   可改键=是  改键项=UseFB
+  [2] R -> IA_B1DrinkBloodBottom   可改键=是  改键项=DrinkBloodBottom
+  [3] Gamepad_LeftShoulder -> IA_B1DrinkBloodBottom   可改键=是  改键项=DrinkBloodBottom_GP
+  [4] Z -> IA_B1SwitchWeaponPoseHeavy   可改键=是  改键项=SwitchPoseHeavy
+  [5] X -> IA_B1SwitchWeaponPoseProp   可改键=是  改键项=SwitchPoseProp
+  [6] C -> IA_B1SwitchWeaponPosePoke   可改键=是  改键项=SwitchPosePoke
+  [7] Gamepad_DPad_Left -> IA_B1SwitchWeaponPoseHeavy   可改键=否  改键项=None
+  [8] Gamepad_DPad_Up -> IA_B1SwitchWeaponPoseProp   可改键=否  改键项=None
+  [9] Gamepad_DPad_Right -> IA_B1SwitchWeaponPosePoke   可改键=否  改键项=None
+  [10] LeftMouseButton -> IA_B1LightAttack   可改键=是  改键项=LightAttack
+  [11] RightMouseButton -> IA_B1HeavyAttack   可改键=是  改键项=HeavyAttack
+  [12] V -> IA_B1Spin   可改键=是  改键项=Spin
+  [13] LeftControl -> IA_B1Jump   可改键=是  改键项=Jump
+  （共 13 条）
+
+## IMC_SpellAndUseItem
+  [1] Gamepad_FaceButton_Right -> IA_B1Spell_BS   可改键=否  改键项=None
+  [2] Gamepad_FaceButton_Left -> IA_B1Spell_QS   可改键=否  改键项=None
+  [3] Gamepad_FaceButton_Top -> IA_B1Spell_SF   可改键=否  改键项=None
+  [4] Gamepad_FaceButton_Bottom -> IA_B1Spell_HM   可改键=否  改键项=None
+  [5] Gamepad_DPad_Up -> IA_B1UseItem_1   可改键=否  改键项=None
+  [6] Gamepad_DPad_Right -> IA_B1UseItem_2   可改键=否  改键项=None
+  [7] Gamepad_DPad_Down -> IA_B1UseItem_3   可改键=否  改键项=None
+  [8] Gamepad_DPad_Left -> IA_B1UseItem_4   可改键=否  改键项=None
+  [9] Four -> IA_B1Spell_BS   可改键=是  改键项=UseSkillBS
+  [10] One -> IA_B1Spell_QS   可改键=是  改键项=UseSkillQS
+  [11] Two -> IA_B1Spell_SF   可改键=是  改键项=UseSkillSF
+  [12] Three -> IA_B1Spell_HM   可改键=是  改键项=UseSkillHM
+  [13] Q -> IA_B1UseItem   可改键=是  改键项=UseItem
+  [14] F -> IA_B1UseVigorSkill   可改键=是  改键项=UseVigorSkill
+  （共 14 条）
+
+## IMC_SprintAndDodge
+  [1] LeftShift -> IA_B1Sprint_KB   可改键=是  改键项=Run
+  [2] Gamepad_LeftThumbstick -> IA_B1Sprint_Trigger_GP   可改键=否  改键项=None
+  [3] SpaceBar -> IA_B1Roll_KB   可改键=是  改键项=Roll
+  （共 3 条）
+
+## IMC_Unfreeze
+  [1] Gamepad_Left2D -> IA_B1UnfreezeMove_GP   可改键=否  改键项=None
+  [2] W -> IA_B1UnfreezeMove_KB   可改键=是  改键项=MoveForward
+  [3] A -> IA_B1UnfreezeMove_KB   可改键=是  改键项=TurnLeft
+  [4] S -> IA_B1UnfreezeMove_KB   可改键=是  改键项=MoveBackward
+  [5] D -> IA_B1UnfreezeMove_KB   可改键=是  改键项=TurnRight
+  [6] LeftMouseButton -> IA_B1Unfreeze_Bool   可改键=是  改键项=LightAttack
+  [7] Gamepad_FaceButton_Left -> IA_B1Unfreeze_Bool   可改键=否  改键项=IA_B1Unfreeze_Bool
+  [8] RightMouseButton -> IA_B1Unfreeze_Bool   可改键=是  改键项=HeavyAttack
+  [9] Gamepad_FaceButton_Top -> IA_B1Unfreeze_Bool   可改键=否  改键项=IA_B1Unfreeze_Bool
+  [10] LeftControl -> IA_B1Unfreeze_Bool   可改键=是  改键项=Jump
+  [11] Gamepad_FaceButton_Bottom -> IA_B1Unfreeze_Bool   可改键=是  改键项=Jump_GP
+  [12] SpaceBar -> IA_B1Unfreeze_Bool   可改键=是  改键项=Roll
+  [13] Gamepad_FaceButton_Right -> IA_B1Unfreeze_Bool   可改键=是  改键项=Roll_GP
+  [14] LeftShift -> IA_B1Unfreeze_Bool   可改键=是  改键项=Run
+  [15] Gamepad_RightShoulder -> IA_B1Unfreeze_Bool   可改键=否  改键项=IA_B1Unfreeze_Bool
+  [16] V -> IA_B1Unfreeze_Bool   可改键=是  改键项=Spin
+  [17] Gamepad_LeftTrigger -> IA_B1Unfreeze_Bool   可改键=是  改键项=Spin_GP
+  （共 17 条）
+
+## IMC_Vigor
+  [1] F -> IA_B1UseVigorSkill   可改键=是  改键项=UseVigorSkill
+  （共 1 条）
+

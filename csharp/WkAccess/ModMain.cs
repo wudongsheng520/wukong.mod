@@ -384,6 +384,12 @@ public sealed class WkAccess : ICSharpMod
         // 全部登记到这张表上，各自那支线程整支撤掉。必须在 StartDriver 之前挂。
         GameFrameTickPatch.Apply(_harmony);
 
+#if !WKA_STABLE
+        // 行旅图调研用（2026-12-02）：把全部 IMC 的「键 → 输入动作」一次性导到 mod 目录 imc-dump.txt。
+        // 只是让 pak 里那份 Oodle 压缩的 IMC 借游戏的解压能力读出来，导出一次就退表，不是轮询。
+        ImcDumpOnce.Arm();
+#endif
+
         // 谁来驱动那张表：钩子在 → 它驱动（零线程）；挂不上/10 秒不响 → 自动起一支
         // 33ms 兜底泵线程（功能一个不少，只是没省下线程）。放在全部补丁挂完之后。
         GameFrameTick.StartDriver();
