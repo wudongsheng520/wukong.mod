@@ -342,6 +342,10 @@ public sealed class WkAccess : ICSharpMod
         // 这两个页面类型是游戏程序集里的 internal 类，补丁按全名在运行期找（见补丁类注释）。
         LearnLegacyPatch.Apply(_harmony);
 
+        // 行旅图（大地图）切图播报（2026-12-02）：四个事件钩子（开图/关图/换图幅/换图集），
+        // 名字读游戏自己写进 TxtNameList 的图集名，换图幅念张数——本页零轮询，挂点与实锤见补丁类注释。
+        MapAtlasPatch.Apply(_harmony);
+
         // 键盘引擎焦点回推（实验"键盘焦点框"的第二半，2026-10-02 用户实机反馈后补）：
         // 用键盘点进设置再返回时，游戏框架的 SetFocusOn() 会被"账上已聚焦"挡回来，引擎焦点停在空中
         // ——手柄有游戏自己那句只对手柄生效的补写，键盘没有，于是"必须碰一下手柄才能接着走"。
@@ -609,6 +613,7 @@ public sealed class WkAccess : ICSharpMod
         SpeechHistory.Stop();     // 复查记录缓存清空（文件已在每条记录时逐条落盘，不会丢）
         SettingsMenu.Stop();      // 设置菜单：复位打开状态 + 解除全局静音闸
         EndCreditsAnnouncer.Stop();   // 片尾自动报幕（2026-11-08）：热重载/卸载时把喂播循环停掉
+        MapAtlasAnnouncer.Stop();     // 行旅图切图播报（2026-12-02）：放掉待跑的攒稿延时
 
         A11yLog.Deinit();
     }
