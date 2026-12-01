@@ -20,12 +20,17 @@ namespace WkAccess.BM.Diag;
 /// （<see cref="GameFrameTick.Unregister"/>），之后再不参与任何每帧调用。失败只等引擎起来（world 非空），
 /// 引擎起来之后再失败也会退表并在日志里留言。</para>
 ///
-/// <para><b>输出</b>：mod 目录 <c>imc-dump.txt</c>，每行一条 <c>键 -> 动作</c>，带可改键信息。</para>
+/// <para><b>输出</b>：mod 目录 <c>imc-dump.txt</c>，每行一条 <c>键 -> 动作</c>，带可改键信息。
+/// 数据已归档在 <c>tools/ImcDump/imc-dump-20261202.txt</c>，所以默认<b>关着</b>（见 <see cref="Enabled"/>）——
+/// 开着的话每次进游戏都会往 mod 目录重写一遍这个文件。</para>
 ///
 /// <para>稳定版（<c>-p:Stable=true</c>）不编译本文件。</para>
 /// </summary>
 internal static class ImcDumpOnce
 {
+    /// <summary>开关：2026-12-02 数据已归档，关掉不再每次进游戏重写文件。
+    /// 想重导（比如游戏更新改了键位）改成 <c>true</c> 即可。故意不用 <c>const</c>，免得编译器报 CS0162。</summary>
+    static readonly bool Enabled = false;
     /// <summary>全部 IMC 的包路径（2026-12-02 从 pak 列出来的 40 个，去掉了配置数据资产）。</summary>
     static readonly string[] ImcPaths =
     {
@@ -76,6 +81,7 @@ internal static class ImcDumpOnce
     /// <summary>挂上一次性的导出（ModMain.Init 里调；热重载后若已导出过就不再来一遍）。</summary>
     public static void Arm()
     {
+        if (!Enabled) return;
         if (_done) return;
         _entry ??= GameFrameTick.Register("IMC 一次性导出", 1000, Try);
         A11yLog.Info("[IMC导出] 已挂上一次性导出（引擎就绪后跑一次，成功即退表）");
