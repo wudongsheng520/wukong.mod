@@ -111,32 +111,10 @@ public static class CgSpeaker
     static BGS_GSEventCollection? _events;
     static Del_Void_IntInt? _onBegin;    // Evt_NotifyMovieBegin(SequenceId, MovieId)
     static Del_Void_IntInt? _onEnd;      // Evt_NotifyMovieEnd(SequenceId, MovieId)
-    /// <summary>Evt_PlayMovieInstance(SequenceId, MovieInstance) —— 只记日志（2026-12-04）。
-    /// 委托类型是游戏另造的 <c>Del_Void_PlayMovieInstance</c>（第二个参数不是 movie 号，而是实例对象）。</summary>
-    static b1.EventDelDefine.Del_Void_PlayMovieInstance? _onPlay;
-    /// <summary>Evt_MovieInstanceFinish(MovieInstanceIndex, MovieSequenceID) —— **只当橡皮擦**（2026-12-04）。
-    /// 注意参数顺序与状态机那对**相反**：先实例号、后序列号。</summary>
-    static Del_Void_IntInt? _onFinish;
     static b1.EventDelDefine.Del_Void? _onTerminateAll;   // 全限定：Del_Void 在 B1UI.GSUI 里也有同名类型
 
     /// <summary>(SequenceId, MovieId) → 唯一键：两个 int 各占 long 的一半，不会撞。</summary>
     static long PairKey(int sequenceId, int movieId) => ((long)(uint)sequenceId << 32) | (uint)movieId;
-
-    /// <summary>当前记账里的 (seq/movie) 清单（日志用；没有就给"无"）。</summary>
-    static string ActiveIds()
-    {
-        lock (Sync)
-        {
-            if (_active.Count == 0) return "无";
-            var sb = new System.Text.StringBuilder();
-            foreach (long k in _active)
-            {
-                if (sb.Length > 0) sb.Append("、");
-                sb.Append((int)(k >> 32)).Append('/').Append((int)(uint)k);
-            }
-            return sb.ToString();
-        }
-    }
 
     /// <summary>电影事件订上了没有（2026-10-12 性能改造 §0.3：供 2 秒心跳做"订上就不再每 2 秒重试"的闸）。</summary>
     public static bool Subscribed => _subscribed;
@@ -172,18 +150,13 @@ public static class CgSpeaker
             }
             _onBegin = OnMovieBegin;
             _onEnd = OnMovieEnd;
-            _onPlay = OnInstancePlay;
-            _onFinish = OnInstanceFinish;
             _onTerminateAll = OnTerminateAllMovies;
             col.Evt_NotifyMovieBegin += _onBegin;
             col.Evt_NotifyMovieEnd += _onEnd;
-            col.Evt_PlayMovieInstance += _onPlay;
-            col.Evt_MovieInstanceFinish += _onFinish;
             col.Evt_TerminateAllMovies += _onTerminateAll;
             _events = col;
             _subscribed = true;
-            A11yLog.Info("[Cg] ✅ 电影事件订阅完成（状态机：开始=NotifyMovieBegin / 结束=NotifyMovieEnd / 全部终止；"
-                         + "另挂实例级 PlayMovieInstance（只记日志）/ MovieInstanceFinish（只当橡皮擦））");
+            A11yLog.Info("[Cg] ✅ 电影事件订阅完成（电影实例状态机：开始=NotifyMovieBegin / 结束=NotifyMovieEnd / 全部终止）");
         }
         catch (Exception ex)
         {
@@ -200,8 +173,6 @@ public static class CgSpeaker
             {
                 if (_onBegin != null) _events.Evt_NotifyMovieBegin -= _onBegin;
                 if (_onEnd != null) _events.Evt_NotifyMovieEnd -= _onEnd;
-                if (_onPlay != null) _events.Evt_PlayMovieInstance -= _onPlay;
-                if (_onFinish != null) _events.Evt_MovieInstanceFinish -= _onFinish;
                 if (_onTerminateAll != null) _events.Evt_TerminateAllMovies -= _onTerminateAll;
             }
         }
@@ -209,8 +180,6 @@ public static class CgSpeaker
         _events = null;
         _onBegin = null;
         _onEnd = null;
-        _onPlay = null;
-        _onFinish = null;
         _onTerminateAll = null;
         _subscribed = false;
     }
@@ -427,57 +396,6 @@ public static class CgSpeaker
         if (was > 0) A11yLog.Info($"[Cg] 电影全部终止（原有 {was} 段 CG），CG 状态清零");
     }
 
-    /// <summary><b>实例级"开始"（Evt_PlayMovieInstance）——只记日志，一个字都不记账。</b>
-    ///
-    /// <para>2026-12-04 挂上来的（实机事故：第五章「火燎二关 → 丹灶谷-谷口」跳崖那段之后，
-    /// <c>seq=50309001</c> 只来 NotifyMovieBegin、Never NotifyMovieEnd，`IsInCg` 卡满 10 分钟，
-    /// 导航/声呐/自动转视角全哑）。这一条<b>不能</b>当开始用：2026-09-18 实机证明它会在
-    /// "UI 的 SeqMediaPlayer（页 58）播的剧情过场"上<b>漏发开始</b>，拿它记账就会凭空多出假的"正在放 CG"。
-    /// 现在它只负责在日志里留个时间戳，方便和下面那条"实例结束"对上号。</para></summary>
-    static void OnInstancePlay(int sequenceId, b1.MovieInstance instance)
-    {
-        int movieId = -1;
-        try { if (instance != null) movieId = instance.MovieId; } catch { }
-        A11yLog.Info($"[Cg] 实例事件-开始（seq={sequenceId}, movie={movieId}）——只记日志，不记账");
-    }
-
-    /// <summary><b>实例级"结束"（Evt_MovieInstanceFinish）——只当橡皮擦：收到就按 (seq, movie) 把账里那条删掉，
-    /// 绝不新增。</b>
-    ///
-    /// <para>为什么需要它：状态机的"结束"只从 <c>MovieState_Finished</c> 那一下发，而被<b>停掉</b>的过场
-    /// （<c>MovieState_Stopping</c> / <c>PointAStop</c> / <c>Skipping</c> / <c>ExceptionProcess</c>，
-    /// 例如 2026-12-04 那次"跳崖落地时换地图分块"）不走 Finished，于是那条记录永远删不掉。
-    /// 实例级这条事件是另一处代码发的（<c>MovieInstance:OnSequencePlayStopped</c> 一侧），覆盖面不同。</para>
-    ///
-    /// <para>为什么"只删不加"是安全的：账是<b>集合</b>（键 = seq/movie 两个 int），删一个不存在的键就是空操作；
-    /// 删错了最多是"少停一次 CG"（声呐早响一声），不会把不该停的停掉。反过来若拿它当开始，
-    /// 会因为"漏发开始"而凭空多出假记录——所以只许删。</para></summary>
-    static void OnInstanceFinish(int movieInstanceIndex, int movieSequenceId)
-    {
-        // 参数顺序与状态机那对相反：这个事件先给实例号、后给序列号（2026-12-04 反编译核对过）
-        long key = PairKey(movieSequenceId, movieInstanceIndex);
-        bool removed;
-        int activeCount;
-        bool last;
-        lock (Sync)
-        {
-            removed = _active.Remove(key);
-            activeCount = _active.Count;
-            last = removed && activeCount == 0;
-            if (last) { IsInCg = false; _lastBeginTick = 0; _warnedLong = false; }
-        }
-        string ids = $"(seq={movieSequenceId}, movie={movieInstanceIndex})";
-        if (!removed)
-        {
-            A11yLog.Info($"[Cg] 实例事件-结束{ids}——账里没有这条，忽略（当前 {activeCount} 段；在放 {ActiveIds()}）");
-            return;
-        }
-        if (last)
-            A11yLog.Warning($"[Cg] 实例结束事件擦掉了残留{ids}：CG 状态清零，导航/声呐/自动转视角恢复");
-        else
-            A11yLog.Warning($"[Cg] 实例结束事件擦掉一段{ids}，还剩 {activeCount} 段");
-    }
-
     /// <summary>复位（切场景 / mod 卸载 / 超时兜底）：直接清零，不播报。</summary>
     public static void Reset(string reason)
     {
@@ -502,8 +420,8 @@ public static class CgSpeaker
         if (held >= 60000 && !warned)
         {
             lock (Sync) _warnedLong = true;
-            // 长过场是正常的（章节收尾 CG 能到两三分钟）；这行只是给排查留证据（2026-12-04 起带上残留的 seq/movie）
-            A11yLog.Info($"[Cg] CG 状态已持续 60 秒（残留 {ActiveIds()}；若是长过场属正常；若画面早没在放 CG，请把这行日志反馈）");
+            // 长过场是正常的（章节收尾 CG 能到两三分钟）；这行只是给排查留证据
+            A11yLog.Info("[Cg] CG 状态已持续 60 秒（若是长过场属正常；若画面早没在放 CG，请把这行日志反馈）");
         }
         if (held >= MaxCgMs) Reset($"超时 {MaxCgMs / 1000} 秒没收到结束事件");
     }
