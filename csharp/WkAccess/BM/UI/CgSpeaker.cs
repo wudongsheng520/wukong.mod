@@ -1,4 +1,5 @@
 using WkAccess.A11y;
+using WkAccess.A11yMod;   // MenuGate（"游戏此刻能不能操作"的唯一真相源）、FThreading 在 WkAccess.A11y
 using b1.EventDelDefine;
 
 namespace WkAccess.BM.UI;
@@ -117,6 +118,9 @@ public static class CgSpeaker
     /// <summary>Evt_MovieInstanceFinish(MovieInstanceIndex, MovieSequenceID) —— **只当橡皮擦**（2026-12-04）。
     /// 注意参数顺序与状态机那对**相反**：先实例号、后序列号。</summary>
     static Del_Void_IntInt? _onFinish;
+    /// <summary>Evt_CurrentMovieNotifyEnd(SequenceId) —— 序列图里 NotifyPlayEnd 节点发的"这场戏到此为止"
+    /// （2026-12-04 补，只当橡皮擦：把这个 seq 的账清掉）。</summary>
+    static Del_Void_Int? _onCurrentEnd;
     static b1.EventDelDefine.Del_Void? _onTerminateAll;   // 全限定：Del_Void 在 B1UI.GSUI 里也有同名类型
 
     /// <summary>(SequenceId, MovieId) → 唯一键：两个 int 各占 long 的一半，不会撞。</summary>
@@ -174,16 +178,18 @@ public static class CgSpeaker
             _onEnd = OnMovieEnd;
             _onPlay = OnInstancePlay;
             _onFinish = OnInstanceFinish;
+            _onCurrentEnd = OnCurrentMovieNotifyEnd;
             _onTerminateAll = OnTerminateAllMovies;
             col.Evt_NotifyMovieBegin += _onBegin;
             col.Evt_NotifyMovieEnd += _onEnd;
             col.Evt_PlayMovieInstance += _onPlay;
             col.Evt_MovieInstanceFinish += _onFinish;
+            col.Evt_CurrentMovieNotifyEnd += _onCurrentEnd;
             col.Evt_TerminateAllMovies += _onTerminateAll;
             _events = col;
             _subscribed = true;
             A11yLog.Info("[Cg] ✅ 电影事件订阅完成（状态机：开始=NotifyMovieBegin / 结束=NotifyMovieEnd / 全部终止；"
-                         + "另挂实例级 PlayMovieInstance（只记日志）/ MovieInstanceFinish（只当橡皮擦））");
+                         + "另挂实例级 PlayMovieInstance（只记日志）/ MovieInstanceFinish（只当橡皮擦）/ CurrentMovieNotifyEnd（只当橡皮擦））");
         }
         catch (Exception ex)
         {
@@ -202,6 +208,7 @@ public static class CgSpeaker
                 if (_onEnd != null) _events.Evt_NotifyMovieEnd -= _onEnd;
                 if (_onPlay != null) _events.Evt_PlayMovieInstance -= _onPlay;
                 if (_onFinish != null) _events.Evt_MovieInstanceFinish -= _onFinish;
+                if (_onCurrentEnd != null) _events.Evt_CurrentMovieNotifyEnd -= _onCurrentEnd;
                 if (_onTerminateAll != null) _events.Evt_TerminateAllMovies -= _onTerminateAll;
             }
         }
@@ -211,6 +218,7 @@ public static class CgSpeaker
         _onEnd = null;
         _onPlay = null;
         _onFinish = null;
+        _onCurrentEnd = null;
         _onTerminateAll = null;
         _subscribed = false;
     }
@@ -417,6 +425,58 @@ public static class CgSpeaker
         if (last) A11yLog.Info($"[Cg] 剧情CG结束（seq={sequenceId}, movie={movieId}）");
         else if (!known) A11yLog.Info($"[Cg] 收到没有对应开始的 CG 结束（seq={sequenceId}, movie={movieId}），不影响 CG 状态（当前在放 {activeCount} 段）");
         else A11yLog.Info($"[Cg] 一段 CG 结束（seq={sequenceId}, movie={movieId}），还剩 {activeCount} 段");
+    }
+
+    /// <summary><b>序列结束通知（Evt_CurrentMovieNotifyEnd，2026-12-04 补）——只当橡皮擦</b>：
+    /// 这是序列图里的 <c>BSN_NotifyPlayEnd</c> 节点发的"这场戏到此为止"（游戏自己的
+    /// <c>BGS_MovieSystem</c> 也订它做收尾）。被停掉/跳过、不走 Finished 的过场，只有它能报个信。
+    /// 载荷只有一个序列号，所以按 seq 把账里同序列的电影一起清掉（同一序列同时只放一个实例）。</summary>
+    static void OnCurrentMovieNotifyEnd(int sequenceId)
+    {
+        int erased = 0;
+        int activeCount;
+        bool last;
+        lock (Sync)
+        {
+            var drop = new System.Collections.Generic.List<long>();
+            foreach (long k in _active)
+                if ((int)(k >> 32) == sequenceId) drop.Add(k);
+            foreach (long k in drop) { _active.Remove(k); erased++; }
+            activeCount = _active.Count;
+            last = erased > 0 && activeCount == 0;
+            if (last) { IsInCg = false; _lastBeginTick = 0; _warnedLong = false; }
+        }
+        if (erased == 0)
+        {
+            A11yLog.Info($"[Cg] 序列结束通知（seq={sequenceId}）——账里没有它的电影，忽略（当前 {activeCount} 段：{ActiveIds()}）");
+            return;
+        }
+        if (last)
+            A11yLog.Warning($"[Cg] 序列结束通知（seq={sequenceId}）擦掉了 CG 残留：状态清零，导航/声呐/自动转视角恢复");
+        else
+            A11yLog.Warning($"[Cg] 序列结束通知（seq={sequenceId}）擦掉了一段，还剩 {activeCount} 段");
+    }
+
+    /// <summary><b>用"玩家的动作"当触发，核对一次 CG 状态是不是残留（2026-12-04，用户明确不要定时轮询）。</b>
+    ///
+    /// <para>只在玩家真的干了一件"只有游戏能玩时才做得成"的事时调用（发起导航 / 算出路线 / 按回车锁目标），
+    /// 平时一次都不跑。判据用 <see cref="MenuGate.CanOpenInBattle"/>：战斗主界面在台上 ＋ 没有输入型页面 ＋
+    /// 输入态 GameOnly —— 真在放 CG 时它一定为假，所以不会把还在放的过场误判成结束。</para></summary>
+    public static void NoteUserIntent(string what)
+    {
+        if (!IsInCg) return;
+        try
+        {
+            FThreading.RunOnGameThread(() =>
+            {
+                if (!IsInCg) return;
+                if (!MenuGate.CanOpenInBattle(out _)) return;
+                string ids = ActiveIds();
+                A11yLog.Warning($"[Cg] 玩家{what}、游戏此刻也能操作 → 判 CG 结束通知漏发（残留 {ids}），清掉 CG 状态，导航/声呐/自动转视角恢复");
+                Reset($"玩家{what}、游戏可操作");
+            });
+        }
+        catch (Exception ex) { A11yLog.Warning($"[Cg] 按意图对账异常: {ex.Message}"); }
     }
 
     /// <summary>游戏一次性终止全部电影（切场景/异常收尾）：直接清零，不留残影。</summary>

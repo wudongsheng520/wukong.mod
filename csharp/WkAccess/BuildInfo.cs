@@ -2197,7 +2197,14 @@ internal static class BuildInfo
     ///   ③ 同时把 `Evt_PlayMovieInstance(SequenceId, MovieInstance)` 也订上，**只写一行日志**（`movie` 取
     ///      `instance.MovieId`），配合 ② 判断这条老事件到底哪一侧漏发。
     ///   ④ 60 秒那条诊断补上残留的 `seq/movie`。构建 0 错误（35 个可空性警告，与上一版逐条相同）。
-    ///   版本号本轮不动。
+    ///   ⑤ **第一轮实测（02:20，同一段跳崖）**：`Evt_MovieInstanceFinish` 对正常放完的
+    ///      `50105101/movie=0` 确实来了、按 (seq, movie) 删掉并立刻恢复；但紧跟的 `50309001/movie=1`
+    ///      仍然一条结束事件都没有（`Evt_PlayMovieInstance` 全程一次没响，说明"实例开始"这条路也不走）。
+    ///   ⑥ 于是再加两条（都不含定时器/轮询）：`Evt_CurrentMovieNotifyEnd(SequenceId)`（序列图
+    ///      `BSN_NotifyPlayEnd` 节点发的"这场戏到此为止"）同样只当橡皮擦、按 seq 清；
+    ///      以及 `CgSpeaker.NoteUserIntent(...)` —— **用玩家动作当触发**：刚算出可用路线 / 按回车 /
+    ///      按 Shift+回车 时各核对一次 `MenuGate.CanOpenInBattle`，能操作就判"结束通知漏发"并复位。
+    ///      玩家一发起导航就自愈，真在放 CG 时该判据为假，不会误清。
     internal const string ModVersion = "26.11.29.5";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
