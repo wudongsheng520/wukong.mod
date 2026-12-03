@@ -2182,6 +2182,22 @@ internal static class BuildInfo
     ///      "同一平面上下层"的检测**还没做**。
     ///   ⑤ **第五、六章仍不启用**（火焰山 6 条＋碧水洞 4 条、花果山 3 条，网还没成型）。
     ///   口径、复算表、两条风险与验收清单见 docs\路线网-规划器-落地-20261024.md §十。版本号本轮不动。
+    /// 2026-12-04 **CG 结束通知漏发 → 另挂实例级"电影结束"事件当橡皮擦**（用户实机报：第五章「火燎二关 →
+    ///   丹灶谷-谷口」跳崖剧情放完后声呐/导航/自动转视角全哑，热加载两次也不行）——
+    ///   ① 日志定案：跳崖 `seq=50105101` 的 Begin/End 正常，紧跟的 `seq=50309001`（movie=2/5/7 三次）
+    ///      **只来 Begin、End 一次没来** → `CgSpeaker.IsInCg` 卡到 10 分钟硬超时，导航整轮挂起。
+    ///      反编译（Mono.Cecil 读 `BtlSvr.Main.dll`）证实：状态机的"结束"只从 `MovieState_Finished` 发，
+    ///      而被停掉/跳过/换分块时走的是 `MovieState_Stopping` / `PointAStop` / `Skipping` / `ExceptionProcess`，
+    ///      那些路径**不发** `Evt_NotifyMovieEnd`。
+    ///   ② 修法（`BM\UI\CgSpeaker.cs`）：补订**实例级**的 `Evt_MovieInstanceFinish`（签名
+    ///      `Del_Void_IntInt(MovieInstanceIndex, MovieSequenceID)`，注意两个参数顺序与状态机那对**相反**），
+    ///      收到就按 `(序列号, 实例号)` 把账里那条**删掉**；账里没有就只记一行日志。
+    ///      **只删不加** —— 这条事件在"UI 播放器播的剧情过场"上会漏发开始（2026-09-18 实机结论），
+    ///      拿它记账会凭空多出假的"正在放 CG"；而删是集合操作，删不存在的键等于空操作，最多少停一次。
+    ///   ③ 同时把 `Evt_PlayMovieInstance(SequenceId, MovieInstance)` 也订上，**只写一行日志**（`movie` 取
+    ///      `instance.MovieId`），配合 ② 判断这条老事件到底哪一侧漏发。
+    ///   ④ 60 秒那条诊断补上残留的 `seq/movie`。构建 0 错误（35 个可空性警告，与上一版逐条相同）。
+    ///   版本号本轮不动。
     internal const string ModVersion = "26.11.29.5";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
