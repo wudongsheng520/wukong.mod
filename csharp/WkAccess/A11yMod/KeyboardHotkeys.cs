@@ -277,7 +277,6 @@ internal static class KeyboardHotkeys
     {
         Fire("回车 锁定刚扫到的目标");
         if (!WorldKeyOk("回车 锁定刚扫到的目标")) return;
-        CgSpeaker.NoteUserIntent("按了回车");   // 2026-12-04：CG 记录可能是残留，按意图核对一次
         if (CgSpeaker.IsInCg) { A11yLog.Info("[键位] 回车 忽略: 剧情 CG 中"); return; }
         if (!GameWindow.IsForeground()) { A11yLog.Info("[键位] 回车 忽略: 游戏窗口不在前台"); return; }
 
@@ -330,7 +329,6 @@ internal static class KeyboardHotkeys
     {
         Fire("Shift+回车 传送到锁定目标");
         if (!WorldKeyOk("Shift+回车 传送到锁定目标")) return;
-        CgSpeaker.NoteUserIntent("按了 Shift 加回车");   // 2026-12-04：CG 记录可能是残留，按意图核对一次
         if (CgSpeaker.IsInCg) { A11yLog.Info("[键位] Shift+回车 忽略: 剧情 CG 中"); return; }
         if (!GameWindow.IsForeground()) { A11yLog.Info("[键位] Shift+回车 忽略: 游戏窗口不在前台"); return; }
         NavMenu.OnCurrentLockTeleportRequest();

@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Threading;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
@@ -2193,9 +2193,6 @@ internal static class RouteFollower
         }
         catch { _lastNodeIdx = 0; _lastNodeCm = 0f; _lastNodeTick = 0L; }
         A11yLog.Warning($"[路线跟随] 寻路模式={mode} 全长={total / 100f:F0}m 路径点={_path.Count}");
-        // 2026-12-04：游戏刚给出一条能用的路 ⇒ 此刻人肯定能操作。若 CG 状态还挂着（结束通知漏发那种），
-        // 就地清掉——这是"用玩家动作/游戏应答当触发"，不是定时轮询（用户明确否掉轮询）。
-        CgSpeaker.NoteUserIntent("刚算出一条可用路线");
         // 自动转视角（2026-10-24 用户口径第 6/9/12 条）：**任何一次路线重算都算恢复**——
         // 新导航、刷新路线、偏离重规划、截断续航、换乘下一段…全走这一个出口，所以只挂在这里一处。
         // 它自己负责"只有真退出过才播「转视角恢复」"，同一段导航里连续刷新不重复念。
