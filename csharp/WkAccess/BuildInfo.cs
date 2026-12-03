@@ -2182,6 +2182,23 @@ internal static class BuildInfo
     ///      "同一平面上下层"的检测**还没做**。
     ///   ⑤ **第五、六章仍不启用**（火焰山 6 条＋碧水洞 4 条、花果山 3 条，网还没成型）。
     ///   口径、复算表、两条风险与验收清单见 docs\路线网-规划器-落地-20261024.md §十。版本号本轮不动。
+    /// 2026-12-04 **地名卡不再当剧情 CG**（用户：「那你把地名卡排除出进剧情cg的判定吧」）——
+    ///   ① 判据（`BM\UI\CgSpeaker.cs` 的 `IsNameCard`）：游戏过场表 `FUStMovieSequenceDesc` 的资产名
+    ///      `MovieGraphPath` 含 `name`（不分大小写）。全表 **476 条里正好 30 条**命中，逐条核过
+    ///      **没有一条真过场的资产名带 name**：第一章 5 张、第二章 9 张、第三章 5 张、第四章 2 张、
+    ///      第五章 7 张（`CMG_hys_name_dzg`＝丹灶谷 …）、碧水洞 1 张、紫云山 1 张、线上 1 张（`CMG_name_shlg`）。
+    ///   ② 为什么不能当 CG（解包实锤）：每张都引用 `Sequence/Lite/LS_*name*` 轻量序列，序列里只有
+    ///      一条地标 BGM 轨（`MovieSceneAkAudioEventTrack` → `EVT_music_landmark_*`）和一条
+    ///      `BSNS_ShowSpecialUIV2`（`UIPageID = EUIPageType::Name`、`NotifyStateNameForShow` = 地区名）；
+    ///      无镜头、无演员、无对白——就是「进新地区时弹一下地名 + 放一段地标音乐」。真过场走 `Sequence/InGameCinematic/`。
+    ///   ③ 实机根因：2026-12-04 02:20:53 第五章跳崖落地后 `seq=50309001`（丹灶谷那张卡）只发开始、
+    ///      结束事件一次都没来，`IsInCg` 卡满 10 分钟超时才复位——这十分钟导航/声呐/自动转视角全哑，
+    ///      用户报的「进完 CG 之后声呐没了」就是它。
+    ///   ④ 改法：`OnMovieBegin` 里**先判地名卡、再决定记不记账**——这类直接返回，不记账（不挂导航/声呐）、
+    ///      不播「进入剧情CG」；`OnMovieEnd` 对这类单独记一行「地名卡结束…忽略」，不再混成
+    ///      「收到没有对应开始的 CG 结束」。**没有新增任何事件订阅、没有新增轮询**
+    ///      （前面两版橡皮擦已按用户要求整体撤掉，见提交 `851cd3d` / `a9825e6`）。
+    ///   构建 0 错误（35 个可空性警告，与上一版逐条相同）。版本号本轮不动。
     internal const string ModVersion = "26.11.29.5";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

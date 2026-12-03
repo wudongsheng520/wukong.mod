@@ -66,6 +66,14 @@ namespace WkAccess.BM.UI;
 /// 唯一已知误念：「杨戬开法相四天王进战」（法相第二阶段开场）一场多一句，先留着——
 /// 要收掉得加"已在战斗中就不念"的闸，这一轮没加（怕"走到 boss 跟前时还在打小怪"把真开场也吞了）。</para>
 ///
+/// <para><b>2026-12-04：地名卡不算 CG</b>（用户要求「把地名卡排除出进剧情cg的判定」）。
+/// 过场表里 30 条剧情过场的资产名带 <c>name</c>（<c>CMG_hys_name_dzg</c>＝丹灶谷、<c>CMG_HFM02_Name_HFL</c>＝黄风岭…），
+/// 它们走 <c>Sequence/Lite/LS_*name*</c> 轻量序列：里面只有一条地标 BGM 轨 + 一条
+/// <c>BSNS_ShowSpecialUIV2</c>（<c>UIPageID = EUIPageType::Name</c>，<c>NotifyStateNameForShow</c> 就是地区名），
+/// **没有镜头、没有演员**。实机 2026-12-04 02:20:53 的 <c>seq=50309001</c>（丹灶谷）只来开始、从来到不了结束，
+/// 把 IsInCg 卡满 10 分钟、导航全程哑——根因就是拿它当过场。现在这类**一开始就判掉**：
+/// 不记账（不挂导航/声呐）、不播报。判据只查游戏表自己的资产名，不维护 id 清单（见 <see cref="IsNameCard"/>）。</para>
+///
 /// CG 结束不播报；不提示能否跳过。
 /// 兜底：切场景复位 + 超时强制复位（防事件漏发把导航永久静默）。
 ///
@@ -237,6 +245,16 @@ public static class CgSpeaker
     /// <para>CG 状态判定、导航静默、声呐挂起、超时复位等一切照旧，本方法只改"播不播、怎么播"。</para></summary>
     static void OnMovieBegin(int sequenceId, int movieId)
     {
+        // 2026-12-04：地名卡（见 IsNameCard）**先判掉**——它不是过场，既不记账（不挂导航/声呐），也不播报。
+        // 必须放在记账之前：这类只来开始、永远等不到结束，记了账就要等 10 分钟超时才自愈。
+        var info = DescOf(sequenceId);
+        if (IsNameCard(info.Path))
+        {
+            A11yLog.Info($"[Cg] 地名卡开始（seq={sequenceId}, movie={movieId}，{AssetName(info.Path)}）"
+                         + "→ 不算剧情CG：不记账、不挂导航、不播报");
+            return;
+        }
+
         bool first;
         int activeCount;
         lock (Sync)
@@ -256,7 +274,6 @@ public static class CgSpeaker
 
         // 播不播由游戏表说了算（见方法注释）。查不到表（理论上不会：MovieInstance.Create 拿不到
         // 表就不会建实例、也就不会发这个事件）时按"不播"处理，只留一行日志说明，绝不猜。
-        var info = DescOf(sequenceId);
         if (info.Kind != BtlB1.ESequenceType.StorySequence)
         {
             A11yLog.Info($"[Cg] 进入剧情CG（seq={sequenceId}, movie={movieId}，"
@@ -302,6 +319,33 @@ public static class CgSpeaker
             A11yLog.Warning($"[Cg] 过场表查询异常 seq={sequenceId}: {ex.Message}");
             return (null, "", "");
         }
+    }
+
+    /// <summary><b>地名卡（区域名卡）判据</b>——2026-12-04 立，用户要求「把地名卡排除出进剧情cg的判定」。
+    ///
+    /// <para>过场表 <c>FUStMovieSequenceDesc</c> 476 条里，资产名 <c>MovieGraphPath</c> 含 <c>name</c> 的正好 30 条：
+    /// <c>CMG_hys_name_dzg</c>（丹灶谷）、<c>CMG_HFM02_Name_HFL</c>（黄风岭）、<c>CMG_name_zys</c>（紫云山）…
+    /// 全游戏每个地区一张；476 条逐条查过，**没有一条真过场的资产名带 name**，零误伤。</para>
+    ///
+    /// <para>为什么不能当 CG（解包实锤，2026-12-04）：它引用的是 <c>Sequence/Lite/LS_*name*</c> 轻量序列，
+    /// 序列里只有一条地标 BGM 轨（<c>MovieSceneAkAudioEventTrack</c> → <c>EVT_music_landmark_*</c>）
+    /// 和一条 <c>BSNS_ShowSpecialUIV2</c>（<c>UIPageID = EUIPageType::Name</c>、
+    /// <c>NotifyStateNameForShow</c> = 地区名）；无镜头、无演员、无对白——
+    /// 就是"进新地区时弹一下地名 + 放一段地标音乐"。真过场走 <c>Sequence/InGameCinematic/</c>。</para>
+    ///
+    /// <para>实机证据：2026-12-04 02:20:53（第五章跳崖落地，seq=50309001/movie=1）只发开始、
+    /// 结束事件一次都没有，IsInCg 卡到 10 分钟超时才复位，这十分钟里导航/声呐/自动转视角全哑。</para>
+    ///
+    /// <para>判据用游戏表自己的资产名，**不维护 id 清单**：含 <c>name</c>（不分大小写）即算。</para></summary>
+    static bool IsNameCard(string? graphPath)
+        => !string.IsNullOrEmpty(graphPath) && graphPath!.IndexOf("name", StringComparison.OrdinalIgnoreCase) >= 0;
+
+    /// <summary>资产名（路径最后一段，日志用；空则"无"）。</summary>
+    static string AssetName(string? graphPath)
+    {
+        if (string.IsNullOrEmpty(graphPath)) return "无";
+        int i = graphPath!.LastIndexOf('/');
+        return i >= 0 && i + 1 < graphPath.Length ? graphPath.Substring(i + 1) : graphPath;
     }
 
     /// <summary><b>打 boss 的中段/收尾过场</b>判据（2026-11-04 晚间立，2026-11-06 夜间收窄）。
@@ -371,7 +415,8 @@ public static class CgSpeaker
 
     /// <summary>CG 结束：不播报（用户要求），只在最后一段退出时解除导航静默。
     /// 来源 = MovieInstance/MovieState_Finished.Enter（参数顺序与开始事件一致）。
-    /// 没收到过开始事件的"野结束"不改状态，只记一行日志。</summary>
+    /// 没收到过开始事件的"野结束"不改状态，只记一行日志；地名卡（见 <see cref="IsNameCard"/>）
+    /// 本来就不记账，它的结束单独说清楚，别混成"野结束"。</summary>
     static void OnMovieEnd(int sequenceId, int movieId)
     {
         bool known, last;
@@ -383,8 +428,17 @@ public static class CgSpeaker
             last = activeCount == 0;
             if (activeCount == 0) { IsInCg = false; _warnedLong = false; }
         }
-        if (last) A11yLog.Info($"[Cg] 剧情CG结束（seq={sequenceId}, movie={movieId}）");
-        else if (!known) A11yLog.Info($"[Cg] 收到没有对应开始的 CG 结束（seq={sequenceId}, movie={movieId}），不影响 CG 状态（当前在放 {activeCount} 段）");
+        if (!known)
+        {
+            // 2026-12-04：地名卡不记账，所以它的结束必然"账里没有"——单列一行，免得看着像漏发的野结束
+            var info = DescOf(sequenceId);
+            if (IsNameCard(info.Path))
+                A11yLog.Info($"[Cg] 地名卡结束（seq={sequenceId}, movie={movieId}，{AssetName(info.Path)}）"
+                             + "——本来就不算 CG，忽略");
+            else
+                A11yLog.Info($"[Cg] 收到没有对应开始的 CG 结束（seq={sequenceId}, movie={movieId}），不影响 CG 状态（当前在放 {activeCount} 段）");
+        }
+        else if (last) A11yLog.Info($"[Cg] 剧情CG结束（seq={sequenceId}, movie={movieId}）");
         else A11yLog.Info($"[Cg] 一段 CG 结束（seq={sequenceId}, movie={movieId}），还剩 {activeCount} 段");
     }
 
