@@ -1,6 +1,4 @@
 using WkAccess.A11y;
-using WkAccess.A11y.UE;    // WkUtils.GetControlledPawn（自愈对账要量"角色动没动"）
-using WkAccess.A11yMod;    // GameFrameTick（自愈的那一拍）、MenuGate（游戏现在能不能玩）
 using b1.EventDelDefine;
 
 namespace WkAccess.BM.UI;
@@ -71,19 +69,6 @@ namespace WkAccess.BM.UI;
 /// CG 结束不播报；不提示能否跳过。
 /// 兜底：切场景复位 + 超时强制复位（防事件漏发把导航永久静默）。
 ///
-/// <para><b>2026-12-04 实机事故 → 加"界面自愈"</b>（用户：第五章「火燎二关 → 丹灶谷-谷口」走到末尾触发跳崖剧情，
-/// CG 放完声呐/导航/自动转视角全哑了，热重载两次都不行）：罪魁是 <c>seq=50309001</c>——
-/// 跳崖那段 <c>50105101</c> 的 Begin/End 都正常，但它紧跟着的 <c>50309001</c> **只来了 Begin、End 一次都没来过**
-/// （00:43 那次、01:48 那次、01:55 那次，三次全是同一个 seq，依次是 movie=2/5/7；它每次都是"跳崖之后那一段"，
-/// 判断是玩家被演出挪到新地图分块后电影实例被销毁、Finished 状态没走到）。旧兜底只有"单段 CG 超过 10 分钟强制复位"，
-/// 于是那 10 分钟里 <see cref="IsInCg"/> 一直是真：<c>RouteFollower</c> 整轮挂起、声呐不响、自动转视角不接。
-///
-/// <para>修法不猜 id、不看时长，只用**游戏自己的"现在能不能玩"**：CG 期间每秒对一眼
-/// <see cref="MenuGate.CanOpenInBattle"/>（战斗主界面在台上 + 没有输入型页面 + 输入态=GameOnly），
-/// 若它连续 <see cref="HealSustainMs"/> 毫秒都为真、且这期间<b>角色自己挪了 <see cref="HealMoveCm"/> 厘米以上</b>
-/// （CG 里玩家动不了；被演出搬走那种又不会过 CanOpenInBattle），就判定"结束事件漏发"，当场复位并写 Warning。
-/// 两道条件缺一不可：只有前者可能把"能在剧情里走动"的对话误判成结束；加上后者，"人真的在跑"才复位。</para>
-///
 /// 2026-09-20 实机修复（用户反馈"CG 里声呐照叮"）：**电影事件集挂在 GameState 上，随地图重建**——
 /// 反编译实锤 `BGS_EventCollectionCS.Get` = `UGameplayStatics.GetGameState(WorldCtx)?.GameEventCollection`，
 /// 而 GameState 每张地图一份、换图就是新对象。旧代码 `_subscribed` 一旦为真就永不重订（只有 mod 重载
@@ -110,22 +95,6 @@ public static class CgSpeaker
 
     /// <summary>超时检查节流（毫秒）。</summary>
     const int PollIntervalMs = 15000;
-
-    // ── 自愈对账（2026-12-04，见类注释）──────────────────────────────────────────────
-    /// <summary>"游戏能玩了"要连续保持这么久才复位（毫秒）：挡住 CG 起点/终点那一两拍的过渡抖动。</summary>
-    const int HealSustainMs = 6000;
-    /// <summary>这期间角色至少自己挪这么远（厘米）才认"人真的在跑"——CG 里玩家动不了。</summary>
-    const float HealMoveCm = 300f;
-    /// <summary>自愈对账的节拍（毫秒）：只在"有 CG 在放"期间登记，平时零开销。</summary>
-    const int HealTickMs = 1000;
-
-    /// <summary>自愈对账那一条登记项（不在 CG 状态里时为 null）。</summary>
-    static GameFrameTick.Entry? _healTick;
-    /// <summary>"游戏能玩了"从哪一刻开始连续成立（0 = 还没成立）。</summary>
-    static long _healOpenSince;
-    /// <summary>起点位置（用来量这期间角色挪了多远）。</summary>
-    static FVector _healFromPos;
-    static bool _healHasRef;
 
     static readonly object Sync = new();
     /// <summary>正在放的 CG：键 = (SequenceId, MovieId) 合成 long（见 PairKey），值无意义。
@@ -279,7 +248,6 @@ public static class CgSpeaker
             first = activeCount == 1;   // 之前没有别的 CG 在放 → 这是第一段（只影响日志怎么写）
             IsInCg = true;
         }
-        EnsureHealTick();   // 2026-12-04：CG 期间每秒对一眼"游戏其实已经能玩了没有"（幂等）
         if (!first)
         {
             A11yLog.Info($"[Cg] 又一段 CG 开始（seq={sequenceId}, movie={movieId}，当前 {activeCount} 段在放）");
@@ -415,7 +383,6 @@ public static class CgSpeaker
             last = activeCount == 0;
             if (activeCount == 0) { IsInCg = false; _warnedLong = false; }
         }
-        if (last) StopHealTick();
         if (last) A11yLog.Info($"[Cg] 剧情CG结束（seq={sequenceId}, movie={movieId}）");
         else if (!known) A11yLog.Info($"[Cg] 收到没有对应开始的 CG 结束（seq={sequenceId}, movie={movieId}），不影响 CG 状态（当前在放 {activeCount} 段）");
         else A11yLog.Info($"[Cg] 一段 CG 结束（seq={sequenceId}, movie={movieId}），还剩 {activeCount} 段");
@@ -426,7 +393,6 @@ public static class CgSpeaker
     {
         int was;
         lock (Sync) { was = _active.Count; _active.Clear(); IsInCg = false; _lastBeginTick = 0; _warnedLong = false; }
-        StopHealTick();
         if (was > 0) A11yLog.Info($"[Cg] 电影全部终止（原有 {was} 段 CG），CG 状态清零");
     }
 
@@ -435,88 +401,7 @@ public static class CgSpeaker
     {
         int was;
         lock (Sync) { was = _active.Count; _active.Clear(); IsInCg = false; _lastBeginTick = 0; _warnedLong = false; }
-        StopHealTick();
         if (was > 0) A11yLog.Info($"[Cg] CG 状态复位（{reason}，原有 {was} 段）");
-    }
-
-    // ── 自愈对账（2026-12-04）：结束事件漏发时别把导航/声呐永久静默 ────────────────────────
-
-    /// <summary>登记"每秒对一眼"的那一条（只在有 CG 时存在；重复调用无副作用）。
-    /// <b>只能在游戏线程调</b>——<see cref="OnMovieBegin"/> 由游戏的事件派发进来，正好是游戏线程。</summary>
-    static void EnsureHealTick()
-    {
-        if (_healTick != null) return;
-        try
-        {
-            _healTick = GameFrameTick.Register("[Cg] 自愈对账（结束事件漏发）", HealTickMs, HealTick);
-            A11yLog.Info("[Cg] 已挂 CG 自愈对账：CG 期间每秒对一眼「游戏能否操作」，能操作且人在跑就判结束事件漏发、当场复位");
-        }
-        catch (Exception ex) { A11yLog.Warning($"[Cg] 自愈对账登记失败: {ex.Message}"); }
-    }
-
-    /// <summary>摘掉自愈对账那一条（CG 结束 / 复位 / 卸载都走这里）。</summary>
-    static void StopHealTick()
-    {
-        var e = _healTick;
-        _healTick = null;
-        if (e != null) { try { GameFrameTick.Unregister(e); } catch { } }
-        lock (Sync) { _healOpenSince = 0; _healHasRef = false; }
-    }
-
-    /// <summary>自愈对账的一拍（游戏线程，1 秒一次）。判据见类注释：<b>游戏能玩 + 角色真的在动</b>，缺一不可。</summary>
-    static void HealTick()
-    {
-        try
-        {
-            if (!IsInCg) { StopHealTick(); return; }
-            bool playable = MenuGate.CanOpenInBattle(out string why);
-            var player = playable ? WkUtils.GetControlledPawn() : null;
-            if (!playable || player == null || player.IsDestroyed)
-            {
-                lock (Sync) { _healOpenSince = 0; _healHasRef = false; }
-                return;
-            }
-            var pos = player.GetActorLocation();
-            long now = (long)Environment.TickCount;
-            long held;
-            float moved;
-            lock (Sync)
-            {
-                if (_healOpenSince == 0) { _healOpenSince = now; _healFromPos = pos; _healHasRef = true; return; }
-                held = unchecked(now - _healOpenSince);
-                moved = _healHasRef ? DistCm(pos, _healFromPos) : 0f;
-            }
-            if (held < HealSustainMs || moved < HealMoveCm) return;
-
-            string ids = ActiveIds();
-            A11yLog.Warning($"[Cg] CG 状态自愈：游戏已回到可操作状态（{why}），近 {held / 1000.0:F0} 秒角色自己挪了 "
-                            + $"{moved / 100f:F1}m → 判结束事件漏发（残留 {ids}），复位 CG 状态，导航/声呐/自动转视角恢复");
-            Reset($"自愈：结束事件漏发（残留 {ids}）");
-        }
-        catch (Exception ex) { A11yLog.Warning($"[Cg] 自愈对账异常: {ex.Message}"); }
-    }
-
-    /// <summary>两点三维距离（厘米）。</summary>
-    static float DistCm(FVector a, FVector b)
-    {
-        float dx = a.X - b.X, dy = a.Y - b.Y, dz = a.Z - b.Z;
-        return (float)System.Math.Sqrt(dx * dx + dy * dy + dz * dz);
-    }
-
-    /// <summary>当前记账里的 (seq/movie) 清单（日志用；没解锁就给"无"）。</summary>
-    static string ActiveIds()
-    {
-        lock (Sync)
-        {
-            if (_active.Count == 0) return "无";
-            var sb = new System.Text.StringBuilder();
-            foreach (long k in _active)
-            {
-                if (sb.Length > 0) sb.Append("、");
-                sb.Append((int)(k >> 32)).Append('/').Append((int)(uint)k);
-            }
-            return sb.ToString();
-        }
     }
 
     /// <summary>超时兜底（SceneMonitor.OnTick 每轮调用，内部节流）：万一结束事件没来，
@@ -535,8 +420,8 @@ public static class CgSpeaker
         if (held >= 60000 && !warned)
         {
             lock (Sync) _warnedLong = true;
-            // 长过场是正常的（章节收尾 CG 能到两三分钟）；这行只是给排查留证据（2026-12-04 起带上残留的 seq/movie）
-            A11yLog.Info($"[Cg] CG 状态已持续 60 秒（残留 {ActiveIds()}；若是长过场属正常；若画面早没在放 CG，请把这行日志反馈）");
+            // 长过场是正常的（章节收尾 CG 能到两三分钟）；这行只是给排查留证据
+            A11yLog.Info("[Cg] CG 状态已持续 60 秒（若是长过场属正常；若画面早没在放 CG，请把这行日志反馈）");
         }
         if (held >= MaxCgMs) Reset($"超时 {MaxCgMs / 1000} 秒没收到结束事件");
     }
