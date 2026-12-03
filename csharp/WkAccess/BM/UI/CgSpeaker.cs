@@ -340,12 +340,16 @@ public static class CgSpeaker
     static bool IsNameCard(string? graphPath)
         => !string.IsNullOrEmpty(graphPath) && graphPath!.IndexOf("name", StringComparison.OrdinalIgnoreCase) >= 0;
 
-    /// <summary>资产名（路径最后一段，日志用；空则"无"）。</summary>
+    /// <summary>资产名（路径最后一段，去掉 <c>.对象名'</c> 尾巴，日志用；空则"无"）。</summary>
     static string AssetName(string? graphPath)
     {
         if (string.IsNullOrEmpty(graphPath)) return "无";
-        int i = graphPath!.LastIndexOf('/');
-        return i >= 0 && i + 1 < graphPath.Length ? graphPath.Substring(i + 1) : graphPath;
+        string s = graphPath!;
+        int slash = s.LastIndexOf('/');
+        if (slash >= 0 && slash + 1 < s.Length) s = s.Substring(slash + 1);
+        int dot = s.IndexOf('.');          // 表里存的是 BED_MovieAsset'/…/CMG_x.CMG_x'，掐掉后面那截
+        if (dot > 0) s = s.Substring(0, dot);
+        return s.TrimEnd('\'');
     }
 
     /// <summary><b>打 boss 的中段/收尾过场</b>判据（2026-11-04 晚间立，2026-11-06 夜间收窄）。
