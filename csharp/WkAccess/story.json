@@ -491,6 +491,7 @@
       {
         "name": "主线",
         "route": [
+          { "name": "花果山初始点", "kind": "interact", "x": 125926.914, "y": 127668.45, "z": 17101.207, "note": "2026-12-04 用户要求新增：第六章的玩家初始点，插在主线最前面（山脚-青嶂道之前），补「每章都有一个初始点、初始点后面才是本章第一个土地庙」这个结构。坐标来源＝解包游戏 pak（CUE4Parse 自建 tools/MapDump）：/Game/00Main/Maps/BYS/BYS_persistentlevel.umap 共 947 个导出，里面只有这一个 PlayerStart —— actor `PlayerStart_2`（bNetStartup=true），根组件 CollisionCapsule 的 RelativeLocation=(125926.914,127668.45,17101.207)、Yaw=−77.13°、Pitch=Roll=0；这也就是天命人进第六章落地站的地方。旁证：第三方社区地图（areas.json map 98）标的「花果山起点」(125766,127770,17179) 与它差平面 1.90m／高 0.78m —— 方向对、数不准，以 PlayerStart 为准。本站 kind=interact、无 unitId、自带坐标 → 解析走「站点自带坐标」这一层，不查 areas.json、不会播「坐标可能不准」。附近参照（同批解包，单位米）：青嶂道招魂幡（庙表 ID=9800，actor BP_RebirthPointZhaoHunFanBase_C_1）在出生点东南 36.58m、低 11.14m（下坡约 30%）；青嶂道土地庙本体（ID=9801，actor RebirthPoint_HFS_C_1）在 304.51m 外、低 28.20m；幡与庙相隔 281.82m（第六章这张图幡与庙不在一处，其他章一般只差几十米）。用途：当「初始点 → 山脚-青嶂道」这条边的起点 —— 第六章开局这段还没有任何内置路线，录到就能进网。z 记的是 PlayerStart 组件高度，实机落地时角色 z 可能高 0.7~1m，不影响导航（端点闸门高差容差 5m）。" },
           { "name": "山脚-青嶂道", "kind": "shrine" },
           { "name": "王灵官", "kind": "boss", "note": "击败获筋斗云" },
           { "name": "大圣套装宝箱", "kind": "interact", "x": 130265, "y": 129817, "z": 19078 },
