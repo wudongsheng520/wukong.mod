@@ -39,3 +39,8 @@ release/
 
 # runtime �ҹ�/���� DLL ����ֿ�浵����������ʹ���ã�
 !csharp/WkAccess/runtime/*.dll
+
+# backups/ 里只有「游戏目录-20261009」那份历史快照随仓库走（已入库）；
+# 其余本地备份/对照数据（chain-snapshot-*/ 等）不入库。
+backups/*
+!backups/游戏目录-20261009/
