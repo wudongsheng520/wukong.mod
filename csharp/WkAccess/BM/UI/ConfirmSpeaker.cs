@@ -71,6 +71,15 @@ namespace WkAccess.BM.UI;
 /// 声明的默认项 —— 那一声就把题面掐了（实测题面开口后 33ms / 298ms / 1466ms / 1499ms）。
 /// 要重做先读 <c>docs/LESSONS-确认弹窗题面抢断.md</c>：口径（题面期间选项播报要不要压后）
 /// 得先定，光在这个类里加判据堵不住。
+///
+/// <para><b>2026-12-05 按那条 LESSONS 的说法重做，这次口径先定了（用户拍板 A）</b>：
+/// 用户原话「收到来自同一个窗口的文字变化回调时，直接当一个新窗口来念」——对，第二问题面
+/// 本来就该像新弹窗：先念整句、选项等念完。之前的漏洞是**探针那条腿没有"题面还没念完"这道闸**
+/// （焦点链路 <see cref="OnFocusButton"/> 有），于是换文字时 <see cref="Tick"/> 念完题面、同一拍
+/// <see cref="ProbeOptions"/> 就把上一问残留的「确定」报了出去，题面被掐。修法只有一条：
+/// 题面开口时记下自估念完的时刻 <see cref="_speechUntil"/>，在那之前**没人按键的**选项变化
+/// 一律只立基线不出声（<see cref="SpeechActive"/>）；玩家真按了方向键则由
+/// <see cref="NotifyPlayerNav"/> 立刻清闸，以玩家为准。零轮询、零新增订阅。</para>
 /// </summary>
 public static class ConfirmSpeaker
 {
@@ -156,6 +165,9 @@ public static class ConfirmSpeaker
     public static bool OnFocusButton(string text)
     {
         if (_handling && !_announced) return false;
+        // 题面念着、没人按键：游戏自己挪焦点（上一问残留 → 默认项）不算切换，别出声抢断。
+        // 玩家真按键时 NotifyPlayerNav 已经把闸清掉，这里自然放行（口径 A：以玩家为准）。
+        if (_handling && SpeechActive) return false;
         return TryClaimOptionSpeech(text, byFocus: true);
     }
 
@@ -304,6 +316,8 @@ public static class ConfirmSpeaker
         _optionSpokenName = null;
         _optionSpokenTick = 0;
         _optionSpokenByFocus = false;
+        _speechUntil = 0;
+        _optionHeldLogged = false;
         _tries = 0;
     }
 
@@ -348,6 +362,8 @@ public static class ConfirmSpeaker
         _optionSpokenName = null;
         _optionSpokenTick = 0;
         _optionSpokenByFocus = false;
+        _speechUntil = 0;
+        _optionHeldLogged = false;
         _tries = 0;
         // 2026-10-12 修：事件接管的是"**每 200ms 重复探**选项"，不是"这一次朗读"——
         // 整句题面只在 Tick 里念（本文件唯一的整句 Speak）。所以表照起，
@@ -380,6 +396,8 @@ public static class ConfirmSpeaker
         _optionSpokenName = null;
         _optionSpokenTick = 0;
         _optionSpokenByFocus = false;
+        _speechUntil = 0;
+        _optionHeldLogged = false;
         _tries = 0;
         StopTimer();
     }
@@ -449,6 +467,9 @@ public static class ConfirmSpeaker
                 A11yLog.Info($"[Confirm] 弹窗朗读: {text}");
                 try { SpeechHistory.Add(text!); } catch { }   // 复查记录（Ctrl+L）：弹窗挡住流程，没听清还能翻回来
                 A11yTolk.Speak(text!, interrupt: true);
+                // 题面优先（2026-12-05）：从这一刻到自估念完，没人按键的选项变化一律不出声。
+                // 这样"同一实例换文字"（删存档第二问）就和新弹窗一个规矩：先念字，再报选项。
+                _speechUntil = unchecked(Environment.TickCount + A11yTolk.EstimateSpeechMs(text));
             }
         }
 
@@ -478,10 +499,31 @@ public static class ConfirmSpeaker
     static int _optionSpokenTick;       // 那次念的时刻（Environment.TickCount）
     static bool _optionSpokenByFocus;   // 那次是不是焦点链路念的（探针据此判断能不能退休）
 
+    // ── 题面优先（2026-12-05："同一窗口换文字"当新窗口念，选项等题面念完）──
+    // 用户原话（12-05）：「收到来自同一个窗口的文字变化回调时，直接当一个新窗口来念」。
+    // 口径（用户拍板 A）：玩家自己按方向键 → 题面立刻让路、照给切换反馈；
+    // 没人按、游戏自己把焦点挪回默认项的那一下 → 压着不出声。
+    static int _speechUntil;            // 题面自估念完的时刻（0=没在念；差值比较防 TickCount 变负）
+    static bool _optionHeldLogged;      // "题面念着，选项先不出声"只留一条痕
+
     /// <summary>第一拍读数在多久之内算"刚开"：用它区分"游戏给的默认焦点"（跟数据声明的默认项
     /// 一致 → 静默，免得刚念完整句又重复报一遍默认项）和"玩家自己按键才出现的焦点"
     /// （读数晚到或者跟声明不符 → 播报，宁可多报不漏报）。</summary>
     const int FreshWindowMs = 600;
+
+    /// <summary>题面自估还没念完。为真时：<b>没人按键的</b>选项变化一律先不出声
+    /// （只悄悄立基线），等题面念完再放行——这就是"同一窗口换文字也当新窗口念"的门闩。</summary>
+    static bool SpeechActive => _speechUntil != 0 && unchecked(_speechUntil - Environment.TickCount) > 0;
+
+    /// <summary>玩家真的按了菜单导航键（键盘 ↑↓←→，<see cref="A11yMod.KeyBindings"/> 那四个
+    /// 回调一进来就调这里）。语义（2026-12-05 用户拍板 A）：<b>以玩家为准</b>——
+    /// 题面正在念也立刻让路，这一次切换照常报；反过来"没人按、自己冒出来"的那一下
+    /// 由 <see cref="SpeechActive"/> 压住。只清闸，不开口。</summary>
+    public static void NotifyPlayerNav()
+    {
+        if (!_handling) return;
+        _speechUntil = 0;
+    }
 
     /// <summary>抢这条选项名的播报权：抢到 → 可以出声；没抢到（窗口内同名刚念过）→ 闭嘴。
     /// 只按"同名"去重：左右来回切时名字是交替的，不会误伤真正的新切换。</summary>
@@ -635,6 +677,22 @@ public static class ConfirmSpeaker
     static void AnnounceSelection(int sel)
     {
         if (sel < 0) return;
+
+        // 题面念着、而且没人按键（玩家按键会先走 NotifyPlayerNav 把这个闸清掉）：
+        // 这一下多半是游戏自己把焦点从上一问的残留挪回默认项 —— 只立基线，不出声。
+        // 第二问"同一实例换文字"时，这一条让它和新弹窗一样：先把整句念完，选项等念完再报。
+        if (SpeechActive)
+        {
+            _selObserved = true;
+            _selIndex = sel;
+            if (!_optionHeldLogged)
+            {
+                _optionHeldLogged = true;
+                var held = sel == 0 ? _confirmName : (sel == 1 ? _cancelName : _backName);
+                A11yLog.Info($"[Confirm] 题面还在念，选项先不出声（基线={held ?? "?"}）");
+            }
+            return;
+        }
 
         // 基线由 ReadDialog 按 DefaultBtnId 算好（照抄游戏规则：0 → 确定，其余 → 取消），
         // 所以这里不再"开头三拍看引擎读到谁"去猜。四种收尾：

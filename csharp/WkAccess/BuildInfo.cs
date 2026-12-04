@@ -2215,6 +2215,30 @@ internal static class BuildInfo
     ///   **待实机验收**：`F2` 开菜单 → 退格一次回线路表（日志 `[NavMenu] 退格：站点表 → 线路表`）→
     ///   再退格退出菜单；站点表里按 `→` 进传送确认后按退格 = 取消且回到菜单；菜单开着时退格**不再打开声呐**。
     ///   版本号本轮不动。
+    /// 2026-12-05 **确认弹窗"同一窗口换文字"按新窗口念：题面优先，选项等念完**（用户：标题画面删存档，
+    ///   「该存档将被删除，确定吗？」按确定后换成「存档删除后将永久消失，真的确定吗？」，一个字听不到；
+    ///   用户拍板口径 A）。**零轮询**，没有新增定时器、没有新增订阅：
+    ///   ① **病根不是"没回调"**：`DSConfirm.Info` 的 `OnValueChanged` 早在 2026-10-10 就订上了
+    ///      （`A11yMod\Patches\UIConfirm.cs`）。12-05 00:44 实机日志证明确实 0.2 秒就拿到第二问题面并念了；
+    ///      是同一毫秒 `ProbeOptions` 又报了一声「确定」（上一问的残留，跟 `DefaultBtnId=1` 声明的「取消」
+    ///      不符，`AnnounceSelection` 走了"宁可多报"那条），`Speak(interrupt:true)` 把 18 个字的题面掐了。
+    ///      与 `docs\LESSONS-确认弹窗题面抢断.md`（2026-10-07 两轮失败）同一个病根。
+    ///   ② **修法**：新增 `_speechUntil`（题面自估念完的时刻，`A11yTolk.EstimateSpeechMs`）与 `SpeechActive`。
+    ///      题面念着时，探针 `<see cref="ConfirmSpeaker"/>` 的 `AnnounceSelection` 与焦点链路 `OnFocusButton`
+    ///      收到的**无人按键**选项变化一律只立基线、不出声；题面念完自动放行。这样"同一实例换文字"
+    ///      就和新弹窗一个规矩：先念整句，再报选项。
+    ///   ③ **口径 A（用户拍板）**：玩家自己按方向键 → `ConfirmSpeaker.NotifyPlayerNav()`
+    ///      （`KeyBindings` 的 ↑↓←→ 四个回调开头各一句）立刻清闸、照给切换反馈；
+    ///      只有"没人按、游戏自己把焦点挪回默认项"的那一下压住。手柄在 UI 里方向由引擎直接驱动、
+    ///      Mod 收不到按键事件，这一版只认键盘方向键。
+    ///   ④ **没动**：题面订阅、`MaybeWatch` 的"换文字就重念"、`FreshWindowMs`、探针退休、600ms 回声去重、
+    ///      那支 200ms 表（只负责题面晚绑定重试，念完即撤）。
+    ///   构建 0 错误（35 个可空性警告，与上一版逐条相同），DLL 已部署（与 bin 哈希一致）。
+    ///   **待实机验收**：标题画面删一个存档 → `R` → 题面念完 → 按左右切「确定/取消」有反馈；
+    ///   按「确定」进第二问，应先完整念出「存档删除后将永久消失，真的确定吗？」（日志
+    ///   `[Confirm] 题面还在念，选项先不出声（基线=确定）`），不再被「确定」抢断；
+    ///   题面念的约 3 秒内主动按左右 → 题面让路、切换照报。
+    ///   版本号本轮不动。
     internal const string ModVersion = "26.11.29.5";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

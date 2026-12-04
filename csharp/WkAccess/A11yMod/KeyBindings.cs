@@ -445,6 +445,8 @@ internal static class KeyBindings
     /// —— 设置菜单那一支不记（它自己的动作日志已经够用），免得方向键把日志刷满。</para></summary>
     static void OnUpKey()
     {
+        // 玩家真按了导航键（2026-12-05）：确认弹窗那边"题面优先"的闸立刻让路
+        ConfirmSpeaker.NotifyPlayerNav();
         // 串链菜单（开发功能，F4）：开着时整表归它；没开返回 false，下面一个字不变
 #if !WKA_STABLE
         if (MainLineChainRecorder.HandleUp()) return;
@@ -459,6 +461,7 @@ internal static class KeyBindings
     /// <summary>↓：同 ↑ 的四级分发（复查下一条 / 菜单下一项 / 属性菜单下一项 / 剧情下一站）。</summary>
     static void OnDownKey()
     {
+        ConfirmSpeaker.NotifyPlayerNav();   // 同 ↑（玩家按键 → 题面让路，口径 A）
 #if !WKA_STABLE
         if (MainLineChainRecorder.HandleDown()) return;   // 串链菜单（同 ↑）
 #endif
@@ -473,6 +476,7 @@ internal static class KeyBindings
     /// 复查门/剧情菜单里没有左键功能 → 静默。</summary>
     static void OnLeftKey()
     {
+        ConfirmSpeaker.NotifyPlayerNav();   // 同 ↑
         if (SettingsMenu.IsOpen) { SettingsMenu.OnLeft(); return; }
         if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
         {
@@ -485,6 +489,7 @@ internal static class KeyBindings
     /// 2026-10-03 用户键位表：「→：剧情菜单内传送选中的站点」。</summary>
     static void OnRightKey()
     {
+        ConfirmSpeaker.NotifyPlayerNav();   // 同 ↑
         if (SettingsMenu.IsOpen) { SettingsMenu.OnRight(); return; }
         if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm)
         {
