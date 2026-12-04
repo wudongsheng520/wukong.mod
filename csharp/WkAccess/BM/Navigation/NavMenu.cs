@@ -161,6 +161,12 @@ public static class NavMenu
     static int _lineSel;                         // 当前线路下标（站点表态用）
     static bool _inStations;                     // false=在线路表选线路；true=在站点表选站点
 
+    /// <summary>退格防抖（毫秒）：与设置菜单 <c>SettingsMenu.KEY_GUARD_MS</c> 同值同口径
+    /// （2026-12-05 退格"返回上一级"照设置菜单写，见 <see cref="OnBackspace"/>）。</summary>
+    const int BackGuardMs = 150;
+    /// <summary>上一次退格的时刻（TickCount；0 = 还没按过。TickCount 可为负，所以判断要配 != 0）。</summary>
+    static int _lastBackAt;
+
     // ── 传送确认状态（2026-08-18；锁定点来源 2026-08-23）──
     /// <summary>传送确认当前选中的选项：true=确认，false=取消（十字键左右指定，2026-09-19 二改恢复十字键）。</summary>
     static bool _teleportChoice;
@@ -346,6 +352,51 @@ public static class NavMenu
             return;
         }
         OpenStoryMenu();
+    }
+
+    /// <summary>退格（Backspace）：剧情站点菜单里"返回上一级"（2026-12-05 用户要求，
+    /// 照设置菜单 <see cref="SettingsMenu.OnBack"/> 那套逐层退）。
+    ///
+    /// <para><b>层级与长按上键那套完全一致</b>（两处改的是同一组状态，不会分叉）：
+    /// 站点表 → 线路表 → 退出菜单；传送确认框 → 取消（剧情菜单来源回菜单、锁定点来源回空闲）。
+    /// 也就是说"按一下退格" = "长按一下上键"，只是少记一个键位。</para>
+    ///
+    /// <para><b>用户原话</b>：「我有几次在操作剧情站点表的时候，我习惯性想按退格键返回，结果没能返回上级」，
+    /// 而且这一下当时落到了路标声呐上（<c>WaypointSonar.HandleBackspace</c>）——菜单没退、声呐反而被打开了。
+    /// 所以调用点必须排在声呐之前（<see cref="A11yMod.UIActionBack.OnBackspace"/> 里那条顺序有注释）。</para>
+    ///
+    /// <para>返回 true = 这一下归剧情菜单（调用方就此打住）；菜单没开着返回 false = 退格照旧往下走，
+    /// 原来的路（声呐 / 返回上一层）一个字不改。</para></summary>
+    public static bool OnBackspace()
+    {
+        if (CurrentMode == Mode.Idle) return false;
+        // 按住连发只退一层（150ms 逐键防抖，与设置菜单同值）：退格是"退一层"，一秒退好几层会直接退出菜单
+        int now = Environment.TickCount;
+        if (_lastBackAt != 0 && now - _lastBackAt < BackGuardMs) return true;
+        _lastBackAt = now;
+
+        if (CurrentMode == Mode.TeleportConfirm)
+        {
+            bool fromLock = _teleportPending != null;
+            A11yLog.Info($"[NavMenu] 退格：取消传送确认（{(fromLock ? "锁定点来源 → 回空闲" : "剧情菜单来源 → 回菜单")}）");
+            ExitTeleportConfirm();
+            Speak("已取消传送");
+            return true;
+        }
+
+        // Selecting：站点表 → 线路表 ／ 线路表 → 退出菜单（与 OnUpLongPress 的那两个分支逐字对应）
+        if (_inStations)
+        {
+            _inStations = false;
+            _sel = _lineSel;
+            _menuCount = _lines?.Count ?? 0;
+            A11yLog.Info("[NavMenu] 退格：站点表 → 线路表");
+            Speak("返回线路列表，" + SpeakCurrentText());
+            return true;
+        }
+        A11yLog.Info("[NavMenu] 退格：线路表 → 退出剧情菜单");
+        Exit("退出导航");
+        return true;
     }
 
     /// <summary>
