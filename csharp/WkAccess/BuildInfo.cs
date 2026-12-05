@@ -2289,7 +2289,15 @@ internal static class BuildInfo
     ///   已发布的稳定包 26.12.05 里这一行还是 `ch <= 4`，要把这个改动进包得再打一版。
     ///   **待实机验收**：在第五章（火焰山 / 碧水洞）对一个没有单条直达线的站点发起导航，
     ///   日志应出现 `[规划] 网已建：… 内置路线 N 条` 与 `[规划] 换乘 N 次｜…`。
-    internal const string ModVersion = "26.12.05";
+    /// 2026-12-05 **稳定版 26.12.5.3 打包并上传附件区**（用户：「打包最新稳定版压缩包到仓库附件去，
+    ///   版本号：26.12.5.3，弄好同步云仓库」）——
+    ///   ① 版本号 `26.12.05` → **`26.12.5.3`**（用户指定写法，不补零）。内容 = 12-05 那批 ＋
+    ///      **路线规划器扩到第五章**（`AppliesHere` 上限 4 → 5，提交 `54f3728`）；相对 26.12.05 只多这一件。
+    ///   ② `更新日志.txt` 顶部加 v26.12.5.3 一节；`安装说明.txt` 标题改版本、第三节整段换成这一版
+    ///      （第五章规划器讲清楚 + 上一版内容一句带过）。
+    ///   ③ 打包 `tools\package-stable.ps1 -Version 26.12.5.3`；上传 `tools\release-upload.ps1`
+    ///      （tag `v26.12.5.3`，另挂 `操作键位说明.txt` → `WkAccess-keybindings.txt`）。
+    internal const string ModVersion = "26.12.5.3";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
