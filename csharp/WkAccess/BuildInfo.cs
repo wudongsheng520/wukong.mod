@@ -2239,6 +2239,27 @@ internal static class BuildInfo
     ///   `[Confirm] 题面还在念，选项先不出声（基线=确定）`），不再被「确定」抢断；
     ///   题面念的约 3 秒内主动按左右 → 题面让路、切换照报。
     ///   版本号本轮不动。
+    /// 2026-12-05 **全仓再扫一遍冗余代码，并说清那 35 个警告**（用户：「全量去扫描游戏用的这个 MOD 的代码，
+    ///   看看有没有需要清理的冗余代码？注意谨慎判断，不要弄出新的 bug，顺便给我大白话解释下那 35 个警告」）——
+    ///   ① 扫法：189 个 `.cs`、281 个类型声明、5 064 个成员声明逐个核引用（去注释、去字符串后计数，
+    ///      再对"只在字符串插值里出现"的那批逐个回原文复核）；另扫成块注释掉的代码、`#if DEBUG`、
+    ///      调试常量、TODO/FIXME、随包数据文件与读取方的一一对应。
+    ///   ② **能安全删的只有 4 处，已删（共 18 行，行为零变化）**：
+    ///      `ItemCap.Sum`（章级合计，一直没人调，菜单用的都是 `Get`）、
+    ///      `RebirthPointLibrary.Lock`（声明了从没 `lock` 过）、
+    ///      `MainLineChainRecorder.MenuOpen` / `Busy`（键位分发改走 `HandleUp/HandleEnter/…` 之后没人读了）、
+    ///      `PerfRecorder.Active`（`ModMain.DeInit` 直接调 `Stop()`，不读它）。
+    ///      后三个都在 `#if !WKA_STABLE` / Stable 排除名单里的开发工具中，稳定包本来就不含。
+    ///   ③ **看着像死代码、实际不能删**（复核过，写下来免得下次又被扫出来）：8 个 `H_*` / `*Patch` 补丁类
+    ///      是 `PatchAll()` 反射挂上的；`XINPUT_GAMEPAD.sThumb*` / `dwPacketNumber` / `NvmlUtilization.Memory` /
+    ///      `NvmlMemory.Free` 是 P/Invoke 结构体布局（`XInputPoller.cs:1345` 原有注释已写明）；
+    ///      `Head` / `T` / `Prefix` / `AngleDiff` 这些只出现在字符串插值里，剥掉字符串就"看不见"了。
+    ///   ④ 其余 0 处：无成块注释掉的代码（`RouteFollower.cs:2122` 那 5 行是撤 CliffProbe 时留的装回说明）、
+    ///      无 `#if DEBUG`、无调试常量、无 TODO/FIXME；14 个随包数据文件每个都有读取方。
+    ///   ⑤ **35 个警告全是可空性（CS8600/01/02/03/04/18/25）**，与上一版逐条相同，不是错误、不影响运行：
+    ///      多数是 `string.IsNullOrEmpty(x) || x.Trim()` 这类写法——net472 的 BCL 没带可空标注，
+    ///      编译器不认这个收窄；另一部分是反射/游戏对象拿到 `object?` 传给声明成 `object` 的辅助方法
+    ///      （运行期本来就防了 null）。构建 0 错误，DLL 已部署。
     internal const string ModVersion = "26.11.29.5";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

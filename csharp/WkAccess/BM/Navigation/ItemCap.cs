@@ -55,12 +55,4 @@ public static class ItemCap
             return 1;
         }
     }
-
-    /// <summary>多个 id 的上限之和（章级"这一回总共几件"用）。查不到的按 1 计。</summary>
-    public static int Sum(IEnumerable<int> itemIds)
-    {
-        int sum = 0;
-        foreach (int id in itemIds) sum += Get(id);
-        return sum;
-    }
 }

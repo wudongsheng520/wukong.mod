@@ -85,9 +85,6 @@ public static class PerfRecorder
     static int _nGpu; static double _sumGpu;
     static double _maxCpuTemp = -1, _maxGpuTemp = -1;
 
-    /// <summary>正在录（<c>ModMain.DeInit</c> 与热重载也要看它）。</summary>
-    public static bool Active => _on;
-
     // ── 对外 ───────────────────────────────────────────────────────────────
     /// <summary>F4：开 / 关录制（<see cref="A11yMod.KeyboardHotkeys.TogglePerfRecord"/> 调）。
     /// 开：建文件并念「性能录制开始」；关：落盘收尾并念一句汇总。</summary>

@@ -49,7 +49,6 @@ public static class RebirthPointLibrary
     /// <summary>Boss/精英首见位置（2026-08-13）：归一化名 → 位置。Boss 无 ConfigID 全局表，
     /// 只能现场见过时记录（首见位置≈出生点附近）。</summary>
     static readonly Dictionary<string, FVector> _bossPos = new();
-    static readonly object Lock = new();
     static long _lastSaveMs;
     static long _lastCollectMs;
     static long _lastBossCollectMs;

@@ -77,12 +77,6 @@ internal static class MainLineChainRecorder
     static volatile bool _running;
     static volatile bool _stop;
 
-    /// <summary>串链菜单此刻开着没有（键位层分发用）。</summary>
-    public static bool MenuOpen => _menuOpen;
-
-    /// <summary>菜单开着或正在跑（键位层判"这一下归不归串链"用）。</summary>
-    public static bool Busy => _menuOpen || _running;
-
     static string FilePath => Path.Combine(
         AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "chain-record.jsonl");
 
