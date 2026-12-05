@@ -468,10 +468,11 @@ public static class ConfirmSpeaker
                 A11yLog.Info($"[Confirm] 弹窗朗读: {text}");
                 try { SpeechHistory.Add(text!); } catch { }   // 复查记录（Ctrl+L）：弹窗挡住流程，没听清还能翻回来
                 A11yTolk.Speak(text!, interrupt: true);
-                // 题面优先（2026-12-05）：从这一刻起压住"没人按的"选项变化，读屏念完（或最多到自估）
+                // 题面优先（2026-12-05）：从这一刻起压住"没人按的"选项变化，读屏念完（或最多到兜底上限）
                 // 立刻放行。判据与由来见 SpeechActive / 上面那段注释。
                 _titleAt = Environment.TickCount;
-                _titleEstimateMs = A11yTolk.EstimateSpeechMs(text);
+                // 兜底上限按"最慢合理语速"算（不是平均语速）：慢语速玩家也不能在标题没念完时被放行
+                _titleCapMs = TitleCapPadMs + text!.Length * TitleCapCharMs;
                 _navByPlayer = false;          // 新的一段题面：让路状态重新算（"同窗换文字"也走这里）
                 _optionHeldLogged = false;
             }
@@ -520,14 +521,28 @@ public static class ConfirmSpeaker
     // 现在改成三段判据（见 <see cref="SpeechActive"/>）：刚开口 400ms 一律压（防同一拍的残留探测），
     // 之后**按读屏真实状态**（Tolk 2.0 + NVDA 2026.3+ 能答 "IsSpeaking"，本机探测为"可用"），
     // 念完立刻放行；答不了的读屏就只压这 400ms。手柄十字键/左摇杆也接上了让路（见 XInputPoller）。
+    //
+    // 2026-12-05 夜二改（用户追问「是否念完标题只能用时长闸门来挡？那读屏语速慢的玩家呢？」）——
+    // 对，时长只能当兜底：真实判据是读屏自己的 IsSpeaking（念完即放行，跟语速无关）。
+    // 但兜底那道"最多压到自估"原来用的是 170ms/字的**平均**语速，**慢语速玩家会提前放行**（标题还在
+    // 念就放进选项）。现在兜底改成按"最慢合理语速 600ms/字 + 3 秒"算（12 字 → 10.2 秒），
+    // 慢语速也罩得住；读屏状态正常时这段根本用不上（一报"念完"就放行）。
+    // 兜底再长也不会把玩家憋住：玩家一按方向键（键盘/手柄）就由 NotifyPlayerNav 立刻让路。
     static int _titleAt;                // 题面开口时刻（TickCount；0 = 没在念）
-    static int _titleEstimateMs;        // 这一句的自估时长（到点一律放行，防读屏状态卡在 true）
+    static int _titleCapMs;             // 兜底上限：按"最慢合理语速"算的时长，到点一律放行（防读屏状态卡在 true）
     static bool _navByPlayer;           // 玩家自己翻过选项 → 本段题面的闸门到此为止
     static bool _optionHeldLogged;      // "题面念着，选项先不出声"每段题面只留一条痕
 
     /// <summary>题面刚开口这 400ms 一律压着：同一拍里游戏自己挪默认焦点、或上一问的残留探针
     /// 都落在这个窗口里（实机 12-05 删存档第二问的那声「确定」与题面同毫秒）。</summary>
     const int TitleMinHoldMs = 400;
+
+    /// <summary>兜底上限的算法参数（2026-12-05 夜）：按字的<b>最慢合理语速</b>600ms/字，再留 3 秒。
+    /// 为什么不用 <see cref="A11yTolk.EstimateSpeechMs"/> 那个 170ms/字的平均值当上限：
+    /// 那是"排队播报别插嘴"的偏松口径，对**慢语速**读屏反而偏紧——标题还没念完就放行了。
+    /// 这里只求"正常朗读永远到不了"，读屏状态卡死时才由它收尾；玩家按键永远优先（见 NotifyPlayerNav）。</summary>
+    const int TitleCapCharMs = 600;
+    const int TitleCapPadMs = 3000;
 
     /// <summary>第一拍读数在多久之内算"刚开"：用它区分"游戏给的默认焦点"（跟数据声明的默认项
     /// 一致 → 静默，免得刚念完整句又重复报一遍默认项）和"玩家自己按键才出现的焦点"
@@ -537,8 +552,9 @@ public static class ConfirmSpeaker
     /// <summary>题面还"占着"（此刻的选项变化不该出声）。三段：
     /// ① 开口后 <see cref="TitleMinHoldMs"/> 内一律算（不依赖读屏能不能报状态）；
     /// ② 之后按 <see cref="A11yTolk.IsSpeaking"/>：真在念就继续压，念完立刻放行
-    ///    ——**不是轮询**，只在"选项真的变了"这一拍问一句；
-    /// ③ 最多压到自估念完（<see cref="_titleEstimateMs"/>）：读屏状态卡住也不会把选项永久哑掉。
+    ///    ——**念完的判据是读屏自己的状态，不是时长**，所以语速快慢都不影响；
+    ///    **不是轮询**，只在"选项真的变了"这一拍问一句；
+    /// ③ 最多压到 <see cref="_titleCapMs"/>（按最慢合理语速算）：读屏状态卡在 true 时也能收尾。
     /// 玩家自己翻过（<see cref="_navByPlayer"/>）就一律不算。</summary>
     static bool SpeechActive
     {
@@ -547,7 +563,7 @@ public static class ConfirmSpeaker
             if (_titleAt == 0 || _navByPlayer) return false;
             int age = unchecked(Environment.TickCount - _titleAt);
             if (age < 0) return false;                      // TickCount 绕回那一下：当没在念
-            if (age >= _titleEstimateMs) return false;
+            if (age >= _titleCapMs) return false;
             if (age < TitleMinHoldMs) return true;
             return A11yTolk.IsSpeaking();
         }
@@ -572,7 +588,7 @@ public static class ConfirmSpeaker
     static void ClearTitleGate()
     {
         _titleAt = 0;
-        _titleEstimateMs = 0;
+        _titleCapMs = 0;
         _navByPlayer = false;
     }
 
