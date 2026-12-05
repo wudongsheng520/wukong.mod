@@ -511,6 +511,17 @@ public static class XInputPoller
             // 非游戏内（主菜单/加载）：与旧轮询同款——整段不响应（按键透传给游戏）
             if (!GameState.IsInGame) return;
 
+            // 2026-12-05：十字键也是"玩家自己在翻确认弹窗的选项"。确认弹窗的"题面优先"闸门
+            // 原来只认键盘方向键（KeyboardHotkeys → ConfirmSpeaker.NotifyPlayerNav），手柄玩家在
+            // 题面念着时按的每一下都被当成"游戏自己挪焦点"压住 → 听感就是"按了没反应、隔很久才念选项"
+            // （实机 12-05 11:19 两个披挂弹窗：四次翻选项全部无声，等闸门自估到点才出声）。
+            // 这里只是"让路"，不开口、不拦按键；没在管弹窗时 NotifyPlayerNav 自己什么都不做。
+            if (key.Equals(EKeys.Gamepad_DPad_Up) || key.Equals(EKeys.Gamepad_DPad_Down)
+                || key.Equals(EKeys.Gamepad_DPad_Left) || key.Equals(EKeys.Gamepad_DPad_Right))
+            {
+                ConfirmSpeaker.NotifyPlayerNav();
+            }
+
             // 下面每一支都是"旧轮询里那一段按下沿"，判据与分支体逐字照抄；
             // 唯一的形状变化：原来靠"上一拍 wButtons"认边沿，现在靠 _xxxHeld 去重（手柄键不会有系统重复，
             // 顺手把重复也挡了）。
@@ -1153,6 +1164,16 @@ public static class XInputPoller
                 }
                 if (hasPad)
                 {
+                    // 2026-12-05：左摇杆同样在翻确认弹窗的选项（手柄十字键那条走 OnKeyDown）。
+                    // 只在"本类正在管一个确认弹窗"时看，过阈（0.6，正常漂移远达不到）就让题面让路。
+                    // 这不是新增轮询：这一拍本来就在直读 XInput（扳机/摇杆），这里只是顺手看一眼数字。
+                    if (ConfirmSpeaker.IsHandling)
+                    {
+                        short stickX = st.Gamepad.sThumbLX, stickY = st.Gamepad.sThumbLY;
+                        if (Math.Abs((int)stickX) > 19660 || Math.Abs((int)stickY) > 19660)
+                            ConfirmSpeaker.NotifyPlayerNav();
+                    }
+
                     // 输入型页面（菜单/背包/设置等）打开时：不拦截任何按键，全部透传给游戏
                     bool inputBlocked = EnvironmentScanSpeaker.IsInputPageBlocked();
 

@@ -77,9 +77,10 @@ namespace WkAccess.BM.UI;
 /// 本来就该像新弹窗：先念整句、选项等念完。之前的漏洞是**探针那条腿没有"题面还没念完"这道闸**
 /// （焦点链路 <see cref="OnFocusButton"/> 有），于是换文字时 <see cref="Tick"/> 念完题面、同一拍
 /// <see cref="ProbeOptions"/> 就把上一问残留的「确定」报了出去，题面被掐。修法只有一条：
-/// 题面开口时记下自估念完的时刻 <see cref="_speechUntil"/>，在那之前**没人按键的**选项变化
-/// 一律只立基线不出声（<see cref="SpeechActive"/>）；玩家真按了方向键则由
-/// <see cref="NotifyPlayerNav"/> 立刻清闸，以玩家为准。零轮询、零新增订阅。</para>
+/// 题面开口时立一道闸（<see cref="SpeechActive"/>，判据见那里的三段），闸开着时**没人按键的**
+/// 选项变化一律只立基线不出声；玩家真按了方向键（键盘 / 手柄十字键 / 左摇杆）则由
+/// <see cref="NotifyPlayerNav"/> 立刻清闸，以玩家为准。零轮询、零新增订阅
+/// （读屏在不在念只在"选项真的变了"那一拍问一句，不另起表）。</para>
 /// </summary>
 public static class ConfirmSpeaker
 {
@@ -316,7 +317,7 @@ public static class ConfirmSpeaker
         _optionSpokenName = null;
         _optionSpokenTick = 0;
         _optionSpokenByFocus = false;
-        _speechUntil = 0;
+        ClearTitleGate();
         _optionHeldLogged = false;
         _tries = 0;
     }
@@ -362,7 +363,7 @@ public static class ConfirmSpeaker
         _optionSpokenName = null;
         _optionSpokenTick = 0;
         _optionSpokenByFocus = false;
-        _speechUntil = 0;
+        ClearTitleGate();
         _optionHeldLogged = false;
         _tries = 0;
         // 2026-10-12 修：事件接管的是"**每 200ms 重复探**选项"，不是"这一次朗读"——
@@ -396,7 +397,7 @@ public static class ConfirmSpeaker
         _optionSpokenName = null;
         _optionSpokenTick = 0;
         _optionSpokenByFocus = false;
-        _speechUntil = 0;
+        ClearTitleGate();
         _optionHeldLogged = false;
         _tries = 0;
         StopTimer();
@@ -467,9 +468,12 @@ public static class ConfirmSpeaker
                 A11yLog.Info($"[Confirm] 弹窗朗读: {text}");
                 try { SpeechHistory.Add(text!); } catch { }   // 复查记录（Ctrl+L）：弹窗挡住流程，没听清还能翻回来
                 A11yTolk.Speak(text!, interrupt: true);
-                // 题面优先（2026-12-05）：从这一刻到自估念完，没人按键的选项变化一律不出声。
-                // 这样"同一实例换文字"（删存档第二问）就和新弹窗一个规矩：先念字，再报选项。
-                _speechUntil = unchecked(Environment.TickCount + A11yTolk.EstimateSpeechMs(text));
+                // 题面优先（2026-12-05）：从这一刻起压住"没人按的"选项变化，读屏念完（或最多到自估）
+                // 立刻放行。判据与由来见 SpeechActive / 上面那段注释。
+                _titleAt = Environment.TickCount;
+                _titleEstimateMs = A11yTolk.EstimateSpeechMs(text);
+                _navByPlayer = false;          // 新的一段题面：让路状态重新算（"同窗换文字"也走这里）
+                _optionHeldLogged = false;
             }
         }
 
@@ -503,26 +507,73 @@ public static class ConfirmSpeaker
     // 用户原话（12-05）：「收到来自同一个窗口的文字变化回调时，直接当一个新窗口来念」。
     // 口径（用户拍板 A）：玩家自己按方向键 → 题面立刻让路、照给切换反馈；
     // 没人按、游戏自己把焦点挪回默认项的那一下 → 压着不出声。
-    static int _speechUntil;            // 题面自估念完的时刻（0=没在念；差值比较防 TickCount 变负）
-    static bool _optionHeldLogged;      // "题面念着，选项先不出声"只留一条痕
+    //
+    // 2026-12-05 晚（用户报「升级披挂弹窗里，念完标题后很久才念选项」）——第一版把闸门设成
+    // `开口时刻 + 自估念完`（300 + 170/字 + 250），**两个坑**：
+    //   ① 自估天生偏长（「要穿戴新升阶的披挂吗？」12 字 = 2.59 秒，NVDA 实际约 1.8 秒），
+    //      标题念完之后还压着 0.7~0.9 秒；
+    //   ② 让路只认键盘方向键（`NotifyPlayerNav`），**手柄十字键/左摇杆的翻选项 mod 不知道**，
+    //      于是手柄玩家在标题念着时按的每一下都被当成"游戏自己挪焦点"吞掉，要等闸门到点才出声。
+    //      实机日志（12-05 11:19:16 / 11:19:53 两个披挂弹窗）：16.327 念题面 → 16.8/17.2/17.7/18.4
+    //      四次焦点变化全被压住（只有"账本对照"，没有一声播报）→ 18.877 才第一声「取消」，
+    //      正好 = 16.327 + 2590ms 的自估到点。
+    // 现在改成三段判据（见 <see cref="SpeechActive"/>）：刚开口 400ms 一律压（防同一拍的残留探测），
+    // 之后**按读屏真实状态**（Tolk 2.0 + NVDA 2026.3+ 能答 "IsSpeaking"，本机探测为"可用"），
+    // 念完立刻放行；答不了的读屏就只压这 400ms。手柄十字键/左摇杆也接上了让路（见 XInputPoller）。
+    static int _titleAt;                // 题面开口时刻（TickCount；0 = 没在念）
+    static int _titleEstimateMs;        // 这一句的自估时长（到点一律放行，防读屏状态卡在 true）
+    static bool _navByPlayer;           // 玩家自己翻过选项 → 本段题面的闸门到此为止
+    static bool _optionHeldLogged;      // "题面念着，选项先不出声"每段题面只留一条痕
+
+    /// <summary>题面刚开口这 400ms 一律压着：同一拍里游戏自己挪默认焦点、或上一问的残留探针
+    /// 都落在这个窗口里（实机 12-05 删存档第二问的那声「确定」与题面同毫秒）。</summary>
+    const int TitleMinHoldMs = 400;
 
     /// <summary>第一拍读数在多久之内算"刚开"：用它区分"游戏给的默认焦点"（跟数据声明的默认项
     /// 一致 → 静默，免得刚念完整句又重复报一遍默认项）和"玩家自己按键才出现的焦点"
     /// （读数晚到或者跟声明不符 → 播报，宁可多报不漏报）。</summary>
     const int FreshWindowMs = 600;
 
-    /// <summary>题面自估还没念完。为真时：<b>没人按键的</b>选项变化一律先不出声
-    /// （只悄悄立基线），等题面念完再放行——这就是"同一窗口换文字也当新窗口念"的门闩。</summary>
-    static bool SpeechActive => _speechUntil != 0 && unchecked(_speechUntil - Environment.TickCount) > 0;
+    /// <summary>题面还"占着"（此刻的选项变化不该出声）。三段：
+    /// ① 开口后 <see cref="TitleMinHoldMs"/> 内一律算（不依赖读屏能不能报状态）；
+    /// ② 之后按 <see cref="A11yTolk.IsSpeaking"/>：真在念就继续压，念完立刻放行
+    ///    ——**不是轮询**，只在"选项真的变了"这一拍问一句；
+    /// ③ 最多压到自估念完（<see cref="_titleEstimateMs"/>）：读屏状态卡住也不会把选项永久哑掉。
+    /// 玩家自己翻过（<see cref="_navByPlayer"/>）就一律不算。</summary>
+    static bool SpeechActive
+    {
+        get
+        {
+            if (_titleAt == 0 || _navByPlayer) return false;
+            int age = unchecked(Environment.TickCount - _titleAt);
+            if (age < 0) return false;                      // TickCount 绕回那一下：当没在念
+            if (age >= _titleEstimateMs) return false;
+            if (age < TitleMinHoldMs) return true;
+            return A11yTolk.IsSpeaking();
+        }
+    }
 
     /// <summary>玩家真的按了菜单导航键（键盘 ↑↓←→，<see cref="A11yMod.KeyBindings"/> 那四个
-    /// 回调一进来就调这里）。语义（2026-12-05 用户拍板 A）：<b>以玩家为准</b>——
-    /// 题面正在念也立刻让路，这一次切换照常报；反过来"没人按、自己冒出来"的那一下
-    /// 由 <see cref="SpeechActive"/> 压住。只清闸，不开口。</summary>
+    /// 回调一进来就调这里；手柄十字键/左摇杆见 <c>BM/Navigation/XInputPoller</c>）。
+    /// 语义（2026-12-05 用户拍板 A）：<b>以玩家为准</b>——题面正在念也立刻让路，这一次切换照常报；
+    /// 反过来"没人按、自己冒出来"的那一下由 <see cref="SpeechActive"/> 压住。只清闸，不开口。</summary>
     public static void NotifyPlayerNav()
     {
         if (!_handling) return;
-        _speechUntil = 0;
+        if (SpeechActive) A11yLog.Info("[Confirm] 玩家自己翻选项：题面让路（这一下照常报）");
+        _navByPlayer = true;
+    }
+
+    /// <summary>本类此刻正在管一个确认弹窗（给输入侧问"要不要让题面让路"用，见
+    /// <c>XInputPoller</c> 的左摇杆那一条；不涉及任何状态改写）。</summary>
+    public static bool IsHandling => _handling;
+
+    /// <summary>清掉题面优先那道闸（开新弹窗 / 关弹窗 / 热重载都走这里）。</summary>
+    static void ClearTitleGate()
+    {
+        _titleAt = 0;
+        _titleEstimateMs = 0;
+        _navByPlayer = false;
     }
 
     /// <summary>抢这条选项名的播报权：抢到 → 可以出声；没抢到（窗口内同名刚念过）→ 闭嘴。
