@@ -1,4 +1,5 @@
 using WkAccess.A11y;
+using WkAccess.BM.Battle;
 using b1.EventDelDefine;
 
 namespace WkAccess.BM.UI;
@@ -76,6 +77,11 @@ namespace WkAccess.BM.UI;
 ///
 /// CG 结束不播报；不提示能否跳过。
 /// 兜底：切场景复位 + 超时强制复位（防事件漏发把导航永久静默）。
+///
+/// 2026-12-05：**「战斗追踪」也跟着这道闸闭嘴**（用户要求「进入剧情cg的状态下不能再播报了，
+/// 影响玩家看 boss 剧情」）。做法是**状态跳变时直调一次** <c>CombatTracker.SetCgMuted</c>（见
+/// <see cref="NotifyCombatTracker"/>），不是每拍查 <see cref="IsInCg"/>——状态本身就是事件维护的，
+/// 这一层不加任何轮询。
 ///
 /// 2026-09-20 实机修复（用户反馈"CG 里声呐照叮"）：**电影事件集挂在 GameState 上，随地图重建**——
 /// 反编译实锤 `BGS_EventCollectionCS.Get` = `UGameplayStatics.GetGameState(WorldCtx)?.GameEventCollection`，
@@ -272,6 +278,10 @@ public static class CgSpeaker
             return;
         }
 
+        // 2026-12-05：CG 一开头就通知「战斗追踪」闭嘴（用户要求：别在过场里念 Boss 方位）。
+        // **只在这一处跳变时通知一次**，不是每拍查状态——本类只认电影实例的事件（见类注释）。
+        NotifyCombatTracker(true);
+
         // 播不播由游戏表说了算（见方法注释）。查不到表（理论上不会：MovieInstance.Create 拿不到
         // 表就不会建实例、也就不会发这个事件）时按"不播"处理，只留一行日志说明，绝不猜。
         if (info.Kind != BtlB1.ESequenceType.StorySequence)
@@ -423,15 +433,17 @@ public static class CgSpeaker
     /// 本来就不记账，它的结束单独说清楚，别混成"野结束"。</summary>
     static void OnMovieEnd(int sequenceId, int movieId)
     {
-        bool known, last;
+        bool known, last, leftCg;
         int activeCount;
         lock (Sync)
         {
             known = _active.Remove(PairKey(sequenceId, movieId));
             activeCount = _active.Count;
             last = activeCount == 0;
+            leftCg = last && IsInCg;      // 只有"真从 CG 里退出来"这一下才要通知（野结束不算）
             if (activeCount == 0) { IsInCg = false; _warnedLong = false; }
         }
+        if (leftCg) NotifyCombatTracker(false);
         if (!known)
         {
             // 2026-12-04：地名卡不记账，所以它的结束必然"账里没有"——单列一行，免得看着像漏发的野结束
@@ -450,7 +462,9 @@ public static class CgSpeaker
     static void OnTerminateAllMovies()
     {
         int was;
-        lock (Sync) { was = _active.Count; _active.Clear(); IsInCg = false; _lastBeginTick = 0; _warnedLong = false; }
+        bool leftCg;
+        lock (Sync) { was = _active.Count; leftCg = IsInCg; _active.Clear(); IsInCg = false; _lastBeginTick = 0; _warnedLong = false; }
+        if (leftCg) NotifyCombatTracker(false);
         if (was > 0) A11yLog.Info($"[Cg] 电影全部终止（原有 {was} 段 CG），CG 状态清零");
     }
 
@@ -458,8 +472,20 @@ public static class CgSpeaker
     public static void Reset(string reason)
     {
         int was;
-        lock (Sync) { was = _active.Count; _active.Clear(); IsInCg = false; _lastBeginTick = 0; _warnedLong = false; }
+        bool leftCg;
+        lock (Sync) { was = _active.Count; leftCg = IsInCg; _active.Clear(); IsInCg = false; _lastBeginTick = 0; _warnedLong = false; }
+        if (leftCg) NotifyCombatTracker(false);
         if (was > 0) A11yLog.Info($"[Cg] CG 状态复位（{reason}，原有 {was} 段）");
+    }
+
+    /// <summary>把 CG 状态跳变告诉「战斗追踪」（2026-12-05 用户要求：进剧情 CG 期间不许再念 Boss 方位，
+    /// CG 结束恢复）。<b>单向直调、不起事件</b>——与 <c>PassiveSpeech</c> 对 <c>A11yTolk</c> 的做法同款，
+    /// 热重载时不留悬挂的委托；而且这条通知只发生在"第一段开始"与"最后一段结束/复位/超时"两拍，
+    /// <b>没有任何轮询</b>（状态由电影实例自己的事件维护，见类注释）。</summary>
+    static void NotifyCombatTracker(bool inCg)
+    {
+        try { CombatTracker.SetCgMuted(inCg); }
+        catch (Exception ex) { A11yLog.Warning($"[Cg] 通知战斗追踪失败: {ex.Message}"); }
     }
 
     /// <summary>超时兜底（SceneMonitor.OnTick 每轮调用，内部节流）：万一结束事件没来，

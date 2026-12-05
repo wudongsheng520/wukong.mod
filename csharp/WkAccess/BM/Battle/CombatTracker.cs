@@ -151,6 +151,16 @@ public static class CombatTracker
     /// <summary>战斗追踪开关（设置菜单／WkConfig.json 共用；**默认关**）。</summary>
     public static bool Enabled;
 
+    /// <summary>剧情 CG 期间静默（2026-12-05 用户要求：「进入剧情 cg 的状态下不能再播报了，影响玩家看
+    /// boss 剧情；剧情结束后就恢复」）。
+    /// <para><b>只由回调改，不轮询</b>：值来自 <c>CgSpeaker</c> 的电影实例事件——第一段 CG 开始时
+    /// <see cref="SetCgMuted"/>(true)、最后一段结束（或全部终止／切图复位／超时兜底）时 (false)，
+    /// 见 <c>CgSpeaker.NotifyCombatTracker</c>。本类的 3 秒定时器只读这个 bool，不自己判 CG。</para>
+    /// <para><b>为什么不是"暂停定时器"</b>：CG 里战斗往往已经结束（打赢/转阶段），这三秒的记账
+    /// （<see cref="_inFight"/>／扫描耗时）留着不动，CG 结束后第一跳照旧按当时的战场重新判，
+    /// 不需要额外复位；停表再起反而多一份"起表时刻"的状态要维护。</para></summary>
+    static volatile bool _cgMuted;
+
     static Timer? _timer;
     static bool _started;
 
@@ -184,6 +194,18 @@ public static class CombatTracker
     {
         Enabled = on;
         if (!on) ResetFight();
+    }
+
+    /// <summary>CG 状态跳变（<c>CgSpeaker</c> 的电影事件直调，2026-12-05；**游戏线程**）。
+    /// 只改一个 volatile 布尔——本模块下一次定时器到时自己看它，**不在这里停表/起表**（理由见
+    /// <see cref="_cgMuted"/>）。CG 开始时正在念的那一句**不去掐**：被动通道只占着喇叭不到一秒，
+    /// 硬掐会连别人的被动播报一起打断，而 CG 一开头本来就有「进入剧情CG」那句要念。</summary>
+    public static void SetCgMuted(bool inCg)
+    {
+        if (_cgMuted == inCg) return;      // 只认跳变：多段 CG 连续开始也只记一行
+        _cgMuted = inCg;
+        if (inCg) A11yLog.Info("[CombatTracker] 进入剧情CG：战斗追踪静默（CG 结束自动恢复）");
+        else A11yLog.Info("[CombatTracker] 剧情CG结束：战斗追踪恢复（下一跳照常播报）");
     }
 
     /// <summary>念的这只被击败了（<see cref="DefeatSpeaker"/> 转来，2026-10-12）：当场收工。
@@ -271,12 +293,15 @@ public static class CombatTracker
     }
 
     /// <summary>一跳（**游戏线程**，由上面的定时器投递进来；内部自带异常保护）。
-    /// 顺序就是三道闸：开关开着 → 在游戏里且在战斗中 → 扫得到 Boss；任一不成立就安静退出。</summary>
+    /// 顺序就是四道闸：开关开着 → 不在剧情 CG 里 → 在游戏里且在战斗中 → 扫得到 Boss；任一不成立就安静退出。</summary>
     public static void Poll()
     {
         try
         {
             if (!Enabled) return;
+            // 2026-12-05 用户要求：剧情 CG 期间一声不念（影响看 boss 剧情），CG 结束自动恢复。
+            // 只看回调维护的旗子——本方法不查 CgSpeaker、更不轮询电影状态（见 _cgMuted）。
+            if (_cgMuted) return;
             if (!GameState.IsInGame) { EndFight(); return; }
             if (!CombatGate.IsActive) { EndFight(); return; }   // 不在战斗：不念，连扫都不扫
             if (!_inFight)
