@@ -2274,6 +2274,21 @@ internal static class BuildInfo
     ///      规划器扩到 1~4 章、地名卡不再算 CG、F2 菜单退格、删存档第二问、顺带清理。
     ///   ④ 打包 `tools\package-stable.ps1 -Version 26.12.05`；上传走 `tools\release-upload.ps1`
     ///      （tag `v26.12.05`，另挂 `操作键位说明.txt` → `WkAccess-keybindings.txt`）。
+    /// 2026-12-05 **路线网规划器扩到第五章**（用户：「我忘记叫你把前面四章的那个路线规划器也用在第五章了，
+    ///   你加一下」）——
+    ///   ① `RoutePlanner.AppliesHere()` 的章节上限 `ch <= 4` → **`ch <= 5`**，算法一个字没动；
+    ///      与 12-03 扩第三、四章同口径（只改生效判据，类注释/调用点注释/文档同步改）。
+    ///   ② 放开依据：第五章的网已从 10 条补到 **44 条**（火焰山 `HYS*` 34 ＋ 碧水洞 `BSD02` 10，
+    ///      含 12-04 那批主线串链 18 段、碧水洞支线、铁球路/火光地那几条），比 10-24 判"太稀"时厚得多。
+    ///      **第六章仍不启用**（`HFS01` 30 ＋ `BYS` 5，用户这次只点名第五章，等点名再放）。
+    ///   ③ 图按地图分开建（`BuildOrGetGraph` 只收 `cp.Map == 当前图` 的线），所以火焰山与碧水洞各自成网、
+    ///      跨图不串线，与前四章完全一致。
+    ///   ④ 期望行为：第五章里"没有单条直达"的站会先试"接驳＋换乘"（播报带「换乘N次」），
+    ///      规划不出来照旧交回游戏 NavMesh；不设绕远闸、换乘无上限（2026-10-24 口径）。
+    ///   构建 0 错误（35 个可空性警告，与上一版逐条相同），调试版 DLL 已部署。**版本号本轮不动**：
+    ///   已发布的稳定包 26.12.05 里这一行还是 `ch <= 4`，要把这个改动进包得再打一版。
+    ///   **待实机验收**：在第五章（火焰山 / 碧水洞）对一个没有单条直达线的站点发起导航，
+    ///   日志应出现 `[规划] 网已建：… 内置路线 N 条` 与 `[规划] 换乘 N 次｜…`。
     internal const string ModVersion = "26.12.05";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

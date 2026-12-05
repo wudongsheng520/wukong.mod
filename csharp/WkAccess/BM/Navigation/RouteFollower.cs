@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Threading;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
@@ -2058,8 +2058,8 @@ internal static class RouteFollower
             A11yLog.Warning("[路线跟随] 用内置路线（端点命中优先）");
         }
         // ①b 路线网规划（2026-10-24 用户要求）：没有"一条线直达"时，看能不能"接驳 + 换乘"走网内。
-        //    只对第一~四章生效（<see cref="RoutePlanner.AppliesHere"/>；2026-12-03 扩到第三、四章）；
-        //    其余章节连试都不试，老的两条路（单条直达 → 游戏自己问路）一个字不变。
+        //    只对第一~五章生效（<see cref="RoutePlanner.AppliesHere"/>；2026-12-03 扩到第三、四章，
+        //    2026-12-05 扩到第五章）；第六章及以外连试都不试，老的两条路（单条直达 → 游戏自己问路）一个字不变。
         //    规划结果是一整条折线（接驳段 + 若干段内置线 + 末段），交回去的还是原来那套跟随逻辑，
         //    换乘站在折线上只是"接缝"，走过去自然接上——不需要另写一套状态机。
         else if (RoutePlanner.TryPlan(origin, goal, out var plan) && plan.Path.Count >= 2)
