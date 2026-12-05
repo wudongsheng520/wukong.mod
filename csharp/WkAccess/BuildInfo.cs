@@ -2376,7 +2376,18 @@ internal static class BuildInfo
     ///   构建 0 错误（35 个可空性警告，与上一版逐条相同），调试版 DLL 已部署（与 bin 哈希一致）。
     ///   **待实机验收**：升级披挂弹窗（手柄）：题面一开口立刻按十字键左右 → 选项立刻报（日志有"让路"）；
     ///   不按 → 题面念完、选项不抢话；删存档第二问仍然先念完整句、不被「确定」掐掉。版本号本轮不动。
-    internal const string ModVersion = "26.12.5.3";
+    /// 2026-12-05 **稳定版 26.12.5.5 打包并上传附件区**（用户：「打包最新版本的稳定版压缩包到附件区，
+    ///   版本号：26.12.5.5，弄好同步云」）——
+    ///   ① 版本号 `26.12.5.3` → **`26.12.5.5`**（用户指定写法，跳过 .4）。内容 = 26.12.5.3 那批
+    ///      （`54f3728`）＋ 上面四处「未发布」改动：战斗追踪 CG 静默（`d033538`）、
+    ///      攻击预警音色可切（`90db1c4`）、确认弹窗题面闸门修正（`caf8b4d` ＋ `1ce62db`）、
+    ///      题面口径文档（`a8b2195`）。**这四处都要求实机验收**，随本版一起给玩家。
+    ///   ② `更新日志.txt` 顶部加 v26.12.5.5 一节（玩家口径：修三处、没有新功能上线）；
+    ///      `安装说明.txt` 标题改版本、第三节整段换成这一版（含菜单序号挪一格的提醒）。
+    ///   ③ 打包 `tools\package-stable.ps1 -Version 26.12.5.5`（脚本自建 Stable 版 DLL）；
+    ///      上传 `tools\release-upload.ps1 -Version 26.12.5.5`（tag `v26.12.5.5`，
+    ///      另挂 `操作键位说明.txt` → `WkAccess-keybindings.txt`，该文件本轮零改动、字节一致）。
+    internal const string ModVersion = "26.12.5.5";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
