@@ -233,7 +233,9 @@ internal static class KeyboardHotkeys
     /// 为什么不是轮询，全在 <see cref="PerfRecorder"/> 的类注释里。</para>
     /// <para>与 F1 / Shift+F1 / Alt+F1 不抢键（那三条在 F1 上，这条是**裸 F4**）；
     /// F4 上原来挂着"主线串链"菜单，同日挪到 <c>Ctrl+F4</c> / <c>Ctrl+Shift+F4</c>
-    /// （都是调试版才有的键，稳定包一个都没有）。</para>
+    /// （都是调试版才有的键，稳定包一个都没有）。**这个物理键上的四组修饰键**现在是：
+    /// 裸 <c>F4</c> 开/关录制、<c>Shift+F4</c> 清理录制文件（2026-12-05 加）、<c>Ctrl+F4</c> 串链菜单、
+    /// <c>Ctrl+Shift+F4</c> 停串链——四条都把三个修饰键写死，SelfCheck 的遮蔽检查会验。</para>
     /// <para>不套 <c>WorldKeyOk</c>：录不录和在不在世界里无关，进背包/土地庙也照录
     /// （那一格会在 CSV 的 <c>note</c> 列标出来）。</para></summary>
 #if !WKA_STABLE
@@ -241,6 +243,15 @@ internal static class KeyboardHotkeys
     {
         Fire("F4 性能录制");
         PerfRecorder.Toggle();
+    }
+
+    /// <summary>Shift+F4：清理全部性能录制记录（2026-12-05 用户要求：「加一个 shift+f4，按下后是清理性能记录」）。
+    /// 删的是 mod 目录下所有 <c>WkAccess.perf-*.csv</c>；正在录的那份会先停再删。
+    /// 删几个、多大事、为什么挂在 Shift 上，全在 <see cref="PerfRecorder.ClearAll"/> 的注释里。</summary>
+    public static void ClearPerfRecords()
+    {
+        Fire("Shift+F4 清理性能记录");
+        PerfRecorder.ClearAll();
     }
 #endif
 

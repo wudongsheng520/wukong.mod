@@ -344,6 +344,14 @@ internal static class KeyBindings
         KeyTable.Add("kb.perf.record", "F4 性能录制", EKeys.F4, KeyboardHotkeys.TogglePerfRecord,
                      shift: KeyTable.Req.No, ctrl: KeyTable.Req.No, alt: KeyTable.Req.No, playerEditable: false);
 
+        // Shift+F4 = 清理**全部**性能录制文件（2026-12-05 用户要求：「加一个 shift+f4，按下后是清理性能记录」）。
+        // 删 mod 目录下所有 `WkAccess.perf-*.csv`；正在录的那份先停再删（写句柄不关就删不掉）。
+        // 修饰键同样写死：shift Yes / ctrl No / alt No —— ctrl 必须是 No，否则它会把主线串链的
+        // `Ctrl+Shift+F4` 也认下来（KeyTable 从前往后取第一条匹配，这条排在它前面）。
+        // 不可撤销的动作挂组合键（与 `Ctrl+Shift+Z` 清轨迹同一思路），别裸按。
+        KeyTable.Add("kb.perf.clear", "Shift+F4 清理性能记录", EKeys.F4, KeyboardHotkeys.ClearPerfRecords,
+                     shift: KeyTable.Req.Yes, ctrl: KeyTable.Req.No, alt: KeyTable.Req.No, playerEditable: false);
+
         // ── 开发功能：主线串链录制（Ctrl+F4 / Ctrl+Shift+F4，2026-10-15，第一章「主线地图网」）──
         // 2026-11-29：裸 F4 让给性能录制，这一对**整体挪到 Ctrl+F4 / Ctrl+Shift+F4**（用户同日定「用 f4 吧」）。
         // 干的事见 docs\第一章主线地图网-规划.md：Ctrl+F4 弹线路菜单 → ↑↓ 选 → **回车**开跑；

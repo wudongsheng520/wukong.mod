@@ -2387,6 +2387,29 @@ internal static class BuildInfo
     ///   ③ 打包 `tools\package-stable.ps1 -Version 26.12.5.5`（脚本自建 Stable 版 DLL）；
     ///      上传 `tools\release-upload.ps1 -Version 26.12.5.5`（tag `v26.12.5.5`，
     ///      另挂 `操作键位说明.txt` → `WkAccess-keybindings.txt`，该文件本轮零改动、字节一致）。
+    /// 2026-12-05 **（未发布，待用户给号）性能录制加 Shift+F4：一键清掉全部录制文件（调试版专有）**
+    ///   （用户：「我现在游戏用的这个 MOD 需要加一个 shift+f4，按下后是清理性能记录，能做吗？
+    ///   性能录制记录是有文件的吧？」）——
+    ///   ① **文件确实有**：`&lt;mod 目录&gt;\WkAccess.perf-&lt;yyyyMMdd-HHmmss&gt;.csv`，一行一秒、UTF-8 带 BOM
+    ///      （就是 F4 那套，本来就落盘；这一版只是给它们一个"一次全删"的入口）。
+    ///   ② **新增键**（`A11yMod/KeyboardHotkeys.cs` + `A11yMod/KeyBindings.cs`）：`kb.perf.clear`
+    ///      「Shift+F4 清理性能记录」，`shift: Yes / ctrl: No / alt: No`，`playerEditable: false`。
+    ///      `ctrl: No` 是必须的：不然这条会把主线串链的 `Ctrl+Shift+F4` 也认下来（`KeyTable` 从前往后取第一条）。
+    ///      这个物理键上的四组修饰键现在是：裸 `F4` 开关录制 / `Shift+F4` 清理 / `Ctrl+F4` 串链菜单 /
+    ///      `Ctrl+Shift+F4` 停串链，各写死，`KeyTable.SelfCheck` 的遮蔽检查可验。
+    ///   ③ **清理逻辑**（`BM/UI/PerfRecorder.ClearAll`）：只认 `WkAccess.perf-*.csv` 这一个文件名前缀
+    ///      （mod 目录里的日志/坐标缓存/轨迹/路线/hrtf/音效一个不碰）；**正在录的那份先 `StopCore(speak:false)`
+    ///      收尾再删**——写句柄不关，Windows 上删不掉。删完念「已清理 N 个性能录制文件」+（原本在录时）
+    ///      「录制已停」，一个都没有念「没有性能录制记录」；日志留一行
+    ///      `[性能录制] Shift+F4 清理：删掉 N 个录制文件（x.x MB）`，下次可对账。
+    ///   ④ **只在调试版**：本体整块在 `#if !WKA_STABLE` 里，稳定包照旧没有性能录制、也没有这个键
+    ///      （打包第 ⑨ 道自检按 `PerfRecorder` 类型名断言）。已发出的 26.12.5.5 包**不受影响、不用重打**。
+    ///   ⑤ **没动**：F4 的开关逻辑、CSV 表头与列、一秒一行的节拍、`PerfRecorder.Stop()`（`DeInit` 用）、
+    ///      范围闸与 note 列、主线串链的两个键。
+    ///   构建 0 错误（35 个可空性警告，与上一版逐条相同），调试版 DLL 已部署（与 bin 哈希一致）。
+    ///   **待实机验收**：按 `Shift+F4` → 念「已清理 N 个性能录制文件」，mod 目录里 `WkAccess.perf-*.csv` 全没了、
+    ///   其它文件都还在；正在录的时候按 → 先停再清、话里带「录制已停」；一个文件都没有时按 → 「没有性能录制记录」。
+    ///   版本号本轮不动。
     internal const string ModVersion = "26.12.5.5";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

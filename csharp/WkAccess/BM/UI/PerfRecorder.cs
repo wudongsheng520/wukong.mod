@@ -94,6 +94,56 @@ public static class PerfRecorder
         else StartCore();
     }
 
+    /// <summary>Shift+F4：清理全部性能录制文件（2026-12-05 用户要求：「加一个 shift+f4，按下后是清理性能记录」；
+    /// 问「性能录制记录是有文件的吧」——有，就是 mod 目录下这些 <c>WkAccess.perf-&lt;时间戳&gt;.csv</c>）。
+    /// <para><b>删什么</b>：<c>&lt;mod 目录&gt;\WkAccess.perf-*.csv</c>，一个不落。mod 目录里还躺着日志、
+    /// 坐标缓存、轨迹/路线录制、hrtf 与音效，**只认这一个文件名前缀**，别的文件一个都不碰。</para>
+    /// <para><b>正在录的那份</b>：先按"停录"收尾（否则文件被 <see cref="StreamWriter"/> 的写句柄占着，
+    /// Windows 上删不掉），再一起删掉；念的话里会说"顺带停了录制"，免得你以为还在录。</para>
+    /// <para><b>为什么挂在 Shift+F4</b>：删文件不可撤销，与 <c>Ctrl+Shift+Z</c> 清轨迹同一思路——
+    /// 不可撤销的动作别裸按；裸 <c>F4</c> 仍是开/关录制，界面上的四组修饰键各写死，谁也吃不掉谁。</para></summary>
+    public static void ClearAll()
+    {
+        bool wasOn = _on;
+        if (wasOn) StopCore(speak: false);   // 先关写句柄，否则删不掉正在写的这份
+
+        int n = 0;
+        long bytes = 0;
+        try
+        {
+            foreach (string f in Directory.GetFiles(A11yLog.ModDir, "WkAccess.perf-*.csv"))
+            {
+                try
+                {
+                    bytes += new FileInfo(f).Length;
+                    File.Delete(f);
+                    n++;
+                }
+                catch (Exception ex)
+                {
+                    A11yLog.Warning($"{T} 删 {Path.GetFileName(f)} 失败: {ex.GetType().Name}: {ex.Message}");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"{T} 清理失败: {ex.GetType().Name}: {ex.Message}");
+            A11yTolk.Speak("清理失败，请看日志", interrupt: true, bypassBannerHold: true);
+            return;
+        }
+
+        string size = n > 0 ? $"（{bytes / 1048576.0:F1} MB）" : "";
+        A11yLog.Info($"{T} Shift+F4 清理：删掉 {n} 个录制文件{size}"
+                     + (wasOn ? "；原本在录，已顺带停录" : ""));
+        if (n == 0)
+        {
+            A11yTolk.Speak("没有性能录制记录", interrupt: true, bypassBannerHold: true);
+            return;
+        }
+        A11yTolk.Speak($"已清理 {n} 个性能录制文件" + (wasOn ? "，录制已停" : ""),
+                       interrupt: true, bypassBannerHold: true);
+    }
+
     /// <summary>每帧一次（<see cref="FpsSpeaker.OnFrame"/> 转进来）。关着就是一次布尔判断。</summary>
     public static void OnFrame(float delta)
     {
