@@ -130,12 +130,46 @@ public static class SpatialBeep
     //   所以这一支**没有**专用播放器、专用 provider、专用锁——"和扫描互相掐"是用户接受的行为。
     static float[]? _sampleDodge;                 // 攻击预警音效（1224.wav），null 则回退合成"躲"音 _pingDodge
 
+    /// <summary>攻击预警音色下标（2026-12-05 用户需求，设置菜单「攻击预警提示音效」）：
+    /// <b>0 = 自然</b>（现在这版 = <c>1224.wav</c>）、<b>1 = 合成</b>（2026-10-13 换 1224 之前老版本那颗
+    /// 合成"躲"音，参数见 <see cref="TryInit"/> 里的 <c>_pingDodge</c>）。
+    /// <para><b>为什么"合成"不用另存素材</b>：那颗音一直是代码合成的，从 2026-08-22 起就写在
+    /// <see cref="TryInit"/> 里、且一直当 <c>1224.wav</c> 缺失时的兜底——老版本用的就是它，一个字节没变过
+    /// （仓库记录：<c>565f3e3^</c> 的 <c>PlayDodge</c> = <c>PlayCore(_pingDodge, …, 0.2)</c>）。
+    /// 所以这一条只是"让玩家能选它"，不需要往包里再塞一份 wav。</para>
+    /// <para><b>响度</b>：两条音轨的音量条是同一条（<see cref="_dodgeVolume"/>），增益形状各按各的：
+    /// 自然走 <see cref="DodgeGain"/>（1224 本身轻，要抬 11.25 倍）；合成保持老行为（压缩系数 1.0、地板 0.2）
+    /// ⇒ <b>音量条 100 档 = 和老版本一模一样响</b>，50 档（默认）= 老版本 −6 dB。</para></summary>
+    static volatile int _dodgeToneIndex;
+
     /// <summary>攻击预警提示音音量（0~100，<b>默认 50</b>，与三类扫描音那几档的 100 不同——为什么见 <see cref="DodgeGain"/>）。
     /// 运行时真值在这里，元数据/持久化在 SettingsRegistry（唯一真相源）。</summary>
     static int _dodgeVolume = 50;
 
     /// <summary>攻击预警提示音音量（0~100）：面板读它显示（与 <c>WaypointSonar.Volume</c> 同款）。</summary>
     public static int DodgeVolume => _dodgeVolume;
+
+    /// <summary>当前攻击预警音色下标（0 = 自然，1 = 合成）。设置面板读它显示。</summary>
+    public static int DodgeTone => _dodgeToneIndex;
+
+    /// <summary>当前攻击预警音色的名字（日志用；与菜单里的两个词逐字一致）。</summary>
+    public static string DodgeToneName => _dodgeToneIndex == 1 ? "合成" : "自然";
+
+    /// <summary>切换攻击预警音色（0 = 自然／1224.wav，1 = 合成／老版本那颗；越界一律夹回 0）。
+    /// 由 SettingsRegistry 统一调用（面板/持久化）。
+    /// <para><b>它只改"哪份样本出声"</b>：不动 <see cref="_dodgeVolume"/>、不重建播放器、也不动那条共享声道
+    /// ——正在响的那一声照旧响完，下一声起换音色。与 2026-10-27「声呐音色」同一个结构：音量在那份样本之外
+    /// （<see cref="PlayDodge"/> 里另读），所以换音色绝不会把音量条弄失效。</para></summary>
+    public static void SetDodgeTone(int index)
+    {
+        _dodgeToneIndex = index == 1 ? 1 : 0;
+        A11yLog.Info($"[SpatialBeep] 攻击预警音色 = {DodgeToneName}"
+                      + (_dodgeToneIndex == 1 ? "（老版本合成音）" : $"（1224.wav：{(_sampleDodge != null ? "已加载" : "缺失，回退合成音")}）"));
+    }
+
+    /// <summary>这一刻该响哪份样本：合成 = 老版本那颗 <c>_pingDodge</c>；自然 = <c>1224.wav</c>
+    /// （文件缺失时同样回退合成音，保证"选了自然也不是哑的"）。</summary>
+    static float[]? CurrentDodgeTone => _dodgeToneIndex == 1 ? _pingDodge : (_sampleDodge ?? _pingDodge);
 
     /// <summary>这一路的<b>总增益</b>（线性，写死；= 10^(15/20) × 2 = 11.2468）。
     /// <para><b>为什么是这个数</b>：用户 2026-10-13 听完四档增益对比后定「加15分贝的那个，且在设置菜单里是
@@ -252,14 +286,17 @@ public static class SpatialBeep
     }
 
     /// <summary>攻击预警"躲"音（学习数据调度，命中前 lead 时刻）：从攻击者方向传来。
-    /// <para><b>音色</b>：用户给的 1224.wav（0.5 秒，见 <see cref="TryLoadDodgeSample"/>）；没这个文件就
-    /// 回退老的合成"躲"音，保证没素材的机器照样能听。</para>
+    /// <para><b>音色（2026-12-05 起玩家可选）</b>：设置菜单「攻击预警提示音效」——
+    /// <b>自然</b> = 用户给的 1224.wav（0.5 秒，见 <see cref="TryLoadDodgeSample"/>，默认）；
+    /// <b>合成</b> = 2026-10-13 换 1224 之前老版本那颗合成的"躲"音（<see cref="_pingDodge"/>）。
+    /// 两条都在，按 <see cref="CurrentDodgeTone"/> 取；1224.wav 缺失时"自然"也回退合成音，
+    /// 保证没素材的机器照样能听。</para>
     /// <para><b>走的是原来那条共享声道</b>（<c>_player</c>，和三类扫描音一条；2026-10-13 用户拍板，
     /// 口径与返工经过见 <c>docs\攻击预警提示音-实施计划.md</c>）：所以它响的时候会把正在响的扫描"叮"
     /// 掐掉，反过来也一样——<b>这正是用户要的老样子</b>。中途开过第四条独立声道，当天已撤。</para>
     /// <para><b>增益</b>：走 <c>compress</c> 那条口子（见 <see cref="DodgeGain"/>），音量条是 <c>gainScale</c>；
-    /// 但<b>只有 1224.wav 在的时候才抬</b>——回退的合成"躲"音本来就响（实测最差方位已削 4.5 dB），
-    /// 再乘 11 倍会削成一片噪声，所以回退时 compress = 1.0（老行为，只是换了条声道）。
+    /// 但<b>只有 1224.wav 那份才抬</b>——合成"躲"音本来就响（实测最差方位已削 4.5 dB），
+    /// 再乘 11 倍会削成一片噪声，所以合成那一支 compress = 1.0（老行为，只是换了条声道）。
     /// 音量 0 → 一声不出，而且**不占通道**（不会去 Stop 正在响的扫描音）。</para>
     /// <para>方向性照旧交给 HRTF；<b>不做方位跟随</b>——老的也不跟。</para>
     /// <para><b>为什么渲染对象用临时局部变量、不写进 <c>_provider</c></b>：<c>_provider</c> 是
@@ -273,9 +310,9 @@ public static class SpatialBeep
         if (vol <= 0) return;                          // 静音：一声不出，也不抢通道
         var player = _player;
         if (player == null || _hrirs == null) return;
-        var tone = _sampleDodge ?? _pingDodge;         // 没音效文件 → 回退合成"躲"音
+        var tone = CurrentDodgeTone;                   // 2026-12-05：按设置「攻击预警提示音效」选样本
         if (tone == null) return;
-        bool custom = _sampleDodge != null;
+        bool custom = ReferenceEquals(tone, _sampleDodge);   // 只有 1224.wav 那份才用抬高的增益
         lock (_lock)
         {
             try
@@ -544,6 +581,45 @@ public static class SpatialBeep
             catch (Exception ex)
             {
                 A11yLog.Error($"[SpatialBeep] 试听异常: {ex.Message}");
+            }
+        }
+    }
+
+    /// <summary>试听当前攻击预警音色（2026-12-05）：正前方、贴脸距离响一声。由设置菜单
+    /// 「攻击预警提示音效」按回车经 <c>SettingDef.PreviewAction</c> 调，<b>与 TTS 念新音色名同时</b>
+    /// （照 2026-10-27「声呐音色」那一版的口径）。
+    /// <para><b>为什么走试听声道、不走共享声道</b>：菜单里按回车时共享声道可能正响着扫描音，
+    /// 借它播会互相掐（那一掐是游戏里的既定行为，但试听不该被别的东西干扰）；而且试听这条线
+    /// 不查"非战斗主页面"那道闸——玩家按回车就是要听。</para>
+    /// <para><b>增益与游戏里同口径</b>：自然 = <see cref="DodgeGain"/>、合成 = 1.0（见 <see cref="PlayDodge"/>），
+    /// 音量照旧读 <see cref="_dodgeVolume"/>（0 档一声不出，免得"菜单里响得比战斗里还大"）。
+    /// 距离取 0 米 = 满档，方位 0 = 正前方（试听不该带左右偏向）。</para></summary>
+    public static void PlayDodgePreview()
+    {
+        var tone = CurrentDodgeTone;
+        if (tone == null || _hrirs == null) return;
+        int vol = _dodgeVolume;
+        if (vol <= 0)
+        {
+            A11yLog.Info("[SpatialBeep] 攻击预警试听跳过：音量为 0（一声不出、也不占声道）");
+            return;
+        }
+        bool custom = ReferenceEquals(tone, _sampleDodge);
+        lock (_previewLock)
+        {
+            try
+            {
+                if (_previewPlayer == null) _previewPlayer = new WaveOutEvent();
+                _previewProvider = new SpatialPingProvider(_hrirs, tone);
+                _previewProvider.SetTarget(0.0, 0.0, custom ? DodgeGainFloor : 0.2,
+                                           vol / 100.0, custom ? DodgeGain : 1.0);
+                _previewPlayer.Stop();
+                _previewPlayer.Init(_previewProvider);
+                _previewPlayer.Play();
+            }
+            catch (Exception ex)
+            {
+                A11yLog.Error($"[SpatialBeep] 攻击预警试听异常: {ex.Message}");
             }
         }
     }
