@@ -2260,7 +2260,21 @@ internal static class BuildInfo
     ///      多数是 `string.IsNullOrEmpty(x) || x.Trim()` 这类写法——net472 的 BCL 没带可空标注，
     ///      编译器不认这个收窄；另一部分是反射/游戏对象拿到 `object?` 传给声明成 `object` 的辅助方法
     ///      （运行期本来就防了 null）。构建 0 错误，DLL 已部署。
-    internal const string ModVersion = "26.11.29.5";
+    /// 2026-12-05 **稳定版 26.12.05 打包并上传附件区**（用户：「打包最新稳定版压缩包到仓库附件区，版本号就是今天日期，
+    ///   弄好后同步云仓库」）——
+    ///   ① 版本号 `26.11.29.5` → **`26.12.05`**：只改 `ModVersion` 与这段注释，DLL 行为＝上面 12-01 至 12-05 那几轮
+    ///      （A/N 卡读数、规划器扩到 1~4 章、地名卡、F2 退格、确认弹窗第二问、4 处死代码清理）的合集。
+    ///   ② **打包前发现 `release\` 与 `GameDir` 都不在了**（两者都在 `.gitignore` 里，不进仓库）：从云端
+    ///      `v26.11.29.5` 那个 release 下载 zip 与 `WkAccess-keybindings.txt` 复原三份文档——
+    ///      `操作键位说明.txt` 取附件那份（MD5 `7467E39759164F5CE8C1D896671899B4`、3430 字节，
+    ///      与 zip 内那份逐字节相同）；`安装说明.txt` / `更新日志.txt` 取 zip 内那份（后者 181057 字节、
+    ///      顶部是 v26.11.29.5 那节）。`GameDir` 按 CLAUDE.md 重新指到游戏安装目录（junction）。
+    ///      教训：`release\` 只是本地目录，换机/清理一次就没了；下次发版前先 `Test-Path release`。
+    ///   ③ `更新日志.txt` 顶部新增 v26.12.05 一节（玩家口径）：内置路线 193→284 条、行旅图开口、显卡对标 FurMark、
+    ///      规划器扩到 1~4 章、地名卡不再算 CG、F2 菜单退格、删存档第二问、顺带清理。
+    ///   ④ 打包 `tools\package-stable.ps1 -Version 26.12.05`；上传走 `tools\release-upload.ps1`
+    ///      （tag `v26.12.05`，另挂 `操作键位说明.txt` → `WkAccess-keybindings.txt`）。
+    internal const string ModVersion = "26.12.05";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
