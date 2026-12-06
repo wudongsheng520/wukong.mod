@@ -186,6 +186,10 @@ public static partial class SceneMonitor
         // Boss 挑战结算页（复战/连战，2026-10-08 用户报「连战打完停在结算页一声不吭」）
         BossRushSettlementAnnouncer.Poll();
 
+        // 性能测试结果页（页 74，2026-12-07）：热重载后页面早就开着、事件不补发，
+        // 这条腿是唯一能补念的通道。每帧只比一个类型名字符串（见 BenchMarkAnnouncer.Poll）。
+        BenchMarkAnnouncer.Poll();
+
         // 根器页朗读（2026-08-15）：2026-10-10 起 Poll 已删（见上一条注释）
 
         // 通用确认弹窗朗读（热重载兜底，2026-09-30）：重载时弹窗已经开着也能补念

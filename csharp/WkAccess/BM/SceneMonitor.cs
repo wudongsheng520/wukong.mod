@@ -352,6 +352,7 @@ public static partial class SceneMonitor
             AlchemyAnnouncer.NotifyPageActivated((EnPageID)pageId); // 炼丹-药方/炼丹主页朗读（2026-08-18）
             ChapterAwardAnnouncer.NotifyPageActivated((EnPageID)pageId); // 通关结算/章节奖励朗读（2026-08-14）
             BossRushSettlementAnnouncer.NotifyPageActivated((EnPageID)pageId); // Boss挑战结算（复战/连战，2026-10-08）
+            BenchMarkAnnouncer.NotifyPageActivated((EnPageID)pageId); // 性能测试结果页（页 74，2026-12-07）
             LearnLegacyTalentAnnouncer.NotifyPageActivated((EnPageID)pageId); // 根器朗读（2026-08-15）
             ConfirmSpeaker.NotifyPageActivated((EnPageID)pageId);       // 通用确认弹窗朗读（2026-09-30）
             LoginNoticeAnnouncer.NotifyPageActivated((EnPageID)pageId); // 登录公告页「存档标记」那屏（首次启动流程，2026-11-28）
@@ -374,6 +375,7 @@ public static partial class SceneMonitor
             // 之后、if/else 之外，于是**页面激活时也会被叫一次**，把刚在构造钩子里订上的题面 prop 与
             // 三个选项按钮**当拍全退掉**（事件通道名存实亡）。挪进关页分支，与其它订阅型播报器一致。
             ConfirmSpeaker.NotifyPageClosed((EnPageID)pageId);
+            BenchMarkAnnouncer.NotifyPageClosed((EnPageID)pageId);   // 性能测试结果页（2026-12-07）
         }
         GameState.SetPageActive(pageId, active);
         // 击败横幅占用闸（2026-10-17）：页面 24 收起 = "横幅从屏幕上没了"的游戏事件。

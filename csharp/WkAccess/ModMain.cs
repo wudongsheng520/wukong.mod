@@ -40,6 +40,7 @@ public sealed class WkAccess : ICSharpMod
     static Action<string>? _onSoulSkillStrengthAnnounce;
     static Action<string>? _onAlchemyAnnounce;
     static Action<string>? _onChapterAwardAnnounce;
+    static Action<string>? _onBenchMarkAnnounce;
     static Action<string>? _onChapterAwardItemChanged;
     static Action? _onPassiveIdle;
     static Action<string>? _onBossRushSettleAnnounce;
@@ -182,6 +183,9 @@ public sealed class WkAccess : ICSharpMod
         // ——摘要是长句，读屏念到一半被主动播报抢断是常态，走哨子后"念完没有"能问得准。
         _onBossRushSettleAnnounce = (text) => PassiveSpeech.Announce(text);
         BossRushSettlementAnnouncer.OnAnnounce += _onBossRushSettleAnnounce;
+        // 性能测试结果页（页 74，2026-12-07 立项）：一屏数字是长句，走被动播报通道排队念完。
+        _onBenchMarkAnnounce = (text) => PassiveSpeech.Announce(text);
+        BenchMarkAnnouncer.OnAnnounce += _onBenchMarkAnnounce;
         _onLearnLegacyAnnounce = (text) => A11yTolk.Speak(text, true);
         LearnLegacyTalentAnnouncer.OnAnnounce += _onLearnLegacyAnnounce;
         _onBagSubTabAnnounce = (text) => A11yTolk.Speak(text, true);
@@ -525,6 +529,7 @@ public sealed class WkAccess : ICSharpMod
         if (_onChapterAwardItemChanged != null) ChapterAwardAnnouncer.OnItemChanged -= _onChapterAwardItemChanged;
         if (_onPassiveIdle != null) PassiveSpeech.OnIdle -= _onPassiveIdle;
         if (_onBossRushSettleAnnounce != null) BossRushSettlementAnnouncer.OnAnnounce -= _onBossRushSettleAnnounce;
+        if (_onBenchMarkAnnounce != null) BenchMarkAnnouncer.OnAnnounce -= _onBenchMarkAnnounce;
         if (_onLearnLegacyAnnounce != null) LearnLegacyTalentAnnouncer.OnAnnounce -= _onLearnLegacyAnnounce;
         if (_onBagSubTabAnnounce != null) BagSubTabAnnouncer.OnAnnounce -= _onBagSubTabAnnounce;
 
@@ -586,6 +591,7 @@ public sealed class WkAccess : ICSharpMod
         AlchemyAnnouncer.Stop();   // 炼丹-药方/炼丹主页播报（2026-08-18）
         ChapterAwardAnnouncer.Stop();   // 通关结算/章节奖励页播报（2026-08-14）
         BossRushSettlementAnnouncer.Stop();   // Boss挑战结算（复战/连战）播报（2026-10-08）
+        BenchMarkAnnouncer.Stop();   // 性能测试结果页播报（2026-12-07）
         LearnLegacyTalentAnnouncer.Stop();   // 根器页播报（2026-08-15）
         RouteFollower.Stop();   // 关键：mod 重载时必须停路线跟随线程，否则残留线程继续播报偏离循环
         NavigationBeacon.Stop();   // 声呐信标停（2026-09-03）

@@ -2410,6 +2410,38 @@ internal static class BuildInfo
     ///   **待实机验收**：按 `Shift+F4` → 念「已清理 N 个性能录制文件」，mod 目录里 `WkAccess.perf-*.csv` 全没了、
     ///   其它文件都还在；正在录的时候按 → 先停再清、话里带「录制已停」；一个文件都没有时按 → 「没有性能录制记录」。
     ///   版本号本轮不动。
+    /// 2026-12-07 **（未发布，待用户给号）性能测试结果页朗读（页 74，游戏自带 benchmark）**
+    ///   （用户：「原来游戏设置里按右摇杆可以开启游戏自带的性能测试，刚才我就跑了一次，可惜跑完的结果窗口
+    ///   MOD 读不了，你看看能适配不？」→ 查日志后「一次念完吧」）——
+    ///   ① **定性**：`BenchMark`（页 74）与连战/教学窗口是同一类——页栈里的普通页，只是没接朗读器
+    ///      （实机 `07:25:30.051 未知页面激活: BenchMark (ID=74) ← 新弹窗候选`）。
+    ///      归档 `docs/archive-ue4ss/BUI.WidgetTree/BUI_BenchMark_V2_C.txt` 里控件结构是齐全的。
+    ///   ② **不走 OCR**：结果数字全是标准文本控件（`Txt_FPSAbs`／`Txt_FPSMax`／`Txt_FPSMin`／`Txt_FPS95`／
+    ///      `Txt_CPUAbs`／`Txt_GPUAbs`／`Txt_VideoMem`），15 项画质 + 7 项系统信息是 `BI_BenchMark*Info_n`
+    ///      里的 `Txt_Title`＋`Txt_Content`。与大设置页同一套机制，按名字读文本。
+    ///   ③ **首轮实机（07:37／07:39 两次激活）记下三条硬事实**：
+    ///      · 页 74 **会激活两次**：开跑前（控件里全是设计占位值——`Txt_FPSAbs=24`、
+    ///        `Txt_timeStamp=2024/08/20 08:20`、标题 `UGSScaleText="Text Block"`）、跑完（真数据）。
+    ///        头一版"进页读一次"把占位值念了出来 ⇒ 现在 `LooksUnfilled` 闸住，**永不念占位值**；
+    ///        20 秒填不上只记一行日志、探针降到 1 秒一次（开跑前那次本来就没数据，可能要挂几分钟）。
+    ///      · `TxtTitle_ACL`／`TxtTitle_AGL`（CPU／GPU 两行）**游戏自己就不填**，恒为 "Text Block"
+    ///        ⇒ 这两项用兜底中文名「CPU 占用」「GPU 占用」，其余标题仍是"游戏填了就用游戏的"。
+    ///      · `BI_BenchMarkGraphicInfo_n`／`BI_BenchMarkSystemInfo_n` 是嵌套 UUserWidget，
+    ///        `WidgetTreeDumper.GetWidgetTreeRoot` 对它们返回空（转储里底下没有子节点）
+    ///        ⇒ 改走游戏自己的 `GSUIUtil.FindChildWidget`（= GetWidgetFromName）直取两个文本控件。
+    ///   ④ **接线**（三处，未新增任何周期表）：`ModMain` 订阅/退订（播报走 `PassiveSpeech` 排队念，
+    ///      长句不被主动播报抢断）、`SceneMonitor.OnEvtUIActived` 页面开/关、`SceneMonitor.Polling.OnTick`
+    ///      一条兜底（每帧只比一个类型名字符串——热重载 Ctrl+F5 后页面早就开着、事件不补发，只有它能补念）。
+    ///   ⑤ **诊断**：首次进页打一份控件树转储（≤240 行，每个 mod 会话一次；穿不进去的嵌套控件标
+    ///      `[根取不到]`），与 Farming 等页的结构自检同口径。
+    ///   ⑥ **实机验收通过**（`07:50:56` 一次念全）：性能总结 + 日期 + 平均/最高/最低/95% + CPU/GPU/显存
+    ///      ＋15 项画质（显示模式…DX12）＋7 项系统信息（游戏版本…系统内存），一字不缺。
+    ///      同场数据：平均 78／最高 94／最低 56／95% 64 帧/秒，CPU 37%、GPU 98%、显存 5.8 GB，帧生成关闭。
+    ///   ⑦ **顺手更正一处旧记录**：本机 CPU 是 **i5-13500HX**（14 核 20 线程，WMI 与游戏系统信息两边一致），
+    ///      此前笔记里写的 i7-13700HX 是错的。
+    ///   ⑧ **没动**：`EnPageID.BenchMark`（本来就有，`EnumLocale` 早已映射为「性能测试」）、
+    ///      `_knownPages` 的日志口径（该页仍会记一行"未知页面激活"，只是不再影响功能）。
+    ///   构建 0 错误（35 个可空性警告，与上一版逐条相同），调试版 DLL 已部署。版本号本轮不动。
     internal const string ModVersion = "26.12.5.5";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
