@@ -536,9 +536,9 @@ public sealed class WkAccess : ICSharpMod
         _harmony.UnpatchAll();
         AgreementPolicyScroller.Stop();   // 用户协议页自动滚动（2026-11-28）：摘定时器
         LoginNoticeAnnouncer.Stop();      // 登录公告页「存档标记」播报（2026-11-28）：摘待判定的延时
-        HardwareSpeaker.Stop();           // Shift+F1 硬件状态（2026-11-28）：关 PDH 查询与 NVML，作废在途采样
         FpsSpeaker.Stop();                // Alt+F1 实时帧率播报（2026-11-29）：关开关、清整秒网格计数
 #if !WKA_STABLE
+        HardwareStats.Stop();             // F4 性能录制的硬件读数层（2026-12-09 起只服务录制）：关 PDH 与 NVML
         PerfRecorder.Stop();              // F4 性能录制（2026-11-29，调试版专有）：停录 + 落盘（不念）
 #endif
         InteractMonitor.Stop();

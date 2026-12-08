@@ -3,44 +3,46 @@ using System.Text;
 using System.Threading.Tasks;
 using WkAccess.A11y;
 
+// 调试版专有：本类只服务 F4 性能录制（PerfRecorder）的 CSV 列，玩家版（-p:Stable=true，定义 WKA_STABLE）
+// 整块不编译——2026-12-09 用户口径：玩家版不碰任何资源监控，占用/温度让玩家用读屏软件自带的监控看。
+#if !WKA_STABLE
 namespace WkAccess.BM.UI;
 
 /// <summary>
-/// 硬件状态播报（2026-11-28，用户需求：`Shift+F1` 念「CPU 占用 / 温度、GPU 占用 / 温度」，
-/// 原话「比如：cpu34%，温度80，gpu30%，温度55」，并要拿去和 PredatorSense 对表）。
+/// 硬件读数层（2026-11-28 起叫 <c>HardwareSpeaker</c> 并兼 <c>Shift+F1</c> 播报；
+/// <b>2026-12-09 起只做读数、不播报，改名 <c>HardwareStats</c></b>——
+/// 用户当时的口径：「大部分读屏软件有资源监控的效果，把 mod 里关于 Shift 的功能去掉，
+/// 让玩家自己看自己电脑的资源占用和温度」，<c>Shift+F1</c> 硬件播报随之删除）。
+/// 现在唯一的调用方是 <see cref="PerfRecorder"/>（F4 性能录制），它每秒结算一行 CSV 要这些数：
+/// CPU 占用、CPU 温度、GPU 占用/温度/热点/显存/结温/功耗/频率/降频原因。
 ///
-/// <para><b>四项数据各自的出处（都是系统/驱动自带的公开接口，不要管理员、不装第三方软件、不碰内核驱动）</b>：
+/// <para><b>各项数据的出处（都是系统/驱动自带的公开接口，不要管理员、不装第三方软件、不碰内核驱动）</b>：
 /// <list type="bullet">
-/// <item><b>CPU 占用</b>：内核 <c>GetSystemTimes</c>。按一次键先拍一次基线，<see cref="CpuWindowMs"/> 毫秒后
-/// 再拍一次，用「(kernel+user) 的增量里有多少不是 idle」算百分比——就是任务管理器那个口径。
-/// 那半秒是**一次性延时**（<c>Task.Delay</c>），不是轮询、没有常驻线程。</item>
+/// <item><b>CPU 占用</b>：内核 <c>GetSystemTimes</c>。录制方自己按前后两次的差分算这一秒的占用
+/// （<see cref="ReadCpuTimesRaw"/>），就是任务管理器那个口径。</item>
 /// <item><b>CPU 温度</b>：Windows 自带的「热区温度」性能计数器
 /// <c>\Thermal Zone Information(*)\Temperature</c>（开尔文）。**实例名每台机器都不一样**
 /// （本机是 <c>\_TZ.TZ01</c>，别的机器上见过 <c>\_TZ.THRM</c>），所以按通配符枚举、只认个数合理范围内的值，
-/// 多热区时取最高的那个（CPU 区通常最热）。读数不在 20~110°C 之内一律当"读不到"，绝不念假数。</item>
-/// <item><b>GPU 占用 / 温度</b>：**先看 N 卡，再看 A 卡**——
+/// 多热区时取最高的那个（CPU 区通常最热）。读数不在 20~110°C 之内一律当"读不到"，绝不写假数。</item>
+/// <item><b>GPU</b>：**先看 N 卡，再看 A 卡**——
 /// <b>N 卡</b>走 NVML（<c>nvml.dll</c>）+ NVAPI（<c>nvapi64.dll</c>），和 FurMark 完全同一套读法
 /// （占用/温度/功耗/显存走 NVML，频率/热点/显存结温走 NVAPI），细节见 <see cref="NvGpu"/>；
 /// <b>A 卡</b>走 AMD 驱动自带的 ADL（<c>atiadlxx.dll</c>），PMLog 一次拿整张传感器表，细节见 <see cref="AmdGpu"/>。
-/// 两条都不通（没有 N 卡也没有 A 卡驱动 / 核显）时念「GPU 读不到」；
-/// 认出了卡但某个数没读到，就只念那一项「读不到」（不再整块哑掉）。</item>
+/// 两条都不通时各项一律 -1。</item>
 /// </list>
-/// 按一次键的代价：NVML/NVAPI 几次调用约几微秒，热区计数器用一个常开查询时每次约 0.1 毫秒
+/// 读一次的代价：NVML/NVAPI 几次调用约几微秒，热区计数器用一个常开查询时每次约 0.1 毫秒
 /// （第一次建查询约 130 毫秒，发生在后台线程，不卡游戏）。</para>
 ///
 /// <para><b>为什么不是"PredatorSense 那条路"</b>（2026-11-28 排查）：PredatorSense 是向 Acer 自己的
 /// 服务（<c>ADESv2Svc</c>，<c>127.0.0.1:51779</c>）要 <c>GET_MONITOR_DATA</c>，底层是 Acer 驱动 + EC；
 /// 那是厂商私有协议、只有 Acer 机器有，做进 mod 等于"只有 Predator 用户能用"。
-/// 但它的 GPU 侧同样走 NVIDIA 驱动接口（<c>nvidia-smi</c> 底层即 NVML），所以这里念的 GPU 占用 / 温度
+/// 但它的 GPU 侧同样走 NVIDIA 驱动接口（<c>nvidia-smi</c> 底层即 NVML），所以这里读到的 GPU 占用 / 温度
 /// **应当和它显示的基本一致**；CPU 温度它可能直接读 EC（更贴核心），这里走的是同一份固件数据的
-/// 系统公开出口，**可能有几度差**——用户 2026-11-28 就是拿它来对表。</para>
+/// 系统公开出口，**可能有几度差**。</para>
 /// </summary>
-public static class HardwareSpeaker
+public static class HardwareStats
 {
     const string T = "[硬件]";
-
-    /// <summary>CPU 占用窗口（毫秒）：按一次键等这么久再念，半秒够稳又不至于让人觉得"卡住了"。</summary>
-    const int CpuWindowMs = 500;
 
     /// <summary>PDH 格式：双精度。</summary>
     const uint PDH_FMT_DOUBLE = 0x00000200u;
@@ -55,43 +57,12 @@ public static class HardwareSpeaker
 
     // ── 状态 ────────────────────────────────────────────────────────────────
     static readonly object _lock = new();
-    static int _seq;                 // 采样代际：连按时只有最后一次会念
     static bool _loggedInventory;    // 传感器清单只打一次日志
 
     static bool _pdhTried, _pdhOk;
     static IntPtr _pdhQuery, _pdhCounter;
 
-    // ── 对外 ───────────────────────────────────────────────────────────────
-    /// <summary>Shift+F1：念一行硬件状态（<see cref="A11yMod.KeyboardHotkeys.SpeakHardware"/> 调）。</summary>
-    public static void SpeakCurrent()
-    {
-        int seq = ++_seq;
-        var baseline = ReadCpuTimes();
-        Task.Run(async () =>
-        {
-            try
-            {
-                await Task.Delay(CpuWindowMs).ConfigureAwait(false);
-                if (seq != _seq) return;   // 又按了一次，这次作废
-
-                var report = Build(baseline);
-                if (seq != _seq) return;
-
-                A11yLog.Info(report.Log);
-                FThreading.RunOnGameThread(() =>
-                {
-                    if (seq != _seq) return;
-                    A11yTolk.Speak(report.Text, interrupt: true);
-                });
-            }
-            catch (Exception ex)
-            {
-                A11yLog.Warning($"{T} 采样异常: {ex.GetType().Name}: {ex.Message}");
-            }
-        });
-    }
-
-    // ── 性能录制（F4）用的读数（2026-11-29，见 BM/UI/PerfRecorder）──────────────
+    // ── 对外（全部是 F4 性能录制用的）───────────────────────────────────────
     /// <summary>性能录制用：直接拿一次 CPU 累计时间（录制方自己按前后两次的差算这一秒的占用）。</summary>
     public static bool ReadCpuTimesRaw(out long idle, out long kernel, out long user)
     {
@@ -177,7 +148,6 @@ public static class HardwareSpeaker
     /// <summary>收摊（<c>ModMain.DeInit</c> 调，热重载防句柄泄漏）：关 PDH 查询、关 NVML/NVAPI、关 ADL。</summary>
     public static void Stop()
     {
-        _seq++;   // 作废还在路上的采样
         lock (_lock)
         {
             if (_pdhQuery != IntPtr.Zero)
@@ -189,88 +159,8 @@ public static class HardwareSpeaker
                 _pdhOk = false;
             }
         }
-        NvGpu.Stop();    // 显卡上下文各自收，别和采样线程抢锁
+        NvGpu.Stop();    // 显卡上下文各自收
         AmdGpu.Stop();
-    }
-
-    // ── 组装 ───────────────────────────────────────────────────────────────
-    readonly struct Report
-    {
-        public readonly string Text;
-        public readonly string Log;
-        public Report(string text, string log) { Text = text; Log = log; }
-    }
-
-    static Report Build(CpuTimes baseline)
-    {
-        // ① CPU 占用（窗口增量）
-        int cpuPct = -1;
-        var now = ReadCpuTimes();
-        string cpuMs = "读不到";
-        if (baseline.Valid && now.Valid)
-        {
-            double dIdle = now.Idle - baseline.Idle;
-            double dTotal = (now.Kernel - baseline.Kernel) + (now.User - baseline.User);
-            if (dTotal > 0)
-            {
-                cpuPct = (int)Math.Round(100.0 * (1.0 - dIdle / dTotal));
-                if (cpuPct < 0) cpuPct = 0;
-                if (cpuPct > 100) cpuPct = 100;
-                cpuMs = $"{CpuWindowMs} 毫秒窗口";
-            }
-        }
-
-        // ② CPU 温度（热区计数器）
-        bool cpuTempOk = TryReadCpuTemp(out double cpuTempC, out string cpuZone);
-        string cpuTempText = cpuTempOk ? $"{cpuTempC:F0}" : "读不到";
-
-        // ③ GPU 占用 / 温度（N 卡 NVML+NVAPI；不是 N 卡就换 A 卡的 ADL）
-        GpuReading gpu = ReadGpu();
-
-        // ④ 念法：用户 2026-11-28 给的样板「cpu34%，温度80，gpu30%，温度55」
-        var parts = new List<string>(4)
-        {
-            cpuPct >= 0 ? $"CPU {cpuPct}%" : "CPU 占用读不到",
-            $"温度 {cpuTempText}",
-        };
-        if (gpu.Known)
-        {
-            // 认出了显卡：占用和温度各念各的（A 卡可能只有占用、没有温度）
-            parts.Add(gpu.Usage >= 0 ? $"GPU {gpu.Usage}%" : "GPU 占用读不到");
-            parts.Add(gpu.TempC >= 0 ? $"温度 {gpu.TempC}" : "温度读不到");
-        }
-        else
-        {
-            parts.Add("GPU 读不到");
-        }
-        string text = string.Join("，", parts);
-
-        // ⑤ 日志：把原始读数与来源都记下来（用户要拿去和 PredatorSense 对表；玩家反馈也能定位）
-        var log = new StringBuilder();
-        log.Append($"{T} 播报：{text}｜");
-        log.Append(cpuPct >= 0 ? $"CPU {cpuPct}%（{cpuMs}）" : "CPU 占用读不到");
-        log.Append(cpuTempOk ? $"、温度 {cpuTempC:F1}°C（热区 {cpuZone}）" : "、温度读不到（这台机器没有可用的热区读数）");
-        if (gpu.Known)
-        {
-            string dev = string.IsNullOrEmpty(gpu.Device) ? "" : " / " + gpu.Device;
-            log.Append($"｜GPU {(gpu.Usage >= 0 ? gpu.Usage + "%" : "占用读不到")}、"
-                     + $"温度 {(gpu.TempC >= 0 ? gpu.TempC + "°C" : "读不到")}（{gpu.Source}{dev}）");
-        }
-        else
-        {
-            log.Append("｜GPU 读不到（没有 nvml.dll，也没有可用的 atiadlxx.dll）");
-        }
-        return new Report(text, log.ToString());
-    }
-
-    /// <summary>一次 GPU 读数。<c>Known</c> = 认出了显卡（哪怕某个数没读到）；数值 -1 = 读不到。</summary>
-    struct GpuReading
-    {
-        public bool Known;
-        public int Usage;
-        public int TempC;
-        public string Source;
-        public string Device;
     }
 
     /// <summary>性能录制要的那一串 GPU 读数（见 <see cref="ReadGpuStats"/>）。
@@ -288,37 +178,6 @@ public static class HardwareSpeaker
         public int MemClockMhz;   // 显存有效频率（N 卡 NVAPI ×2；A 卡没有）
         public string Throttle;
         public string Device;
-    }
-
-    // ── GPU ────────────────────────────────────────────────────────────────
-    /// <summary>先 N 卡（NVML+NVAPI），不是 N 卡再试 A 卡（ADL）。两条都不通才返回 <c>Known=false</c>。</summary>
-    static GpuReading ReadGpu()
-    {
-        if (NvGpu.TryRead(out NvGpu.Reading nv) && nv.Known)
-        {
-            return new GpuReading
-            {
-                Known = true,
-                Usage = nv.Usage,
-                TempC = nv.TempC,
-                Source = "NVML + NVAPI",
-                Device = nv.Device,
-            };
-        }
-
-        if (AmdGpu.TryRead(out AmdGpu.Reading amd) && amd.Known)
-        {
-            return new GpuReading
-            {
-                Known = true,
-                Usage = amd.Usage,
-                TempC = amd.TempC,
-                Source = "AMD PMLog",
-                Device = "",
-            };
-        }
-
-        return new GpuReading { Usage = -1, TempC = -1, Source = "", Device = "" };
     }
 
     // ── CPU 占用 ───────────────────────────────────────────────────────────
@@ -451,3 +310,4 @@ public static class HardwareSpeaker
         [FieldOffset(16)] public double Value;
     }
 }
+#endif

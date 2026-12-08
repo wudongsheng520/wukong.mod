@@ -2,6 +2,8 @@ using System.Runtime.InteropServices;
 using System.Text;
 using WkAccess.A11y;
 
+// 调试版专有（2026-12-09）：只服务 F4 性能录制的 CSV 列；玩家版（WKA_STABLE）不编译资源监控代码。
+#if !WKA_STABLE
 namespace WkAccess.BM.UI;
 
 /// <summary>
@@ -43,9 +45,9 @@ namespace WkAccess.BM.UI;
 /// NVAPI 起不来（不是 N 卡 / 老驱动没有私有接口）时，只是频率与那两项温度读不到，
 /// 占用/温度/功耗/显存照样有；NVML 起不来才是「N 卡读不到」。</para>
 ///
-/// <para><b>不轮询</b>：只有按 <c>Shift+F1</c>（<see cref="HardwareSpeaker.SpeakCurrent"/>）
-/// 或 F4 性能录制每秒结算（<see cref="HardwareSpeaker.ReadGpuStats"/>）时才读一次；
-/// 两套上下文首次用到时建一次，<c>DeInit</c> 里收摊。</para>
+/// <para><b>不轮询</b>：只有 F4 性能录制每秒结算（<see cref="HardwareStats.ReadGpuStats"/>）时才读一次；
+/// 两套上下文首次用到时建一次，<c>DeInit</c> 里收摊。
+/// （2026-12-09 起 <c>Shift+F1</c> 硬件播报已删，本类只剩 F4 录制这条调用路。）</para>
 /// </summary>
 internal static class NvGpu
 {
@@ -183,7 +185,7 @@ internal static class NvGpu
         }
     }
 
-    /// <summary>收摊（<c>HardwareSpeaker.Stop</c> 调，热重载防句柄/上下文泄漏）。</summary>
+    /// <summary>收摊（<c>HardwareStats.Stop</c> 调，热重载防句柄/上下文泄漏）。</summary>
     internal static void Stop()
     {
         lock (_lock)
@@ -609,3 +611,4 @@ internal static class NvGpu
         public ulong Used;
     }
 }
+#endif

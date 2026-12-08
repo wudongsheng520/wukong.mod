@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
 using WkAccess.A11y;
 
+// 调试版专有（2026-12-09）：只服务 F4 性能录制的 CSV 列；玩家版（WKA_STABLE）不编译资源监控代码。
+#if !WKA_STABLE
 namespace WkAccess.BM.UI;
 
 /// <summary>
@@ -29,9 +31,9 @@ namespace WkAccess.BM.UI;
 /// 不在范围内或接口回错一律当「读不到」，绝不给播报/录制塞假数。首次成功读数会在日志里写明来源与各项数值，
 /// A 卡玩家反馈时照这一行看。</para>
 ///
-/// <para><b>不轮询</b>：只有按 <c>Shift+F1</c>（<see cref="HardwareSpeaker.SpeakCurrent"/>）或
-/// F4 性能录制每秒结算（<see cref="HardwareSpeaker.ReadGpuStats"/>）时才读一次；
-/// ADL 上下文首次用到时建一次，<c>DeInit</c> 里销毁。</para>
+/// <para><b>不轮询</b>：只有 F4 性能录制每秒结算（<see cref="HardwareStats.ReadGpuStats"/>）时才读一次；
+/// ADL 上下文首次用到时建一次，<c>DeInit</c> 里销毁。
+/// （2026-12-09 起 <c>Shift+F1</c> 硬件播报已删，本类只剩 F4 录制这条调用路。）</para>
 /// </summary>
 internal static class AmdGpu
 {
@@ -163,7 +165,7 @@ internal static class AmdGpu
         }
     }
 
-    /// <summary>收摊（<c>HardwareSpeaker.Stop</c> 调，热重载防上下文泄漏）。</summary>
+    /// <summary>收摊（<c>HardwareStats.Stop</c> 调，热重载防上下文泄漏）。</summary>
     internal static void Stop()
     {
         lock (_lock)
@@ -414,3 +416,4 @@ internal static class AmdGpu
     [DllImport("atiadlxx.dll")]
     static extern int ADL2_Adapter_VRAMUsage_Get(IntPtr context, int adapterIndex, out int vramUsageInMB);
 }
+#endif

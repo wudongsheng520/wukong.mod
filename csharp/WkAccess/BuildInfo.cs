@@ -2442,6 +2442,36 @@ internal static class BuildInfo
     ///   ⑧ **没动**：`EnPageID.BenchMark`（本来就有，`EnumLocale` 早已映射为「性能测试」）、
     ///      `_knownPages` 的日志口径（该页仍会记一行"未知页面激活"，只是不再影响功能）。
     ///   构建 0 错误（35 个可空性警告，与上一版逐条相同），调试版 DLL 已部署。版本号本轮不动。
+    /// 2026-12-09 **（未发布，待用户给号）删掉 `Shift+F1` 硬件状态播报（玩家用读屏软件自带的资源监控）**
+    ///   （用户：「我发现其实大部分的读屏软件有资源监控的效果，所以我决定把 MOD 里面关于 shift 的功能去掉，
+    ///   让玩家自己看自己电脑的资源占用和温度情况，查看帧率和长按 f1 的实时监控帧率继续保留」；
+    ///   随后确认「我是要去掉 shift+f1 的这个功能」）——
+    ///   ① **删键**：`kb.speak.hardware`「播报硬件状态」整条（`A11yMod/KeyBindings.cs` 的注册、
+    ///      `A11yMod/KeyboardHotkeys.SpeakHardware`、设置菜单「播报」那一组里那一行；玩家存档里
+    ///      `key.kb.speak.hardware.*` 成了没人读的旧键，留着无害，不主动清理玩家配置）。
+    ///   ② **`kb.speak.fps`（裸 `F1`）撤掉 2026-11-28 给它补的 `shift: Req.No`** —— 那一笔纯粹是给
+    ///      `Shift+F1` 让路才写的；现在按着 `Shift`（疾跑）按 `F1` 也念帧率。`alt: Req.No` 留着不动
+    ///      （同键第三条还是 `Alt+F1` 实时帧率播报，不补这一笔它会先命中裸键那条）。
+    ///   ③ **`BM/UI/HardwareSpeaker.cs` → `HardwareStats.cs`**：播报那条路（`SpeakCurrent`、`Build`、
+    ///      半秒 CPU 采样窗口、`FThreading.RunOnGameThread` 念出去那一段、`_seq` 代际）**整段删掉**，
+    ///      只剩 F4 性能录制要的读数（`ReadCpuTimesRaw` / `ReadCpuTempC` / `Warmup` / `ReadGpuStats` / `Stop`）。
+    ///      类名跟着改：它已经不念了，再叫 Speaker 会误导。**念法样板「cpu34%，温度80，gpu30%，温度55」
+    ///      随功能一起没了。**
+    ///   ④ **玩家版不再含任何资源监控代码**：`HardwareStats`、`NvGpu`、`AmdGpu` 三个文件整块进
+    ///      `#if !WKA_STABLE`，`ModMain.DeInit` 里那句 `Stop()` 也进同一道闸；稳定包里连
+    ///      NVML / NVAPI / ADL / PDH 的 P/Invoke 都不存在（与 `PerfRecorder` 同一个口径：
+    ///      资源监控 = 调试版专用的分析工具，玩家版让玩家看自己的读屏软件）。
+    ///   ⑤ **一个字没动**：裸 `F1`（念一次帧率）、`Alt+F1`（实时帧率播报开关，用户说的「长按 f1」就是它，
+    ///      2026-11-29 起按一下就切）、`F4` 开/关性能录制、`Shift+F4` 清理录制，以及 F4 的 CSV 表头与列
+    ///      （`cpu_pct`/`cpu_temp`/`gpu_*`/`vram_*` 全靠上面那层读数，照样有数）。**其余 Shift 组合键
+    ///      一根没碰**：`Shift+O/U/I` 反向扫描、`Shift+H` 气力神力、`Shift+回车` 传送、`Shift+\` 坐标、
+    ///      `Shift+;` 回中别名、`Shift+F4` 清理。
+    ///   构建 0 错误（35 个可空性警告，与上一版逐条相同；调试版与 `-p:Stable=true` 两版都过），
+    ///   调试版 DLL 已部署（与 `bin` 输出哈希一致，`kb.speak.hardware` 已不在 DLL 里）。
+    ///   **待实机验收**：按 `Shift+F1` → 什么都不念、日志里也没有 `[键位] Shift+F1 硬件状态`；
+    ///   按 `F1` → 念帧率；**按着 Shift 按 `F1`** → 同样念帧率（新行为）；`Alt+F1` 照样开关实时播报；
+    ///   `F3` 设置菜单 →「播报」那一组里不再有「播报硬件状态」这一行；`Shift+F4` / `Shift+O` 等照旧。
+    ///   版本号本轮不动；`release\操作键位说明.txt`（用户手工维护）里本来就没写 `F1`/`Shift+F1`，无需改。
     internal const string ModVersion = "26.12.5.5";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

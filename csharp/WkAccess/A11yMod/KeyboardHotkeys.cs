@@ -194,21 +194,6 @@ internal static class KeyboardHotkeys
         FpsSpeaker.SpeakCurrent();
     }
 
-    /// <summary>Shift+F1：念 CPU/GPU 的占用与温度（2026-11-28 用户要求：「把这个功能放到 shift+f1 里面，
-    /// 按下这个组合键后，就会播报当前cpu的占用/温度和gpu的占用/温度」）。
-    /// 取数与念法全在 <see cref="HardwareSpeaker"/>；四项数据的出处与限制见那个类注释
-    /// （CPU 占用 = 内核 <c>GetSystemTimes</c>、CPU 温度 = 系统热区计数器、GPU = NVML）。
-    /// <para>守卫与 <see cref="SpeakFps"/> 同款：**游戏窗口不在前台就不念**（人在别的窗口打字时
-    /// <c>GetAsyncKeyState</c> 照样能收到 Shift+F1，念了就是打搅）；同样不套 <see cref="WorldKeyOk"/>
-    /// ——硬件读数和"在不在世界里"无关，背包/设置页里问一句也该答得上来。</para>
-    /// <para>念之前要等 <see cref="HardwareSpeaker"/> 那半秒的 CPU 采样窗口，所以按下后约半秒才出声，不是卡了。</para></summary>
-    public static void SpeakHardware()
-    {
-        Fire("Shift+F1 硬件状态");
-        if (!GameWindow.IsForeground()) { A11yLog.Info("[键位] Shift+F1 硬件状态 忽略: 游戏窗口不在前台"); return; }
-        HardwareSpeaker.SpeakCurrent();
-    }
-
     /// <summary>Alt+F1：实时帧率播报开/关（2026-11-29 用户要求：「长按 f1 可以开启实时帧率播报，
     /// 每 1 秒播报一次当前帧率」→「改成 alt+f1 吧」，改为**按一下就切换**，不要长按）。
     /// <para>开启时念「实时帧率监测开启」，之后每秒念一个整数（那一秒过了多少帧）；再按一下念
@@ -216,7 +201,7 @@ internal static class KeyboardHotkeys
     /// 菜单/CG 里静默但开关不停。</para>
     /// <para>守卫：游戏窗口不在前台由 <c>KeyboardPoller</c> 统一挡掉（那一层已经判过），
     /// 这里不重复。开关句与每秒的数字都走"绝对优先"（`interrupt` + `bypassBannerHold`），
-    /// 与 F1 / Shift+F1 那两条的"问一句才答"不是一回事。</para></summary>
+    /// 与 F1 那条的"问一句才答"不是一回事。</para></summary>
     public static void ToggleRealtimeFps()
     {
         Fire("Alt+F1 实时帧率播报");
@@ -231,7 +216,7 @@ internal static class KeyboardHotkeys
     /// <para>开：念「性能录制开始」，之后每秒往 <c>WkAccess.perf-&lt;时间戳&gt;.csv</c> 落一行；
     /// 关：落盘 + 念一句汇总（录了几秒、平均、最低）。一秒一行怎么算、硬件从哪读、
     /// 为什么不是轮询，全在 <see cref="PerfRecorder"/> 的类注释里。</para>
-    /// <para>与 F1 / Shift+F1 / Alt+F1 不抢键（那三条在 F1 上，这条是**裸 F4**）；
+    /// <para>与 F1 / Alt+F1 不抢键（那两条在 F1 上，这条是**裸 F4**）；
     /// F4 上原来挂着"主线串链"菜单，同日挪到 <c>Ctrl+F4</c> / <c>Ctrl+Shift+F4</c>
     /// （都是调试版才有的键，稳定包一个都没有）。**这个物理键上的四组修饰键**现在是：
     /// 裸 <c>F4</c> 开/关录制、<c>Shift+F4</c> 清理录制文件（2026-12-05 加）、<c>Ctrl+F4</c> 串链菜单、

@@ -189,20 +189,13 @@ internal static class KeyBindings
         // F1 报当前帧率（2026-11-28 用户要求「加一个按 F1 播报当前画面帧率就可以」）。
         // F1 原来那条「场景/页面状态播报」2026-10-02 已按用户要求整块删掉（见类注释），此后这键一直空着，
         // 与游戏也没有撞车（游戏世界里 F 系键一个都没绑）。算法/取数见 FpsSpeaker。
-        // 2026-11-28 同日补 `shift: Req.No`：用户当天又要了 **Shift+F1 = 报硬件状态**，
-        // 同键上多一条组合键 → 裸键这一条必须明写"不许按 Shift"，否则全 Any 的它排在前面，
-        // 一按 Shift+F1 就命中了帧率那条，硬件那条一辈子轮不到（KeyTable 类注释与 SelfCheck 专盯这个坑）。
-        // 2026-11-29 再补 `alt: Req.No`：同日又加了 **Alt+F1 = 实时帧率播报开关**（同键第三条）。
-        // 同一个坑第二次：不补这一笔，按 Alt+F1 命中的还是帧率这条，实时那条一辈子按不出来。
+        // **修饰键沿革**：2026-11-28 加 `Shift+F1` 硬件播报时给这条补过 `shift: Req.No`（同键先登记先赢，
+        // 不补就轮到硬件那条）；2026-12-09 用户要求**删掉 `Shift+F1` 硬件播报**（原话：「大部分读屏软件
+        // 有资源监控的效果，把 mod 里关于 shift 的功能去掉，让玩家自己看自己电脑的资源占用和温度」），
+        // 于是那条连同这条的 `shift: Req.No` 一起撤掉——现在按着 Shift 疾跑时按 F1 也念帧率。
+        // `alt: Req.No` 留着：同键还有第三条 `Alt+F1`（实时帧率播报开关），不补这一笔按 Alt+F1 会先命中这条。
         KeyTable.Add("kb.speak.fps", "播报帧率", EKeys.F1, KeyboardHotkeys.SpeakFps,
-                     shift: KeyTable.Req.No, alt: KeyTable.Req.No);
-        // Shift+F1 报 CPU/GPU 占用与温度（2026-11-28 用户点名：「把这个功能放到 shift+f1 里面」，
-        // 念法样板「cpu34%，温度80，gpu30%，温度55」）。取数见 BM/UI/HardwareSpeaker：
-        // CPU 占用 = 内核 GetSystemTimes、CPU 温度 = Windows 热区计数器、GPU = NVIDIA NVML，
-        // 都不要管理员、不装第三方软件、不碰驱动；没有 N 卡的机器 GPU 那一项念「GPU 读不到」。
-        // 登记在帧率那条之后（同键先登记先赢，裸键已明写 shift: No，两条互不遮蔽）。
-        KeyTable.Add("kb.speak.hardware", "播报硬件状态", EKeys.F1, KeyboardHotkeys.SpeakHardware,
-                     shift: KeyTable.Req.Yes, alt: KeyTable.Req.No);
+                     alt: KeyTable.Req.No);
         // Alt+F1 = 实时帧率播报开/关（2026-11-29 用户要求：「长按 f1 可以开启实时帧率播报，每 1 秒
         // 播报一次当前帧率」→「改成 alt+f1 吧」→ 当天又定「不要长按，按一下就切」）。
         // 开/关口径、每秒整点、绝对优先、只在战斗主界面念，全在 FpsSpeaker 的类注释里。

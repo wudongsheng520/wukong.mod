@@ -27,7 +27,7 @@ namespace WkAccess.BM.UI;
 ///
 /// <para><b>硬件从哪来</b>：CPU 占用 = 前后两次 <c>GetSystemTimes</c> 的差（任务管理器那个口径）、
 /// CPU 温度 = Windows 热区温度计数器、GPU = NVML + NVAPI（占用/温度/热点/显存/功耗/频率/降频原因）—
-/// 全部复用 <see cref="HardwareSpeaker"/> 已经接好的系统接口，不装第三方软件、不要管理员、不碰驱动内核。
+/// 全部复用 <see cref="HardwareStats"/> 已经接好的系统接口，不装第三方软件、不要管理员、不碰驱动内核。
 /// 一秒读一次（显卡接口微秒级、热区计数器约 0.1 毫秒），并且开录时先在后台把 PDH/显卡上下文预热好
 /// （第一次建查询约 130 毫秒，落在游戏帧里会顶掉一帧）。</para>
 ///
@@ -200,8 +200,8 @@ public static class PerfRecorder
             _maxGpuTemp = -1;
 
             _sw.Restart();
-            _cpuBaseOk = HardwareSpeaker.ReadCpuTimesRaw(out _lastIdle, out _lastKernel, out _lastUser);
-            HardwareSpeaker.Warmup();   // PDH/显卡第一次建上下文要百来毫秒，先在后台建好
+            _cpuBaseOk = HardwareStats.ReadCpuTimesRaw(out _lastIdle, out _lastKernel, out _lastUser);
+            HardwareStats.Warmup();   // PDH/显卡第一次建上下文要百来毫秒，先在后台建好
 
             _on = true;
             A11yLog.Info($"{T} 开始：{_path}");
@@ -287,9 +287,9 @@ public static class PerfRecorder
             double ms = steps * 1000.0;
             double fps = steps > 0 ? frames / (double)steps : 0;
 
-            // ① CPU 占用：这一格内两次 GetSystemTimes 的差（与 Shift+F1 同一口径）
+            // ① CPU 占用：这一格内两次 GetSystemTimes 的差（与任务管理器同一口径）
             int cpuPct = -1;
-            if (HardwareSpeaker.ReadCpuTimesRaw(out long idle, out long kernel, out long user))
+            if (HardwareStats.ReadCpuTimesRaw(out long idle, out long kernel, out long user))
             {
                 if (_cpuBaseOk)
                 {
@@ -310,11 +310,11 @@ public static class PerfRecorder
 
             // ② CPU 温度（热区计数器）
             double cpuTemp = -1;
-            if (HardwareSpeaker.ReadCpuTempC(out double ct, out _)) cpuTemp = ct;
+            if (HardwareStats.ReadCpuTempC(out double ct, out _)) cpuTemp = ct;
 
             // ③ GPU：占用 / 温度 / 热点 / 显存 / 显存结温 / 功耗 / 频率 / 降频原因
             //    （N 卡 NVML+NVAPI；A 卡 ADL2 PMLog 少"显存结温/显存频率/降频原因"三项，留 -1 / 空）
-            var gpu = HardwareSpeaker.ReadGpuStats();
+            var gpu = HardwareStats.ReadGpuStats();
 
             // ④ 备注：这一格为什么不在"战斗主界面"（和 Alt+F1 那条闸逐字同一份判据）
             string note = "";
