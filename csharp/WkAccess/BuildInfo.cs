@@ -2472,7 +2472,19 @@ internal static class BuildInfo
     ///   按 `F1` → 念帧率；**按着 Shift 按 `F1`** → 同样念帧率（新行为）；`Alt+F1` 照样开关实时播报；
     ///   `F3` 设置菜单 →「播报」那一组里不再有「播报硬件状态」这一行；`Shift+F4` / `Shift+O` 等照旧。
     ///   版本号本轮不动；`release\操作键位说明.txt`（用户手工维护）里本来就没写 `F1`/`Shift+F1`，无需改。
-    internal const string ModVersion = "26.12.5.5";
+    /// 2026-12-09 **稳定版 26.12.9**（对比 26.12.5.5：**多了一件「性能测试结果页一次念完」，
+    /// 去掉 `Shift+F1` 硬件播报**；用户：「打包最新稳定版并且同步云仓库，版本号就是今天日期」）——
+    ///   ① 版本号 `26.12.5.5` → **`26.12.9`**（用户指定"版本号就是今天日期"，照 `26.11.29` 那种写法）。
+    ///      内容 = 26.12.5.5 之后落地的两个提交：性能测试结果页朗读（`7db1213`）＋ 删 `Shift+F1`
+    ///      硬件播报（`ab0002a`）。同期的 `Shift+F4` 清理录制（`cbd1609`）是调试版专有，稳定包里
+    ///      本来就没有，**不算本版内容**、也不在更新日志里提。
+    ///   ② `release\更新日志.txt` 顶部加 v26.12.9 一节、`安装说明.txt` 标题改版本并整段换第三节；
+    ///      两份都按玩家口径写（一件新的念得出来的东西 + 一个热键没了），不写内部类名。
+    ///   ③ 打包 `tools\package-stable.ps1 -Version 26.12.9`（脚本自建 Stable 版 DLL、按类型名断言
+    ///      包里没有 `PerfRecorder` / `HardwareStats` / `NvGpu` / `AmdGpu`）；
+    ///      上传 `tools\release-upload.ps1 -Version 26.12.9`（tag `v26.12.9`，
+    ///      另挂 `release\操作键位说明.txt` → `WkAccess-keybindings.txt`，该文件本轮零改动、字节一致）。
+    internal const string ModVersion = "26.12.9";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
