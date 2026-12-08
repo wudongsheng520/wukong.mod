@@ -115,6 +115,14 @@ public static class B1WidgetExtractors
 
     static string? Extract_ModeBtnItem(UUserWidget w)
     {
+        // 设置 → 语言（2026-12-09）：这是全设置菜单唯一走「图片模式」的下拉列表——每行只有国旗、
+        // 没有文字（游戏自己的 VIModeBtnItem.InitDataStore 在 IsImage==true 时从不给 TxtName 写文字），
+        // 所以下面那句 FindAnyText 取到的永远是蓝图模板里的占位值（实机：15 行全念「简体中文」）。
+        // 改由 LanguageListReader 按行号去游戏自己的语言表取真名字；它返回 null 表示"这不是语言行"，
+        // 那就照原样走老路（分辨率 / 显示模式 / 画质等下拉项一字不改）。根因与三级兜底见该类注释。
+        var lang = LanguageListReader.TryReadName(w);
+        if (lang != null) return lang;
+
         // 原念「下拉项 - {名字}」，撤前缀后与通用兜底同义，直接取控件里第一段文本。
         return UIScreenTextProvider.FindAnyText(w);
     }

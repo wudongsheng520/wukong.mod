@@ -282,6 +282,12 @@ public sealed class WkAccess : ICSharpMod
         GuidePopboxPatch.Apply(_harmony);
         InitSettingPatch.Apply(_harmony);
 
+        // 设置 → 语言列表（15 项）朗读（2026-12-09）：这一页只有国旗没有文字，15 行文本全是
+        // 蓝图模板占位值。钩 VIModeBtnItem.InitDataStore（建行，一页 15 次＝"这个按钮是第几项"）
+        // + VISettingMenuPage.InitDataStore 前缀（重开这页时清表），焦点时按行号去游戏自己的
+        // 语言表取真名字。不轮询、不改设置、不动其它下拉列表。详见补丁类注释。
+        VIModeBtnItemInitPatch.Apply(_harmony);
+
         // 页面构造补登记（2026-10-10 性能改造 §四.6·6.4）：原来 SceneMonitor 有一支 3 秒"顶页巡检"
         // 负责把漏登记的页面补进页面账（不补则输入守卫失效，例如修行页方向键误触发扫怪）。
         // 那支巡检已删，改挂基类私有的 GSUIPage.OnUIPageConstruct（每个页面构造必过）。
@@ -620,6 +626,7 @@ public sealed class WkAccess : ICSharpMod
         SettingsMenu.Stop();      // 设置菜单：复位打开状态 + 解除全局静音闸
         EndCreditsAnnouncer.Stop();   // 片尾自动报幕（2026-11-08）：热重载/卸载时把喂播循环停掉
         MapAtlasAnnouncer.Stop();     // 行旅图切图播报（2026-12-02）：放掉待跑的攒稿延时
+        LanguageListReader.Reset();   // 设置 → 语言列表的"按钮→行号"表（2026-12-09）：清了，旧程序集不留残留
 
         A11yLog.Deinit();
     }

@@ -2484,6 +2484,40 @@ internal static class BuildInfo
     ///      包里没有 `PerfRecorder` / `HardwareStats` / `NvGpu` / `AmdGpu`）；
     ///      上传 `tools\release-upload.ps1 -Version 26.12.9`（tag `v26.12.9`，
     ///      另挂 `release\操作键位说明.txt` → `WkAccess-keybindings.txt`，该文件本轮零改动、字节一致）。
+    /// 2026-12-09 **（未发布，待用户给号）设置 →「语言」列表念出 15 个语言名（原来 15 行听着都一样）**
+    ///   （用户：「设置菜单 → 语言 选项展开后，切换焦点都读「简体中文」，实际有十几种语言」；
+    ///   动手前先做了取证与计划：`docs\语言列表朗读-实施计划-20261209.md`）——
+    ///   ① **根因**：这一页是全设置菜单唯一走「图片模式」的下拉列表（`VISettingMenuPage.InitDataStore`
+    ///      里 `IsImage = (SettingType == 8)`，8 = `ResB1.UISettingConfigType.Localization`）。
+    ///      图片模式下 `VIModeBtnItem.InitDataStore` 只按 `ConfigId` 取语言代码、给 `ImgIcon` 异步加载国旗、
+    ///      把 `TxtName` 折叠起来（`SetVisibility(1)`），**从头到尾没调用过 `TxtName.SetText`** ——
+    ///      所以行里那段文字从来不是这一项的名字，读控件文本必然读到同一个值。
+    ///   ② **改法（不轮询、不改设置、不动别的下拉列表）**：钩 `VIModeBtnItem.InitDataStore` 后置，
+    ///      在**建行那一刻**把「按钮原生指针 → `ConfigFixedItem.ConfigId`（＝语言表下标）」记一笔
+    ///      （`A11yMod\Patches\VIModeBtnItemInit.cs`）；焦点来时按这个下标去游戏自己的语言表
+    ///      `MenuListTemplateFunc.GetCultureList()` 取名字（`BM\UI\LanguageListReader.cs`）。
+    ///      触发点只有游戏自己的「建行」（一页 15 次）与「焦点变化」，一个定时器都没有。
+    ///      `VISettingMenuPage.InitDataStore` 前缀负责清表（控件原生指针会被后开的下拉页回收复用，
+    ///      留着旧登记会认错人；焦点侧还拿「TxtName 是否显示」验一道）。
+    ///   ③ **实机才暴露的一条（计划里没料到）**：语言表里的 `CultureInfo.CultureName` 是**本地化 key**，
+    ///      不是显示名 —— 第一版念出来的是 `FUStUIWordDesc.759.Content` 这种内部串。所以名字要多一道解析：
+    ///      先 `ToFText(key)`（游戏自己的 key→文案，mod 全仓同一口径），再按 key 里的 UIWord 号问
+    ///      `GetUIWordDescFText`，再查配置模板表 `GetItemWord`；全失败才念「第 N 项」并把候选写进日志。
+    ///      实机 15 行全部由 `ToFText` 解析成功（简体中文／繁體中文／English／Français／Deutsch／日本語／
+    ///      한국어／Русский／Português - Brasil／Español - España／Polski／Italiano／Türkçe／ภาษาไทย／Čeština），
+    ///      正在用的那行带「，当前」（`GSUISettingFunUtil.GetSettingUIValue`）。
+    ///   ④ **砍掉计划里的「三级兜底（国旗贴图）」**：`GetSettingCulturePath` 生成的文件名格式没能取证，
+    ///      那段"贴图名包含语言代码"的比对是没跑过的推测代码，而且一旦匹配错就是**念错名字**
+    ///      （比不出声更糟）。两级（登记表 → 兄弟次序 → 都不行就不出声）已实测够用，故删。
+    ///   ⑤ **没做的事**：列表弹出时不念「共 N 项」（用户明确要求）；不加任何定时器／轮询／延时重试；
+    ///      不碰语音语言（`AudioLocalization` = 56，本来就是文字模式）；不替玩家改设置、不写存档。
+    ///   ⑥ **已知、但不在 mod 侧处理**：第 7／8／14 行（한국어／Русский／ภาษาไทย）在用户机上**无声**。
+    ///      排查结论——mod 侧文本正确、Tolk 返回成功（日志里没有 `Tolk_Speak returned false`），
+    ///      是 NVDA 的合成器念不了这三种文字：用户环境为 `Vocalizer Expressive 2` + `Ting-Ting`（中文），
+    ///      语音包只有 `vocalizer-expressive2-voice-zh-en-Compact`，且 `autoLanguageSwitching=False`；
+    ///      拉丁字母与汉字都念得出，谚文／西里尔／泰文一个都不会。用户拍板「不用管他」。
+    ///   构建 0 错误（35 个可空性警告，与上一版逐条相同；调试版与 `-p:Stable=true` 两版都过），
+    ///   调试版 DLL 已部署；实机验收通过（用户：「ok，基本适配完成」）。版本号本轮不动。
     internal const string ModVersion = "26.12.9";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
