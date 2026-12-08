@@ -19,6 +19,7 @@ string? dllDirArg = args.LastOrDefault(a => !a.StartsWith("--") && a != keyword 
 string dllDir = dllDirArg ?? @"E:\kaifa\BlackMyth-A11y\csharp\B1CSharpLoader\GameDll";
 bool refsMode = args.Contains("--refs");
 bool dumpIl = args.Contains("--il");
+bool dumpDisasm = args.Contains("--disasm");
 bool dumpAll = args.Contains("--dump");
 
 if (refsMode)
@@ -55,26 +56,32 @@ void DumpTypeRecursive(IEnumerable<TypeDefinition> types, int depth, string dllN
         if (hit && depth == 0) Console.WriteLine($"┌─ {dllName}");
         if (hit)
         {
-            Console.WriteLine($"=== {t.FullName} (base={t.BaseType?.FullName}, static={(t.IsAbstract && t.IsSealed)}, enum={t.IsEnum}) ===");
+            Console.WriteLine($"=== {t.FullName} (vis={Vis(t)}, base={t.BaseType?.FullName}, static={(t.IsAbstract && t.IsSealed)}, enum={t.IsEnum}) ===");
             foreach (var f in t.Fields)
-                Console.WriteLine($"  F {FormatType(f.FieldType)} {f.Name} = {(f.HasConstant ? f.Constant : "")}");
+                Console.WriteLine($"  F {(f.IsPublic ? "public" : f.IsAssembly ? "internal" : f.IsPrivate ? "private" : "other")} {FormatType(f.FieldType)} {f.Name} = {(f.HasConstant ? f.Constant : "")}");
             foreach (var p in t.Properties)
                 Console.WriteLine($"  P {FormatType(p.PropertyType)} {p.Name}");
             foreach (var m in t.Methods)
             {
                 var ps = string.Join(",", m.Parameters.Select(p => $"{FormatType(p.ParameterType)} {p.Name}"));
-                Console.WriteLine($"  M {(m.IsStatic ? "static " : "")}{FormatType(m.ReturnType)} {m.Name}({ps})");
+                Console.WriteLine($"  M {(m.IsPublic ? "public" : m.IsAssembly ? "internal" : m.IsPrivate ? "private" : "other")} {(m.IsStatic ? "static " : "")}{FormatType(m.ReturnType)} {m.Name}({ps})");
                 if (dumpIl && m.HasBody)
                 {
                     var strs = m.Body.Instructions.Where(i => i.OpCode == OpCodes.Ldstr)
-                        .Select(i => (string)i.Operand).Distinct().Take(10).ToList();
+                        .Select(i => (string)i.Operand).Distinct().Take(200).ToList();
                     var calls = m.Body.Instructions.Where(i => i.OpCode == OpCodes.Call || i.OpCode == OpCodes.Callvirt)
                         .Select(i => i.Operand as MethodReference)
                         .Where(mr => mr != null)
                         .Select(mr => FormatType(mr!.DeclaringType) + "." + mr.Name)
-                        .Distinct().Take(20).ToList();
+                        .Distinct().Take(60).ToList();
                     if (strs.Count > 0) Console.WriteLine($"      ldstr: {string.Join(" | ", strs)}");
                     if (calls.Count > 0) Console.WriteLine($"      calls: {string.Join(", ", calls)}");
+                }
+                if (dumpDisasm && m.HasBody)
+                {
+                    Console.WriteLine($"      --- IL {m.Name} ---");
+                    foreach (var ins in m.Body.Instructions)
+                        Console.WriteLine($"        {ins.Offset:X4} {ins.OpCode.Name,-12} {FormatOperand(ins.Operand)}");
                 }
             }
         }
@@ -103,9 +110,29 @@ void ScanRefsRecursive(IEnumerable<TypeDefinition> types, string dllName)
     }
 }
 
+string Vis(TypeDefinition t)
+    => t.IsPublic || t.IsNestedPublic ? "public"
+     : t.IsNotPublic || t.IsNestedAssembly ? "internal"
+     : t.IsNestedPrivate ? "private"
+     : t.IsNestedFamily ? "protected"
+     : "other";
+
 string FormatType(TypeReference tr)
 {
     if (tr is GenericInstanceType gi)
         return $"{tr.Name}<{string.Join(",", gi.GenericArguments.Select(FormatType))}>";
     return tr.FullName;
+}
+
+string FormatOperand(object? op)
+{
+    switch (op)
+    {
+        case null: return "";
+        case string s: return "\"" + s + "\"";
+        case MethodReference mr: return FormatType(mr.DeclaringType) + "." + mr.Name;
+        case FieldReference fr: return FormatType(fr.DeclaringType) + "." + fr.Name;
+        case Instruction ins: return "IL_" + ins.Offset.ToString("X4");
+        default: return op.ToString() ?? "";
+    }
 }
