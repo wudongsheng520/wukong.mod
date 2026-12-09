@@ -330,6 +330,7 @@ internal static class KeyBindings
                      ctrl: KeyTable.Req.Yes, shift: KeyTable.Req.No, playerEditable: false);
         KeyTable.Add("kb.diag.trailClear", "Ctrl+Shift+Z", EKeys.Z, TrailRecorder.ClearAll,
                      ctrl: KeyTable.Req.Yes, shift: KeyTable.Req.Yes, playerEditable: false);
+#endif
 
         // ── 开发功能：性能录制（F4 开/关，2026-11-29）──
         // 干的事：F4 开录 → 每秒往 mod 目录 `WkAccess.perf-<时间戳>.csv` 落一行
@@ -339,6 +340,10 @@ internal static class KeyBindings
         // **裸 F4 把三个修饰键都写死**：同键上还挂着 Ctrl+F4 / Ctrl+Shift+F4（下面那对主线串链），
         // 不写死的话"全 Any"的这条会把那两条整条盖住（KeyTable 类注释那个坑，SelfCheck 遮蔽检查会验）。
         // 不进改键界面：调试用的东西，不占玩家那张键位表。
+        // **2026-12-09 多一档「开发版·仅性能录制」**（-p:DevPerf=true ⇒ 同时定义 WKA_STABLE 与 WKA_DEV_PERF）：
+        // 这一档里 F4 / Shift+F4 是**唯一**带回来的两个开发键（用户口径「相较于稳定版，只多一个 f4 和 shift+f4」），
+        // 上面那对路线录制/轨迹录制与下面那对主线串链在这一档照旧不编译、不进包。
+#if !WKA_STABLE || WKA_DEV_PERF
         KeyTable.Add("kb.perf.record", "F4 性能录制", EKeys.F4, KeyboardHotkeys.TogglePerfRecord,
                      shift: KeyTable.Req.No, ctrl: KeyTable.Req.No, alt: KeyTable.Req.No, playerEditable: false);
 
@@ -349,7 +354,9 @@ internal static class KeyBindings
         // 不可撤销的动作挂组合键（与 `Ctrl+Shift+Z` 清轨迹同一思路），别裸按。
         KeyTable.Add("kb.perf.clear", "Shift+F4 清理性能记录", EKeys.F4, KeyboardHotkeys.ClearPerfRecords,
                      shift: KeyTable.Req.Yes, ctrl: KeyTable.Req.No, alt: KeyTable.Req.No, playerEditable: false);
+#endif
 
+#if !WKA_STABLE
         // ── 开发功能：主线串链录制（Ctrl+F4 / Ctrl+Shift+F4，2026-10-15，第一章「主线地图网」）──
         // 2026-11-29：裸 F4 让给性能录制，这一对**整体挪到 Ctrl+F4 / Ctrl+Shift+F4**（用户同日定「用 f4 吧」）。
         // 干的事见 docs\第一章主线地图网-规划.md：Ctrl+F4 弹线路菜单 → ↑↓ 选 → **回车**开跑；

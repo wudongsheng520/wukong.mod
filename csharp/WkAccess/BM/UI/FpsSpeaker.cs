@@ -99,8 +99,8 @@ public static class FpsSpeaker
             }
         }
         if (_rtOn) RealtimeFrame(delta);
-#if !WKA_STABLE
-        PerfRecorder.OnFrame(delta);   // F4 性能录制（2026-11-29，调试版专有）：关着就是一次布尔判断
+#if !WKA_STABLE || WKA_DEV_PERF
+        PerfRecorder.OnFrame(delta);   // F4 性能录制（2026-11-29）：关着就是一次布尔判断；稳定版不编译
 #endif
     }
 

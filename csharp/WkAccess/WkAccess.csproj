@@ -55,6 +55,20 @@
         <Compile Remove="BM\UI\PerfRecorder.cs" />
     </ItemGroup>
 
+    <!-- 开发版·仅性能录制（2026-12-09 用户要求，tools\package-dev.ps1 -DevPerf）：
+         用户口径「相较于稳定版，只多一个 f4 和 shift+f4，其他的开发功能都不要放进去，包括串联工具也别放进去」。
+         做法：**照样定义 WKA_STABLE**（路线录制 Ctrl+E / 真实轨迹录制 Ctrl+Y / 主线串链 Ctrl+F4 /
+         两份一次性 dump 全部按稳定版排除），再叠一个 WKA_DEV_PERF，把 F4 相关的那几处 #if 单独放回来：
+           · 整块文件：BM\UI\PerfRecorder.cs、HardwareStats.cs、NvGpu.cs、AmdGpu.cs
+           · 钩子：FpsSpeaker.OnFrame 那一下、ModMain.DeInit 的收尾（HardwareStats/PerfRecorder.Stop）
+           · 入口与键：KeyboardHotkeys.TogglePerfRecord / ClearPerfRecords、
+             KeyBindings 里的 kb.perf.record（F4）与 kb.perf.clear（Shift+F4）
+         这样"漏放回哪一处"只会少功能，不会把别的开发功能整套带回来。
+         不带 -p:DevPerf 时这个 PropertyGroup 不生效 —— 稳定版（-p:Stable=true）与普通调试版行为一个字不变。 -->
+    <PropertyGroup Condition="'$(DevPerf)' == 'true'">
+        <DefineConstants>$(DefineConstants);WKA_STABLE;WKA_DEV_PERF</DefineConstants>
+    </PropertyGroup>
+
     <ItemDefinitionGroup>
         <PackageReference PrivateAssets="all" />
         <Reference Private="false" />

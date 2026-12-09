@@ -5,7 +5,8 @@ using WkAccess.A11y;
 
 // 调试版专有：本类只服务 F4 性能录制（PerfRecorder）的 CSV 列，玩家版（-p:Stable=true，定义 WKA_STABLE）
 // 整块不编译——2026-12-09 用户口径：玩家版不碰任何资源监控，占用/温度让玩家用读屏软件自带的监控看。
-#if !WKA_STABLE
+// 开发版（-p:DevPerf=true，WKA_DEV_PERF）要编译：F4 性能录制的 CSV 列全靠它（见 PerfRecorder 的 #if）。
+#if !WKA_STABLE || WKA_DEV_PERF
 namespace WkAccess.BM.UI;
 
 /// <summary>

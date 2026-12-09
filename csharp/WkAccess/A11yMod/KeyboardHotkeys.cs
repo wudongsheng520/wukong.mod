@@ -225,7 +225,7 @@ internal static class KeyboardHotkeys
     /// <c>Ctrl+Shift+F4</c> 停串链——四条都把三个修饰键写死，SelfCheck 的遮蔽检查会验。</para>
     /// <para>不套 <c>WorldKeyOk</c>：录不录和在不在世界里无关，进背包/土地庙也照录
     /// （那一格会在 CSV 的 <c>note</c> 列标出来）。</para></summary>
-#if !WKA_STABLE
+#if !WKA_STABLE || WKA_DEV_PERF
     public static void TogglePerfRecord()
     {
         Fire("F4 性能录制");

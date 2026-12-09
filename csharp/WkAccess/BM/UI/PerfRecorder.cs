@@ -8,7 +8,10 @@ using CultureInfo = System.Globalization.CultureInfo;
 
 // 调试版专有（与 Ctrl+E 路线录制、Ctrl+Z 轨迹录制、主线串链同一口径）：
 // 稳定版（-p:Stable=true）定义 WKA_STABLE，本文件整块不编译——玩家包里连类型名都不该有。
-#if !WKA_STABLE
+// 2026-12-09 起多一档「开发版·仅性能录制」（-p:DevPerf=true，定义 WKA_STABLE + WKA_DEV_PERF）：
+// 那一档照样排除路线录制/轨迹录制/串链，但把本文件（以及 HardwareStats/NvGpu/AmdGpu 和下面七处钩子）
+// 放回来——用户口径「相较于稳定版，只多一个 F4 和 Shift+F4」。
+#if !WKA_STABLE || WKA_DEV_PERF
 namespace WkAccess.BM.UI;
 
 /// <summary>

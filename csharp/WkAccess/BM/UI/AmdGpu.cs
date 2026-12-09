@@ -2,7 +2,8 @@ using System.Runtime.InteropServices;
 using WkAccess.A11y;
 
 // 调试版专有（2026-12-09）：只服务 F4 性能录制的 CSV 列；玩家版（WKA_STABLE）不编译资源监控代码。
-#if !WKA_STABLE
+// 开发版（-p:DevPerf=true，WKA_DEV_PERF）照调试版处理：F4 录制要这一列数据。
+#if !WKA_STABLE || WKA_DEV_PERF
 namespace WkAccess.BM.UI;
 
 /// <summary>

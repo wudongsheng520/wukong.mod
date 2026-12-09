@@ -2547,7 +2547,28 @@ internal static class BuildInfo
     ///   第 ⑨.5 道断言运行时数据文件与 bin64 挂钩一个不少）。
     ///   用户口径是"先打包、后测试"；若 ② 不过，改完用 `tools\release-upload.ps1 -Version 26.12.9.3 -Replace`
     ///   重发同一个号（tag 与下载链接都不变）。
-    internal const string ModVersion = "26.12.9.3";
+    /// 2026-12-09 **v26.12.9.5 开发版·仅性能录制**（用户给定号；对照 v26.12.9.3 稳定版）——
+    ///   用户原话：「相较于稳定版而言，只多一个 f4 和 shift+f4 就好，其他的开发功能都不要放进去，
+    ///   包括串联工具也别放进去」。做法不是"拿全量调试版凑"，而是**给工程加第三档**：
+    ///   ① `WkAccess.csproj` 新增 `<PropertyGroup Condition="'$(DevPerf)' == 'true'">`：`DefineConstants`
+    ///      同时带 `WKA_STABLE` 与 `WKA_DEV_PERF` —— **先把稳定版那一整套排除照旧套上**
+    ///      （路线录制 Ctrl+E / 真实轨迹录制 Ctrl+Y / 主线串链 Ctrl+F4 / ImcDumpOnce / MapNamesDumpOnce
+    ///      一个都不进），再靠 `WKA_DEV_PERF` 把 F4 那一支单独放回来。
+    ///   ② 放回来的正好是这些（4 个整块文件 + 6 处代码）：`BM\UI\PerfRecorder.cs`、`HardwareStats.cs`、
+    ///      `NvGpu.cs`、`AmdGpu.cs`；`FpsSpeaker.OnFrame` 那一下（每秒喂录制）、`ModMain.DeInit` 的
+    ///      `HardwareStats.Stop()` / `PerfRecorder.Stop()`、`KeyboardHotkeys.TogglePerfRecord` /
+    ///      `ClearPerfRecords`、`KeyBindings` 里 `kb.perf.record`（裸 F4）与 `kb.perf.clear`（Shift+F4）两条键。
+    ///   ③ 全部改动都是 `#if !WKA_STABLE` → `#if !WKA_STABLE || WKA_DEV_PERF`：**不带 -p:DevPerf 时一个字不变**
+    ///      （稳定版照旧全排除、普通调试版照旧全量）。`KeyBindings` 里原本一个大 `#if` 包着"路线/性能/串链"
+    ///      三组键，本轮拆成三段，逐条行为不变。
+    ///   ④ 打包：`tools\package-dev.ps1 -Version 26.12.9.5 -DevPerf -OutDir <目录>`（该脚本本轮新增 -DevPerf 档，
+    ///      自检按档位断言：PerfRecorder/HardwareStats/NvGpu/AmdGpu 必须在，RouteRecorder/TrailRecorder/
+    ///      MainLineChainRecorder/ImcDumpOnce/MapNamesDumpOnce 必须不在）。
+    ///   实测（直接打开包里的 DLL 按名字核对）：四个类型在、五个开发类型不在；`kb.perf.record` 与
+    ///   `kb.perf.clear` 在，`kb.diag.routeRecord` / `kb.diag.trailRecord` / `kb.diag.chainMenu` 不在；
+    ///   构建 0 错误（35 个可空性警告，与上一版逐条相同），已部署进游戏目录。
+    ///   **本包是用户自用开发版，不上云**：云端发布线仍是 v26.12.9.3 稳定版。
+    internal const string ModVersion = "26.12.9.5";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
