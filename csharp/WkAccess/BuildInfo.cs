@@ -2518,7 +2518,7 @@ internal static class BuildInfo
     ///      拉丁字母与汉字都念得出，谚文／西里尔／泰文一个都不会。用户拍板「不用管他」。
     ///   构建 0 错误（35 个可空性警告，与上一版逐条相同；调试版与 `-p:Stable=true` 两版都过），
     ///   调试版 DLL 已部署；实机验收通过（用户：「ok，基本适配完成」）。版本号本轮不动。
-    /// 2026-12-09 **（未发布，待用户给号）「实时帧率播报」的开关从 `Alt+F1` 改绑 `Ctrl+F1`**
+    /// 2026-12-09 **（随 v26.12.9.3 发出）「实时帧率播报」的开关从 `Alt+F1` 改绑 `Ctrl+F1`**
     ///   （用户：「我现在游戏用的这个MOD，怎么 alt+f1 用不了了？」→ 排查清后「删截图，然后把实时监控改为 ctrl+f1」）——
     ///   ① **不是 mod 的 bug**：`Alt+F1` 被 NVIDIA App 的「保存截图」**全局快捷键**抢走了
     ///      （`NVIDIA Overlay` 进程在跑；全局快捷键优先于前台窗口，按下时系统直接交给 NVIDIA，游戏与 mod 都收不到）。
@@ -2536,7 +2536,18 @@ internal static class BuildInfo
     ///   构建 0 错误（调试版与 `-p:Stable=true` 两版都过，35 个可空性警告与上一版逐条相同），调试版已部署。
     ///   **待实机验收**：战斗主界面按 `Ctrl+F1` → 念「实时帧率监测开启」并每秒报数，再按一次 → 关；
     ///   裸 `F1` 照旧念一次帧率；`release\操作键位说明.txt` 里本来没写这个键，本轮未动。
-    internal const string ModVersion = "26.12.9";
+    /// 2026-12-09 **v26.12.9.3 稳定版**（用户给定号，对比 v26.12.9）**两件事，各是上面一整批**——
+    ///   ① **设置 →「语言」列表逐行念真名字**（上面那条「语言列表朗读」整批进包；**已实机验收通过**，
+    ///      用户原话「ok，基本适配完成」；第 7／8／14 行在玩家机上无声是 NVDA 合成器的问题，照原样发出）；
+    ///   ② **「实时帧率播报」开关 `Alt+F1` → `Ctrl+F1`**（上面那条改绑整批进包；玩家侧唯一变化是触发键，
+    ///      「实时帧率监测开启/关闭」与每秒一个整数一字未改）。**这条尚未实机验收**。
+    ///   打包：`tools\package-stable.ps1 -Version 26.12.9.3`（`-p:Stable=true` 现场构建 DLL，
+    ///   第 ⑧ 道逐条目比 MD5、第 ⑨ 道断言包里没有 CaptureProbe/CaptureLog/UnitTableDump/RouteRecorder/
+    ///   TrailRecorder/SkillTableSyncer/MainLineChainRecorder/PerfRecorder 八个开发功能类型，
+    ///   第 ⑨.5 道断言运行时数据文件与 bin64 挂钩一个不少）。
+    ///   用户口径是"先打包、后测试"；若 ② 不过，改完用 `tools\release-upload.ps1 -Version 26.12.9.3 -Replace`
+    ///   重发同一个号（tag 与下载链接都不变）。
+    internal const string ModVersion = "26.12.9.3";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
