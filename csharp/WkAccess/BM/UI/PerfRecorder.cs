@@ -21,7 +21,7 @@ namespace WkAccess.BM.UI;
 /// （<c>b1.BGW_EnhancedInputMgrV2.OnTickWithGroup</c> 那条，本来就每帧在跑），这里只多一个整数加法
 /// 和一次 <see cref="Stopwatch"/> 比较——**没有定时器、没有线程、没有轮询**。</para>
 ///
-/// <para><b>一秒一行</b>：走"整秒网格"（与 <c>Alt+F1</c> 实时播报同一套走法）：<c>elapsed ≥ 1.000 秒</c>
+/// <para><b>一秒一行</b>：走"整秒网格"（与 <c>Ctrl+F1</c> 实时播报同一套走法）：<c>elapsed ≥ 1.000 秒</c>
 /// 就结算这一格，格点按整秒推进，卡一下也不会把后面的时间点拖歪。帧率 = 这一格的帧数 ÷ 整秒数
 /// （一格就是一秒，所以帧数本身就是那一秒的 fps；分母不用实际毫秒，理由见 <see cref="Emit"/>）。</para>
 ///
@@ -316,7 +316,7 @@ public static class PerfRecorder
             //    （N 卡 NVML+NVAPI；A 卡 ADL2 PMLog 少"显存结温/显存频率/降频原因"三项，留 -1 / 空）
             var gpu = HardwareStats.ReadGpuStats();
 
-            // ④ 备注：这一格为什么不在"战斗主界面"（和 Alt+F1 那条闸逐字同一份判据）
+            // ④ 备注：这一格为什么不在"战斗主界面"（和 Ctrl+F1 那条闸逐字同一份判据）
             string note = "";
             if (!GameWindow.IsForeground()) note = "不在前台";
             else if (!GameState.IsInGame) note = "非游戏内";

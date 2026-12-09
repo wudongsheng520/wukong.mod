@@ -106,7 +106,7 @@ internal static class KeyBindings
     {
         // ══ 以下 22 条 = 玩家能在「键位设置」里改的那些（F3 → 键位设置 → 分类顺序照下面走）════
         // 登记顺序 = 菜单里的显示顺序（用户 2026-10-11 定稿：扫描 6 → 播报 6 → 菜单与操作 9，
-        // 播报那一组 2026-10-13 多了一条 Shift+H＝气力/神力，2026-11-29 再多一条 Alt+F1＝实时帧率播报），
+        // 播报那一组 2026-10-13 多了一条 Shift+H＝气力/神力，2026-11-29 再多一条 Alt+F1＝实时帧率播报，2026-12-09 该条改绑 Ctrl+F1），
         // 不是按"键"归堆、也不是按历史改动顺序。同一物理键上的多条靠修饰键区分，
         // 取"先登记先赢"——所以带修饰键的写在裸键后面，**裸键那一条必须明写"不许按"**
         // （上面类注释那段：写漏了就会把后面的组合键整条盖住）。
@@ -193,16 +193,21 @@ internal static class KeyBindings
         // 不补就轮到硬件那条）；2026-12-09 用户要求**删掉 `Shift+F1` 硬件播报**（原话：「大部分读屏软件
         // 有资源监控的效果，把 mod 里关于 shift 的功能去掉，让玩家自己看自己电脑的资源占用和温度」），
         // 于是那条连同这条的 `shift: Req.No` 一起撤掉——现在按着 Shift 疾跑时按 F1 也念帧率。
-        // `alt: Req.No` 留着：同键还有第三条 `Alt+F1`（实时帧率播报开关），不补这一笔按 Alt+F1 会先命中这条。
+        // `alt: Req.No` 留着：同键还有第三条 `Ctrl+F1`（实时帧率播报开关），不补这一笔按 `Ctrl+F1` 会先命中这条。
+        // **2026-12-09 二次改键**：那条开关从 `Alt+F1` 挪到 `Ctrl+F1`，于是这条还得补 `ctrl: Req.No`
+        // （同样道理：不排 Ctrl，按 `Ctrl+F1` 命中的还是这条，开关永远按不出来）。
         KeyTable.Add("kb.speak.fps", "播报帧率", EKeys.F1, KeyboardHotkeys.SpeakFps,
-                     alt: KeyTable.Req.No);
-        // Alt+F1 = 实时帧率播报开/关（2026-11-29 用户要求：「长按 f1 可以开启实时帧率播报，每 1 秒
-        // 播报一次当前帧率」→「改成 alt+f1 吧」→ 当天又定「不要长按，按一下就切」）。
+                     ctrl: KeyTable.Req.No, alt: KeyTable.Req.No);
+        // Ctrl+F1 = 实时帧率播报开/关（2026-11-29 用户要求：「长按 f1 可以开启实时帧率播报，每 1 秒
+        // 播报一次当前帧率」→「改成 alt+f1 吧」→ 当天又定「不要长按，按一下就切」；
+        // **2026-12-09 再改成 `Ctrl+F1`**：`Alt+F1` 被 NVIDIA 的"保存截图"全局快捷键抢走了
+        // （用户按一次就存一张图，游戏和 mod 都收不到这一下；实证是 `Videos\NVIDIA\Black Myth  Wukong\`
+        // 里 11 张截图，时间与他按 Alt+F1 的那几下完全对上）。Ctrl+F1 在 NVIDIA / 游戏 / 系统里都空着）。
         // 开/关口径、每秒整点、绝对优先、只在战斗主界面念，全在 FpsSpeaker 的类注释里。
-        // **写在 F1 那两条之后、且 shift/ctrl/alt 三个都写死**：同键三条靠修饰键区分，
-        // 前面那两条已经明写 `shift: No` / `alt: No`，三条互不遮蔽（SelfCheck 的遮蔽检查会验）。
+        // **写在 F1 那两条之后、且 shift/ctrl/alt 三个都写死**：同键几条靠修饰键区分，
+        // 前面那条已经明写 `ctrl: No` / `alt: No`，几条互不遮蔽（SelfCheck 的遮蔽检查会验）。
         KeyTable.Add("kb.fps.realtime", "实时帧率播报", EKeys.F1, KeyboardHotkeys.ToggleRealtimeFps,
-                     shift: KeyTable.Req.No, ctrl: KeyTable.Req.No, alt: KeyTable.Req.Yes);
+                     shift: KeyTable.Req.No, ctrl: KeyTable.Req.Yes, alt: KeyTable.Req.No);
         // ── 菜单与操作 9 条 ──
         // 声呐信标（Alt+\）与"报声呐方位"共用一个物理键，登记在它后面（先登记先赢）。
         KeyTable.Add("kb.beacon.toggle", "声呐信标开关", EKeys.Backslash, KeyboardHotkeys.ToggleBeacon,

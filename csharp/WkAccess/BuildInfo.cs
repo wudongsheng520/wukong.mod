@@ -2518,6 +2518,24 @@ internal static class BuildInfo
     ///      拉丁字母与汉字都念得出，谚文／西里尔／泰文一个都不会。用户拍板「不用管他」。
     ///   构建 0 错误（35 个可空性警告，与上一版逐条相同；调试版与 `-p:Stable=true` 两版都过），
     ///   调试版 DLL 已部署；实机验收通过（用户：「ok，基本适配完成」）。版本号本轮不动。
+    /// 2026-12-09 **（未发布，待用户给号）「实时帧率播报」的开关从 `Alt+F1` 改绑 `Ctrl+F1`**
+    ///   （用户：「我现在游戏用的这个MOD，怎么 alt+f1 用不了了？」→ 排查清后「删截图，然后把实时监控改为 ctrl+f1」）——
+    ///   ① **不是 mod 的 bug**：`Alt+F1` 被 NVIDIA App 的「保存截图」**全局快捷键**抢走了
+    ///      （`NVIDIA Overlay` 进程在跑；全局快捷键优先于前台窗口，按下时系统直接交给 NVIDIA，游戏与 mod 都收不到）。
+    ///      实证三条：a) 用户按 Alt+F1 的那几下，`Videos\NVIDIA\Black Myth  Wukong\` 里正好多出 11 张截图
+    ///      （10:50:01 ~ 10:51:23，与他测试的时刻一一对上）；b) mod 日志里有裸 `F1` 的按下记录（Alt=否），
+    ///      **从来没有一条 `Alt+F1`**；c) 同一天 10:49:18 记到过 `Alt+Enter`（Alt=是）→ Alt 键识别本身没坏。
+    ///      那 11 张截图（84 MB）已按用户要求删除。
+    ///   ② **改绑**：`kb.fps.realtime`「实时帧率播报」= `shift: No` / `ctrl: Yes` / `alt: No`；
+    ///      同时给 `kb.speak.fps`（裸 F1）补一笔 `ctrl: Req.No` —— **不补的话按 `Ctrl+F1` 命中的还是裸 F1
+    ///      那条**（同键先登记先赢），开关永远按不出来。这跟 2026-10-11 那次"所有 Alt/Shift 组合键都用不了"
+    ///      是同一个坑，`KeyTable.SelfCheck` 的遮蔽检查专盯它（本次启动日志无告警）。
+    ///   ③ **ID 没动**（还是 `kb.fps.realtime`）：玩家配置里若自己改过这个键，照旧生效；没改过的自然用新出厂值。
+    ///   ④ 玩家听得见的那几句**一个字没变**：「实时帧率监测开启/关闭」、之后每秒一个整数、只在战斗主界面念。
+    ///      变的是触发键，以及日志锚点 `<c>[键位] Ctrl+F1 实时帧率播报</c>`。
+    ///   构建 0 错误（调试版与 `-p:Stable=true` 两版都过，35 个可空性警告与上一版逐条相同），调试版已部署。
+    ///   **待实机验收**：战斗主界面按 `Ctrl+F1` → 念「实时帧率监测开启」并每秒报数，再按一次 → 关；
+    ///   裸 `F1` 照旧念一次帧率；`release\操作键位说明.txt` 里本来没写这个键，本轮未动。
     internal const string ModVersion = "26.12.9";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

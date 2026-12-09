@@ -194,8 +194,10 @@ internal static class KeyboardHotkeys
         FpsSpeaker.SpeakCurrent();
     }
 
-    /// <summary>Alt+F1：实时帧率播报开/关（2026-11-29 用户要求：「长按 f1 可以开启实时帧率播报，
-    /// 每 1 秒播报一次当前帧率」→「改成 alt+f1 吧」，改为**按一下就切换**，不要长按）。
+    /// <summary>Ctrl+F1：实时帧率播报开/关（2026-11-29 用户要求：「长按 f1 可以开启实时帧率播报，
+    /// 每 1 秒播报一次当前帧率」→「改成 alt+f1 吧」，改为**按一下就切换**，不要长按；
+    /// 2026-12-09 键位从 `Alt+F1` 改成 `Ctrl+F1`——`Alt+F1` 是 NVIDIA 的"保存截图"全局快捷键，
+    /// 按下去系统直接交给 NVIDIA，游戏和 mod 都收不到，详见 <c>KeyBindings</c> 那一行的注释）。
     /// <para>开启时念「实时帧率监测开启」，之后每秒念一个整数（那一秒过了多少帧）；再按一下念
     /// 「实时帧率监测关闭」。网格、计数、范围闸全在 <see cref="FpsSpeaker"/>：**只在战斗主界面念**，
     /// 菜单/CG 里静默但开关不停。</para>
@@ -204,7 +206,7 @@ internal static class KeyboardHotkeys
     /// 与 F1 那条的"问一句才答"不是一回事。</para></summary>
     public static void ToggleRealtimeFps()
     {
-        Fire("Alt+F1 实时帧率播报");
+        Fire("Ctrl+F1 实时帧率播报");
         bool on = !FpsSpeaker.Realtime;
         FpsSpeaker.Realtime = on;
         A11yTolk.Speak(on ? "实时帧率监测开启" : "实时帧率监测关闭",
@@ -216,7 +218,7 @@ internal static class KeyboardHotkeys
     /// <para>开：念「性能录制开始」，之后每秒往 <c>WkAccess.perf-&lt;时间戳&gt;.csv</c> 落一行；
     /// 关：落盘 + 念一句汇总（录了几秒、平均、最低）。一秒一行怎么算、硬件从哪读、
     /// 为什么不是轮询，全在 <see cref="PerfRecorder"/> 的类注释里。</para>
-    /// <para>与 F1 / Alt+F1 不抢键（那两条在 F1 上，这条是**裸 F4**）；
+    /// <para>与 F1 / Ctrl+F1 不抢键（那两条在 F1 上，这条是**裸 F4**）；
     /// F4 上原来挂着"主线串链"菜单，同日挪到 <c>Ctrl+F4</c> / <c>Ctrl+Shift+F4</c>
     /// （都是调试版才有的键，稳定包一个都没有）。**这个物理键上的四组修饰键**现在是：
     /// 裸 <c>F4</c> 开/关录制、<c>Shift+F4</c> 清理录制文件（2026-12-05 加）、<c>Ctrl+F4</c> 串链菜单、

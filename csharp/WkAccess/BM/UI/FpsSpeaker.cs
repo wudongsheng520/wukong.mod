@@ -6,7 +6,7 @@ namespace WkAccess.BM.UI;
 
 /// <summary>
 /// 帧率播报（2026-11-28，用户要求：「加一个按 F1 播报当前画面帧率就可以」）。
-/// 2026-11-29 加**实时播报**（`Alt+F1` 开关，见下面"实时播报"一节）。
+/// 2026-11-29 加**实时播报**（`Ctrl+F1` 开关，见下面"实时播报"一节；2026-12-09 前是 `Alt+F1`）。
 ///
 /// <para><b>数据从哪来</b>：游戏每帧都会调一次 <c>b1.BGW_EnhancedInputMgrV2.OnTickWithGroup(float DeltaTime, int)</c>
 /// （<c>BGWGameInstanceCS.TickAllGameInstComp</c> 泵的，见 <c>A11yMod\Patches\GameFrameTickPatch.cs</c>），
@@ -17,7 +17,7 @@ namespace WkAccess.BM.UI;
 /// 然后重新攒；按 F1 那一刻，当前这段已经攒够 <see cref="MinPartialSec"/> 秒就直接用当前这段，
 /// 不够就用上一次快照。窗口半秒左右：既够稳（60 帧时约 30 帧样本），又够"当下"。</para>
 ///
-/// <para><b>实时播报（Alt+F1 开关，2026-11-29 用户需求：「长按 f1 可以开启实时帧率播报，每 1 秒播报一次
+/// <para><b>实时播报（Ctrl+F1 开关，2026-11-29 用户需求：「长按 f1 可以开启实时帧率播报，每 1 秒播报一次
 /// 当前帧率，且尽量不能被其他被动的信息播报所打断」→「帧率播报是绝对优先的，我需要绝对精确的时间点和
 /// 帧率数」→「改成 alt+f1 吧」）</b>：同一个每帧钩子里再走一条"整秒网格"——
 /// 每满 1.000 秒，就在**那之后的第一帧**念一个整数（那一秒里过了多少帧），再重新数。
@@ -49,7 +49,7 @@ public static class FpsSpeaker
     static int _frames;     // 本窗口帧数
     static float _fps;      // 上一次满窗算出来的帧率
 
-    // ── 实时播报（Alt+F1）：整秒网格 ────────────────────────────────────────────
+    // ── 实时播报（Ctrl+F1）：整秒网格 ────────────────────────────────────────────
 
     /// <summary>一个整秒 = 多少个 <see cref="Stopwatch"/> tick（本机约 1000 万，取机器自己的频率，不写死）。</summary>
     static readonly long RtOneSec = Stopwatch.Frequency;
@@ -64,7 +64,7 @@ public static class FpsSpeaker
     static bool _rtSilent;           // 上一格是不是被范围闸挡下了（只在变化时记日志）
     static string _rtSilentWhy = "";
 
-    /// <summary>实时播报开关（<c>KeyboardHotkeys.ToggleRealtimeFps</c> 翻它，`Alt+F1`）。
+    /// <summary>实时播报开关（<c>KeyboardHotkeys.ToggleRealtimeFps</c> 翻它，`Ctrl+F1`）。
     /// 打开/关闭都把网格归零重走：第一格从"开启那一刻"起算，所以开启后约 1 秒才出第一个数。</summary>
     public static bool Realtime
     {
