@@ -2568,7 +2568,37 @@ internal static class BuildInfo
     ///   `kb.perf.clear` 在，`kb.diag.routeRecord` / `kb.diag.trailRecord` / `kb.diag.chainMenu` 不在；
     ///   构建 0 错误（35 个可空性警告，与上一版逐条相同），已部署进游戏目录。
     ///   **本包是用户自用开发版，不上云**：云端发布线仍是 v26.12.9.3 稳定版。
-    internal const string ModVersion = "26.12.9.5";
+    /// 2026-12-10 **准备正式发布：设置菜单里的「界面显示」整组从玩家版拿掉**（用户原话：
+    ///   「玩家不需要看到这个界面设置的菜单栏，这些开关本来也应该保持开启的状态」→ 追问后定稿
+    ///   「把界面显示那组菜单栏移除掉吧，也不需要开关，这些开关本身就需要恒定开启」）——
+    ///   ① **做法**：`A11yMod\SettingsRegistry.cs` 的 `Build()` 里，`UiGroup` 那一段（组名 +
+    ///      4 条 `Bool` + `_groups.Add`）整段进 `#if !WKA_STABLE || WKA_DEV_PERF`。玩家版
+    ///      （`-p:Stable=true`，只定义 `WKA_STABLE`）**一条都不注册**；完整调试版（不带任何定义）与
+    ///      开发版·仅性能录制（`-p:DevPerf=true`，同时定义 `WKA_STABLE`+`WKA_DEV_PERF`）**照旧保留**。
+    ///      用 `|| WKA_DEV_PERF` 而不是裸 `#if !WKA_STABLE`，是为了不把自己那个 26.12.9.5 风味的包也削掉。
+    ///   ② **为什么删条目就等于"恒为开"**：四项真值在模块里本来就写着默认 `true`
+    ///      （`KeyFocusFrame.Enabled`、`KeyFocusReclaim.TwinEnabled`、`CameraTurnKeys.Enabled`、
+    ///      `CameraTurnKeys.RecenterEnabled`），`SetEnabled` 那一族唯一调用方就是菜单条目。
+    ///      所以玩家版里**没有任何路径能把它们改成 false**，功能代码一行没改（`if (!Enabled) return;`
+    ///      那些守卫只是恒不触发）。
+    ///   ③ **配置键一起消失**：`ui.keyFocusFrame` / `ui.talentTwin` / `ui.arrowCamera` / `ui.cameraRecenter`
+    ///      不注册就不会被 `ApplyLoaded` 读到（那一层只遍历已注册条目），于是老玩家 `WkConfig.json` 里
+    ///      残留的 `ui.*` 一律当未知键忽略 —— **旧版里手动关过的项，升级后会重新生效**（已写进更新日志）。
+    ///      副作用：`SettingsRegistry.UiGroup` 在玩家版恒为 `null`（全仓没有任何一处读它，安全）。
+    ///   ④ **玩家版自检日志**（`SettingsRegistry.Init` 里 `#if WKA_STABLE && !WKA_DEV_PERF`）：启动时
+    ///      打一行「界面显示四项恒开（玩家版无该组、无配置键）：焦点框=True …」，只读不写，供排查取证。
+    ///   ⑤ **菜单组号自动变**：`SettingsMenu` 全程用 `Groups.Count` 现算，不硬编码序号 → 玩家版
+    ///      13 组变 12 组，「键位设置」变第 11 组、「片尾报幕」第 12 组（菜单自念的"第几/共几"随之变）。
+    ///   ⑥ **文档**：`release\安装说明.txt` 里两处教玩家去「界面显示」开关的地方改成"恒定开启、没有开关"
+    ///      （【界面相关的几项】那段与【方向键转镜头】末条）；`release\更新日志.txt` 顶部新增 v26.12.10 一条；
+    ///      `ModVersion` `26.12.9.5` → **`26.12.10`**（按"版本就是当天日期"的老口径）。
+    ///   **验证**（三档都编译）：0 错误、35 个可空性警告与上一版逐条相同。按 DLL 里的字符串核对——
+    ///   稳定版 `ui.keyFocusFrame` / `ui.talentTwin` / `ui.arrowCamera` / `ui.cameraRecenter` **四个全无**
+    ///   （并出现玩家版自检那行字），DevPerf 版**四个全在**、`kb.perf.record` 也在、自检那行不在。
+    ///   DevPerf 已部署进游戏目录（MD5 与 bin 产物一致）。
+    ///   **待实机验收**：F3 打开的菜单应只听得到 12 组，第 11 组「键位设置」、第 12 组「片尾报幕」；
+    ///   键盘焦点框／方向键转镜头／视角回中（分号）照旧都有效。稳定包尚未打包。
+    internal const string ModVersion = "26.12.10";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }

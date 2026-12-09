@@ -187,7 +187,9 @@ public static class SettingsRegistry
     /// 条目形状与「本章稀罕材料概览 / 酒类概览」同款（一条带分子/分母，回车进列表）。</summary>
     public static SettingGroup SoulGroup = null!;
 
-    /// <summary>「界面显示」组（2026-10-02：键盘焦点框实验开关单开一条主菜单）。</summary>
+    /// <summary>「界面显示」组（2026-10-02：键盘焦点框实验开关单开一条主菜单）。
+    /// <b>2026-12-10 起是「开发版专有」</b>：玩家版（`WKA_STABLE` 且不带 `WKA_DEV_PERF`）整组不注册，
+    /// 这四项恒为开（默认值），所以玩家版里本字段<b>一直是 null</b> —— 全仓没有任何一处读它。</summary>
     public static SettingGroup UiGroup = null!;
 
     /// <summary>「键位设置」组（2026-10-11：玩家自定义 mod 键位；条目 = 键位表里可改的那些键）。</summary>
@@ -223,6 +225,14 @@ public static class SettingsRegistry
         foreach (var g in _groups)
             foreach (var d in g.Items)
                 ApplyLoaded(d);
+
+#if WKA_STABLE && !WKA_DEV_PERF
+        // 玩家版自检（2026-12-10）：「界面显示」整组没有注册（见 Build() 里那段 `#if`），四个模块字段
+        // 走自己的默认值 true → 恒为开。这里只留一行日志当证据，改不了任何值（玩家版也没有能改的入口）。
+        A11yLog.Info("[SettingsRegistry] 界面显示四项恒开（玩家版无该组、无配置键）："
+            + $"焦点框={KeyFocusFrame.Enabled} 修行页键盘焦点={KeyFocusReclaim.TwinEnabled} "
+            + $"方向键转镜头={CameraTurnKeys.Enabled} 视角回中={CameraTurnKeys.RecenterEnabled}");
+#endif
 
         // 键位表：配置文件读进来之后贴一次改键值（2026-10-11）。必须在这一步、不在键位表装配那一刻——
         // 装配发生在 WkConfig.Load 之前，那时文件里的值还没读进来。
@@ -584,6 +594,17 @@ public static class SettingsRegistry
         // （②③ 见 A11yMod/KeyFocusReclaim.cs、A11yMod/Patches/TalentNavBridge.cs）。
         // 机制、风险边界（只改运行期显示属性/只推一次引擎焦点，不碰文件/存档）
         // 见 A11yMod/KeyFocusFrame.cs 与 A11yMod/KeyFocusReclaim.cs 的类注释。
+        // 2026-12-10 **正式发布：玩家版（-p:Stable=true）整组不注册**（用户原话：「玩家不需要看到这个
+        // 界面设置的菜单栏，这些开关本来也应该保持开启的状态」→ 定稿：菜单栏移除、开关也不要，
+        // 这四项恒为开）。因为**四个模块字段的默认值本来就是 true**（KeyFocusFrame.Enabled /
+        // KeyFocusReclaim.TwinEnabled / CameraTurnKeys.Enabled / RecenterEnabled），删掉条目只等于
+        // "关不掉"，行为与以前全开时逐条相同 —— 功能代码一行没改，`if (!Enabled) return;` 那些守卫
+        // 只是恒不触发。
+        // **配置键也跟着没了**：不注册就不会被 ApplyLoaded 读到（那一层只遍历已注册条目），
+        // 所以玩家从开发版换回稳定版时，WkConfig.json 里残留的 ui.* 一律被当未知键忽略，改不动这四项。
+        // 为什么用 `|| WKA_DEV_PERF`：`-p:DevPerf=true`（开发版·仅性能录制）**同时也定义 WKA_STABLE**，
+        // 只写 `#if !WKA_STABLE` 会把自己那个包的菜单也削掉；完整调试版不带 WKA_STABLE，同样保留。
+#if !WKA_STABLE || WKA_DEV_PERF
         UiGroup = new SettingGroup { Name = "界面显示" };
         Bool(UiGroup, "ui.keyFocusFrame", "键盘焦点框", true,
             () => KeyFocusFrame.Enabled, KeyFocusFrame.SetEnabled);
@@ -607,6 +628,7 @@ public static class SettingsRegistry
             () => CameraTurnKeys.RecenterEnabled, CameraTurnKeys.SetRecenterEnabled);
 
         _groups.Add(UiGroup);
+#endif
 
         // ── 「键位设置」= 最后一条（2026-10-11 用户要求挪到最后；计划见 docs/键位自定义-实施计划.md）──
         // 【位置沿革】它 2026-10-11 加进来时插在**最前面**（当时的理由：改键是装完 mod 第一件想干的事，
