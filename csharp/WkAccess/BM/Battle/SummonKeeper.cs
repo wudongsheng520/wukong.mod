@@ -1,3 +1,9 @@
+// 群殴模式（2026-09-24 用户需求）——**2026-12-11 起是「调试版专有」**：
+// 正式版 v1.0.0 不要这个功能（用户口径「群殴模式和查询毛猴数量也不要了，正式版不需要这么花哨」），
+// `WKA_STABLE` 下整份文件不编译（玩家版里连类型名与那个每秒轮询线程都不存在）。
+// 菜单两条（`battle.summonKeeper` / `battle.queryMonkeys`）与 `ModMain` 的启停在 SettingsRegistry /
+// ModMain 里各进同一道闸。
+#if !WKA_STABLE
 using System.Threading;
 using b1.EventDelDefine;   // 2026-10-12：Del_Void_SummonInstance / Del_Void_Bool / Del_Void_ServantInstance / Del_Param_APawn
 using WkAccess.A11y;
@@ -708,3 +714,4 @@ public static class SummonKeeper
         catch (Exception ex) { A11yLog.Warning($"[SummonKeeper] 播报异常: {ex.Message}"); }
     }
 }
+#endif

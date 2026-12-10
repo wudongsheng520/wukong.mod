@@ -28,8 +28,13 @@ public static class BattleDamageMonitor
     static bool _subscribed;
 
     /// <summary>秒怪开关（2026-08-11 用户需求：Ctrl+D 切换）。默认关闭 = 正常游戏；
-    /// 开启后命中即秒（小怪/Boss/精英一律），跑图不被战斗耽误；关掉不跳剧情。</summary>
+    /// 开启后命中即秒（小怪/Boss/精英一律），跑图不被战斗耽误；关掉不跳剧情。
+    /// <b>2026-12-11 起「调试版专有」</b>：正式版 v1.0.0 不要这个功能（用户口径「正式版的 MOD 不需要
+    /// 秒怪，其他的可以保留」），`WKA_STABLE` 下本字段、置位函数、<see cref="TryOneHitKill"/> 与菜单条目
+    /// 整块不编译；玩家版里 `OnBeHurt` 那个回调只做播报与无敌，一次写血都不做。</summary>
+#if !WKA_STABLE
     public static bool OneHitKillEnabled;
+#endif
 
     /// <summary>无敌开关（锁血 + 锁蓝，Ctrl+H）。2026-08-14 用户需求锁血；2026-09-18 扩成"锁血 + 锁蓝"，
     /// 同日又加了锁体力，2026-09-24 按用户要求**去掉锁体力**（体力照常消耗/回复，骑蟋蟀、
@@ -96,11 +101,13 @@ public static class BattleDamageMonitor
         // 热重载复位（2026-08-16 修复）：B1CSharpLoader 热重载时程序集复用，静态字段跨重载保留，
         // 若不清零，上次开启的秒怪/锁血会在 Ctrl+F5 后静默继续生效（玩家会误以为"没开却秒怪"）。
         // 复位到默认关闭，保证热重载后总是回到正常游戏。
+#if !WKA_STABLE
         if (OneHitKillEnabled)
             A11yLog.Info("[BattleDamageMonitor] 热重载复位：秒怪开关已关闭");
+        OneHitKillEnabled = false;
+#endif
         if (LockVitalsEnabled)
             A11yLog.Info("[BattleDamageMonitor] 热重载复位：无敌（锁血锁蓝）开关已关闭");
-        OneHitKillEnabled = false;
         LockVitalsEnabled = false;
     }
 
@@ -125,7 +132,9 @@ public static class BattleDamageMonitor
                 // 2026-11-05：战斗追踪拿这里当"我此刻在打谁"的唯一凭据（见 CombatTracker 类注释 ⑩）。
                 // 只是记账，不拦伤害、不改血量；开关关着时那边第一句就 return。
                 CombatTracker.NotePlayerHit(victim, dmg);
-                TryOneHitKill(victim);
+#if !WKA_STABLE
+                TryOneHitKill(victim);   // 正式版 v1.0.0 起没有秒怪，这一行不编译
+#endif
             }
         }
         catch { }
@@ -146,7 +155,9 @@ public static class BattleDamageMonitor
     }
 
     /// <summary>秒怪开关设置（设置菜单/快捷键共用入口；快捷键切换 = Set(!当前值)）。</summary>
+#if !WKA_STABLE
     public static void SetOneHitKill(bool on) => OneHitKillEnabled = on;
+#endif
 
     /// <summary>确保钩子挂在当前玩家的属性容器上（换角色/变身/切图后容器会换）。
     /// 幂等：已挂在当前这只 pawn 上就直接返回，只做一次引用比对（顺手把旧版本的体力闸摘掉，
@@ -315,7 +326,9 @@ public static class BattleDamageMonitor
     /// <summary>一棍秒怪（2026-08-11 用户需求：跑图效率）：命中即把目标血量归零，
     /// 小怪/Boss/精英一律秒（用户定稿"一棍下去就秒了"，不分敌种）。
     /// 原理：BGUSetAttrValue 设 Hp=0 → 游戏血量判定自动触发死亡。教学序章不生效。
-    /// Ctrl+D 开关（OneHitKillEnabled）——关闭时完全正常游戏（不跳剧情）。</summary>
+    /// Ctrl+D 开关（OneHitKillEnabled）——关闭时完全正常游戏（不跳剧情）。
+    /// <b>2026-12-11 起「调试版专有」</b>：正式版 v1.0.0 不含本方法（见字段处注释）。</summary>
+#if !WKA_STABLE
     static void TryOneHitKill(AActor victim)
     {
         try
@@ -332,4 +345,5 @@ public static class BattleDamageMonitor
             A11yLog.Warning($"[OneHitKill] 异常: {ex.Message}");
         }
     }
+#endif
 }

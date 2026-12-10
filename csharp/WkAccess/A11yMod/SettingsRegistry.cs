@@ -149,8 +149,12 @@ public static class SettingsRegistry
     //  里的条目 + WkConfig 字符串键；这几个名字以前看着"有人用"，其实是日志前缀
     //  "[AttackAlert] "/"[LockVitals] " 和注释里的同名字样命中了），已删；
     // Build() 里对应的 Bool(...)/Int(...) 调用原地保留 —— 登记条目靠的是它的副作用，不靠返回值。
+    // 2026-12-11（v1.0.0）：这两个句柄的条目在玩家版不注册，字段跟着一起只留给调试版
+    // （全仓没有任何一处读它们，值恒为 null）。
+#if !WKA_STABLE
     public static SettingDef SummonKeeper = null!;
     public static SettingDef QueryMonkeys = null!;
+#endif
     public static SettingDef DaShengMode = null!;
     public static SettingDef CombatTracker = null!;
     public static SettingDef FollowLock = null!;
@@ -256,8 +260,15 @@ public static class SettingsRegistry
         var battle = new SettingGroup { Name = "战斗辅助" };
         var nav = new SettingGroup { Name = "导航辅助" };
 
+        // 2026-12-11 **正式版 v1.0.0：三样不花哨的东西不再进玩家版**（用户原话：「正式版的 MOD 不需要
+        // 秒怪的功能，其他的可以保留」→ 追加「群殴模式和查询毛猴数量也不要了，正式版不需要这么花哨」）。
+        // 做法仍是**编译期排除**（`#if !WKA_STABLE`）：玩家版与"仅 F4"那一档都没有这三条，
+        // 完整调试版照旧保留。删掉这三条后「战斗辅助」由 14 条变 11 条，**后面各条全部前移一位**
+        // （无敌 1 … 跟随锁定怪物 11）——老玩家靠"第几条"记路会错一格，更新日志里已写明。
+#if !WKA_STABLE
         Bool(battle, "battle.oneHitKill", "秒怪", false,
             () => BattleDamageMonitor.OneHitKillEnabled, BattleDamageMonitor.SetOneHitKill);
+#endif
         Bool(battle, "battle.lockVitals", "无敌", false,
             () => BattleDamageMonitor.LockVitalsEnabled, BattleDamageMonitor.SetLockVitals);
         Bool(battle, "battle.invisible", "隐身", false,
@@ -271,6 +282,8 @@ public static class SettingsRegistry
         // 群殴模式（2026-09-24 用户需求，A 方案）：开着 = 自己召唤出来的身外身法毛猴不会「时间到」消失，
         // 直到关掉开关（关掉即按游戏自己的消失流程收回）。只按寿命，不改数值、不自动补召。
         // 注意：这里的字段名与本类同名的类会冲突，所以下面的回调写全名 global::WkAccess.BM.Battle.SummonKeeper。
+        // **2026-12-11 起玩家版（WKA_STABLE）不注册这两条**（连同 BM\Battle\SummonKeeper.cs 整份不编译）。
+#if !WKA_STABLE
         SummonKeeper = Bool(battle, "battle.summonKeeper", "群殴模式", false,
             () => global::WkAccess.BM.Battle.SummonKeeper.Enabled,
             global::WkAccess.BM.Battle.SummonKeeper.SetEnabled);
@@ -284,6 +297,7 @@ public static class SettingsRegistry
             global::WkAccess.BM.Battle.SummonKeeper.QueryCountForMenu);
         // 光标停上去就自动念一遍（省一次回车）；播报接在条目名后面，不抢断。
         QueryMonkeys.FocusAction = global::WkAccess.BM.Battle.SummonKeeper.QueryCountOnFocus;
+#endif
         // 大圣模式（2026-10-01 用户需求；方案与实锤见 docs/大圣模式常驻-实施计划.md）：
         // 开着 = 不限地图、不限时长、不查六根，只保留游戏自己那条准入（穿齐 5 件神珍大圣套，含如意金箍棒）。
         // 做法是一个补丁让游戏那个私有的 IsInHGSLevel() 恒回答「是」（A11yMod/Patches/QiTianDaSheng.cs），

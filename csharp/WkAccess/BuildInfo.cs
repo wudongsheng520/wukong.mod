@@ -2598,7 +2598,38 @@ internal static class BuildInfo
     ///   DevPerf 已部署进游戏目录（MD5 与 bin 产物一致）。
     ///   **待实机验收**：F3 打开的菜单应只听得到 12 组，第 11 组「键位设置」、第 12 组「片尾报幕」；
     ///   键盘焦点框／方向键转镜头／视角回中（分号）照旧都有效。稳定包尚未打包。
-    internal const string ModVersion = "26.12.10";
+    /// 2026-12-11 **v1.0.0 正式版**（用户给定号：「正式版的版本号是：v1.0.0」；含 12-10 那批与今天这批，
+    /// 作为项目的第一个正式发布号，从此不再用日期号）——
+    ///   一、**正式版再砍三样"花哨"功能**（用户原话：「正式版的 MOD 不需要秒怪的功能，其他的可以保留」→
+    ///      「那个群殴模式和查询毛猴数量也不要了，正式版不需要这么花哨」）：秒怪 / 群殴模式 / 查询毛猴数量。
+    ///      做法与 12-10 的「界面显示」同款——**编译期排除，代码一行不删**，稳定版与"仅 F4"那一档都没有，
+    ///      完整调试版照旧保留。共 4 处闸：
+    ///      ① `A11yMod\SettingsRegistry.cs`：`battle.oneHitKill` 一条、`battle.summonKeeper` +
+    ///         `battle.queryMonkeys` 两条（连带 `SummonKeeper` / `QueryMonkeys` 两个静态句柄），
+    ///         各进 `#if !WKA_STABLE`；
+    ///      ② `BM\Battle\BattleDamageMonitor.cs`：`OneHitKillEnabled` 字段、`SetOneHitKill`、
+    ///         `TryOneHitKill`（把怪 Hp 设 0 的那一段）以及 `OnBeHurt` 里唯一那行调用；
+    ///         **`OnBeHurt` 本身不动**——它同时还管无敌、伤害播报、战斗追踪；
+    ///      ③ `BM\Battle\SummonKeeper.cs`：**整份文件**（约 710 行，含每秒轮询与两个游戏事件订阅）
+    ///         进 `#if !WKA_STABLE`，玩家版连类型名都不该有；
+    ///      ④ `ModMain.cs`：`SummonKeeper.TryInit()` 与 `DeInit` 里的 `SummonKeeper.Stop()` 各进同一道闸。
+    ///      玩家侧可见变化：「战斗辅助」由 14 条变 **11 条**，后面各条整体前移一位
+    ///      （无敌 1、隐身 2、技能无冷却 3、大圣模式 4、提示音 5／音效 6／音量 7、伤害播报 8、
+    ///      环境生物扫描 9、战斗追踪 10、跟随锁定 11）。菜单组总数不变（12 组）。
+    ///      顺带的瘦身：玩家版不再有 `SummonKeeper` 那个 1 秒一次的轮询线程与两个事件订阅。
+    ///   二、**版本号 `26.12.10` → `1.0.0`**（12-10 那批当时填的日期号随正式发布一并作废；
+    ///      设置菜单「界面显示」整组移除的事记在 12-10 那条里，仍按本条一起发）。
+    ///   三、**文档**：`release\安装说明.txt` 标题改「正式版 v1.0.0」，并把「9 个功能本身都在」那句改准
+    ///      （秒怪与群殴现在确实没了），另加一段"v1.0.0 不带的三样"；`release\更新日志.txt` 顶部换成
+    ///      v1.0.0 一条（两批改动合并，含 11 条的编号对照）。
+    ///   四、**打包自检**：`tools\package-stable.ps1` 的第 ⑨ 道禁用名单追加 `SummonKeeper`，并新增一道
+    ///      "按配置键断言"——包里不许出现 `battle.oneHitKill` / `battle.summonKeeper` / `battle.queryMonkeys`。
+    ///   构建与核对：三档（稳定 / 仅性能录制 / 全量调试）**0 错误、35 个可空性警告**与上一版逐条相同；
+    ///   按 DLL 字符串核对——稳定版与仅性能版里 `battle.oneHitKill` / `battle.summonKeeper` /
+    ///   `battle.queryMonkeys` / `SummonKeeper` / `群殴模式` / `毛猴` 全无，全量调试版全在；
+    ///   稳定版里 `battle.lockVitals`（无敌）等 11 条仍在。
+    ///   打包：`tools\package-stable.ps1 -Version 1.0.0`。
+    internal const string ModVersion = "1.0.0";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
