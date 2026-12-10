@@ -2629,6 +2629,11 @@ internal static class BuildInfo
     ///   四、**打包自检**：`tools\package-stable.ps1` 的第 ⑨ 道禁用名单追加 `SummonKeeper`，并新增一道
     ///      "按配置键断言"——包里不许出现 `battle.oneHitKill` / `battle.invisible` /
     ///      `battle.summonKeeper` / `battle.queryMonkeys`。
+    ///   五、**数据**：`story.json` 里第二章「黄风阵-定风庄」的站名删掉「，建议不要开隐身」半句
+    ///      （用户口径「删」）——正式版已无隐身开关，站名再提示"别开隐身"只会让玩家莫名其妙。
+    ///      站名现在是「黄风阵-定风庄（从定风桥可导航，需在半路打怪开门）」；那条 note 与「虎伥」条的
+    ///      note 里引用这句话的地方一并改准，并留下"2026-12-11 起正式版没有隐身"的说明。
+    ///      数据改动随包发（`-p:SyncData=true` 已把改后的 story.json 部署进游戏目录，打包从那里取）。
     ///   构建与核对：三档（稳定 / 仅性能录制 / 全量调试）**0 错误、35 个可空性警告**与上一版逐条相同；
     ///   按 DLL 字符串核对——稳定版与仅性能版里 `battle.oneHitKill` / `battle.invisible` /
     ///   `battle.summonKeeper` / `battle.queryMonkeys` / `SummonKeeper` / `InvisibleMonitor` /
