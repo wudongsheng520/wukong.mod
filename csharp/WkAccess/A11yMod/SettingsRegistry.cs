@@ -260,19 +260,24 @@ public static class SettingsRegistry
         var battle = new SettingGroup { Name = "战斗辅助" };
         var nav = new SettingGroup { Name = "导航辅助" };
 
-        // 2026-12-11 **正式版 v1.0.0：三样不花哨的东西不再进玩家版**（用户原话：「正式版的 MOD 不需要
-        // 秒怪的功能，其他的可以保留」→ 追加「群殴模式和查询毛猴数量也不要了，正式版不需要这么花哨」）。
-        // 做法仍是**编译期排除**（`#if !WKA_STABLE`）：玩家版与"仅 F4"那一档都没有这三条，
-        // 完整调试版照旧保留。删掉这三条后「战斗辅助」由 14 条变 11 条，**后面各条全部前移一位**
-        // （无敌 1 … 跟随锁定怪物 11）——老玩家靠"第几条"记路会错一格，更新日志里已写明。
+        // 2026-12-11 **正式版 v1.0.0：四样不花哨的东西不再进玩家版**（用户原话：「正式版的 MOD 不需要
+        // 秒怪的功能，其他的可以保留」→ 追加「群殴模式和查询毛猴数量也不要了，正式版不需要这么花哨」
+        // → 再追加「隐身这个功能正式版也不需要了」）。
+        // 做法仍是**编译期排除**（`#if !WKA_STABLE`）：玩家版与"仅 F4"那一档都没有这四条，
+        // 完整调试版照旧保留。删掉这四条后「战斗辅助」由 14 条变 10 条，**后面各条全部前移**
+        // （无敌 1 … 跟随锁定怪物 10）——老玩家靠"第几条"记路会错一格，更新日志里已写明。
 #if !WKA_STABLE
         Bool(battle, "battle.oneHitKill", "秒怪", false,
             () => BattleDamageMonitor.OneHitKillEnabled, BattleDamageMonitor.SetOneHitKill);
 #endif
         Bool(battle, "battle.lockVitals", "无敌", false,
             () => BattleDamageMonitor.LockVitalsEnabled, BattleDamageMonitor.SetLockVitals);
+        // 隐身（2026-08-16 用户需求）——**同日追加：正式版也不要了**（「隐身这个功能正式版也不需要了」），
+        // 与上面三样同款：`#if !WKA_STABLE` 编译期排除，整个 BM\Battle\InvisibleMonitor.cs 一起不编。
+#if !WKA_STABLE
         Bool(battle, "battle.invisible", "隐身", false,
             () => InvisibleMonitor.InvisibleEnabled, InvisibleMonitor.SetInvisible);
+#endif
         // 技能无冷却（2026-09-24 用户需求）：**紧跟「隐身」下一行**（几个战斗开关连成一串）。
         // 开着 = 给玩家挂游戏自带的 33 号状态 CancelSkillCD（游戏自己的"取消技能CD"控制台指令就是
         // 给全部玩家角色挂这个状态，判定点 GSSkillCastChecker.CheckCoolDown 头一行就查它）；

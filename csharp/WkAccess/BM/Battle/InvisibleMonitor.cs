@@ -1,3 +1,8 @@
+// 无限隐身（2026-08-16 用户需求）——**2026-12-11 起是「调试版专有」**：
+// 正式版 v1.0.0 也不要这个功能（用户原话「隐身这个功能正式版也不需要了」），
+// `WKA_STABLE` 下整份文件不编译（玩家版里连类型名、1 秒轮询与两条事件订阅都不存在）。
+// 菜单那条（`battle.invisible`）与 `ModMain` / `SceneMonitor` 的调用点各进同一道闸。
+#if !WKA_STABLE
 using System.Threading;
 using b1.EventDelDefine;   // 2026-10-12：Del_UnitSimpleStateUpdated / Del_Param_APawn
 using WkAccess.A11y;
@@ -337,3 +342,4 @@ public static class InvisibleMonitor
         catch { }
     }
 }
+#endif

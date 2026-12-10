@@ -228,7 +228,9 @@ public static partial class SceneMonitor
         A11yLog.Debug("[SceneMonitor] ✅ PostLoadMapWithWorld — 世界加载完成");
         ResetSubscribeGates();   // 2026-10-12 §0.3：新世界放行一次订阅对账（事件集可能换了对象）
         RebirthPointLibrary.NotifySceneReady();   // 进图即收集土地庙（2026-08-21 性能优化：不再每 2 秒全图扫）
-        InvisibleMonitor.ResumeAfterSceneChange();   // 隐身状态过场被清，切场景即时重设（2026-08-27）
+#if !WKA_STABLE
+        InvisibleMonitor.ResumeAfterSceneChange();   // 隐身状态过场被清，切场景即时重设（2026-08-27；正式版无隐身，不编译）
+#endif
         SkillCdMonitor.ResumeAfterSceneChange();     // 技能无冷却状态同理（2026-09-24）
         FollowLock.OnSceneReady();                   // 跟随锁定怪物：新世界重订锁定事件（2026-10-27）
         WorldEntityScanner.InvalidateCache();   // 2026-08-27
@@ -243,7 +245,9 @@ public static partial class SceneMonitor
         A11yLog.Debug("[SceneMonitor] ✅ PostSeamlessTravel — 无缝过渡完成");
         ResetSubscribeGates();   // 2026-10-12 §0.3：同上
         RebirthPointLibrary.NotifySceneReady();   // 无缝过渡落地后重扫土地庙（2026-08-21）
-        InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27
+#if !WKA_STABLE
+        InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27（正式版无隐身，不编译）
+#endif
         SkillCdMonitor.ResumeAfterSceneChange();     // 技能无冷却同理（2026-09-24）
         FollowLock.OnSceneReady();                   // 跟随锁定怪物：新世界重订锁定事件（2026-10-27）
         WorldEntityScanner.InvalidateCache();   // 2026-08-27
@@ -255,7 +259,9 @@ public static partial class SceneMonitor
         A11yLog.Debug("[SceneMonitor] ✅ OpenLevelFinished");
         ResetSubscribeGates();   // 2026-10-12 §0.3：同上
         RebirthPointLibrary.NotifySceneReady();   // OpenLevel 完成后重扫土地庙（2026-08-21）
-        InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27
+#if !WKA_STABLE
+        InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27（正式版无隐身，不编译）
+#endif
         SkillCdMonitor.ResumeAfterSceneChange();     // 技能无冷却同理（2026-09-24）
         FollowLock.OnSceneReady();                   // 跟随锁定怪物：新世界重订锁定事件（2026-10-27）
         WorldEntityScanner.InvalidateCache();   // 2026-08-27
@@ -282,7 +288,9 @@ public static partial class SceneMonitor
         A11yLog.Debug("[SceneMonitor] ⚡ TeleportFinished");
         ResetSubscribeGates();   // 2026-10-12 §0.3：同上
         RebirthPointLibrary.NotifySceneReady();   // 传送落地后重扫土地庙（2026-08-21）
-        InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27
+#if !WKA_STABLE
+        InvisibleMonitor.ResumeAfterSceneChange();   // 2026-08-27（正式版无隐身，不编译）
+#endif
         SkillCdMonitor.ResumeAfterSceneChange();     // 技能无冷却同理（2026-09-24）
         FollowLock.OnSceneReady();                   // 跟随锁定怪物：传送落地重订锁定事件（2026-10-27）
         WorldEntityScanner.InvalidateCache();   // 2026-08-27

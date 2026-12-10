@@ -86,7 +86,10 @@ public sealed class WkAccess : ICSharpMod
                                       // 里才读进来的（读了之后由它调 KeyConfig.Apply 贴一次）。
         SettingsMenu.Stop();          // 热重载复位菜单打开状态与静音闸
         SettingsRegistry.Init();      // 建注册表 + 读 WkConfig.json + 应用持久化设置
+#if !WKA_STABLE
         InvisibleMonitor.TryInit();   // 无限隐身轮询兜底（开关在 F3 设置菜单 → 战斗辅助，2026-08-16）
+                                      // 正式版 v1.0.0 起不编译（整份 InvisibleMonitor.cs 进同一道闸）
+#endif
         SkillCdMonitor.TryInit();     // 技能无冷却轮询兜底（开关在设置菜单 → 战斗辅助，2026-09-24 用户需求）
 #if !WKA_STABLE
         SummonKeeper.TryInit();       // 群殴模式轮询（开关在设置菜单 → 战斗辅助，2026-09-24 用户需求 A 方案：毛猴常驻）
@@ -567,7 +570,10 @@ public sealed class WkAccess : ICSharpMod
         ChapterCardAnnouncer.Stop();   // 章节开头播报（2026-11-03）：退订 Evt_UI_PlayLoadingAdaptor
         LoadingTipsSpeaker.Stop();     // 加载小贴士播报（2026-11-07）：摘每帧泵登记项 + 退订加载屏事件
         AchievementAnnouncer.Stop();   // 成就播报（2026-11-04）：作废在途攒稿，旧程序集不再开口
+#if !WKA_STABLE
         InvisibleMonitor.Stop();   // 无限隐身轮询（2026-08-16）：停轮询并移除隐身状态
+                                   // 正式版 v1.0.0 起不编译（整份 InvisibleMonitor.cs 进同一道闸）
+#endif
         SkillCdMonitor.Stop();     // 技能无冷却轮询（设置菜单 → 战斗辅助，2026-09-24）：停轮询并摘掉 33 号状态
 #if !WKA_STABLE
         SummonKeeper.Stop();       // 群殴模式轮询（设置菜单 → 战斗辅助，2026-09-24）：只停轮询，不放开已按住的毛猴寿命
