@@ -307,8 +307,16 @@ else {
     # （UnitTableDump=全量单位清单导出、RouteRecorder=路线录制、TrailRecorder=真实轨迹录制、SkillTableSyncer=技能表同步）
     # 2026-10-15 追加 MainLineChainRecorder（主线串链录制，F4/Shift+F4，第一章「主线地图网」的采集工具）
     # 2026-11-29 追加 PerfRecorder（F4 性能录制，一秒一行 CSV；用户归为开发功能，稳定版不含）
-    foreach ($forbidden in 'CaptureProbe', 'CaptureLog', 'UnitTableDump', 'RouteRecorder', 'TrailRecorder', 'SkillTableSyncer', 'MainLineChainRecorder', 'PerfRecorder') {
+    # 2026-12-11 追加 SummonKeeper（群殴模式 + 查询毛猴数量；v1.0.0 正式版不要"花哨"功能）
+    foreach ($forbidden in 'CaptureProbe', 'CaptureLog', 'UnitTableDump', 'RouteRecorder', 'TrailRecorder', 'SkillTableSyncer', 'MainLineChainRecorder', 'PerfRecorder', 'SummonKeeper') {
         if ($latin.Contains($forbidden)) { [void]$bad.Add("稳定包里混进了开发功能: $forbidden") }
+    }
+
+    # 2026-12-11（v1.0.0）加的一道：按**配置键**断言三样"花哨"功能真的没编进来。
+    # 为什么还要查一遍（上面已经查了 SummonKeeper 类型名）：秒怪没有独立类型，它的证据只有
+    # `battle.oneHitKill` 这个键；三条键也是玩家可见面的证据（配置键在 = 菜单条目在）。
+    foreach ($forbidden in 'battle.oneHitKill', 'battle.summonKeeper', 'battle.queryMonkeys') {
+        if ($latin.Contains($forbidden)) { [void]$bad.Add("稳定包里还有已下线的开关: $forbidden") }
     }
 }
 
@@ -366,7 +374,7 @@ if ($present.ContainsKey('b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\WkAccess.
 Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 $z = Get-Item $zip
 Write-Host "打包完成: $($z.FullName)  $([math]::Round($z.Length/1KB,1)) KB" -ForegroundColor Green
-Write-Host "  自检通过: 条目 $checked 个（逐个比对大小 + MD5）；无 CaptureProbe/CaptureLog/UnitTableDump/RouteRecorder/TrailRecorder/SkillTableSyncer/MainLineChainRecorder/PerfRecorder" -ForegroundColor Green
+Write-Host "  自检通过: 条目 $checked 个（逐个比对大小 + MD5）；无 CaptureProbe/CaptureLog/UnitTableDump/RouteRecorder/TrailRecorder/SkillTableSyncer/MainLineChainRecorder/PerfRecorder/SummonKeeper，也无 battle.oneHitKill / battle.summonKeeper / battle.queryMonkeys 三个已下线的开关" -ForegroundColor Green
 Write-Host "  DLL MD5 : $((Get-FileHash $stableDll -Algorithm MD5).Hash)" -ForegroundColor Green
 Write-Host "  包根文档: 安装说明.txt / 更新日志.txt / 操作键位说明.txt（键位表 MD5 $((Get-FileHash $keydoc -Algorithm MD5).Hash)）" -ForegroundColor Green
 Write-Host "  包根工具: 卸载WkAccess-mod.exe（$((Get-Item $uninstExe).Length) 字节，MD5 $((Get-FileHash $uninstExe -Algorithm MD5).Hash)）" -ForegroundColor Green
