@@ -2639,7 +2639,19 @@ internal static class BuildInfo
     ///   `battle.summonKeeper` / `battle.queryMonkeys` / `SummonKeeper` / `InvisibleMonitor` /
     ///   `群殴模式` / `毛猴` 全无，全量调试版全在；稳定版里 `battle.lockVitals`（无敌）等 10 条仍在。
     ///   打包：`tools\package-stable.ps1 -Version 1.0.0`。
-    internal const string ModVersion = "1.0.0";
+    /// 2026-12-11 **v1.2.0 正式版**（用户给定号；**代码与 v1.0.0 一字不差，只改版本号与打包内容**）——
+    ///   用户口径：「正式版 v1.2.0，压缩包里只需要包含这几样东西：MOD 本体、卸载工具、
+    ///   我 C 盘下载目录的设置菜单功能说明 / 键位操作说明 / 使用说明，除此之外不希望包含任何其他无关文件」。
+    ///   做法：不复用 `tools\package-stable.ps1`（那脚本按发布规范会把 安装说明 / 更新日志 / licenses /
+    ///   文件校验 一起塞进包），改为在 v1.0.0 的包上做减法再补用户那三份：
+    ///   ① 留 `b1\`（加载器 + bin64 挂钩 + mod 本体，与 1.0.0 逐字节相同）与 `卸载WkAccess-mod.exe`；
+    ///   ② 去掉 `licenses\`、`文件校验.txt`、`安装说明.txt`、`更新日志.txt`、`操作键位说明.txt`；
+    ///   ③ 补 `设置菜单功能介绍.txt`（用户自己补完描述的那份）、`操作键位说明.txt`、`使用说明.txt`
+    ///      ——三份都直接取 `C:\Users\32477\Downloads\` 下的原件，不改一个字。
+    ///   产物 `release\WkAccess-deploy-1.2.0-stable.zip`（条目 199 → 188，5.0 MB → 约 4.8 MB）。
+    ///   ⚠ 两条已知取舍（已当面告诉用户）：a) 包里不再带 Tolk / nvdaControllerClient 的 LGPL 许可文本；
+    ///   b) 用户那份 `操作键位说明.txt` 里「Alt+F1 实时帧率播报」是旧口径，实际键位 2026-12-09 起为 `Ctrl+F1`。
+    internal const string ModVersion = "1.2.0";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
