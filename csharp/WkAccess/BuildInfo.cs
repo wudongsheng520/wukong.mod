@@ -2648,7 +2648,9 @@ internal static class BuildInfo
     ///   ② 去掉 `licenses\`、`文件校验.txt`、`安装说明.txt`、`更新日志.txt`、`操作键位说明.txt`；
     ///   ③ 补 `设置菜单功能介绍.txt`（用户自己补完描述的那份）、`操作键位说明.txt`、`使用说明.txt`
     ///      ——三份都直接取 `C:\Users\32477\Downloads\` 下的原件，不改一个字。
-    ///   产物 `release\WkAccess-deploy-1.2.0-stable.zip`（条目 199 → 188，5.0 MB → 约 4.8 MB）。
+    ///   产物 `release\WkAccess-deploy-1.2.0-stable.zip`（5.0 MB → 约 4.8 MB）。
+    ///   2026-12-11 晚追加：包根再放一个 `打赏.exe`（打赏小程序，源码 `tools\donate\`，
+    ///   两张收款码嵌在 exe 里）——用户口径「放到 v1.2.0 里面」；其余条目一个字节没动。
     ///   ⚠ 两条已知取舍（已当面告诉用户）：a) 包里不再带 Tolk / nvdaControllerClient 的 LGPL 许可文本；
     ///   b) 用户那份 `操作键位说明.txt` 里「Alt+F1 实时帧率播报」是旧口径，实际键位 2026-12-09 起为 `Ctrl+F1`。
     internal const string ModVersion = "1.2.0";
