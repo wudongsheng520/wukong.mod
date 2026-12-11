@@ -46,6 +46,9 @@
 #                                          本脚本第 ⓪-1 步**现场编译**，不拿现成 exe——保证玩家手里的
 #                                          卸载器跟 Program.cs 同源（旧版是个游离在仓库外的 exe，
 #                                          名单里漏了 ZDSRAPI_x64.dll，卸载后会在 bin64 根残留）。
+#   打赏.exe                                打赏小程序（★ 2026-12-11 起随包）。源码在 tools\donate\，
+#                                          第 ⓪-2 步现场编译；两张收款码嵌在 exe 里，没有散图。
+#                                          跟游戏无关，玩家想打赏就双击，不理它也不影响任何功能。
 #   文件校验.txt                            本脚本按打包内容生成的 MD5 清单（完整性核对用）
 #   licenses\                               第三方许可证 + 来源说明（2026-09-22 补）：
 #                                           Tolk=LGPLv3、nvdaControllerClient=LGPLv2.1。
@@ -115,6 +118,16 @@ if (-not (Test-Path $uninstBuild)) { throw "找不到卸载器编译脚本: $uni
 & powershell -NoProfile -ExecutionPolicy Bypass -File $uninstBuild
 if ($LASTEXITCODE -ne 0) { throw "卸载器编译失败（exit code $LASTEXITCODE）" }
 if (-not (Test-Path $uninstExe)) { throw "找不到卸载器产物: $uninstExe" }
+
+# ⓪-2 构建打赏小程序（★ 2026-12-11 加）：包根那个"打赏.exe"由 tools\donate\Program.cs 现场编译，
+#      道理跟卸载器一样——包里那个 exe 必须跟源码同源，不拿别处的现成成品。
+#      它把两张收款码嵌在 exe 里，发布不带散图。
+$donateBuild = Join-Path $repo 'tools\donate\build-donate.ps1'
+$donateExe   = Join-Path $repo 'release\打赏.exe'
+if (-not (Test-Path $donateBuild)) { throw "找不到打赏小程序编译脚本: $donateBuild" }
+& powershell -NoProfile -ExecutionPolicy Bypass -File $donateBuild
+if ($LASTEXITCODE -ne 0) { throw "打赏小程序编译失败（exit code $LASTEXITCODE）" }
+if (-not (Test-Path $donateExe)) { throw "找不到打赏小程序产物: $donateExe" }
 
 $loaderDst = Join-Path $stage 'b1\Binaries\Win64\CSharpLoader'
 $modDst    = Join-Path $loaderDst 'Mods\WkAccess'
@@ -253,6 +266,10 @@ Copy-Item $licenses $stage -Recurse
 #      第 ⑨.5 步自检断言它在包里（第 ⑧ 步已逐个比过 MD5）。
 Copy-Item $uninstExe $stage -Force
 
+# ⑤.8 打赏小程序（★ 2026-12-11 起随包）：第 ⓪-2 步刚编译出来的那个 exe，放包根。
+#      它是个独立小窗口，跟游戏无关，玩家想打赏就双击，不想理它放着也不影响任何功能。
+Copy-Item $donateExe $stage -Force
+
 # ⑥ 生成 MD5 校验清单（跟着包一起发出去，谁都能核对文件完整性）
 $staged = Get-ChildItem $stage -Recurse -File | Sort-Object FullName
 $manifest = @(
@@ -364,6 +381,8 @@ if (-not $present.ContainsKey('b1\Binaries\Win64\CSharpLoader\b1cs.ini')) { $mis
 if (-not $present.ContainsKey('操作键位说明.txt')) { $missingData += '操作键位说明.txt（包根）' }
 # 包根工具：卸载器（★ 2026-10-04 起必须随包；漏了它 = 玩家卸载时只能自己删文件夹，容易残留）
 if (-not $present.ContainsKey('卸载WkAccess-mod.exe')) { $missingData += '卸载WkAccess-mod.exe（包根）' }
+# 包根工具：打赏小程序（★ 2026-12-11 起必须随包）
+if (-not $present.ContainsKey('打赏.exe')) { $missingData += '打赏.exe（包根）' }
 if ($missingData.Count -gt 0) {
     $missingData | ForEach-Object { Write-Host "  [X] 包内缺少运行时文件: $_（对应功能在玩家机器上会静默失效）" -ForegroundColor Red }
     throw "打包自检失败：缺 $($missingData.Count) 个运行时文件（见上方清单）"
@@ -379,3 +398,4 @@ Write-Host "  自检通过: 条目 $checked 个（逐个比对大小 + MD5）；
 Write-Host "  DLL MD5 : $((Get-FileHash $stableDll -Algorithm MD5).Hash)" -ForegroundColor Green
 Write-Host "  包根文档: 安装说明.txt / 更新日志.txt / 操作键位说明.txt（键位表 MD5 $((Get-FileHash $keydoc -Algorithm MD5).Hash)）" -ForegroundColor Green
 Write-Host "  包根工具: 卸载WkAccess-mod.exe（$((Get-Item $uninstExe).Length) 字节，MD5 $((Get-FileHash $uninstExe -Algorithm MD5).Hash)）" -ForegroundColor Green
+Write-Host "  包根工具: 打赏.exe（$((Get-Item $donateExe).Length) 字节，MD5 $((Get-FileHash $donateExe -Algorithm MD5).Hash)）" -ForegroundColor Green
