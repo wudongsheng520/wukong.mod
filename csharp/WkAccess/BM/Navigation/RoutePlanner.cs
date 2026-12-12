@@ -137,12 +137,13 @@ internal static class RoutePlanner
 
     static Graph? _graph;
 
-    /// <summary>2026-12-12 用户要求**暂时禁用规划器**（原话「暂时禁用路线规划器，我重新录一条」）：
+    /// <summary>2026-12-12 当天用过一次的临时开关（用户原话「暂时禁用路线规划器，我重新录一条」）：
     /// 场景是重录「铁球路 → 燧先锋」——规划器会把 170m 接驳 + 老路线 #257 拼出来抢先命中，
-    /// 录到的就是规划结果而不是游戏自己的 NavMesh 走法。禁用期间导航退回原来的
-    /// 「内置直达 → NavMesh → 备用坐标」，规划器一行都不参与；**录完这一条就改回 false**。
+    /// 录到的就是规划结果而不是游戏自己的 NavMesh 走法。当天那条已录完入网（21 点／324.7m），
+    /// **开关已改回 false、规划器恢复**。留这个字段是给下次"临时关掉录一条"用的：
+    /// 改成 true 后导航退回「内置直达 → NavMesh → 备用坐标」，规划器一行都不参与，日志会打一行禁用提示。
     /// 用 static readonly 而不是 const：const true 会让下面的代码全成"无法访问"，编译期多一条 CS0162。</summary>
-    public static readonly bool TemporarilyDisabled = true;
+    public static readonly bool TemporarilyDisabled = false;
 
     static bool _loggedDisabled;
 
