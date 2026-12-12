@@ -137,6 +137,15 @@ internal static class RoutePlanner
 
     static Graph? _graph;
 
+    /// <summary>2026-12-12 用户要求**暂时禁用规划器**（原话「暂时禁用路线规划器，我重新录一条」）：
+    /// 场景是重录「铁球路 → 燧先锋」——规划器会把 170m 接驳 + 老路线 #257 拼出来抢先命中，
+    /// 录到的就是规划结果而不是游戏自己的 NavMesh 走法。禁用期间导航退回原来的
+    /// 「内置直达 → NavMesh → 备用坐标」，规划器一行都不参与；**录完这一条就改回 false**。
+    /// 用 static readonly 而不是 const：const true 会让下面的代码全成"无法访问"，编译期多一条 CS0162。</summary>
+    public static readonly bool TemporarilyDisabled = true;
+
+    static bool _loggedDisabled;
+
     /// <summary>规划器在这张图上生效吗（当前实现：第一~第五章，见类注释；第六章不启用）。
     /// 2026-12-05：上限 4 → 5（用户「把前面四章的那个路线规划器也用在第五章」）。</summary>
     public static bool AppliesHere()
@@ -153,6 +162,15 @@ internal static class RoutePlanner
     public static bool TryPlan(FVector origin, FVector goal, out Plan plan)
     {
         plan = new Plan();
+        if (TemporarilyDisabled)
+        {
+            if (!_loggedDisabled)
+            {
+                _loggedDisabled = true;
+                A11yLog.Warning($"[规划] 规划器已被临时禁用（RoutePlanner.TemporarilyDisabled=true）：本次导航交给游戏自己的 NavMesh");
+            }
+            return false;
+        }
         if (!AppliesHere()) return false;
         float straight = DistanceCm(origin, goal);
         if (straight < 300f) return false;                  // 已经站在目标上，别画蛇添足
