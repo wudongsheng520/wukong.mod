@@ -465,6 +465,14 @@ public static class SettingsRegistry
             100, 0, 100, 1, "%",
             () => WaypointSonar.Volume, WaypointSonar.SetVolume);
 
+        // 宝箱任意角度交互（2026-12-12 用户需求）：走近宝箱（进 10 米可激活区）就把这只箱子的
+        // 交互判定角度 120°→360°，站在 3 米内任何方向都能按开。距离不动——路线本来就能把人领到
+        // 箱子边，卡人的是"正对"。只认箱子（类名带 Box/Chest/Coffin 或 StrangeBox 类型），
+        // 门/土地庙/采集物/NPC 一概不碰。关掉当场写回原角度，不用重启游戏。
+        // **加在「导航辅助」组最后一条**（新条目追加在组尾，不动前面任何一条的序号）。
+        Bool(nav, "nav.chestReach", "宝箱简易交互", true,
+            () => ChestAngle.Enabled, ChestAngle.SetEnabled);
+
         // 2026-10-03 晚（用户定）：传送预加载**不做成设置项**——它已经是传送机制的一部分，
         // 「导航辅助」组里不再多一条。**每条传送都预载**（2026-10-10 用户改：不再"远距才预载、
         // 近距跳过"——"距离近"不等于"地在那儿"），"至少等多久"由 TeleportPreloader 按距离算
