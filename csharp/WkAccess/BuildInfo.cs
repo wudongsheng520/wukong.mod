@@ -2653,7 +2653,21 @@ internal static class BuildInfo
     ///   两张收款码嵌在 exe 里）——用户口径「放到 v1.2.0 里面」；其余条目一个字节没动。
     ///   ⚠ 两条已知取舍（已当面告诉用户）：a) 包里不再带 Tolk / nvdaControllerClient 的 LGPL 许可文本；
     ///   b) 用户那份 `操作键位说明.txt` 里「Alt+F1 实时帧率播报」是旧口径，实际键位 2026-12-09 起为 `Ctrl+F1`。
-    internal const string ModVersion = "1.2.0";
+    /// 2026-12-12 **v1.3.0 正式版**（用户口径：「打包最新的正式版 v1.3.0，除了 MOD 本体不一样之外，
+    ///   其他几项文件和上一个正式版一样」——所以包结构完全照 v1.2.0：`b1\` + 卸载器 + 打赏.exe + 三份说明，
+    ///   不塞 安装说明 / 更新日志 / licenses / 文件校验）。本版**只有以下三处数据/代码变化**：
+    ///   ① `story.json`：第五章「铁球路」站点从 `(-2424,32672,36947)`（第三方坐标库的「铁球终点」，
+    ///      铁球跑道尽头的槽口，站不上去）改到 `(-8132,47526,37011)`——用户 2026-12-12 实机轨迹的最后一点、
+    ///      八戒挡球剧情盒之后 25m，用户口径「以我最后走到的坐标点为准」。依据见该站 note。
+    ///   ② `bundled-paths.json`：删掉终点挂在旧槽口上的三条老路线（火燎三关→铁球路、陨砖坑→铁球路、
+    ///      铁球路→燧先锋），新增三条按新坐标重录的（火燎三关→铁球路 57 点/777.7m、铁球路→陨砖坑 32 点/460.2m、
+    ///      铁球路→燧先锋 21 点/324.7m），条目数 286 → 284。来历与对账都写在各条 note 里。
+    ///   ③ `RoutePlanner`：留了一个 `TemporarilyDisabled` 开关（当天为录"铁球路→燧先锋"临时关过规划器，
+    ///      **交付时已改回 false、规划器正常生效**），下次要录纯 NavMesh 路线还能顺手再关。
+    ///   构建：`-p:Stable=true`，0 错误 35 警告，与上一版逐条相同；稳定版 DLL 里
+    ///   `SummonKeeper` / `InvisibleMonitor` / `battle.oneHitKill` / `battle.invisible` /
+    ///   `battle.summonKeeper` / `battle.queryMonkeys` 全部查无。
+    internal const string ModVersion = "1.3.0";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
