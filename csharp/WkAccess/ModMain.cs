@@ -293,6 +293,11 @@ public sealed class WkAccess : ICSharpMod
         GuidePopboxPatch.Apply(_harmony);
         InitSettingPatch.Apply(_harmony);
 
+        // 亮度滑条的"值变了"改挂 DSQuanController.SetNum 后置（2026-12-13）：页 37/34 那条
+        // Percent prop 的 OnValueChanged 在实机上一声不响（值到底有没有变也看不出来），
+        // SetNum 是游戏改滑条值的唯一出口，钉在那儿最稳。详见补丁类注释。
+        BrightnessSliderPatch.Apply(_harmony);
+
         // 设置 → 语言列表（15 项）朗读（2026-12-09）：这一页只有国旗没有文字，15 行文本全是
         // 蓝图模板占位值。钩 VIModeBtnItem.InitDataStore（建行，一页 15 次＝"这个按钮是第几项"）
         // + VISettingMenuPage.InitDataStore 前缀（重开这页时清表），焦点时按行号去游戏自己的

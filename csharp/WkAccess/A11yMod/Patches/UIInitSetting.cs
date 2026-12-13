@@ -90,8 +90,12 @@ internal static class InitSettingPatch
         return null;
     }
 
-    /// <summary>进滑块视图（<c>ShowBriAnim</c> 跑完）→ 念一次。</summary>
-    static void H_SliderShown() => SliderPageDetector.NotifySliderShown();
+    /// <summary>进滑块视图（<c>ShowBriAnim</c> 跑完）→ 念一次，并补一次"滑条收不收键盘"的兜底。</summary>
+    static void H_SliderShown()
+    {
+        SliderPageDetector.NotifySliderShown();
+        BrightnessSpeaker.EnsureInitSliderInput();
+    }
 
     /// <summary>回主视图/设置页（<c>ShowPbSettingAnim</c> 跑完）→ 复位，下次再进还会念。</summary>
     static void H_SliderHidden() => SliderPageDetector.NotifySliderHidden();

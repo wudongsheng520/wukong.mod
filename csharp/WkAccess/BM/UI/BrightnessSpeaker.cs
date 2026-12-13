@@ -35,7 +35,15 @@ internal static class BrightnessSpeaker
     static string _kind = "";
     static GSUIBiProp<float>? _prop;
     static GSUIBiProp<float>.ValueChangedHandler? _handler;
+    static DSSlider? _slider;          // 订上的那个滑条（打开 CanInput 用）
     static bool _started;
+
+    /// <summary>上一次已经念过的数（0~100）。过滤"同一个数念两遍"：
+    /// 值落地那条路（<c>SetNum</c> 后置）和 <c>Percent</c> 那条路会同时到，只念一次。</summary>
+    static int _lastPct = int.MinValue;
+
+    /// <summary>本模块认下的那个滑条（<see cref="BrightnessSliderPatch"/> 用它判断"这条是不是亮度那条"）。</summary>
+    internal static DSSlider? AttachedSlider => _slider;
 
     /// <summary>订上（ModMain.Init 里 <see cref="SliderPageDetector.OnSliderEnter"/> 订阅之后调）。</summary>
     public static void Init()
@@ -73,15 +81,17 @@ internal static class BrightnessSpeaker
             ? $"场景亮度调整，当前 {pct}%，左右键调整亮度，按 E 继续"
             : "场景亮度调整，左右键调整亮度，按 E 继续";
 
-    /// <summary>当前滑条数值（0~100）。没订上/读不到返回 false。</summary>
+    /// <summary>当前滑条数值（0~100）。没订上/读不到返回 false。
+    /// 以滑条自己的 <c>Num</c> 为准（<c>Percent</c> 这台机器上游戏不给同步，见 <see cref="ResyncPercent"/>）。</summary>
     public static bool TryCurrentPercent(out int pct)
     {
         pct = 0;
+        var ds = _slider;
         var prop = _prop;
-        if (prop == null) return false;
+        if (ds == null || prop == null) return false;
         try
         {
-            pct = ToDisplayPercent(prop.Value);
+            pct = NumToDisplayPercent(BiInt(ds.Num));
             return true;
         }
         catch { return false; }
@@ -133,6 +143,7 @@ internal static class BrightnessSpeaker
 
         _page = page;
         _kind = kind;
+        _slider = ds;
         _prop = ds.Percent;
         _handler = OnPercentChanged;
         try
@@ -149,10 +160,59 @@ internal static class BrightnessSpeaker
 
         A11yLog.Info($"[亮度朗读] ✅ 已订页 {SafeId(page)}（{kind}）的滑条"
                      + $"（当前 {(TryCurrentPercent(out int p) ? p + "%" : "?")}）");
+        _lastPct = TryCurrentPercent(out int cur) ? cur : int.MinValue;   // 进页那个数不算"变化"
+        A11yLog.Info($"[亮度朗读] 通知链：Percent 上有 {HandlerCount(_prop)} 个订阅，"
+                     + $"Num 上有 {HandlerCount(ds.Num)} 个（Num→Percent 那个 DSSlider.UpdatePercent 在不在，看这个数）");
+
+        // 页 37：这份滑条不跟随焦点，键盘左右根本推不动它（实机 15:46 那轮就是：键到了、
+        // 值一动不动）。滑条自己的门是 DSQuanController.CanInput —— 只在"按钮被选中"时才被置真，
+        // 而这一页没有可被选中的焦点控件。这里替它打开，下面那个 preproc 键盘监听才会真的动数。
+        if (kind == TypeBrightnessPage) EnsureSliderInput();
 
         // 页 37 原来进页面一声不吭（页 34 的进页朗读由 SliderPageDetector 管，别抢）
         if (kind == TypeBrightnessPage)
             A11yTolk.Speak($"亮度校准，当前 {(TryCurrentPercent(out int pct) ? pct + "%" : "?")}，左右键调整", true);
+    }
+
+    /// <summary>把这个滑条从"焦点驱动"里解出来：<c>CanInput</c> 置真，键盘左右就能推它。
+    /// 同时把现场的四个值记一行日志（排查"念 0%"到底是页面真在 0 还是读错 prop）。</summary>
+    static void EnsureSliderInput()
+    {
+        var ds = _slider;
+        if (ds == null) return;
+        try
+        {
+            bool canInput = ds.GetCanInput();
+            bool pageCan = true;
+            try { pageCan = _page != null && _page.IsCanInputUnderToping(); } catch { }
+            string state = $"CanInput={canInput} 页面可输入={pageCan}"
+                           + $" Num={BiInt(ds.Num)} 范围={BiInt(ds.MinNum)}~{BiInt(ds.MaxNum)}"
+                           + $" 步长={BiInt(ds.NumStep)} 类型={(ds.SliderType == null ? "?" : ds.SliderType.Value.ToString())}";
+            if (!canInput)
+            {
+                ds.SetCanInput(true);
+                A11yLog.Info($"[亮度朗读] 滑条原本不收输入（{state}）→ 已替它打开 CanInput");
+            }
+            else
+            {
+                A11yLog.Info($"[亮度朗读] 滑条状态：{state}");
+            }
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[亮度朗读] 打开滑条输入失败: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>页 34 的亮度视图刚露出来时也补一次（那页游戏自己会 SetCanInput，这里只是兜底）。</summary>
+    public static void EnsureInitSliderInput()
+    {
+        if (_kind == TypeInitSettingPage) EnsureSliderInput();
+    }
+
+    static int BiInt(GSUIBiProp<int>? prop)
+    {
+        try { return prop == null ? -1 : prop.Value; } catch { return -1; }
     }
 
     static void Detach()
@@ -160,6 +220,7 @@ internal static class BrightnessSpeaker
         try { if (_prop != null && _handler != null) _prop.OnValueChanged -= _handler; } catch { }
         _prop = null;
         _handler = null;
+        _slider = null;
         _page = null;
         _kind = "";
     }
@@ -172,23 +233,116 @@ internal static class BrightnessSpeaker
         // （轻则这一下改值失败，重则 UI 异常），所以整段兜住。
         try
         {
-            var page = _page;
-            if (page == null) return;
-
-            // 首次设置页：只在「亮度滑块视图」显示时才念（那页还管语言/字幕/帧率等别的项）
-            if (_kind == TypeInitSettingPage && !SliderPageDetector.IsActive) return;
+            if (!Speakable()) return;
 
             // 进页面对账/重置初值那次不念（进页朗读已经报过当前值）
             if (reason == ChangeReason.UiInit) return;
 
             if (Math.Abs(newValue - oldValue) < 0.0001f) return;
 
-            A11yTolk.Speak($"{ToDisplayPercent(newValue)}%", true);
+            Announce(ToDisplayPercent(newValue),
+                     $"Percent {ToDisplayPercent(oldValue)}→{ToDisplayPercent(newValue)}");
         }
         catch (Exception ex)
         {
             try { A11yLog.Warning($"[亮度朗读] 念数值异常: {ex.GetType().Name}: {ex.Message}"); } catch { }
         }
+    }
+
+    /// <summary>值真正落地那一刻（<see cref="BrightnessSliderPatch"/> 挂的 <c>SetNum</c> 后置调进来）。
+    /// <paramref name="num"/> 是滑条自己的 <c>Num</c>（页 37/34 都是 <c>Init(0,100,1,…)</c>，就是界面上那个 0~100）。</summary>
+    internal static void OnSliderNumSet(DSSlider ds, int num)
+    {
+        try
+        {
+            if (!ReferenceEquals(ds, _slider)) return;
+            if (!Speakable()) return;
+            Announce(NumToDisplayPercent(num), "SetNum");
+            ApplySetting(ds);
+        }
+        catch (Exception ex)
+        {
+            try { A11yLog.Warning($"[亮度朗读] 念数值异常: {ex.GetType().Name}: {ex.Message}"); } catch { }
+        }
+    }
+
+    /// <summary>把游戏漏掉的那一环补上：<c>Num</c> 变了，<c>Percent</c> 却没跟着变。
+    ///
+    /// <para>实机 16:05 那轮：按右 41→55，<c>SetNum</c> 一个个都到了，可 <c>Percent</c>
+    /// 一次没动（我们订着它，一声没响），连带游戏的 <c>OnChangePercent</c> 也没跑——
+    /// 于是 gamma 没改、<c>SaveSettingData</c> 没写，退出重进又回到 0%、滑条贴在最左边。</para>
+    ///
+    /// <para><b>16:17 那轮还没好</b>：探针显示这条"补 Percent"的路没走到（见下面那行对账日志），
+    /// 所以改成不猜——**直接调页面自己的 <c>OnChangePercent</c>**
+    /// （gamma、预览图、存档全在它里面，等于替滑条把这步走完）。重复调用是幂等的：
+    /// 同一个数算出来的 gamma 一样、写进存档的字符串一样。</para>
+    ///
+    /// <para><b>16:21 实机对账（这一版就是它）</b>：按右 1→57，每一步的日志都是
+    /// 「<c>Num</c> 变了 → 数值念了 → 页面 <c>OnChangePercent</c> 落地」；退出重进读到 55%，
+    /// 完整退出游戏再进也是 55% ——gamma 与存档两条都真的生效了。
+    /// 至于 16:16 那轮游戏自己为什么没走这一步，没查清（<c>Num</c>、<c>Percent</c> 都在变，
+    /// 存档却仍是 0）；现在不再依赖它，它哪天自己好了也只是多算一遍同样的数。</para></summary>
+    static void ApplySetting(DSSlider ds)
+    {
+        var prop = _prop;
+        var page = _page;
+        if (prop == null || page == null) return;
+        try
+        {
+            float want = NormalizedOf(ds);
+
+            // 游戏自己那条链要是没跟上，先把 prop 补齐（补上了也没副作用）
+            if (Math.Abs(want - prop.Value) >= 0.0005f)
+            {
+                A11yLog.Info($"[亮度朗读] Percent 没跟上 Num={BiInt(ds.Num)}（{prop.Value:F3}→{want:F3}）→ 已补齐");
+                prop.SetValue(ChangeReason.UiClick, want, false);
+            }
+
+            ApplyViaPage(page, want);
+        }
+        catch (Exception ex)
+        {
+            try { A11yLog.Warning($"[亮度朗读] 落地亮度失败: {ex.GetType().Name}: {ex.Message}"); } catch { }
+        }
+    }
+
+    /// <summary>直接调页面自己的 <c>OnChangePercent(ChangeReason, float, float)</c>：
+    /// 设显示 gamma、刷预览图材质、<c>SaveSettingData(25, 百分比)</c> 三件事都在里面。</summary>
+    static void ApplyViaPage(GSUIPage page, float want)
+    {
+        try
+        {
+            var mi = ReflectCache.Method(page.GetType(), "OnChangePercent");
+            if (mi == null)
+            {
+                A11yLog.Warning($"[亮度朗读] 页 {SafeId(page)} 上找不到 OnChangePercent → 亮度/存档没法替它落地");
+                return;
+            }
+            mi.Invoke(page, new object[] { ChangeReason.UiClick, 0f, want });
+        }
+        catch (Exception ex)
+        {
+            try { A11yLog.Warning($"[亮度朗读] 调 OnChangePercent 失败: {ex.GetType().Name}: {ex.Message}"); } catch { }
+        }
+    }
+
+    /// <summary>现在这一页该不该出声（订上了 + 页 34 只在滑块视图里才念）。</summary>
+    static bool Speakable()
+    {
+        if (_page == null || _slider == null) return false;
+        if (_kind == TypeInitSettingPage && !SliderPageDetector.IsActive) return false;
+        return true;
+    }
+
+    /// <summary>念一个数（0~100）。同一个数连着来两遍只念一遍（两条取值路径会同时到）。</summary>
+    static void Announce(int pct, string src)
+    {
+        if (pct < 0) pct = 0;
+        if (pct > 100) pct = 100;
+        if (pct == _lastPct) return;
+        _lastPct = pct;
+        A11yLog.Info($"[亮度朗读] 数值 {pct}%（{src}）");
+        A11yTolk.Speak($"{pct}%", true);
     }
 
     // ── 小工具 ──
@@ -200,6 +354,46 @@ internal static class BrightnessSpeaker
         if (p < 0) p = 0;
         if (p > 100) p = 100;
         return p;
+    }
+
+    /// <summary>滑条自己的 <c>Num</c> → 界面上的 0~100（<c>Percent=(Num-Min)/(Max-Min)</c> 反着算）。</summary>
+    static int NumToDisplayPercent(int num)
+    {
+        var ds = _slider;
+        if (ds == null) return num;
+        try
+        {
+            int min = ds.MinNum.Value, max = ds.MaxNum.Value;
+            if (max <= min) return num;
+            return ToDisplayPercent((num - min) / (float)(max - min));
+        }
+        catch { return num; }
+    }
+
+    /// <summary>滑条现在的归一化值（0~1），也就是 <c>Percent</c> 本该有的那个数。</summary>
+    static float NormalizedOf(DSSlider ds)
+    {
+        try
+        {
+            int min = ds.MinNum.Value, max = ds.MaxNum.Value;
+            int num = ds.Num.Value;
+            if (max <= min) return 0f;
+            float p = (num - min) / (float)(max - min);
+            if (p < 0f) p = 0f;
+            if (p > 1f) p = 1f;
+            return p;
+        }
+        catch { return 0f; }
+    }
+
+    /// <summary>某个 <c>GSUIBiProp</c> 上挂了几个值变化订阅（只在进页面时记一行日志，供排查"通知链断在哪"）。</summary>
+    static int HandlerCount(object? prop)
+    {
+        try
+        {
+            return (ReflectCache.FieldValue(prop, "OnValueChanged") as Delegate)?.GetInvocationList().Length ?? 0;
+        }
+        catch { return -1; }
     }
 
     static string SafeId(GSUIPage page)
