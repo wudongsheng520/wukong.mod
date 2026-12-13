@@ -42,10 +42,13 @@
 #   操作键位说明.txt                        玩家随时查键位用（2026-10-04 起随包）；
 #                                          同样来自 release\，脚本只保证"有、原样进、进得对"，
 #                                          内容由玩家人工定稿，脚本不改一个字。
-#   卸载WkAccess-mod.exe                    卸载工具（★ 2026-10-04 起随包）。源码在 tools\uninstaller\，
+#   模组安装器.exe                          安装/更新 + 卸载一体的那个 exe（★ 2026-12-13 起随包，
+#                                          替代原来的 卸载WkAccess-mod.exe）。源码在 tools\installer\，
 #                                          本脚本第 ⓪-1 步**现场编译**，不拿现成 exe——保证玩家手里的
-#                                          卸载器跟 Program.cs 同源（旧版是个游离在仓库外的 exe，
-#                                          名单里漏了 ZDSRAPI_x64.dll，卸载后会在 bin64 根残留）。
+#                                          安装器跟 Program.cs 同源（旧卸载器那次的教训：游离在仓库外的
+#                                          exe 名单漏了 ZDSRAPI_x64.dll，卸载后会在 bin64 根残留）。
+#                                          玩家解压后只双击它：自己找游戏目录、自己搬文件、
+#                                          要管理员权限时才弹 UAC（见 tools\installer\Program.cs 头注释）。
 #   打赏.exe                                打赏小程序（★ 2026-12-11 起随包）。源码在 tools\donate\，
 #                                          第 ⓪-2 步现场编译；两张收款码嵌在 exe 里，没有散图。
 #                                          跟游戏无关，玩家想打赏就双击，不理它也不影响任何功能。
@@ -108,16 +111,17 @@ Write-Host "[BUILD] 稳定版 DLL（-p:Stable=true，只是不部署进游戏目
 if ($LASTEXITCODE -ne 0) { throw "稳定版构建失败（exit code $LASTEXITCODE）" }
 if (-not (Test-Path $stableDll)) { throw "找不到构建产物: $stableDll" }
 
-# ⓪-1 构建卸载器（★ 2026-10-04 加）：随包的那个"卸载WkAccess-mod.exe"必须由 tools\uninstaller\Program.cs
-#      现场编译，不拿别处的现成 exe——历史上那个 exe 就是游离在仓库外的成品，名单里漏了 ZDSRAPI_x64.dll，
-#      玩家用完卸载器会残留一个 DLL（用户实机发现）。现在源码进仓库、每次打包重编，不会再走散。
+# ⓪-1 构建模组安装器（★ 2026-12-13 起；替代 2026-10-04 加的卸载器）：包根那个"模组安装器.exe"
+#      必须由 tools\installer\Program.cs 现场编译，不拿别处的现成 exe——历史上那个卸载器 exe
+#      就是游离在仓库外的成品，名单里漏了 ZDSRAPI_x64.dll，玩家用完会残留一个 DLL（用户实机发现）。
+#      现在源码进仓库、每次打包重编，不会再走散。旧的 tools\uninstaller\ 留作历史参考，不再随包发。
 #      编译用 .NET Framework 自带的 csc，不依赖 dotnet SDK/NuGet（详见那个脚本的头注释）。
-$uninstBuild = Join-Path $repo 'tools\uninstaller\build-uninstaller.ps1'
-$uninstExe   = Join-Path $repo 'release\卸载WkAccess-mod.exe'
-if (-not (Test-Path $uninstBuild)) { throw "找不到卸载器编译脚本: $uninstBuild" }
-& powershell -NoProfile -ExecutionPolicy Bypass -File $uninstBuild
-if ($LASTEXITCODE -ne 0) { throw "卸载器编译失败（exit code $LASTEXITCODE）" }
-if (-not (Test-Path $uninstExe)) { throw "找不到卸载器产物: $uninstExe" }
+$instBuild = Join-Path $repo 'tools\installer\build-installer.ps1'
+$instExe   = Join-Path $repo 'release\模组安装器.exe'
+if (-not (Test-Path $instBuild)) { throw "找不到安装器编译脚本: $instBuild" }
+& powershell -NoProfile -ExecutionPolicy Bypass -File $instBuild
+if ($LASTEXITCODE -ne 0) { throw "安装器编译失败（exit code $LASTEXITCODE）" }
+if (-not (Test-Path $instExe)) { throw "找不到安装器产物: $instExe" }
 
 # ⓪-2 构建打赏小程序（★ 2026-12-11 加）：包根那个"打赏.exe"由 tools\donate\Program.cs 现场编译，
 #      道理跟卸载器一样——包里那个 exe 必须跟源码同源，不拿别处的现成成品。
@@ -260,11 +264,11 @@ $licenses = Join-Path $repo 'csharp\WkAccess\runtime\licenses'
 if (-not (Test-Path $licenses)) { throw "找不到许可证目录: $licenses（缺了它发布包不合规，不能打包）" }
 Copy-Item $licenses $stage -Recurse
 
-# ⑤.7 卸载器（★ 2026-10-04 起随包）：第 ⓪-1 步刚编译出来的那个 exe，放包根。
-#      玩家解压后游戏目录里就有一个"卸载WkAccess-mod.exe"，卸载不必回群里找工具；
-#      它自己认得游戏目录（工具所在目录往上找 / 注册表 Steam 库 / 常见位置），删完还会把自己也删掉。
+# ⑤.7 模组安装器（★ 2026-12-13 起；替代原来的卸载器）：第 ⓪-1 步刚编译出来的那个 exe，放包根。
+#      玩家解压后只双击这一个：它自己找游戏目录（正版/破解版同一套判据）、自己搬 b1\ 里的文件，
+#      同一窗口里还能卸载。要管理员权限时才弹 UAC（清单是 asInvoker）。
 #      第 ⑨.5 步自检断言它在包里（第 ⑧ 步已逐个比过 MD5）。
-Copy-Item $uninstExe $stage -Force
+Copy-Item $instExe $stage -Force
 
 # ⑤.8 打赏小程序（★ 2026-12-11 起随包）：第 ⓪-2 步刚编译出来的那个 exe，放包根。
 #      它是个独立小窗口，跟游戏无关，玩家想打赏就双击，不想理它放着也不影响任何功能。
@@ -379,8 +383,9 @@ foreach ($lf in Get-ChildItem $licenses -File -Recurse) {
 if (-not $present.ContainsKey('b1\Binaries\Win64\CSharpLoader\b1cs.ini')) { $missingData += 'CSharpLoader\b1cs.ini' }
 # 包根文档：键位说明表（2026-10-04 起必须随包；玩家查键位不依赖任何外部链接）
 if (-not $present.ContainsKey('操作键位说明.txt')) { $missingData += '操作键位说明.txt（包根）' }
-# 包根工具：卸载器（★ 2026-10-04 起必须随包；漏了它 = 玩家卸载时只能自己删文件夹，容易残留）
-if (-not $present.ContainsKey('卸载WkAccess-mod.exe')) { $missingData += '卸载WkAccess-mod.exe（包根）' }
+# 包根工具：模组安装器（★ 2026-12-13 起必须随包；它是玩家唯一的操作入口，
+# 漏了它 = 玩家又得自己复制文件夹，等于这版白做）
+if (-not $present.ContainsKey('模组安装器.exe')) { $missingData += '模组安装器.exe（包根）' }
 # 包根工具：打赏小程序（★ 2026-12-11 起必须随包）
 if (-not $present.ContainsKey('打赏.exe')) { $missingData += '打赏.exe（包根）' }
 if ($missingData.Count -gt 0) {
@@ -397,5 +402,5 @@ Write-Host "打包完成: $($z.FullName)  $([math]::Round($z.Length/1KB,1)) KB" 
 Write-Host "  自检通过: 条目 $checked 个（逐个比对大小 + MD5）；无 CaptureProbe/CaptureLog/UnitTableDump/RouteRecorder/TrailRecorder/SkillTableSyncer/MainLineChainRecorder/PerfRecorder/SummonKeeper/InvisibleMonitor，也无 battle.oneHitKill / battle.invisible / battle.summonKeeper / battle.queryMonkeys 四个已下线的开关" -ForegroundColor Green
 Write-Host "  DLL MD5 : $((Get-FileHash $stableDll -Algorithm MD5).Hash)" -ForegroundColor Green
 Write-Host "  包根文档: 安装说明.txt / 更新日志.txt / 操作键位说明.txt（键位表 MD5 $((Get-FileHash $keydoc -Algorithm MD5).Hash)）" -ForegroundColor Green
-Write-Host "  包根工具: 卸载WkAccess-mod.exe（$((Get-Item $uninstExe).Length) 字节，MD5 $((Get-FileHash $uninstExe -Algorithm MD5).Hash)）" -ForegroundColor Green
+Write-Host "  包根工具: 模组安装器.exe（$((Get-Item $instExe).Length) 字节，MD5 $((Get-FileHash $instExe -Algorithm MD5).Hash)）" -ForegroundColor Green
 Write-Host "  包根工具: 打赏.exe（$((Get-Item $donateExe).Length) 字节，MD5 $((Get-FileHash $donateExe -Algorithm MD5).Hash)）" -ForegroundColor Green
