@@ -1,5 +1,4 @@
 using WkAccess.A11y;
-using WkAccess.A11yMod;
 using WkAccess.A11yMod.Patches;
 
 namespace WkAccess.BM.UI;
@@ -46,15 +45,10 @@ internal static class BrightnessSpeaker
     /// <summary>本模块认下的那个滑条（<see cref="BrightnessSliderPatch"/> 用它判断"这条是不是亮度那条"）。</summary>
     internal static DSSlider? AttachedSlider => _slider;
 
-    /// <summary>待落地的百分比（0~1）：值在本拍变了先记着，等停手 120ms 再调一次页面自己那套
-    /// （gamma+存档）。逐拍落地会把游戏的设置字典整份重写（<c>SetUISettingData</c>），
-    /// 长按连发时反而把滑条自己的滚动状态顶掉。</summary>
+    /// <summary>待落地的百分比（0~1）：值变了先记着，**松手那一刻**（滑条的
+    /// <c>OnReleaseChange</c>／<c>OnMouseRelease</c>，见 <see cref="BrightnessSliderPatch"/>）
+    /// 再调一次页面自己那套（gamma+存档）。不是轮询：游戏自己的"松手"事件到一次就落地一次。</summary>
     static float? _pendingPercent;
-    static long _pendingAt;
-    static GameFrameTick.Entry? _flushTick;
-
-    /// <summary>停手多久算"这一下改完了"（毫秒）。</summary>
-    const int SettleMs = 120;
 
     /// <summary>订上（ModMain.Init 里 <see cref="SliderPageDetector.OnSliderEnter"/> 订阅之后调）。</summary>
     public static void Init()
@@ -67,7 +61,6 @@ internal static class BrightnessSpeaker
             // 热重载：本份起来时页面可能已经开着 → 立刻补订一次（两页都试）
             TryAttachOpen((int)EnPageID.BrightnessSetting, TypeBrightnessPage);
             TryAttachOpen((int)EnPageID.InitSetting, TypeInitSettingPage);
-            _flushTick = GameFrameTick.Register("亮度落地（停手后补一次）", 50, FlushPending);
             A11yLog.Info("[亮度朗读] ✅ 已订阅页 37/页 34 的滑条数值（左右键改一次念一次）");
         }
         catch (Exception ex)
@@ -82,8 +75,6 @@ internal static class BrightnessSpeaker
     {
         _started = false;
         try { GSUIPagePropWatch.Unsubscribe(OnPageBuilt); } catch { }
-        try { GameFrameTick.Unregister(_flushTick); } catch { }
-        _flushTick = null;
         Detach();
     }
 
@@ -232,16 +223,7 @@ internal static class BrightnessSpeaker
     static void Detach()
     {
         // 页面要换了/关了：把还没落地的那个值先落地（否则"调完立刻按 Esc"会丢）
-        try
-        {
-            if (_pendingPercent != null)
-            {
-                float want = _pendingPercent.Value;
-                _pendingPercent = null;
-                if (_page != null) ApplyViaPage(_page, want);
-            }
-        }
-        catch { }
+        try { FlushPending(); } catch { }
 
         try { if (_prop != null && _handler != null) _prop.OnValueChanged -= _handler; } catch { }
         _prop = null;
@@ -278,10 +260,11 @@ internal static class BrightnessSpeaker
     /// <summary>值真正落地那一刻（<see cref="BrightnessSliderPatch"/> 挂的 <c>SetNum</c> 后置调进来）。
     /// <paramref name="num"/> 是滑条自己的 <c>Num</c>（页 37/34 都是 <c>Init(0,100,1,…)</c>，就是界面上那个 0~100）。
     ///
-    /// <para><b>两步走</b>：① 立刻念数（这是玩家要的反馈）+ 立刻改 gamma（画面跟着亮）；
-    /// ② 把"该存的值"记下来，停手 120ms 后再调页面自己那套 <c>OnChangePercent</c> 把 gamma 与存档一次做完。
-    /// 不逐拍做第 ② 步的原因见 <see cref="_pendingPercent"/>：那一步会把设置字典整份重写，
-    /// 长按连发时会把滑条自己的滚动状态顶掉，长按就退化成点按了（2026-12-13 用户报的问题）。</para></summary>
+    /// <para><b>两步走</b>：① 每次改都立刻念数 + 立刻改 gamma（画面跟着亮）；
+    /// ② "存设置"那一步留到**松手**（滑条自己的 <c>OnReleaseChange</c> / <c>OnMouseRelease</c>）
+    /// 时做一次，见 <see cref="FlushPending"/>。不逐拍做第 ② 步：它会把整份设置字典重写一遍，
+    /// 长按期间每 0.1 秒来一次会把滑条自己的滚动状态顶掉，长按就退化成点按
+    /// （2026-12-13 用户报的问题）。</para></summary>
     internal static void OnSliderNumSet(DSSlider ds, int num)
     {
         try
@@ -291,9 +274,8 @@ internal static class BrightnessSpeaker
             Announce(NumToDisplayPercent(num), "SetNum");
 
             float want = NormalizedOf(ds);
-            ApplyGamma(want);            // 视觉：立刻
-            _pendingPercent = want;      // 存档：停手后
-            _pendingAt = Environment.TickCount;
+            ApplyGamma(want);            // 视觉：每次立刻跟
+            _pendingPercent = want;      // 存档：松手那一下
         }
         catch (Exception ex)
         {
@@ -301,11 +283,11 @@ internal static class BrightnessSpeaker
         }
     }
 
-    /// <summary>停手 <see cref="SettleMs"/> 之后落地一次（每帧泵每 50ms 叫一次）。</summary>
-    static void FlushPending()
+    /// <summary>松手（游戏自己的按键/鼠标松开事件）→ 把最后那个值落地一次。
+    /// 没有定时器、没有轮询，事件到一次就做一次。</summary>
+    internal static void FlushPending()
     {
         if (_pendingPercent == null) return;
-        if (Environment.TickCount - _pendingAt < SettleMs) return;
         float want = _pendingPercent.Value;
         _pendingPercent = null;
         var page = _page;
