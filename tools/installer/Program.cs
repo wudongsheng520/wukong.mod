@@ -121,7 +121,7 @@ namespace WkAccessInstaller
                 OpResult r = pf.Result;
                 if (r == null)
                 {
-                    MessageBox.Show("操作没有完成（没有拿到结果），请重试。", AppTitle,
+                    MessageBox.Show("没拿到结果，请重试。", AppTitle,
                         MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return 1;
                 }
@@ -530,10 +530,8 @@ namespace WkAccessInstaller
             if (!Directory.Exists(src))
             {
                 return new OpResult(false,
-                    "安装包里找不到 b1 文件夹。\n\n" +
-                    "请先把压缩包**完整解压**出来（右键 → 全部解压缩），再双击" +
-                    "解压出来的这个 exe。\n" +
-                    "不要直接在压缩包窗口里双击运行。\n\n" +
+                    "包里没有 b1 文件夹。\n\n" +
+                    "先把压缩包完整解压出来，再双击解压后的 exe（别在压缩包里直接双击）。\n\n" +
                     "找的是：" + src);
             }
 
@@ -600,15 +598,11 @@ namespace WkAccessInstaller
             StringBuilder sb = new StringBuilder();
             if (failed.Count == 0 && missing.Count == 0)
             {
-                sb.AppendLine("安装完成，共 " + files.Length + " 个文件。");
-                sb.AppendLine();
-                sb.AppendLine("游戏目录：" + game);
-                sb.AppendLine();
-                sb.AppendLine("启动游戏就能用。如果游戏本来开着，请先完全退出再重新启动。");
+                sb.AppendLine("安装完成，共 " + files.Length + " 个文件，启动游戏就能用。");
                 return new OpResult(true, sb.ToString());
             }
 
-            sb.AppendLine("安装没有完全成功。");
+            sb.AppendLine("没装完：");
             sb.AppendLine();
             if (failed.Count > 0)
             {
@@ -616,7 +610,7 @@ namespace WkAccessInstaller
                 for (int i = 0; i < failed.Count && i < 8; i++) sb.AppendLine("  " + failed[i]);
                 if (failed.Count > 8) sb.AppendLine("  ……（共 " + failed.Count + " 项）");
                 sb.AppendLine();
-                sb.AppendLine("常见原因：游戏还开着（文件被占用）、或者没有管理员权限。");
+                sb.AppendLine("常见原因：游戏还开着，或没有管理员权限。");
             }
             if (missing.Count > 0)
             {
@@ -707,25 +701,22 @@ namespace WkAccessInstaller
             StringBuilder sb = new StringBuilder();
             if (failed.Count == 0)
             {
-                sb.AppendLine("卸载完成，模组已清除，游戏本体没动。");
+                sb.AppendLine("卸载完成，游戏本体没动。");
                 if (notes.Count > 0)
                 {
                     sb.AppendLine();
                     for (int i = 0; i < notes.Count; i++) sb.AppendLine(notes[i]);
                 }
                 sb.AppendLine();
-                sb.AppendLine("如果这个安装包当初是解压在游戏目录里的，剩下那几个 exe 和说明文档" +
-                              "（打赏、安装器、几份 txt）可以直接删掉，不影响游戏。");
+                sb.AppendLine("（包当初解压在游戏目录里的话，剩下的 exe 和 txt 可以删掉，不影响游戏。）");
                 return new OpResult(true, sb.ToString());
             }
 
-            sb.AppendLine("卸载没有完全做完。");
-            sb.AppendLine();
-            sb.AppendLine("没处理干净的有 " + failed.Count + " 项：");
+            sb.AppendLine("没卸干净，有 " + failed.Count + " 项：");
             for (int i = 0; i < failed.Count && i < 10; i++) sb.AppendLine("  " + failed[i]);
             if (failed.Count > 10) sb.AppendLine("  ……（共 " + failed.Count + " 项）");
             sb.AppendLine();
-            sb.AppendLine("最常见的原因是游戏还在运行（文件被占用），请完全退出游戏后重试。");
+            sb.AppendLine("常见原因：游戏还开着（文件被占用），退出游戏后重试。");
             return new OpResult(false, sb.ToString());
         }
 
@@ -984,8 +975,7 @@ namespace WkAccessInstaller
             }
             else
             {
-                _gameLabel.Text = "还没找到游戏目录。点「安装/更新模组」，我会继续找；" +
-                                  "找不到会让你手动选。";
+                _gameLabel.Text = "还没找到游戏目录，点上面按钮我会继续找。";
             }
         }
 
@@ -994,8 +984,7 @@ namespace WkAccessInstaller
             string game = EnsureGame();
             if (game == null) return;
 
-            string q = "安装或更新到这个游戏目录吗？\r\n\r\n" + game +
-                       "\r\n\r\n装过旧版就直接覆盖更新，你调的设置、日志、复查记录都会留着。";
+            string q = "装到这个目录吗？\r\n\r\n" + game;
             if (MessageBox.Show(q, "安装/更新模组", MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question) != DialogResult.Yes)
             {
@@ -1020,8 +1009,7 @@ namespace WkAccessInstaller
             string game = EnsureGame();
             if (game == null) return;
 
-            string q = "确定要把模组从下面这个游戏目录里卸载掉吗？\r\n\r\n" + game +
-                       "\r\n\r\n只删模组的文件，游戏本体一个字节不动。";
+            string q = "确定卸载吗？\r\n\r\n" + game;
             if (MessageBox.Show(q, "卸载模组", MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question) != DialogResult.Yes) return;
 
@@ -1067,10 +1055,8 @@ namespace WkAccessInstaller
         /// <summary>让玩家手动选一个游戏根。选完当场校验，不对就重说，不会乱装。</summary>
         private string PickFolder(string current)
         {
-            string tip = "没有自动找到游戏目录。\r\n\r\n" +
-                         "请选到游戏根目录——就是那个里面有 b1 文件夹、" +
-                         "或者能直接看到 b1.exe 的文件夹。\r\n\r\n" +
-                         "现在要选一个吗？";
+            string tip = "没找到游戏目录，手动选一个？\r\n\r\n" +
+                         "选到游戏根目录（里面能看到 b1 文件夹）。";
             if (MessageBox.Show(tip, "选择游戏目录", MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question) != DialogResult.Yes) return null;
 
@@ -1091,9 +1077,8 @@ namespace WkAccessInstaller
                     _gameLabel.Text = "游戏目录：" + _game;
                     return _game;
                 }
-                MessageBox.Show("这个文件夹不像游戏目录。\r\n\r\n" +
-                                "判断依据：里面应该有 b1\\Binaries\\Win64\\b1-Win64-Shipping.exe。\r\n" +
-                                "再往上或往下找一层试试。",
+                MessageBox.Show("这不是游戏目录。\r\n\r\n" +
+                                "里面要有 b1\\Binaries\\Win64\\b1-Win64-Shipping.exe，再找一层试试。",
                                 "不是游戏目录", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 current = picked;
             }
@@ -1112,7 +1097,7 @@ namespace WkAccessInstaller
         private bool CheckNotRunning()
         {
             if (!Runner.GameRunning()) return true;
-            MessageBox.Show("检测到游戏正在运行。\r\n\r\n请先完全退出游戏，再回来操作。",
+            MessageBox.Show("游戏还开着，请先退出游戏。",
                 "游戏还开着", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return false;
         }
@@ -1133,8 +1118,8 @@ namespace WkAccessInstaller
             }
             catch (Exception)
             {
-                MessageBox.Show("需要管理员权限才能往游戏目录里写文件，但刚才的授权被取消了。\r\n\r\n" +
-                                "可以再点一次、在弹窗里选「是」；或者右键这个 exe → 以管理员身份运行。",
+                MessageBox.Show("没拿到管理员权限，写不进游戏目录。\r\n\r\n" +
+                                "再点一次并在弹窗里选「是」，或右键这个 exe → 以管理员身份运行。",
                                 "需要管理员权限", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return false;
             }
@@ -1148,7 +1133,7 @@ namespace WkAccessInstaller
         {
             if (r == null)
             {
-                MessageBox.Show("操作没有完成（没有拿到结果），请重试。", Program.AppTitle,
+                MessageBox.Show("没拿到结果，请重试。", Program.AppTitle,
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
