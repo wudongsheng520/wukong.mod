@@ -292,16 +292,80 @@ if (upIdx >= 0 && upIdx < args.Length - 1)
                  && !Path.GetFileName(p).StartsWith("AM_", StringComparison.OrdinalIgnoreCase))
         .OrderBy(p => p, StringComparer.Ordinal).ToList();
     Console.WriteLine($"--uprop \"{sub}\": {hits.Count} 个非动画资产");
+    int upMax = 15;
+    int upMaxIdx = Array.FindIndex(args, a => a == "--upropMax");
+    if (upMaxIdx >= 0 && upMaxIdx < args.Length - 1 && int.TryParse(args[upMaxIdx + 1], out int um)) upMax = um;
+    // 结构体里真正装着字段的那层 FStructFallback 常常被包在 FScriptStruct 里，反射挖出来
+    object? FindFallback(object? o, int dep = 0)
+    {
+        if (o == null || dep > 3) return null;
+        if (o is FStructFallback) return o;
+        var t = o.GetType();
+        if (t.IsPrimitive || o is string) return null;
+        foreach (var f in t.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
+        {
+            object? v; try { v = f.GetValue(o); } catch { continue; }
+            var r = FindFallback(v, dep + 1); if (r != null) return r;
+        }
+        foreach (var pr in t.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
+        {
+            if (pr.GetIndexParameters().Length > 0) continue;
+            object? v; try { v = pr.GetValue(o); } catch { continue; }
+            var r = FindFallback(v, dep + 1); if (r != null) return r;
+        }
+        return null;
+    }
+
     void DumpTag(string indent, string name, FPropertyTagType? tag, int depth)
     {
         if (depth > 6) { Console.WriteLine(indent + name + " = <太深>"); return; }
         switch (tag)
         {
-            case StructProperty sf:   // 结构体值：Value=FScriptStruct（1.2.2 不暴露内部字段，打摘要）
-                var vs = sf.Value?.ToString() ?? "null";
-                if (vs.Length > 160) vs = vs.Substring(0, 160);
-                Console.WriteLine($"{indent}{name} = {{struct {vs}}}");
+            case StructProperty sf:   // 结构体值：能挖到 FStructFallback 就逐字段递归，否则打摘要
+                var fb2 = FindFallback(sf.Value) as FStructFallback;
+                if (fb2 != null)
+                {
+                    Console.WriteLine($"{indent}{name} = {{");
+                    foreach (var q in fb2.Properties) DumpTag(indent + "  ", q.Name.Text, q.Tag, depth + 1);
+                    Console.WriteLine($"{indent}}}");
+                }
+                else
+                {
+                    var vs = sf.Value?.ToString() ?? "null";
+                    if (vs.Length > 160) vs = vs.Substring(0, 160);
+                    Console.WriteLine($"{indent}{name} = {{struct {vs}}}");
+                }
                 break;
+            case MapProperty mp:      // 映射值：UScriptMap.Properties 是 public 字段（Dictionary<键,值>）
+                {
+                    object? MemberOf(object? o, string n)
+                    {
+                        if (o == null) return null;
+                        var t = o.GetType();
+                        const BindingFlags F2 = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+                        try { var pr = t.GetProperty(n, F2); if (pr != null) return pr.GetValue(o); } catch { }
+                        try { var fd = t.GetField(n, F2); if (fd != null) return fd.GetValue(o); } catch { }
+                        return null;
+                    }
+                    var mv = MemberOf(mp, "Value") ?? (object?)mp;
+                    var pairsObj = MemberOf(mv, "Properties");
+                    if (pairsObj is IEnumerable pairs)
+                    {
+                        Console.WriteLine($"{indent}{name} = {{");
+                        int mi = 0;
+                        foreach (var pair in pairs)
+                        {
+                            if (++mi > 300) { Console.WriteLine($"{indent}  ..."); break; }
+                            var pk = MemberOf(pair, "Key") as FPropertyTagType;
+                            var pv = MemberOf(pair, "Value") as FPropertyTagType;
+                            DumpTag(indent + "  ", $"[{mi}]", pk, depth + 1);
+                            if (pv != null) DumpTag(indent + "    ", "->", pv, depth + 1);
+                        }
+                        Console.WriteLine($"{indent}}}");
+                    }
+                    else Console.WriteLine($"{indent}{name} = <map 取不到>{TagStr(mp)}");
+                    break;
+                }
             case ArrayProperty arr:   // 数组值：Value=UScriptArray，元素逐个递归
                 Console.WriteLine($"{indent}{name} = [");
                 int n = 0;
@@ -319,7 +383,7 @@ if (upIdx >= 0 && upIdx < args.Length - 1)
                 break;
         }
     }
-    foreach (var path in hits.Take(15))
+    foreach (var path in hits.Take(upMax))
     {
         try
         {
