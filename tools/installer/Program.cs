@@ -910,7 +910,6 @@ namespace WkAccessInstaller
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(600, 290);
             AccessibleName = Program.AppTitle;
-            AccessibleDescription = "选择要如何操作模组";
 
             Font baseFont = SystemFonts.MessageBoxFont;
 
@@ -935,7 +934,6 @@ namespace WkAccessInstaller
             _btnInstall.Location = new Point(24, 138);
             _btnInstall.Size = new Size(170, 44);
             _btnInstall.AccessibleName = "安装/更新模组";
-            _btnInstall.AccessibleDescription = "把模组装进游戏目录；装过旧版就直接覆盖更新，你的设置和日志都留着";
             _btnInstall.Click += OnInstallClick;
             Controls.Add(_btnInstall);
 
@@ -944,7 +942,6 @@ namespace WkAccessInstaller
             _btnUninstall.Location = new Point(210, 138);
             _btnUninstall.Size = new Size(140, 44);
             _btnUninstall.AccessibleName = "卸载模组";
-            _btnUninstall.AccessibleDescription = "把模组从游戏目录里清掉，不碰游戏本体";
             _btnUninstall.Click += OnUninstallClick;
             Controls.Add(_btnUninstall);
 
@@ -953,13 +950,11 @@ namespace WkAccessInstaller
             _btnClose.Location = new Point(366, 138);
             _btnClose.Size = new Size(120, 44);
             _btnClose.AccessibleName = "关闭";
-            _btnClose.AccessibleDescription = "什么都不做，直接退出";
             _btnClose.Click += delegate { Close(); };
             Controls.Add(_btnClose);
 
             Label hint = new Label();
-            hint.Text = "提醒：安装或更新前，请先把游戏完全退出。\r\n" +
-                        "Tab 键切换按钮，回车执行，Esc 关闭。";
+            hint.Text = "先退出游戏再操作。Tab 切换，回车执行，Esc 关闭。";
             hint.Location = new Point(24, 200);
             hint.Size = new Size(550, 60);
             hint.AccessibleName = "操作提示";
