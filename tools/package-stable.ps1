@@ -39,7 +39,8 @@
 #   b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\  mod 本体（DLL + 依赖 DLL + 数据文件 + hrtf + sounds\ 音效，
 #                                          具体清单从 WkAccess.csproj 解析，不手写；不含玩家日志/坐标缓存/复查记录）
 #   安装说明.txt / 更新日志.txt             来自 release\（打包前请先写好）
-#   操作键位说明.txt                        玩家随时查键位用（2026-10-04 起随包）；
+#   游戏键盘操作.txt / 模组键位操作.txt      玩家随时查键位用（★ 2026-12-13 起：拆成游戏侧 + 模组侧两份，
+#                                          替代原来的单份「操作键位说明.txt」）；
 #                                          同样来自 release\，脚本只保证"有、原样进、进得对"，
 #                                          内容由玩家人工定稿，脚本不改一个字。
 #   模组安装器.exe                          安装/更新 + 卸载一体的那个 exe（★ 2026-12-13 起随包，
@@ -68,6 +69,9 @@
 #   ★ 2026-10-04 同批：包根新增「操作键位说明.txt」（玩家提的：解压就能查键位，不必回群里问）。
 #     脚本对它的规矩：release\ 下必须存在（缺了中止打包）、原样拷进包根、自检里断言在包里；
 #     内容归玩家定稿，脚本不改一个字——玩家人工改完直接重新打包即可。
+#   ★ 2026-12-13：那份拆成「游戏键盘操作.txt」+「模组键位操作.txt」（用户定稿，以后长期用这两份）。
+#     规矩照旧：两份都必须在 release\ 下、原样进包、自检断言；旧的「操作键位说明.txt」不进包了
+#     （文件保留在 release\，未删）。
 # 注意: 本文件必须保存为带 BOM 的 UTF-8（PowerShell 5.1 对无 BOM 的 UTF-8 按 GBK 解码，中文会把代码行吃掉）。
 
 param(
@@ -262,14 +266,24 @@ if ($soundFiles.Count -gt 0) {
 # ⑤ 玩家文档（release\ 下，打包前写好）
 Copy-Item (Join-Path $repo 'release\安装说明.txt'), (Join-Path $repo 'release\更新日志.txt') $stage
 
-# ⑤.2 操作键位说明.txt（2026-10-04 用户要求：玩家解压就能查键位，不用回群里问）
-#      放包根、跟在安装说明旁边。这份文档是玩家自己人工审核定稿的，脚本**只做三件事**：
-#      ① 必须存在，缺了直接中止（宁可打不出包，也不发一个没有键位表的新包）；
-#      ② 原样拷进包（不转码、不改行尾、不动内容）；
-#      ③ 第 ⑨.5 步自检断言它确实在包里（并逐个条目比 MD5，第 ⑧ 步已覆盖）。
-$keydoc = Join-Path $repo 'release\操作键位说明.txt'
-if (-not (Test-Path $keydoc)) { throw "找不到键位说明文档: $keydoc（放 release\ 下，打包前确认是玩家定稿的那份）" }
-Copy-Item $keydoc $stage -Force
+# ⑤.2 键位文档：游戏键盘操作.txt + 模组键位操作.txt（2026-12-13 用户定稿，长期用的就是这两份）
+#      原来是单份「操作键位说明.txt」，本次拆成游戏侧/模组侧两份：
+#        · 游戏键盘操作.txt —— 游戏自带的默认键位（设置 → 键盘与鼠标 那一页），外加模组占用的键
+#        · 模组键位操作.txt —— 模组自己的全部键位（原「操作键位说明.txt」的内容，改名）
+#      两份都由用户手工定稿，脚本**只做三件事**：
+#      ① 必须都存在，缺一个直接中止（宁可打不出包，也不发一个没有键位表的包）；
+#      ② 原样拷进包（不转码、不改行尾、不动内容）——注意它俩不进 git（release\ 整目录被忽略），
+#        换机器打包要先把这两份放进 release\；
+#      ③ 第 ⑨.5 步自检断言两份都在包里（并逐个条目比 MD5，第 ⑧ 步已覆盖）。
+#      ★ 2026-12-13 起不再打包旧的「操作键位说明.txt」（文件本身留在 release\ 没动，只是不进包）。
+$keydocs = @(
+    (Join-Path $repo 'release\游戏键盘操作.txt'),
+    (Join-Path $repo 'release\模组键位操作.txt')
+)
+foreach ($kd in $keydocs) {
+    if (-not (Test-Path $kd)) { throw "找不到键位文档: $kd（放 release\ 下，打包前确认是玩家定稿的那份）" }
+}
+Copy-Item $keydocs $stage -Force
 
 # ⑤.5 第三方许可证 + 来源说明（2026-09-22 补）：Tolk 是 LGPLv3、nvdaControllerClient 是
 #     LGPLv2.1，随包分发二进制必须附许可证全文；放包根 licenses\，玩家解压就能看到。
@@ -395,8 +409,10 @@ foreach ($lf in Get-ChildItem $licenses -File -Recurse) {
     if (-not $present.ContainsKey($rel)) { $missingData += $rel }
 }
 if (-not $present.ContainsKey('b1\Binaries\Win64\CSharpLoader\b1cs.ini')) { $missingData += 'CSharpLoader\b1cs.ini' }
-# 包根文档：键位说明表（2026-10-04 起必须随包；玩家查键位不依赖任何外部链接）
-if (-not $present.ContainsKey('操作键位说明.txt')) { $missingData += '操作键位说明.txt（包根）' }
+# 包根文档：两份键位表（2026-12-13 起：游戏键盘操作 + 模组键位操作，替代旧的单份操作键位说明）
+foreach ($kd in '游戏键盘操作.txt', '模组键位操作.txt') {
+    if (-not $present.ContainsKey($kd)) { $missingData += "$kd（包根）" }
+}
 # 包根工具：模组安装器（★ 2026-12-13 起必须随包；它是玩家唯一的操作入口，
 # 漏了它 = 玩家又得自己复制文件夹，等于这版白做）
 if (-not $present.ContainsKey('模组安装器.exe')) { $missingData += '模组安装器.exe（包根）' }
@@ -415,6 +431,8 @@ $z = Get-Item $zip
 Write-Host "打包完成: $($z.FullName)  $([math]::Round($z.Length/1KB,1)) KB" -ForegroundColor Green
 Write-Host "  自检通过: 条目 $checked 个（逐个比对大小 + MD5）；无 CaptureProbe/CaptureLog/UnitTableDump/RouteRecorder/TrailRecorder/SkillTableSyncer/MainLineChainRecorder/PerfRecorder/SummonKeeper/InvisibleMonitor，也无 battle.oneHitKill / battle.invisible / battle.summonKeeper / battle.queryMonkeys 四个已下线的开关" -ForegroundColor Green
 Write-Host "  DLL MD5 : $((Get-FileHash $stableDll -Algorithm MD5).Hash)" -ForegroundColor Green
-Write-Host "  包根文档: 安装说明.txt / 更新日志.txt / 操作键位说明.txt（键位表 MD5 $((Get-FileHash $keydoc -Algorithm MD5).Hash)）" -ForegroundColor Green
+foreach ($kd in $keydocs) {
+    Write-Host "  包根文档: $([System.IO.Path]::GetFileName($kd))（MD5 $((Get-FileHash $kd -Algorithm MD5).Hash)）" -ForegroundColor Green
+}
 Write-Host "  包根工具: 模组安装器.exe（$((Get-Item $instExe).Length) 字节，MD5 $((Get-FileHash $instExe -Algorithm MD5).Hash)）" -ForegroundColor Green
 Write-Host "  包根工具: 打赏.exe（$((Get-Item $donateExe).Length) 字节，MD5 $((Get-FileHash $donateExe -Algorithm MD5).Hash)）" -ForegroundColor Green

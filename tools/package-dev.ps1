@@ -161,10 +161,16 @@ if ($soundFiles.Count -gt 0) {
     Copy-Item $soundFiles.FullName "$modDst\sounds"
 }
 
-# ⑤ 玩家文档 + 键位表（键位表原样拷，一个字节不改）
+# ⑤ 玩家文档 + 键位表（两份键位表原样拷，一个字节不改；★ 2026-12-13 起替代旧的操作键位说明.txt）
 Copy-Item (Join-Path $repo 'release\安装说明.txt'), (Join-Path $repo 'release\更新日志.txt') $stage
-$keydoc = Join-Path $repo 'release\操作键位说明.txt'
-Copy-Item $keydoc $stage -Force
+$keydocs = @(
+    (Join-Path $repo 'release\游戏键盘操作.txt'),
+    (Join-Path $repo 'release\模组键位操作.txt')
+)
+foreach ($kd in $keydocs) {
+    if (-not (Test-Path $kd)) { throw "找不到键位文档: $kd（放 release\ 下，打包前确认是玩家定稿的那份）" }
+}
+Copy-Item $keydocs $stage -Force
 
 # ⑤.5 许可证
 Copy-Item (Join-Path $repo 'csharp\WkAccess\runtime\licenses') $stage -Recurse
@@ -260,7 +266,9 @@ foreach ($lf in Get-ChildItem (Join-Path $repo 'csharp\WkAccess\runtime\licenses
     if (-not $present.ContainsKey($rel)) { $missingData += $rel }
 }
 if (-not $present.ContainsKey('b1\Binaries\Win64\CSharpLoader\b1cs.ini')) { $missingData += 'CSharpLoader\b1cs.ini' }
-if (-not $present.ContainsKey('操作键位说明.txt')) { $missingData += '操作键位说明.txt（包根）' }
+foreach ($kd in '游戏键盘操作.txt', '模组键位操作.txt') {
+    if (-not $present.ContainsKey($kd)) { $missingData += "$kd（包根）" }
+}
 if (-not $present.ContainsKey('卸载WkAccess-mod.exe')) { $missingData += '卸载WkAccess-mod.exe（包根）' }
 if ($missingData.Count -gt 0) {
     $missingData | ForEach-Object { Write-Host "  [X] 包内缺少: $_" -ForegroundColor Red }
@@ -278,4 +286,6 @@ $z = Get-Item $zip
 Write-Host "$flavor 打包完成: $($z.FullName)  $([math]::Round($z.Length/1KB,1)) KB" -ForegroundColor Green
 Write-Host "  自检通过: 条目 $checked 个（逐个比大小 + MD5）；类型核对: 有 $($expectTypes -join '/')；无 $($forbidTypes -join '/')" -ForegroundColor Green
 Write-Host "  DLL 版本: $dllVer   MD5: $((Get-FileHash $devDll -Algorithm MD5).Hash)" -ForegroundColor Green
-Write-Host "  包根文档: 安装说明.txt / 更新日志.txt / 操作键位说明.txt（MD5 $((Get-FileHash $keydoc -Algorithm MD5).Hash)）" -ForegroundColor Green
+foreach ($kd in $keydocs) {
+    Write-Host "  包根文档: $([System.IO.Path]::GetFileName($kd))（MD5 $((Get-FileHash $kd -Algorithm MD5).Hash)）" -ForegroundColor Green
+}
