@@ -1,4 +1,5 @@
 using WkAccess.A11y;
+using WkAccess.A11yMod;
 using WkAccess.A11yMod.Patches;
 
 namespace WkAccess.BM.UI;
@@ -45,6 +46,16 @@ internal static class BrightnessSpeaker
     /// <summary>本模块认下的那个滑条（<see cref="BrightnessSliderPatch"/> 用它判断"这条是不是亮度那条"）。</summary>
     internal static DSSlider? AttachedSlider => _slider;
 
+    /// <summary>待落地的百分比（0~1）：值在本拍变了先记着，等停手 120ms 再调一次页面自己那套
+    /// （gamma+存档）。逐拍落地会把游戏的设置字典整份重写（<c>SetUISettingData</c>），
+    /// 长按连发时反而把滑条自己的滚动状态顶掉。</summary>
+    static float? _pendingPercent;
+    static long _pendingAt;
+    static GameFrameTick.Entry? _flushTick;
+
+    /// <summary>停手多久算"这一下改完了"（毫秒）。</summary>
+    const int SettleMs = 120;
+
     /// <summary>订上（ModMain.Init 里 <see cref="SliderPageDetector.OnSliderEnter"/> 订阅之后调）。</summary>
     public static void Init()
     {
@@ -56,6 +67,7 @@ internal static class BrightnessSpeaker
             // 热重载：本份起来时页面可能已经开着 → 立刻补订一次（两页都试）
             TryAttachOpen((int)EnPageID.BrightnessSetting, TypeBrightnessPage);
             TryAttachOpen((int)EnPageID.InitSetting, TypeInitSettingPage);
+            _flushTick = GameFrameTick.Register("亮度落地（停手后补一次）", 50, FlushPending);
             A11yLog.Info("[亮度朗读] ✅ 已订阅页 37/页 34 的滑条数值（左右键改一次念一次）");
         }
         catch (Exception ex)
@@ -70,6 +82,8 @@ internal static class BrightnessSpeaker
     {
         _started = false;
         try { GSUIPagePropWatch.Unsubscribe(OnPageBuilt); } catch { }
+        try { GameFrameTick.Unregister(_flushTick); } catch { }
+        _flushTick = null;
         Detach();
     }
 
@@ -217,6 +231,18 @@ internal static class BrightnessSpeaker
 
     static void Detach()
     {
+        // 页面要换了/关了：把还没落地的那个值先落地（否则"调完立刻按 Esc"会丢）
+        try
+        {
+            if (_pendingPercent != null)
+            {
+                float want = _pendingPercent.Value;
+                _pendingPercent = null;
+                if (_page != null) ApplyViaPage(_page, want);
+            }
+        }
+        catch { }
+
         try { if (_prop != null && _handler != null) _prop.OnValueChanged -= _handler; } catch { }
         _prop = null;
         _handler = null;
@@ -250,7 +276,12 @@ internal static class BrightnessSpeaker
     }
 
     /// <summary>值真正落地那一刻（<see cref="BrightnessSliderPatch"/> 挂的 <c>SetNum</c> 后置调进来）。
-    /// <paramref name="num"/> 是滑条自己的 <c>Num</c>（页 37/34 都是 <c>Init(0,100,1,…)</c>，就是界面上那个 0~100）。</summary>
+    /// <paramref name="num"/> 是滑条自己的 <c>Num</c>（页 37/34 都是 <c>Init(0,100,1,…)</c>，就是界面上那个 0~100）。
+    ///
+    /// <para><b>两步走</b>：① 立刻念数（这是玩家要的反馈）+ 立刻改 gamma（画面跟着亮）；
+    /// ② 把"该存的值"记下来，停手 120ms 后再调页面自己那套 <c>OnChangePercent</c> 把 gamma 与存档一次做完。
+    /// 不逐拍做第 ② 步的原因见 <see cref="_pendingPercent"/>：那一步会把设置字典整份重写，
+    /// 长按连发时会把滑条自己的滚动状态顶掉，长按就退化成点按了（2026-12-13 用户报的问题）。</para></summary>
     internal static void OnSliderNumSet(DSSlider ds, int num)
     {
         try
@@ -258,12 +289,49 @@ internal static class BrightnessSpeaker
             if (!ReferenceEquals(ds, _slider)) return;
             if (!Speakable()) return;
             Announce(NumToDisplayPercent(num), "SetNum");
-            ApplySetting(ds);
+
+            float want = NormalizedOf(ds);
+            ApplyGamma(want);            // 视觉：立刻
+            _pendingPercent = want;      // 存档：停手后
+            _pendingAt = Environment.TickCount;
         }
         catch (Exception ex)
         {
             try { A11yLog.Warning($"[亮度朗读] 念数值异常: {ex.GetType().Name}: {ex.Message}"); } catch { }
         }
+    }
+
+    /// <summary>停手 <see cref="SettleMs"/> 之后落地一次（每帧泵每 50ms 叫一次）。</summary>
+    static void FlushPending()
+    {
+        if (_pendingPercent == null) return;
+        if (Environment.TickCount - _pendingAt < SettleMs) return;
+        float want = _pendingPercent.Value;
+        _pendingPercent = null;
+        var page = _page;
+        if (page == null) return;
+        ApplyViaPage(page, want);
+    }
+
+    /// <summary>只管画面：按百分比算 gamma 直接设给引擎（跟游戏 <c>OnChangePercent</c> 第一步同一个调用）。
+    /// 比整套 <c>OnChangePercent</c> 便宜得多，长按连发时每拍调都没事。</summary>
+    static void ApplyGamma(float want)
+    {
+        try
+        {
+            var world = WorldContext();
+            if (world == null) return;
+            UGSE_EngineFuncLib.SetDisplayGamma(world, BGW_ScreenSettingFunUtil.CalGamma(want));
+        }
+        catch { }
+    }
+
+    /// <summary>页面自己的 <c>WorldContext</c>（<c>GSBObject</c> 上的字段，反射取一次）。</summary>
+    static UObject? WorldContext()
+    {
+        var page = _page;
+        if (page == null) return null;
+        try { return ReflectCache.FieldValue(page, "WorldContext") as UObject; } catch { return null; }
     }
 
     /// <summary>把游戏漏掉的那一环补上：<c>Num</c> 变了，<c>Percent</c> 却没跟着变。
@@ -272,42 +340,14 @@ internal static class BrightnessSpeaker
     /// 一次没动（我们订着它，一声没响），连带游戏的 <c>OnChangePercent</c> 也没跑——
     /// 于是 gamma 没改、<c>SaveSettingData</c> 没写，退出重进又回到 0%、滑条贴在最左边。</para>
     ///
-    /// <para><b>16:17 那轮还没好</b>：探针显示这条"补 Percent"的路没走到（见下面那行对账日志），
-    /// 所以改成不猜——**直接调页面自己的 <c>OnChangePercent</c>**
-    /// （gamma、预览图、存档全在它里面，等于替滑条把这步走完）。重复调用是幂等的：
-    /// 同一个数算出来的 gamma 一样、写进存档的字符串一样。</para>
+    /// <para><b>16:21 实机对账</b>：按右 1→57，退出重进读到 55%，完整退游戏再进也是 55%
+    /// ——gamma 与存档两条都真的生效了。靠的就是下面这个"直接调页面自己的 <c>OnChangePercent</c>"。
+    /// 至于 16:16 那轮游戏自己为什么没走这一步，没查清；现在不再依赖它。</para>
     ///
-    /// <para><b>16:21 实机对账（这一版就是它）</b>：按右 1→57，每一步的日志都是
-    /// 「<c>Num</c> 变了 → 数值念了 → 页面 <c>OnChangePercent</c> 落地」；退出重进读到 55%，
-    /// 完整退出游戏再进也是 55% ——gamma 与存档两条都真的生效了。
-    /// 至于 16:16 那轮游戏自己为什么没走这一步，没查清（<c>Num</c>、<c>Percent</c> 都在变，
-    /// 存档却仍是 0）；现在不再依赖它，它哪天自己好了也只是多算一遍同样的数。</para></summary>
-    static void ApplySetting(DSSlider ds)
-    {
-        var prop = _prop;
-        var page = _page;
-        if (prop == null || page == null) return;
-        try
-        {
-            float want = NormalizedOf(ds);
-
-            // 游戏自己那条链要是没跟上，先把 prop 补齐（补上了也没副作用）
-            if (Math.Abs(want - prop.Value) >= 0.0005f)
-            {
-                A11yLog.Info($"[亮度朗读] Percent 没跟上 Num={BiInt(ds.Num)}（{prop.Value:F3}→{want:F3}）→ 已补齐");
-                prop.SetValue(ChangeReason.UiClick, want, false);
-            }
-
-            ApplyViaPage(page, want);
-        }
-        catch (Exception ex)
-        {
-            try { A11yLog.Warning($"[亮度朗读] 落地亮度失败: {ex.GetType().Name}: {ex.Message}"); } catch { }
-        }
-    }
-
-    /// <summary>直接调页面自己的 <c>OnChangePercent(ChangeReason, float, float)</c>：
-    /// 设显示 gamma、刷预览图材质、<c>SaveSettingData(25, 百分比)</c> 三件事都在里面。</summary>
+    /// <para><b>为什么只在停手后调</b>：它里面除了 gamma，还会走
+    /// <c>SaveSettingData → SetLocalSetteting → SetUISettingData</c>（把整份设置字典重新序列化）。
+    /// 逐拍调等于长按期间每 100 毫秒重写一次设置，会把滑条自己的滚动状态顶掉，
+    /// 长按就退化成点按（2026-12-13 用户报的问题，见 <see cref="_pendingPercent"/>）。</para></summary>
     static void ApplyViaPage(GSUIPage page, float want)
     {
         try
@@ -319,6 +359,11 @@ internal static class BrightnessSpeaker
                 return;
             }
             mi.Invoke(page, new object[] { ChangeReason.UiClick, 0f, want });
+
+            // 顺手把 prop 补齐（游戏自己那条链没跟上时，页面里别的地方还在读它）
+            var prop = _prop;
+            if (prop != null && Math.Abs(want - prop.Value) >= 0.0005f)
+                prop.SetValue(ChangeReason.UiClick, want, false);
         }
         catch (Exception ex)
         {
