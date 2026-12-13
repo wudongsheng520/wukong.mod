@@ -598,7 +598,7 @@ namespace WkAccessInstaller
             StringBuilder sb = new StringBuilder();
             if (failed.Count == 0 && missing.Count == 0)
             {
-                sb.AppendLine("安装完成，共 " + files.Length + " 个文件，启动游戏就能用。");
+                sb.AppendLine("安装完成，启动游戏就能用。");
                 return new OpResult(true, sb.ToString());
             }
 
@@ -701,14 +701,20 @@ namespace WkAccessInstaller
             StringBuilder sb = new StringBuilder();
             if (failed.Count == 0)
             {
-                sb.AppendLine("卸载完成，游戏本体没动。");
+                // 2026-12-13 用户口径：完成提示一行就够。原来那句"游戏本体没动"和后面整段
+                // "包当初解压在游戏目录里的话……"都是冗余播报，删掉；
+                // 只有本工具的文件夹确实在游戏目录里（真的会留一堆 exe/txt）才多说一行。
+                sb.Append("卸载完成。");
                 if (notes.Count > 0)
                 {
                     sb.AppendLine();
                     for (int i = 0; i < notes.Count; i++) sb.AppendLine(notes[i]);
                 }
-                sb.AppendLine();
-                sb.AppendLine("（包当初解压在游戏目录里的话，剩下的 exe 和 txt 可以删掉，不影响游戏。）");
+                if (IsUnder(Program.ExeDir(), game))
+                {
+                    sb.AppendLine();
+                    sb.AppendLine("安装包还在游戏目录里，那些 exe 和 txt 可以删掉。");
+                }
                 return new OpResult(true, sb.ToString());
             }
 
@@ -721,6 +727,22 @@ namespace WkAccessInstaller
         }
 
         // ── 小工具 ───────────────────────────────────────────────────────────
+
+        /// <summary>file 是否在 dir 里面（含任意深度）。</summary>
+        private static bool IsUnder(string file, string dir)
+        {
+            if (string.IsNullOrEmpty(file) || string.IsNullOrEmpty(dir)) return false;
+            try
+            {
+                string a = Path.GetFullPath(file).TrimEnd('\\') + "\\";
+                string b = Path.GetFullPath(dir).TrimEnd('\\') + "\\";
+                return a.StartsWith(b, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
         private static bool SamePath(string a, string b)
         {
