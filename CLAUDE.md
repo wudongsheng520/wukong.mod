@@ -99,11 +99,14 @@ chore: 忽略 mod 文件夹软连接
 
 `release/` 已在 `.gitignore` 里（只留打包脚本与发布产物在本地）。
 
-> **`release/操作键位说明.txt` 由用户手工维护：未经用户明确允许，不要修改这个文件**
+> **`release/游戏键盘操作.txt` 与 `release/模组键位操作.txt` 由用户手工维护：未经用户明确允许，不要修改这两个文件**
 > ——措辞、格式、错别字、条目增删都别动（2026-10-13 用户明确要求）。
-> 它随包发布，并作为 `WkAccess-keybindings.txt` 单独挂在 GitHub Releases（项目的"云端附件区"）上，
-> 上传命令见 `tools\release-upload.ps1` 头部的 `-ExtraFile 'release\操作键位说明.txt=WkAccess-keybindings.txt'`
+> 2026-12-13 起这两份**替代**了原来的单份 `操作键位说明.txt`：前者是游戏默认键位、后者是模组键位，
+> 两份都随包发布，并各挂一份到 GitHub Releases（项目的"云端附件区"）——
+> `游戏键盘操作.txt` → `WkAccess-keyboard-game.txt`，`模组键位操作.txt` → `WkAccess-keybindings.txt`（沿用旧附件名）。
+> 上传命令见 `tools\release-upload.ps1` 头部的 `-ExtraFile '本地路径=远端名'` 写法
 > （远端名必须纯 ASCII，否则会被 GitHub 改名成 `default.txt`）。
-> 用户改完这份文件并要求"同步到云"时：把本地这份**原样**（字节一致）传到对应 release 上
+> 旧的 `release/操作键位说明.txt` 已不进包，但**仍然不许动**（用户手工维护的历史版本，留着备查）。
+> 用户改完这几份并要求"同步到云"时：把本地这两份**原样**（字节一致）传到对应 release 上
 > ——GitHub 没有"替换附件内容"的接口，只能先删旧附件、再传同名新附件。
 
