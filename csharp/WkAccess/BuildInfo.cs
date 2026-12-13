@@ -2667,7 +2667,38 @@ internal static class BuildInfo
     ///   构建：`-p:Stable=true`，0 错误 35 警告，与上一版逐条相同；稳定版 DLL 里
     ///   `SummonKeeper` / `InvisibleMonitor` / `battle.oneHitKill` / `battle.invisible` /
     ///   `battle.summonKeeper` / `battle.queryMonkeys` 全部查无。
-    internal const string ModVersion = "1.3.0";
+    /// 2026-12-13 **v1.5.0 正式版**（用户口径：「打包一份最新正式版……MOD 版本号 v1.5.0，重点是，
+    ///   这个 MOD 的默认设置菜单的参数要和我现在游戏里用的 MOD 的设置菜单参数一样，该开的开，该关的关」）。
+    ///   一、**默认设置跟着用户实机那套走**。依据是游戏目录里他正在用的 `WkConfig.json`
+    ///      （2026-12-12 10:34 落盘，启动日志 `[WkConfig] 配置加载: 9 项` 与文件里的 9 个键一一对上），
+    ///      逐条比对旧默认值后**只有五条不一样**，全部按实机改掉：
+    ///        · `battle.damageSpeech`  伤害播报        默认 开 → **关**（他手动关了：太吵）
+    ///        · `battle.combatTracker` 战斗追踪        默认 关 → **开**
+    ///        · `battle.followLock`    跟随锁定怪物    默认 关 → **开**
+    ///        · `nav.beacon`           声呐导航        默认 关 → **开**
+    ///        · `nav.marker`           路标声呐        默认 关 → **开**
+    ///      其余各条（无敌/技能无冷却/大圣模式关，攻击预警音与音量、声呐音色/音量/间隔、三个扫描音量、
+    ///      宝箱简易交互开、片尾报幕关、键位全默认）实机值本来就等于旧默认值，一个字不动。
+    ///      ⚠ 两个位置都要改：**模块字段的初始化值**（如 `BattleSpeaker.Enabled`、`NavigationBeacon._enabled`）
+    ///      才是"读不到配置时"的真值来源（`ApplyLoaded` 只在键存在时才贴值），登记表里的
+    ///      `DefaultBool` 跟着一起改只是保持一致。五处改动各自在代码里留了一行来历注释。
+    ///   二、**本体比 v1.3.0 多了三样**（都在这轮里已单独提交、这次随正式版一起发）：
+    ///      ① 宝箱任意角度交互（`BM/Navigation/ChestAngle.cs`，菜单「导航辅助 → 宝箱简易交互」最后一条，
+    ///         默认开）：进 10 米可激活区就把这只箱子的交互判定角度 120°→360°，关掉当场还原；
+    ///      ② 加载播报（`BM/UI/LoadingAnnouncer.cs`）：开加载屏念「加载中」、解除加载暂停念「加载完成」；
+    ///      ③ 内置路线第 285 条「极乐谷-快活林→极乐谷-无忧涧（快活林分叉口二）」，24 点/平面 285.1m，
+    ///         双向（解决无忧涧在图上是个孤岛、从罪业塔林过不去的问题）。
+    ///   三、**打包口径照 v1.3.0**：`b1\` + `卸载WkAccess-mod.exe` + `打赏.exe` + 三份说明
+    ///      （`设置菜单功能介绍.txt` / `操作键位说明.txt` / `使用说明.txt`，三份都取用户 `Downloads`
+    ///      下的原件、不改一个字——`release\操作键位说明.txt` 是 12-05 的旧版，v1.3.0 与本次用的都是
+    ///      Downloads 里 12-11 那份 3637 字节的），不塞 安装说明 / 更新日志 / licenses / 文件校验。
+    ///      做法：先跑 `tools\package-stable.ps1 -Version 1.5.0` 出正式构建 + 三道自检，
+    ///      再按 v1.3.0 的条目表做减法重打 zip。
+    /// 构建：`-p:Stable=true`，0 错误 / 35 警告（全是既有可空性问题）；第 ⑨ 道禁用名单未变，
+    ///   `SummonKeeper` / `InvisibleMonitor` / `battle.oneHitKill` / `battle.invisible` /
+    ///   `battle.summonKeeper` / `battle.queryMonkeys` 在稳定版里照旧查无；
+    ///   被改默认值的那五条键（`battle.damageSpeech` 等）当然还在 DLL 里——只动默认值，没删条目。
+    internal const string ModVersion = "1.5.0";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
