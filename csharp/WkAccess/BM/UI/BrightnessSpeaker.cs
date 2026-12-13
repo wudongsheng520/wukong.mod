@@ -89,14 +89,22 @@ internal static class BrightnessSpeaker
 
     static void OnPageBuilt(GSUIPage? page)
     {
-        if (page == null) return;
-        Type t;
-        try { t = page.GetType(); } catch { return; }
-        if (t.Name == TypeBrightnessPage) { Attach(page, TypeBrightnessPage); return; }
-        if (t.Name == TypeInitSettingPage) { Attach(page, TypeInitSettingPage); return; }
-        // 别的页面构造：什么都不做。**不能**在这里按 IsShowing 判"我们那页关了没有"——
-        // 弹窗（比如页 37 的「恢复默认」二次确认）压上来时下层页会 OnUITempHide，那一刻判会误退订，
-        // 正好把确认后那次数值变化漏掉。旧页实例留到下次重进时 Attach 里换掉即可（一页引用，无所谓）。
+        // ⚠ 这是"页面构造"多播事件的一个订阅者：本方法抛异常会把排在后面的别的模块一起带走
+        // （PageConstructed 的调用方是整段 try），所以这里自己兜住，绝不外泄。
+        try
+        {
+            if (page == null) return;
+            var t = page.GetType();
+            if (t.Name == TypeBrightnessPage) { Attach(page, TypeBrightnessPage); return; }
+            if (t.Name == TypeInitSettingPage) { Attach(page, TypeInitSettingPage); return; }
+            // 别的页面构造：什么都不做。**不能**在这里按 IsShowing 判"我们那页关了没有"——
+            // 弹窗（比如页 37 的「恢复默认」二次确认）压上来时下层页会 OnUITempHide，那一刻判会误退订，
+            // 正好把确认后那次数值变化漏掉。旧页实例留到下次重进时 Attach 里换掉即可（一页引用，无所谓）。
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[亮度朗读] 认页异常（本页数值不念，其余照旧）: {ex.GetType().Name}: {ex.Message}");
+        }
     }
 
     static void TryAttachOpen(int pageId, string kind)
@@ -158,18 +166,27 @@ internal static class BrightnessSpeaker
 
     static void OnPercentChanged(ChangeReason reason, float oldValue, float newValue)
     {
-        var page = _page;
-        if (page == null) return;
+        // ⚠ 这个回调是在游戏 GSUIBiProp.SetValue 的多播里跑的：抛异常会顺着进游戏代码
+        // （轻则这一下改值失败，重则 UI 异常），所以整段兜住。
+        try
+        {
+            var page = _page;
+            if (page == null) return;
 
-        // 首次设置页：只在「亮度滑块视图」显示时才念（那页还管语言/字幕/帧率等别的项）
-        if (_kind == TypeInitSettingPage && !SliderPageDetector.IsActive) return;
+            // 首次设置页：只在「亮度滑块视图」显示时才念（那页还管语言/字幕/帧率等别的项）
+            if (_kind == TypeInitSettingPage && !SliderPageDetector.IsActive) return;
 
-        // 进页面对账/重置初值那次不念（进页朗读已经报过当前值）
-        if (reason == ChangeReason.UiInit) return;
+            // 进页面对账/重置初值那次不念（进页朗读已经报过当前值）
+            if (reason == ChangeReason.UiInit) return;
 
-        if (Math.Abs(newValue - oldValue) < 0.0001f) return;
+            if (Math.Abs(newValue - oldValue) < 0.0001f) return;
 
-        A11yTolk.Speak($"{ToDisplayPercent(newValue)}%", true);
+            A11yTolk.Speak($"{ToDisplayPercent(newValue)}%", true);
+        }
+        catch (Exception ex)
+        {
+            try { A11yLog.Warning($"[亮度朗读] 念数值异常: {ex.GetType().Name}: {ex.Message}"); } catch { }
+        }
     }
 
     // ── 小工具 ──
