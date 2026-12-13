@@ -144,6 +144,8 @@ public sealed class WkAccess : ICSharpMod
         // 信号 = 游戏自己那份 GetLastUseTips 账本（每帧读一次，挂游戏每帧泵，零定时器、零线程）；
         // 事件订阅由 SceneMonitor 的退避闸调 TryInit 完成（订上即停表）。
         LoadingTipsSpeaker.Start();
+        // 加载中／加载完成播报（2026-12-13 用户需求）：开屏念「加载中」，解除加载暂停念「加载完成」。
+        LoadingAnnouncer.Start();
         // 成就播报（2026-11-04 改挂"完成"那一拍，同批完成的几条攒成一句）：复位记账和攒稿。
         AchievementAnnouncer.Start();
         PageHintDetector.OnPageEnter += OnPageHintEnter;
@@ -569,6 +571,7 @@ public sealed class WkAccess : ICSharpMod
         CgSpeaker.Stop();   // 剧情 CG 状态（2026-09-18）：退订游戏电影事件 + 复位（防热重载后残留"CG 中"把导航静默死）
         ChapterCardAnnouncer.Stop();   // 章节开头播报（2026-11-03）：退订 Evt_UI_PlayLoadingAdaptor
         LoadingTipsSpeaker.Stop();     // 加载小贴士播报（2026-11-07）：摘每帧泵登记项 + 退订加载屏事件
+        LoadingAnnouncer.Stop();       // 加载中/加载完成播报（2026-12-13）：退订加载屏事件
         AchievementAnnouncer.Stop();   // 成就播报（2026-11-04）：作废在途攒稿，旧程序集不再开口
 #if !WKA_STABLE
         InvisibleMonitor.Stop();   // 无限隐身轮询（2026-08-16）：停轮询并移除隐身状态

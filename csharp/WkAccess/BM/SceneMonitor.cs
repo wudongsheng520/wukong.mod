@@ -420,5 +420,12 @@ public static partial class SceneMonitor
         // Evt_NotifyMovieBegin / Evt_NotifyMovieEnd），既有开始也有结束，不再需要这个粗糙的脉冲。
         // 此处只保留日志（这行还能当"CG 前后"的时间戳线索用）。
         A11yLog.Info($"[SceneMonitor] ⏸️ SetGamePause: {pauseEvent} -> {(isPaused ? "暂停" : "恢复")}");
+
+        // 加载屏解除暂停 = 世界真的开始跑，人已经能动 = 「加载完成」（2026-12-13）。
+        // 实测比关屏早 3.03 秒，所以"完成"以这一拍为准，关屏那条只当兜底。
+        if (pauseEvent == EPauseEvent.LoadingScreen && !isPaused)
+        {
+            try { LoadingAnnouncer.OnLoadingPauseEnded(); } catch { }
+        }
     }
 }

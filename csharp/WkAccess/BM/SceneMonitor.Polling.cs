@@ -29,6 +29,7 @@ public static partial class SceneMonitor
     static readonly RetryGate _gateDefeatBanner = new();   // 击败横幅原生事件（2026-10-13，独立一条闸）
     static readonly RetryGate _gateChapterCard = new();   // 章节开头播报的 UI 事件集订阅（2026-11-03，独立一条闸）
     static readonly RetryGate _gateTipsSpeaker = new();    // 加载小贴士播报的加载屏事件订阅（2026-11-07，独立一条闸）
+    static readonly RetryGate _gateLoadingAnnouncer = new();  // 加载中/加载完成播报（2026-12-13，独立一条闸）
     static readonly RetryGate _gateSoundHint = new();
     static readonly RetryGate _gateKeyboard = new();
     static readonly RetryGate _gateMouse = new();
@@ -88,6 +89,7 @@ public static partial class SceneMonitor
         _gateDefeatBanner.Reset();
         _gateChapterCard.Reset();
         _gateTipsSpeaker.Reset();
+        _gateLoadingAnnouncer.Reset();
         _gateSoundHint.Reset();
         _gateKeyboard.Reset();
         _gateMouse.Reset();
@@ -293,6 +295,11 @@ public static partial class SceneMonitor
         // §0.3 口径——订上即停表，换图时 Reset 对账一次。
         TrySubscribe(_gateTipsSpeaker, gateNowMs, world, "LoadingTipsSpeaker 订阅失败",
             LoadingTipsSpeaker.TryInit, () => LoadingTipsSpeaker.Subscribed);
+
+        // 加载中／加载完成播报（2026-12-13 用户需求）：同一条加载屏事件（开屏 + 关屏），
+        // 「完成」那一刻以 SceneMonitor 的 Evt_SetGamePause(LoadingScreen→恢复) 为准（比关屏早 3 秒）。
+        TrySubscribe(_gateLoadingAnnouncer, gateNowMs, world, "LoadingAnnouncer 订阅失败",
+            LoadingAnnouncer.TryInit, () => LoadingAnnouncer.Subscribed);
 
         // 击败播报（2026-09-04 事件驱动）：订阅原生被击杀事件；§0.3 起订上就不再每 2 秒重试
         TrySubscribe(_gateDefeat, gateNowMs, world, "DefeatSpeaker 异常",
