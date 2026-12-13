@@ -1052,20 +1052,19 @@ namespace WkAccessInstaller
             return _game;
         }
 
-        /// <summary>让玩家手动选一个游戏根。选完当场校验，不对就重说，不会乱装。</summary>
+        /// <summary>让玩家手动选一个游戏根。选完当场校验，不对就重说，不会乱装。
+        /// <para>2026-12-13 按用户实测改：**不再先问一句"没找到游戏目录，手动选一个？"**——
+        /// 他对"装到这个目录吗"点了「否」以后又挨了这一问，既多一次回车，那句"没找到游戏目录"
+        /// 还说错了（目录本来就找到了，只是他不认）。现在点了「否」直接开文件夹选择框，
+        /// 选哪一层由选择框自己的说明写清楚。</para></summary>
         private string PickFolder(string current)
         {
-            string tip = "没找到游戏目录，手动选一个？\r\n\r\n" +
-                         "选到游戏根目录（里面能看到 b1 文件夹）。";
-            if (MessageBox.Show(tip, "选择游戏目录", MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Question) != DialogResult.Yes) return null;
-
             while (true)
             {
                 string picked = null;
                 using (FolderBrowserDialog fbd = new FolderBrowserDialog())
                 {
-                    fbd.Description = "请选择游戏根目录（里面能看到 b1 文件夹）";
+                    fbd.Description = "请选择游戏根目录：里面有 b1 文件夹和 b1.exe";
                     fbd.ShowNewFolderButton = false;
                     if (!string.IsNullOrEmpty(current)) fbd.SelectedPath = current;
                     if (fbd.ShowDialog(this) != DialogResult.OK) return null;
