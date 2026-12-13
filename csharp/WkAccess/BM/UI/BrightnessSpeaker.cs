@@ -65,11 +65,13 @@ internal static class BrightnessSpeaker
         Detach();
     }
 
-    /// <summary>首次设置页（页 34）的进页朗读文本：带当前数值；读不到就退回原来的那句。</summary>
+    /// <summary>首次设置页（页 34）的进页朗读文本：带当前数值；读不到就退回不带数值的那句。
+    /// 尾巴那句 2026-12-13 改成「按 E 继续」——那一步的键盘确定键由
+    /// <see cref="WkAccess.A11yMod.KeyBindings"/> 的 E 顶（原来只说"按确定"，键盘上其实没入口）。</summary>
     public static string InitSettingEntryText()
         => TryCurrentPercent(out int pct)
-            ? $"场景亮度调整，当前 {pct}%，左右键调整亮度，按确定继续"
-            : "场景亮度调整，左右键调整亮度，按确定继续";
+            ? $"场景亮度调整，当前 {pct}%，左右键调整亮度，按 E 继续"
+            : "场景亮度调整，左右键调整亮度，按 E 继续";
 
     /// <summary>当前滑条数值（0~100）。没订上/读不到返回 false。</summary>
     public static bool TryCurrentPercent(out int pct)
