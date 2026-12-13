@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  模组安装器的清单（2026-12-13）
+  · requestedExecutionLevel = asInvoker：双击**不**弹 UAC，玩家点「关闭」时不会白挨一次授权框；
+    真正要写游戏目录那一刻，程序自己判断权限、需要时才 runas 重新拉起自己
+    （见 tools\installer\Program.cs 的 MainForm.EnsureAdmin）。
+  · 不声明 dpiAware：让 Windows 直接按系统缩放把窗口位图放大。窗口是按 96dpi 像素摆的，
+    声明了高 DPI 感知反而会让文字在 150% 缩放下撑出按钮边界；对读屏玩家来说清晰度也不重要。
+  · 带上 Common-Controls 6 依赖，保证按钮/列表框是系统主题外观。
+-->
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <assemblyIdentity version="1.0.0.0" name="WkAccess.Installer" type="win32" />
+
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
+    <security>
+      <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls"
+                        version="6.0.0.0" processorArchitecture="*"
+                        publicKeyToken="6595b64144ccf1df" language="*" />
+    </dependentAssembly>
+  </dependency>
+
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <!-- Win10 / Win11 / Win8.1 / Win8 / Win7 -->
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" />
+      <supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}" />
+      <supportedOS Id="{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}" />
+      <supportedOS Id="{35138b9a-5d96-4fbd-8e2d-a2440225f93a}" />
+      <supportedOS Id="{e2011457-1546-43c5-a5fe-008deee3d3f0}" />
+    </application>
+  </compatibility>
+</assembly>
