@@ -2731,7 +2731,37 @@ internal static class BuildInfo
     ///   `SummonKeeper` / `InvisibleMonitor` / `battle.oneHitKill` / `battle.invisible` /
     ///   `battle.summonKeeper` / `battle.queryMonkeys` 在稳定版里照旧查无；
     ///   被改默认值的那五条键（`battle.damageSpeech` 等）当然还在 DLL 里——只动默认值，没删条目。
-    internal const string ModVersion = "1.6.0";
+    /// 2026-12-13 **v1.7.0 正式版**（用户口径：「打包最新的v1.7」，包结构照 v1.6.0 不变；键位文档换代）——
+    ///   一、**亮度改了不再丢**（用户 12-13 报障：「游戏不装任何东西，设置是能保存的，装了加载器后就开始
+    ///      保存不了设置」。现象：画面校准页把亮度调到 50，滑条会动、声音也变，退出去再进来又回 0）。
+    ///      **病根不在 mod**：加载器 `b1cs.ini` 的 `EnableJit=1` 把游戏 Mono 从解释执行切到 JIT，这一页的
+    ///      `OnChangePercent` 在 JIT 下收到的是 `0`（偶尔 `2.276007E-38`），游戏照着 0 算 gamma 并把
+    ///      `"0"` 写进 `GameUserSettings.ini`。实测对账：`EnableJit=0` 同一串动作存下 `"38"`，
+    ///      `EnableJit=1` 永远 `"0"`；而 `EnableJit=0` 会让所有 Harmony 补丁静默失效（装了但一下都打不到），
+    ///      所以只能在 mod 侧补。**做法**：`BrightnessSpeaker` 改成零订阅——不订 prop、不挂补丁、不起定时器，
+    ///      只在自家「任一键松开」事件（`KeyboardPoller.OnAnyKeyUp`，游戏 `Evt_OnKeyUpEvent` 广播）上跑：
+    ///      松手那一刻读 `DataStore.Num`，反射调游戏页自己的 `OnChangePercent(UiClick, 旧值, pct/100f)`
+    ///      把真 gamma 与预览落地，再自己调一次
+    ///      `BGW_SettingFuncUtil.SaveSettingData(ctx, ScreenBrightness, pct)` 兜底（不走 float，JIT 杀不到）。
+    ///      实机对账：日志 `存='67' 表里='67' gamma 1.838→2.29452`，ini 落成 `"55"`；下次进页滑块起手值
+    ///      也因此不再是 0（页面是按 `CalcPercentFromGamma(GetDisplayGamma(...))` 反推的）。
+    ///      顺带：撤掉临时的 `BrightnessSliderPatch`（曾挂 `DSQuanController.SetNum` 后置）与
+    ///      `UIInitSetting` 里替游戏补 `CanInput` 的那一笔——那笔会触发 `StopScroll`，按住会当场断。
+    ///   二、**设置菜单数值行朗读**（新增 `BM/UI/SettingsRowSpeaker.cs`）：滑动条行（音量 / 分辨率缩放 /
+    ///      色彩浓度这类）**松手念一次**；左右切换行、下拉行订游戏自己的 `CurSelectedItem`，按一下立刻念新值。
+    ///      零订阅（滑块不订 prop，避开长按的节拍）、零每帧、零定时器；亮度页与首次设置页同口径。
+    ///      同一族的「首次设置那一步按 E 继续」也在本版（朗读里点明，不再多要一次 E）。
+    ///   三、**键位文档换代**（用户 12-13：「能看到游戏键位操作和模组键位操作，放到 v1.7 的包里，替换掉那个
+    ///      键位操作」，随后「那两份是以后长期用的」）：玩家手工维护的文档从原来单份《操作键位说明.txt》
+    ///      拆成《游戏键盘操作.txt》（游戏默认键位）+《模组键位操作.txt》（模组键位），两份都进包；
+    ///      旧《操作键位说明.txt》不再随包（文件本身留在 `release\`，用户手工维护、**一个字没动**）。
+    ///      打包脚本 `package-stable.ps1` / `package-dev.ps1` 的键位文档清单、自检与完成提示一并改成两份，
+    ///      缺一份就中止（内容只由玩家定稿，脚本只保证"有、原样进、进得对"）。
+    ///   四、**打包**：`tools\package-stable.ps1 -Version 1.7.0` 出全量包 + 自检，再照 v1.6.0 的条目表
+    ///      做减法重打（`release\_slim-1.7.0.ps1`）：`b1\` + `模组安装器.exe` + `打赏.exe` + 四份说明
+    ///      （设置菜单功能介绍 / 游戏键盘操作 / 模组键位操作 / 使用说明），不塞 安装说明 / 更新日志 /
+    ///      licenses / 文件校验。包体 4.83 MB（199 条目），与 v1.6.0 只差 DLL 与那两份文档。
+    internal const string ModVersion = "1.7.0";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
