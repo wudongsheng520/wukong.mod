@@ -2703,11 +2703,35 @@ internal static class BuildInfo
     ///      Downloads 里 12-11 那份 3637 字节的），不塞 安装说明 / 更新日志 / licenses / 文件校验。
     ///      做法：先跑 `tools\package-stable.ps1 -Version 1.5.0` 出正式构建 + 三道自检，
     ///      再按 v1.3.0 的条目表做减法重打 zip。
+    /// 2026-12-13 **v1.6.0 正式版**（用户口径：「打包 v1.6 的正式版」，包结构照 v1.5.0 不变）。
+    ///   一、**回车三条开放改键**（用户实机两轮拍板）：
+    ///      ① 「锁定目标」「传送到锁定目标」「解锁全部目标」三条**各自独立**进「键位设置」可改
+    ///         （要改哪个改哪个，互不联动；出厂默认仍是 回车 / Shift+回车 / Alt+回车）；
+    ///      ② 门内的"回车 = 确认"**拆成写死的固定键**（`KeyBindings.TryFixedMenuEnter`，不进键位表、
+    ///         玩家改不掉）——把「锁定」改到 F 之后，mod 菜单里按回车照样确认（用户 2026-12-13 选的口径）；
+    ///      ③ **撞键一律拦下**（用户原话：「不能同一个键对应两种或两种以上的功能……其他功能要用这个
+    ///         组合键或者键位，都会被拦下来，且给玩家提示，该键位xxx功能在用」）：改键时按到已被别的功能
+    ///         占着的键位组合，不保存、停在改键态，念「某某键，某某功能在用，换个键」。
+    ///         判据是"能不能同时命中"（`KeyTable.FirstOverlap`），不只是"一模一样"——会被先登记那条盖住的
+    ///         也算撞。原来那条"照存不拦、末尾补半句重复"（2026-10-11 口径）就此作废；
+    ///      ④ 顺带补上两处老缺口：改键态里退格/ESC 现在**真的取消**（以前会当成"要绑的键"）；
+    ///         锁定/传送/解锁的日志与"没有锁定的目标，先按××锁定"改用现取键名，不再写死回车。
+    ///   二、**「宝箱简易交互」改名「简易交互」，范围扩到建筑与交互物**（用户原话：「直接把宝箱简易
+    ///      交互改成简易交互，默认是开启的状态，这个功能对建筑物和交互物都生效」）：
+    ///      ① `ChestAngle` 重命名 `SimpleInteract`，不再只认箱子——建筑、门、土地庙、采集物、NPC、
+    ///         特殊宝箱，凡是带交互数据的物件，进它自己的可激活区就把 `InteractAngle` 放宽到 360°
+    ///         （原本宝箱/棺材 120°、土地庙 150°、门 180°）；**距离判定一个字不动**；
+    ///      ② 角度配置为 0（视为缺失）的物件跳过不动；关掉开关仍整批写回原角度、不用重启；
+    ///      ③ 配置 ID **仍叫 `nav.chestReach`**：v1.5.0 已发布，改 ID 会让玩家存过的"关掉"记录失效、
+    ///         静默回到开，所以只改显示名、不动键名。
+    ///   三、**打包**：`tools\package-stable.ps1 -Version 1.6.0` 出全量包 + 三道自检，再照 v1.5.0 的
+    ///      条目表做减法重打（`release\_slim-1.6.0.ps1`）：`b1\` + `模组安装器.exe` + `打赏.exe` +
+    ///      三份说明（Downloads 原件，不改一个字），不塞 安装说明 / 更新日志 / licenses / 文件校验。
     /// 构建：`-p:Stable=true`，0 错误 / 35 警告（全是既有可空性问题）；第 ⑨ 道禁用名单未变，
     ///   `SummonKeeper` / `InvisibleMonitor` / `battle.oneHitKill` / `battle.invisible` /
     ///   `battle.summonKeeper` / `battle.queryMonkeys` 在稳定版里照旧查无；
     ///   被改默认值的那五条键（`battle.damageSpeech` 等）当然还在 DLL 里——只动默认值，没删条目。
-    internal const string ModVersion = "1.5.0";
+    internal const string ModVersion = "1.6.0";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
