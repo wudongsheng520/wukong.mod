@@ -1,6 +1,5 @@
 using UnrealEngine.InputCore;
 using WkAccess.A11y;
-using WkAccess.A11yMod.Patches;
 using WkAccess.BM;
 #if !WKA_STABLE
 using WkAccess.BM.Diag;   // 路线录制 / 真实轨迹录制（Ctrl+E / Ctrl+Z，开发功能，稳定版整块不编译）
@@ -552,20 +551,11 @@ internal static class KeyBindings
 
     /// <summary>E：剧情菜单内确认当前项（线路表里 = 进入该线路；站点表里 = 锁定该站并导航）。
     /// 传送确认框里 = 执行传送（←→ 先选确认/取消）。
-    /// 首次设置的「亮度」那一步 = 确定继续（2026-12-13 用户要求：那一步键盘没有入口，E 顶上）。
     /// <b>其余情况一律静默</b>——游戏里 E 是交互键，mod 绝不能在这里插一脚。</summary>
     static void OnConfirmKey()
     {
         try
         {
-            // 只在"亮度滑块视图正显示着"时认（那页还管语言/字幕/帧率优先，那些步骤按 E 不该往下推）。
-            // 这一步的 E 一律到此为止——亮度视图开着时 mod 别的门不可能同时开着。
-            if (SliderPageDetector.IsActive)
-            {
-                if (InitSettingPatch.TryClickConfirm())
-                    A11yLog.Info("[键位] E：首次设置-亮度，确定继续");
-                return;
-            }
             if (NavMenu.CurrentMode == NavMenu.Mode.Selecting) NavMenu.OnConfirm();
             else if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm) NavMenu.OnTeleportConfirm();
         }

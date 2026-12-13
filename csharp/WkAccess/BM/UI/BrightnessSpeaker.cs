@@ -66,8 +66,8 @@ internal static class BrightnessSpeaker
     }
 
     /// <summary>首次设置页（页 34）的进页朗读文本：带当前数值；读不到就退回不带数值的那句。
-    /// 尾巴那句 2026-12-13 改成「按 E 继续」——那一步的键盘确定键由
-    /// <see cref="WkAccess.A11yMod.KeyBindings"/> 的 E 顶（原来只说"按确定"，键盘上其实没入口）。</summary>
+    /// 尾巴那句 2026-12-13 改成「按 E 继续」——游戏的 UI 确认键本来就是 <c>E</c>
+    /// （输入映射 <c>IA_GSUIConfirm ← E</c>），原来只说"按确定"，玩家不知道按哪个键。</summary>
     public static string InitSettingEntryText()
         => TryCurrentPercent(out int pct)
             ? $"场景亮度调整，当前 {pct}%，左右键调整亮度，按 E 继续"

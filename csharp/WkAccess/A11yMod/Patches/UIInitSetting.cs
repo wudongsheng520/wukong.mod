@@ -23,11 +23,15 @@ namespace WkAccess.A11yMod.Patches;
 ///
 /// <para>该页类型是 <c>internal</c>（<c>UIInitSetting.cs:17</c>）→ 运行期按全名找类型、
 /// 回调形参用公开基类 <see cref="GSUIPage"/>。挂法照 <see cref="WeaponBuildPatch"/>。</para>
+///
+/// <para><b>那一步的"确定"键不用我们管</b>（2026-12-13 记）：游戏自己把这页的确认接在
+/// <c>ListenToInputAction(GSUIActionEn.Confirm, OnClickConfirm)</c> 上，而
+/// <c>IA_GSUIConfirm</c> 的键盘键就是 <c>E</c>（输入映射表实锤）——所以按 E 本来就能往下走，
+/// 这里不能再去替它点一次（会变成点两下）。</para>
 /// </summary>
 internal static class InitSettingPatch
 {
     const string PageTypeName = "B1UI.GSUI.UIInitSetting";
-    const string PageShortName = "UIInitSetting";   // 栈顶页按类型名认（E 键那条路用）
 
     // 2026-10-11 清理：这里原来有一个 public static bool Mounted，全仓没人读（挂没挂看日志），已删。
 
@@ -91,66 +95,4 @@ internal static class InitSettingPatch
 
     /// <summary>回主视图/设置页（<c>ShowPbSettingAnim</c> 跑完）→ 复位，下次再进还会念。</summary>
     static void H_SliderHidden() => SliderPageDetector.NotifySliderHidden();
-
-    // ── E 键 = 亮度那一步的「确定继续」（2026-12-13 用户要求）──
-
-    static System.Reflection.MethodInfo? _clickConfirm;
-    static bool _warnedNoConfirm;
-
-    /// <summary>点一下这一页自己的「确定/继续」回调 <c>UIInitSetting.OnClickConfirm(bool IsNeedAudio)</c>
-    /// （反编译：这个重载先放音效，再看亮度视图是否已经完全露出 → 走 <c>OnConfirmFinish</c>
-    /// 或 <c>OnConfirmNext</c>，跟玩家用鼠标点那个按钮一模一样）。
-    ///
-    /// <para>给谁用：<see cref="KeyBindings.OnConfirmKey"/>（E 键）在
-    /// <see cref="SliderPageDetector.IsActive"/> 为真时调它——那一步游戏只认手柄/回车，
-    /// 键盘这边原本没有入口，用户要求"键盘按 E 就是确定继续"。</para>
-    ///
-    /// <para><b>只在亮度那一步认</b>：首次设置这一页还管语言/语音/字幕/帧率优先，
-    /// 那些步骤按 E 不该被当成"确定"（会替玩家把流程往下推），所以闸放在调用方（IsActive），
-    /// 这里只负责在页确实是 <c>UIInitSetting</c> 时把那一枪打出去。</para></summary>
-    /// <returns>true = 真调到了那一页的确定回调。</returns>
-    public static bool TryClickConfirm()
-    {
-        try
-        {
-            var page = GSG.UIMgr?.GetStackTopUIPage();
-            if (page == null) return false;
-            var type = page.GetType();
-            if (type.Name != PageShortName) return false;
-
-            // 出场动画还在跑 → 游戏自己的 OnClickConfirm 第一句就是「IsShowAnima 为真就 return」，
-            // 这一下点下去不会有任何反应。这里先看一眼，别让玩家白按（也不误报"确定继续"）。
-            if (ReflectCache.FieldValue(page, "IsShowAnima") is bool anim && anim)
-            {
-                A11yLog.Info("[SliderPage] E 忽略：亮度页还在出场动画里，等一下再按");
-                return false;
-            }
-
-            var m = _clickConfirm;
-            if (m == null)
-            {
-                // OnClickConfirm 有两个重载（无参 / bool），必须按参数类型取，不能按名字裸找（会撞 AmbiguousMatch）
-                m = AccessTools.Method(type, "OnClickConfirm", new[] { typeof(bool) });
-                if (m == null || m.GetParameters().Length != 1)
-                {
-                    if (!_warnedNoConfirm)
-                    {
-                        _warnedNoConfirm = true;
-                        A11yLog.Warning($"[SliderPage] 找不到 {PageTypeName}.OnClickConfirm(bool) → "
-                                         + "亮度那一步按 E 不会往下走（其余照旧）");
-                    }
-                    return false;
-                }
-                _clickConfirm = m;
-            }
-
-            m.Invoke(page, new object[] { true });
-            return true;
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[SliderPage] 点确定失败（不影响游戏自己的按钮）: {ex.GetType().Name}: {ex.Message}");
-            return false;
-        }
-    }
 }
