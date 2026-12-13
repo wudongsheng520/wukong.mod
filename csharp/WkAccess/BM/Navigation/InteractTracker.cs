@@ -289,13 +289,13 @@ public static class InteractTracker
     }
 
     /// <summary>进入可激活区（载荷 = (交互物, 交互类型)，与离开同一套委托类型）：2026-12-12 新订。
-    /// 宝箱按 <c>ActivableDistance</c> 10 米进这个区、与角度无关，是目前唯一早于"够得着"的信号，
-    /// 宝箱任意角度交互靠它提前改角度。</summary>
+    /// 物件按 <c>ActivableDistance</c> 进这个区、与角度无关，是目前唯一早于"够得着"的信号，
+    /// 「简易交互」（<see cref="SimpleInteract"/>）靠它提前放宽角度。</summary>
     static void OnEnterActiveArea(AActor actor, EInteractType type)
     {
         if (actor == null || actor.IsDestroyed) return;
         NoteFirstEvent("Evt_EnterActiveArea");
-        try { ChestAngle.OnEnterActiveArea(actor, type); } catch { }
+        try { SimpleInteract.OnEnterActiveArea(actor, type); } catch { }
     }
 
     /// <summary>第一次真收到事件留一行 Info（订阅成功 ≠ 事件真在来；对账用，只一行）。</summary>
