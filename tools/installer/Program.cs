@@ -985,12 +985,10 @@ namespace WkAccessInstaller
             if (game == null) return;
 
             string q = "装到这个目录吗？\r\n\r\n" + game;
+            // 2026-12-13 用户口径：点「否」就是"这个不装"，**退回主界面**（不是换个目录继续装）。
+            // 只有"整个自动查找一个都没找到"那种情况才提示手动选（那条路在 EnsureGame 里）。
             if (MessageBox.Show(q, "安装/更新模组", MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Question) != DialogResult.Yes)
-            {
-                game = PickFolder(game);
-                if (game == null) return;
-            }
+                    MessageBoxIcon.Question) != DialogResult.Yes) return;
 
             if (!CheckNotRunning()) return;
             if (!EnsureAdmin("install", game)) return;
@@ -1053,12 +1051,16 @@ namespace WkAccessInstaller
         }
 
         /// <summary>让玩家手动选一个游戏根。选完当场校验，不对就重说，不会乱装。
-        /// <para>2026-12-13 按用户实测改：**不再先问一句"没找到游戏目录，手动选一个？"**——
-        /// 他对"装到这个目录吗"点了「否」以后又挨了这一问，既多一次回车，那句"没找到游戏目录"
-        /// 还说错了（目录本来就找到了，只是他不认）。现在点了「否」直接开文件夹选择框，
-        /// 选哪一层由选择框自己的说明写清楚。</para></summary>
+        /// <para><b>只有"自动查找一个都没找到"才走到这里</b>（EnsureGame 里 all.Count == 0 那条），
+        /// 所以先问一句"手动选一个？"是正当的 —— 玩家点「装到这个目录吗 → 否」是"这个不装"，
+        /// 那条路直接退回主界面，不会再弹这里（2026-12-13 用户澄清的口径）。</para></summary>
         private string PickFolder(string current)
         {
+            string tip = "没找到游戏目录，手动选一个？\r\n\r\n" +
+                         "选到游戏根目录（里面能看到 b1 文件夹）。";
+            if (MessageBox.Show(tip, "选择游戏目录", MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question) != DialogResult.Yes) return null;
+
             while (true)
             {
                 string picked = null;
