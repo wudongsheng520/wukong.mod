@@ -64,8 +64,11 @@ internal static class WaypointSonar
 {
     // ── 设置（唯一真相源是 SettingsRegistry，面板/落盘都在那边）──
 
-    /// <summary>总开关（<c>nav.marker</c>，默认关）：关着时这一路整个不工作。</summary>
-    public static bool Enabled;
+    /// <summary>总开关（<c>nav.marker</c>，默认开）：关着时这一路整个不工作。
+    /// <para>2026-12-13（v1.5.0）从"默认关"改成"默认开"（用户口径：默认设置要和他自己现在用的
+    /// 那套一样，他存档里这条是 <c>true</c>）。注意默认开只等于"这一路是通的"——
+    /// 真正的响铃还要玩家自己按退格/手柄 LT 打开<b>暂时开关</b>（<see cref="_temporaryOn"/>，不落盘）。</para></summary>
+    public static bool Enabled = true;
 
     /// <summary>音量（<c>nav.markerVolume</c>，0~100，默认 100）：<b>乘在距离衰减之上</b>的系数，
     /// 与三类扫描音量同款做法——这一路响度照旧随距离衰减（每米 −6%，走

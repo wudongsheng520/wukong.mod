@@ -79,7 +79,10 @@ internal static class NavigationBeacon
 
     private static readonly object Sync = new object();
 
-    private static bool _enabled;
+    /// <summary>声呐导航总开关（<c>nav.beacon</c>）。<b>2026-12-13（v1.5.0）起默认开</b>：
+    /// 用户口径"正式版的默认设置要和我自己现在用的那套一样"，他存档里这条是 <c>true</c>。
+    /// 读不到存档（全新安装、没有 <c>WkConfig.json</c>）时就走这个值。</summary>
+    private static bool _enabled = true;
 
     private static float _anchorCm = -1f;
 

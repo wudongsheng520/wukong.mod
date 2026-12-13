@@ -148,8 +148,10 @@ public static class CombatTracker
     /// 正常战斗里 4.5 秒内被我打过的单位不会超过十几只。</summary>
     const int HIT_TABLE_CAP = 64;
 
-    /// <summary>战斗追踪开关（设置菜单／WkConfig.json 共用；**默认关**）。</summary>
-    public static bool Enabled;
+    /// <summary>战斗追踪开关（设置菜单／WkConfig.json 共用；**默认开**）。
+    /// <para>2026-12-13（v1.5.0）从"默认关"改成"默认开"：用户口径"正式版的默认设置要和我自己
+    /// 现在用的那套一样"，他存档里这条是 <c>true</c>。只动默认值，开关逻辑一字未改。</para></summary>
+    public static bool Enabled = true;
 
     /// <summary>剧情 CG 期间静默（2026-12-05 用户要求：「进入剧情 cg 的状态下不能再播报了，影响玩家看
     /// boss 剧情；剧情结束后就恢复」）。

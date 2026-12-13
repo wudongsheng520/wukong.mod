@@ -350,7 +350,10 @@ public static class SettingsRegistry
         Int(battle, "battle.attackAlertVolume", "攻击预警提示音音量",
             50, 0, 100, 1, "%",
             () => SpatialBeep.DodgeVolume, v => SpatialBeep.SetDodgeVolume(v));
-        Bool(battle, "battle.damageSpeech", "伤害播报", true,
+        // 2026-12-13（v1.5.0）：默认值跟着用户实机那套走 —— 他 WkConfig.json 里 `battle.damageSpeech`
+        // 是 false（伤害播报太吵，自己关了），这里默认值跟着改成 false。模块字段
+        // （BattleSpeaker.Enabled）同步改成 false，因为读不到配置时贴的是字段默认值、不是这个默认值。
+        Bool(battle, "battle.damageSpeech", "伤害播报", false,
             () => BattleSpeaker.Enabled, BattleSpeaker.SetEnabled);
         Bool(battle, "battle.scanAmbient", "环境生物扫描", false,
             () => EnvironmentScanner.ScanAmbientCreatures, EnvironmentScanner.SetScanAmbient);
@@ -363,9 +366,10 @@ public static class SettingsRegistry
         // 本开关只读扫战场，不装锁槽、不起导航、不动锁定状态（"\"/G 那两条按键播报也没碰）。
         // 没做快捷键：不跟"\"、G 抢键，也免得战斗中误触。实现见 BM\Battle\CombatTracker.cs。
         // 注意：这里的字段名与本类同名的类会冲突，所以下面的回调写全名 global::WkAccess.BM.Battle.CombatTracker。
-        CombatTracker = Bool(battle, "battle.combatTracker", "战斗追踪", false,
+        CombatTracker = Bool(battle, "battle.combatTracker", "战斗追踪", true,
             () => global::WkAccess.BM.Battle.CombatTracker.Enabled,
             global::WkAccess.BM.Battle.CombatTracker.SetEnabled);
+        // 2026-12-13（v1.5.0）：默认值 true（用户实机那条是开的；字段默认值同步改了）。
         // 跟随锁定怪物（2026-10-27 用户需求；计划与口径定稿 docs\跟随锁定怪物-计划-20261027.md）：
         // **紧跟「战斗追踪」之后**（本组第 14 条；2026-12-05 上面插了「攻击预警提示音效」，从 13 挪到 14），
         // 前面各条的位置一个不动。
@@ -375,9 +379,10 @@ public static class SettingsRegistry
         // **全程不轮询**（用户明确口径）：回锁只由"目标的状态层变化"与"玩家扫到它"两处触发。
         // 开关打开那一刻如果正锁着一只，立刻开始跟。实现见 BM\Battle\FollowLock.cs。
         // 注意：这里的字段名与本类同名的类会冲突，所以回调写全名 global::WkAccess.BM.Battle.FollowLock。
-        FollowLock = Bool(battle, "battle.followLock", "跟随锁定怪物", false,
+        FollowLock = Bool(battle, "battle.followLock", "跟随锁定怪物", true,
             () => global::WkAccess.BM.Battle.FollowLock.Enabled,
             global::WkAccess.BM.Battle.FollowLock.SetEnabled);
+        // 2026-12-13（v1.5.0）：默认值 true（用户实机那条是开的；字段默认值同步改了）。
         // 复查播报记录**不进面板**（2026-09-23 用户明确要求）：它继续只用 Ctrl+L 一条路，
         // 面板与复查不共享任何状态。原来这里挂过一个"复查播报记录"动作条目，已按用户要求撤掉。
 
@@ -395,7 +400,9 @@ public static class SettingsRegistry
             AutoPath.SetEnabledFromConfig);
         autoPath.VetoSetBool = on => (on && !AutoPath.CanEnable) ? "需开启声呐导航" : null;
 
-        Bool(nav, "nav.beacon", "声呐导航", false,
+        // 2026-12-13（v1.5.0）：默认值改成 true（用户实机那条是开的，导航一进游戏就有声呐）。
+        // 模块字段 NavigationBeacon._enabled 同步改成 true。
+        Bool(nav, "nav.beacon", "声呐导航", true,
             () => NavigationBeacon.IsEnabled, NavigationBeacon.SetEnabled);
 
         // 声呐音色（2026-10-27 用户需求）：两种音色自己切——「低沉」= 现在这版「扫建筑」闷咚（默认），
@@ -459,7 +466,9 @@ public static class SettingsRegistry
         //      ＋不叠"越远越闷"那道额外压低**（两处都在 SpatialBeep 里，只影响这一路：
         //      8 米以内一字未变，150 米外响 3.3 倍，远近落差仍在）。
         //      用户明确**不要"响铃间隔"那一条**：节拍是算出来的（随距离），不是设的。
-        Bool(nav, "nav.marker", "路标声呐", false,
+        // 2026-12-13（v1.5.0）：默认值改成 true（用户实机那条是开的；临时开关仍要玩家自己按退格/LT）。
+        // 模块字段 WaypointSonar.Enabled 同步改成 true。
+        Bool(nav, "nav.marker", "路标声呐", true,
             () => WaypointSonar.Enabled, WaypointSonar.SetEnabled);
         Int(nav, "nav.markerVolume", "路标声呐音量",
             100, 0, 100, 1, "%",
