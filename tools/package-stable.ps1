@@ -152,7 +152,21 @@ Copy-Item $runtimeHooks.FullName "$stage\b1\Binaries\Win64" -Force
 Write-Host "  [i] bin64 根随包: $($runtimeHooks.Name -join ', ')" -ForegroundColor DarkGray
 
 # ② 加载器框架
+#    ★ 2026-12-13 加前提检查：这一段是从**游戏目录**镜像上游的加载器，仓库里没有原件。
+#      如果玩家（或我们自己测卸载）刚把 mod 从游戏目录里卸掉了，这里会以一个难看的
+#      "Cannot find path ... 0Harmony.dll" 中止，而且那时候已经浪费了一次构建。
+#      现在先一口气把 9 个文件点一遍，缺哪个直接说清楚该干什么。
 $loader = Join-Path $bin64 'CSharpLoader'
+$loaderFiles = @('0Harmony.dll', 'CSharpManager.bin', 'CSharpModBase.dll',
+                 'Mono.Cecil.dll', 'Mono.Cecil.Mdb.dll', 'Mono.Cecil.Pdb.dll',
+                 'Mono.Cecil.Rocks.dll', 'SharpDX.dll', 'SharpDX.XInput.dll')
+$loaderMissing = @()
+foreach ($n in $loaderFiles) { if (-not (Test-Path (Join-Path $loader $n))) { $loaderMissing += $n } }
+if ($loaderMissing.Count -gt 0) {
+    throw ("游戏目录里没有加载器框架（这些文件不在 " + $loader + "）：`n  " + ($loaderMissing -join "`n  ") +
+           "`n打包脚本要从游戏目录镜像上游的加载器，仓库里没有原件。`n" +
+           "  处理办法：把压缩包里的 b1 先装/解压进游戏目录（或跑一次 tools\installer 里编出来的安装器），再打包。")
+}
 Copy-Item "$loader\0Harmony.dll", "$loader\CSharpManager.bin", "$loader\CSharpModBase.dll", `
           "$loader\Mono.Cecil.dll", "$loader\Mono.Cecil.Mdb.dll", "$loader\Mono.Cecil.Pdb.dll", `
           "$loader\Mono.Cecil.Rocks.dll", "$loader\SharpDX.dll", "$loader\SharpDX.XInput.dll" $loaderDst
