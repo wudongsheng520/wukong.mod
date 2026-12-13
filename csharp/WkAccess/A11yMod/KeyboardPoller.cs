@@ -76,6 +76,10 @@ namespace WkAccess.A11yMod;
 /// </summary>
 internal static class KeyboardPoller
 {
+    /// <summary>任一键松开（游戏自己的 <c>Evt_OnKeyUpEvent</c>，什么键都广播）。
+    /// 用途：亮度滑条数值播报——按住期间一声不响，松手那一下才报最终值。</summary>
+    public static event Action<FKey>? OnAnyKeyUp;
+
     const int VK_SHIFT = 0x10;
     const int VK_CONTROL = 0x11;
     const int VK_MENU = 0x12;   // Alt
@@ -287,6 +291,8 @@ internal static class KeyboardPoller
             var key = UGSE_EngineFuncLib.GetInputKey(e);
             // 账本先复位（改键态里按下的那些键也要复位，不然改键结束后"第一下"会被当成自动重复吞掉）
             if (_down.ContainsKey(key)) _down[key] = false;
+            // 广播"某个键松开了"（亮度滑条的数值播报用它：按住期间一声不响，松手才报最终值）
+            try { OnAnyKeyUp?.Invoke(key); } catch { }
             if (KeyCapture.IsActive) { KeyCapture.ClearPress(); return; }   // 改键态：松开只复位提示
             if (!_upSeen.Add(key)) return;   // 没绑过/没记过账的键：静默（与按下那条同口径）
             A11yLog.Info($"[键位] ✅ 首次收到按键松开事件: {key}（自动重复判定靠它复位）");

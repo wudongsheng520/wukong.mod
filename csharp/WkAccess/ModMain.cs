@@ -155,9 +155,10 @@ public sealed class WkAccess : ICSharpMod
         EditionAwardSpeaker.OnItemChanged += _onEditionItemChanged;
         _onSliderEnter = () => A11yTolk.Speak(BrightnessSpeaker.InitSettingEntryText(), true);
         SliderPageDetector.OnSliderEnter += _onSliderEnter;
-        // 亮度数值朗读（2026-12-13 用户需求）：页 37（设置 → 亮度校准）与页 34（首次设置那一步）
-        // 的滑条都是 DSSlider.Percent，订游戏自己那条 prop，左右键改一次念一次；进页 37 先报当前值。
+        // 亮度数值朗读 + 设置菜单数值行朗读（2026-12-13）：都只在自家的键盘事件上跑，
+        // 松开左/右那一刻读一次界面上的值。零订阅、零每帧、零写入。
         BrightnessSpeaker.Init();
+        SettingsRowSpeaker.Init();
         _onShopAnnounce = (text) => A11yTolk.Speak(text, true);
         ShopAnnouncer.OnAnnounce += _onShopAnnounce;
         _onSoulCollectAnnounce = (text) => A11yTolk.Speak(text, true);
@@ -293,10 +294,9 @@ public sealed class WkAccess : ICSharpMod
         GuidePopboxPatch.Apply(_harmony);
         InitSettingPatch.Apply(_harmony);
 
-        // 亮度滑条的"值变了"改挂 DSQuanController.SetNum 后置（2026-12-13）：页 37/34 那条
-        // Percent prop 的 OnValueChanged 在实机上一声不响（值到底有没有变也看不出来），
-        // SetNum 是游戏改滑条值的唯一出口，钉在那儿最稳。详见补丁类注释。
-        BrightnessSliderPatch.Apply(_harmony);
+        // 亮度滑条的数值朗读与存档补写**不在这里挂钩子**（2026-12-13 定）：见 BrightnessSpeaker，
+        // 只在本仓自己的键盘事件里、松开方向键那一刻读一次值、补存一次真值，不挂补丁、不订阅、不写状态。
+        // （原因：加载器 EnableJit=1 下这一页的回调收到的是 0，游戏自己存进去永远是 0；详见该类注释。）
 
         // 设置 → 语言列表（15 项）朗读（2026-12-09）：这一页只有国旗没有文字，15 行文本全是
         // 蓝图模板占位值。钩 VIModeBtnItem.InitDataStore（建行，一页 15 次＝"这个按钮是第几项"）
@@ -540,7 +540,8 @@ public sealed class WkAccess : ICSharpMod
         LearnTalentAnnouncer.OnDetailReady -= OnLearnTalentDetail;
         if (_onEditionItemChanged != null) EditionAwardSpeaker.OnItemChanged -= _onEditionItemChanged;
         if (_onSliderEnter != null) SliderPageDetector.OnSliderEnter -= _onSliderEnter;
-        BrightnessSpeaker.Stop();   // 亮度数值朗读（2026-12-13）：退订滑条 prop + 摘页构造订阅
+        BrightnessSpeaker.Stop();     // 亮度数值朗读（2026-12-13）：摘掉自家键盘事件订阅
+        SettingsRowSpeaker.Stop();    // 设置菜单数值行朗读（2026-12-13）：同上
         if (_onShopAnnounce != null) ShopAnnouncer.OnAnnounce -= _onShopAnnounce;
         if (_onSoulCollectAnnounce != null) SoulCollectAnnouncer.OnAnnounce -= _onSoulCollectAnnounce;
         if (_onWeaponBuildAnnounce != null) WeaponBuildAnnouncer.OnAnnounce -= _onWeaponBuildAnnounce;

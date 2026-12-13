@@ -31,6 +31,11 @@ static class H_FocusEnter
             if (gsid < 0) return;
             var cn = WkUtils.GetClassName(__instance);
 
+            // 设置菜单里能改值的行（滑动条 / 左右切换 / 下拉）：记下控件与它当前的值。
+            // 之后松开左/右那一下，由 SettingsRowSpeaker 读一次新值念出来
+            //（不订阅游戏的 prop、不挂补丁，见该类注释）。
+            SettingsRowSpeaker.NoteFocus(__instance, cn);
+
             // 商店商品格子 + 装备商店/披挂铸造格子（2026-08-16 起跳过昂贵文本提取；
             // 2026-08-27 改造：商品朗读从轮询改为聚焦事件驱动——ShopAnnouncer.NotifyCellFocus
             // 直接读 CurEntryItemObj → 商品名/价格/行列（GetIndexForItem 权威索引），
