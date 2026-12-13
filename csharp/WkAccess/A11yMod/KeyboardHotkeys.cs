@@ -253,7 +253,8 @@ internal static class KeyboardHotkeys
     // 想解某一个槽、又不是刚扫到的那个：先把那一类扫一下（U/O/I）再按回车，
     // 或者直接 Alt+回车 全解。
 
-    /// <summary>回车（世界里）：锁定"刚扫到的那个目标"——**按最后扫到的是哪一类分发**
+    /// <summary>锁定（世界里，出厂默认 = 回车；2026-12-13 起玩家可以在「键位设置」里改）：
+    /// 锁定"刚扫到的那个目标"——**按最后扫到的是哪一类分发**
     /// （2026-10-04 用户要求把锁定统一到回车上，原话见 <c>docs/键盘键位表-20261003.md</c> §十二）：
     /// <list type="bullet">
     /// <item>最后扫到的是<b>怪</b>（<c>I</c>）→ <see cref="GameTargetLock.LockScannedEnemy"/>：
@@ -269,14 +270,17 @@ internal static class KeyboardHotkeys
     /// 见上面那段注释）。
     ///
     /// <para>守卫：与其它世界键同一套（非游戏内/教学图/输入型页面/mod 的门），另加两条——
-    /// CG 中不响应；游戏窗口不在前台不响应（回车在别的窗口里是常用键，绝不能在那边"顺手锁个怪"）。
-    /// mod 自己的门里回车仍是"确认"，分发在 <see cref="KeyBindings.OnEnterOrClearReview"/> 里排在前面。</para></summary>
+    /// CG 中不响应；游戏窗口不在前台不响应（这一条在别的窗口里是常用键，绝不能在那边"顺手锁个怪"）。
+    /// mod 自己的门里回车仍是"确认"：那一下由 <see cref="KeyBindings.TryFixedMenuEnter"/> 在派发前
+    /// 先吃掉，轮不到这条（2026-12-13 拆开；本条的键可由玩家改，菜单确认固定在回车）。</para></summary>
     public static void LockScannedTarget()
     {
-        Fire("回车 锁定刚扫到的目标");
-        if (!WorldKeyOk("回车 锁定刚扫到的目标")) return;
-        if (CgSpeaker.IsInCg) { A11yLog.Info("[键位] 回车 忽略: 剧情 CG 中"); return; }
-        if (!GameWindow.IsForeground()) { A11yLog.Info("[键位] 回车 忽略: 游戏窗口不在前台"); return; }
+        // 台词/日志里的键名现取（2026-12-13 起这一条玩家可以改键，见 KeyTable.KeyTextOf）
+        var k = KeyTable.KeyTextOf("kb.world.lock");
+        Fire($"{k} 锁定刚扫到的目标");
+        if (!WorldKeyOk($"{k} 锁定刚扫到的目标")) return;
+        if (CgSpeaker.IsInCg) { A11yLog.Info($"[键位] {k} 忽略: 剧情 CG 中"); return; }
+        if (!GameWindow.IsForeground()) { A11yLog.Info($"[键位] {k} 忽略: 游戏窗口不在前台"); return; }
 
         switch (EnvironmentScanner.LastSpokenKind)
         {
@@ -290,7 +294,7 @@ internal static class KeyboardHotkeys
                 NavMenu.ToggleScannedInteract();
                 return;
             default:
-                A11yLog.Info("[键位] 回车 锁定: 这次会话还没扫过任何目标");
+                A11yLog.Info($"[键位] {k} 锁定: 这次会话还没扫过任何目标");
                 A11yTolk.Speak("先按 U、I、O 扫一个目标", interrupt: true);
                 return;
         }
@@ -306,7 +310,7 @@ internal static class KeyboardHotkeys
     /// （用户锁了一堆目标后进了背包，出来前想清干净，这时候按不动才奇怪）。</para></summary>
     public static void UnlockAllLocks()
     {
-        Fire("Alt+Enter 解锁全部");
+        Fire($"{KeyTable.KeyTextOf("kb.lock.unlockAll")} 解锁全部");
         NavMenu.UnlockAll();
     }
 
@@ -325,10 +329,11 @@ internal static class KeyboardHotkeys
     /// 一个锁都没有、目标已死/已消失、跨图 → 出声拒绝（<c>NavMenu.OnCurrentLockTeleportRequest</c>）。</para></summary>
     public static void TeleportToLockedTarget()
     {
-        Fire("Shift+回车 传送到锁定目标");
-        if (!WorldKeyOk("Shift+回车 传送到锁定目标")) return;
-        if (CgSpeaker.IsInCg) { A11yLog.Info("[键位] Shift+回车 忽略: 剧情 CG 中"); return; }
-        if (!GameWindow.IsForeground()) { A11yLog.Info("[键位] Shift+回车 忽略: 游戏窗口不在前台"); return; }
+        var k = KeyTable.KeyTextOf("kb.lock.teleport");
+        Fire($"{k} 传送到锁定目标");
+        if (!WorldKeyOk($"{k} 传送到锁定目标")) return;
+        if (CgSpeaker.IsInCg) { A11yLog.Info($"[键位] {k} 忽略: 剧情 CG 中"); return; }
+        if (!GameWindow.IsForeground()) { A11yLog.Info($"[键位] {k} 忽略: 游戏窗口不在前台"); return; }
         NavMenu.OnCurrentLockTeleportRequest();
     }
 

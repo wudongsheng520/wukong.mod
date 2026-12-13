@@ -200,9 +200,6 @@ internal static class KeyboardPoller
         _subscribed = false;
     }
 
-    /// <summary>此刻物理按住的 Ctrl（复查门内"Ctrl+回车=清空"要问的就是这一下）。</summary>
-    public static bool CtrlHeld() => KeyDown(VK_CONTROL);
-
     /// <summary>按下（每个键只认一次：自动重复由 <see cref="_down"/> 表丢掉）。</summary>
     static void OnKeyDown(FKeyEvent e)
     {
@@ -249,6 +246,15 @@ internal static class KeyboardPoller
             }
 
             bool shift = KeyDown(VK_SHIFT), ctrl = KeyDown(VK_CONTROL), alt = KeyDown(VK_MENU);
+
+            // 固定键「回车 = 门内确认」先问一句（2026-12-13 从 kb.world.lock 里拆出来）：
+            // 返回真 = 这一下已经被某一扇门吃掉；返回假 = 门都没开，往下交给表里的「锁定目标」。
+            if (KeyBindings.TryFixedMenuEnter(key, shift, ctrl, alt))
+            {
+                A11yLog.Info($"[键位] 按下: 菜单确认（{Mods(shift, ctrl, alt)}）");
+                return;
+            }
+
             var hit = KeyTable.Match(key, shift, ctrl, alt);
             if (hit == null)
             {

@@ -147,7 +147,7 @@ internal static class MainLineChainRecorder
     }
 
     /// <summary>回车：菜单开着就地开跑（返回 true = 这一下被吃掉了，世界里不锁目标）。
-    /// 必须排在 <c>KeyBindings.OnEnterOrClearReview</c> 的"世界里锁定目标"那一支<b>之前</b>。</summary>
+    /// 由 <c>KeyBindings.TryFixedMenuEnter</c> 在"世界里锁定目标"那一支<b>之前</b>调。</summary>
     public static bool HandleEnter()
     {
         if (!_menuOpen) return false;

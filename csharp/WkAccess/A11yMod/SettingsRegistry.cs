@@ -807,8 +807,10 @@ public static class SettingsRegistry
     }
 
     /// <summary>改键成功之后：写表（<see cref="KeyTable.SetKey"/> 里同时落盘与重建索引）→ 播报一句
-    /// 「功能名 + 新键」；撞了别人的键就在末尾补最短半句"，与XX重复"（<b>照存不拦</b>，
-    /// 玩家自己负责——方案乙口径，用户 2026-10-11 拍板）。
+    /// 「功能名 + 新键」。
+    ///
+    /// <para><b>撞键走不到这里</b>：一个键位组合已经被别的功能占着时，<c>KeyCapture.TryKeyDown</c>
+    /// 当场就拦下来、根本不回调（2026-12-13 用户拍板；原来是照存不拦、末尾补半句"，与XX重复"）。</para>
     ///
     /// <para>成功播报<b>只有这一句</b>，不补"已生效/已保存"之类（计划 §二 定稿）。按住型
     /// （<c>J</c>/<c>K</c>）也走这里，它是在<b>按下那一刻</b>念的（松手不会再念——收键口只认按下沿）。</para></summary>
@@ -821,10 +823,7 @@ public static class SettingsRegistry
                             ctrl ? KeyTable.Req.Yes : KeyTable.Req.No,
                             alt ? KeyTable.Req.Yes : KeyTable.Req.No);
 
-            var text = KeyTable.Describe(e);
-            var dup = KeyTable.FirstOccupied(e.Id, e.Key, e.Shift, e.Ctrl, e.Alt);
-            A11yTolk.Speak(dup == null ? $"{e.Name} {text}" : $"{e.Name} {text}，与{dup.Name}重复",
-                           interrupt: true, bypassSuppress: true);
+            A11yTolk.Speak($"{e.Name} {KeyTable.Describe(e)}", interrupt: true, bypassSuppress: true);
         }
         catch (Exception ex) { A11yLog.Error($"[键位设置] 改键失败 {e.Id}: {ex.Message}"); }
     }

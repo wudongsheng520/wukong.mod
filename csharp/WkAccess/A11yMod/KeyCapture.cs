@@ -16,12 +16,13 @@ namespace WkAccess.A11yMod;
 /// 所以"只收键盘键"天然成立；只在玩家按了鼠标/手柄时由 <c>MouseHoldKeys</c> 来问一句
 /// （<see cref="TryAnnounceEditing"/>），补一句"只支持键盘键"。</para>
 ///
-/// <para><b>规矩（用户 2026-10-11 定稿，见 <c>docs/键位自定义-实施计划.md</c> §二、§四）</b>：
+/// <para><b>规矩（用户 2026-10-11 定稿、2026-12-13 改了一条，见 <c>docs/键位自定义-实施计划.md</c> §二、§四）</b>：
 /// ① 最多一个修饰键（Shift/Ctrl/Alt 任选其一 + 一个主键，三键组合不收）；
 /// ② 修饰键单独按不算主键，提示"请再按一个主键"、仍在改键态；
 /// ③ 按到表外的键 → "这个键暂不支持"，仍在改键态；
 /// ④ 成功 = 立刻生效 + 立刻落盘，播报只有一句「功能名 + 新键」；
-/// ⑤ 绑到别人已经占着的键 → 末尾补半句"，与XX重复"，照存不拦（前面那个条目先登记先赢）；
+/// ⑤ <b>绑到别人已经占着的键位组合 → 拦下来</b>，念"某某键，某某功能在用，换个键"，仍停在改键态
+/// （2026-12-13 用户改的口径：一个键位组合只归一个功能，先占着的"暂时定死"；原来是照存不拦、只补半句"重复"）；
 /// ⑥ 按住型（<c>J</c>/<c>K</c>）成功台词照旧念功能名，玩家是<b>按下那一刻</b>听见的（不在松开时念）。</para>
 /// </summary>
 internal static class KeyCapture
@@ -83,6 +84,18 @@ internal static class KeyCapture
 
         if (ModOf(key) != 0) { _pendingMod = ModOf(key); return true; }   // 只按了修饰键：继续等主键
 
+        // 退格 / ESC = **取消改键**（2026-10-11 计划 §二 定稿：退格取消回列表、ESC 第一下取消、
+        // 第二下才关菜单）。2026-12-13 补上实现：这两颗键以前会一路走到下面"当新键用"，
+        // 撞键拦截上来之后更会被念成"Esc键，Esc在用，换个键"，所以必须在收键口第一道就认成取消。
+        if (key.Equals(EKeys.BackSpace) || key.Equals(EKeys.Escape))
+        {
+            bool esc = key.Equals(EKeys.Escape);
+            Cancel();
+            Speak("已取消改键");
+            A11yLog.Info($"[改键] {(esc ? "ESC" : "退格")} 取消改键（不写任何东西）");
+            return true;
+        }
+
         bool shift = Held(VK_SHIFT), ctrl = Held(VK_CONTROL), alt = Held(VK_MENU);
         if (_pendingMod != 0)   // 先按了修饰键、又按主键：这一次主键要按着那个修饰键才算
         {
@@ -94,6 +107,22 @@ internal static class KeyCapture
         {
             // 表外的键（本仓库 USharp 封装没给 EKeys 常量的那些）：不写、不退态，让玩家再按一个
             Speak("这个键暂不支持，请再按一个键");
+            return true;
+        }
+
+        // ⑤ 撞键一律拦下（2026-12-13 用户拍板：一个键/组合键只归一个功能，"暂时定死"，
+        // 别的功能再想用它就拦下来并说清楚是谁在用）。判据是 FirstOverlap 的"能不能同时命中"，
+        // 不只是"一模一样"——会被先登记那条盖住的（例如裸键吃掉 Ctrl+组合键）也算撞。
+        // 拦下时**不退出改键态、不写配置**（和"只按了修饰键""表外的键"同一类处理）。
+        var shiftReq = shift ? KeyTable.Req.Yes : KeyTable.Req.No;
+        var ctrlReq = ctrl ? KeyTable.Req.Yes : KeyTable.Req.No;
+        var altReq = alt ? KeyTable.Req.Yes : KeyTable.Req.No;
+        var dup = KeyTable.FirstOverlap(EditingId ?? "", editable.Value, shiftReq, ctrlReq, altReq);
+        if (dup != null)
+        {
+            Speak($"{KeyTable.Describe(editable.Value, shiftReq, ctrlReq, altReq)}，{dup.Name}在用，换个键");
+            A11yLog.Info($"[改键] 拒绝：{KeyTable.Describe(editable.Value, shiftReq, ctrlReq, altReq)} "
+                         + $"已被 {dup.Name}（{dup.Id}）占用");
             return true;
         }
 

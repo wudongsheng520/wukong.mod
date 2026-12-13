@@ -99,12 +99,14 @@ internal static class KeyBindings
     /// 一个键只干一件事的（G/H/N/L/F2/F3/PageUp/PageDown…）保持出厂默认全 Any 不动。
     /// 动作照旧排队到游戏线程（<c>KeyboardPoller</c> 里调 <c>Utils.TryRunOnGameThread</c>），线程亲和性不变。</para>
     ///
-    /// <para><b>本轮哪些不给玩家改</b>（计划 §六）：与游戏撞车那 8 键（回车三条、方向键、退格、ESC、E）
+    /// <para><b>本轮哪些不给玩家改</b>（计划 §六）：与游戏撞车的那批（方向键、退格、ESC、E）
     /// 与开发键（<c>Ctrl+E</c>/<c>Ctrl+Z</c> 四路）登记成 <c>playerEditable: false</c>——
-    /// 功能一字不改，只是不进「键位设置」界面。</para></summary>
+    /// 功能一字不改，只是不进「键位设置」界面。
+    /// <para>2026-12-13 变更：<b>回车那三条（锁定/传送/解锁全部）改成玩家可改</b>（用户拍板），
+    /// 它们之间与其它功能键之间一律"一个键位组合只归一个功能"，撞了在改键时当场拦下。</para></summary>
     public static void RegisterAll()
     {
-        // ══ 以下 22 条 = 玩家能在「键位设置」里改的那些（F3 → 键位设置 → 分类顺序照下面走）════
+        // ══ 以下 = 玩家能在「键位设置」里改的那些（F3 → 键位设置 → 分类顺序照下面走）════
         // 登记顺序 = 菜单里的显示顺序（用户 2026-10-11 定稿：扫描 6 → 播报 6 → 菜单与操作 9，
         // 播报那一组 2026-10-13 多了一条 Shift+H＝气力/神力，2026-11-29 再多一条 Alt+F1＝实时帧率播报，2026-12-09 该条改绑 Ctrl+F1），
         // 不是按"键"归堆、也不是按历史改动顺序。同一物理键上的多条靠修饰键区分，
@@ -245,6 +247,22 @@ internal static class KeyBindings
         KeyTable.Add("kb.camera.recenter.colon", "视角回中（Shift+分号）", EKeys.Colon,
                      OnShiftSemicolonRecenter, playerEditable: false);
 
+        // ══ 回车那三条（锁定/传送/解锁全部）：2026-12-13 起玩家可改 ══
+        // 这一条键上挂三个动作，所以必须写死修饰键要求（全表唯一"不敢不写"的一组）：
+        //   回车       = 世界里锁定刚扫到的目标
+        //   Shift+回车 = 传送到当前锁定目标（要求 Shift、且不按 Alt/Ctrl）
+        //   Alt+回车   = 解锁全部锁定目标（要求 Alt、且不按 Shift/Ctrl）
+        // 三个修饰键必须全写死：漏写一个，这条全 Any 的裸键就会把同键上的另两条整条吃掉
+        // （2026-10-11 玩家反馈"Shift+回车 / Alt+回车 双双失灵"的正是这个）。
+        // 三条各自独立改（要改哪个改哪个，互不联动——用户 2026-12-13 拍板）。
+        // 「门内回车 = 确认」不在这三条里，它是写死的固定键——见 TryFixedMenuEnter。
+        KeyTable.Add("kb.world.lock", "锁定目标", EKeys.Enter, KeyboardHotkeys.LockScannedTarget,
+                     shift: KeyTable.Req.No, ctrl: KeyTable.Req.No, alt: KeyTable.Req.No);
+        KeyTable.Add("kb.lock.teleport", "传送到锁定目标", EKeys.Enter, KeyboardHotkeys.TeleportToLockedTarget,
+                     shift: KeyTable.Req.Yes, ctrl: KeyTable.Req.No, alt: KeyTable.Req.No);
+        KeyTable.Add("kb.lock.unlockAll", "解锁全部目标", EKeys.Enter, KeyboardHotkeys.UnlockAllLocks,
+                     shift: KeyTable.Req.No, ctrl: KeyTable.Req.No, alt: KeyTable.Req.Yes);
+
         // ══ 以下 = 不开放给玩家改的键（与游戏撞车的那批 + 开发键）════
         // 功能一字不改，只是 playerEditable: false → 不进「键位设置」界面。
         // 上下左右 → 复查门 > 设置菜单 > 披挂页属性菜单 > 剧情菜单（前一扇开着，后面的就听不见）。
@@ -256,30 +274,16 @@ internal static class KeyBindings
         KeyTable.Add("kb.key.down", "方向下", EKeys.Down, OnDownKey, playerEditable: false);
         KeyTable.Add("kb.key.left", "方向左", EKeys.Left, OnLeftKey, playerEditable: false);
         KeyTable.Add("kb.key.right", "方向右", EKeys.Right, OnRightKey, playerEditable: false);
-        // 回车这一条键上挂三个动作，所以必须写死修饰键要求（全表唯一"不敢不写"的一组）：
-        //   回车       = 门内：开关/进入/执行/清空；四扇门都不开：锁定刚扫到的目标。
-        //                **不排除 Ctrl** —— 复查门内 Ctrl+回车 = 清空记录（老那套要求修饰键精确相等，
-        //                所以那一下其实从来没触发过；现在同一拍读 Ctrl，它才真的能用）。
-        //                Shift/Alt 必须明写"不许按"（2026-10-11 修正）：漏写时 Shift+回车 与 Alt+回车
-        //                都被这一条全 Any 的裸键吃掉，两条组合键双双失效（玩家反馈的正是这个）。
-        //   Shift+回车 = 传送到当前锁定目标（要求 Shift、且不按 Alt）
-        //   Alt+回车   = 解锁全部锁定目标（要求 Alt、且不按 Shift）
-        KeyTable.Add("kb.world.lock", "回车（锁定）", EKeys.Enter, OnEnterOrClearReview,
-                     shift: KeyTable.Req.No, alt: KeyTable.Req.No, playerEditable: false);
-        KeyTable.Add("kb.lock.teleport", "Shift+回车", EKeys.Enter, KeyboardHotkeys.TeleportToLockedTarget,
-                     shift: KeyTable.Req.Yes, playerEditable: false);
-        KeyTable.Add("kb.lock.unlockAll", "Alt+回车", EKeys.Enter, KeyboardHotkeys.UnlockAllLocks,
-                     alt: KeyTable.Req.Yes, playerEditable: false);
         // 退格（Backspace）：mod 的门开着 → 老行为（设置菜单逐层退 / 关复查门）；
         // 门没开而在游戏界面里 → 当手柄 B 用：先试"子菜单退一层"（土地庙/申猴/复战结算那三处页面的菜单树，
         // 键盘版 FMenuHelper.TryBack，见 MenuTreeBack），退不动再注入一下鼠标右键
         // （= 游戏自己的 IA_GSUIBack = 返回上一层/关页面，2026-10-05 用户要求；
         // 2026-10-06 用户选"方案A"补上退一层，见 UIActionBack 与 docs/键盘键位表-20261003.md §十九）。
-        // 改键态里它另有身份（= 取消改键），那一条在 KeyboardPoller 里判在派发之前。
+        // 改键态里它另有身份（= 取消改键）：2026-12-13 起在 KeyCapture 收键口第一道就拦掉，走不到这里。
         KeyTable.Add("kb.ui.back", "退格", EKeys.BackSpace, UIActionBack.OnBackspace, playerEditable: false);
         // ESC → 直接关掉此刻开着的 mod 门（设置菜单 / 复查门），2026-10-04 深夜用户追加，见 OnEscapeKey。
         // 用户明确知道会与游戏自己的 ESC（返回/暂停）撞车，还是要这一条。
-        // 改键态里它另有身份（= 取消改键，见 KeyBindings.OnEscapeKey）。
+        // 改键态里它另有身份（= 取消改键，同样在 KeyCapture 收键口第一道处理）。
         KeyTable.Add("kb.door.close", "ESC", EKeys.Escape, OnEscapeKey, playerEditable: false);
         // E 剧情菜单内确认当前项（只在 mod 自己的菜单里响应；游戏里 E 是交互键，绝不碰）。
         // 明确排掉 Ctrl：它跟开发键 Ctrl+E / Ctrl+Shift+E 共用一个键（稳定版没有那两条，排掉也无害）。
@@ -363,7 +367,7 @@ internal static class KeyBindings
         // Ctrl+Shift+F4 立刻停；退格取消；ESC 关门。跑批本体在 BM\Diag\MainLineChainRecorder.cs。
         // **Ctrl+F4 那条也必须明写 shift/alt: No**（2026-10-11 那条老坑）：不写的话它会顺带吃掉
         // Ctrl+Shift+F4，停止键当场失效（同 Ctrl+E / Ctrl+Shift+E 那对的处理）。
-        // 它还会往 KeyBindings.OnEnterOrClearReview 的分发链里加一支（排在"世界里锁定目标"之前）、
+        // 它还会往 KeyBindings.TryFixedMenuEnter 的分发链里加一支（排在"世界里锁定目标"之前）、
         // 往 ↑↓ 与退格/ESC 各加一支——都只在菜单开着时响应，别的时候一个字节都不动。
         KeyTable.Add("kb.diag.chainMenu", "Ctrl+F4 主线串链", EKeys.F4, MainLineChainRecorder.OnHotkey,
                      shift: KeyTable.Req.No, ctrl: KeyTable.Req.Yes, alt: KeyTable.Req.No, playerEditable: false);
@@ -432,11 +436,11 @@ internal static class KeyBindings
     {
         try
         {
-            // 改键态：ESC 的第一下是"取消改键"（不写任何东西），第二下才轮到关菜单
-            // （2026-10-11 用户定稿，见 docs/键位自定义-实施计划.md §二）
+            // 改键态里 ESC 由 KeyCapture 自己认成"取消改键"（2026-12-13 起在收键口第一道处理，
+            // 这里只在它没挡住时兜底一次，防止哪天收键口顺序变了把菜单一起关掉）
             if (KeyCapture.IsActive)
             {
-                A11yLog.Info("[键位] ESC 取消改键");
+                A11yLog.Info("[键位] ESC 取消改键（兜底：正常应在 KeyCapture 里就吃掉）");
                 KeyCapture.Cancel();
                 A11yTolk.Speak("已取消改键", interrupt: true, bypassSuppress: true);
                 return;
@@ -558,49 +562,47 @@ internal static class KeyBindings
         catch (Exception ex) { A11yLog.Error($"[键位] E 处理异常: {ex.Message}"); }
     }
 
-    /// <summary>回车：复查门开着 → <b>Ctrl+回车</b> 清空记录（不按 Ctrl 则静默不动作）；
-    /// 设置菜单开着 → 交给设置菜单（开关/进入/执行）；
-    /// 剧情菜单/传送确认框 → 与 E 同款（确认当前项 / 执行传送）；
-    /// <b>四扇门都不开 → 世界里锁定"刚扫到的那个目标"</b>（2026-10-04 用户需求，
-    /// <see cref="KeyboardHotkeys.LockScannedTarget"/>：按最后一次扫描的类型分发——
-    /// 怪走游戏自己的锁定系统，建筑/交互物走 mod 自己的锁槽）。
+    /// <summary><b>固定键「回车 = 门内确认」</b>：由 <see cref="KeyboardPoller"/> 在派发之前先问一句
+    /// （2026-12-13 从原来的 <c>kb.world.lock</c> 里拆出来，见 <see cref="RegisterAll"/> 回车那组的注释）。
+    ///
+    /// <para><b>认哪些</b>：只认 Shift/Alt 都没按的回车（那两条组合键是表里的另外两条）；
+    /// 命中顺序：复查门（Ctrl+回车 = 清空记录，不按 Ctrl 则静默）→ 设置菜单 →
+    /// 剧情菜单/传送确认框 → 串链菜单（开发功能）。<b>门都没开就返回假</b>，这一下交给表里的
+    /// 「锁定目标」——所以玩家把「锁定」改到 F 之后，mod 菜单里的确认仍然是回车
+    /// （用户 2026-12-13 的选择：菜单永远用回车）。</para>
+    ///
     /// <para>为什么清空藏在"Ctrl+回车"里：清空不可逆，而回车是门内最顺手的键，单按回车就清太容易误清；
-    /// 加一个 Ctrl 等于"两道手"，且只在复查门内有效（<see cref="ReviewMode.ClearAll"/> 自己还会再核一遍门开着没有）。</para>
-    /// <para>为什么不在 <see cref="ReviewMode"/> 里判断 Ctrl：那层只管"门"的状态，组合键归键位层管
+    /// 加一个 Ctrl 等于"两道手"，且只在复查门内有效（<see cref="ReviewMode.ClearAll"/> 自己还会再核一遍门开着没有）。
+    /// 为什么不在 <see cref="ReviewMode"/> 里判断 Ctrl：那层只管"门"的状态，组合键归键位层管
     /// （2026-10-02 撤 Ctrl+L 时把原来藏在 ReviewMode 里的 Shift 判断移到了这里）。</para>
-    /// <para>锁目标那一条的守卫在 <see cref="KeyboardHotkeys.LockScannedTarget"/> 里（非游戏内/教学图/
-    /// 输入型页面/mod 的门/CG/前台窗口）——游戏在菜单里本来就用回车当确认，那些场合一律不碰。
-    /// <b>Shift+回车</b>（传送到锁定目标）不在这一支里：它自己注册、走自己那道守卫
-    /// （四扇门开着时由 <c>WorldKeyOk</c> 挡掉），门内不会抢"确认"。</para></summary>
-    static void OnEnterOrClearReview()
+    ///
+    /// <para><b>为什么不进键位表</b>：它要<b>排在</b>「锁定目标」之前把门内那一下吃掉，而表里同键同修饰键的两条
+    /// 只能有一条生效（<see cref="KeyTable.Match"/> 取先登记的）。代价说清楚：玩家把别的功能绑到
+    /// 裸回车或 Ctrl+回车 时不会被拦——这两下只在 mod 的门里被这里抢走，世界里照常按得出来。</para></summary>
+    internal static bool TryFixedMenuEnter(FKey key, bool shift, bool ctrl, bool alt)
     {
         try
         {
+            if (!key.Equals(EKeys.Enter) || shift || alt) return false;
             if (ReviewMode.IsOpen)
             {
-                if (HeldCtrl()) ReviewMode.ClearAll();
-                return;
+                if (ctrl) ReviewMode.ClearAll();
+                return true;
             }
-            if (SettingsMenu.IsOpen) { SettingsMenu.OnEnter(); return; }
-            if (NavMenu.CurrentMode == NavMenu.Mode.Selecting) { NavMenu.OnConfirm(); return; }
-            if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm) { NavMenu.OnTeleportConfirm(); return; }
+            if (SettingsMenu.IsOpen) { SettingsMenu.OnEnter(); return true; }
+            if (NavMenu.CurrentMode == NavMenu.Mode.Selecting) { NavMenu.OnConfirm(); return true; }
+            if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm) { NavMenu.OnTeleportConfirm(); return true; }
 #if !WKA_STABLE
-            // 串链菜单（开发功能，F4）：必须排在**下面"世界里锁定目标"之前**——菜单开着时回车是
-            // "开跑"，不是"锁定刚扫到的目标"（返回 false = 菜单没开，这一下照旧往下走去锁目标）。
-            if (MainLineChainRecorder.HandleEnter()) return;
+            // 串链菜单（开发功能，F4）：必须排在"世界里锁定目标"之前——菜单开着时回车是"开跑"。
+            if (MainLineChainRecorder.HandleEnter()) return true;
 #endif
-            // 四扇门都不开：世界里回车 = 锁定刚扫到的目标（见 KeyboardHotkeys.LockScannedTarget）
-            KeyboardHotkeys.LockScannedTarget();
+            return false;
         }
-        catch (Exception ex) { A11yLog.Error($"[键位] 回车处理异常: {ex.Message}"); }
+        catch (Exception ex) { A11yLog.Error($"[键位] 回车处理异常: {ex.Message}"); return true; }
     }
 
-    /// <summary>此刻物理按住的修饰键里有没有 Ctrl（复查门内"Ctrl+回车=清空记录"要问的就是这一下）。
-    /// <para>2026-10-06 起改问 <see cref="KeyboardPoller.CtrlHeld"/>：同一拍读 <c>GetAsyncKeyState</c>。
-    /// 旧实现读的是加载器的 <c>KeyUtils.Modifiers</c>（<c>GetKeyState</c>），而它恰好是
-    /// "修饰键必须精确相等"那条规则的受害者——按住 Ctrl 时回车那一条根本不匹配，
-    /// 所以 Ctrl+回车清空在老那套下从来没生效过。现在这一下由轮询器自己分发，读的也是同一处状态。</para></summary>
-    static bool HeldCtrl() => KeyboardPoller.CtrlHeld();
+    // 2026-12-13：原来的 HeldCtrl()（Ctrl+回车清空复查记录用）删了——那一条现在由
+    // TryFixedMenuEnter 直接拿轮询器同一拍算好的 ctrl 参数判，不再二次问 GetAsyncKeyState。
 
     /// <summary>N：朗读当前物品描述（手柄 Y 键的键盘等价键）。
     /// <para>为什么套一层、不直接注册 <see cref="SpeakCurrentItemDescription"/>：那一段是和手柄 <c>Y</c> 共用的，

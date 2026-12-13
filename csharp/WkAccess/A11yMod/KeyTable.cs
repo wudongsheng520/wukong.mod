@@ -22,10 +22,12 @@ namespace WkAccess.A11yMod;
 /// 不再是"Win32 键码 → 死名单"那一层——那层是改键的第一个坑（名单外的键静默丢弃，
 /// 玩家一改键就是"按了没反应"），这次一并铲掉。</para>
 ///
-/// <para><b>本轮谁在表里、谁不给改</b>（计划 §六）：与游戏撞车的那批（<c>回车</c> 的三条、方向键、退格、
+/// <para><b>谁在表里、谁不给改</b>（计划 §六）：与游戏撞车的那批（方向键、退格、
 /// ESC、<c>E</c>）与开发键（<c>Ctrl+E</c>/<c>Ctrl+Z</c> 四路）照旧登记在表里、功能一个字不改，
-/// 但 <see cref="Entry.PlayerEditable"/> 为假 → 不进「键位设置」界面。手柄那两路（<c>XInputPoller</c>
-/// 与加载器的 <c>Y</c>）不在本表：键位归游戏，本轮不开放。</para>
+/// 但 <see cref="Entry.PlayerEditable"/> 为假 → 不进「键位设置」界面。
+/// <b>2026-12-13</b>：<c>回车</c> 那三条（锁定目标/传送/解锁全部）改成可改（用户拍板），
+/// 门内的"回车 = 确认"则拆成写死的固定键（<c>KeyBindings.TryFixedMenuEnter</c>，不进本表）。
+/// 手柄那两路（<c>XInputPoller</c> 与加载器的 <c>Y</c>）不在本表：键位归游戏，本轮不开放。</para>
 ///
 /// <para><b>与"恢复默认"的关系</b>：<c>Default*</c> 是出厂值，玩家改键只写非 <c>Default</c> 那几个字段；
 /// <see cref="RestoreDefaults"/> 把后者贴回前者。</para>
@@ -287,23 +289,42 @@ internal static class KeyTable
         A11yLog.Info($"[键位表] 已恢复默认键位（{_entries.Count} 条）");
     }
 
-    /// <summary>有没有别的行已经占着这个"键 + 修饰键"（重复不拦、只提醒；生效的是先登记的那条）。
-    /// 判据是<b>键和修饰键都一模一样</b>——只有这种才算"按下去分不清归谁"；
-    /// 同一个键上不同修饰键的组合（<c>O</c> 与 <c>Shift+O</c>）本来就该各归各的，不算重复。</summary>
-    public static Entry? FirstOccupied(string exceptId, FKey key, Req shift, Req ctrl, Req alt)
+    /// <summary><b>改键时的撞键判据</b>：同一颗键上，两行的修饰键要求<b>有任何交集</b>就算撞
+    /// （玩家按一下会同时命中两条 → 另一条永远按不出来）。
+    ///
+    /// <para>为什么不能只判"一模一样"：<see cref="Req.Any"/> 那一行对任何修饰键状态都算匹配，而
+    /// <see cref="Match"/> 取先登记的那条 —— 玩家把新功能绑到 <c>Ctrl+回车</c>，表面上没跟裸回车
+    /// "重复"，实际上按不出来（<see cref="SelfCheck"/> 的遮蔽检查说的就是这种）。所以这里按
+    /// "有没有一个修饰键状态能同时满足两边"来判：<see cref="Req.Any"/> 与谁都相交，
+    /// <see cref="Req.Yes"/> 只与 <see cref="Req.Yes"/>/<see cref="Req.Any"/> 相交，
+    /// <see cref="Req.No"/> 只与 <see cref="Req.No"/>/<see cref="Req.Any"/> 相交。</para></summary>
+    public static Entry? FirstOverlap(string exceptId, FKey key, Req shift, Req ctrl, Req alt)
     {
         foreach (var e in _entries)
         {
             if (e.Id == exceptId) continue;
-            if (e.Key.Equals(key) && e.Shift == shift && e.Ctrl == ctrl && e.Alt == alt) return e;
+            if (!e.Key.Equals(key)) continue;
+            if (Overlaps(e.Shift, shift) && Overlaps(e.Ctrl, ctrl) && Overlaps(e.Alt, alt)) return e;
         }
         return null;
     }
+
+    /// <summary>两个修饰键要求有没有交集（<see cref="FirstOverlap"/> 用）。</summary>
+    static bool Overlaps(Req a, Req b) => a == Req.Any || b == Req.Any || a == b;
 
     // ── 播报用文本 ─────────────────────────────────────────────
 
     /// <summary>某一行此刻的键位文本（"O键" / "Shift+O键"），菜单条目的值就是它。</summary>
     public static string Describe(Entry e) => Describe(e.Key, e.Shift, e.Ctrl, e.Alt);
+
+    /// <summary>按 ID 取那一行现在是什么键（"回车键" / "Shift+F键"），条目不存在就给"该键"。
+    /// <para>2026-12-13 起「锁定目标 / 传送 / 解锁全部」三条可由玩家改键，所以台词与日志里
+    /// <b>不能再写死"回车"</b>（否则玩家改到 F 之后，日志和拒绝对话还在说回车）。</para></summary>
+    public static string KeyTextOf(string id)
+    {
+        var e = Get(id);
+        return e == null ? "该键" : Describe(e);
+    }
 
     /// <summary>"键 + 修饰键" → 中文文本。修饰键顺序固定 Shift→Ctrl→Alt（与历史日志的写法一致）。</summary>
     public static string Describe(FKey key, Req shift, Req ctrl, Req alt)

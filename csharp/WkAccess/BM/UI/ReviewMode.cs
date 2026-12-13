@@ -20,7 +20,7 @@ namespace WkAccess.BM.UI;
 /// <c>Ctrl+Shift+L</c> 两条绑定已撤。现在<b>开门</b>的唯一入口是设置菜单首页那条「复查记录」
 /// （F3 → 回车），<b>关门</b>用 F3（<see cref="A11yMod.KeyBindings.OnMenuKey"/> 在复查门开着时改去关复查），
 /// <b>清空</b>改为门内 <b>Ctrl+回车</b>（2026-10-02 用户指定；组合键判断在键位层
-/// <see cref="A11yMod.KeyBindings.OnEnterOrClearReview"/>，本类只管"门开着没有"这层状态）。
+/// <see cref="A11yMod.KeyBindings.TryFixedMenuEnter"/>，本类只管"门开着没有"这层状态）。
 /// 门内翻条目仍是 ↑↓（那两条绑定留给设置菜单用，分发顺序"复查优先"不变）。</para>
 ///
 /// 念法：进门报「复查，共N条」+ 最新那条；以后每翻一下只念条目本身（用户要求短，
@@ -135,7 +135,7 @@ public static class ReviewMode
 
     /// <summary>清空（**只在门内生效**，且要按住 Ctrl 再回车）。清内存 + 删记录文件，念一句确认。
     /// <para>2026-10-02：原 Ctrl+Shift+L 绑定撤掉后，用户指定改挂"复查门内 Ctrl+回车"，
-    /// 由 <see cref="A11yMod.KeyBindings.OnEnterOrClearReview"/> 分发。原来那条"必须按着 Shift"
+    /// 由 <see cref="A11yMod.KeyBindings.TryFixedMenuEnter"/> 分发。原来那条"必须按着 Shift"
     /// 的前置判断（给 Ctrl+L / Ctrl+Shift+L 分工用的）随之删除——Ctrl 这层改由键位层判断。</para></summary>
     public static void ClearAll()
     {

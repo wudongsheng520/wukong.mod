@@ -1086,26 +1086,28 @@ public static class NavMenu
     /// </summary>
     public static void OnCurrentLockTeleportRequest()
     {
+        // 键名现取：传送/锁定这两条 2026-12-13 起玩家可以在「键位设置」里改（见 KeyTable.KeyTextOf）
+        var tk = KeyTable.KeyTextOf("kb.lock.teleport");
         if (TutorialBlocked()) return;
         if (CurrentMode != Mode.Idle)   // 菜单/传送确认中装聋（同三个旧入口）
         {
-            A11yLog.Info($"[NavMenu] Shift+回车 传送忽略：当前非空闲态（{CurrentMode}）");
+            A11yLog.Info($"[NavMenu] {tk} 传送忽略：当前非空闲态（{CurrentMode}）");
             return;
         }
         var t = CurrentLock();
         if (t == null)
         {
-            A11yLog.Info("[NavMenu] Shift+回车 传送：一个锁都没有");
-            Speak("没有锁定的目标，先按回车锁定");
+            A11yLog.Info($"[NavMenu] {tk} 传送：一个锁都没有");
+            Speak($"没有锁定的目标，先按{KeyTable.KeyTextOf("kb.world.lock")}锁定");
             return;
         }
         if (ReferenceEquals(t, _storyLock) && t.Station != null)
         {
-            A11yLog.Info($"[NavMenu] Shift+回车 传送（剧情站）: {t.Name}");
+            A11yLog.Info($"[NavMenu] {tk} 传送（剧情站）: {t.Name}");
             TryTeleportStation(t.Station);
             return;
         }
-        A11yLog.Info($"[NavMenu] Shift+回车 传送: {t.Name}"
+        A11yLog.Info($"[NavMenu] {tk} 传送: {t.Name}"
                      + $"（{(ReferenceEquals(t, _enemyLock) ? "怪物锁" : ReferenceEquals(t, _landmarkLock) ? "建筑锁" : "交互物锁")}）");
         RequestLockTeleport(t, farLanding: ReferenceEquals(t, _enemyLock), instant: true);
     }
