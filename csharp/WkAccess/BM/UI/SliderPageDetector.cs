@@ -18,6 +18,10 @@ public static class SliderPageDetector
 
     static bool _inSlider;
 
+    /// <summary>亮度滑块视图现在是否显示着（<see cref="BrightnessSpeaker"/> 用它把页 34 的数值朗读
+    /// 限定在"亮度那一步"——那页还管语言/字幕/帧率，别处动了滑条不该出声）。</summary>
+    public static bool IsActive => _inSlider;
+
     /// <summary>进入滑块视图（<c>UIInitSetting.ShowBriAnim</c> 后置补丁调用）：进就念一次
     /// （<c>_inSlider</c> 保证同一次进入只念一遍）。</summary>
     public static void NotifySliderShown() => TryEnter();

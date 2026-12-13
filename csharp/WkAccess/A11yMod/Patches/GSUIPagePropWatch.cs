@@ -63,6 +63,13 @@ internal static class GSUIPagePropWatch
         PageConstructed += handler;
     }
 
+    /// <summary>退订页面构造事件（模块 <c>Stop</c> 里调；热重载防旧程序集跟着新程序集一起响应）。</summary>
+    public static void Unsubscribe(Action<GSUIPage> handler)
+    {
+        if (handler == null) return;
+        PageConstructed -= handler;
+    }
+
     // ── 订/退订本体 ──
 
     /// <summary>订上某页的 <c>IsShowing</c>。<paramref name="pageId"/> 是期望的页 ID

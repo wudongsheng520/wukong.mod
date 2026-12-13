@@ -153,8 +153,11 @@ public sealed class WkAccess : ICSharpMod
         LearnTalentAnnouncer.OnDetailReady += OnLearnTalentDetail;
         _onEditionItemChanged = (text) => A11yTolk.Speak(text, true);
         EditionAwardSpeaker.OnItemChanged += _onEditionItemChanged;
-        _onSliderEnter = () => A11yTolk.Speak("场景亮度调整，左右键调整亮度，按确定继续", true);
+        _onSliderEnter = () => A11yTolk.Speak(BrightnessSpeaker.InitSettingEntryText(), true);
         SliderPageDetector.OnSliderEnter += _onSliderEnter;
+        // 亮度数值朗读（2026-12-13 用户需求）：页 37（设置 → 亮度校准）与页 34（首次设置那一步）
+        // 的滑条都是 DSSlider.Percent，订游戏自己那条 prop，左右键改一次念一次；进页 37 先报当前值。
+        BrightnessSpeaker.Init();
         _onShopAnnounce = (text) => A11yTolk.Speak(text, true);
         ShopAnnouncer.OnAnnounce += _onShopAnnounce;
         _onSoulCollectAnnounce = (text) => A11yTolk.Speak(text, true);
@@ -532,6 +535,7 @@ public sealed class WkAccess : ICSharpMod
         LearnTalentAnnouncer.OnDetailReady -= OnLearnTalentDetail;
         if (_onEditionItemChanged != null) EditionAwardSpeaker.OnItemChanged -= _onEditionItemChanged;
         if (_onSliderEnter != null) SliderPageDetector.OnSliderEnter -= _onSliderEnter;
+        BrightnessSpeaker.Stop();   // 亮度数值朗读（2026-12-13）：退订滑条 prop + 摘页构造订阅
         if (_onShopAnnounce != null) ShopAnnouncer.OnAnnounce -= _onShopAnnounce;
         if (_onSoulCollectAnnounce != null) SoulCollectAnnouncer.OnAnnounce -= _onSoulCollectAnnounce;
         if (_onWeaponBuildAnnounce != null) WeaponBuildAnnouncer.OnAnnounce -= _onWeaponBuildAnnounce;
