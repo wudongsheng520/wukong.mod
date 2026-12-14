@@ -2867,6 +2867,9 @@ internal static class BuildInfo
     ///      直接筛掉。其它设置项走游戏的 `CurSelectedItem.OnValueChanged`，与输入设备无关，所以都正常。
     ///   改法：两处各加 `IsAdjustKey`（键盘左/右 + 手柄十字左/右），仍按松开读一次。亮度页那一处
     ///      同时也把「松手补存真值」带给手柄（原来手柄调亮度也不走这步）。
+    ///   追加（同日用户问「手柄的摇杆往左右推也能调整滑块」）：实机日志已有 `Gamepad_LeftStick_Left/Right`
+    ///      的按下/松开事件（05:15:57/05:16:04，亮度页与设置页），故同一判据再补左摇杆左/右两个键名；
+    ///      摇杆也是松手（回中）读一次，与键盘/十字一致，不新增轮询。
     ///   验证：编译通过；待实机用十字键左右调音量/亮度确认有朗读、亮度存档值正常。
     internal const string ModVersion = "1.7.9";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";

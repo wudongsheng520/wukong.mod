@@ -22,7 +22,7 @@ namespace WkAccess.BM.UI;
 /// </list>
 ///
 /// <para><b>零轮询</b>：订阅在"焦点第一次落进设置页的值行"时做一次（那时数据仓库已经就位），
-/// 之后全靠游戏自己的通知；滑条那一路靠自家的按键松开事件（键盘左/右、手柄十字左/右）。
+/// 之后全靠游戏自己的通知；滑条那一路靠自家的按键松开事件（键盘左/右、手柄十字左/右、左摇杆左/右）。
 /// 不占每帧泵、不起线程、不定时器。</para>
 /// </summary>
 internal static class SettingsRowSpeaker
@@ -53,7 +53,7 @@ internal static class SettingsRowSpeaker
         try
         {
             KeyboardPoller.OnAnyKeyUp += OnKeyUp;
-            A11yLog.Info("[设置数值] ✅ 已就绪（左右切换/下拉行按下即念；滑动条行松手念：键盘左右 / 手柄十字左右）");
+            A11yLog.Info("[设置数值] ✅ 已就绪（左右切换/下拉行按下即念；滑动条行松手念：键盘左右 / 手柄十字左右 / 左摇杆左右）");
         }
         catch (Exception ex)
         {
@@ -213,13 +213,16 @@ internal static class SettingsRowSpeaker
         }
     }
 
-    /// <summary>调滑块的那两对键：键盘左/右 + 手柄十字左/右（2026-12-15 补手柄）。
-    /// 游戏自己的按键事件两套都送进来，原来只认键盘那对，手柄按了不改值也读不到。</summary>
+    /// <summary>调滑块的那三对键：键盘左/右 + 手柄十字左/右 + 左摇杆左/右（2026-12-15 补手柄）。
+    /// 游戏自己的按键事件把这三套都送进来（摇杆方向键名是 Gamepad_LeftStick_Left/Right，
+    /// 实机日志已见），原来只认键盘那对，手柄按了也读不到。</summary>
     static bool IsAdjustKey(UnrealEngine.InputCore.FKey key)
         => key.Equals(UnrealEngine.InputCore.EKeys.Left)
         || key.Equals(UnrealEngine.InputCore.EKeys.Right)
         || key.Equals(UnrealEngine.InputCore.EKeys.Gamepad_DPad_Left)
-        || key.Equals(UnrealEngine.InputCore.EKeys.Gamepad_DPad_Right);
+        || key.Equals(UnrealEngine.InputCore.EKeys.Gamepad_DPad_Right)
+        || key.Equals(UnrealEngine.InputCore.EKeys.Gamepad_LeftStick_Left)
+        || key.Equals(UnrealEngine.InputCore.EKeys.Gamepad_LeftStick_Right);
 
     /// <summary>这一行界面上显示的值。</summary>
     static string? ReadValue(UnrealEngine.UMG.UUserWidget? row, string kind)

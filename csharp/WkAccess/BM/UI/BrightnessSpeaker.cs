@@ -13,7 +13,7 @@ namespace WkAccess.BM.UI;
 /// <para><b>零占用</b>（2026-12-13 用户查出来的结论：往这页上挂任何东西，长按就废）：
 /// 不订游戏的 prop、不订页面构造、不占每帧泵、不挂 Harmony、不写任何常驻状态。
 /// 全类只有一条输入：本仓自己的按键松开事件 <see cref="KeyboardPoller.OnAnyKeyUp"/>
-/// （那套在 v1.6 里本来就跑着；键盘左/右、手柄十字左/右都在里面）。
+/// （那套在 v1.6 里本来就跑着；键盘左/右、手柄十字左/右、左摇杆左/右都在里面）。
 /// <b>你不按方向键，本类一行代码都不执行。</b></para>
 ///
 /// <para><b>为什么还要补存</b>（2026-12-13 查实）：加载器的 <c>b1cs.ini</c> 里 <c>EnableJit=1</c>
@@ -51,7 +51,7 @@ internal static class BrightnessSpeaker
         try
         {
             KeyboardPoller.OnAnyKeyUp += OnKeyUp;
-            A11yLog.Info("[亮度朗读] ✅ 已就绪（零订阅：只听自家按键松开事件，键盘左右 / 手柄十字左右，松手读一次数、补存一次真值）");
+            A11yLog.Info("[亮度朗读] ✅ 已就绪（零订阅：只听自家按键松开事件，键盘左右 / 手柄十字左右 / 左摇杆左右，松手读一次数、补存一次真值）");
         }
         catch (Exception ex)
         {
@@ -105,13 +105,16 @@ internal static class BrightnessSpeaker
         }
     }
 
-    /// <summary>调亮度的那两对键：键盘左/右 + 手柄十字左/右（2026-12-15 补手柄）。
-    /// 游戏自己的按键事件两套都送进来，原来只认键盘那对，手柄按了既不念也不补存。</summary>
+    /// <summary>调亮度的那三对键：键盘左/右 + 手柄十字左/右 + 左摇杆左/右（2026-12-15 补手柄）。
+    /// 游戏自己的按键事件把这三套都送进来（摇杆方向键名是 Gamepad_LeftStick_Left/Right，
+    /// 实机日志已见），原来只认键盘那对，手柄按了既不念也不补存。</summary>
     static bool IsAdjustKey(UnrealEngine.InputCore.FKey key)
         => key.Equals(UnrealEngine.InputCore.EKeys.Left)
         || key.Equals(UnrealEngine.InputCore.EKeys.Right)
         || key.Equals(UnrealEngine.InputCore.EKeys.Gamepad_DPad_Left)
-        || key.Equals(UnrealEngine.InputCore.EKeys.Gamepad_DPad_Right);
+        || key.Equals(UnrealEngine.InputCore.EKeys.Gamepad_DPad_Right)
+        || key.Equals(UnrealEngine.InputCore.EKeys.Gamepad_LeftStick_Left)
+        || key.Equals(UnrealEngine.InputCore.EKeys.Gamepad_LeftStick_Right);
 
     /// <summary>
     /// 松手那一刻，用滑条的真值把这一格**补存**一次。
