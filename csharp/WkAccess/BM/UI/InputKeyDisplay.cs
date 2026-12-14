@@ -38,36 +38,24 @@ internal static class InputKeyDisplay
     public static string Resolve(string? text)
     {
         if (string.IsNullOrEmpty(text)) return text ?? "";
-        string before = text!;
-        string result = before;
-        EGSInputType input = EGSInputType.None;
-        var iconType = EGSInputIconType.None;
-        IDictionary? actions = null;
-        string diag = "";
         try
         {
-            try { input = BGW_EnhancedInputMgrV2.GetCurrentInputType(); }
-            catch (Exception ex) { diag += " inputErr=" + ex.GetType().Name; }
+            EGSInputType input = EGSInputType.None;
+            try { input = BGW_EnhancedInputMgrV2.GetCurrentInputType(); } catch { }
 
-            // 临时诊断（2026-12-15）：已确认实机给的是裸写 .All；留到本次裸名解析实机验证通过后删掉。
+            IDictionary? actions = null;
+            var iconType = EGSInputIconType.None;
             try
             {
-                var mgr = BGW_EnhancedInputMgrV2.Get(GSG.Context);
-                if (mgr == null) diag += " mgr=null";
-                else
+                var tracker = BGW_EnhancedInputMgrV2.Get(GSG.Context)?.InputIconTracker;
+                if (tracker != null)
                 {
-                    var tracker = mgr.InputIconTracker;
-                    if (tracker == null) diag += " tracker=null";
-                    else
-                    {
-                        iconType = FInputIconTracker.GetInputIconType(input);
-                        actions = ReflectCache.PropValue(tracker, "InputActionIconInfos") as IDictionary
-                                  ?? ReflectCache.FieldValue(tracker, "<InputActionIconInfos>k__BackingField") as IDictionary;
-                        if (actions == null) diag += " actions=null";
-                    }
+                    iconType = FInputIconTracker.GetInputIconType(input);
+                    actions = ReflectCache.PropValue(tracker, "InputActionIconInfos") as IDictionary
+                              ?? ReflectCache.FieldValue(tracker, "<InputActionIconInfos>k__BackingField") as IDictionary;
                 }
             }
-            catch (Exception ex) { diag += " trackerErr=" + ex.GetType().Name + ":" + ex.Message; }
+            catch { }
 
             var s = ActionTag.Replace(text!, m => ResolveAction(m.Groups[1].Value, actions, iconType));
             s = KeyboardTag.Replace(s, m => input == EGSInputType.KeyboardMouse
@@ -78,11 +66,9 @@ internal static class InputKeyDisplay
                 : "");
             // 实机本地化 .All 版本没有装饰器，只有裸动作名/裸按键名（2026-12-15 日志实锤）。
             s = KeyNameLocale.ReplaceBareInputIconRuns(s, run => ResolveBareRun(run, actions, iconType, input));
-            result = s;
+            return s;
         }
-        catch (Exception ex) { diag += " resolveErr=" + ex.GetType().Name + ":" + ex.Message; }
-        A11yLog.Info($"[KeyDiag] input={input} icon={iconType} actions={(actions == null ? -1 : actions.Count)} diag={diag.Trim()} text={before} => {result}");
-        return result;
+        catch { return text ?? ""; }
     }
 
     /// <summary>裸写图标名的一段（正则已把连续的一串一起交过来）：空白分隔的几组各算一处，
@@ -132,51 +118,31 @@ internal static class InputKeyDisplay
     /// 找到当前图标类型下有 1/2 个键的那个就返回键名；没有就返回空。</summary>
     static string ResolveAction(string rawTagList, IDictionary? actions, EGSInputIconType iconType)
     {
-        if (actions == null)
-        {
-            A11yLog.Info($"[KeyDiag] IA 无按键表: {rawTagList}");
-            return "";
-        }
+        if (actions == null) return "";
         try
         {
             foreach (var raw in rawTagList.Split(','))
             {
                 var tag = raw.Trim();
                 if (tag.Length == 0) continue;
-                bool matched = false;
                 foreach (DictionaryEntry entry in actions)
                 {
                     if (!(entry.Key is UInputAction action)) continue;
                     string name;
                     try { name = action.GetName() ?? ""; } catch { continue; }
                     if (!name.EndsWith(tag, StringComparison.Ordinal)) continue;
-                    matched = true;
-                    if (!(entry.Value is FInputActionIconInfo info))
-                    {
-                        A11yLog.Info($"[KeyDiag] IA {tag} 匹配 {name}，但图标信息类型不对");
-                        continue;
-                    }
-                    if (!info.TryGetKeyIconInfo(iconType, out var keys) || keys == null)
-                    {
-                        A11yLog.Info($"[KeyDiag] IA {tag} 匹配 {name}，但 {iconType} 取不到键");
-                        continue;
-                    }
+                    if (!(entry.Value is FInputActionIconInfo info)) continue;
+                    if (!info.TryGetKeyIconInfo(iconType, out var keys) || keys == null) continue;
                     if (keys.Count == 1)
-                    {
-                        A11yLog.Info($"[KeyDiag] IA {tag} 匹配 {name}，1 键 {keys[0].KeyName}");
                         return KeyNameLocale.TranslateDisplayedKey(keys[0].KeyName) ?? "";
-                    }
                     if (keys.Count == 2)
                     {
-                        A11yLog.Info($"[KeyDiag] IA {tag} 匹配 {name}，2 键 {keys[0].KeyName}+{keys[1].KeyName}");
                         var a = KeyNameLocale.TranslateDisplayedKey(keys[0].KeyName);
                         var b = KeyNameLocale.TranslateDisplayedKey(keys[1].KeyName);
                         if (a == null || b == null) return "";
                         return a + "加" + b;
                     }
-                    A11yLog.Info($"[KeyDiag] IA {tag} 匹配 {name}，键数={keys.Count}");
                 }
-                if (!matched) A11yLog.Info($"[KeyDiag] IA {tag} 没匹配到动作");
             }
         }
         catch { }
