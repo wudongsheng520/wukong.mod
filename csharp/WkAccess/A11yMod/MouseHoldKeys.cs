@@ -292,8 +292,10 @@ internal static class MouseHoldKeys
         }
     }
 
-    /// <summary>此刻能不能注入（见类注释里那五条闸）。</summary>
-    static bool Allowed()
+    /// <summary>此刻能不能注入（见类注释里那五条闸）。
+    /// 2026-12-14 起 <see cref="RightSideKeys"/> 也调这一个（用户要求"右侧键和 J/K 同等待遇"），
+    /// 闸改了这一处两边一起变，不会各写一份走偏。</summary>
+    internal static bool Allowed()
     {
         if (!GameState.IsInGame) return false;
         if (EnvironmentScanSpeaker.IsInputPageBlocked()) return false;

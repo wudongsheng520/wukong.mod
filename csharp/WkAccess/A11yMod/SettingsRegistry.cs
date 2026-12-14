@@ -382,6 +382,13 @@ public static class SettingsRegistry
         FollowLock = Bool(battle, "battle.followLock", "跟随锁定怪物", true,
             () => global::WkAccess.BM.Battle.FollowLock.Enabled,
             global::WkAccess.BM.Battle.FollowLock.SetEnabled);
+        // 右侧跳跃翻滚（2026-12-14 用户需求）：开着 = 键盘右侧那对 Shift / Ctrl 顶上
+        // 左Shift（疾奔）/ 左Ctrl（跳跃）；关着 = 一个字节都不注入（等于功能整个不存在）。
+        // **放在「战斗辅助」最后一条**，默认关闭——右侧那两个键不是每个玩家都想动，得自己去开。
+        // 加在末尾不动任何人：老条目序号一个没变，只是玩家版这一组由 10 条变 11 条。
+        // 做法见 A11yMod\RightSideKeys.cs（照 J/K 那套订游戏事件、按下注入、松开收回，零轮询）。
+        Bool(battle, "battle.rightSideKeys", "右侧跳跃翻滚", false,
+            () => RightSideKeys.Enabled, RightSideKeys.SetEnabled);
         // 2026-12-13（v1.5.0）：默认值 true（用户实机那条是开的；字段默认值同步改了）。
         // 复查播报记录**不进面板**（2026-09-23 用户明确要求）：它继续只用 Ctrl+L 一条路，
         // 面板与复查不共享任何状态。原来这里挂过一个"复查播报记录"动作条目，已按用户要求撤掉。

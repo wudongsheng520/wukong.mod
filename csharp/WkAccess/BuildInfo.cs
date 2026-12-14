@@ -2761,7 +2761,31 @@ internal static class BuildInfo
     ///      做减法重打（`release\_slim-1.7.0.ps1`）：`b1\` + `模组安装器.exe` + `打赏.exe` + 四份说明
     ///      （设置菜单功能介绍 / 游戏键盘操作 / 模组键位操作 / 使用说明），不塞 安装说明 / 更新日志 /
     ///      licenses / 文件校验。包体 4.83 MB（199 条目），与 v1.6.0 只差 DLL 与那两份文档。
-    internal const string ModVersion = "1.7.0";
+    /// 2026-12-14 **v1.7.2 正式版**（用户口径：「改动通过，打包 v1.7.2」）——
+    ///   一、**右侧 Shift / Ctrl 顶上疾奔与跳跃**（新增 `A11yMod/RightSideKeys.cs`）：游戏改键界面不收键盘
+    ///      右侧那两个键（玩家想用右手那对键跑和跳），所以在 mod 里**照 J/K 那套做**——自己订游戏
+    ///      `Evt_OnKeyDownEvent` / `Evt_OnKeyUpEvent`，按下右 Shift → 注入一个"左 Shift 按下"、
+    ///      松开就收回；右 Ctrl 同理换成左 Ctrl（扫描码 `0x2A` / `0x1D`，`SendInput` + `KEYEVENTF_SCANCODE`）。
+    ///      **零轮询、零线程、零定时器**；长按自动重复用 `_rsKey`/`_rcKey` 认按下沿（与 J/K 的
+    ///      `_jKey`/`_kKey` 同一套写法、同一个理由：不去重就每 ~50ms 重发一次"按下"）。
+    ///      注入闸**直接调 `MouseHoldKeys.Allowed()`**（用户：「和 J/K 同等待遇」）——游戏内、不在输入型页面、
+    ///      mod 两扇门关着、窗口在前台，缺一条不注入；闸的翻转点（出游戏内 / 页面开合）补一个松开，
+    ///      绝不把左 Shift 卡住。**先走过的那条路（往 IMC 里追加映射）已整段删除**，见下面第三条。
+    ///   二、**开关「右侧跳跃翻滚」**（设置菜单 → 战斗辅助 → 最后一条，键 `battle.rightSideKeys`，
+    ///      **默认关闭**）：关着一个字节都不注入、也不写日志；关掉那一刻把正按着的立刻收回。
+    ///      加在组末尾，老条目序号一个没动（玩家版这一组 10 条 → 11 条）。
+    ///   三、**反向记录（为什么不是别的做法）**：① 先试的是"改绑定表"——`UInputMappingContext.MapKey`
+    ///      给 `IA_B1Sprint_KB` / `IA_B1Jump` 追加 `RightShift` / `RightControl`，再
+    ///      `UGSE_InputFuncLib.RequestRebuildControlMappings`。实机日志证明映射真的加进去了
+    ///      （`IMC_SprintAndDodge` 3→4 条、`IMC_Skill` 13→14 条）、右侧键也确实进了游戏事件链、
+    ///      引擎 `QueryKeysMappedToAction` 也认，但**游戏里按右 Shift 就是不疾奔**——那条路走不通，已删干净。
+    ///      ② 玩家给的第三方"启动器"是 PowerShell 轮询 + 全局键盘钩子 + `SendInput`（8ms 一拍、
+    ///      每秒 125 次唤醒），这套在本仓库是**明确不采用**的口径（2026-10-10 起键盘全部改事件驱动）。
+    ///   四、**打包**：`tools\package-stable.ps1 -Version 1.7.2` 出全量包 + 自检，再照 v1.7.0 的条目表
+    ///      做减法重打（`release\_slim-1.7.2.ps1`）：`b1\` + `模组安装器.exe` + `打赏.exe` + 四份说明
+    ///      （设置菜单功能介绍 / 游戏键盘操作 / 模组键位操作 / 使用说明），不塞 安装说明 / 更新日志 /
+    ///      licenses / 文件校验。包结构与本版之前一致，差别只有 DLL。
+    internal const string ModVersion = "1.7.2";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }

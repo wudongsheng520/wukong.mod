@@ -124,6 +124,7 @@ public sealed class WkAccess : ICSharpMod
         MouseHoldKeys.Start();   // 键盘 J/K = 鼠标左/右键按住松开（2026-10-03 用户键位表）
         CameraTurnKeys.Start();  // 方向键 = 转镜头（只在游戏内战斗主界面生效，2026-10-04 用户需求）
         KeyboardPoller.Start();  // 键盘所有"按一下"类键位（2026-10-10 §四.7·7.1 起订游戏按键事件，不再轮询，2026-10-06 用户要求）
+        RightSideKeys.Start();   // 右Shift/右Ctrl = 左Shift/左Ctrl（2026-12-14：照 J/K 那套订事件注入，零轮询）
 
         // 剧情导航数据（story.json 剧情表；进度记录已按用户要求移除，2026-08-10）
         StoryData.TryLoad();
@@ -652,6 +653,7 @@ public sealed class WkAccess : ICSharpMod
         EndCreditsAnnouncer.Stop();   // 片尾自动报幕（2026-11-08）：热重载/卸载时把喂播循环停掉
         MapAtlasAnnouncer.Stop();     // 行旅图切图播报（2026-12-02）：放掉待跑的攒稿延时
         LanguageListReader.Reset();   // 设置 → 语言列表的"按钮→行号"表（2026-12-09）：清了，旧程序集不留残留
+        RightSideKeys.Stop();         // 右侧键（2026-12-14）：热重载/卸载时把正替玩家按着的左Shift/左Ctrl 松开
 
         A11yLog.Deinit();
     }

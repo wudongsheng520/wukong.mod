@@ -34,6 +34,7 @@ public static partial class SceneMonitor
     static readonly RetryGate _gateKeyboard = new();
     static readonly RetryGate _gateMouse = new();
     static readonly RetryGate _gateXInput = new();
+    static readonly RetryGate _gateRightKeys = new();   // 右侧键（右Shift/右Ctrl）的按键事件订阅（2026-12-14，独立一条闸）
 
     /// <summary>一个"订阅重试闸"：到点才允许再试一次；订上了就永久停表。</summary>
     sealed class RetryGate
@@ -94,6 +95,7 @@ public static partial class SceneMonitor
         _gateKeyboard.Reset();
         _gateMouse.Reset();
         _gateXInput.Reset();
+        _gateRightKeys.Reset();
     }
 
     public static void StartFallbackTimer()
@@ -117,6 +119,8 @@ public static partial class SceneMonitor
                         MouseHoldKeys.TryInit, () => MouseHoldKeys.Subscribed);
                     TrySubscribe(_gateXInput, gateMs, world, "手柄开关键事件订阅失败",
                         XInputPoller.TryInitKeyEvents, () => XInputPoller.Subscribed);
+                    TrySubscribe(_gateRightKeys, gateMs, world, "右侧键事件订阅失败",
+                        RightSideKeys.TryInit, () => RightSideKeys.Subscribed);
                     OnTick(1.0f, world);
                 });
             }

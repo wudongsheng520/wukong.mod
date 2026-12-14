@@ -118,6 +118,7 @@ public static partial class SceneMonitor
     {
         GameState.SetScene(newScene);
         MouseHoldKeys.RecheckGates();   // 出游戏内 → 正替玩家按着的鼠标键立刻补松开（§四.7·7.2）
+        RightSideKeys.RecheckGates();   // 同上：正替玩家按着的左Shift/左Ctrl立刻补松开（2026-12-14）
 
         if (newScene is GameState.GameScene.MainMenu or GameState.GameScene.InGame)
         {
@@ -395,6 +396,7 @@ public static partial class SceneMonitor
         BagTabAnnouncer.OnAnyPageActivityChanged();
         BagSubTabAnnouncer.OnAnyPageActivityChanged();
         MouseHoldKeys.RecheckGates();   // 输入型页面开/关 → J/K 按着的那一下立刻补松开（§四.7·7.2）
+        RightSideKeys.RecheckGates();   // 同上：右侧键注入的左Shift/左Ctrl（2026-12-14）
         MenuGate.OnGateMaybeChanged();   // 页面开/关 → 门该不该自动退（§四.5·5.4）
     }
 
