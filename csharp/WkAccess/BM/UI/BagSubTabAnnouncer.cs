@@ -1,5 +1,6 @@
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.A11yMod.Patches;
 
 namespace WkAccess.BM.UI;
 
@@ -84,6 +85,43 @@ public static class BagSubTabAnnouncer
             if (!GameState.IsPageOpen((int)EnPageID.BagMain)) Unbind();
         }
         catch { }
+    }
+
+    /// <summary>切回行囊页签时补挂（2026-12-14 修实机 bug）：行囊 ↔ 披挂 来回切时页面实例是
+    /// <b>复用</b>的（不走 <c>OnUIPageConstructImpl</c>，日志里「缓存页面」和「已订」两行都不出现），
+    /// 而离开行囊那一拍一级页签会把行囊从页面账里注销 → <see cref="OnAnyPageActivityChanged"/> 把这里的
+    /// 订阅退掉；回来又没人重挂，于是 Z/C 切分类从此不念（实机 11:43:55 那次）。
+    /// 由 <see cref="BagTabAnnouncer"/> 在"进入背包分类: 行囊"那一拍调用。
+    /// <b>幂等、零轮询</b>：订阅还挂着直接返回；没挂着就从游戏页账里取现存实例重订
+    /// （<see cref="NotifyPageBuilt"/> 内部先退再订，并按当前分类重建基线——所以切回来不会立刻
+    /// 多念一句当前分类）。页面还没建出来时这里取不到，构造钩子那一条路会兜住。</summary>
+    public static void RebindOnBagTabEnter()
+    {
+        try
+        {
+            var page = GSUIPagePropWatch.FindPage((int)EnPageID.BagMain);
+            if (page == null) return;   // 页面还没建出来，构造钩子那条路会兜住
+            if (ReferenceEquals(page, _page) && IsSameTabProp(page)) return;   // 同一个页面、同一个订阅对象：不用管
+            NotifyPageBuilt(page);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[BagSubTabAnnouncer] 切回行囊补挂失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>这个页面实例当前的 <c>DataStore.WorkingTab</c> 是不是我们正订着的那个对象
+    /// （不是 = 游戏把 DataStore 换新的了，旧订阅等于挂在死对象上，必须重订）。</summary>
+    static bool IsSameTabProp(object page)
+    {
+        try
+        {
+            if (_tabProp == null) return false;
+            var ds = ReflectCache.FieldValue(page, "DataStore");
+            var prop = ReflectCache.FieldValue(ds, "WorkingTab") as GSUIBiProp<EBagTab>;
+            return ReferenceEquals(prop, _tabProp);
+        }
+        catch { return false; }
     }
 
     /// <summary>分类变化回调（游戏线程：跑在 SetValue 里，必须整体 try/catch）。</summary>

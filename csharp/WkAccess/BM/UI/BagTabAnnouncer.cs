@@ -151,6 +151,11 @@ public static class BagTabAnnouncer
             if (_currentTab == ERoleUIType.TravelNotes || _currentTab == ERoleUIType.Setting)
                 BagItemTracker.Clear();
 
+            // 2026-12-14 修 bug：切走再切回行囊时页面实例是复用的、不重新构造，而行囊页二级分类的
+            // WorkingTab 订阅在离页那一拍就被退掉了 → Z/C 切分类从此不念。就在"进到行囊"这一拍
+            // 补挂一次（幂等、零轮询，订阅还在就什么都不做）。
+            if (_currentTab == ERoleUIType.Bag) BagSubTabAnnouncer.RebindOnBagTabEnter();
+
             // 播报（名字来自游戏 FText）
             var name = ResolveTabName(tab);
             if (string.IsNullOrEmpty(name)) name = $"分类{tab}";
