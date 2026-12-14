@@ -2841,6 +2841,20 @@ internal static class BuildInfo
     ///   打包：`tools\package-stable.ps1 -Version 1.7.8` 出全量包 + 自检，再照 1.7.5 的条目表做减法重打
     ///      （`release\_slim-1.7.8.ps1`）：`b1\` + `模组安装器.exe` + `打赏.exe` + 四份说明，不塞
     ///      安装说明 / 更新日志 / licenses / 文件校验。包结构与本版之前一致，差别只有 DLL 与 story.json。
+    /// 2026-12-14 **v1.7.9（开发中，未打包）**——「鼠禁卫」精魄坐标改用第三方点
+    /// （用户口径：「你看看仓库里的第三方坐标库里有没有这个精魄的坐标点？试试第三方的？」）：
+    ///   起因（用户实机）：本章精魄概览把 8064 鼠禁卫带到原生的 C_8 (-95443,56908,2156)，打死却没见精魄，
+    ///      交互扫描也没扫到；21:49:45 日志「平面差 2.5m 高差 12.0m」——C_8 的摆位在房顶 12m 上。
+    ///   查表（2026-12-14 重新解包 GMMapStaticDataLocal + FUStUnitBattleInfoExtendDesc）：
+    ///      ① 图 20 共 5 只红袍鼠：C_6/C_10/C_11/C_12 的 ExtendId=300101、VigourDropId=0（打死不给精魄）；
+    ///         只有 **C_8** 的 ExtendId=300102、VigourDropId=300101（SoulSkillDropDesc 300101 → 精魄 8064）。
+    ///      ② 日志 21:47:13 锁的是 C_6（无掉落）、21:48:37 锁的是 C_8（有掉落）、21:49:00 目标已死——有掉落的
+    ///         那只确实打死过。精魄此前没吸，23:45:34 土地庙「拾遗」页读出来「鼠禁卫，1个，共3格」，不是没掉。
+    ///         （概览只认背包，未吸取时一直显示「未获取」；原坐标本身正确。）
+    ///   按用户要求试第三方：`areas.json` 里同名点 `鼠禁卫精魄` = (-99692,48526,824)；23:41 实机走到该点
+    ///      （高差 0.0m）、附近有红袍鼠可打；23:45 拾遗里仍有鼠禁卫。
+    ///   改法（数据侧）：`soul-overview.tsv` 8064 行坐标改为 (-99692,48526,824)；锚点按同口径改为
+    ///      同图最近土地庙 黄风阵-定风庄（139.6m→140m；原来写定风桥 194m）。代码零改动。
     internal const string ModVersion = "1.7.8";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
