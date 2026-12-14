@@ -2814,7 +2814,8 @@ internal static class BuildInfo
     ///      做减法重打（`release\_slim-1.7.5.ps1`）：`b1\` + `模组安装器.exe` + `打赏.exe` + 四份说明
     ///      （设置菜单功能介绍 / 游戏键盘操作 / 模组键位操作 / 使用说明），不塞 安装说明 / 更新日志 /
     ///      licenses / 文件校验。包结构与本版之前一致，差别只有 DLL。
-    /// 2026-12-14 **v1.7.6（开发中，未打包）**——「地狼」站坐标改用路线网节点，修「从不济谷对地狼发导航
+    /// 2026-12-14 **v1.7.8 正式版**（用户口径：「打包最新正式版v1.7.8」；版本号从 1.7.5 直接跳到 1.7.8，
+    /// 1.7.6／1.7.7 不单独发）——「地狼」站坐标改用路线网节点，修「从不济谷对地狼发导航
     /// 不命中内置路线」（用户口径：「直接用网络的坐标点，不用那个第三方的，仅针对地狼，改」）：
     ///   现象（用户实机）：第二章**有**规划器（13:44:13「网已建 HFM02 站点 47 个、内置路线 62 条」，
     ///      当天 13:45／13:50／14:02 多次 `[规划]` 命中），但 14:00:53 从不济谷锁「地狼」只得到
@@ -2837,7 +2838,10 @@ internal static class BuildInfo
     ///      （`StoryData.ResolveStation` 第 319 行），地狼出生后不再按活体真身实时更新；传送也落在
     ///      这组坐标上（2026-08-17 实录里玩家正是走到这里接上「地狼→马哥」起点，差 4.9 米，同一座院子）。
     ///   验证：未实机跑过；首测应出现 `[规划]` 行、不再报 188 米 NavMesh。
-    internal const string ModVersion = "1.7.6";
+    ///   打包：`tools\package-stable.ps1 -Version 1.7.8` 出全量包 + 自检，再照 1.7.5 的条目表做减法重打
+    ///      （`release\_slim-1.7.8.ps1`）：`b1\` + `模组安装器.exe` + `打赏.exe` + 四份说明，不塞
+    ///      安装说明 / 更新日志 / licenses / 文件校验。包结构与本版之前一致，差别只有 DLL 与 story.json。
+    internal const string ModVersion = "1.7.8";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
