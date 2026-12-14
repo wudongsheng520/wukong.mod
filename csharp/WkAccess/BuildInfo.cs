@@ -2841,8 +2841,8 @@ internal static class BuildInfo
     ///   打包：`tools\package-stable.ps1 -Version 1.7.8` 出全量包 + 自检，再照 1.7.5 的条目表做减法重打
     ///      （`release\_slim-1.7.8.ps1`）：`b1\` + `模组安装器.exe` + `打赏.exe` + 四份说明，不塞
     ///      安装说明 / 更新日志 / licenses / 文件校验。包结构与本版之前一致，差别只有 DLL 与 story.json。
-    /// 2026-12-14 **v1.7.9（开发中，未打包）**——「鼠禁卫」精魄坐标改用第三方点
-    /// （用户口径：「你看看仓库里的第三方坐标库里有没有这个精魄的坐标点？试试第三方的？」）：
+    /// 2026-12-14 **v1.7.9 正式版**（用户口径：「打包v1.7.9吧，弄好后同步大号的那个私人仓库」；
+    /// 上一轮原话：「你看看仓库里的第三方坐标库里有没有这个精魄的坐标点？试试第三方的？」）——「鼠禁卫」精魄坐标改用第三方点：
     ///   起因（用户实机）：本章精魄概览把 8064 鼠禁卫带到原生的 C_8 (-95443,56908,2156)，打死却没见精魄，
     ///      交互扫描也没扫到；21:49:45 日志「平面差 2.5m 高差 12.0m」——C_8 的摆位在房顶 12m 上。
     ///   查表（2026-12-14 重新解包 GMMapStaticDataLocal + FUStUnitBattleInfoExtendDesc）：
@@ -2855,7 +2855,12 @@ internal static class BuildInfo
     ///      （高差 0.0m）、附近有红袍鼠可打；23:45 拾遗里仍有鼠禁卫。
     ///   改法（数据侧）：`soul-overview.tsv` 8064 行坐标改为 (-99692,48526,824)；锚点按同口径改为
     ///      同图最近土地庙 黄风阵-定风庄（139.6m→140m；原来写定风桥 194m）。代码零改动。
-    internal const string ModVersion = "1.7.8";
+    ///   验证：23:41:37 实机走到该点高差 0.0m；23:45:34 拾遗页有鼠禁卫（选中播报过）。原 C_8 坐标的
+    ///      落地记录留在上文；具体是哪一次击杀进了拾遗，日志分不清，但「已击杀待拾取」这件事已证实。
+    ///   打包：`tools\package-stable.ps1 -Version 1.7.9` 出全量包 + 自检，再照 1.7.8 的条目表做减法重打
+    ///      （`release\_slim-1.7.9.ps1`）：`b1\` + `模组安装器.exe` + `打赏.exe` + 四份说明，不塞
+    ///      安装说明 / 更新日志 / licenses / 文件校验。包结构与本版之前一致，差别只有 soul-overview.tsv。
+    internal const string ModVersion = "1.7.9";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
