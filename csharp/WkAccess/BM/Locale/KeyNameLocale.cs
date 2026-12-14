@@ -5,8 +5,9 @@ namespace WkAccess.BM.Locale;
 /// <summary>
 /// 按键图标纹理名 → 可读按键名 翻译。
 /// 所有 GSInput 按键图标纹理的文本输出统一经此类。
-/// 文案侧另有一件事在这里：<see cref="ScrubInputIconNames"/> 把引导/教学文案里的
-/// 按键图标装饰器与裸写的图标名处理成人话（绝不把内部英文念给玩家）。
+/// 文案侧另有一件事在这里：<see cref="ScrubInputIconNames"/> 清掉引导/教学文案里残留的
+/// 按键图标装饰器与裸写图标名（能换键的由 <see cref="WkAccess.BM.UI.InputKeyDisplay"/> 先处理；
+/// 这里兜底删，绝不把内部英文念给玩家）。
 /// </summary>
 internal static class KeyNameLocale
 {
@@ -335,6 +336,16 @@ internal static class KeyNameLocale
             s = Regex.Replace(s, @"(?<=[" + CjkClass + @"])[ \t]+(?=[" + CjkClass + @"])", "");
             return s;
         }
+        catch { return s ?? ""; }
+    }
+
+    /// <summary>把文案里的裸写图标名（<see cref="BareIconRun"/>）交给调用方解析。
+    /// 只负责定位“哪一段是图标名”；具体换成什么键由调用方决定（需要游戏动作表/当前设备）。
+    /// <see cref="ScrubInputIconNames"/> 仍会在后面删掉调用方认不出的残留。</summary>
+    internal static string ReplaceBareInputIconRuns(string? s, Func<string, string> resolveRun)
+    {
+        if (string.IsNullOrEmpty(s)) return s ?? "";
+        try { return Regex.Replace(s, BareIconRun, m => resolveRun(m.Value)); }
         catch { return s ?? ""; }
     }
 

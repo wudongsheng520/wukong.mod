@@ -2886,6 +2886,19 @@ internal static class BuildInfo
     ///      引导弹窗按键说明）；横幅标题与普通 TextBlock 字段不补键（游戏没显示）。
     ///   验证：编译通过；待新档触发「打出重棍」等教学（日志 [GuideTip] 朗读 / [GuidePopbox] 朗读
     ///      应带当前键名，切换到手柄应随输入类型变化）。
+    /// 2026-12-15 **教学按键朗读：补上实机 .All 版的裸写动作名/按键名**（用户实机复报：
+    ///      锁定/攻击/翻滚三条教学仍只念中文，按键一个字没有）：
+    ///   诊断（06:34 会话，[KeyDiag]）：三条原文都没有尖括号标记，只有裸写的
+    ///      B1CameraLock锁定敌人 / B1LightAttack轻棍攻击 /
+    ///      B1Roll_KB Gamepad_FaceButton_Right翻滚以躲避敌人攻击；输入=Gamepad、icon=XSX、
+    ///      actions=164、diag=空（按键表取到了、没报错），结果仍与原文一样。
+    ///   根因：游戏 ToFText 给的是 StringKVMapDesc 里不带标记的 .All 版，上一版只认
+    ///      尖括号装饰器；裸名一条都没命中，随后老清理又把裸名删掉，只剩中文。
+    ///   改法：KeyNameLocale.ReplaceBareInputIconRuns 只负责圈出裸写图标串；InputKeyDisplay 把
+    ///      它按空白分组，组内逗号分隔的动作候选只取第一个当前设备有键的（照游戏
+    ///      TryGetInlineIcon 的语义），裸按键名只在当前设备相符时念（Gamepad_FaceButton_Right
+    ///      → B键(手柄)，键盘不念），相邻重复键去重；尖括号标记的解析原样保留。
+    ///   验证：编译通过；待下一次教学实机确认（KeyDiag 原文→带键结果）。临时 KeyDiag 先留着。
     internal const string ModVersion = "1.7.9";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

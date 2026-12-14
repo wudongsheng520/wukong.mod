@@ -114,7 +114,7 @@ public static class GuidePopboxSpeaker
             if (!string.IsNullOrEmpty(title)) parts.Add(Clean(title!));
             if (!string.IsNullOrEmpty(guide)) parts.Add(Clean(guide!));
             // 只有 TxtInputGuide 是 GSInputRichTextBlock（游戏把 InputAction 字段里的 IA/KB/GP 标记
-            // 画成当前设备的键图标）；TxtTitle / TxtGuide 是普通 TextBlock，不补键以免多念。
+            // 或裸写图标名画成当前设备的键图标）；TxtTitle / TxtGuide 是普通 TextBlock，不补键以免多念。
             if (!string.IsNullOrEmpty(input)) parts.Add(Clean(InputKeyDisplay.Resolve(input!)));
 
             // 2026-08-12：去尾部句号——正文常以"。"结尾，原 join 会读出"。。"
