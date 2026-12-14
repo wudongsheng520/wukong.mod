@@ -182,7 +182,11 @@ public static class GuideTipSpeaker
                 else NoteMissingDescOnce(resolved!);
                 return;
             }
-            var t = GuidePopboxSpeaker.Clean(resolved!).TrimEnd('。', ' ');
+            // 横幅只画正文（VIGuideNormal 只 SetText(GuideDesc)，标题不在屏幕上），所以只给正文
+            // 换按键：标题里的标记不补键（游戏没显示，别多念）。正文里的 IA/KB/GP 标记按游戏
+            // 此刻会显示的键替换（2026-12-15；查不到就不念，见 InputKeyDisplay）。
+            var display = isTitle ? resolved! : InputKeyDisplay.Resolve(resolved!);
+            var t = GuidePopboxSpeaker.Clean(display).TrimEnd('。', ' ');
             if (t.Length > 0) parts.Add(t);
         }
         catch { }

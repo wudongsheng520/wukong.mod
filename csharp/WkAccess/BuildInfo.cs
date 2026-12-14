@@ -2871,6 +2871,21 @@ internal static class BuildInfo
     ///      的按下/松开事件（05:15:57/05:16:04，亮度页与设置页），故同一判据再补左摇杆左/右两个键名；
     ///      摇杆也是松手（回中）读一次，与键盘/十字一致，不新增轮询。
     ///   验证：编译通过；待实机用十字键左右调音量/亮度确认有朗读、亮度存档值正常。
+    /// 2026-12-15 **教学提示的按键朗读照游戏当前显示**（用户原话：「一切按游戏显示的播报为准，
+    ///      查不到就不念，不要加任何冗余的播报」）：
+    ///   根因：教学横幅正文和引导弹窗的按键说明是游戏富文本（GSInputRichTextBlock）里的 IA/KB/GP
+    ///      标记，屏幕把这些标记画成当前设备的键图标；mod 只把标记（及其里的动作名）删掉，
+    ///      所以「打出重棍」这种只剩中文。解包 FUStGuideNodeDesc 96 条：正文含 IA 标记 42 条
+    ///      （教学横幅 28 条）；另有 11 条在按键引导字段里含 IA 标记。动作名不是键名，写死成
+    ///      一个键也不行：同一动作键盘/手柄类型一/类型二分别是不同键（重攻击默认 鼠标右键 / Y / RT），
+    ///      玩家还能改键。
+    ///   改法：新增 BM/UI/InputKeyDisplay.cs，照游戏 TryGetInlineIcon 的规则在「文案要显示的那一刻」
+    ///      查 FInputIconTracker.InputActionIconInfos（当前图标类型下该动作的 1 个或 2 个键，2 个按
+    ///      屏幕顺序用“加”连读）；KB 只当前设备是键盘鼠标时念、GP 只当前设备是手柄时念；查不到、
+    ///      设备不对、键名不认识一律删标记不念。只给游戏真正用富文本渲染的两处用（教学横幅正文、
+    ///      引导弹窗按键说明）；横幅标题与普通 TextBlock 字段不补键（游戏没显示）。
+    ///   验证：编译通过；待新档触发「打出重棍」等教学（日志 [GuideTip] 朗读 / [GuidePopbox] 朗读
+    ///      应带当前键名，切换到手柄应随输入类型变化）。
     internal const string ModVersion = "1.7.9";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

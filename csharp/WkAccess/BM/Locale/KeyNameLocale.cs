@@ -224,6 +224,17 @@ internal static class KeyNameLocale
         // ── 键盘（引导表里给的是裸键名或 UE 名）──
         { "SpaceBar", "空格键" },
         { "Space", "空格键" },
+        { "One", "1键" },
+        { "Two", "2键" },
+        { "Three", "3键" },
+        { "Four", "4键" },
+        { "Five", "5键" },
+        { "Six", "6键" },
+        { "Seven", "7键" },
+        { "Eight", "8键" },
+        { "Nine", "9键" },
+        { "Zero", "0键" },
+        { "BackSpace", "退格键" },
         { "LeftShift", "左Shift键" },
         { "LeftControl", "左Ctrl键" },
         { "LeftAlt", "左Alt键" },
@@ -243,6 +254,19 @@ internal static class KeyNameLocale
         if (k.Length == 1 && char.IsLetterOrDigit(k[0])) return char.ToUpperInvariant(k[0]) + "键";
         foreach (var ch in k) if (ch >= '\u2e80') return k;
         return "";
+    }
+
+    /// <summary>游戏键名（按键映射里 FKey 的 ToString，如 RightMouseButton / LeftShift / Gamepad_RightTrigger）
+    /// → 可朗读按键名。先走 <see cref="InputKeyMap"/>，再退回按图标纹理名建的那张 <see cref="KeyNameMap"/>
+    /// （鼠标键、功能键等只在后一张表里）。查不到返回 null——调用方不念，绝不猜。</summary>
+    internal static string? TranslateDisplayedKey(string? rawKeyName)
+    {
+        var k = (rawKeyName ?? "").Trim();
+        if (k.Length == 0) return null;
+        var named = TranslateInputKeyName(k);
+        if (named.Length > 0) return named;
+        if (KeyNameMap.TryGetValue("Icon_Keyboard_" + k, out var kb)) return kb;
+        return null;
     }
 
     /// <summary>"汉字类"字符（汉字 + 中文标点 + 全角符号）：用来判断图标名/空格是不是夹在中文里。</summary>
