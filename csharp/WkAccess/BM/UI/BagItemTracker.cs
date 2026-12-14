@@ -25,6 +25,11 @@ public static class BagItemTracker
     static int _currentTalentId;
     static int _currentSoulSkillId;
 
+    /// <summary>此刻聚焦的是不是披挂页的**葫芦槽**（<c>EEquipSlotType.EquipHulu</c>，槽位号 8）。
+    /// 2026-12-14 加：葫芦要额外念「当前装的酒 + 背景典故」两段，其它装备不念
+    /// （见 <see cref="AppendGourdExtras"/>）。只在 <see cref="UpdateFromEquipSlot"/> 里更新。</summary>
+    static bool _isGourdSlot;
+
     /// <summary>当前聚焦背包物品的 ID（行囊物品/随身之物）</summary>
     public static int CurrentItemId => _currentItemId;
 
@@ -73,6 +78,20 @@ public static class BagItemTracker
         _currentTalentId = 0;
         _currentSoulSkillId = 0;
         _currentEquipId = TryGetEquipId(w);
+        _isGourdSlot = IsGourdSlotWidget(w);   // 葫芦槽走额外两段（当前酒 / 背景典故，2026-12-14）
+    }
+
+    /// <summary>这个格子是不是披挂页的葫芦槽（控件名 <c>BI_EquipSlotItem_8</c> =
+    /// <c>EEquipSlotType.EquipHulu</c>；见 <see cref="EquipLayout"/> 的行4 布局）。</summary>
+    static bool IsGourdSlotWidget(UUserWidget w)
+    {
+        try
+        {
+            var name = w.GetFName().ToString();
+            if (string.IsNullOrEmpty(name) || !name.Contains("SlotItem_")) return false;
+            return B1WidgetResolvers.ParseSlotIndex(name) == (int)EEquipSlotType.EquipHulu;
+        }
+        catch { return false; }
     }
 
     /// <summary>聚焦精魄槽时调用：解析并记录精魄 ID（2026-08-14 适配：披挂页法宝旁的
@@ -521,20 +540,206 @@ public static class BagItemTracker
         }
     }
 
+    /// <summary>此刻焦点是不是披挂页的葫芦槽（2026-12-14，当前酒/泡酒物那条链路用）。</summary>
+    public static bool IsGourdSlotFocused => _isGourdSlot;
+
     /// <summary>解析当前聚焦对象的描述（实时查询）</summary>
     public static string? ResolveCurrentDescription()
     {
         switch (_currentKind)
         {
             case BagFocusKind.BagItem: return ResolveItemDescription(_currentItemId);
-            case BagFocusKind.Equip: return ResolveEquipDescription(_currentEquipId);
+            // 葫芦槽（2026-12-14）：先走通用装备描述，再补「当前装的酒」和「背景典故」两段
+            // （用户要求"锁听即锁见"：面板上显出来的那两行就得念；背景那句面板上不显示，
+            //  但它是这条物品唯一有味道的文字，用户拍板一起念）。
+            case BagFocusKind.Equip: return _isGourdSlot
+                ? AppendGourdExtras(ResolveEquipDescription(_currentEquipId), _currentEquipId)
+                : ResolveEquipDescription(_currentEquipId);
             case BagFocusKind.Talent: return ResolveTalentDescription(CurrentTalentIdOrReload());
             case BagFocusKind.SoulSkill: return ResolveSoulSkillDescription(_currentSoulSkillId);
             default: return null;
         }
     }
 
-    /// <summary>
+    /// <summary>葫芦槽的额外两段（2026-12-14）：
+    /// <b>① 当前装的酒</b>——读披挂页葫芦面板（<c>GourdDetail.WineDesc</c>）上那两行，
+    /// 面板没显示就不念（免得念上一次的残留）；<b>② 背景典故</b>——物品表 <c>BriefDesc</c>
+    /// （如「他就把那葫芦都倾出来，就都吃了，如吃炒豆相似。」），屏幕上不显示，按用户要求补。
+    /// 两段都没有就原样返回通用描述，绝不硬编。
+    /// <para><b>实机 2026-12-14 查清的底</b>：上清宝葫芦（ID 18010）物品表的
+    /// EffectDesc / Desc / TypeName / HudEffectDesc <b>全是空</b>，装备表的 EquipEffectDesc 也空，
+    /// 面板上「葫芦说明」那一格（<c>TxtHuluDesc</c>）同样是空的——游戏自己就没写功能说明；
+    /// 表里唯一有字的是 <c>BriefDesc</c>（就是上面那句），面板上显出来的只有盛酒量与当前酒。</para></summary>
+    static string? AppendGourdExtras(string? baseText, int gourdId)
+    {
+        try
+        {
+            var parts = new List<string>();
+            if (!string.IsNullOrEmpty(baseText)) parts.Add(baseText!);
+
+            var wine = ReadGourdWineText();
+            if (!string.IsNullOrEmpty(wine)) parts.Add(wine!);
+
+            var soak = ReadGourdSoakText();
+            if (!string.IsNullOrEmpty(soak)) parts.Add(soak!);
+
+            var brief = B1WidgetResolvers.CleanRichText(
+                B1WidgetResolvers.ResolveFText(GameDBRuntime.GetItemDesc(gourdId)?.BriefDesc));
+            if (!string.IsNullOrEmpty(brief)
+                && !parts.Contains(brief!, StringComparer.Ordinal)) parts.Add(brief!);
+
+            var text = parts.Count > 0 ? string.Join("。", parts) : null;
+            A11yLog.Info($"[BagItemTracker] 葫芦附加: 酒={wine ?? "无"} 泡酒物={soak ?? "无"} "
+                          + $"背景={brief ?? "无"} → 完整={text ?? "无"}");
+            return text;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[BagItemTracker] 葫芦附加异常: {ex.GetType().Name}: {ex.Message}");
+            return baseText;
+        }
+    }
+
+    /// <summary>葫芦的「当前酒」与「泡酒物」（2026-12-14 第二版：改读**数据层**，不再依赖面板）：
+    /// 当前酒 = <c>GSG.GamePlayer.Actor.Wear.WineId</c>（实机 2026-12-14 探针实锤 = 2007）；
+    /// 泡酒物 = 背包酒列表 <c>Bag.WineList</c> 里 WineId 对上的那条 <c>ItemList</c>
+    /// （探针实锤：2007 那条挂着 2314、2306、2309 三样）。
+    /// <para><b>为什么不再只读面板</b>：面板那块（<c>BIWineDesc</c>）只有"点进去、面板显示出来"
+    /// 的时候才是真值，用户不点进去就听不到；而泡酒物那块面板里一直是设计模板字
+    /// （「药材名」「年头如何，效果便这般这般那般那般」），从来读不到真数据。
+    /// 现在两层：数据层优先，读不到才退回面板文字；模板字一律不念。</para></summary>
+    static string? ReadGourdWineText()
+    {
+        try
+        {
+            // ① 数据层：当前酒 ID → 物品表名字/效果
+            var wineId = 0;
+            try { wineId = GSG.GamePlayer?.Actor?.Wear?.WineId ?? 0; } catch { wineId = 0; }
+            if (wineId > 0)
+            {
+                var d = GameDBRuntime.GetItemDesc(wineId);
+                var nm = B1WidgetResolvers.CleanEquipName(d?.Name);
+                var ef = B1WidgetResolvers.CleanRichText(B1WidgetResolvers.ResolveFText(d?.EffectDesc));
+                if (!string.IsNullOrEmpty(nm) && !IsTemplateText(nm))
+                {
+                    if (!string.IsNullOrEmpty(ef) && !IsTemplateText(ef)) return $"当前酒：{nm}。{ef}";
+                    return $"当前酒：{nm}";
+                }
+            }
+
+            // ② 退回面板文字（面板显示过才有真值；模板字不念）
+            var top = GSG.UIMgr?.GetStackTopUIPage();
+            if (top == null) return null;
+            const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Public
+                | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var gourd = top.GetType().GetField("GourdDetail", F)?.GetValue(top);
+            if (gourd == null) return null;
+            var wineDesc = gourd.GetType().GetField("WineDesc", F)?.GetValue(gourd);
+            if (wineDesc == null) return null;
+
+            var name = B1WidgetResolvers.CleanRichText(
+                B1WidgetResolvers.ResolveLocKey(ReadFieldTextOrString(wineDesc, "TxtName")));
+            var desc = B1WidgetResolvers.CleanRichText(
+                B1WidgetResolvers.ResolveLocKey(ReadFieldTextOrString(wineDesc, "TxtDesc")));
+            if (!string.IsNullOrEmpty(name) && IsTemplateText(name)) name = null;
+            if (!string.IsNullOrEmpty(desc) && IsTemplateText(desc)) desc = null;
+
+            if (string.IsNullOrEmpty(name) && string.IsNullOrEmpty(desc)) return null;
+            if (string.IsNullOrEmpty(desc)) return $"当前酒：{name}";
+            if (string.IsNullOrEmpty(name)) return desc;
+            return $"当前酒：{name}。{desc}";
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[BagItemTracker] 读葫芦当前酒异常: {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>葫芦的泡酒物（数据层）：背包酒列表里对应当前酒的那条 <c>ItemList</c>，
+    /// 每样念「名字（效果）」。没泡东西 / 读不到 → null（不硬编、不念模板）。</summary>
+    static string? ReadGourdSoakText()
+    {
+        try
+        {
+            int wineId = 0;
+            try { wineId = GSG.GamePlayer?.Actor?.Wear?.WineId ?? 0; } catch { wineId = 0; }
+            if (wineId <= 0) return null;
+
+            var list = GSG.GamePlayer?.Bag?.WineList?.Protobuf;
+            if (list == null) return null;
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                var w = list[i];
+                if (w == null) continue;
+                if (ReadIntMember(w, "WineId") != wineId) continue;
+
+                var items = w.ItemList;
+                if (items == null || items.Count == 0) return null;
+
+                var parts = new List<string>();
+                for (int k = 0; k < items.Count; k++)
+                {
+                    int id = ReadIntMember(items[k], "ItemId");
+                    if (id <= 0) continue;
+                    var d = GameDBRuntime.GetItemDesc(id);
+                    var nm = B1WidgetResolvers.CleanEquipName(d?.Name);
+                    if (string.IsNullOrEmpty(nm) || IsTemplateText(nm)) continue;
+                    var ef = B1WidgetResolvers.CleanRichText(B1WidgetResolvers.ResolveFText(d?.EffectDesc));
+                    if (!string.IsNullOrEmpty(ef) && !IsTemplateText(ef)) parts.Add($"{nm}（{ef}）");
+                    else parts.Add(nm!);
+                }
+                return parts.Count > 0 ? "泡酒物：" + string.Join("、", parts) : null;
+            }
+            return null;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[BagItemTracker] 读葫芦泡酒物异常: {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>反射读一个 int 成员（先属性后字段；用于 protobuf 的 WineId / ItemId）。</summary>
+    static int ReadIntMember(object o, string name)
+    {
+        try
+        {
+            const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Public
+                | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var t = o.GetType();
+            var p = t.GetProperty(name, F);
+            var v = p != null ? p.GetValue(o) : t.GetField(name, F)?.GetValue(o);
+            return v == null ? 0 : Convert.ToInt32(v);
+        }
+        catch { return 0; }
+    }
+
+    /// <summary>这串字是不是游戏界面里的**设计模板字**（不是真数据）。命中就别念。</summary>
+    static bool IsTemplateText(string? s)
+    {
+        if (string.IsNullOrEmpty(s)) return false;
+        return s.Contains("这般这般") || s.Contains("药材名") || s.Contains("名字名字")
+            || s == "品质" || s == "法术名" || s.Contains("某某");
+    }
+
+    /// <summary>从一个对象取某个字段的文字：字段本身是文本控件就读控件，是字符串就原样用。</summary>
+    static string? ReadFieldTextOrString(object owner, string fieldName)
+    {
+        try
+        {
+            const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Public
+                | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var v = owner.GetType().GetField(fieldName, F)?.GetValue(owner);
+            if (v == null) return null;
+            if (v is string s) return s;
+            return ReadTextReflect(v);
+        }
+        catch { return null; }
+    }
+
+/// <summary>
     /// 当前天赋 ID：聚焦时容器名解析不到（变身/rank 天赋）会存 0；
     /// Y 键时 CurSelectedTalent 已延迟更新，重新读一次兜底。
     /// </summary>

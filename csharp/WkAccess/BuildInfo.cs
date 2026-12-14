@@ -2785,7 +2785,36 @@ internal static class BuildInfo
     ///      做减法重打（`release\_slim-1.7.2.ps1`）：`b1\` + `模组安装器.exe` + `打赏.exe` + 四份说明
     ///      （设置菜单功能介绍 / 游戏键盘操作 / 模组键位操作 / 使用说明），不塞 安装说明 / 更新日志 /
     ///      licenses / 文件校验。包结构与本版之前一致，差别只有 DLL。
-    internal const string ModVersion = "1.7.2";
+    /// 2026-12-14 **v1.7.5 正式版**（用户口径：「好，打包 v1.7.5」）——两个 bug 修复：
+    ///   一、**行囊页二级分类「切走再切回」之后不播报了**（用户实机 11:43 复现：披挂 → 回行囊，
+    ///      Z/C 切分类只出现「Z 没绑定」，一条「行囊分类: xxx」都没有）。真因：行囊↔披挂来回切时
+    ///      页面实例是**复用**的（不走 `OnUIPageConstructImpl`，日志里「缓存页面 / 已订」两行都不出现），
+    ///      而离开行囊那一拍一级页签会把行囊从页面账注销 → `BagSubTabAnnouncer.OnAnyPageActivityChanged`
+    ///      把 `DSBagMain.WorkingTab` 的订阅退掉；回来没人重挂，于是永久静音。
+    ///      修法：在 `BagTabAnnouncer.HandleTab` 的「进入背包分类: 行囊」那一拍调
+    ///      `BagSubTabAnnouncer.RebindOnBagTabEnter()`——**幂等、零轮询**：订阅对象没变就返回，
+    ///      没了或换了新 DataStore 就重新取现存页面实例重订，并按当前分类重建基线（不会多念一句）。
+    ///      实机验证：11:51:53 / 11:52:00 两次切回都出现「已订 WorkingTab」，分类播报全部恢复。
+    ///   二、**葫芦（披挂页葫芦槽）按 N 的描述补全**（用户：「锁听即锁见」，随后追加「当前酒 + 泡酒物」）：
+    ///      原来只念「品阶 + 葫芦盛酒量」，缺面板上显出来的**当前装的酒**，泡酒物更是从来没有。
+    ///      现在葫芦槽额外念三段，其它装备一个字不动：
+    ///      ① **当前酒**——数据层 `GSG.GamePlayer.Actor.Wear.WineId`（实机探针实锤 = 2007），
+    ///         名字/效果取物品表；读不到才退回葫芦面板 `GourdDetail.WineDesc` 的文字。
+    ///      ② **泡酒物**——背包酒列表 `Bag.WineList` 里 WineId 对上的那条 `ItemList`
+    ///         （探针实锤：2007 挂着 2314/2306/2309），每样念「名字（效果）」。
+    ///      ③ **背景典故**——物品表 `BriefDesc`（「他就把那葫芦都倾出来，就都吃了，如吃炒豆相似。」），
+    ///         屏幕上不显示，是用户点名要补的。
+    ///      实机查清的底（免得以后重复摸索）：上清宝葫芦 ID 18010 的物品表里
+    ///      **EffectDesc / Desc / TypeName / HudEffectDesc 全空**、装备表 `EquipEffectDesc` 也空、
+    ///      面板上「葫芦说明」那一格（`TxtHuluDesc`）同样是空——**游戏自己就没写功能说明**，
+    ///      唯一有字的就是那句 `BriefDesc`。披挂页的六个详情面板在没有点进去时全是 `Collapsed`，
+    ///      面板里各字段常年是设计模板字（「名字名字」「品质」「此酒这般这般」「药材名」），
+    ///      **模板字一律不念**（`IsTemplateText`）。
+    ///   三、**打包**：`tools\package-stable.ps1 -Version 1.7.5` 出全量包 + 自检，再照 v1.7.2 的条目表
+    ///      做减法重打（`release\_slim-1.7.5.ps1`）：`b1\` + `模组安装器.exe` + `打赏.exe` + 四份说明
+    ///      （设置菜单功能介绍 / 游戏键盘操作 / 模组键位操作 / 使用说明），不塞 安装说明 / 更新日志 /
+    ///      licenses / 文件校验。包结构与本版之前一致，差别只有 DLL。
+    internal const string ModVersion = "1.7.5";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
