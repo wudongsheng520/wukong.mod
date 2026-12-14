@@ -2860,6 +2860,14 @@ internal static class BuildInfo
     ///   打包：`tools\package-stable.ps1 -Version 1.7.9` 出全量包 + 自检，再照 1.7.8 的条目表做减法重打
     ///      （`release\_slim-1.7.9.ps1`）：`b1\` + `模组安装器.exe` + `打赏.exe` + 四份说明，不塞
     ///      安装说明 / 更新日志 / licenses / 文件校验。包结构与本版之前一致，差别只有 soul-overview.tsv。
+    /// 2026-12-15 **滑块播报补手柄十字左右**（用户实机报「场景亮度调节的滑块页面和设置里的其他滑块页面，
+    ///      键盘左右每按一次都报数值，手柄左右却一声不响；其它设置项手柄/键盘都正常」）：
+    ///   根因：设置滑块行与亮度页都只在自家 `KeyboardPoller.OnAnyKeyUp` 上读值，判据只认
+    ///      `EKeys.Left/Right`（键盘）；手柄十字左右是 `Gamepad_DPad_Left/Right`，事件到了但被这一句
+    ///      直接筛掉。其它设置项走游戏的 `CurSelectedItem.OnValueChanged`，与输入设备无关，所以都正常。
+    ///   改法：两处各加 `IsAdjustKey`（键盘左/右 + 手柄十字左/右），仍按松开读一次。亮度页那一处
+    ///      同时也把「松手补存真值」带给手柄（原来手柄调亮度也不走这步）。
+    ///   验证：编译通过；待实机用十字键左右调音量/亮度确认有朗读、亮度存档值正常。
     internal const string ModVersion = "1.7.9";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";

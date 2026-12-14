@@ -12,8 +12,9 @@ namespace WkAccess.BM.UI;
 ///
 /// <para><b>零占用</b>（2026-12-13 用户查出来的结论：往这页上挂任何东西，长按就废）：
 /// 不订游戏的 prop、不订页面构造、不占每帧泵、不挂 Harmony、不写任何常驻状态。
-/// 全类只有一条输入：本仓自己的键盘事件 <see cref="KeyboardPoller.OnAnyKeyUp"/>
-/// （那套在 v1.6 里本来就跑着）。<b>你不按方向键，本类一行代码都不执行。</b></para>
+/// 全类只有一条输入：本仓自己的按键松开事件 <see cref="KeyboardPoller.OnAnyKeyUp"/>
+/// （那套在 v1.6 里本来就跑着；键盘左/右、手柄十字左/右都在里面）。
+/// <b>你不按方向键，本类一行代码都不执行。</b></para>
 ///
 /// <para><b>为什么还要补存</b>（2026-12-13 查实）：加载器的 <c>b1cs.ini</c> 里 <c>EnableJit=1</c>
 /// 会把游戏的 Mono 从"解释执行"切成 JIT 模式（0.0.7 之后为了支持补丁才这么干，上游自己说这模式
@@ -50,7 +51,7 @@ internal static class BrightnessSpeaker
         try
         {
             KeyboardPoller.OnAnyKeyUp += OnKeyUp;
-            A11yLog.Info("[亮度朗读] ✅ 已就绪（零订阅：只听自家键盘事件，松手读一次数、补存一次真值）");
+            A11yLog.Info("[亮度朗读] ✅ 已就绪（零订阅：只听自家按键松开事件，键盘左右 / 手柄十字左右，松手读一次数、补存一次真值）");
         }
         catch (Exception ex)
         {
@@ -77,8 +78,7 @@ internal static class BrightnessSpeaker
     {
         try
         {
-            if (!key.Equals(UnrealEngine.InputCore.EKeys.Left)
-                && !key.Equals(UnrealEngine.InputCore.EKeys.Right)) return;
+            if (!IsAdjustKey(key)) return;
 
             var page = TopBrightnessPage();
             if (page == null) return;
@@ -104,6 +104,14 @@ internal static class BrightnessSpeaker
             try { A11yLog.Warning($"[亮度朗读] 播报异常: {ex.GetType().Name}: {ex.Message}"); } catch { }
         }
     }
+
+    /// <summary>调亮度的那两对键：键盘左/右 + 手柄十字左/右（2026-12-15 补手柄）。
+    /// 游戏自己的按键事件两套都送进来，原来只认键盘那对，手柄按了既不念也不补存。</summary>
+    static bool IsAdjustKey(UnrealEngine.InputCore.FKey key)
+        => key.Equals(UnrealEngine.InputCore.EKeys.Left)
+        || key.Equals(UnrealEngine.InputCore.EKeys.Right)
+        || key.Equals(UnrealEngine.InputCore.EKeys.Gamepad_DPad_Left)
+        || key.Equals(UnrealEngine.InputCore.EKeys.Gamepad_DPad_Right);
 
     /// <summary>
     /// 松手那一刻，用滑条的真值把这一格**补存**一次。
