@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Group" xml:space="preserve"><value>掉落与奖励</value></data>
+  <data name="Rare" xml:space="preserve"><value>稀有物品百分百掉落</value></data>
+  <data name="Exp" xml:space="preserve"><value>击杀经验翻倍</value></data>
+  <data name="Spirit" xml:space="preserve"><value>击杀灵蕴翻倍</value></data>
+  <data name="External" xml:space="preserve"><value>检测到外部稀有掉落模组，百分百掉落已关闭</value></data>
+  <data name="Conflict" xml:space="preserve"><value>其他模组正在修改同一项奖励，本项已关闭</value></data>
+  <data name="Version" xml:space="preserve"><value>游戏版本与奖励功能不匹配，本项已关闭</value></data>
+  <data name="Error" xml:space="preserve"><value>奖励功能出错，本项已关闭</value></data>
+</root>

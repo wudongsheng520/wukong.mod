@@ -4,6 +4,7 @@ using WkAccess.A11y;
 using WkAccess.A11y.UI;
 using WkAccess.A11yMod;
 using WkAccess.A11yMod.Patches;
+using WkAccess.A11yMod.Loot;
 using WkAccess.BM;
 using WkAccess.BM.Battle;
 #if !WKA_STABLE
@@ -356,6 +357,7 @@ public sealed class WkAccess : ICSharpMod
         }
         catch (Exception ex) { A11yLog.Warning($"[生命周期] 清理热重载残留补丁失败（不影响启动）: {ex.Message}"); }
         _harmony.PatchAll();
+        RewardOptions.Start(_harmony);
         // 必须在热重载清理之后挂位置回调，先接好雷达再接收原生锁定初值。
         EnemyRadar.Start(modDir, _harmony);
         // 只登记启动动作。由本轮读档的三个条件共同放行，切图时退订。
@@ -736,6 +738,7 @@ public sealed class WkAccess : ICSharpMod
     {
         PassiveSpeech.BeginStop();   // 先作废旧队列，不能等横幅回调、退订和落盘都结束才停播
         A11yLog.Info($"{ModNameFull} DeInit() Start:");
+        RewardOptions.Stop();
         ClearAliveSlot();   // 先放坑（热重载残留交接），后面某步抛异常也不会让下一份误报
         EndLifecycle();   // 旧延时任务的本轮编号立即失效，之后才拆线
         NarrationFeedbackBridge.Stop();

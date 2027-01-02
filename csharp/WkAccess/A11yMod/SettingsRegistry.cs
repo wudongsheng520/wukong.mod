@@ -759,6 +759,7 @@ public static class SettingsRegistry
         NarrationSettings.Register(captions);
         NarrationFeedbackSettings.Register(captions);
         _groups.Add(captions);
+        _groups.Add(Loot.RewardOptions.CreateGroup());
     }
 
     /// <summary>「片尾报幕」的段列表（设置菜单第 2 层）：每段一行，回车进段里逐条念。
